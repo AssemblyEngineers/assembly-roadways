@@ -421,9 +421,7 @@ final class RoadCheck {
           requiresCut = true;
           continue;
         }
-        if (cell == null
-            && handover != null
-            && (handover.retiring(at, state) || handover.standingPlant(at, state))) {
+        if (cell == null && handoverClears(at, state)) {
           continue;
         }
         stop(
@@ -437,6 +435,11 @@ final class RoadCheck {
         return;
       }
     }
+  }
+
+  /// A cell left to the other road must be cleared by that handover.
+  private boolean handoverClears(Position at, BlockState state) {
+    return handover != null && (handover.retiring(at, state) || handover.standingPlant(at, state));
   }
 
   /// Only the declared railing above a hanging walk rim can occupy the first clear block. Continue
