@@ -54,6 +54,9 @@ exactly and there are no side variants.
 
 In the last two cases an invented curb section would set a lost cell. Keeping
 the slot without its section causes the host reader to refuse the file.
+In both cases the road solve succeeds and its review summary names `lane` and
+`curb` and explains that AEUI 4 requires a surviving section. Verify that AERD
+retains `curb` with zero points. The first three cases need no omission notice.
 
 For a transfer, use the same capture dimensions. Start with this accepted pair,
 then show stone on the deck. Keep the history and replace the six targets with

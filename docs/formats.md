@@ -170,6 +170,10 @@ Infrastructure's `Solved.readSection` marks names present, and `readSlots` calls
   the slot from AEUI 4. A fully lost strip has no section at any station. If valid
   points remain but the projection cannot express them, stop with the strip and
   station. Never silently discard a place.
+* For each omitted slot, report the road, slot and reason in the solve summary
+  shown for review. For example, “Road lane keeps curb with no places. AEUI 4
+  cannot publish it because no curb section survives.” This notice lets slices
+  1, 2 and 4 proceed even when the road loses every column.
 * Compare the host's ordered slot names and complete point lists with AERD after
   excluding only zero-point strips with no real section. Check all host forms against
   the winning cells, including the absence of any block on a lost strip. This covers
@@ -180,8 +184,8 @@ With this pin, a `fixtures` element naming an omitted slot stops and lists the
 available slots. An empty projected slot resolves by name but stops for lack of
 places. These are the `FixtureSpots.rows` and `FixtureSpots` place checks. A name
 that resolves to surviving left or right variants follows the normal side lookup.
-Publishing a zero-place slot without a real section requires a later host format
-or API change for ASS-455.
+ASS-455 waits for the upstream pin with ASS-489 and ASS-430. AEUI 4 cannot
+publish a zero-place slot without a real section.
 
 The AEUI writer limits the file to 16 MiB, the line to 1,048,576 stations, offsets to
 4,096 blocks either way and tables to 65,536 entries. Use its coordinate and height limits.
