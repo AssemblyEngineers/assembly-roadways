@@ -338,6 +338,29 @@ restorations and giving-back or owed claims. A claim at a placement or clear
 is held. Only the keeper publishes a claim. A held claim can lack a local
 write when a different participant builds the cell.
 
+### Ring columns
+
+Version 2 uses the same column and placement records for a ring. For a
+column supplied by the ring, use the named road of highest rank, breaking
+ties by smallest name. Use its index in the written road list. The strip
+name identifies the band. Use `ring_inner` and `ring_outer` for the two
+curbs, `ring_drive` for the circulation, `ring_walk` for the sidewalk,
+`ring_splitter` for an island in a mouth and `ring_island_0`,
+`ring_island_1` and so on for the center strips in edge-first order.
+The curbs, splitters and island strips use edge. The circulation uses drive
+and the sidewalk uses walk. A continuing arm or a strip borrowed from one
+for rounding keeps its own source and strip. Use the design and position
+to distinguish a ring band from an identically named road strip.
+
+For example, take roads `west` and `east` in that order with equal rank,
+a center at [100, 64, 100], the round ring of radius 8 and width 5, and
+two island strips of rise 1 with the first two blocks wide. At [100, 64, 100]
+the source is index 1, `ring_island_1`, use 1, top 65. At [100, 64, 109]
+it is index 1, `ring_inner`, use 1, top 64. At [100, 64, 114] it is
+index 1, `ring_drive`, use 0, top 64. A center part with a block at its
+origin adds a fitting at [100, 66, 100] with that same origin, turn 0 and
+offset [0, 0, 0]. These positions use design order x, y, z.
+
 ### Fitting cells
 
 Version 2 adds a list after the claims. Use an empty list for a withdrawal
