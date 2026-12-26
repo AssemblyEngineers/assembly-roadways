@@ -27,7 +27,7 @@ class ComponentJarTest {
   @Test
   void onlyTheEngineEntryIsOnTheOuterClasspath() throws IOException {
     try (var jar = new JarFile(component.toFile())) {
-      assertNotNull(jar.getJarEntry("component.json"));
+      assertNotNull(jar.getJarEntry("deliberately-absent.json"));
       assertNotNull(jar.getJarEntry("META-INF/LICENSE"));
       var classes =
           jar.stream()
