@@ -3,6 +3,7 @@ import java.nio.file.Path;
 import java.util.Optional;
 import java.util.OptionalInt;
 import org.assemblyengine.engine.apply.fidelity.Fidelity;
+import org.assemblyengine.engine.apply.server.ServerRules;
 import org.assemblyengine.engine.core.Outcome;
 import org.assemblyengine.engine.index.IndexChange;
 import org.assemblyengine.engine.index.IndexFiles;
@@ -31,6 +32,8 @@ public final class OfflineIndex {
       throw new IllegalArgumentException("Expected a Roadways fixture");
     }
     var plan = accepted(PlanReader.read(site, args[1]));
+    long tick = Long.parseLong(args[2]);
+    long deadline = Math.addExact(tick, ServerRules.EXPIRY_TICKS);
     var request = plan.request(OptionalInt.empty()).orElseThrow();
     if (plan.blocking() || request.cells().units().isEmpty()) {
       throw new IllegalArgumentException("Expected a plan with unblocked writes");
@@ -57,12 +60,12 @@ public final class OfflineIndex {
               inputs,
               id ->
                   new TransactionRequest(
-                      plan.planId() + ":" + id, plan.dimension(), 1728600, masks, units));
+                      plan.planId() + ":" + id, plan.dimension(), deadline, masks, units));
       var recorded = new TransactionState.Request.Recorded(prepared.requestFingerprint());
       long count = prepared.request().cellCount();
       var state =
           new TransactionState(
-              prepared.sentRequest().key(), recorded, count, count, new Progress.Done(2));
+              prepared.sentRequest().key(), recorded, count, count, new Progress.Done(tick));
       var done = store.complete(prepared, new StoredReceipt.Status.Done(state));
       var change = IndexChange.merge(before, done, request);
       IndexFiles.commit(lock, site, store, accepted(store.read()), change);

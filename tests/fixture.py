@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 from ae import accept, plan, run, solve_stale, solved_payload
-from capture import flat_ground, planned_cells, replay
+from capture import flat_ground, planned_cells, replay_with_tick, save
 from runtime import ROOT, sha, validate_components, validate_runtime
 
 FIXTURE = ROOT / "fixture"
@@ -110,10 +110,15 @@ def verify(runtime, target, forbidden):
         ]
         if cells != expected:
             raise AssertionError(cells)
+        verify_reused_plan(runtime, site, snapshot, built)
         later, receipt = build_snapshot(runtime, site, snapshot, built)
+        verify_timing(site, receipt, later, 0)
         check = run(ae, site, "check", receipt, "--snapshot", later)[-1]
         if check["verdict"] != "landed":
             raise AssertionError(check)
+        drift = run(ae, site, "index", "diff", "--snapshot", later)[-1]
+        if drift["verdict"] != "agrees":
+            raise AssertionError(drift)
         wrong = run(ae, site, "check", receipt, "--snapshot", snapshot)[-1]
         if wrong["verdict"] != "differs":
             raise AssertionError(wrong)
@@ -137,14 +142,47 @@ def verify(runtime, target, forbidden):
         print("Two markers built, checked and solved again with their builders and own blocks")
 
 
+def verify_timing(site, receipt, later, tick):
+    """The request expires 600 ticks after submission and the next capture follows completion."""
+    directory = site / "receipts" / receipt
+    request = json.loads((directory / "request.json").read_bytes())
+    result = json.loads((directory / "receipt.json").read_bytes())["result"]
+    snapshot = json.loads((site / ".ae/snapshots" / (later + ".json")).read_bytes())
+    if (request["not_after_tick"], result["finished_tick"], snapshot["tick"]) != (
+            tick + 600, tick, tick + 1):
+        raise AssertionError("Receipt and snapshot ticks disagree")
+
+
+def verify_reused_plan(runtime, site, snapshot, built):
+    """Keep a later capture's tick and background when the Engine reuses an earlier plan."""
+    with tempfile.TemporaryDirectory() as folder:
+        copy = Path(folder).resolve() / "site"
+        shutil.copytree(site, copy)
+        captures = copy / ".ae/snapshots"
+        data = json.loads((captures / (snapshot + ".json")).read_bytes())
+        data["tick"] = 800
+        # Raise stone by one block under a corner, away from both markers.
+        data["chunks"][0]["runs"][:4] = [0, 257, 1, 767]
+        newer = save(captures, data)
+        later, receipt = build_snapshot(runtime, copy, newer, copy / built.relative_to(site))
+        verify_timing(copy, receipt, later, 800)
+        after = json.loads((captures / (later + ".json")).read_bytes())
+        if after["chunks"][0]["runs"][:4] != [0, 257, 1, 767]:
+            raise AssertionError("Replaying a reused plan lost the later background")
+        check = run(runtime / "ae", copy, "check", receipt, "--snapshot", later)[-1]
+        if check["verdict"] != "landed":
+            raise AssertionError(check)
+        print("Reused the same plan on a later capture and checked the new receipt")
+
+
 def build_snapshot(runtime, site, snapshot, plan_path):
     """Reproduce an unstaged plan in the offline capture and merge its receipt."""
     if not (site / MARKER).is_file() or plan_path.parent != site / ".ae/plans":
         raise ValueError("Expected a plan of a private Roadways fixture")
-    later = replay(site, snapshot, plan_path)
+    later, tick = replay_with_tick(site, snapshot, plan_path, runtime / "ae")
     result = subprocess.run(
         [runtime / "jdk/bin/java", "--class-path", str(runtime / "lib/*"),
-         ROOT / "tests/OfflineIndex.java", site, plan_path.name],
+         ROOT / "tests/OfflineIndex.java", site, plan_path.name, str(tick)],
         check=True, capture_output=True, text=True, timeout=120
     )
     return later, result.stdout.strip()

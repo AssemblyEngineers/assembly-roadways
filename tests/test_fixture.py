@@ -108,7 +108,7 @@ class Replay(unittest.TestCase):
         chunk, = after["chunks"]
         self.assertEqual(chunk["palette"][-1], self.cell["to"])
         self.assertEqual(chunk["runs"], [0, 256, 1, 768, 2, 15, 3, 1, 2, 380 * 256 - 16])
-        self.assertEqual(after["tick"], 801)
+        self.assertEqual(after["tick"], 1)
         self.assertEqual(save(self.directory, after), later)
 
     def test_unexpected_predecessor_does_not_publish_a_capture(self):
@@ -117,6 +117,15 @@ class Replay(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "predecessor"):
             replay(self.site, self.snapshot, self.plan)
         self.assertEqual(len(list(self.directory.iterdir())), 1)
+
+    def test_replay_without_cli_rejects_a_different_capture(self):
+        data = json.loads((self.directory / (self.snapshot + ".json")).read_bytes())
+        data["tick"] = 800
+        newer = save(self.directory, data)
+        (self.plan / "cells/0.json").write_text(json.dumps([self.cell]))
+        with self.assertRaisesRegex(ValueError, "plan of this capture"):
+            replay(self.site, newer, self.plan)
+        self.assertEqual(len(list(self.directory.iterdir())), 2)
 
     def test_first_use_precedes_air_and_last_use_disappears(self):
         write = {**self.cell, "at": [0, -60, 0]}

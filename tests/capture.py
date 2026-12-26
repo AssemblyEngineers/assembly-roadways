@@ -4,6 +4,8 @@ import hashlib
 import json
 from itertools import groupby
 
+from ae import plan as compile_plan
+
 
 def canonical(value):
     return json.dumps(value, separators=(",", ":"), sort_keys=True, ensure_ascii=False).encode()
@@ -35,7 +37,7 @@ def flat_ground(site):
                 "blocks": {name: family(name != "minecraft:air") for name in blocks}}
     palette = [{"block": name, "properties": {}} for name in blocks]
     snapshot = {
-        "dimension": "minecraft:overworld", "tick": 800, "min_y": -64, "height": 384,
+        "dimension": "minecraft:overworld", "tick": 0, "min_y": -64, "height": 384,
         "box": {"cx": 0, "cz": 0, "count_x": 1, "count_z": 1},
         "chunks": [{"chunk": [0, 0], "status": "ok", "palette": palette,
                     "runs": [0, 256, 1, 3 * 256, 2, 380 * 256]}],
@@ -64,15 +66,29 @@ def repack(chunk, values):
 
 
 def replay(site, snapshot_id, plan):
-    """Check each predecessor before saving a later capture. Only touched chunks change."""
+    """Replay a plan on the exact capture named by its manifest."""
+    return replay_with_tick(site, snapshot_id, plan)[0]
+
+
+def replay_with_tick(site, snapshot_id, plan, ae=None):
+    """Return the later capture and the tick at which the simulated transaction finished."""
     directory = site / ".ae/snapshots"
     data = (directory / (snapshot_id + ".json")).read_bytes()
     if hashlib.sha256(data).hexdigest() != snapshot_id:
         raise ValueError("Snapshot digest mismatch")
     snapshot = json.loads(data)
     manifest = json.loads((plan / "manifest.json").read_bytes())
-    if manifest["blocking"] or manifest["info"]["snapshot"] != "sha256:" + snapshot_id:
+    if manifest["blocking"]:
         raise ValueError("Expected an unblocked plan of this capture")
+    if manifest["info"]["snapshot"] != "sha256:" + snapshot_id:
+        # The Engine can reuse a plan while retaining its first snapshot for rendering.
+        # Only the CLI can establish that the newer capture still gives this plan.
+        if ae is None:
+            raise ValueError("Expected an unblocked plan of this capture")
+        registry = manifest["files"]["registry.json"]
+        inputs = ("--registry", registry, "--snapshot", snapshot_id)
+        if compile_plan(ae, site, inputs) != plan:
+            raise ValueError("Expected an unblocked plan of this capture")
     chunks = {tuple(chunk["chunk"]): chunk for chunk in snapshot["chunks"]}
     if len(chunks) != len(snapshot["chunks"]):
         raise ValueError("Repeated snapshot chunk")
@@ -108,5 +124,6 @@ def replay(site, snapshot_id, plan):
         values[offset] = palette.index(state)
     for key, values in changed.items():
         repack(chunks[key], values)
-    snapshot["tick"] += 1
-    return save(directory, snapshot)
+    tick = snapshot["tick"]
+    snapshot["tick"] = tick + 1
+    return save(directory, snapshot), tick

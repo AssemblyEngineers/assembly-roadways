@@ -170,7 +170,10 @@ for unchanged markers and no writes. A final stale solve has no work.
 
 The helper `build_snapshot` in `tests/fixture.py` takes the runtime, private fixture site,
 original snapshot id and an unblocked, unstaged plan with writes. It returns the new
-snapshot id and the receipt id. The replay uses the captured predecessor at each cell
+snapshot id and the receipt id. The receipt finishes at the selected capture's tick and
+the new snapshot advances by one tick. If the plan retains an earlier snapshot, the
+helper runs `ae plan` with the plan's registry and the selected capture and requires
+the same plan path. The replay uses the captured predecessor at each cell
 and keeps the original capture. The index helper runs only in a marked offline site.
 
 ## Component layout
