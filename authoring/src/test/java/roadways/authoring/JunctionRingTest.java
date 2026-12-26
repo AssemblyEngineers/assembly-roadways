@@ -68,11 +68,15 @@ final class JunctionRingTest {
   }
 
   private static RoadDeck avenue(String name, Position start, Position end) {
+    return avenue(name, start, end, 21);
+  }
+
+  private static RoadDeck avenue(String name, Position start, Position end, long width) {
     return road(
         name,
         start,
         end,
-        21,
+        width,
         3,
         List.of(
             raised("left", 2, 2),
@@ -380,6 +384,67 @@ final class JunctionRingTest {
     assertEquals("median", column(outline, 32, 0).strip().name().text());
     assertEquals("west", column(outline, 0, 0).road().name().text());
     assertEquals(Use.DRIVE, column(outline, 32, 4).strip().use());
+  }
+
+  @Test
+  void unequalCarriagewaysBothReachTheRingAcrossADividedTrafficHalf() {
+    var roads =
+        List.of(avenue("west", at(-80, 0), at(80, 0), 23), street("east", at(0, -80), at(0, 80)));
+    var row =
+        strip(
+            Map.of(
+                "shape",
+                1,
+                "radius",
+                20L,
+                "width",
+                5L,
+                "lanes",
+                2L,
+                "walk",
+                2L,
+                "sidewalk",
+                new Name("sidewalk"),
+                "paint",
+                new Name("asphalt"),
+                "curb",
+                new Name("curb")));
+    var outline = lay(design(row), roads);
+    assertEquals(4, outline.arms().size());
+    assertEquals("west", column(outline, 32, -5).strip().name().text());
+    assertEquals("median", column(outline, 32, -1).strip().name().text());
+    assertEquals("east", column(outline, 32, 1).strip().name().text());
+    verify(outline);
+  }
+
+  private static void verify(JunctionOutline outline) {
+    var limit = new JunctionLimit(outline.name(), outline.center(), () -> false);
+    assertEquals(outline.columns().size(), new JunctionMarkCheck(outline, limit).check().size());
+  }
+
+  private static List<RoadDeck> raisedLanes(long rise) {
+    var drive =
+        strip(
+            Map.of("name", new Name("lanes"), "use", 0, "up", rise, "paint", new Name("asphalt")));
+    var strips = List.of(strip("left", 1, 1), drive, strip("right", 1, 1));
+    return List.of(
+        road("west", at(-40, 0), at(40, 0), 7, 0, strips),
+        road("north", at(0, -40), at(0, 40), 7, 0, strips));
+  }
+
+  @Test
+  void raisedLanesMeetFlushCirculationWithoutAddingAStepToIt() {
+    var type = design(ring(8, 5, 0, 0));
+    var outline = lay(type, raisedLanes(1));
+    band(outline, 14, 0, "ring_drive", 64);
+    assertEquals(65, column(outline, 15, 0).top());
+    assertTrue(
+        outline.columns().stream()
+            .filter(c -> c.strip().name().text().equals("ring_drive"))
+            .allMatch(c -> c.step().isEmpty() && c.top() == 64));
+    verify(outline);
+    var refused = assertThrows(Refusal.class, () -> lay(type, raisedLanes(2)));
+    assertTrue(refused.getMessage().contains("more than one block"));
   }
 
   @Test
