@@ -110,6 +110,8 @@ The first road to clear a plant above its deck keeps the original. The street
 clears its raised layer above the lane when the mouth moves onto the walk.
 Moving the lane away restores the walk. Withdrawing both roads returns the plant
 when its original ground can support it.
+If you withdraw the street first, the lane keeps the plant clear and takes over
+its ground record. Solve both roads before planning the withdrawal.
 
 When upgrading a built road from solver revision 5 or earlier, a previous
 plant clear can still belong to the lane at the old mouth. If the street asks

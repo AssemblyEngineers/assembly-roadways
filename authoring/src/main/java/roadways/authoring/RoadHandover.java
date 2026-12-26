@@ -57,7 +57,6 @@ final class RoadHandover {
     subject = new Name(participants.junction() ? "at" : "line");
     var relevant = relevantPositions(meetings);
     coverage = meetings.coverage(relevant, clearance, clearances);
-    retainPlantClears(relevant, history);
     active.addAll(meetings.activeJunctions());
     if (meetings.deck() != null) {
       active.add(road);
@@ -68,6 +67,7 @@ final class RoadHandover {
     participants.junctions().forEach(peer -> junctions.add(peer.name()));
     index(participants.roads(), types);
     index(participants.junctions(), participants.junctionTypes());
+    retainPlantClears(relevant, history);
 
     for (var at : relevant) {
       var entry = catalog.entries.get(at);
@@ -123,7 +123,7 @@ final class RoadHandover {
     for (var at : relevant) {
       var entry = catalog.entries.get(at);
       var original = ground.original(at);
-      if (entry.holding() != 0 || !original.property("half", "").equals("upper")) {
+      if (entry.holding() != 0) {
         continue;
       }
       var below = below(at);
@@ -131,20 +131,33 @@ final class RoadHandover {
       if (winner == null) {
         continue;
       }
-      // A proposed raise over a standing pair has yet to displace the plant. The winning
-      // lower placement must clear the matching top in the same guarded edit.
-      var guard = ground.write(at).witness();
-      boolean standingPair =
-          guard.equals(original)
-              && original.equals(history.captured(at))
-              && ground.write(below).witness().equals(ground.original(below))
-              && plantPair(original, ground.original(below))
-              && ground.original(below).equals(history.captured(below));
-      boolean clear = entry.target().block().equals("minecraft:air");
-      if (standingPair || clear && (!clearances.containsKey(at) || guard.equals(entry.target()))) {
+      if (RoadMaterials.simplePlant(original)) {
+        if (entry.target().block().equals("minecraft:air")
+            && (removed.contains(entry.keeper()) || removed.contains(entry.writer()))) {
+          coverage.putIfAbsent(at, winner);
+        }
+        continue;
+      }
+      if (original.property("half", "").equals("upper") && retainsPair(at, entry, history)) {
         coverage.putIfAbsent(at, winner);
       }
     }
+  }
+
+  /// A proposed raise over a standing pair has yet to displace the plant. The winning lower
+  /// placement must clear the matching top in the same guarded edit.
+  private boolean retainsPair(Position at, Entry entry, RoadHistory history) {
+    var original = ground.original(at);
+    var below = below(at);
+    var guard = ground.write(at).witness();
+    boolean standingPair =
+        guard.equals(original)
+            && original.equals(history.captured(at))
+            && ground.write(below).witness().equals(ground.original(below))
+            && plantPair(original, ground.original(below))
+            && ground.original(below).equals(history.captured(below));
+    boolean clear = entry.target().block().equals("minecraft:air");
+    return standingPair || clear && (!clearances.containsKey(at) || guard.equals(entry.target()));
   }
 
   RoadMeetings.Clearance clearanceAt(Position at) {
@@ -156,7 +169,8 @@ final class RoadHandover {
   void keepClearance(Map<Position, BlockState> targets, BlockState air) {
     witnesses.forEach((at, witness) -> {
       if (road.equals(witness.keeper())
-          && clearances.containsKey(at)
+          && (clearances.containsKey(at)
+              || RoadMaterials.simplePlant(witness.original()) && coverage.containsKey(below(at)))
           && !coverage.containsKey(at)
           && clearancePlant(witness.original(), witnesses.get(below(at)))) {
         targets.putIfAbsent(at, air);
@@ -293,6 +307,32 @@ final class RoadHandover {
     return coverage.containsKey(at);
   }
 
+  /// During a departure the clear travels with the continuing base. Both solve orders need the
+  /// exact lower builder, including when the old keeper has already passed its claim.
+  boolean passingClear(Position at, RoadMeeting.Witness upper) {
+    var winner = coverage.get(at);
+    return !upper.retired()
+        && winner != null
+        && winner.equals(coverage.get(below(at)))
+        && RoadMaterials.simplePlant(upper.original())
+        && upper.target().block().equals("minecraft:air")
+        && (removed.contains(upper.keeper()) || removed.contains(upper.writer()));
+  }
+
+  boolean verifiedClear(Position at, BlockState before, BlockState base) {
+    var below = below(at);
+    var upper = witnesses.get(at);
+    var lower = witnesses.get(below);
+    return before.equals(upper.target())
+        && heldClear(upper, removed.contains(upper.writer()))
+        && lower != null
+        && !lower.retired()
+        && lower.keeper().equals(upper.keeper())
+        && builders.containsKey(below)
+        && lower.target().equals(base)
+        && RoadMaterials.bearsLane(lower.target());
+  }
+
   /// The original is visible, but a different member still has a proposal at this elevation.
   void awaitWithdrawal(Position at) {
     catalog.members.forEach((name, member) -> {
@@ -372,7 +412,7 @@ final class RoadHandover {
   /// while another road laid the base. The lower placement must still stand.
   static boolean pairedClear(
       RoadMeeting.Witness upper, RoadMeeting.Witness lower, RoadWriter.Write base) {
-    return heldClear(upper)
+    return heldClear(upper, false)
         && lower != null
         && !lower.retired()
         && upper.keeper().equals(lower.keeper())
@@ -387,7 +427,7 @@ final class RoadHandover {
 
   /// A held clear has no debt, transfer or observed builder. A keeper can also have just cleared
   /// its own raised layer. The next solve can see air before a second solve records that guard.
-  private static boolean heldClear(RoadMeeting.Witness upper) {
+  private static boolean heldClear(RoadMeeting.Witness upper, boolean departingWriter) {
     return upper != null
         && !upper.retired()
         && upper.writer() != null
@@ -398,7 +438,7 @@ final class RoadHandover {
         && upper.target().properties().isEmpty()
         && (upper.target().equals(upper.witnessed())
             || upper.original().equals(upper.witnessed())
-            || upper.writer().equals(upper.keeper())
+            || (departingWriter || upper.writer().equals(upper.keeper()))
                 && RoadMaterials.bearsLane(upper.witnessed())
                 && RoadCheck.waterLevel(upper.witnessed()) == null);
   }

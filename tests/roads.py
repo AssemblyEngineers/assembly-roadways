@@ -1073,6 +1073,10 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertEqual(read(self.capture(), at)["block"], "minecraft:air")
         if both:
             self.assertEqual(read(self.capture(), (37, 65, 35))["block"], "minecraft:smooth_stone")
+            for x in (43, 45, 46, 47, 49):
+                self.assertEqual(read(self.capture(), (x, 65, 35))["block"], "minecraft:air")
+            self.stale(names)
+            self.settled(names)
         if settle:
             self.stale(names)
             self.settled(names)
@@ -1121,6 +1125,82 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
 
     def test_grass_at_both_mouths_lane_first(self):
         self.join_planted_walk(["lane", "west"], moving=True, settle=False, both=True)
+
+    def test_departing_street_passes_its_plant_to_the_lane(self):
+        original = self.build_planted_walk()
+        self.stale(["lane", "west"])
+        self.build(self.plan())
+        self.road([], name="west", extra="remove = yes")
+        self.stale(["lane", "west"])
+        self.build(self.plan())
+        at = (46, 65, 35)
+        self.assertEqual(read(self.capture(), at)["block"], "minecraft:air")
+        cells, claims = handover(self.payloads("lane")[0])
+        self.assertEqual(cells[at][0], 1)
+        self.assertEqual(claims[at], (0, ("minecraft:grass", {})))
+        self.road([], extra="remove = yes")
+        self.stale(["lane", "west"])
+        self.build(self.plan(["west"]))
+        self.assertEqual(read(self.capture(), at), read(original, at))
+
+    def test_single_plants_above_lane_edges_stay_clear(self):
+        registry = terrain.registry()
+        registry["blocks"]["minecraft:grass"] = registry["blocks"]["minecraft:air"]
+        original = self.capture()
+        plants = [(x, 65, 35) for x in (37, 38, 40, 42, 43)]
+        for at in plants:
+            put(original, at, "grass")
+        self.registry, self.snapshot = save_capture(self.site, registry, original)
+        self.road([[40, 64, 12], [40, 64, 40]])
+        self.solve()
+        self.build(self.plan())
+        for _ in range(2):
+            self.solve()
+            self.settled(["lane"])
+            for at in plants:
+                self.assertEqual(read(self.capture(), at)["block"], "minecraft:air")
+        self.road([], extra="remove = yes")
+        self.solve()
+        self.build(self.plan())
+        for at in plants:
+            self.assertEqual(read(self.capture(), at), read(original, at))
+
+    def test_unbuilt_mouth_moves_across_standing_grass(self):
+        original = self.build_planted_walk(moving=True, applied=False, both=True)
+        self.solve()
+        self.solve("west")
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), (37, 65, 35))["block"], "minecraft:smooth_stone")
+        self.road([], extra="remove = yes")
+        self.road([], name="west", extra="remove = yes")
+        self.stale(["lane", "west"])
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), (37, 65, 35)), read(original, (37, 65, 35)))
+
+    def test_plain_lane_passes_its_plant_to_a_new_keeper(self):
+        registry = terrain.registry()
+        registry["blocks"]["minecraft:grass"] = registry["blocks"]["minecraft:air"]
+        original = self.capture()
+        at = (40, 65, 35)
+        put(original, at, "grass")
+        self.registry, self.snapshot = save_capture(self.site, registry, original)
+        line = [[40, 64, 12], [40, 64, 40]]
+        self.road(line)
+        self.solve()
+        self.build(self.plan())
+        self.road([], extra="remove = yes")
+        self.road(line, name="west")
+        self.solve("west")
+        self.solve()
+        self.solve("west")
+        self.settled(["lane", "west"])
+        cells, claims = handover(self.payloads("west")[0])
+        self.assertEqual(cells[at][0], 1)
+        self.assertEqual(claims[at], (0, ("minecraft:grass", {})))
+        self.road([], name="west", extra="remove = yes")
+        self.stale(["lane", "west"])
+        self.build(self.plan(["lane"]))
+        self.assertEqual(read(self.capture(), at), read(original, at))
 
     def test_a_player_block_over_the_lane_stops_the_plant_clear(self):
         self.build_planted_walk()

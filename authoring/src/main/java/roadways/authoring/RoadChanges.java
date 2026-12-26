@@ -170,7 +170,8 @@ final class RoadChanges {
     return witness != null
         && !witness.retired()
         && witness.target().equals(AIR)
-        && witness.original().property("half", "").equals("upper")
+        && (witness.original().property("half", "").equals("upper")
+            || handover.passingClear(at, witness))
         && targets.containsKey(new Position(at.x(), at.y() - 1, at.z()));
   }
 
@@ -322,6 +323,7 @@ final class RoadChanges {
     var fits = problem.namedBy(new Name("fits"));
     var ground = NaturalGround.read(problem);
     checkRestoredClearance(fits, ground);
+    verifyClearTransfers();
     for (var entry : writes.entrySet()) {
       var at = entry.getKey();
       var write = entry.getValue();
@@ -366,6 +368,26 @@ final class RoadChanges {
                 + ".");
       }
       verifyUnclaimed(at, write, own.contains(at));
+    }
+  }
+
+  /// A vacant upper layer cannot furnish an indexed builder. Check the live base and the absence of
+  /// an upper builder even when the keeper is withdrawing its entire deck.
+  private void verifyClearTransfers() {
+    for (var entry : handover.witnesses().entrySet()) {
+      var at = entry.getKey();
+      var witness = entry.getValue();
+      if (!handover.passingClear(at, witness)) {
+        continue;
+      }
+      var before = history.captured(at);
+      var below = new Position(at.x(), at.y() - 1, at.z());
+      var positions = List.of(at);
+      if (problem.ownBlocks(positions).contains(at)
+          || problem.builders(positions).containsKey(at)
+          || !handover.verifiedClear(at, before, history.captured(below))) {
+        throw missingBuilder(at, before);
+      }
     }
   }
 
