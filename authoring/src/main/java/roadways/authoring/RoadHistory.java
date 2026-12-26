@@ -430,7 +430,14 @@ final class RoadHistory {
 
   /// Use the same meeting decisions as the deck, including the other roads at a withdrawn column.
   RoadHandover meetings(RoadMeetings meetings, List<Element> types, int clearance) {
-    handover = new RoadHandover(participants, catalog, ground, this, meetings, types, clearance);
+    return meetings(meetings, types, clearance, Set.of());
+  }
+
+  /// The settled placement includes any upper layers that are absent from the bare deck.
+  RoadHandover meetings(
+      RoadMeetings meetings, List<Element> types, int clearance, Set<Position> placed) {
+    handover =
+        new RoadHandover(participants, catalog, ground, this, meetings, types, clearance, placed);
     return handover;
   }
 

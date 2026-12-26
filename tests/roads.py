@@ -31,7 +31,7 @@ def read_columns(stream):
     def token():
         return stream.read(stream.read(1)[0]).decode("ascii")
 
-    if stream.read(5) != b"AERD\x02" or word() != 6 or token() != "road":
+    if stream.read(5) != b"AERD\x02" or word() != 7 or token() != "road":
         raise AssertionError("Expected a meeting detail")
     name = token()
     if stream.read(1) != b"\x00":
@@ -53,6 +53,14 @@ def read_columns(stream):
         use = stream.read(1)[0]
         token()
         yield (x, z), (name, y, use, token())
+
+
+def pins(payload):
+    """Read each standing row directly from the published Earthworks formation."""
+    if payload[:5] != b"AEFM\x03":
+        raise AssertionError("Expected a formation carrying ground claims")
+    count, = struct.unpack_from(">i", payload, 5)
+    return [struct.unpack_from(">5i", payload, 9 + 20 * index) for index in range(count)]
 
 
 def handover(payload):
@@ -198,6 +206,206 @@ class Roads(unittest.TestCase):
                 self.road([[x, 65, 16], [x, 65, 39]])
                 self.assertIn("capture misses Position[x=16", self.solve(stop=True))
 
+    def test_handwritten_bridge(self):
+        self.cross_river(7, "std_lane", 66)
+
+    def test_handwritten_street_bridge(self):
+        self.cross_river(13, "std_street", 67)
+
+    def cross_river(self, width, kind, rail_y):
+        self.save(terrain.capture("river"))
+        kit = self.site / "data/kits/bents.aekit"
+        kit.parent.mkdir(parents=True, exist_ok=True)
+        kit.write_text("""kit bents {
+  version = 1
+  roles = {
+    leg = "minecraft:stone_bricks"
+    cap = "minecraft:polished_andesite"
+    footing = "minecraft:bricks"
+  }
+  legend = { l = leg c = cap f = footing }
+}
+""")
+        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        self.road([[12, 65, 40], [89, 65, 40]], width, kind, name="road")
+        summary = self.solve("road")
+        self.assertIn("over water at stations 24 to 55", summary)
+        self.assertIn("Needs a bridge", summary)
+        self.assertIn("No earthwork needed", summary)
+        self.check_unclaimed("stations 24 to 55", 32 * width, "road")
+
+        body = self.payloads("road")[0]
+        rows = pins(solved_payload(self.site, "road", "formation"))
+        self.assertEqual([(x, z, top) for x, z, top, _, _ in rows],
+                         [(x, z, 64) for x in range(12, 90) if not 36 <= x <= 67
+                          for z in range(40 - width // 2, 41 + width // 2)])
+        cells, claims = handover(body)
+        edges = (40 - width // 2, 40 + width // 2)
+        expected = {(x, rail_y, z) for x in range(36, 68) for z in edges}
+        self.assertEqual({at for at, (_, _, target) in cells.items()
+                          if target[0] == "minecraft:stone_brick_wall"}, expected)
+        self.assertTrue(expected <= claims.keys())
+        bridge = self.site / "arch.ae"
+        bridge.write_text('bridge arch { carries = road type = std_bents in_water = yes kit = "kits/bents.aekit" }\n')
+        self.stale(["arch"])
+        path = self.plan()
+        self.build(path)
+        summary = self.stale(["road", "arch"])["road"]
+        self.assertIn("over water at stations 24 to 55", summary)
+        self.settled(["road", "arch"])
+        bridge.unlink()
+        for file in (self.site / "data/solved").glob("arch.*"):
+            file.unlink()
+        self.check_unclaimed("stations 24 to 55", 32 * width, "road")
+
+    def check_unclaimed(self, label, count, name="lane"):
+        event = run(self.ae, self.site, "plan", *self.inputs)[-1]
+        finding, = [f for f in event["findings"] if f["code"] == "AE4173"]
+        self.assertEqual((finding["code"], finding["name"], finding["message"]),
+                         ("AE4173", name, f"No element carries this span of {name}: " + label))
+        self.assertEqual(len(finding["cells"]) + finding.get("cells_omitted", 0), count)
+        self.assertTrue(json.loads((self.site / event["path"] / "manifest.json").read_bytes())["blocking"])
+
+    def test_hanging_width_and_travel(self):
+        self.road([[20, 72, 40], [65, 72, 40]], 35)
+        self.assertIn("bridge can carry at most 33 blocks", self.solve(stop=True))
+        self.road([[20, 72, 40], [65, 72, 40]], 33)
+        self.assertIn("Needs a bridge", self.solve())
+        self.road([[20, 72, 40], [65, 72, 40]], 1, "std_path")
+        self.assertIn("no room for both railings and travel", self.solve(stop=True))
+
+    def test_tunnel_railings(self):
+        for option in ("no", "yes"):
+            with self.subTest(railings=option):
+                self.setUp()
+                (self.site / "type.ae").write_text(f"""road_type bore {{
+  tunnel_railings = {option}
+  strips = [
+    {{ name = one use = edge width = 1 paint = edge }},
+    {{ name = run use = drive paint = asphalt }},
+    {{ name = two use = edge width = 1 paint = edge }}
+  ]
+}}
+""")
+                self.road([[20, 54, 40], [35, 54, 40]], 7, "bore")
+                self.assertIn("through high ground at stations 0 to 15", self.solve())
+                self.check_unclaimed("stations 0 to 15", 16 * 7)
+                cells, _ = handover(self.payloads("lane")[0])
+                rails = {at for at, (_, _, target) in cells.items()
+                         if target[0] == "minecraft:stone_brick_wall"}
+                expected = {(x, 55, z) for x in range(20, 36) for z in (37, 43)}
+                self.assertEqual(rails, expected if option == "yes" else set())
+
+    def test_bored_tunnel_claims_a_road_through_rock(self):
+        self.road([[20, 52, 40], [35, 52, 40]], 7, "std_lane")
+        self.assertIn("through high ground at stations 0 to 15", self.solve())
+        kit = self.site / "data/kits/bore.aekit"
+        kit.parent.mkdir(parents=True, exist_ok=True)
+        kit.write_text("""kit bore {
+  version = 1
+  roles = {
+    lining = "minecraft:stone_bricks"
+    invert = "minecraft:bricks"
+    tunnel_rib = "minecraft:polished_andesite"
+    portal = "minecraft:smooth_stone"
+    lamp_light = "minecraft:white_concrete"
+  }
+  legend = { l = lining i = invert r = tunnel_rib p = portal b = lamp_light }
+}
+""")
+        (self.site / "tube.ae").write_text('tunnel tube { carries = lane kit = "kits/bore.aekit" }\n')
+        self.stale(["tube"])
+        self.build(self.plan())
+        self.assertIn("through high ground at stations 0 to 15", self.stale(["lane", "tube"])["lane"])
+        self.settled(["lane", "tube"])
+
+    def test_railings_on_a_rising_slant(self):
+        self.road([[12, 72, 12], [48, 75, 36]])
+        self.assertIn("Needs a bridge", self.solve())
+        cells, _ = handover(self.payloads("lane")[0])
+        rails = {at for at, (_, _, target) in cells.items()
+                 if target[0] == "minecraft:stone_brick_wall"}
+        self.assertTrue({(14, 73, 10), (10, 73, 14), (50, 76, 34), (46, 76, 38)} <= rails)
+        self.assertEqual(len(rails), 98)
+        self.assertGreater(len({y for _, y, _ in rails}), 2)
+        self.assertTrue(any(cells[x, y - 1, z][2][0] == "minecraft:polished_andesite_slab"
+                            for x, y, z in rails))
+        for x, y, z in rails:
+            self.assertIn((x, y - 1, z), cells)
+            self.assertNotIn((x, y + 1, z), cells)
+
+    def test_hanging_roads_open_the_seam(self):
+        self.road([[12, 72, 40], [48, 72, 40]])
+        self.road([[12, 72, 47], [48, 72, 47]], name="east")
+        for name, z in (("lane", 37), ("east", 50)):
+            self.solve(name)
+            cells, _ = handover(self.payloads(name)[0])
+            rails = {at for at, (_, _, target) in cells.items()
+                     if target[0] == "minecraft:stone_brick_wall"}
+            self.assertEqual(rails, {(x, 73, z) for x in range(12, 49)})
+
+    def test_hanging_crossing_skips_lost_columns_and_opens_both_rims(self):
+        self.road([[12, 72, 40], [64, 72, 40]])
+        self.road([[40, 72, 12], [40, 72, 64]], 13, "std_street", name="east")
+        self.stale(["east", "lane"])
+        for name, expected in (("lane", {(x, 73, z) for x in range(12, 65)
+                                          if not 33 <= x <= 47 for z in (37, 43)}),
+                               ("east", {(x, 74, z) for z in range(12, 65)
+                                          if not 36 <= z <= 44 for x in (34, 46)})):
+            cells, _ = handover(self.payloads(name)[0])
+            self.assertEqual({at for at, (_, _, target) in cells.items()
+                              if target[0] == "minecraft:stone_brick_wall"}, expected)
+        event = run(self.ae, self.site, "plan", *self.inputs)[-1]
+        spans = [f for f in event["findings"] if f["code"] == "AE4173"]
+        self.assertEqual({f["name"] for f in spans}, {"lane", "east"})
+        self.assertEqual(sum(len(f["cells"]) + f.get("cells_omitted", 0) for f in spans),
+                         53 * (7 + 13) - 7 * 13)
+
+    def test_hanging_runs_keep_the_standing_dip_and_original_bearings(self):
+        capture = self.capture()
+        for index, chunk in enumerate(capture["chunks"]):
+            cx, cz = chunk["chunk"]
+            if cx == 1 and cz == 1:
+                capture["chunks"][index] = terrain.chunk(
+                    cx, cz, lambda x, z: (58 if x in (16, 18) else 59 if x == 17 else 64, None))
+        self.save(capture)
+        self.road([[12, 65, 20], [25, 65, 20]])
+        summary = self.solve()
+        self.assertIn("over low ground at station 4", summary)
+        self.assertIn("over low ground at station 6", summary)
+        self.assertIn("Fill 35 blocks", summary)
+        rows = pins(solved_payload(self.site, "lane", "formation"))
+        self.assertEqual([(x, z) for x, z, _, _, _ in rows],
+                         [(x, z) for x in range(12, 26) if x not in (16, 18) for z in range(17, 24)])
+        self.assertIn("Maximum fill 6 blocks. Maximum cut 8 blocks.", summary)
+        cells, _ = handover(self.payloads("lane")[0])
+        self.assertEqual({at for at, (_, _, target) in cells.items()
+                          if target[0] == "minecraft:stone_brick_wall"},
+                         {(x, 66, z) for x in (16, 18) for z in (17, 23)})
+        event = run(self.ae, self.site, "plan", *self.inputs)[-1]
+        spans = [f for f in event["findings"] if f["code"] == "AE4173"]
+        self.assertEqual({f["message"] for f in spans},
+                         {"No element carries this span of lane: station " + n for n in ("4", "6")})
+        for x in (16, 17, 18):
+            for y in range(59, 65):
+                put(capture, (x, y, 20), "dirt")
+        self.save(capture)
+        self.assertEqual(self.solve(), summary)
+
+    def test_fitted_fill_does_not_move_the_hanging_boundary(self):
+        self.road([[12, 72, 20], [25, 72, 20]])
+        (self.site / "settings.ae").write_text("settings roadways { max_fill = 8 }\n")
+        (self.site / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [1,48,1] max = [80,94,80] } }] "
+            "fill_slope = 1 cut_slope = 1 replant = none fits = [lane] }\n")
+        first = self.stale(["lane", "grade"])["lane"]
+        self.assertIn("Needs an earthwork", first)
+        self.build(self.plan())
+        self.assertEqual(self.stale(["lane", "grade"])["lane"], first)
+        (self.site / "settings.ae").write_text("settings roadways { max_fill = 7 }\n")
+        self.assertIn("over low ground at stations 0 to 13", self.solve())
+        self.assertFalse(pins(solved_payload(self.site, "lane", "formation")))
+
     def test_water_at_a_new_station(self):
         registry = terrain.registry()
         registry["blocks"]["minecraft:seagrass"] = registry["blocks"]["minecraft:air"]
@@ -209,7 +417,8 @@ class Roads(unittest.TestCase):
                 capture = self.capture()
                 put(capture, (15, 65, 12), block, **props)
                 self.save(capture)
-                self.assertIn("over water at station 3", self.solve(stop=True))
+                self.assertIn("over water at station 3", self.solve())
+                self.check_unclaimed("station 3", 7)
 
     def test_repeat_lowered_road_before_apply(self):
         self.road([[12, 65, 20], [42, 65, 20]])
@@ -416,7 +625,7 @@ class Roads(unittest.TestCase):
         self.road([[14, 64, 50], [50, 66, 50], [80, 66, 71]], radius=[20])
         self.assertIn("Steepest climb 2/37", self.solve())
         detail = solved_payload(self.site, "lane", "detail")
-        self.assertEqual(detail[:9], b"AERD\x02\x00\x00\x00\x06")
+        self.assertEqual(detail[:9], b"AERD\x02\x00\x00\x00\x07")
         # The lane header has no followed plan. Its 88 stations each take 18 bytes.
         self.assertEqual(detail[237:241], (88).to_bytes(4))
         start = 241 + 88 * 18
@@ -1846,7 +2055,8 @@ road_type narrow {
 
     def test_limits_and_missing_kit_role(self):
         self.road([[12, 80, 12], [25, 80, 12]])
-        self.assertIn("over low ground at stations 0 to 13", self.solve(stop=True))
+        self.assertIn("over low ground at stations 0 to 13", self.solve())
+        self.check_unclaimed("stations 0 to 13", 14 * 7)
         self.road([[12, 65, 12], [25, 65, 12]], width=9223372036854775807)
         self.assertIn("width", self.solve(stop=True))
         self.road([[12, 65, 12], [25, 65, 12]], extra='kit = "kits/short.aekit"')

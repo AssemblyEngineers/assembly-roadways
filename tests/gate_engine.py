@@ -47,6 +47,9 @@ def accept_offer(site, name, offer):
         if changes[-1]["directory"] == "data/stores/earthworks":
             store = ("earthworks", (name + "/ground.aeground",))
             accept(site, offer, name, "solved", design, store)
+        elif changes[-1]["directory"] == "data/stores/urban_infrastructure":
+            store = ("urban_infrastructure", (name + "/ground.aeground",))
+            accept(site, offer, name, ("solved", "formation"), design, store)
         else:
             primary = Path(unquote(urlsplit(changes[0]["newUri"]).path)).suffix
             members = ("solved", "formation") if primary == ".solved" else ROAD_MEMBERS

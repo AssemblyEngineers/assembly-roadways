@@ -3,8 +3,8 @@
 Roadways is an Assembly Engine component for roads, streets, paths and the places where they meet.
 The Engine reads roads, junctions, interchanges, their types and the `roadways` settings.
 The library supplies six road types and the default plain kit. The road solver lays
-standing roads, including crossings, T intersections and ramps. It stops at a stretch
-that hangs or a meeting with insufficient clearance. The junction solver lays
+roads, including crossings, T intersections and ramps. It marks hanging stretches
+for bridges and tunnels and stops at meetings with insufficient clearance. The junction solver lays
 unmarked meetings with rounded curbs and sidewalks. Interchange planning is
 still to come.
 
@@ -226,7 +226,7 @@ the survey stops and names the conflicting ground. It also stops on missing
 capture data or a grid without dry bearing ground.
 
 The review names streets over water or without bearing ground that need bridges.
-The standing road solver stops on such stretches. Check each street's type and
+Add a bridge for each hanging stretch. Check each street's type and
 width in the design and include a fitted earthwork wherever the road review
 calls for one. A request can propose up to 1,024 streets and read up to 1,048,576
 street columns counting overlaps, with a limit of 16,777,216 block reads.
@@ -254,17 +254,36 @@ up the site. See [Saved roads and ground](docs/formats.md) for the formats and r
 The review gives the walked length in blocks between stations, the smallest turn radius
 and the steepest absolute grade between corners. A station stands where the first bearing
 block is at most `max_fill` blocks below or `max_cut` blocks above the deck. Water or ground
-outside those limits stops the solve and names the stretch.
+outside those limits makes the station hang. A dry dip within the limits can take fill
+even for a single station. Consecutive stations with the same reason make one stretch.
+A station between two stretches keeps its pin if it stands.
+
+Write a bridge for low ground or water, or a tunnel for high ground. For example, a
+bridge below a road named `river_road` can use this design.
+
+```ae
+bridge crossing {
+  carries = river_road
+  type = std_bents
+  in_water = yes
+}
+```
+
+Solve the road before the bridge. A plan with a missing carrier reports AE4173 for
+each uncovered stretch and names its stations. A bridge can carry up to 33 blocks
+of width. Leave room for the railing on both outer edges above the strip and step.
+The railing opens at a joining road and along a shared edge. A tunnel uses railings
+only when its road type sets `tunnel_railings = yes`.
 
 The fill and cut counts estimate the change from the original bearing surface to the pin
-one block below the deck in each column. They use the first survey at stations and the
+one block below the deck in each standing column. They use the first survey at stations and the
 saved column runs elsewhere. Cut includes the blocks the deck replaces, up through any
 raised strip or step. The review shows how many of the cut blocks the deck replaces.
 A road flush with the ground can replace the topsoil without an earthwork when the block
 below supports it. A road one block above solid ground already rests on it.
 
 The road needs an earthwork if the bearing surface lies below the pin or ground stands
-above the deck's highest layer in any column. The clearance check can also find new rock
+above the deck's highest layer in a standing column. The clearance check can also find new rock
 above a built road. The review calls for a cut there while retaining the first survey's
 counts. List the road in the earthwork's `fits` and solve it after accepting
 the road. Earthworks also grades the surroundings. Without that work, an unsupported deck
@@ -301,6 +320,7 @@ the affected place. A median can separate two continuous groups of lanes.
 
 | Check | Stop and what to do |
 | --- | --- |
+| Span coverage | Each winning hanging base needs one labeled span and no pin. Each winning standing base needs one pin and no span. Check the station heights and solve again. |
 | Connected lanes and walk surfaces | A gap, curb or non-bearing block such as a torch breaks the surface. Check the `drive` strips, or the `walk` strips on a road without drive, and use paving or steps for their kit paint. |
 | Steps between neighboring lanes | The walking surfaces of two lanes sharing a side differ by more than one block. The height includes layers such as slabs, carpet and snow. A wall or fence can rise a block and a half. Lengthen the climb or adjust the corner heights and strip raises. |
 | Clear height | A block stands within `clear_over_road` above a lane or a walk, including the last block of that height. Move the obstruction, adjust the line and strips or fit an earthwork to cut dry ground. |

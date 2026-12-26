@@ -49,7 +49,8 @@ final class RoadHandover {
       RoadHistory history,
       RoadMeetings meetings,
       List<Element> types,
-      int clearance) {
+      int clearance,
+      Set<Position> placed) {
     this.catalog = catalog;
     this.ground = ground;
     full = history.full();
@@ -57,6 +58,12 @@ final class RoadHandover {
     subject = new Name(participants.junction() ? "at" : "line");
     var relevant = relevantPositions(meetings);
     coverage = meetings.coverage(relevant, clearance, clearances);
+    for (var at : relevant) {
+      if (placed.contains(at)) {
+        coverage.put(at, road);
+        clearances.remove(at);
+      }
+    }
     retainPlantClears(relevant, history);
     active.addAll(meetings.activeJunctions());
     if (meetings.deck() != null) {
