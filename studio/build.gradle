@@ -41,6 +41,14 @@ def available = {
 tasks.named('compileHostTestJava') { onlyIf { available() } }
 
 def screenshots = layout.buildDirectory.dir('screenshots')
+def gridFixture = layout.buildDirectory.dir('grid-fixture')
+tasks.register('gridFixture', Exec) {
+    workingDir rootProject.projectDir
+    commandLine 'python3', '-E', '-B', 'studio/src/hostTest/grid.py', gridFixture.get().asFile
+    inputs.files('src/hostTest/grid.py', rootProject.file('tests/capture.py'),
+        rootProject.file('tests/proof/terrain.py'))
+    outputs.dir(gridFixture)
+}
 def hostCheck = { Test task ->
     task.group = 'verification'
     task.dependsOn ':fixtureSite'
@@ -53,6 +61,8 @@ def hostCheck = { Test task ->
     task.systemProperty 'roadways.ae', new File(rootProject.runtimeDirectory, 'ae').absolutePath
     task.systemProperty 'roadways.jar', rootProject.componentJar.get().asFile.absolutePath
     task.systemProperty 'roadways.screenshots', screenshots.get().asFile.absolutePath
+    task.systemProperty 'roadways.grid', gridFixture.get().asFile.absolutePath
+    task.systemProperty 'roadways.gridScript', file('src/hostTest/grid.py').absolutePath
     task.onlyIf { available() }
     task.outputs.upToDateWhen { false }
 }
@@ -62,10 +72,12 @@ tasks.register('studioDiscoveryTest', Test) {
 }
 tasks.register('studioHostTest', Test) {
     hostCheck(it)
+    dependsOn 'gridFixture'
     filter { excludeTestsMatching '*ScreenshotTest' }
 }
 tasks.register('studioScreenshots', Test) {
     hostCheck(it)
+    dependsOn 'gridFixture'
     filter { includeTestsMatching '*ScreenshotTest' }
     doFirst { screenshots.get().asFile.deleteDir() }
 }

@@ -371,7 +371,7 @@ or `build`. The `assemble` task builds the component without a runtime. The buil
 | Repository | Packages |
 | --- | --- |
 | Assembly Engine | `extension-api:0.5.25`, `authoring-api:0.2.10` |
-| Assembly Studio | `studio-api:2.1.0`, `studio-testkit:2.1.0` (tests only) |
+| Assembly Studio | `studio-api:2.2.0`, `studio-testkit:2.2.0` (tests only) |
 | Earthworks | `earthworks-authoring:0.1.4`, `earthworks:0.1.4` (offline site) |
 | Urban Infrastructure | `urban-infrastructure:0.0.0-8c2e5650`, `urban-infrastructure-authoring:0.0.0-8c2e5650` |
 
@@ -420,7 +420,8 @@ To prepare the directory from source, use the following commands from a fresh Ro
 checkout. Each build stages packages in its own checkout. The final build uses the combined
 repository. Earthworks 0.1.4 itself builds against authoring API 0.2.7 and Studio API 2.0.0.
 Stage these first from separate worktrees, then stage the current APIs for Roadways.
-Earthworks needs the older Studio testkit only for its own tests.
+Earthworks needs the older Studio testkit only for its own tests. Urban Infrastructure
+builds against Studio 2.1.0. Roadways uses Studio 2.2.0 for the street grid question.
 
 ```sh
 set -e
@@ -432,13 +433,15 @@ stage_sources() {
   git -C "$sources/$1" checkout --detach "$2"
 }
 stage_sources assembly-engine f8a2aaee2e65e1613f35838e6cf8bea31e39b045
-stage_sources assembly-studio 021b0b5ad0e017de929ab57337d5f86203d51178
+stage_sources assembly-studio b6c818cc4692bb92b006a80e530fb9311e8fb680
 stage_sources assembly-earthworks a0c3342b19a07b001dbb4b143f80ebf743af0b57
 stage_sources assembly-urban-infrastructure 8c2e5650276b5ef0b60d606572cf440ccc9c10e1
 git -C "$sources/assembly-engine" worktree add --detach "$sources/earthworks-engine" \
   1b225d8047dc5c65b13a851f097a88a23624b4f0
 git -C "$sources/assembly-studio" worktree add --detach "$sources/earthworks-studio" \
   ae387f3a399f6bd1e91e95625b2bec723359d9fc
+git -C "$sources/assembly-studio" worktree add --detach "$sources/infrastructure-studio" \
+  021b0b5ad0e017de929ab57337d5f86203d51178
 
 stage_apis() {
   (
@@ -452,6 +455,7 @@ stage_apis earthworks-engine/engine publishAllPublicationsToStagingRepository
 stage_apis earthworks-studio :studio-api:publishAllPublicationsToStagingRepository
 stage_apis assembly-earthworks -PapiRepository="$maven" publishAllPublicationsToStagingRepository
 stage_apis assembly-engine/engine publishAllPublicationsToStagingRepository
+stage_apis infrastructure-studio publishAllPublicationsToStagingRepository
 stage_apis assembly-studio publishAllPublicationsToStagingRepository
 stage_apis assembly-urban-infrastructure -PapiRepository="$maven" -Pversion=0.0.0-8c2e5650 \
   publishAllPublicationsToStagingRepository
@@ -757,10 +761,25 @@ changes. Current results show the tightest curve and steepest climb. If the save
 detail is damaged or unreadable, the Inspector offers recovery steps and keeps Type
 and Solve available.
 
+## Survey a grid in Studio
+
+Choose Street grid in the Roadways toolbar or command palette. Enter the names of
+road types in the design or a locked library. The initial values match the six by
+six example above. Choose Draw box and mark an empty area. For the example, type
+`11, 50, 11` as the first corner and enter 113, 113 and 31 for the width, length
+and height. Run the survey and compare the proposed streets with the site in Review.
+Use Top at the reported road level to see the full widths. If the survey stops,
+use Show to locate the problem. Studio offers the last confirmed settings again
+until you close the site. Accept the roads, then use Solve stale to solve them
+together and review the results.
+
+## Check Studio
+
 Run the headless checks with `./gradlew --max-workers=4 :studio:check`. To test the
-installed host, build `:installDist` in the Studio checkout at the revision in
-`gradle/engine-runtime.json`. With the pinned Engine runtime and dependencies above,
-run these checks from Roadways.
+installed host, build `:installDist` in the Studio 2.2.0 checkout at
+`b6c818cc4692bb92b006a80e530fb9311e8fb680`. The separate Studio installer pin
+in `gradle/engine-runtime.json` supplies the Engine runtime. With that runtime
+and the dependencies above, run these checks from Roadways.
 
 ```sh
 ./gradlew --max-workers=4 -PstudioCheckout=../assembly-studio :studio:studioDiscoveryTest :studio:studioHostTest :studio:studioScreenshots

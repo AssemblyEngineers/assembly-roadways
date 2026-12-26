@@ -5,13 +5,37 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from capture import flat_ground, replay, replay_with_tick, save
-from runtime import (MODULES, PACK, PIN, infrastructure_version, sha, validate_pin,
+from runtime import (MODULES, PACK, PIN, infrastructure_version, sha, validate_components, validate_pin,
                      validate_runtime, validate_sources)
 
 
 class Pins(unittest.TestCase):
+    def test_each_installed_component_keeps_its_own_api_levels(self):
+        with tempfile.TemporaryDirectory() as folder:
+            earth = Path(folder) / "earthworks.jar"
+            urban = Path(folder) / "urban-infrastructure.jar"
+
+            def component(path, version, authoring, studio):
+                with ZipFile(path, "w") as jar:
+                    jar.writestr("META-INF/MANIFEST.MF", f"Implementation-Version: {version}\n")
+                    jar.writestr("component.json", json.dumps({
+                        "api": "0.5.25", "authoring": {"api": authoring}, "studio": {"api": studio},
+                    }))
+
+            component(earth, PIN["earthworks"], "0.2.7", "2.0.0")
+            component(urban, infrastructure_version(PIN), "0.2.10", "2.1.0")
+            validate_components(earth, urban)
+            component(urban, infrastructure_version(PIN), "0.2.10", "2.2.0")
+            with self.assertRaisesRegex(ValueError, "studio API mismatch in urban-infrastructure"):
+                validate_components(earth, urban)
+            component(urban, infrastructure_version(PIN), "0.2.10", "2.1.0")
+            component(earth, PIN["earthworks"], "0.2.10", "2.0.0")
+            with self.assertRaisesRegex(ValueError, "authoring API mismatch in earthworks"):
+                validate_components(earth, urban)
+
     def test_installation_detects_changed_and_unlisted_jars(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

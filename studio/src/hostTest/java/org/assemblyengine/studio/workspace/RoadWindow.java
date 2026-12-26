@@ -23,20 +23,30 @@ import org.assemblyengine.studio.extensions.ModuleContext;
 import org.assemblyengine.studio.settings.StudioPreferences;
 import org.assemblyengine.studio.theme.StudioTheme;
 import org.assemblyengine.studio.theme.Theme;
+import org.assemblyengine.studio.ui.DialogScaffold;
 
 /// The installed Studio workspace, on an isolated fixture with its own preferences and capture.
 final class RoadWindow implements AutoCloseable {
   final Path site;
   final WorkspaceView view;
   final List<String> modules = new ArrayList<>();
+  DialogScaffold question;
 
   RoadWindow(Path temporary, Theme theme) throws Exception {
     this(temporary, theme, false);
   }
 
   RoadWindow(Path temporary, Theme theme, boolean reopen) throws Exception {
+    this(temporary, theme, reopen, false);
+  }
+
+  static RoadWindow grid(Path temporary, Theme theme) throws Exception {
+    return new RoadWindow(temporary, theme, false, true);
+  }
+
+  private RoadWindow(Path temporary, Theme theme, boolean reopen, boolean grid) throws Exception {
     site = temporary.resolve("site");
-    if (!reopen) install(site);
+    if (!reopen) install(site, grid);
     var model = DemoSite.openLocal(site);
     var preferences =
         new StudioPreferences(
@@ -58,7 +68,8 @@ final class RoadWindow implements AutoCloseable {
             (title, dialog) -> {},
             null,
             null,
-            (name, fingerprint) -> modules.add(name));
+            (name, fingerprint) -> modules.add(name),
+            dialog -> question = dialog);
     view =
         edt(() -> {
           StudioTheme.install(theme);
@@ -76,20 +87,30 @@ final class RoadWindow implements AutoCloseable {
     await(() -> view.extensionSession().loadedModules().size() == 3, "three modules");
     SwingUtilities.invokeAndWait(() -> view.editorPanel().open(Path.of("roads.ae")));
     await(() -> view.editorPanel().openDesignText(Path.of("roads.ae")).isPresent(), "design file");
+    if (grid) await(() -> model.lsp().designCurrent(), "checked grid site");
   }
 
-  private static void install(Path site) throws Exception {
+  private static void install(Path site, boolean grid) throws Exception {
     Path fixture = Path.of(System.getProperty("roadways.site"));
+    copy(fixture, site, grid);
+    if (grid) copy(Path.of(System.getProperty("roadways.grid")), site, false);
+    Files.delete(site.resolve("first.ae"));
+    Files.delete(site.resolve("second.ae"));
+    Files.writeString(site.resolve("roads.ae"), "# Roads\n");
+  }
+
+  private static void copy(Path fixture, Path site, boolean replaceGround) throws Exception {
     try (var files = Files.walk(fixture)) {
       for (Path path : files.toList()) {
-        var target = site.resolve(fixture.relativize(path));
+        var relative = fixture.relativize(path);
+        if (replaceGround
+            && (relative.startsWith(".ae/snapshots") || relative.equals(Path.of("site.ae"))))
+          continue;
+        var target = site.resolve(relative);
         if (Files.isDirectory(path)) Files.createDirectories(target);
         else Files.copy(path, target);
       }
     }
-    Files.delete(site.resolve("first.ae"));
-    Files.delete(site.resolve("second.ae"));
-    Files.writeString(site.resolve("roads.ae"), "# Roads\n");
   }
 
   static String action(String id) {
@@ -103,7 +124,11 @@ final class RoadWindow implements AutoCloseable {
   }
 
   void await(Callable<Boolean> condition, String description) throws Exception {
-    long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    await(condition, description, 5);
+  }
+
+  void await(Callable<Boolean> condition, String description, int seconds) throws Exception {
+    long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
     while (!edt(condition)) {
       if (System.nanoTime() >= until) {
         throw new AssertionError(
@@ -209,13 +234,19 @@ final class RoadWindow implements AutoCloseable {
   }
 
   BufferedImage picture() throws Exception {
+    return picture(view);
+  }
+
+  static BufferedImage picture(JComponent component) throws Exception {
     return edt(() -> {
-      layout(view);
-      layout(view);
-      var image = new BufferedImage(view.getWidth(), view.getHeight(), BufferedImage.TYPE_INT_RGB);
+      layout(component);
+      layout(component);
+      var image =
+          new BufferedImage(
+              component.getWidth(), component.getHeight(), BufferedImage.TYPE_INT_RGB);
       var graphics = image.createGraphics();
       try {
-        view.paint(graphics);
+        component.paint(graphics);
       } finally {
         graphics.dispose();
       }

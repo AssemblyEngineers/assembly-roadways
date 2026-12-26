@@ -120,7 +120,7 @@ class RoadwaysStudioTest {
   void offersTheCommandsAndRunsTheSelectedKitAndSolvers() throws Exception {
     onUi(() -> {
       assertEquals(
-          List.of("type", "kit", "solve", "solve-stale"),
+          List.of("street-grid", "type", "kit", "solve", "solve-stale"),
           context.actions().stream().map(Contributions.Action::id).toList());
       assertTrue(context.actionUnavailableReason("solve").isPresent());
       assertTrue(context.pictures("road", "type"));

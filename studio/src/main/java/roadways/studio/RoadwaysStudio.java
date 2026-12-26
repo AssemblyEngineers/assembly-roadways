@@ -18,6 +18,7 @@ public final class RoadwaysStudio implements StudioModule {
   private Registration pictures = () -> {};
   private StudioContext context;
   private RoadSolves solves;
+  private GridSurvey grid;
   private RoadInspector inspector;
   private RoadTypes types = new RoadTypes();
   private RoadSelection road;
@@ -30,6 +31,8 @@ public final class RoadwaysStudio implements StudioModule {
     try {
       solves = new RoadSolves(context.jobs(), context.background(), this::publish);
       registrations.push(solves);
+      grid = new GridSurvey(context, () -> types, this::busyReason);
+      registrations.push(grid);
       inspector = new RoadInspector(context, solves);
       registrations.push(
           context.inspector(
@@ -59,6 +62,13 @@ public final class RoadwaysStudio implements StudioModule {
                 "road",
                 Optional::empty,
                 true)));
+    action(
+        "street-grid",
+        "Street grid",
+        "Set the spacing and road types, then draw an empty box to survey for new streets.",
+        "grid",
+        this::busyReason,
+        grid::ask);
     action(
         "type",
         "Type",
@@ -90,7 +100,9 @@ public final class RoadwaysStudio implements StudioModule {
     registrations.push(
         context.toolbar(
             new Contributions.ToolbarGroup(
-                "roads", "Roadways", List.of("road", "type", "kit", "solve", "solve-stale"))));
+                "roads",
+                "Roadways",
+                List.of("road", "street-grid", "type", "kit", "solve", "solve-stale"))));
   }
 
   private void action(
@@ -113,6 +125,7 @@ public final class RoadwaysStudio implements StudioModule {
   }
 
   private Optional<String> busyReason() {
+    if (grid.busy()) return Optional.of("Finish the street grid survey and review first.");
     return solves.busy()
         ? Optional.of("Finish the current solve and review first.")
         : Optional.empty();
@@ -180,6 +193,7 @@ public final class RoadwaysStudio implements StudioModule {
       previous.close();
     }
     types = next;
+    context.refreshActionAvailability();
     if (!reading) return;
     var files = context.siteFiles();
     read =

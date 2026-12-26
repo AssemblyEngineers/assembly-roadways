@@ -32,7 +32,7 @@ class RoadDiscoveryTest {
       var groups = RoadWindow.edt(() -> window.view.workspaceToolbar().extensionGroups());
       assertEquals("Roadways", groups.getLast().title());
       var actions =
-          List.of("road", "type", "kit", "solve", "solve-stale").stream()
+          List.of("road", "street-grid", "type", "kit", "solve", "solve-stale").stream()
               .map(RoadWindow::action)
               .toList();
       assertEquals(

@@ -93,10 +93,13 @@ def validate_sources(engine, studio, infrastructure, pin=PIN):
 
 
 def validate_components(earthworks, infrastructure):
-    """Check the actual component jars, including the API levels supplied by Infrastructure."""
+    """Check each installed component against the API levels of its pinned release."""
     roadways = json.loads((ROOT / "component.json").read_bytes())
-    versions = [(earthworks, PIN["earthworks"]), (infrastructure, infrastructure_version(PIN))]
-    for jar, version in versions:
+    versions = [
+        (earthworks, PIN["earthworks"], "0.2.7", "2.0.0"),
+        (infrastructure, infrastructure_version(PIN), roadways["authoring"]["api"], "2.1.0"),
+    ]
+    for jar, version, authoring, studio in versions:
         with ZipFile(jar) as archive:
             manifest = archive.read("META-INF/MANIFEST.MF").decode().splitlines()
             if "Implementation-Version: " + version not in manifest:
@@ -104,10 +107,9 @@ def validate_components(earthworks, infrastructure):
             descriptor = json.loads(archive.read("component.json"))
             if descriptor["api"] != roadways["api"]:
                 raise ValueError(f"Extension API mismatch in {jar.name}")
-            if jar == infrastructure:
-                for part in ("authoring", "studio"):
-                    if descriptor[part]["api"] != roadways[part]["api"]:
-                        raise ValueError(f"{part} API mismatch in {jar.name}")
+            for part, api in (("authoring", authoring), ("studio", studio)):
+                if descriptor[part]["api"] != api:
+                    raise ValueError(f"{part} API mismatch in {jar.name}")
 
 
 if __name__ == "__main__":
