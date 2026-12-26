@@ -98,36 +98,49 @@ final class JunctionFittings {
         });
   }
 
-  /// Find the first exterior strip beyond travel. A walk-only arm has to supply an edge.
+  /// Search the actual station band outward from the travel envelope. On a slant the nearest
+  /// nominal offset may belong to a different station. A walk-only arm needs an exterior edge.
   private Column base(Arm arm, int station, boolean right, Name part) {
     var road = arm.road();
     var center = road.stations().get(station);
     var use = road.strips().stream().anyMatch(s -> s.use() == Use.DRIVE) ? Use.DRIVE : Use.WALK;
-    var facing = JunctionOutlineRoad.Section.of(road.stripsAt(station), use).facing(right);
-    if (facing.size() < 2 || use == Use.WALK && facing.get(1).use() != Use.EDGE) {
-      throw fail(part, center, "needs an exterior edge or walk on road " + road.name().text());
+    var section = JunctionOutlineRoad.Section.of(road.stripsAt(station), use);
+    if (section.last() < section.first()) {
+      throw fail(part, center, "has no travel strip on road " + road.name().text());
     }
-    var border = facing.get(1);
-    long offset = right ? border.offset() : border.offset() + border.width() - 1;
+    var outer = section.strips().get(right ? section.last() : section.first());
+    long boundary = right ? outer.offset() + outer.width() - 1 : outer.offset();
     Column best = null;
+    long closest = Long.MAX_VALUE;
     long nearest = Long.MAX_VALUE;
     for (var column : outline.columns()) {
       limit.poll();
-      if (column.road() == road
-          && column.station() == station
-          && column.offset() == offset
-          && column.original().isPresent()) {
-        long distance = JunctionOutline.distance(center, column.at());
-        if (distance < nearest) {
-          nearest = distance;
-          best = column;
-        }
+      if (!candidate(column, road, station, use)) {
+        continue;
+      }
+      long outward = right ? column.offset() - boundary : boundary - column.offset();
+      if (outward <= 0 || outward > closest) {
+        continue;
+      }
+      long distance = JunctionOutline.distance(center, column.at());
+      // The outline already visits smaller z, then smaller x first.
+      if (outward < closest || distance < nearest) {
+        closest = outward;
+        nearest = distance;
+        best = column;
       }
     }
     if (best == null) {
       throw fail(part, center, "has no supporting column on road " + road.name().text());
     }
     return best;
+  }
+
+  private static boolean candidate(Column column, RoadDeck road, int station, Use travel) {
+    return column.road() == road
+        && column.station() == station
+        && column.original().isPresent()
+        && column.strip().use() != travel;
   }
 
   /// A step of the walked line is cardinal. The part faces outward, toward the arriving driver.
@@ -154,6 +167,18 @@ final class JunctionFittings {
 
   private RoadDeck.Refusal fail(Name part, Position at, String reason) {
     return JunctionOutline.stop(
-        outline.name(), at, "Part " + part.text() + " " + reason + " at " + at + ".");
+        outline.name(),
+        at,
+        "Part "
+            + part.text()
+            + " "
+            + reason
+            + " at ("
+            + at.x()
+            + ", "
+            + at.y()
+            + ", "
+            + at.z()
+            + ").");
   }
 }

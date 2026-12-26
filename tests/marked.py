@@ -332,9 +332,30 @@ junction_type raised_crossing {
 
     def test_marked_missing_station_side(self):
         diagonal(self)
+        self.junction(["west", "lane"], BASE, design="parts = [{ part = signal back = 5 }]")
         message = self.solve_junction(stop=True)
         self.assertIn("Part signal has no supporting column on road lane", message)
-        self.assertIn("Position[x=65, y=65, z=65]", message)
+        self.assertIn("(65, 65, 65)", message)
+
+    def test_marked_empty_arriving_band_and_deeper_stop(self):
+        diagonal(self)
+        def stop(depth):
+            self.junction(["west", "lane"], BASE, design=(
+                "marks = [{ name = stop back = 5 deep = " + str(depth)
+                + " lanes = entering paint = line }]"))
+
+        stop(1)
+        message = self.solve_junction(stop=True)
+        self.assertIn("Mark stop has no selected lanes on road lane", message)
+        self.assertIn("(65, 65, 65)", message)
+        self.assertIn("setback", message)
+        stop(2)
+        self.stale(["lane", "west", "meeting"])
+        answer = self.answer()
+        stations, bands = station_bands(self.site, "lane")
+        first = stations.index((65, 65, 65))
+        self.assertFalse(set(bands[first]) & paint(answer))
+        self.assertTrue(set(bands[first - 1]) & paint(answer))
 
 
 if __name__ == "__main__":
