@@ -41,6 +41,7 @@ final class InterchangeRoads {
     checkAt(first);
     for (int i = 2; i < roads.size(); i++) {
       checkReverse(i, first);
+      checkCarriageways(i, first, clearance);
     }
   }
 
@@ -86,9 +87,7 @@ final class InterchangeRoads {
         nearest = new Crossing(i, j, one, two);
         distance = d;
       }
-      if (one.at().y() != two.at().y()) {
-        TurnFit.clear(move, one, two, clearance, a.name(), b.name());
-      }
+      checkContact(move, one, two, clearance, a, b);
     }
     if (nearest == null) {
       throw move.stop(
@@ -175,6 +174,30 @@ final class InterchangeRoads {
               + " to run in reverse on the other side of "
               + forward.name().text()
               + ".");
+    }
+  }
+
+  /// The opposing carriageways can meet away from the crossing or the ramp mouths. Check every
+  /// contact once, even when neither direction of the reverse road has a move.
+  private void checkCarriageways(int index, TurnMove move, int clearance) {
+    var forward = roads.get(index - 2);
+    var reverse = roads.get(index);
+    for (var column : forward.columns()) {
+      var peer = footprints.get(index).get(plan(column.at()));
+      if (peer != null) {
+        checkContact(move, column, peer, clearance, forward, reverse);
+      }
+    }
+  }
+
+  /// As for ordinary roads, a one-block step joins the decks. A passage needs the full space above
+  /// the lower surface, including its step or raised strip.
+  private static void checkContact(
+      TurnMove move, Column one, Column two, int clearance, RoadDeck a, RoadDeck b) {
+    long y = one.at().y();
+    long z = two.at().y();
+    if (y != z && Math.min(y, z) + 1 != Math.max(y, z)) {
+      TurnFit.clear(move, one, two, clearance, a.name(), b.name());
     }
   }
 

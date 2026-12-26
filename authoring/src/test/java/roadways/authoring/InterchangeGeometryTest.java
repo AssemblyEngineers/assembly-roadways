@@ -74,6 +74,52 @@ final class InterchangeGeometryTest {
   }
 
   @Test
+  void junctionDepartureAndArrivalUseTheArmBesideTheThroughLane() {
+    var roads = crossing(false, false);
+    var exit = pattern(List.of(move("exit", SECOND, FORWARD, FORWARD, DIRECT, 0)));
+    var entry = pattern(List.of(move("entry", FIRST, FORWARD, BACKWARD, DIRECT, 0)));
+    for (boolean right : List.of(true, false)) {
+      var start = check("junction_start", roads, exit, right).getFirst().corners().getFirst();
+      var end = check("junction_end", roads, entry, right).getFirst().corners().getLast();
+      assertTrue(right ? start.z() > 0 : start.z() < 0);
+      assertTrue(right ? end.z() > 0 : end.z() < 0);
+    }
+  }
+
+  @Test
+  void ordinaryJunctionsOnASlant() {
+    var roads = crossing(true, false);
+    var exits = pattern(List.of(move("exit", SECOND, FORWARD, FORWARD, DIRECT, 0)));
+    var entries = pattern(List.of(move("entry", FIRST, FORWARD, BACKWARD, DIRECT, 0)));
+    check("slanted_exit", roads, exits, true);
+    check("slanted_entry", roads, entries, true);
+  }
+
+  @Test
+  void leftHandDiamondAtRightAngles() {
+    check("left_diamond", crossing(false, false), pattern(direct()), false);
+  }
+
+  @Test
+  void leftHandDiamondOnASlant() {
+    check("left_slant", crossing(true, false), pattern(direct()), false);
+  }
+
+  @Test
+  void aLoneTurnCanUseEitherRoadAsItsSourceOnShortApproaches() {
+    var roads =
+        List.of(
+            road("first", 13, List.of(new Position(-200, 72, 0), new Position(200, 72, 0))),
+            road("second", 9, List.of(new Position(0, 64, -200), new Position(0, 64, 200))));
+    check("lone", roads, pattern(List.of(direct().get(1))), true);
+    check(
+        "swapped",
+        roads.reversed(),
+        pattern(List.of(move("lone", FIRST, BACKWARD, FORWARD, DIRECT, 0))),
+        true);
+  }
+
+  @Test
   void followsTheTrafficSideWithTheSameTurnNames() {
     var roads = crossing(false, false);
     var moves = pattern(List.of(direct().getFirst()));
@@ -240,7 +286,7 @@ final class InterchangeGeometryTest {
       decks.add(deck);
       levels.add(move.integer(new Name("level")));
     }
-    checkEveryPair(decks, roads.size(), levels);
+    checkEveryPair(decks, roads.size(), moves, levels);
     if (label.startsWith("trumpet")) {
       var loop = columns(decks.get(roads.size()));
       var flyover = columns(decks.getLast());
@@ -303,7 +349,7 @@ final class InterchangeGeometryTest {
     int slot = move.choice(new Name(start ? "from" : "to"));
     boolean backward = move.choice(new Name(start ? "depart" : "arrive")) == BACKWARD;
     boolean divided = slot + 2 < roads.size();
-    var parent = roads.get(backward && divided ? slot + 2 : slot);
+    var parent = roads.get(parentIndex(roads.size(), move, start));
     var mouth = start ? ramp.corners().getFirst() : ramp.corners().getLast();
     var column = columns(parent).get(plan(mouth));
     assertEquals(mouth, column.at());
@@ -315,19 +361,26 @@ final class InterchangeGeometryTest {
     checkOverlap(parent, ramp, start);
   }
 
+  private static int parentIndex(int count, RecordValue move, boolean start) {
+    int slot = move.choice(new Name(start ? "from" : "to"));
+    boolean backward = move.choice(new Name(start ? "depart" : "arrive")) == BACKWARD;
+    return backward && slot + 2 < count ? slot + 2 : slot;
+  }
+
   /// Only the joining run can touch the parent without clearance, including its outermost cells.
   private static void checkOverlap(RoadDeck parent, RoadDeck ramp, boolean start) {
     var shared = columns(parent);
-    var contacts = new HashSet<Integer>();
+    var contacts = new HashSet<Position>();
+    int last = start ? 0 : ramp.stations().size() - 1;
     for (var cell : ramp.columns()) {
       var peer = shared.get(plan(cell.at()));
       if (peer != null && cell.at().y() == peer.at().y()) {
-        contacts.add(cell.station());
+        contacts.add(plan(cell.at()));
+        last = start ? Math.max(last, cell.station()) : Math.min(last, cell.station());
       }
     }
-    int end = ramp.stations().size() - 1;
-    assertTrue(contacts.contains(start ? 0 : end));
-    int last = start ? java.util.Collections.max(contacts) : java.util.Collections.min(contacts);
+    var mouth = start ? ramp.corners().getFirst() : ramp.corners().getLast();
+    checkConnected(contacts, plan(mouth), parent, ramp);
     for (var cell : ramp.columns()) {
       if (start ? cell.station() <= last : cell.station() >= last) {
         var peer = shared.get(plan(cell.at()));
@@ -338,7 +391,32 @@ final class InterchangeGeometryTest {
     }
   }
 
-  private static void checkEveryPair(List<RoadDeck> decks, int parents, List<Long> levels) {
+  /// Walk the shared columns from the mouth. The nearest station can skip numbers on a bend, so
+  /// connectivity belongs to the actual footprint.
+  private static void checkConnected(
+      HashSet<Position> contacts, Position mouth, RoadDeck parent, RoadDeck ramp) {
+    assertTrue(contacts.remove(mouth));
+    var pending = new java.util.ArrayDeque<Position>();
+    pending.add(mouth);
+    while (!pending.isEmpty()) {
+      var p = pending.remove();
+      // Two slanted rims can share only a diagonal pair at the edge of a mouth.
+      for (int dx = -1; dx <= 1; dx++) {
+        for (int dz = -1; dz <= 1; dz++) {
+          var neighbor = new Position(p.x() + dx, 0, p.z() + dz);
+          if (contacts.remove(neighbor)) {
+            pending.add(neighbor);
+          }
+        }
+      }
+    }
+    assertTrue(
+        contacts.isEmpty(),
+        "separate junction on " + parent.name() + " for " + ramp.name() + " at " + contacts);
+  }
+
+  private static void checkEveryPair(
+      List<RoadDeck> decks, int parents, Element moves, List<Long> levels) {
     var footprints = decks.stream().map(InterchangeGeometryTest::columns).toList();
     for (int i = 0; i < decks.size(); i++) {
       for (int j = i + 1; j < decks.size(); j++) {
@@ -351,10 +429,17 @@ final class InterchangeGeometryTest {
           var label = decks.get(i).name() + " and " + decks.get(j).name() + " at " + a.at();
           if (a.at().y() == b.at().y()) {
             assertTrue(!ramps, label);
+            if (j >= parents) {
+              var move = moves.record(new Name("moves"), j - parents);
+              assertTrue(
+                  i == parentIndex(parents, move, true) || i == parentIndex(parents, move, false),
+                  label);
+            }
             continue;
           }
           var low = a.at().y() < b.at().y() ? a : b;
           var high = a == low ? b : a;
+          assertTrue(high.at().y() - low.at().y() >= 2, label);
           assertTrue(high.at().y() - low.top() > CLEARANCE, label);
           if (ramps) {
             long first = levels.get(i - parents);
