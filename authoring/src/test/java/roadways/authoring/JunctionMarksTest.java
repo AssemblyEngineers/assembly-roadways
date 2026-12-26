@@ -130,6 +130,35 @@ final class JunctionMarksTest {
   }
 
   @Test
+  void anEmptyEnteringBandNeedsAnotherSetbackButADeeperMarkCanReachTheLanes() {
+    var west = street("west", new Position(-33, 64, 7), new Position(47, 64, 7));
+    var lane = street("lane", new Position(47, 64, 47), new Position(-33, 64, -33));
+    var stop = new Mark(new Name("stop"), 5, 1, true, 1, 0, new Name("white"), 0);
+    var refusal =
+        assertThrows(
+            Refusal.class,
+            () -> outline(new JunctionStyle(List.of(stop), List.of(), 0), 4, west, lane));
+    assertTrue(refusal.getMessage().contains("Mark stop has no selected lanes on road lane"));
+    assertTrue(refusal.getMessage().contains("(24, 64, 24)"));
+    assertTrue(refusal.getMessage().contains("setback"));
+
+    var deep = new Mark(new Name("stop"), 5, 2, true, 1, 0, new Name("white"), 0);
+    var answer = outline(new JunctionStyle(List.of(deep), List.of(), 0), 4, west, lane);
+    var arm =
+        answer.arms().stream()
+            .filter(a -> a.road() == lane && a.direction() < 0)
+            .findFirst()
+            .orElseThrow();
+    var painted =
+        answer.columns().stream()
+            .filter(c -> c.road() == lane && c.paint().isPresent())
+            .map(JunctionOutline.Column::station)
+            .toList();
+    assertFalse(painted.contains(arm.station(5)));
+    assertTrue(painted.contains(arm.station(6)));
+  }
+
+  @Test
   void walkOnlyApproachesSkipEnteringMarksEvenWhenThoseWouldRunOffTheRoad() {
     var path =
         RoadDeck.lay(
