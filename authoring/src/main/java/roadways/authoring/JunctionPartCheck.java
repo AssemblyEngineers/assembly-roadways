@@ -19,6 +19,7 @@ import roadways.RoadForms;
 import roadways.authoring.JunctionMarkCheck.Surface;
 import roadways.authoring.JunctionOutline.Arm;
 import roadways.authoring.RoadDeck.Use;
+import urban_infrastructure.Solved;
 
 /// Place a fresh copy of each requested kit model. Keep its unturned offsets separate from the
 /// world cells so even a symmetric model has to agree on its origin and orientation.
@@ -35,6 +36,7 @@ final class JunctionPartCheck {
   private final Map<Name, Map<Position, Part>> models = new HashMap<>();
   private final Map<Position, JunctionDetail.Fitting> expected = new HashMap<>();
   private final List<Form> forms;
+  private final long islandRadius;
   private int remaining;
 
   JunctionPartCheck(
@@ -57,10 +59,22 @@ final class JunctionPartCheck {
     this.actual = actual;
     this.forms = forms;
     remaining = actual.size();
+    var ring = outline.style().ring();
+    islandRadius = ring == null ? 0 : ring.innerRadius();
   }
 
   /// Resolve even a model whose side or station cannot supply a footing.
   void check(Iterable<RoadDeck> roads) {
+    var ring = outline.style().ring();
+    if (ring != null && ring.centerPart().isPresent()) {
+      var name = ring.centerPart().orElseThrow();
+      models.put(name, model(name));
+      var center = outline.center();
+      var surface = surfaces.get(center);
+      var base = new Position(center.x(), surface.top(), center.z());
+      requireSupport(surface, base, name);
+      stamp(name, base, 0, true);
+    }
     for (var part : outline.style().parts()) {
       limit.poll();
       models.computeIfAbsent(part.part(), this::model);
@@ -85,11 +99,13 @@ final class JunctionPartCheck {
     if (!kit.hasPart(name)) {
       throw fail(outline.center(), "The junction kit lacks part " + name.text() + ".");
     }
+    var size = new int[1];
     var model =
         kit.part(
             name,
             (paint, block) -> {
               limit.poll();
+              limit.fittings(++size[0]);
               if (!kit.hasRole(paint) || !kit.role(paint).equals(block)) {
                 throw fail(
                     outline.center(), "The junction part has a missing or different kit role.");
@@ -128,10 +144,17 @@ final class JunctionPartCheck {
     var road = arm.road();
     int station = arm.station(request.back());
     var base = support(road, station, left, request.part());
-    var origin = new Position(base.x(), base.y() + 1, base.z());
     int turn =
         turn(road.stations().get(arm.station(request.back() - 1)), road.stations().get(station));
-    var model = models.get(request.part());
+    stamp(request.part(), base, turn, false);
+  }
+
+  /// A center model uses the same kit and fitting records as an arm. Every occupied offset, even a
+  /// high cantilever, has to project onto the last island strip.
+  private void stamp(Name name, Position base, int turn, boolean center) {
+    var origin = new Position(base.x(), base.y() + 1, base.z());
+    var model = models.get(name);
+    limit.fittings(model.size());
     remaining -= model.size();
     if (remaining < 0) {
       throw fail(origin, "The junction has missing part blocks.");
@@ -140,10 +163,22 @@ final class JunctionPartCheck {
       limit.poll();
       var offset = entry.getKey();
       var role = new Name(entry.getValue().tag());
-      var fitting = new JunctionDetail.Fitting(request.part(), origin, turn, offset, role);
-      occupy(turned(origin, offset, turn), fitting);
+      var fitting = new JunctionDetail.Fitting(name, origin, turn, offset, role);
+      var at = turned(origin, offset, turn);
+      if (center) {
+        requireIsland(at);
+      }
+      occupy(at, fitting);
     }
     forms.add(new Form.Stamp(new Anchor.At(origin), turn, model));
+  }
+
+  private void requireIsland(Position at) {
+    var ring = outline.style().ring();
+    if (!JunctionOutline.inside(site, at)
+        || ring.distance(outline.center(), at) > islandRadius * islandRadius) {
+      throw fail(at, "The center part extends beyond the last island strip.");
+    }
   }
 
   /// Use the first occupied exterior offset. Among repeated walked offsets, choose the closest
@@ -167,6 +202,11 @@ final class JunctionPartCheck {
     }
     var surface = surfaces.get(best.at());
     var base = new Position(best.at().x(), surface.top(), best.at().z());
+    requireSupport(surface, base, name);
+    return base;
+  }
+
+  private void requireSupport(Surface surface, Position base, Name name) {
     var block = actual.get(base);
     if (surface.travel
         || block == null
@@ -174,7 +214,6 @@ final class JunctionPartCheck {
         || RoadMaterials.walkingHeight(block.state()) < 16) {
       throw fail(base, "Part " + name.text() + " needs a supporting walk or edge.");
     }
-    return base;
   }
 
   private static boolean closer(
@@ -220,7 +259,10 @@ final class JunctionPartCheck {
 
   private void occupy(Position at, JunctionDetail.Fitting fitting) {
     var surface = surfaces.get(plan(at));
-    if (!JunctionOutline.inside(site, at) || surface == null || at.y() <= surface.top()) {
+    if (!JunctionOutline.inside(site, at)
+        || at.y() > Solved.MAX_HEIGHT
+        || surface == null
+        || at.y() <= surface.top()) {
       throw fail(at, "The junction part crosses the outline, deck or site bounds.");
     }
     if (surface.travel && at.y() - surface.top() <= clearance) {
