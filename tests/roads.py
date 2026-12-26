@@ -223,6 +223,41 @@ class Roads(unittest.TestCase):
         self.assertTrue(any(c["at"] == [12, 65, 17] and c["kind"] == "clear"
                             for c in planned_cells(self.plan())))
 
+    def test_new_rock_above_a_built_road_requires_a_fitted_cut(self):
+        for height in (64, 65):
+            with self.subTest(height=height):
+                self.setUp()
+                self.road([[12, height, 20], [19, height, 20]], 1, "std_path")
+                first = self.solve()
+                self.assertIn("No earthwork needed.", first)
+                self.build(self.plan())
+                capture = self.capture()
+                rock = (14, height + 1, 20)
+                put(capture, rock, "stone")
+                self.save(capture)
+                self.assertIn("blocks the walk within clear_over_road", self.solve(stop=True))
+
+                (self.site / "grade.ae").write_text(
+                    "earthwork grade { areas = [{ box = { min = [5,48,5] max = [90,84,81] } }] "
+                    "cut_slope = 1 fill_slope = 1 replant = none fits = [lane] }\n")
+                expected = first.replace("No earthwork needed.",
+                                         "Needs an earthwork. Ground above the deck must be cut.")
+                self.assertEqual(expected, self.solve())
+                self.stale(["grade"])
+                self.build(self.plan(["lane"]))
+                self.assertEqual(read(self.capture(), rock)["block"], "minecraft:air")
+                self.assertEqual(first, self.solve())
+
+    def test_retiring_deck_leaves_room_without_a_fitted_cut(self):
+        self.road([[12, 65, 20], [19, 65, 20]], 1, "std_path")
+        self.solve()
+        self.build(self.plan())
+        self.road([[12, 64, 20], [19, 64, 20]], 1, "std_path")
+        (self.site / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [5,48,5] max = [90,84,81] } }] "
+            "cut_slope = 1 fill_slope = 1 replant = none fits = [lane] }\n")
+        self.assertIn("Cut 8 blocks, all replaced by the deck. No earthwork needed.", self.solve())
+
     def test_flush_deck_replaces_topsoil_without_an_earthwork(self):
         self.road([[12, 64, 20], [19, 64, 20]], 1, "std_path")
         first = self.solve()

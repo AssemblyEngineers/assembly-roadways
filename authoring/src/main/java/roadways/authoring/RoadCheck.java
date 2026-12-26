@@ -27,6 +27,9 @@ import org.assemblyengine.extension.api.space.Position;
 
 /// Checks a road's finished blocks against the design and the captured world before any proposal.
 final class RoadCheck {
+  /// The failed rows and whether the finished road needs a fitted cut to leave room above it.
+  record Result(List<Stop> stops, boolean requiresCut) {}
+
   private static final Name LINE = new Name("line");
   private static final Name TYPE = new Name("type");
   private static final Name KIT = new Name("kit");
@@ -34,6 +37,7 @@ final class RoadCheck {
   private final Problem problem;
   private final Map<Position, LoweredCell> cells;
   private final List<Stop> stops = new ArrayList<>();
+  private boolean requiresCut;
   private final NaturalGround natural;
   private final List<Name> fitted;
   private final Map<Position, Formation.Row> pins = new LinkedHashMap<>();
@@ -74,11 +78,11 @@ final class RoadCheck {
       List<Form> forms,
       Map<Position, BlockState> declaredWaterChanges,
       Formation.Decoded formation) {
-    return check(problem, forms, declaredWaterChanges, formation, null);
+    return check(problem, forms, declaredWaterChanges, formation, null).stops();
   }
 
   /// With a finished column table, also check the ownership and connections of the joined roads.
-  static List<Stop> check(
+  static Result check(
       Problem problem,
       List<Form> forms,
       Map<Position, BlockState> declaredWaterChanges,
@@ -93,7 +97,9 @@ final class RoadCheck {
           "The road cannot be lowered ("
               + String.join(", ", refused.causes())
               + "). Check the kit blocks and keep the line and its full width inside the site.";
-      return List.of(new Stop(reason, new Box(first, first), new StopSubject(road.name(), LINE)));
+      return new Result(
+          List.of(new Stop(reason, new Box(first, first), new StopSubject(road.name(), LINE))),
+          false);
     }
 
     var check = new RoadCheck(problem, (Lowered) result, formation);
@@ -104,14 +110,14 @@ final class RoadCheck {
           band.disconnected(),
           LINE,
           "The taper leaves a disconnected column here. Lengthen the road or adjust the line and width.");
-      return List.copyOf(check.stops);
+      return new Result(List.copyOf(check.stops), false);
     }
     if (band != null && band.invalid() != null) {
       check.stop(
           band.invalid(),
           TYPE,
           "The taper is too short. Increase its length, lengthen the road or reduce the width change.");
-      return List.copyOf(check.stops);
+      return new Result(List.copyOf(check.stops), false);
     }
     if (meeting != null) {
       var election =
@@ -132,14 +138,14 @@ final class RoadCheck {
         failure = check.retirementClearance(election, meeting);
       }
       if (failure != null) {
-        return List.of(failure);
+        return new Result(List.of(failure), false);
       }
     }
     check.connected(lanes);
     check.steps(lanes);
     check.clearance(lanes);
     check.changes(declaredWaterChanges);
-    return List.copyOf(check.stops);
+    return new Result(List.copyOf(check.stops), check.requiresCut);
   }
 
   private void connected(RoadLanes lanes) {
@@ -327,19 +333,25 @@ final class RoadCheck {
         if (state == null) {
           return;
         }
-        if (!air(state)
-            && !fittedCut(at, state, cell)
-            && !(cell == null && handover != null && handover.retiring(at, state))) {
-          stop(
-              at,
-              TYPE,
-              state.block()
-                  + " blocks the "
-                  + surface
-                  + " within clear_over_road. "
-                  + "Move the obstruction or adjust the line and strips to leave room.");
-          return;
+        if (air(state)) {
+          continue;
         }
+        if (fittedCut(at, state, cell)) {
+          requiresCut = true;
+          continue;
+        }
+        if (cell == null && handover != null && handover.retiring(at, state)) {
+          continue;
+        }
+        stop(
+            at,
+            TYPE,
+            state.block()
+                + " blocks the "
+                + surface
+                + " within clear_over_road. "
+                + "Move the obstruction or adjust the line and strips to leave room.");
+        return;
       }
     }
   }

@@ -113,22 +113,23 @@ final class RoadSolver implements Solver {
       throw new IllegalArgumentException("The saved corner stations differ from the road.");
     }
     var verified = RoadFiles.verify(accepted, solved, formation);
-    var stops =
+    var check =
         RoadCheck.check(
             problem,
             RoadForms.forms(accepted).stream().map(RoadSolver::unguarded).toList(),
             Map.of(),
             verified,
             meeting(accepted, meetings, history, types, handover));
-    if (!stops.isEmpty()) {
-      return new Stopped(stops.getFirst().reason(), stops);
+    if (!check.stops().isEmpty()) {
+      return new Stopped(check.stops().getFirst().reason(), check.stops());
     }
 
     var stores = history.save(detail, ground.stations());
     if (deck != null) {
       ground.measure(deck);
     }
-    String summary = RoadSummary.of(road.name(), deck, ground, slots) + handover.notice();
+    String summary =
+        RoadSummary.of(road.name(), deck, ground, slots, check.requiresCut()) + handover.notice();
     return new Solution(
         RoadDetail.DETAIL,
         detail,
