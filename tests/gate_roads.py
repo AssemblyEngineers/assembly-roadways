@@ -2,7 +2,7 @@
 
 from ae import fingerprint, solved_payload
 from capture import planned_cells
-from gate_diff import HEIGHT, MIN_Y
+from gate_diff import AIR, HEIGHT, MIN_Y
 
 # The straight examples run east at y=65. Each row lists its center and full width.
 EXAMPLES = {"path": (5, 3), "lane": (12, 7), "freeway": (24, 13),
@@ -15,6 +15,22 @@ SLAB = "minecraft:polished_andesite_slab"
 LANES = {ASPHALT, LINE}
 PAINT = LANES | {WALK, CURB}
 GROUND = {"minecraft:stone", "minecraft:dirt", "minecraft:grass_block"}
+
+
+def check_support(capture, x, base, z):
+    """Follow the filled or cut column all the way to this fixture's bedrock."""
+    if capture.at((x, MIN_Y, z))["block"] != "minecraft:bedrock":
+        raise ValueError(f"Missing bedrock at {(x, MIN_Y, z)}")
+    for y in range(MIN_Y + 1, base):
+        if capture.at((x, y, z))["block"] not in GROUND:
+            raise ValueError(f"Missing street ground at {(x, y, z)}")
+
+
+def check_clearance(capture, x, top, z):
+    """The fixture uses the default four clear blocks above the highest occupied cell."""
+    for y in range(top + 1, top + 5):
+        if capture.at((x, y, z)) != AIR:
+            raise ValueError(f"Blocked lane clearance at {(x, y, z)}")
 
 
 def solve_once(session, capture, name):
@@ -92,6 +108,9 @@ def verify_examples(capture):
                     expected = {ASPHALT}
                 if block not in expected:
                     raise ValueError(f"Unexpected {name} surface at {at}")
+                check_support(capture, *at)
+                raised = name == "avenue" and block != ASPHALT
+                check_clearance(capture, x, 65 + raised, center + offset)
         if name == "freeway" and not 0 < marks < 27:
             raise ValueError("The freeway needs a dashed center line")
         counts["std_" + name] = 27 * width
@@ -109,8 +128,9 @@ def street_columns(capture):
                 continue
             y, base = layers[0]
             paint = base["block"]
-            if paint not in PAINT or capture.at((x, y - 1, z))["block"] not in GROUND:
-                raise ValueError(f"Missing street base or ground at {(x, y, z)}")
+            if paint not in PAINT:
+                raise ValueError(f"Missing street base at {(x, y, z)}")
+            check_support(capture, x, y, z)
             top = y + int(paint == WALK)
             if capture.at((x, top, z))["block"] != paint:
                 raise ValueError(f"Missing sidewalk layer at {(x, top, z)}")
@@ -119,6 +139,8 @@ def street_columns(capture):
                 raise ValueError(f"Unexpected slab at {(x, top + 1, z)}")
             if [height for height, _ in layers] != list(range(y, top + 1 + step)):
                 raise ValueError(f"Broken street column at {(x, y, z)}")
+            if paint in LANES:
+                check_clearance(capture, x, top + step, z)
             columns[x, z] = (y, paint, step)
     return columns
 
@@ -162,24 +184,31 @@ def check_lanes(columns, start):
 
 
 def check_restoration(session, after, columns):
-    """Check every height in every column the street has vacated against the initial world."""
+    """Check every height of the old street and its earthwork, including unpainted slopes."""
     initial = session.snapshot(session.result["start"])
     built = session.snapshot(session.result["steps"][0]["after"])
     old = street_columns(built)
     if {(x + 46, z): data for (x, z), data in old.items()} != columns:
         raise ValueError("The moved street differs from the original shape")
-    vacated = old.keys() - columns.keys()
+    # The two grades are disjoint. The old street ends at x=42 and the new cut
+    # starts at x=52, with a slope of one block per block and at most four cut.
+    # The samples start at x=105. Measure the changed columns from the captures.
+    vacated = 0
     restored = 0
-    for x, z in sorted(vacated):
-        for y in range(MIN_Y, MIN_Y + HEIGHT):
-            at = (x, y, z)
-            if after.at(at) != initial.at(at):
-                raise ValueError(f"Old ground differs at {at}")
-            restored += built.at(at) != initial.at(at)
+    for x in range(47):
+        for z in range(64):
+            changed = 0
+            for y in range(MIN_Y, MIN_Y + HEIGHT):
+                at = (x, y, z)
+                original = initial.at(at)
+                if after.at(at) != original:
+                    raise ValueError(f"Old ground differs at {at}")
+                changed += built.at(at) != original
+            vacated += bool(changed)
+            restored += changed
     if not restored:
         raise ValueError("No old ground was restored")
-    return {"columns": len(vacated), "cells_checked": len(vacated) * HEIGHT,
-            "changed_back": restored}
+    return {"columns": vacated, "cells_checked": 47 * 64 * HEIGHT, "changed_back": restored}
 
 
 def verify_roads(session, capture):

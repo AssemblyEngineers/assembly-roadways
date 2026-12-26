@@ -9,11 +9,17 @@ from unittest.mock import Mock, patch
 from gate_cases import CASES
 from gate_diff import AIR, HEIGHT, MIN_Y, Capture, source_capture
 from gate_engine import Session, prepare_site
-from gate_roads import ASPHALT, SLAB, check_lanes, check_restoration, solve_roads, street_columns
+from gate_roads import (ASPHALT, LINE, SLAB, check_lanes, check_restoration, solve_roads,
+                        street_columns, verify_examples)
 from runtime import sha
 
 
 class StreetTest(unittest.TestCase):
+    def ground(self):
+        case = CASES["roads"]
+        start = source_capture(json.loads(case.world.read_bytes()), case.box)
+        return Capture("ground", 0, {key: cells.copy() for key, cells in start.chunks.items()})
+
     def columns(self):
         # A short seven-wide bend with one slab step and six blocks of total rise.
         columns = {}
@@ -42,11 +48,7 @@ class StreetTest(unittest.TestCase):
             check_lanes(columns, 6)
 
     def test_live_states_require_solid_ground_and_bottom_slabs(self):
-        case = CASES["roads"]
-        world = json.loads(case.world.read_bytes())
-        start = source_capture(world, case.box)
-        built = Capture("built", 1, {key: cells.copy() for key, cells in start.chunks.items()})
-        moved = Capture("moved", 2, {key: cells.copy() for key, cells in start.chunks.items()})
+        start, built, moved = self.ground(), self.ground(), self.ground()
         slab = {"block": SLAB, "properties": {"type": "bottom", "waterlogged": "false"}}
         for capture, x in ((built, 6), (moved, 52)):
             cells = capture.chunks[x // 16, 0]
@@ -57,7 +59,8 @@ class StreetTest(unittest.TestCase):
         session = Mock(result={"start": "source", "steps": [{"after": "built"}]})
         session.snapshot.side_effect = {"source": start, "built": built}.__getitem__
         restored = check_restoration(session, moved, columns)
-        self.assertEqual((HEIGHT, 2), (restored["cells_checked"], restored["changed_back"]))
+        self.assertEqual((1, 2), (restored["columns"], restored["changed_back"]))
+        self.assertEqual(47 * 64 * HEIGHT, restored["cells_checked"])
         moved.chunks[0, 0][13 * 16 + 6] = AIR
         with self.assertRaisesRegex(ValueError, "Old ground differs"):
             check_restoration(session, moved, columns)
@@ -68,6 +71,64 @@ class StreetTest(unittest.TestCase):
         cells[slot - 256] = AIR
         with self.assertRaisesRegex(ValueError, "ground"):
             street_columns(moved)
+
+    def test_moved_street_must_restore_the_cut_outside_the_paint(self):
+        start, built, moved = self.ground(), self.ground(), self.ground()
+        for capture, x in ((built, 6), (moved, 52)):
+            slot = (65 - MIN_Y) * 256 + 13 * 16 + x % 16
+            capture.chunks[x // 16, 0][slot] = {"block": LINE, "properties": {}}
+        cut = (64 - MIN_Y) * 256 + 6 * 16 + 6
+        built.chunks[0, 0][cut] = AIR
+        session = Mock(result={"start": "source", "steps": [{"after": "built"}]})
+        session.snapshot.side_effect = {"source": start, "built": built}.__getitem__
+        columns = street_columns(moved)
+        result = check_restoration(session, moved, columns)
+        self.assertEqual((2, 2), (result["columns"], result["changed_back"]))
+        moved.chunks[0, 0][cut] = AIR
+        with self.assertRaisesRegex(ValueError, r"Old ground differs at \(6, 64, 6\)"):
+            check_restoration(session, moved, columns)
+
+    def test_dirt_above_a_lane_or_in_the_fourth_block_above_a_slab(self):
+        for x, slab, obstruction in ((6, False, 62), (52, True, 66)):
+            with self.subTest(x=x):
+                capture = self.ground()
+                cells = capture.chunks[x // 16, 0]
+                slot = (61 - MIN_Y) * 256 + 13 * 16 + x % 16
+                for i in range(1, 5):
+                    cells[slot + i * 256] = AIR
+                cells[slot] = {"block": LINE, "properties": {}}
+                if slab:
+                    cells[slot + 256] = {"block": SLAB, "properties": {
+                        "type": "bottom", "waterlogged": "false"}}
+                self.assertEqual((61, LINE, slab), street_columns(capture)[x, 13])
+                cells[slot + (obstruction - 61) * 256] = {"block": "minecraft:dirt", "properties": {}}
+                with self.assertRaisesRegex(ValueError, "Blocked lane clearance"):
+                    street_columns(capture)
+
+    def test_fill_cannot_float_on_a_single_support_block(self):
+        capture = self.ground()
+        cells = capture.chunks[2, 2]
+        slot = (67 - MIN_Y) * 256 + 11 * 16 + 4
+        cells[slot] = {"block": ASPHALT, "properties": {}}
+        cells[slot - 256] = {"block": "minecraft:dirt", "properties": {}}
+        with self.assertRaisesRegex(ValueError, "Missing street ground"):
+            street_columns(capture)
+        cells[slot - 512] = cells[slot - 256]
+        self.assertEqual((67, ASPHALT, False), street_columns(capture)[36, 43])
+
+    def test_level_example_requires_ground_and_clear_air(self):
+        capture = self.ground()
+        cells = capture.chunks[6, 0]
+        slot = (65 - MIN_Y) * 256 + 4 * 16 + 9
+        cells[slot] = {"block": "minecraft:bricks", "properties": {}}
+        original = cells[slot - 256]
+        cells[slot - 256] = AIR
+        with self.assertRaisesRegex(ValueError, "Missing street ground"):
+            verify_examples(capture)
+        cells[slot - 256] = original
+        cells[slot + 256] = original
+        with self.assertRaisesRegex(ValueError, "Blocked lane clearance"):
+            verify_examples(capture)
 
 
 class GateTest(unittest.TestCase):
