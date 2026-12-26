@@ -5,6 +5,7 @@ from pathlib import Path
 
 from ae import accept, run, solved_payload
 from gate_roads import EXAMPLES, verify_roads
+from gate_meetings import Meeting
 from runtime import ROOT
 
 FILES = ROOT / "tests/gate_cases"
@@ -17,6 +18,7 @@ class Step:
     verify: object = None
     solvers: tuple = ()
     unchanged: tuple = ()
+    meeting: Meeting = None
 
 
 @dataclass(frozen=True)
@@ -28,6 +30,7 @@ class Case:
     settle_ticks: int = 20
     wrong: dict = None
     site: Path = None
+    stop_designs: dict = None
 
 
 def survey(session, capture):
@@ -53,7 +56,66 @@ def moved(session, capture):
     return survey(session, capture)
 
 
+def meeting_case(steps, cameras):
+    return Case(world=FILES / "roads.json", site=FILES / "meetings.ae",
+                box={"cx": 0, "cz": 0, "count_x": 6, "count_z": 6},
+                cameras=cameras, steps=steps)
+
+
+def crossing(kind, cameras, end=40):
+    street = "cross" if kind in ("tee", "crossing") else kind
+    lane = "cross" if kind == "crossing" else kind
+    designs = {"west.ae": FILES / (street + "_west.ae"), "lane.ae": FILES / (lane + "_lane.ae")}
+    return meeting_case((Step("build", designs, meeting=Meeting(kind, end=end)),), cameras)
+
+
 CASES = {
+    "crossing": crossing("crossing", [
+        "Above 40 78 40, facing south and down toward both mouths",
+        "Walk south from 40 66 20 through both curbs to 40 66 60",
+        "Walk east from 24 66 40 across the broken center line to 56 66 40",
+    ], end=72),
+    "tee": crossing("tee", [
+        "Above the T at 40 74 24, facing south and down",
+        "Walk from 40 66 20 through the open curb to 40 66 40 and turn east",
+        "Follow the uninterrupted south sidewalk from 32 67 46 to 48 67 46",
+    ]),
+    "slant": crossing("slant", [
+        "Above 39 79 40, facing southeast and down",
+        "Walk southeast from 24 66 26 through the crossing to 56 66 58",
+        "Walk northeast from 24 66 54 to 54 66 24, checking the diagonal edges",
+    ]),
+    "ramp": crossing("ramp", [
+        "Above the split at 30 76 32, facing southeast and down",
+        "Walk east from 18 66 40, then southeast from 24 66 40 to 72 66 72",
+        "Look back along the branch from 48 66 56 toward the freeway shoulder",
+    ]),
+    "taper": crossing("taper", [
+        "Above 36 74 29, facing south and down over the narrowing",
+        "Walk east along the center from 20 66 40 to 60 66 40",
+        "Follow the raised walk at 32 67 34 to the low curb at 40 66 37",
+    ]),
+    "wrong-height": Case(
+        world=FILES / "roads.json", site=FILES / "meetings.ae",
+        box={"cx": 0, "cz": 0, "count_x": 6, "count_z": 6}, steps=(), cameras=[],
+        stop_designs={"west.ae": FILES / "lower_west.ae", "east.ae": FILES / "higher_east.ae"},
+    ),
+    "handover-cut": meeting_case((
+        Step("build", {"west.ae": FILES / "cut_west.ae", "lane.ae": FILES / "cut_lane.ae",
+                       "grade.ae": FILES / "fill_grade.ae"}, meeting=Meeting("handover", 63, 40)),
+        Step("move", {"lane.ae": FILES / "cut_moved.ae"}, meeting=Meeting("handover", 63, 46)),
+        Step("withdraw", {"lane.ae": FILES / "cut_short.ae"}, meeting=Meeting("handover", 63, 46, 22)),
+    ), ["Above the cut at 43 75 27, facing south and down",
+        "Walk east from 34 65 34 along both restored sidewalks",
+        "Face south from 46 64 22 toward the restored grass at 46 64 26"]),
+    "handover": meeting_case((
+        Step("build", {"west.ae": FILES / "fill_west.ae", "lane.ae": FILES / "fill_lane.ae",
+                       "grade.ae": FILES / "fill_grade.ae"}, meeting=Meeting("handover", 67, 40)),
+        Step("move", {"lane.ae": FILES / "moved_lane.ae"}, meeting=Meeting("handover", 67, 46)),
+        Step("withdraw", {"lane.ae": FILES / "short_lane.ae"}, meeting=Meeting("handover", 67, 46, 22)),
+    ), ["Above the former mouths at 43 77 27, facing south and down",
+        "Walk east along the restored sidewalk from 34 69 34 to 52 69 34",
+        "Face south from the lane end at 46 68 22 toward the returned ground at 46 64 26"]),
     "markers": Case(
         world=FILES / "markers.json",
         box={"cx": 0, "cz": 0, "count_x": 1, "count_z": 1},
