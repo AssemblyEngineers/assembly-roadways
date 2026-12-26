@@ -81,7 +81,9 @@ without swinging between the two faces of a diagonal walk.
 Use the traffic directions at the crossing to find the angle of the turn.
 On a direct connection, the two leads leave the parent decks before the
 straight middle run. Stagger the mouths when another turn uses the opposite
-side of the same arm. On a direct turn across traffic, use an ordinary
+side of the same arm. If the stagger exceeds the available approach,
+check the shorter layout against all the decks. On a direct turn across
+traffic, use an ordinary
 meeting on the second road. Use the arm beside the through lane. A
 departure from this junction uses the downstream arm of the second
 road and an arrival uses its upstream arm.
@@ -127,7 +129,10 @@ a run before allowing the turn.
 The planned line goes through the ordinary road checks for radius, grade,
 station order, footprint, steps, returns and site bounds. Compare every
 shared column of each ramp with each parent and earlier ramp. Joining
-columns must agree in height at the mouth. At a crossing count the empty
+columns must agree in height at the mouth. Walk the shared columns from
+the endpoint to catch a second contact after the decks have parted.
+If a corner lacks tangent length or a climbing parent misses the lead
+height, try farther mouths and recheck the fitted walk. At a crossing count the empty
 blocks above the lower column's highest layer, including any step. The decks
 need at least two blocks of height difference even with zero clearance,
 since a one-block difference makes an ordinary meeting. A higher
@@ -151,8 +156,8 @@ The 60-degree cases use the integer bearing 600 east and 1,039 south.
 | --- | --- | --- | --- |
 | Diamond, 90 degrees | 4 | 464 | 72 |
 | Diamond, 60 degrees | 4 | 384 | 72 |
-| Trumpet, 90 degrees | 4 | 1,036 | 78 |
-| Trumpet, 60 degrees | 4 | 1,068 | 78 |
+| Trumpet, 90 degrees | 4 | 872 | 78 |
+| Trumpet, 60 degrees | 4 | 900 | 78 |
 | Clover, 90 degrees | 8 | 668 | 72 |
 | Clover, 60 degrees | 8 | 1,056 | 72 |
 

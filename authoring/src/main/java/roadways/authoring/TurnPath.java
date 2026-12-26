@@ -16,6 +16,40 @@ record TurnPath(List<Position> corners, List<Long> radii, int leave, int join) {
     return new TurnPath(List.copyOf(corners), List.copyOf(radii), leave, join);
   }
 
+  /// A corner consumes r tan(angle / 2) along each incident leg. Sum the two ends of each leg
+  /// before rounding the shortage up to a whole block. The road walk still decides actual fit,
+  /// including the band and fixed-point rounding.
+  private void checkTangents(TurnMove move, TurnLimits limits) {
+    double previous = 0;
+    for (int i = 1; i < corners.size(); i++) {
+      var a = TurnPoint.of(corners.get(i - 1));
+      var b = TurnPoint.of(corners.get(i));
+      var incoming = b.minus(a);
+      double next = 0;
+      if (i + 1 < corners.size() && radii.get(i - 1) != 0) {
+        var outgoing = TurnPoint.of(corners.get(i + 1)).minus(b);
+        double angle = StrictMath.atan2(Math.abs(incoming.cross(outgoing)), incoming.dot(outgoing));
+        next = radii.get(i - 1) * StrictMath.tan(angle / 2);
+      }
+      long missing = (long) Math.ceil(previous + next - incoming.length());
+      if (missing > 0) {
+        throw new InterchangeGeometry.Stop(
+            move.name(),
+            corners.get(i),
+            "needs "
+                + missing
+                + (missing == 1 ? " more block" : " more blocks")
+                + " on leg "
+                + i
+                + " for min_radius "
+                + limits.radius()
+                + ".",
+            InterchangeGeometry.Stop.Advice.EXTEND);
+      }
+      previous = next;
+    }
+  }
+
   /// Walk the level version first. The grade of a corner is fixed by the station the host assigns
   /// to that corner, even when the actual arc cuts the corner off.
   RoadDeck lay(TurnMove move, TurnLimits limits, Long over) {
@@ -23,6 +57,7 @@ record TurnPath(List<Position> corners, List<Long> radii, int leave, int join) {
     for (var corner : corners) {
       limits.checkBounds(move, new Position(corner.x(), corners.getFirst().y(), corner.z()));
     }
+    checkTangents(move, limits);
     RoadLine line;
     try {
       line = RoadLine.proposed(move.name(), limits.type(), flat, radii);

@@ -106,6 +106,47 @@ final class InterchangeGeometryTest {
   }
 
   @Test
+  void compactDiamondFitsWideShortArms() {
+    var roads =
+        List.of(
+            road("highway", 13, List.of(new Position(-200, 72, 0), new Position(200, 72, 0))),
+            road("avenue", 13, List.of(new Position(0, 64, -200), new Position(0, 64, 200))));
+    check("short_diamond", roads, pattern(direct()), true);
+  }
+
+  @Test
+  void aLoneFlyoverUsesTheSameRoomInEitherRoadOrder() {
+    var roads =
+        List.of(
+            road("highway", 13, List.of(new Position(-400, 72, 0), new Position(400, 72, 0))),
+            road("avenue", 13, List.of(new Position(0, 64, -400), new Position(0, 64, 400))));
+    var forward = pattern(List.of(move("fly", SECOND, FORWARD, FORWARD, OVER, 1)));
+    var reverse = pattern(List.of(move("fly", FIRST, FORWARD, FORWARD, OVER, 1)));
+    var original = check("fly", roads, forward, true);
+    assertEquals(original, check("swapped_fly", roads.reversed(), reverse, true));
+  }
+
+  @Test
+  void aTightSlantNeedsALongerChord() {
+    var roads =
+        List.of(
+            road("highway", 13, List.of(new Position(-800, 72, 0), new Position(800, 72, 0))),
+            road("avenue", 9, List.of(new Position(-693, 64, -400), new Position(693, 64, 400))));
+    var turn = check("slanted_chord", roads, pattern(List.of(direct().get(1))), true).getFirst();
+    assertTrue(turn.corners().getLast().x() > 164);
+  }
+
+  @Test
+  void aMildClimbCanMoveTheMouthToAMatchingStretch() {
+    var roads =
+        List.of(
+            road("highway", 13, List.of(new Position(-300, 69, 0), new Position(300, 75, 0))),
+            road("avenue", 9, List.of(new Position(0, 64, -400), new Position(0, 64, 400))));
+    var turn = check("mild_climb", roads, pattern(List.of(direct().getFirst())), true).getFirst();
+    assertTrue(turn.corners().getFirst().x() < -164);
+  }
+
+  @Test
   void aLoneTurnCanUseEitherRoadAsItsSourceOnShortApproaches() {
     var roads =
         List.of(
