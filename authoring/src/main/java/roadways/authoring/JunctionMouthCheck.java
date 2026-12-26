@@ -163,6 +163,7 @@ final class JunctionMouthCheck {
       requireColumn(arm.road(), original);
     }
     if (original.strip().use() == Use.DRIVE) {
+      mouth.required.add(at);
       mouth.drive(at, offset, section);
     }
   }
@@ -242,6 +243,7 @@ final class JunctionMouthCheck {
     private final boolean nearLeft;
     private final Set<Position> near = new LinkedHashSet<>();
     private final Set<Position> far = new LinkedHashSet<>();
+    private final Set<Position> required = new HashSet<>();
     private final Set<Position> exits = new HashSet<>();
     private final Set<Position> divider = new LinkedHashSet<>();
     private final Set<Long> offsets = new HashSet<>();
@@ -305,20 +307,38 @@ final class JunctionMouthCheck {
       reach(far, lanes, false);
     }
 
-    /// A divider must join the inner and outer limits of the mouth. Each travel side must meet the
-    /// circulation by a face and continue out onto the corresponding road.
+    /// A divider or an original travel side must form one component from the inner to the outer
+    /// limit. A rounded extension can reach the same exit through the circulation alone.
     private void reach(Set<Position> cells, Set<Position> lanes, boolean split) {
       if (cells.isEmpty()) {
         throw fail(arm.outside(), "The ring mouth has no drive lane on one side.");
       }
+      boolean joined = false;
+      while (!cells.isEmpty()) {
+        boolean through = component(cells, lanes, split);
+        if (joined && through) {
+          throw disconnected(split);
+        }
+        joined |= through;
+      }
+      if (!joined) {
+        throw fail(arm.outside(), "The ring mouth has no original drive lane on one side.");
+      }
+    }
+
+    /// Added travel can also bridge a sparse original band. An isolated addition needs its own face
+    /// contact with the annulus, even though it need not have a second contact with the exit.
+    private boolean component(Set<Position> cells, Set<Position> lanes, boolean split) {
       var queue = new ArrayDeque<Position>();
       queue.add(cells.iterator().next());
       boolean inner = false;
       boolean outer = false;
+      boolean through = split;
       while (!queue.isEmpty()) {
         limit.poll();
         var at = queue.removeFirst();
         if (cells.remove(at)) {
+          through |= required.contains(at);
           for (var side : JunctionOutline.sides(at)) {
             inner |= lanes.contains(side);
             outer |=
@@ -331,13 +351,18 @@ final class JunctionMouthCheck {
           }
         }
       }
-      if (!inner || !outer || !cells.isEmpty()) {
-        throw fail(
-            arm.outside(),
-            split
-                ? "The ring splitter is disconnected or incomplete."
-                : "The ring mouth lacks a face-connected drive path on one side.");
+      if (!inner || through && !outer) {
+        throw disconnected(split);
       }
+      return through;
+    }
+
+    private RoadDeck.Refusal disconnected(boolean split) {
+      return fail(
+          arm.outside(),
+          split
+              ? "The ring splitter is disconnected or incomplete."
+              : "The ring mouth lacks a face-connected drive path on one side.");
     }
   }
 
