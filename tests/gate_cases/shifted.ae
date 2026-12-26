@@ -1,0 +1,6 @@
+road hill {
+  line = [[52, 61, 13], [82, 64, 13], [82, 67, 43]]
+  radius = [12]
+  width = 13
+  type = std_street
+}
