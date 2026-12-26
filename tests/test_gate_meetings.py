@@ -1,0 +1,363 @@
+"""Rehearse the meeting assertions on synthetic captures and closed-file offers."""
+
+from copy import deepcopy
+import json
+from pathlib import Path
+from struct import pack
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+from zlib import crc32
+
+from ae import ROAD_MEMBERS, ROAD_STORE, fingerprint, store_digest
+from gate_cases import CASES
+from gate_detail import Detail, REVISION, Reader
+from gate_diff import AIR, MIN_Y, Capture, source_capture
+from gate_engine import Session
+from gate_index import check_index
+from gate_meetings import (ASPHALT, CURB, EDGE, LINE, WALK, Meeting, connected, prepare_meeting,
+                           restored, verify_meeting)
+from gate_stop import height_stop, verify_height_stop
+
+
+def state(block):
+    return {"block": block, "properties": {}}
+
+
+def put(capture, at, block):
+    x, y, z = at
+    capture.chunks[x // 16, z // 16][(y - MIN_Y) * 256 + z % 16 * 16 + x % 16] = (
+        state(block) if isinstance(block, str) else block)
+
+
+def flat():
+    case = CASES["crossing"]
+    return source_capture(json.loads(case.world.read_bytes()), case.box)
+
+
+def build(meeting, initial):
+    """Lay the intended voted strips without a worker or a server."""
+    capture = Capture("built", 1, {k: cells.copy() for k, cells in initial.chunks.items()})
+    strips = meeting.footprint()
+    details = {name: Detail({}, {}, {}) for name in strips}
+    plan = {}
+    for x, z in set().union(*strips.values()):
+        votes = {n: cols[x, z] for n, cols in strips.items() if (x, z) in cols}
+        winner = min(votes, key=lambda n: (votes[n], n != "west"))
+        for name, use in votes.items():
+            details[name].columns[x, z] = (meeting.height, use, winner)
+        use = votes[winner]
+        block = ASPHALT if use == 0 else WALK if use == 2 else EDGE
+        if use == 1 and winner == "west" and meeting.kind != "ramp":
+            block = CURB
+        if use == 0 and winner == "west" and (x, z) in ((16, 40), (16, 18)):
+            block = LINE
+        for y in range(meeting.height, 65):
+            put(capture, (x, y, z), AIR)
+        for y in range(65, meeting.height):
+            put(capture, (x, y, z), "minecraft:dirt")
+        for y in range(meeting.height, meeting.height + 1 + int(use == 2)):
+            at = (x, y, z)
+            put(capture, at, block)
+            source, target = initial.at(at), state(block)
+            details[winner].cells[at] = (0, "paint", source, target)
+            details[winner].claims[at] = (0, source)
+            plan[at] = {"at": at, "kind": "write", "from": source, "to": target,
+                        "owner": {"element": winner}}
+    return capture, details, plan
+
+
+class MeetingTest(unittest.TestCase):
+    def test_all_layouts_have_the_intended_overlaps_and_lanes(self):
+        expected = {"crossing": 91, "tee": 49, "slant": 105, "ramp": 91, "taper": 7,
+                    "handover": 49, "handover-cut": 49}
+        initial = flat()
+        for name, count in expected.items():
+            for step in CASES[name].steps:
+                with self.subTest(case=name, step=step.name):
+                    meeting = step.meeting
+                    built, details, plan = build(meeting, initial)
+                    decisions = meeting.check_decisions(details, initial, plan, initial)
+                    self.assertEqual(len(decisions["shared"]), 0 if step.name == "withdraw" else count)
+                    surface = meeting.surface(built)
+                    self.assertEqual(len(surface["components"]), 2 if step.name == "withdraw" else 1)
+
+    def test_rejects_missing_wrong_second_owner_and_stale_ground(self):
+        initial = flat()
+        meeting = Meeting("tee")
+        _, details, plan = build(meeting, initial)
+        at = (40, 65, 34)
+        cell = plan[at]
+        for mutation in ({"owner": None}, {"owner": {"element": "west"}}, {"co_owners": ["west"]},
+                         {"to": state(WALK)}):
+            with self.subTest(mutation=mutation), self.assertRaisesRegex(ValueError, "owner"):
+                plan[at] = {**cell, **mutation}
+                meeting.check_decisions(details, initial, plan, initial)
+        del plan[at]
+        with self.assertRaisesRegex(ValueError, "Missing plan owner"):
+            meeting.check_decisions(details, initial, plan, initial)
+        plan[at] = cell
+        details["west"].cells[at] = details["lane"].cells[at]
+        with self.assertRaisesRegex(ValueError, "Duplicate road writer"):
+            meeting.check_decisions(details, initial, plan, initial)
+        del details["west"].cells[at]
+        details["lane"].claims[at] = (0, state(WALK))
+        with self.assertRaisesRegex(ValueError, "changed original"):
+            meeting.check_decisions(details, initial, plan, initial)
+
+    def test_rejects_omissions_even_when_nearby_lanes_still_connect(self):
+        initial = flat()
+        meeting = Meeting("crossing", end=72)
+        built, details, plan = build(meeting, initial)
+        del details["lane"].columns[40, 32]
+        with self.assertRaisesRegex(ValueError, "footprint"):
+            meeting.check_decisions(details, initial, plan, initial)
+        for at, block in [((40, 65, 36), CURB), ((40, 66, 34), WALK),
+                          ((41, 65, 30), AIR["block"]), ((40, 69, 28), WALK),
+                          ((40, 62, 28), AIR["block"]), ((32, 66, 34), AIR["block"])]:
+            with self.subTest(at=at), self.assertRaises(ValueError):
+                previous = built.at(at)
+                put(built, at, block)
+                try:
+                    meeting.surface(built)
+                finally:
+                    put(built, at, previous)
+        with self.assertRaisesRegex(ValueError, "Disconnected"):
+            connected({(1, 2), (2, 3)}, 1)
+
+    def test_taper_uses_the_measured_width_and_closes_the_walk(self):
+        meeting = Meeting("taper")
+        built, _, _ = build(meeting, flat())
+        radii = [max(z - 40 for x, z in meeting.footprint()["west"] if x == row)
+                 for row in range(40, 31, -1)]
+        self.assertEqual(radii, [3, 3, 4, 4, 5, 5, 5, 6, 6])
+        for at in ((40, 66, 37), (36, 65, 36)):
+            put(built, at, WALK)
+            with self.assertRaises(ValueError):
+                meeting.surface(built)
+            put(built, at, AIR["block"] if at[1] == 66 else CURB)
+
+    def test_ground_returns_on_fill_and_in_cut_including_beyond_the_deck(self):
+        initial = flat()
+        for name in ("handover", "handover-cut"):
+            with self.subTest(case=name):
+                build_step, move, withdraw = CASES[name].steps
+                old, _, first = build(build_step.meeting, initial)
+                moved, _, second = build(move.meeting, initial)
+                final, _, _ = build(withdraw.meeting, initial)
+                steps = [{"after": "old", "writes": list(first.values())},
+                         {"after": "moved", "writes": list(second.values())}, {}]
+                session = Mock(result={"start": "source", "steps": steps})
+                session.snapshot.side_effect = {"source": initial, "old": old, "moved": moved}.__getitem__
+                self.assertGreater(restored(session, final, withdraw.meeting)["changed_back"], 0)
+                for at in ((46, 64, 26), (37, 48, 18)):
+                    put(final, at, ASPHALT)
+                    with self.assertRaisesRegex(ValueError, "Old ground"):
+                        restored(session, final, withdraw.meeting)
+                    put(final, at, initial.at(at))
+
+    def test_actual_index_and_zero_writes_required_after_build(self):
+        meeting = Meeting("tee")
+        built, _, _ = build(meeting, flat())
+        session = Mock(result={"steps": [{"step": "build", "receipt": "r"}]})
+        session.finished.side_effect = [{"receipt": "r", "records": 2}, {"verdict": "agrees", "read": 1}]
+        with patch("gate_index.live_index", return_value={(0, 0, 0): "west", (1, 0, 0): "lane"}), \
+                self.assertRaisesRegex(ValueError, "ownership index"):
+            verify_meeting(session, built, meeting)
+        session.finished.side_effect = [{"receipt": "r", "records": 2}, {"verdict": "agrees", "read": 2}]
+        session.plan.return_value = ({"plan_id": "p"}, Path("unused"))
+        with patch("gate_meetings.check_index"), patch("gate_meetings.prepare_meeting"), patch("gate_meetings.plan_cells",
+                return_value={(40, 65, 34): {"kind": "write"}}):
+            with self.assertRaisesRegex(ValueError, "write again"):
+                verify_meeting(session, built, meeting)
+
+
+class HeightTest(unittest.TestCase):
+    def refusal(self, name):
+        y = 65 if name == "west" else 68
+        point = [37, y, 37]
+        reason = (f"Roads west and east are 3 blocks apart at Position[x=37, y={y}, z=37]. "
+                  "Raise west or lower east by 2 blocks to join. "
+                  "To pass over, raise east or lower west by 2 blocks.")
+        stop = {"reason": reason, "subject": {"element": name, "member": "line"},
+                "box": {"min": point, "max": point}}
+        return {"event": "refused", "findings": [{"name": name, "code": "AE8026", "cause": "stopped"}],
+                "result": {"outcome": "stopped", "refused": None, "job": "a" * 64, "files": [],
+                           "edit": None, "report": {"summary": reason, "stops": [stop]}}}
+
+    def test_rejects_wrong_direction_amount_or_output(self):
+        event = self.refusal("west")
+        height_stop(event, "west")
+        for original, wrong in (("Raise west", "Raise east"), ("by 2 blocks", "by 3 blocks"),
+                                ("3 blocks apart", "4 blocks apart")):
+            altered = deepcopy(event)
+            report = altered["result"]["report"]
+            report["summary"] = report["summary"].replace(original, wrong)
+            report["stops"][0]["reason"] = report["summary"]
+            with self.assertRaisesRegex(ValueError, "advice"):
+                height_stop(altered, "west")
+        event["result"]["files"] = ["solution"]
+        with self.assertRaisesRegex(ValueError, "no offer"):
+            height_stop(event, "west")
+
+    def test_stopped_job_cannot_change_the_private_output(self):
+        with tempfile.TemporaryDirectory() as folder:
+            session = Mock(case=CASES["wrong-height"], site=Path(folder))
+            session.inputs.return_value = ()
+            target = session.site / "data/solved/west.detail"
+            target.parent.mkdir(parents=True)
+            target.write_bytes(b"old")
+
+            def stop(*args, **kwargs):
+                target.write_bytes(b"changed")
+                return [self.refusal("west")]
+
+            with patch("gate_stop.run", side_effect=stop), self.assertRaisesRegex(ValueError, "Changed output"):
+                verify_height_stop(session, Mock())
+            session.plan.assert_not_called()
+
+    def test_case_stops_both_solves_without_plan_or_apply(self):
+        case = CASES["wrong-height"]
+        result = {"world": json.loads(case.world.read_bytes()), "steps": []}
+        with tempfile.TemporaryDirectory() as folder:
+            session = Session(Path(folder), Mock(), case, result, Mock())
+            session.site = Path(folder)
+            session.finished = Mock(return_value={"path": "registry.json"})
+            session.capture = Mock(return_value=flat())
+            session.build = Mock()
+            with patch("gate_stop.run", side_effect=[[self.refusal("west")], [self.refusal("east")]]):
+                session.exercise()
+            session.build.assert_not_called()
+            self.assertEqual(list(result["stops"]["solves"]), ["west", "east"])
+            self.assertEqual([], result["stops"]["comparison"]["differences"])
+            self.assertEqual([], result["steps"])
+
+
+class StaleTest(unittest.TestCase):
+    def offer(self, site, name, job, prior):
+        """Make a closed offer whose store guard includes the earlier road's proposal."""
+        design = site / (name + ".ae")
+        design.write_text(name)
+        stage = site / ".ae/jobs" / job
+        store = stage / "store"
+        store.mkdir(parents=True)
+        changes = []
+        for index, member in enumerate(ROAD_MEMBERS):
+            source = stage / ("solution." + member if index else "solution")
+            source.write_text(name + member)
+            target = site / "data/solved" / (name + "." + member)
+            changes.append({"kind": "solvedFile", "version": None, "oldUri": source.as_uri(),
+                            "newUri": target.as_uri(), "designUri": design.as_uri(),
+                            "designFingerprint": fingerprint(design.read_bytes()),
+                            "solutionFingerprint": fingerprint(source.read_bytes()),
+                            "previousFingerprint": None})
+        files = []
+        for path in ROAD_STORE[1]:
+            source = store / path
+            source.write_text(name + path)
+            target = site / "data/stores/roadways" / path
+            files.append({"path": path, "oldUri": source.as_uri(), "newUri": target.as_uri(),
+                          "fingerprint": fingerprint(source.read_bytes())})
+        changes.append({"kind": "solverStore", "directory": "data/stores/roadways",
+                        "designFingerprint": changes[0]["designFingerprint"],
+                        "solutionFingerprint": changes[0]["solutionFingerprint"],
+                        "fingerprint": store_digest(prior), "files": files})
+        return {"job": job, "outcome": "done", "refused": None, "report": {"summary": name, "stops": []},
+                "edit": {"documentChanges": changes}}
+
+    def test_staged_store_chain_and_rollback(self):
+        for problem in (None, "changed", "stopped", "store"):
+            with self.subTest(problem=problem), tempfile.TemporaryDirectory() as folder:
+                site = Path(folder).resolve()
+                session = Mock(site=site)
+                offers = []
+                for first, second in (("1", "2"), ("3", "4")):
+                    lane = self.offer(site, "lane", first * 64, site / "data/stores/roadways")
+                    prior = site / ".ae/jobs" / lane["job"] / "store"
+                    west = self.offer(site, "west", second * 64, prior)
+                    offers.append({"lane": lane, "west": west})
+                if problem == "changed":
+                    target = site / ".ae/jobs" / ("4" * 64) / "solution.formation"
+                    target.write_bytes(b"changed")
+                    west["edit"]["documentChanges"][1]["solutionFingerprint"] = fingerprint(b"changed")
+                if problem == "stopped":
+                    west["report"]["stops"] = ["stop"]
+                if problem == "store":
+                    west["edit"]["documentChanges"][-1]["fingerprint"] = fingerprint(b"wrong")
+                with patch("gate_meetings.solve_stale", side_effect=offers):
+                    if problem:
+                        with self.assertRaises(ValueError):
+                            prepare_meeting(session, Mock(), Meeting("tee"))
+                        self.assertFalse(any(path.is_file() for path in (site / "data").rglob("*")))
+                    else:
+                        results = prepare_meeting(session, Mock(), Meeting("tee"))
+                        self.assertEqual(list(results), ["lane", "west"])
+                        self.assertEqual((site / "data/stores/roadways/ground.aer").read_text(),
+                                         "westground.aer")
+
+
+class IndexTest(unittest.TestCase):
+    def test_retired_records_are_counted_only_by_verify(self):
+        with tempfile.TemporaryDirectory() as folder:
+            site = Path(folder).resolve()
+            index = site / "index"
+            path = "minecraft/overworld/r.0.0/c.2.2.own"
+            chunk = index / path
+            chunk.parent.mkdir(parents=True)
+            old = pack(">qqqiiqqi", 40, 67, 34, 1, 1, 1, 2, 0)
+            live = pack(">qqqiiqqi", 40, 67, 34, 1, 2, 2, 0, 0)
+            data = b"AEO1" + pack(">i", 2) + old + live
+            chunk.write_bytes(data)
+            manifest = {"receipt": "r", "files": {path: fingerprint(data)},
+                        "elements": {"west": 1, "lane": 2},
+                        "roles": {"roadways:surface": {"id": 1, "scoped": False}}}
+            (index / "manifest.json").write_text(json.dumps(manifest))
+            vote = {"at": (40, 34), "plan_writer": "lane"}
+            record = {"receipt": "r", "index": {"receipt": "r", "files": 1, "records": 2},
+                      "drift": {"verdict": "agrees", "read": 1},
+                      "decisions": {"height": 67, "shared": [vote]}}
+            check_index(site, record, ("lane", "west"))
+            self.assertEqual("lane", vote["indexed_owner"])
+            self.assertEqual(1, record["live_index"]["retired"])
+            vote["plan_writer"] = "west"
+            with self.assertRaisesRegex(ValueError, "Wrong indexed owner"):
+                check_index(site, record, ("lane", "west"))
+            chunk.write_bytes(data[:-1])
+            with self.assertRaisesRegex(ValueError, "Invalid ownership chunk"):
+                check_index(site, record, ("lane", "west"))
+
+
+class WireTest(unittest.TestCase):
+    def test_version_checksum_and_decisions(self):
+        def words(*values):
+            return pack(">" + "i" * len(values), *values)
+
+        def token(text):
+            return bytes([len(text)]) + text.encode()
+
+        def seal(body):
+            return body + pack(">I", crc32(body))
+
+        body = b"AERD\x02" + words(REVISION) + token("road") + token("lane") + bytes(1)
+        body += bytes(148) + words(4) + bytes(65)
+        body += words(2)
+        for x in (1, 2):
+            body += words(x, 3, 65, 64) + bytes(2)
+        body += words(2, 0, 1, 0, 2)
+        for x in (1, 2):
+            body += words(x, 3, x - 1, 65) + bytes(1) + token("lanes") + token("lane")
+        body += words(2)
+        for x in (1, 2):
+            body += words(x, 3, 65) + bytes(1) + token("asphalt")
+            body += token("minecraft:air") + words(0) + token(ASPHALT) + words(0)
+        body += words(2)
+        for x in (1, 2):
+            body += words(x, 3, 65) + bytes(1) + token("minecraft:air") + words(0)
+        body += words(0)
+        detail = Reader(seal(body)).detail("lane")
+        self.assertEqual(detail.columns[1, 3], (65, 0, "lane"))
+        self.assertEqual(detail.cells[2, 65, 3][3], state(ASPHALT))
+        for payload in (seal(body)[:-1], seal(body + bytes(1)), seal(body[:-2]),
+                        seal(body[:4] + b"\x01" + body[5:]), seal(body[:5] + words(999) + body[9:])):
+            with self.subTest(size=len(payload)), self.assertRaises(ValueError):
+                Reader(payload).detail("lane")
