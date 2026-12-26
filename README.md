@@ -168,6 +168,11 @@ the stop lines and signals to the other side. The plain kit gives the signal a
 directional face and a cap one block to its right. Each part must fit the
 outline and leave the travel surface clear through `clear_over_road`.
 
+A slant can leave one side of a station empty. A part uses the first available
+walk or edge beyond the lanes on its side at that station. If the side is
+empty, or a mark finds no selected lanes anywhere in its band, change `back`
+to reach a different station.
+
 With just one road, `std_crosswalk` puts one shared band across the middle
 of the block. The solver counts stations along the walked line, including bends.
 For example, try this on the street `west` alone before adding `lane` and `market`.
