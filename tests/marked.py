@@ -272,6 +272,133 @@ junction_type raised_crossing {
                 self.assertEqual(answer.columns[x, 64, z].top, 65)
         self.land(["lane"])
 
+    def test_marked_flat_band_replaces_raised_band_and_its_steps(self):
+        self.road([[16, 65, 48], [80, 65, 48]], 13, "std_street")
+        self.junction(["lane"], BASE, corner=0, design="""
+  marks = [
+    { name = raised back = 1 deep = 3 paint = amber up = 1 },
+    { name = flat back = 1 deep = 3 paint = line }
+  ]
+""")
+        self.stale(["lane", "meeting"])
+        answer = self.answer()
+        self.assertNotIn("step", answer.roles.values())
+        self.assertEqual(paint(answer), {(x, 65, z) for x in (47, 48, 49) for z in range(45, 52)})
+        for x in (46, 50):
+            for z in range(45, 52):
+                self.assertEqual(answer.columns[x, 65, z].top, 65)
+        self.land(["lane"])
+
+    def test_marked_opening_built_walks_beside_existing_signs(self):
+        """The roads keep the originals. An active sign must not hold the old walks in place."""
+        for mode, count in (("cross", 48), ("mid", 12)):
+            with self.subTest(mode=mode):
+                self.setUp()
+                names = ["lane"]
+                if mode == "cross":
+                    crossing(self, [[48, 65, 80], [48, 65, 16]], ends=(16, 80))
+                    names.append("west")
+                else:
+                    self.road([[16, 65, 48], [80, 65, 48]], 13, "std_street")
+                self.stale(names)
+                self.build(self.plan())
+                self.stale(names)
+                self.settled(names)
+
+                signs = "parts = [{ part = sign_post back = 5 side = near }]"
+                self.junction(names, BASE, corner=4, design=signs)
+                self.stale([*names, "meeting"])
+                path = self.plan([names[-1]])
+                self.verify(names, path)
+                self.build(path)
+                self.stale([*names, "meeting"])
+                self.settled([*names, "meeting"])
+                old = self.answer()
+                before = self.capture()
+                mark = "marks = [{ name = crossing back = 1 deep = 3 on = 1 off = 1 paint = line }]"
+                self.junction(names, BASE, corner=4, design=signs + " " + mark)
+                self.stale([*names, "meeting"])
+                path = self.plan()
+                answer, claims = self.verify(names, path)
+                opened = {
+                    at for at in old.cells
+                    if at[1] == 66 and at not in answer.cells and at not in old.fittings
+                    and (at[0], 65, at[2]) in answer.columns
+                    and answer.columns[at[0], 65, at[2]].top == 65
+                    and roads.read(before, at)["block"] == "minecraft:smooth_stone"
+                }
+                self.assertEqual(len(opened), count)
+                self.assertEqual(answer.fittings, old.fittings)
+                for at in opened:
+                    self.assertIn(claims[at][0], names)
+                    self.assertEqual(claims[at][1:], (1, ("minecraft:air", {})))
+                self.build(path)
+                after = self.capture()
+                for at in opened:
+                    self.assertEqual(roads.read(after, at)["block"], "minecraft:air")
+                for at in answer.fittings:
+                    self.assertEqual(roads.read(after, at), roads.read(before, at))
+                self.stale([*names, "meeting"])
+                self.settled([*names, "meeting"])
+
+    def test_marked_projecting_post_uses_the_former_walk_layer_once(self):
+        """The new post takes the opened curb and its neighbor, formerly two raised walk cells."""
+        (self.site / "promenade.ae").write_text("""
+road_type promenade {
+  strips = [
+    { name = left use = walk width = 3 up = 1 paint = sidewalk },
+    { name = lanes use = drive paint = asphalt },
+    { name = right use = walk width = 3 up = 1 paint = sidewalk }
+  ]
+}
+""")
+        self.road([[48, 65, 80], [48, 65, 16]], 13, "promenade")
+        self.road([[16, 65, 48], [80, 65, 48]], 13, "promenade", name="west")
+        names = ["lane", "west"]
+        self.stale(names)
+        self.build(self.plan())
+        self.stale(names)
+        self.settled(names)
+
+        kit = self.site / "data/kits/project.aekit"
+        kit.parent.mkdir(parents=True)
+        kit.write_text(KIT.read_text().replace(
+            "{ at = [0, 3, 0] role = face }",
+            "{ at = [0, 3, 0] role = face },\n    { at = [0, 0, 1] role = curb }"))
+        # Use the far side so the extra cell points outward onto the walk, clear of the lanes.
+        self.junction(names, BASE, corner=4, extra='kit = "kits/project.aekit"', design="""
+  marks = [{ name = crossing back = 1 deep = 3 paint = line }]
+  parts = [{ part = sign_post back = 1 side = far }]
+""")
+        refusal = self.solve("lane", stop=True)
+        self.assertIn("Solve junction meeting first", refusal)
+        self.solve_junction()
+        for name in names:
+            self.solve(name)
+        self.stale(["meeting"])
+        path = self.plan()
+        answer, claims = self.verify(names, path)
+        self.assertEqual(len(answer.fittings), 20)
+        self.assertTrue(any(f.offset == (0, 0, 1) for f in answer.fittings.values()))
+        self.assertEqual(len({f.origin for f in answer.fittings.values()}), 4)
+        self.assertEqual({claims[at][0] for at in answer.fittings if at[1] == 66}, set(names))
+        self.build(path)
+        self.stale([*names, "meeting"])
+        self.settled([*names, "meeting"])
+
+        self.junction(names, BASE, corner=4, design=(
+            "marks = [{ name = crossing back = 1 deep = 3 paint = line }]"))
+        self.stale([*names, "meeting"])
+        path = self.plan()
+        changed, _ = self.verify(names, path)
+        self.assertFalse(changed.fittings)
+        self.build(path)
+        after = self.capture()
+        for at in answer.fittings:
+            self.assertEqual(roads.read(after, at)["block"], "minecraft:air")
+        self.stale([*names, "meeting"])
+        self.settled([*names, "meeting"])
+
     def test_marked_slant_and_bend(self):
         """Pin the walked stripes, including the shortened band at the outside of a curve."""
         examples = [

@@ -12,7 +12,7 @@ protections, queries and declared reads separately.
 | Road's `solved` | AEUI 4 | Urban Infrastructure's `HostSlots` and Roadways |
 | Junction's `solved` | [AERJ 1 and 2](#junction-solution-aerj-1-and-2) | Roadways lowerer and solver |
 | `formation` | AEFM 1, 2 or 3 | Earthworks |
-| `data/stores/roadways/ground.aer` | AERG 1, 2, 3 or [4](ground-history.md#ground-catalog-aerg-4) | Roadways solver |
+| `data/stores/roadways/ground.aer` | AERG 1, 2, 3 or [4 and 5](ground-history.md#ground-catalog-aerg-4) | Roadways solver |
 | `data/stores/roadways/ground.aeground` | AEGS 4, 5 or 6 | Earthworks' `GroundHistory` |
 
 For a road, use `Solution` with `detail` as its primary member and `solved` and `formation`
@@ -388,7 +388,7 @@ include a turned part with a gap below its overhang.
 ## Ground, AERG 1 to 3
 
 One history covers the component. While the catalog includes a junction, use
-[AERG 4](ground-history.md). The road-only versions below also define the fields it shares.
+[AERG 4 or 5](ground-history.md). The road-only versions below also define the fields it shares.
 
 Active cells have one keeper each. A keeper remembers what was there first.
 The road or junction entitled to place the current block is its writer. The two

@@ -56,9 +56,6 @@ record JunctionStyle(List<Mark> marks, List<Fitting> parts, int driveOn) {
         parts.add(new Fitting(name, (int) back, choice(row, "side")));
       }
     }
-    if (marks.isEmpty() && parts.isEmpty()) {
-      return EMPTY;
-    }
     return new JunctionStyle(List.copyOf(marks), List.copyOf(parts), driveOn.getAsInt());
   }
 

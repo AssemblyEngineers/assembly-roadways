@@ -49,7 +49,8 @@ final class JunctionSolver implements Solver {
     JunctionFit.check(problem, meetings, placement, clearance, job::cancelled);
     var history =
         RoadHistory.openJunction(problem, problem.named(type.name()), NaturalGround.vegetation());
-    var handover = history.meetings(meetings, types, clearance, placement.fittings().keySet());
+    var handover =
+        history.meetings(meetings, types, clearance, placement.fittings().keySet(), job::cancelled);
     var ground = new RoadGround(problem, history, settings.fill(), settings.cut());
     ground.surveyJunction(placement.columns(), job);
     var writes =

@@ -75,6 +75,86 @@ final class RoadHistoryTest {
   private byte peerDigest = 1;
 
   @Test
+  void checksExactFittingEvidenceAgainstItsMemberAndHistory() throws Exception {
+    var index = fixture("v5/junction-ground", "ground.aer");
+    var history = fixture("v5/junction-ground", "ground.aeground");
+    var catalog = GroundCatalog.read(index, history);
+    var ground = GroundFile.read(history, catalog.anchor);
+    catalog.verify(ground);
+    assertEquals(index, catalog.encode(history));
+    assertEquals(history, ground.encode(catalog.anchor));
+    var prior = catalog.previousJunction(MEETING);
+    assertEquals(new Name("signal"), prior.part(new Position(2, 7, 0)).name());
+    assertNull(prior.part(new Position(2, 1, 0)));
+    assertNull(prior.part(new Position(2, 0, 0)));
+
+    for (int at : List.of(7236, 7241, 7248, 7252)) {
+      var damaged = fixture("v5/junction-ground", "ground.aer");
+      damaged.put(at, (byte) (damaged.get(at) ^ 1));
+      var crc = new CRC32();
+      crc.update(damaged.array(), 0, damaged.limit() - 4);
+      damaged.putInt(damaged.limit() - 4, (int) crc.getValue());
+      assertThrows(IllegalArgumentException.class, () -> GroundCatalog.read(damaged, history));
+    }
+  }
+
+  @Test
+  void onlyAVerifiedForeignFittingCanRetireWithItsSupport() throws Exception {
+    files.put("ground.aer", fixture("v5/junction-ground", "ground.aer"));
+    files.put("ground.aeground", fixture("v5/junction-ground", "ground.aeground"));
+    bounds = new Box(new Position(-4, -1, -4), new Position(4, 8, 4));
+    junctions = List.of(MEETING);
+    withdrawnJunction = true;
+    var deck =
+        RoadDeck.lay(
+            RoadMembers.element(
+                "lane",
+                Map.of(
+                    "line", List.of(new Position(-3, 0, 0), new Position(3, 0, 0)), "width", 3L)),
+            RoadMembers.type(RoadMembers.remainder("lane", 0)));
+    var handover = open().meetings(new RoadMeetings(deck, List.of()), List.of(type()), 4);
+    var head = new Position(2, 7, 0);
+    var target = handover.witnesses().get(head).target();
+    assertFalse(handover.retiringFitting(head, target));
+    assertTrue(handover.verifies(head, MEETING, target));
+    assertFalse(handover.retiringFitting(head, STONE));
+    assertTrue(handover.retiringFitting(head, target));
+    assertFalse(handover.retiringFitting(new Position(2, 1, 0), AIR));
+    assertFalse(handover.retiringFitting(new Position(2, 0, 0), STONE));
+  }
+
+  @Test
+  void cancelWhileInspectingAnActivePeersFittingRequests() throws Exception {
+    files.put("ground.aer", fixture("v5/junction-ground", "ground.aer"));
+    files.put("ground.aeground", fixture("v5/junction-ground", "ground.aeground"));
+    bounds = new Box(new Position(-4, -1, -4), new Position(4, 8, 4));
+    junctions = List.of(MEETING);
+    var deck =
+        RoadDeck.lay(
+            RoadMembers.element(
+                "lane",
+                Map.of(
+                    "line", List.of(new Position(-3, 0, 0), new Position(3, 0, 0)), "width", 3L)),
+            RoadMembers.type(
+                RoadMembers.strip("left", 1, 1),
+                RoadMembers.remainder("lane", 0),
+                RoadMembers.strip("right", 1, 1)));
+    var style =
+        new JunctionStyle(
+            List.of(), List.of(new JunctionStyle.Fitting(new Name("signal"), 1, 0)), 0);
+    var outline =
+        JunctionOutline.lay(
+            MEETING, FIRST, List.of(deck.name()), 0, List.of(deck), bounds, 4, style, () -> false);
+    var meetings = new RoadMeetings(deck, List.of(), Map.of(MEETING, outline));
+    var history = open();
+    var refusal =
+        assertThrows(
+            RoadDeck.Refusal.class,
+            () -> history.meetings(meetings, List.of(type()), 4, Set.of(), () -> true));
+    assertTrue(refusal.getMessage().contains("canceled"));
+  }
+
+  @Test
   void onlyJunctionReviewSeesPriorLayersAtTheSidesAndNeverTheDiagonal() throws Exception {
     load();
     var lane = road;
