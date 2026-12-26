@@ -309,10 +309,83 @@ a peer has supplied its blocks. The second checks the meeting against the first.
 A kit edit alone is invisible to peers. Solve the road with the changed kit to
 check its new surface against the others.
 
-To change width, end one road and start another at the same point in the same direction.
-The wider one narrows at that end over its type's `taper` length. The full `width` stays
-in the design for readers. A taper that cannot keep the edges connected or would lie on
-a hanging stretch stops the solve. Ends meeting at an angle use the ordinary join rule.
+### Changing width
+
+End one road and start another at the same position, including height. One
+terminal leg must continue the other in plan. Compare the vectors from the
+common endpoint to each road's next corner. They must be
+parallel and point in opposite directions. This works for either written order,
+even on a climb. Ends that meet at an angle, point back along the same leg or
+differ in height use the ordinary join rule.
+
+At each end of the wider road, take the widest strictly narrower continuation.
+Break ties by the first road name alphabetically. Use the written widths and
+strips of both roads before any taper. Resolve all roads' tapers before deciding
+who builds each shared column. The full `width` stays in the design for carriers.
+A peer with an unbuildable taper has no vote. Its own solve reports the problem.
+
+Count stations inward from the end, starting at zero. Use the type's `taper`
+length, limited to the road's length in station steps. Each end needs at least
+half the difference in widths in steps. If the type gives fewer, increase
+`taper` or reduce the width change. If the road has fewer steps than both ends
+need together, lengthen the road or reduce the width changes. When two tapers
+would overlap, split the available steps equally, giving an odd extra step to
+the first end. Transfer as many steps as needed to meet either end's minimum.
+The two tapers reach full width at the same station.
+
+For a taper of length L and inward distance d from zero through L, interpolate
+from the narrower half-width to the full half-width by d/L. Use integer half-widths
+and round to the nearest integer, with halves up. Keep walked offsets between
+the negative and positive results inclusive. Use each column's nearest station,
+its original offset and its placed height. Check the surviving neighbors for
+steps again. Stations from zero through L minus one belong to the taper.
+If any hangs, move the named end so the taper stays on the ground.
+
+On a slant the nearest station can run backward along an outer offset. To close
+a notch, count the retained columns and the original bands of the chosen narrower
+continuations as covered. Restore a discarded column of the wider band when at
+least three of its four sides touch covered columns. Repeat until no more qualify.
+A restored column keeps its station and height. Use the outermost surviving strip
+and its outermost offset on that side at that station. This rule never adds a
+column outside the full band.
+
+### Strips through a taper
+
+Read the narrower strips in the wider road's direction. Reverse their order
+if the roads share two first ends or two last ends. Keep the wider road's
+names, paint and raises. Work out the widths at the joint as follows.
+
+1. On each road take `drive` as the travel use, or `walk` if there is no drive,
+   or `edge` if neither is present. The envelope runs from the first travel
+   strip through the last, including any interior borders.
+2. In each of the three regions (left exterior, envelope and right exterior),
+   pair strips of each use in order. Read the right exterior from the right
+   edge inward. Give each non-travel strip of the wider road the lesser of
+   its width and its partner's width. Unpaired non-travel strips close to zero.
+3. Divide the remaining joint width among the wider road's travel strips in
+   proportion to their full widths. Round the cumulative travel widths to
+   the nearest integer, with halves up. Take successive differences for the
+   individual widths.
+
+Starting at the negative joint half-width, add these widths to locate each
+boundary. Interpolate each interior boundary from its joint offset to its
+full offset by d/L, rounding to the nearest integer with halves toward the
+right. A boundary belongs to the strip on its right. Omit zero-width strips.
+Markings use the current strip width and first offset, with the pattern still
+counting from the road's first station.
+
+A 13-wide `std_street` meeting a 7-wide `std_lane` has widths 0, 1, 5, 1, 0
+at the joint. The sidewalks close and the curbs continue. A 21-wide
+`std_avenue` meeting a 13-wide `std_street` has widths 2, 5, 0, 4, 2.
+The median closes and the two carriageways meet. The street supplies its own
+curbs wherever its columns win.
+
+For an asymmetric two-to-one example, take a 9-wide road with an edge of 1,
+two drive strips of 4 and 2, and a walk of 2. Meet a 5-wide road with an edge
+of 1, one drive strip of 3 and a walk of 1. The wider road's joint widths are
+1, 2, 1, 1. Its half-open boundaries are -2, -1, 1, 2, 3. Halfway through
+an eight-step taper the boundaries are -3, -2, 1, 3, 4. At full width they
+are -4, -3, 1, 3, 5.
 
 ## Type examples
 

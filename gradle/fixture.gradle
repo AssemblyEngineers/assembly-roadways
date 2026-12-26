@@ -60,4 +60,10 @@ tasks.register('roadTest', Exec) {
         args providers.gradleProperty('roadTests').get().split(',') as List
     }
 }
-tasks.check { dependsOn 'fixtureTests', 'fixtureTest', 'roadTest' }
+tasks.register('taperTest', Exec) {
+    group = 'verification'
+    description = 'Solve and inspect tapered roads in private offline sites.'
+    dependsOn 'fixtureSite'
+    commandLine python + ['tests/tapers.py', runtime, site.get().asFile]
+}
+tasks.check { dependsOn 'fixtureTests', 'fixtureTest', 'roadTest', 'taperTest' }

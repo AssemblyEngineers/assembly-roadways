@@ -215,11 +215,6 @@ final class RoadSolver implements Solver {
     if (road.has(new Name("follows")) || road.has(new Name("move"))) {
       throw new IllegalArgumentException("A followed road needs a route or interchange solver.");
     }
-    Name taper = new Name("taper");
-    if (type.has(taper) && type.integer(taper) < 1) {
-      throw new RoadDeck.Refusal(
-          new StopSubject(type.name(), taper), bounds, "The taper must be at least one block.");
-    }
 
     var deck = RoadDeck.lay(road, type);
     deck.requireWithin(bounds);

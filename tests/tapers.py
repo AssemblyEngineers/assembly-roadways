@@ -1,0 +1,128 @@
+"""Solve tapers through the installed Engine worker and inspect their planned blocks."""
+
+from pathlib import Path
+import sys
+import unittest
+
+from capture import planned_cells
+import roads
+
+
+class Tapers(roads.Roads):
+    def test_taper_street_to_lane(self):
+        design = {
+            "west": ([[16, 65, 40], [40, 65, 40]], 13, "std_street"),
+            "east": ([[40, 65, 40], [64, 65, 40]], 7, "std_lane"),
+        }
+        first = self.meeting(design, ["west", "east"], False)
+        self.assertEqual(first, self.meeting(design, ["east", "west"], True))
+        _, blocks = first
+        for x, radius in enumerate((3, 3, 4, 4, 5, 5, 5, 6, 6)):
+            self.assertEqual({z for a, y, z in blocks if a == 40 - x and y == 65},
+                             set(range(40 - radius, 41 + radius)))
+        self.assertEqual(blocks[40, 65, 37], "minecraft:polished_andesite")
+        self.assertNotIn((40, 66, 37), blocks)
+        self.assertEqual(blocks[32, 66, 34], "minecraft:smooth_stone")
+
+    def test_taper_avenue_to_street(self):
+        design = {
+            "west": ([[16, 65, 40], [40, 65, 40]], 21, "std_avenue"),
+            "east": ([[64, 65, 40], [40, 65, 40]], 13, "std_street"),
+        }
+        _, blocks = self.meeting(design, ["east", "west"], False)
+        for z in (39, 40, 41):
+            self.assertEqual(blocks[32, 66, z], "minecraft:green_concrete")
+            self.assertEqual(blocks[40, 65, z], "minecraft:gray_concrete")
+            self.assertNotIn((40, 66, z), blocks)
+        self.assertEqual(blocks[36, 66, 40], "minecraft:green_concrete")
+        self.assertEqual(blocks[36, 66, 41], "minecraft:green_concrete")
+        self.assertEqual(blocks[37, 66, 40], "minecraft:green_concrete")
+        self.assertIsNone(blocks.get((37, 66, 39)))
+        self.assertIsNone(blocks.get((37, 66, 41)))
+
+    def test_taper_both_ends_of_a_short_road(self):
+        design = {
+            "west": ([[16, 65, 40], [40, 65, 40]], 7, "std_lane"),
+            "turn": ([[49, 65, 40], [40, 65, 40]], 13, "std_street"),
+            "east": ([[49, 65, 40], [72, 65, 40]], 7, "std_lane"),
+        }
+        files, blocks = self.meeting(design, ["west", "east", "turn"], False)
+        saved = dict(roads.columns(files["turn"][0]))
+        for x in (40, 49):
+            self.assertEqual({z for a, z in saved if a == x}, set(range(37, 44)))
+            self.assertNotIn((x, 66, 37), blocks)
+        self.assertEqual(blocks[44, 66, 34], "minecraft:smooth_stone")
+
+    def test_taper_slant_repairs_the_edge(self):
+        design = {
+            "west": ([[16, 65, 26], [40, 65, 40]], 7, "std_lane"),
+            "east": ([[40, 65, 40], [64, 65, 54]], 13, "std_street"),
+        }
+        _, blocks = self.meeting(design, ["east", "west"], False)
+        footprint = {(x, z) for x, _, z in blocks}
+
+        def sides(x, z):
+            return {(x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)}
+
+        for x, z in footprint:
+            for missing in sides(x, z) - footprint:
+                self.assertLess(len(sides(*missing) & footprint), 3, missing)
+
+    def test_taper_slant_and_climb(self):
+        self.road([[16, 63, 16], [40, 65, 40]], 21, "std_avenue", name="west")
+        self.road([[40, 65, 40], [64, 67, 64]], 13, "std_street", name="east")
+        (self.site / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [0,48,0] max = [90,84,90] } }] "
+            "cut_slope = 1 fill_slope = 1 replant = none fits = [west, east] }\n")
+        self.solve("east")
+        self.solve("west")
+        self.stale(["grade"])
+        plan = self.plan()
+        cells = planned_cells(plan)
+        self.assertTrue(any(c.get("to", {}).get("block") == "minecraft:polished_andesite_slab"
+                            for c in cells))
+        self.build(plan)
+        capture = self.capture()
+        self.assertEqual(roads.read(capture, (40, 65, 40))["block"], "minecraft:gray_concrete")
+        self.assertEqual(roads.read(capture, (40, 66, 40))["block"], "minecraft:air")
+        self.assertEqual(roads.read(capture, (32, 65, 32))["block"], "minecraft:green_concrete")
+
+    def test_taper_uses_the_moving_strip_for_markings(self):
+        (self.site / "custom.ae").write_text(
+            "road_type custom { rank = 5 strips = ["
+            "{ name = a use = walk width = 2 up = 1 paint = sidewalk }, "
+            "{ name = b use = drive paint = asphalt }, "
+            "{ name = c use = edge width = 1 paint = curb }] "
+            "lines = [{ on_strip = b at = 0 paint = line }] }\n")
+        self.road([[16, 65, 40], [40, 65, 40]], 13, "custom", name="west")
+        self.road([[40, 65, 40], [64, 65, 40]], name="east")
+        self.solve("west")
+        self.solve("east")
+        cells = planned_cells(self.plan())
+        paint = {tuple(c["at"]) for c in cells if c["to"]["block"] == "minecraft:white_concrete"}
+        self.assertIn((32, 65, 36), paint)
+        self.assertIn((39, 65, 37), paint)
+        self.assertNotIn((39, 65, 36), paint)
+
+    def test_taper_stops_at_the_hanging_end_or_when_too_short(self):
+        self.road([[16, 72, 40], [40, 72, 40]], 13, "std_street", name="west")
+        self.road([[40, 72, 40], [64, 72, 40]], name="east")
+        message = self.solve("west", stop=True)
+        self.assertIn("inside its taper", message)
+        self.assertIn("Move the last end", message)
+        self.road([[40, 72, 40], [16, 72, 40]], 13, "std_street", name="west")
+        self.assertIn("Move the first end", self.solve("west", stop=True))
+
+        (self.site / "custom.ae").write_text(
+            "road_type custom { taper = 2 strips = [{ name = lane use = drive paint = asphalt }] }\n")
+        self.road([[16, 65, 40], [40, 65, 40]], 13, "custom", name="west")
+        self.road([[40, 65, 40], [64, 65, 40]], name="east")
+        self.assertIn("taper of at least 3 blocks", self.solve("west", stop=True))
+        self.solve("east")
+
+
+if __name__ == "__main__":
+    Tapers.runtime, Tapers.fixture = (Path(arg).resolve() for arg in sys.argv[1:3])
+    loader = unittest.TestLoader()
+    loader.testMethodPrefix = "test_taper_"
+    unittest.main(argv=[sys.argv[0], *sys.argv[3:]], testLoader=loader)

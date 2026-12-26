@@ -55,6 +55,13 @@ A deck at the site's lowest height has no room for its pin. Leave at least
 one block below it. The current solver also stops at `follows` or `move`.
 Keep plan examples separate from the working site until followers can solve.
 
+To change width, continue one road from the other's endpoint along the same
+line in plan. The wider road narrows over its type's `taper` length, eight
+station steps by default. A street's sidewalks close into a lane and an
+avenue's median closes into a street. A short turn lane can narrow at both
+ends. See [Changing width](docs/types.md#changing-width) for the station
+and strip rules.
+
 A road can join a built street. The first road to cover a block keeps its original
 ground and publishes the claim in its formation. The winner supplies the paint and
 the guard. Only the keeper puts the ground back when the last road leaves. This applies
@@ -374,6 +381,11 @@ upper road. The task runs during `check`.
 Run `./gradlew --max-workers=4 :authoring:test` for the member-only meeting tests.
 They use 1,000 pairs of roads with varied widths, uses, ranks, slopes and directions.
 Each side solves independently and both must agree at every shared column.
+
+Run `./gradlew --max-workers=4 taperTest` to solve tapers with the installed worker.
+The tests inspect the planned edges, sidewalks, median and markings, build a
+slanted climb in an offline capture and exercise the stops for a short or hanging
+taper. The task runs during `check`.
 
 The helper `build_snapshot` in `tests/fixture.py` takes the runtime, private fixture site,
 original snapshot id and an unblocked, unstaged plan with writes. It returns the new

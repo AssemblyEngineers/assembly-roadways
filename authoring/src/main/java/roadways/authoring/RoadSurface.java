@@ -34,7 +34,13 @@ public final class RoadSurface {
   /// One block of a strip, marking or step, in the state the kit gives it.
   public record Cell(Position at, Name role, BlockState block) {}
 
-  private record Mark(Name paint, long on, long off) {
+  private record Mark(Name paint, Rational at, long on, long off) {
+    boolean covers(Column column) {
+      Strip strip = column.strip();
+      return covers(column.station())
+          && column.offset() == strip.offset() + across(at, strip.width());
+    }
+
     /// A period longer than the station index is still in its first run or gap.
     boolean covers(int station) {
       if (station < on) {
@@ -47,7 +53,7 @@ public final class RoadSurface {
   private final RoadDeck deck;
   private final Kit kit;
   private final Position start;
-  private Map<Long, List<Mark>> marks;
+  private Map<Name, List<Mark>> marks;
 
   private RoadSurface(Element road, RoadDeck deck) {
     this.deck = deck;
@@ -86,8 +92,8 @@ public final class RoadSurface {
     readMarks(type, deck);
   }
 
-  private static Map<Long, List<Mark>> readMarks(Element type, RoadDeck deck) {
-    var marks = new HashMap<Long, List<Mark>>();
+  private static Map<Name, List<Mark>> readMarks(Element type, RoadDeck deck) {
+    var marks = new HashMap<Name, List<Mark>>();
     if (!type.has(LINES)) {
       return marks;
     }
@@ -111,14 +117,14 @@ public final class RoadSurface {
     }
   }
 
-  /// Store the markings by walked offset. Each offset belongs to exactly one strip.
+  /// Keep the fraction so a marking follows its strip as the strip moves or narrows.
   private static void mark(
       Element type,
       int index,
       RecordValue row,
       Strip strip,
       Position start,
-      Map<Long, List<Mark>> marks) {
+      Map<Name, List<Mark>> marks) {
     if (strip == null) {
       throw invalid(
           type, start, index, ON_STRIP, "Unknown strip " + row.name(ON_STRIP).text() + ".");
@@ -137,8 +143,7 @@ public final class RoadSurface {
     }
 
     Name paint = row.name(PAINT);
-    long offset = strip.offset() + across(at, strip.width());
-    marks.computeIfAbsent(offset, _ -> new ArrayList<>()).add(new Mark(paint, on, off));
+    marks.computeIfAbsent(strip.name(), _ -> new ArrayList<>()).add(new Mark(paint, at, on, off));
   }
 
   private static Refusal invalid(Element type, Position start, int row, Name field, String reason) {
@@ -180,8 +185,8 @@ public final class RoadSurface {
     if (deck.crossed(column)) {
       return role;
     }
-    for (Mark mark : marks.getOrDefault(column.offset(), List.of())) {
-      if (mark.covers(column.station())) {
+    for (Mark mark : marks.getOrDefault(column.strip().name(), List.of())) {
+      if (mark.covers(column)) {
         role = mark.paint();
       }
     }

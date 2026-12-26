@@ -68,12 +68,12 @@ final class RoadGround {
           first = i;
         }
       } else if (!support(at, found).equals(reason)) {
-        throw hanging(points, first, i - 1, reason);
+        throw hanging(deck, first, i - 1, reason);
       }
       job.progress(i + 1L, points.size());
     }
     if (first >= 0) {
-      throw hanging(points, first, points.size() - 1, reason);
+      throw hanging(deck, first, points.size() - 1, reason);
     }
   }
 
@@ -110,7 +110,8 @@ final class RoadGround {
     return "";
   }
 
-  private Refusal hanging(List<Position> points, int first, int last, String reason) {
+  private Refusal hanging(RoadDeck deck, int first, int last, String reason) {
+    List<Position> points = deck.stations();
     Position min = points.get(first);
     Position max = min;
     for (int i = first + 1; i <= last; i++) {
@@ -122,6 +123,28 @@ final class RoadGround {
           new Position(
               Math.max(max.x(), at.x()), Math.max(max.y(), at.y()), Math.max(max.z(), at.z()));
     }
+    for (int i = first; i <= last; i++) {
+      var end = deck.taperedEnd(i);
+      if (end.isPresent()) {
+        var point = end.orElseThrow();
+        int corner = point.equals(deck.corners().getFirst()) ? 0 : deck.corners().size() - 1;
+        return new Refusal(
+            new StopSubject(deck.name(), new Name("line"), corner),
+            new Box(min, max),
+            "Road "
+                + deck.name().text()
+                + " hangs "
+                + reason
+                + " at station "
+                + i
+                + " inside its taper. Move the "
+                + (corner == 0 ? "first" : "last")
+                + " end at "
+                + point
+                + " so the taper stands on the ground.");
+      }
+    }
+
     String stretch = first == last ? "station " + first : "stations " + first + " to " + last;
     return new Refusal(
         subject(),

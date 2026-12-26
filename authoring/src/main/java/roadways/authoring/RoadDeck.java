@@ -60,6 +60,7 @@ public final class RoadDeck {
   }
 
   private static final Name STEP = new Name("step");
+  private static final Name TAPER = new Name("taper");
   private static final Name RANK = new Name("rank");
   private static final Name WIDTH = new Name("width");
   private static final Name LINE = new Name("line");
@@ -69,6 +70,10 @@ public final class RoadDeck {
   private final Name typeName;
   private final long width;
   private final long rank;
+  private final long taper;
+  private final int startTaper;
+  private final int finishTaper;
+  private final RoadLine line;
   private final Name stepRole;
   private final List<Strip> strips;
   private final List<Position> corners;
@@ -83,6 +88,16 @@ public final class RoadDeck {
     name = road.name();
     typeName = type.name();
     width = road.integer(WIDTH);
+    this.line = line;
+    startTaper = 0;
+    finishTaper = 0;
+    taper = type.has(TAPER) ? type.integer(TAPER) : 8;
+    if (taper < 1) {
+      throw new Refusal(
+          new StopSubject(typeName, TAPER),
+          line.corners().getFirst(),
+          "The taper must be at least one block.");
+    }
     rank = type.has(RANK) ? type.integer(RANK) : 0;
     stepRole = type.has(STEP) ? type.name(STEP) : STEP;
     this.strips = strips;
@@ -103,12 +118,21 @@ public final class RoadDeck {
     int[] nearest = SteppedHeights.stationsOf(line.walk(), plan);
     var deck = new SteppedHeights.Deck(plan, nearest, width);
     stations = line.place(deck, width);
-    columns = columns(line, band, nearest);
+    columns = columns(band, nearest);
     meetings = Map.of();
     owned = columns;
   }
 
-  private RoadDeck(RoadDeck bare, Map<Position, RoadMeetings.Decision> meetings) {
+  private RoadDeck(
+      RoadDeck bare,
+      List<Column> columns,
+      int startTaper,
+      int finishTaper,
+      Map<Position, RoadMeetings.Decision> meetings) {
+    this.startTaper = startTaper;
+    this.finishTaper = finishTaper;
+    line = bare.line;
+    taper = bare.taper;
     name = bare.name;
     typeName = bare.typeName;
     width = bare.width;
@@ -119,7 +143,7 @@ public final class RoadDeck {
     radii = bare.radii;
     cornerStations = bare.cornerStations;
     stations = bare.stations;
-    columns = bare.columns;
+    this.columns = columns;
     this.meetings = meetings;
     owned = meetings.isEmpty() ? columns : columns.stream().filter(this::owns).toList();
   }
@@ -142,6 +166,26 @@ public final class RoadDeck {
   /// The full width in blocks.
   public long width() {
     return width;
+  }
+
+  Name typeName() {
+    return typeName;
+  }
+
+  long taper() {
+    return taper;
+  }
+
+  /// The end of the road to move if this station must hang. The full-width station immediately
+  /// beyond each taper is free to take a carrier.
+  Optional<Position> taperedEnd(int station) {
+    if (station < startTaper) {
+      return Optional.of(corners.getFirst());
+    }
+    if (stations.size() - 1 - station < finishTaper) {
+      return Optional.of(corners.getLast());
+    }
+    return Optional.empty();
   }
 
   /// The type's meeting rank.
@@ -184,13 +228,26 @@ public final class RoadDeck {
     return columns;
   }
 
-  /// Settle this road against the other roads' bare decks. All original columns remain available,
-  /// including losses. Only the returned deck carries the decisions.
+  /// Resolve tapers with the other roads' bare decks, then settle shared columns. The returned deck
+  /// includes all retained columns, including losses. The bare decks remain available.
   ///
   /// @throws Refusal if the heights conflict at a shared column
   public RoadDeck meet(List<RoadDeck> peers, int clearance) {
-    var decisions = RoadMeetings.settle(this, peers, clearance);
-    return new RoadDeck(this, decisions);
+    return RoadMeetings.join(this, peers, clearance).deck();
+  }
+
+  RoadDeck settled(Map<Position, RoadMeetings.Decision> decisions) {
+    return new RoadDeck(this, columns, startTaper, finishTaper, decisions);
+  }
+
+  /// Keep the original station heights and place steps against the new neighbors.
+  RoadDeck tapered(List<Column> retained, int start, int finish) {
+    var byColumn = new LinkedHashMap<Position, Column>();
+    for (Column column : retained) {
+      Position at = column.at();
+      byColumn.put(new Position(at.x(), 0, at.z()), column);
+    }
+    return new RoadDeck(this, steps(byColumn), start, finish, Map.of());
   }
 
   /// The road that builds this column at its joining height.
@@ -277,12 +334,17 @@ public final class RoadDeck {
   }
 
   private StopSubject raiseSubject(Strip strip) {
-    return new StopSubject(typeName, STRIPS, strips.indexOf(strip), UP);
+    for (int i = 0; i < strips.size(); i++) {
+      if (strips.get(i).name().equals(strip.name())) {
+        return new StopSubject(typeName, STRIPS, i, UP);
+      }
+    }
+    throw new IllegalStateException("Unknown strip " + strip.name().text());
   }
 
   /// Use the final heights on both sides of each face. A slant or turn may have its next higher
   /// column across the road, and one low column may serve several higher neighbors.
-  private List<Column> columns(RoadLine line, List<Path.BandCell> band, int[] nearest) {
+  private List<Column> columns(List<Path.BandCell> band, int[] nearest) {
     var byColumn = new LinkedHashMap<Position, Column>();
     for (int i = 0; i < band.size(); i++) {
       Path.BandCell cell = band.get(i);
@@ -292,11 +354,15 @@ public final class RoadDeck {
       byColumn.put(plan, new Column(at, nearest[i], cell.across(), strip, Optional.empty()));
     }
 
-    var result = new ArrayList<Column>(band.size());
+    return steps(byColumn);
+  }
+
+  private List<Column> steps(Map<Position, Column> byColumn) {
+    var result = new ArrayList<Column>(byColumn.size());
     for (Column column : byColumn.values()) {
-      boolean low = lowSide(line, column, byColumn);
+      boolean low = lowSide(column, byColumn);
       Optional<Position> step = stepAt(column.at(), column.strip(), low);
-      if (step.isPresent()) {
+      if (!step.equals(column.step())) {
         result.add(
             new Column(column.at(), column.station(), column.offset(), column.strip(), step));
       } else {
@@ -324,7 +390,7 @@ public final class RoadDeck {
           new Position(0, 0, -1));
 
   /// Check all faces, including pairs that the step placer leaves free on a returning line.
-  private boolean lowSide(RoadLine line, Column column, Map<Position, Column> byColumn) {
+  private boolean lowSide(Column column, Map<Position, Column> byColumn) {
     Position at = column.at();
     Strip strip = column.strip();
     boolean low = false;

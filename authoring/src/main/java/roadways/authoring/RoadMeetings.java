@@ -76,8 +76,25 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
         // The peer's own solve reports its member and place. Its invalid deck has no vote.
       }
     }
-    return new RoadMeetings(
-        bare == null ? null : bare.meet(others, clearance), List.copyOf(others));
+    return join(bare, others, clearance);
+  }
+
+  /// Read all terminal directions before clipping any road. In particular, a third road crossing
+  /// the taper must see its actual columns and strips on every solve.
+  static RoadMeetings join(RoadDeck bare, List<RoadDeck> peers, int clearance) {
+    var tapers = new RoadTapers(bare, peers);
+    RoadDeck target = bare == null ? null : tapers.apply(bare);
+    var others = new ArrayList<RoadDeck>();
+    for (RoadDeck peer : peers) {
+      if (bare == null || !peer.name().equals(bare.name())) {
+        try {
+          others.add(tapers.apply(peer));
+        } catch (Refusal invalid) {
+          // As for an unreadable bare deck, only the affected road reports this stop.
+        }
+      }
+    }
+    return new RoadMeetings(target == null ? null : target.settled(settle(target, others, clearance)), List.copyOf(others));
   }
 
   /// A road can move away from a column it still keeps in trust. Elect the current winner there
@@ -186,7 +203,8 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
 
   /// Index the target once. Keep only peer columns at the same plan positions. Resolve each group
   /// in the target's walked order, independently of the order in which peers were read.
-  static Map<Position, Decision> settle(RoadDeck target, List<RoadDeck> peers, int clearance) {
+  private static Map<Position, Decision> settle(
+      RoadDeck target, List<RoadDeck> peers, int clearance) {
     if (clearance < 0 || clearance > 64) {
       throw new IllegalArgumentException("Set clear_over_road from 0 to 64 blocks.");
     }

@@ -1,0 +1,253 @@
+package roadways.authoring;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import org.assemblyengine.authoring.api.StopSubject;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.space.Position;
+import roadways.authoring.RoadDeck.Column;
+import roadways.authoring.RoadDeck.Refusal;
+import roadways.authoring.RoadDeck.Strip;
+
+/// Resolve both ends of every bare deck before comparing ownership. The index is keyed by written
+/// endpoints, including height. No deck depends on another deck's tapered result.
+final class RoadTapers {
+  private static final Name LINE = new Name("line");
+  private static final Name TAPER = new Name("taper");
+  private final Map<Position, List<End>> ends = new HashMap<>();
+
+  private record End(RoadDeck deck, boolean first) {
+    Position point() {
+      return first ? deck.corners().getFirst() : deck.corners().getLast();
+    }
+
+    /// A terminal vector points from the end back into the road. Opposite collinear legs continue
+    /// each other even when the two roads are written in opposite directions.
+    boolean continues(End other) {
+      Position at = point();
+      Position a = first ? deck.corners().get(1) : deck.corners().get(deck.corners().size() - 2);
+      Position b =
+          other.first
+              ? other.deck.corners().get(1)
+              : other.deck.corners().get(other.deck.corners().size() - 2);
+      long ax = a.x() - at.x();
+      long az = a.z() - at.z();
+      long bx = b.x() - at.x();
+      long bz = b.z() - at.z();
+      return ax * bz == az * bx && ax * bx + az * bz < 0;
+    }
+  }
+
+  RoadTapers(RoadDeck target, List<RoadDeck> peers) {
+    if (target != null) {
+      index(target);
+    }
+    for (RoadDeck peer : peers) {
+      if (target == null || !peer.name().equals(target.name())) {
+        index(peer);
+      }
+    }
+  }
+
+  private void index(RoadDeck deck) {
+    for (boolean first : List.of(true, false)) {
+      End end = new End(deck, first);
+      ends.computeIfAbsent(end.point(), _ -> new ArrayList<>()).add(end);
+    }
+  }
+
+  /// A fork with several continuations needs room for the widest narrower road. Break equal widths
+  /// by name so the selected cross section is independent of peer ordering.
+  private End continuation(End end) {
+    End best = null;
+    for (End other : ends.get(end.point())) {
+      if (other.deck.name().equals(end.deck.name())
+          || other.deck.width() >= end.deck.width()
+          || !end.continues(other)) {
+        continue;
+      }
+      if (best == null
+          || other.deck.width() > best.deck.width()
+          || (other.deck.width() == best.deck.width()
+              && other.deck.name().text().compareTo(best.deck.name().text()) < 0)) {
+        best = other;
+      }
+    }
+    return best;
+  }
+
+  RoadDeck apply(RoadDeck deck) {
+    End start = continuation(new End(deck, true));
+    End finish = continuation(new End(deck, false));
+    if (start == null && finish == null) {
+      return deck;
+    }
+
+    int span = deck.stations().size() - 1;
+    Lengths lengths = lengths(deck, start, finish, span);
+    TaperProfile left = profile(deck, start, true, lengths.start);
+    TaperProfile right = profile(deck, finish, false, lengths.finish);
+    var sections = new HashMap<Integer, List<Strip>>();
+    var kept = new HashMap<Position, Column>();
+    var clipped = new HashMap<Position, Column>();
+    for (Column column : deck.columns()) {
+      int station = column.station();
+      if (station < lengths.start) {
+        place(column, sections.computeIfAbsent(station, i -> left.at(i)), kept, clipped);
+      } else if (span - station < lengths.finish) {
+        place(column, sections.computeIfAbsent(station, i -> right.at(span - i)), kept, clipped);
+      } else {
+        kept.put(plan(column), column);
+      }
+    }
+    fillNotches(kept, clipped, start, finish);
+    var columns = new ArrayList<Column>(kept.size());
+    for (Column column : deck.columns()) {
+      Column retained = kept.get(plan(column));
+      if (retained != null) {
+        columns.add(retained);
+      }
+    }
+    return deck.tapered(columns, lengths.start, lengths.finish);
+  }
+
+  private static TaperProfile profile(RoadDeck deck, End other, boolean first, int length) {
+    return other == null ? null : new TaperProfile(deck, other.deck, other.first == first, length);
+  }
+
+  private record Lengths(int start, int finish) {}
+
+  /// A short road uses the available stations. If two tapers would overlap, divide the span as
+  /// evenly as possible, reserving enough steps on each side to reach full width.
+  private static Lengths lengths(RoadDeck deck, End start, End finish, int span) {
+    int a = needed(deck, start);
+    int b = needed(deck, finish);
+    if (a + b > span) {
+      throw new Refusal(
+          new StopSubject(deck.name(), LINE),
+          deck.corners().getFirst(),
+          "Road "
+              + deck.name().text()
+              + " needs at least "
+              + (a + b)
+              + " blocks of line for its taper"
+              + (a > 0 && b > 0 ? "s" : "")
+              + " to keep the edges connected. Lengthen the road or reduce the width change.");
+    }
+
+    int limit = (int) Math.min(deck.taper(), span);
+    if (a == 0 || b == 0 || 2 * limit <= span) {
+      return new Lengths(a == 0 ? 0 : limit, b == 0 ? 0 : limit);
+    }
+    int first = Math.clamp((span + 1) / 2, a, span - b);
+    return new Lengths(first, span - first);
+  }
+
+  private static int needed(RoadDeck deck, End other) {
+    if (other == null) {
+      return 0;
+    }
+    int change = Math.toIntExact((deck.width() - other.deck.width()) / 2);
+    if (change > deck.taper()) {
+      throw new Refusal(
+          new StopSubject(deck.typeName(), TAPER),
+          other.point(),
+          "Road "
+              + deck.name().text()
+              + " needs a taper of at least "
+              + change
+              + " blocks at "
+              + other.point()
+              + " to keep its edges connected to "
+              + other.deck.name().text()
+              + ". Increase taper or reduce the width change.");
+    }
+    return change;
+  }
+
+  private static Position plan(Column column) {
+    return new Position(column.at().x(), 0, column.at().z());
+  }
+
+  /// A clipped column keeps its original station and height. If it fills a notch, it takes the
+  /// outside strip and offset on that side of the current section.
+  private static void place(
+      Column column,
+      List<Strip> strips,
+      Map<Position, Column> kept,
+      Map<Position, Column> clipped) {
+    long offset = column.offset();
+    Strip outer = strips.getLast();
+    long right = outer.offset() + outer.width() - 1;
+    long left = strips.getFirst().offset();
+    if (offset < left || offset > right) {
+      Strip strip = offset < left ? strips.getFirst() : outer;
+      clipped.put(
+          plan(column),
+          new Column(
+              column.at(),
+              column.station(),
+              Math.clamp(offset, left, right),
+              strip,
+              Optional.empty()));
+      return;
+    }
+    for (Strip strip : strips) {
+      if (offset < strip.offset() + strip.width()) {
+        kept.put(
+            plan(column),
+            new Column(column.at(), column.station(), offset, strip, Optional.empty()));
+        return;
+      }
+    }
+  }
+
+  /// On a slant, nearest stations can run backward along an outer offset. Close a one-cell notch
+  /// whenever three faces touch the retained band or its narrower continuation. The rule is
+  /// monotone, so queue order cannot affect the result. Never grow past the full band.
+  private static void fillNotches(
+      Map<Position, Column> kept, Map<Position, Column> clipped, End start, End finish) {
+    var covered = new HashSet<>(kept.keySet());
+    include(covered, start);
+    include(covered, finish);
+    var pending = new ArrayDeque<>(clipped.keySet());
+    while (!pending.isEmpty()) {
+      Position at = pending.removeFirst();
+      if (!clipped.containsKey(at)) {
+        continue;
+      }
+      List<Position> sides = sides(at);
+      if (sides.stream().filter(covered::contains).count() >= 3) {
+        covered.add(at);
+        kept.put(at, clipped.remove(at));
+        for (Position beside : sides) {
+          if (clipped.containsKey(beside)) {
+            pending.addLast(beside);
+          }
+        }
+      }
+    }
+  }
+
+  private static void include(Set<Position> covered, End other) {
+    if (other != null) {
+      for (Column column : other.deck.columns()) {
+        covered.add(plan(column));
+      }
+    }
+  }
+
+  private static List<Position> sides(Position at) {
+    return List.of(
+        new Position(at.x() - 1, 0, at.z()),
+        new Position(at.x() + 1, 0, at.z()),
+        new Position(at.x(), 0, at.z() - 1),
+        new Position(at.x(), 0, at.z() + 1));
+  }
+}
