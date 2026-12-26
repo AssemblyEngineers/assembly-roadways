@@ -4136,12 +4136,13 @@ class RoadCheckTest {
     var stops =
         reported != null
             ? RoadCheck.check(
-                problem(forms),
-                forms,
-                declared,
-                new Formation.Decoded(rows, List.of(), claims),
-                new RoadMeeting(
-                    reported, peerDecks, peerSurfaces, guardedClears, witnesses, peerSteps))
+                    problem(forms),
+                    forms,
+                    declared,
+                    new Formation.Decoded(rows, List.of(), claims),
+                    new RoadMeeting(
+                        reported, peerDecks, peerSurfaces, guardedClears, witnesses, peerSteps))
+                .stops()
             : rows.isEmpty() && claims.isEmpty()
                 ? RoadCheck.check(problem(forms), forms, declared)
                 : RoadCheck.check(

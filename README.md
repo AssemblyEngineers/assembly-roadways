@@ -148,8 +148,10 @@ raised strip or step. The review shows how many of the cut blocks the deck repla
 A road flush with the ground can replace the topsoil without an earthwork when the block
 below supports it. A road one block above solid ground already rests on it.
 
-The road needs an earthwork if the bearing surface lies below the pin or ground above its highest
-layer in any column. List the road in the earthwork's `fits` and solve it after accepting
+The road needs an earthwork if the bearing surface lies below the pin or ground stands
+above the deck's highest layer in any column. The clearance check can also find new rock
+above a built road. The review calls for a cut there while retaining the first survey's
+counts. List the road in the earthwork's `fits` and solve it after accepting
 the road. Earthworks also grades the surroundings. Without that work, an unsupported deck
 can remain in the air with only warning `AE4091`. Plan against the same capture. After the
 build, solve again against the new capture and ownership index.

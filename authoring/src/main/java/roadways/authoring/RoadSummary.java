@@ -9,7 +9,8 @@ import org.assemblyengine.extension.api.Name;
 final class RoadSummary {
   private RoadSummary() {}
 
-  static String of(Name name, RoadDeck deck, RoadGround ground, List<Name> slots) {
+  static String of(
+      Name name, RoadDeck deck, RoadGround ground, List<Name> slots, boolean requiresCut) {
     if (deck == null) {
       return "Remove road " + name.text() + " and give back the ground it held.";
     }
@@ -41,8 +42,12 @@ final class RoadSummary {
     }
     summary.append(".");
     var unsupported = ground.unsupportedPin();
-    if (ground.fill() > 0 || ground.cut() > ground.replaced()) {
+    boolean grading = ground.fill() > 0 || ground.cut() > ground.replaced();
+    if (grading || requiresCut) {
       summary.append(" Needs an earthwork.");
+      if (requiresCut && !grading) {
+        summary.append(" Ground above the deck must be cut.");
+      }
     } else if (unsupported.isEmpty()) {
       summary.append(" No earthwork needed.");
     }
