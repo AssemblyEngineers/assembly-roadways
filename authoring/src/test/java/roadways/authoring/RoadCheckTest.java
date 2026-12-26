@@ -497,6 +497,68 @@ class RoadCheckTest {
   }
 
   @Test
+  void aDrySlabNeedsAtLeastOneSourceToChooseItsBank() {
+    placeSlabBetweenSources();
+    var north = new Position(2, 64, 5);
+    var south = new Position(2, 64, 9);
+    for (var outlet : List.of(north, south)) {
+      capture.put(outlet, new BlockState("minecraft:water", Map.of("level", "1")));
+      capture.put(above(outlet, -1), new BlockState("minecraft:water", Map.of("level", "8")));
+    }
+    passes();
+
+    for (var outlet : List.of(north, south)) {
+      var stream = capture.put(outlet, WALL);
+      stopped("form a source", MIDDLE, "kit");
+      capture.put(outlet, stream);
+    }
+
+    // Isolate a waterlogged edge from the separate lane clearance check.
+    var dryEdge = parts.get(MIDDLE).content();
+    remove = true;
+    corners = List.of();
+    parts.clear();
+    parts.put(MIDDLE, part(SpatialClass.BODY, "edge", dryEdge));
+    own = Set.of(MIDDLE);
+    var above = above(MIDDLE, 1);
+    missing = above;
+    stopped("capture is missing", above, "line");
+    missing = null;
+    capture.put(above, WATER);
+    stopped("form a source", MIDDLE, "kit");
+    capture.put(above, new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true")));
+    passes();
+  }
+
+  @Test
+  void anOpenUndersideCanFeedAnUnchangedDrySlabBetweenDivertedSources() {
+    placeSlabBetweenSources();
+    var slab = parts.remove(MIDDLE).content();
+    capture.put(MIDDLE, slab);
+    for (var outlet : List.of(new Position(2, 64, 5), new Position(2, 64, 9))) {
+      capture.put(outlet, new BlockState("minecraft:water", Map.of("level", "1")));
+      capture.put(above(outlet, -1), new BlockState("minecraft:water", Map.of("level", "8")));
+    }
+    remove = true;
+    corners = List.of();
+    parts.clear();
+    var above = above(MIDDLE, 1);
+    // The underside is the only opening in the overhead source.
+    capture.put(new Position(1, 65, 7), WALL);
+    capture.put(new Position(3, 65, 7), WALL);
+    capture.put(new Position(2, 65, 6), WALL);
+    capture.put(new Position(2, 65, 8), WALL);
+    own = Set.of(above);
+    capture.put(above, new BlockState("minecraft:mangrove_roots", Map.of("waterlogged", "true")));
+    var top = new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true", "type", "top"));
+    parts.put(above, part(SpatialClass.BODY, "edge", top));
+    stopped("form a source", MIDDLE, "kit");
+
+    capture.put(above(MIDDLE, -1), AIR);
+    passes();
+  }
+
+  @Test
   void anOpenClearCanFloodEvenWithoutSupportForANewSource() {
     var at = new Position(7, 64, 7);
     capture.put(at, block("dirt"));
@@ -1001,6 +1063,7 @@ class RoadCheckTest {
     var north = new Position(2, 64, 6);
     capture.put(north, AIR);
     capture.put(START, WATER);
+    capture.put(new Position(0, 64, 7), WALL);
     unknown = Set.of(north);
     stopped("form a source", MIDDLE, "kit");
 
@@ -1031,8 +1094,14 @@ class RoadCheckTest {
     parts.put(MIDDLE, part(SpatialClass.SURFACE, "paving", slab));
     capture.put(MIDDLE, block("dirt"));
     capture.put(above(MIDDLE, -1), block("stone"));
-    capture.put(new Position(2, 64, 6), WATER);
-    capture.put(new Position(2, 64, 8), WATER);
+    for (int z : List.of(6, 8)) {
+      capture.put(new Position(2, 64, z), WATER);
+      capture.put(new Position(2, 63, z), WALL);
+      capture.put(new Position(1, 64, z), WALL);
+      capture.put(new Position(3, 64, z), WALL);
+    }
+    capture.put(new Position(2, 64, 5), WALL);
+    capture.put(new Position(2, 64, 9), WALL);
   }
 
   @Test
@@ -1061,6 +1130,25 @@ class RoadCheckTest {
 
     capture.put(below, WATER);
     passes();
+  }
+
+  @Test
+  void aFlowingCellCanFormASourceOnItsOwnTickEvenWhenBothFeedsHaveShorterOutlets() {
+    var at = withdrawal();
+    clears.clear();
+    capture.put(at, new BlockState("minecraft:mangrove_roots", Map.of("waterlogged", "true")));
+    var bottom =
+        new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true", "type", "bottom"));
+    parts.put(at, part(SpatialClass.BODY, "edge", bottom));
+    var stream = new Position(7, 64, 6);
+    capture.put(stream, new BlockState("minecraft:water", Map.of("level", "1")));
+    capture.put(above(stream, -1), WALL);
+    capture.put(new Position(7, 64, 5), WATER);
+    for (var outlet : List.of(new Position(6, 64, 7), new Position(7, 64, 4))) {
+      capture.put(outlet, new BlockState("minecraft:water", Map.of("level", "1")));
+      capture.put(above(outlet, -1), new BlockState("minecraft:water", Map.of("level", "8")));
+    }
+    stopped("form a source", stream, "kit");
   }
 
   @Test

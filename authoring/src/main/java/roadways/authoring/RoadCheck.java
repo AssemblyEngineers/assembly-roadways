@@ -406,7 +406,10 @@ final class RoadCheck {
     if (waterLevel(floor) != null) {
       return strengthensFlow(below, floor, 1);
     }
-    return RoadMaterials.washesAway(floor) && flowing(below);
+    if (RoadMaterials.washesAway(floor)) {
+      return flowing(below);
+    }
+    return RoadWater.canReceive(floor) && sourceStop(below, floor);
   }
 
   private boolean leaksSide(Position from, BlockState water, Position at, BlockState side) {
@@ -617,6 +620,9 @@ final class RoadCheck {
 
   private boolean sourceStop(Position at, BlockState target) {
     var source = sourceFormation(at, target);
+    if (source.enters() && waterLevel(target) == null) {
+      source = sourceEntry(at, target);
+    }
     if (source.missing() != null) {
       missingCapture(source.missing());
       return true;
@@ -634,6 +640,44 @@ final class RoadCheck {
 
   private boolean canFormSource(Position at, BlockState state) {
     return sourceFormation(at, state).enters();
+  }
+
+  /// Existing fluid can form a source on its own tick. A dry waterloggable block needs an actual
+  /// spread into it. Check only after the candidate liquid is known to be a source, so a lone
+  /// unknown neighbor cannot force a read of the whole bank.
+  private Flow sourceEntry(Position at, BlockState target) {
+    Position unknown = null;
+    if (RoadWater.openFromAbove(target)) {
+      var above = new Position(at.x(), at.y() + 1, at.z());
+      var top = finished(above);
+      if (top == null) {
+        unknown = above;
+      } else if (RoadWater.feedsBelow(top)) {
+        return new Flow(true, null);
+      }
+    }
+    for (var direction : DIRECTIONS) {
+      if (!RoadWater.openFace(target, direction.name())) {
+        continue;
+      }
+      var neighbor = new Position(at.x() + direction.dx(), at.y(), at.z() + direction.dz());
+      var side = finished(neighbor);
+      if (side == null) {
+        if (unknown == null) {
+          unknown = neighbor;
+        }
+      } else if (RoadWater.feedsSide(side, direction.name())
+          && RoadWater.letsWaterIn(target, side, direction.name())) {
+        var flow = spreadIntoDry(at, neighbor, side);
+        if (flow.enters()) {
+          return flow;
+        }
+        if (unknown == null) {
+          unknown = flow.missing();
+        }
+      }
+    }
+    return new Flow(false, unknown);
   }
 
   /// Count the known sources and the unknown open sides that could still supply one. An unknown

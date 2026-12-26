@@ -573,6 +573,32 @@ road_type narrow {
         self.assertIn("absorb water", self.solve(stop=True))
         self.assertEqual(self.payloads("lane"), before)
 
+    def test_a_dry_slab_stays_dry_when_both_sources_have_closer_drops(self):
+        capture = self.capture()
+        for z, outlet in ((19, 18), (21, 22)):
+            put(capture, (20, 65, z), "water", level="0")
+            put(capture, (20, 65, outlet), "water", level="1")
+            put(capture, (20, 64, outlet), "water", level="8")
+            for x in (19, 21):
+                put(capture, (x, 65, z), "dirt")
+                put(capture, (x, 65, outlet), "dirt")
+        put(capture, (20, 65, 17), "dirt")
+        put(capture, (20, 65, 23), "dirt")
+        self.save(capture)
+        self.road([[12, 65, 20], [35, 65, 20]], 1, "narrow")
+        (self.site / "narrow.ae").write_text(
+            "road_type narrow { strips = [{ name = lane use = drive paint = step }] }\n")
+        self.solve()
+        self.plan()
+        before = self.payloads("lane")
+        for blocked in (18, 22):
+            with self.subTest(blocked=blocked):
+                put(capture, (20, 65, blocked), "dirt")
+                self.save(capture)
+                self.assertIn("form a source", self.solve(stop=True))
+                self.assertEqual(self.payloads("lane"), before)
+                put(capture, (20, 65, blocked), "water", level="1")
+
     def test_sources_at_both_sides_of_a_lane(self):
         capture = self.capture()
         for x in range(10, 38):
