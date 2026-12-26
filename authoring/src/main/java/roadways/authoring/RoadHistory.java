@@ -149,8 +149,42 @@ final class RoadHistory {
         });
   }
 
+  /// Accept only the exact states recorded for current peer designs. A kit edit alone is invisible
+  /// through peers. The edited road checks its new states against the other accepted surfaces.
+  Map<Name, Map<Position, BlockState>> surfaces(Set<Name> peers, List<Element> types) {
+    var byName = new TreeMap<String, Element>();
+    types.forEach(element -> byName.put(element.name().text(), element));
+    var result = new java.util.LinkedHashMap<Name, Map<Position, BlockState>>();
+    for (var peer : problem.peers(new Name("road"))) {
+      if (!peers.contains(peer.name())) {
+        continue;
+      }
+      var member = catalog.members.get(peer.name().text());
+      var peerType = byName.get(peer.element(TYPE).text());
+      if (member != null
+          && !member.removed()
+          && peerType != null
+          && Arrays.equals(member.road(), digest(peer))
+          && Arrays.equals(member.type(), digest(peerType))) {
+        result.put(peer.name(), new TreeMap<>(GroundWire.ORDER));
+      }
+    }
+    catalog.entries.forEach((at, entry) -> {
+      if (entry.writer() != null
+          && result.containsKey(entry.writer())
+          && !entry.target().block().equals("minecraft:air")) {
+        result.get(entry.writer()).put(at, entry.target());
+      }
+    });
+    return result;
+  }
+
   private byte[] ownType() {
-    var digest = type.digest().duplicate();
+    return digest(type);
+  }
+
+  private static byte[] digest(Element element) {
+    var digest = element.digest().duplicate();
     require(digest.remaining() == 32, "invalid type digest");
     var bytes = new byte[32];
     digest.get(bytes);

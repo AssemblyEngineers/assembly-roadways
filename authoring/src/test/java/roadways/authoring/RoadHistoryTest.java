@@ -63,6 +63,7 @@ final class RoadHistoryTest {
   private List<Name> peers = List.of();
   private byte namedType = 2;
   private byte ownType = 4;
+  private byte peerDigest = 1;
 
   @Test
   void reproducesBothStoresAndReopensThem() throws IOException {
@@ -238,6 +239,36 @@ final class RoadHistoryTest {
   }
 
   @Test
+  void readsAcceptedLayersOnlyForCurrentPeerDesigns() throws IOException {
+    load();
+    var lane = road;
+    road = new Name("west");
+    peers = List.of(lane);
+    files.keySet().removeIf(name -> !name.startsWith("ground."));
+    var type =
+        view(
+            Element.class,
+            (method, args) ->
+                switch (method) {
+                  case "name" -> new Name("street");
+                  case "digest" -> digest(ownType);
+                  default -> throw new AssertionError(method);
+                });
+
+    var history = open();
+    var surfaces = history.surfaces(Set.of(lane), List.of(type));
+    assertEquals(6, surfaces.get(lane).size());
+    assertEquals(STONE, surfaces.get(lane).get(FIRST));
+    assertTrue(history.surfaces(Set.of(), List.of(type)).isEmpty());
+    assertTrue(history.surfaces(Set.of(lane), List.of()).isEmpty());
+    ownType++;
+    assertTrue(history.surfaces(Set.of(lane), List.of(type)).isEmpty());
+    ownType--;
+    peerDigest++;
+    assertTrue(history.surfaces(Set.of(lane), List.of(type)).isEmpty());
+  }
+
+  @Test
   void aDifferentRoadCannotRetireOrTakeLane() throws IOException {
     load();
     road = new Name("west");
@@ -406,7 +437,16 @@ final class RoadHistoryTest {
                   case "named" -> type;
                   case "peers" ->
                       peers.stream()
-                          .map(name -> view(Element.class, (key, values) -> name))
+                          .map(name ->
+                              view(
+                                  Element.class,
+                                  (key, values) ->
+                                      switch (key) {
+                                        case "name" -> name;
+                                        case "element" -> new Name("street");
+                                        case "digest" -> digest(peerDigest);
+                                        default -> throw new AssertionError(key);
+                                      }))
                           .toList();
                   case "bounds" -> new Box(new Position(0, -1, -1), new Position(6, 1, 1));
                   case "protections" -> List.of();

@@ -129,6 +129,12 @@ suppress the marking but keep the strip's own paint. A solver
 uses `Problem.peers` for roads and types and, when available, junctions. Peer names and
 member digests are recorded by the Engine. A peer supplies no files.
 
+For checking physical surfaces, use the accepted non-air targets grouped by the
+record's writer and full position. Include only active peers with matching road
+and type own digests. A missing or stale member supplies no surface evidence.
+These states do not change ownership, authorize a write or replace the current
+road's lowered blocks.
+
 Cell actions are 0 place, 1 clear and 2 restore. Place uses the kit role, including markings,
 steps and railings. Clear uses `clear` and targets air. Restore uses `restore` and targets
 the original or air when Earthworks defers a restoration. Include the guarded write even

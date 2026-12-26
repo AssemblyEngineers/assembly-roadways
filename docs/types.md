@@ -268,7 +268,8 @@ or 1 joins the roads. From 2 through `clear_over_road` the solve stops and says 
 to move one. Above that the roads pass over each other. Check the space from the
 winning lower road's highest layer, including a raised strip or step, to the upper
 road's first block. If the space falls short, the stop gives the additional rise
-needed on the upper road.
+needed on the upper road. For a near miss, the proposed change to pass above the
+lower road includes its winning raised layers and steps.
 
 At a join, `drive` wins over `edge`, and `edge` over `walk`. For the same use, the
 higher `rank` wins. A tie goes to the alphabetically first road name. The winner
@@ -292,6 +293,19 @@ kit, solved files and proposed blocks are unavailable. The Engine records the
 peer reads, so a changed line or type makes the roads stale. A solve that asks
 for roads cannot propose another road. Check the final plan with all roads
 solved to see the combined surface.
+
+A winning road keeps each block of its deck and clears its own required space.
+When two roads need the same tree cleared, the first road by name clears the
+remaining blocks they both need removed. The same rule applies to a crown that
+reaches both roads while the trunk stands outside both. A road that covers the
+lower half of a plant keeps the original of both halves for restoration.
+
+The check can read the last accepted blocks of a peer through the ground catalog
+while the peer's road and type digests still match. These blocks give the actual
+surface for checking a step, including a slab. The first solve can proceed before
+a peer has supplied its blocks. The second checks the meeting against the first.
+A kit edit alone is invisible to peers. Solve the road with the changed kit to
+check its new surface against the others.
 
 To change width, end one road and start another at the same point in the same direction.
 The wider one narrows at that end over its type's `taper` length. The full `width` stays

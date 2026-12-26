@@ -32,6 +32,7 @@ final class RoadChanges {
   private final Set<Position> clears = new TreeSet<>(RoadSolver.ORDER);
   private final Set<Position> room = new TreeSet<>(RoadSolver.ORDER);
   private final Set<Position> own;
+  private final Set<Position> byPeer = new TreeSet<>(RoadSolver.ORDER);
 
   RoadChanges(Problem problem, RoadHistory history, RoadHost host) {
     this.problem = problem;
@@ -42,14 +43,15 @@ final class RoadChanges {
   }
 
   /// Plan a single edit, then independently check the exact guard and permission at every cell.
-  Map<Position, Write> finish(RoadDeck deck, int clearance) {
+  Map<Position, Write> finish(RoadMeetings meetings, int clearance) {
+    RoadDeck deck = meetings == null ? null : meetings.deck();
     targets.putAll(host.paint());
     if (deck != null) {
       findRoom(deck, clearance);
     }
 
     while (true) {
-      clearVegetation();
+      clearVegetation(meetings, clearance);
       record(deck);
       if (!expandRoom()) {
         verify();
@@ -154,12 +156,25 @@ final class RoadChanges {
 
   /// Earthworks follows connected logs beyond the new room. Its own-block predicate must also
   /// recognize the road being withdrawn, even where that deck is outside the room.
-  private void clearVegetation() {
+  private void clearVegetation(RoadMeetings meetings, int clearance) {
     if (room.isEmpty()) {
       return;
     }
-    for (var clear : VegetationClearing.plan(problem, room, own::contains)) {
-      clear(clear);
+    var removals = VegetationClearing.plan(problem, room, own::contains);
+    byPeer.clear();
+    if (meetings != null && !meetings.others().isEmpty() && !removals.isEmpty()) {
+      var vegetation = removals.stream().map(VegetationClearing.Clear::cell).toList();
+      var rooms = meetings.vegetationRooms(vegetation, clearance, byPeer);
+      for (var peerRoom : rooms.values()) {
+        for (var clear : VegetationClearing.plan(problem, peerRoom, own::contains)) {
+          byPeer.add(clear.cell());
+        }
+      }
+    }
+    for (var clear : removals) {
+      if (room.contains(clear.cell()) || !byPeer.contains(clear.cell())) {
+        clear(clear);
+      }
     }
   }
 
@@ -178,7 +193,7 @@ final class RoadChanges {
 
     boolean expanded = false;
     for (Position at : problem.stranded(gone, replacements)) {
-      if (targets.containsKey(at)) {
+      if (targets.containsKey(at) || byPeer.contains(at)) {
         continue;
       }
       if (replacements.containsKey(at)) {

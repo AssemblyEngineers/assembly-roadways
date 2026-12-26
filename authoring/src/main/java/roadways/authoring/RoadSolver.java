@@ -96,7 +96,7 @@ final class RoadSolver implements Solver {
     ground.survey(deck, job);
 
     var host = new RoadHost(problem, deck);
-    var writes = new RoadChanges(problem, history, host).finish(deck, (int) clearance);
+    var writes = new RoadChanges(problem, history, host).finish(meetings, (int) clearance);
     var claims = history.claims();
     ByteBuffer formation = formation(deck, claims, (int) clearance);
     ByteBuffer solved = host.encode(formation, writes);
@@ -119,7 +119,7 @@ final class RoadSolver implements Solver {
             RoadForms.forms(accepted).stream().map(RoadSolver::unguarded).toList(),
             Map.of(),
             verified,
-            meeting(accepted, meetings));
+            meeting(accepted, meetings, history, types));
     if (!stops.isEmpty()) {
       return new Stopped(stops.getFirst().reason(), stops);
     }
@@ -143,7 +143,8 @@ final class RoadSolver implements Solver {
 
   /// Check every saved decision against the other roads' member-only deck heights. A withdrawal
   /// checks its restorations without entering the election.
-  private static RoadMeeting meeting(RoadDetail detail, RoadMeetings meetings) {
+  private static RoadMeeting meeting(
+      RoadDetail detail, RoadMeetings meetings, RoadHistory history, List<Element> types) {
     if (meetings == null) {
       return null;
     }
@@ -155,7 +156,7 @@ final class RoadSolver implements Solver {
     for (var peer : meetings.others()) {
       peers.put(peer.name(), peer.columns().stream().map(RoadDeck.Column::at).toList());
     }
-    return new RoadMeeting(columns, peers);
+    return new RoadMeeting(columns, peers, history.surfaces(peers.keySet(), types));
   }
 
   /// Problem.lower evaluates the shapes and parts without consulting the capture. Preserve the

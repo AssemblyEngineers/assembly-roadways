@@ -3,8 +3,10 @@ package roadways.authoring;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
@@ -61,6 +63,68 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
       }
     }
     return new RoadMeetings(bare.meet(others, clearance), List.copyOf(others));
+  }
+
+  /// Reserve the winning rooms and find earlier roads whose rooms touch the same vegetation.
+  /// Restrict the election to the affected columns. A separate conflict elsewhere belongs to the
+  /// roads in that meeting.
+  Map<Name, List<Position>> vegetationRooms(
+      List<Position> vegetation, int clearance, Set<Position> reserved) {
+    var affected = new HashMap<Position, List<Position>>();
+    for (var at : vegetation) {
+      affected.computeIfAbsent(plan(at), _ -> new ArrayList<>()).add(at);
+    }
+    var nearby = new LinkedHashMap<Position, List<Candidate>>();
+    var roads = new ArrayList<>(others);
+    roads.add(deck);
+    for (var road : roads) {
+      for (var column : road.columns()) {
+        var key = plan(column.at());
+        if (affected.containsKey(key)) {
+          nearby.computeIfAbsent(key, _ -> new ArrayList<>()).add(new Candidate(road, column));
+        }
+      }
+    }
+
+    var rooms = new LinkedHashMap<Name, List<Position>>();
+    nearby.forEach((key, candidates) -> {
+      for (var candidate : candidates) {
+        if (candidate.deck != deck && wins(candidate, candidates)) {
+          reserve(candidate, affected.get(key), clearance, reserved, rooms);
+        }
+      }
+    });
+    return rooms;
+  }
+
+  /// Only a winning deck can require clearance or reserve a block in the meeting.
+  private static boolean wins(Candidate candidate, List<Candidate> candidates) {
+    for (var other : candidates) {
+      if (Math.abs(candidate.height() - other.height()) <= 1
+          && STRENGTH.compare(other, candidate) < 0) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private void reserve(
+      Candidate candidate,
+      List<Position> vegetation,
+      int clearance,
+      Set<Position> reserved,
+      Map<Name, List<Position>> rooms) {
+    Name name = candidate.deck.name();
+    long top = candidate.column.top();
+    for (var at : vegetation) {
+      if (at.y() < candidate.height() || at.y() > top + clearance) {
+        continue;
+      }
+      reserved.add(at);
+      if (name.text().compareTo(deck.name().text()) < 0) {
+        rooms.computeIfAbsent(name, _ -> new ArrayList<>()).add(at);
+      }
+    }
   }
 
   /// Index the target once. Keep only peer columns at the same plan positions. Resolve each group
@@ -130,7 +194,7 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
     }
 
     if (!joins(joined.getFirst(), joined.getLast())) {
-      throw conflict(own, joined.getFirst(), joined.getLast(), clearance);
+      throw conflict(own, joined.getFirst(), joined.getLast(), clearance, 0);
     }
     var winner = winner(joined);
     for (var other : groups) {
@@ -156,7 +220,8 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
     Candidate low = below.getLast();
     Candidate high = above.getFirst();
     if (high.height() - low.height() <= clearance) {
-      throw conflict(own, low, high, clearance);
+      long required = winner(below).column.top() + clearance + 1 - high.height();
+      throw conflict(own, low, high, clearance, required);
     }
     if (!joins(below.getFirst(), low) || !joins(high, above.getLast())) {
       return;
@@ -189,7 +254,8 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
   }
 
   /// Give the shortest change toward a join and, for a clearance conflict, the change away.
-  private static Refusal conflict(Candidate own, Candidate first, Candidate second, int clearance) {
+  private static Refusal conflict(
+      Candidate own, Candidate first, Candidate second, int clearance, long required) {
     Candidate low = first.height() < second.height() ? first : second;
     Candidate high = low == first ? second : first;
     long gap = high.height() - low.height();
@@ -218,7 +284,7 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
               + " or lower "
               + a
               + " by "
-              + distance(clearance + 1 - gap)
+              + distance(Math.max(required, clearance + 1 - gap))
               + ".";
     } else {
       reason +=
