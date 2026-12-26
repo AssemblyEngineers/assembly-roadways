@@ -25,6 +25,7 @@ final class RoadGround {
   private final long maxCut;
   private long fill;
   private long cut;
+  private long replaced;
 
   RoadGround(Problem problem, RoadHistory history, long maxFill, long maxCut) {
     this.problem = problem;
@@ -44,6 +45,10 @@ final class RoadGround {
 
   long cut() {
     return cut;
+  }
+
+  long replaced() {
+    return replaced;
   }
 
   /// A station keeps its original survey across a build, even where the earthwork has filled
@@ -88,11 +93,13 @@ final class RoadGround {
       }
       long bearing =
           found.height() == Integer.MIN_VALUE ? problem.bounds().min().y() - 1 : found.height();
-      long difference = at.y() - 1 - bearing;
-      if (difference > 0) {
-        fill += difference;
+      long pin = at.y() - 1;
+      if (bearing < pin) {
+        fill += pin - bearing;
       } else {
-        cut -= difference;
+        cut += bearing - pin;
+        // The road itself takes the ground through its highest layer, including a step or raise.
+        replaced += Math.min(bearing, column.top()) - pin;
       }
     }
   }
