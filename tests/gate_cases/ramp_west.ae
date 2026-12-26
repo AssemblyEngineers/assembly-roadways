@@ -1,0 +1,1 @@
+road west { line = [[16, 65, 40], [64, 65, 40]] width = 13 type = std_freeway }
