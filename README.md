@@ -105,6 +105,12 @@ If the Engine refuses the forms, check the named cause, the kit blocks and that 
 line fits inside the site at full width. If a block is missing from the capture,
 capture the whole road and the space it needs above the lanes, then solve again.
 
+For a cut, the check reads the clearance reserved in the road's formation. A fitted
+earthwork can remove dry soil and rock there, including ground it previously placed.
+The road cannot read that earthwork's area. Make sure the area covers the cut and
+check the plan after solving the earthwork. Blocks the road places must leave the
+lanes clear.
+
 ## Build and check
 
 Use Git, a Java 25 JDK, Python 3.10 or newer as `python3` and the included Gradle 9.8.1 wrapper.

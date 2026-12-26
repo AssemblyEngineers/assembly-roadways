@@ -3,6 +3,7 @@ package roadways.authoring;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import earthworks.authoring.Formation;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -52,6 +53,8 @@ class RoadCheckTest {
   private final Map<Position, BlockState> previous = new LinkedHashMap<>();
   private final Map<Position, BlockState> declared = new LinkedHashMap<>();
   private final Map<Position, Builder> builders = new LinkedHashMap<>();
+  private List<Name> fitted = List.of();
+  private List<Formation.Row> rows = List.of();
   private Set<Position> own = Set.of();
   private List<RecordValue> strips = List.of(strip("lane", 0, 0));
   private List<Position> corners = List.of(START, END);
@@ -162,6 +165,119 @@ class RoadCheckTest {
     builders.put(START, new Builder(new Name("house"), false));
 
     stopped("built by house", START, "line");
+  }
+
+  @Test
+  void aRoadCanMoveAcrossTheSoilAndRockOfItsFittedEarthwork() {
+    var grading = new Name("grading");
+    fitted = List.of(grading);
+    var builder = new Builder(grading, true);
+    capture.put(START, block("dirt"));
+    capture.put(MIDDLE, block("stone"));
+    builders.put(START, builder);
+    builders.put(MIDDLE, builder);
+
+    passes();
+  }
+
+  @Test
+  void changingNaturalGroundRequiresBothTheFitAndTheDependencyForAForeignBuilder() {
+    var grading = new Name("grading");
+    capture.put(START, block("dirt"));
+    builders.put(START, new Builder(grading, true));
+
+    stopped("built by grading", START, "line");
+
+    fitted = List.of(grading);
+    builders.put(START, new Builder(grading, false));
+    stopped("built by grading", START, "line");
+  }
+
+  @Test
+  void aFitDoesNotAuthorizeChangingBuiltBlocksOrVegetation() {
+    var grading = new Name("grading");
+    fitted = List.of(grading);
+    builders.put(START, new Builder(grading, true));
+    capture.put(START, WALL);
+
+    stopped("built by grading", START, "line");
+
+    capture.put(START, block("oak_log"));
+    stopped("built by grading", START, "line");
+  }
+
+  @Test
+  void aFittedEarthworkCanCutItsGroundButTheRoadMustLeaveClearSpace() {
+    var grading = new Name("grading");
+    fitted = List.of(grading);
+    var at = above(MIDDLE, 1);
+    builders.put(at, new Builder(grading, true));
+    capture.put(at, block("stone"));
+
+    stopped("blocks the lane", at, "type");
+
+    rows = List.of(new Formation.Row(2, 7, 63, 2, 0));
+    passes();
+
+    parts.put(at, part(SpatialClass.BODY, "rail", block("stone")));
+    stopped("blocks the lane", at, "type");
+  }
+
+  @Test
+  void aFitCannotClearAnUnrelatedBuilderOrAHouse() {
+    var grading = new Name("grading");
+    fitted = List.of(grading);
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    var at = above(MIDDLE, 1);
+    capture.put(at, block("dirt"));
+    builders.put(at, new Builder(new Name("house"), true));
+
+    stopped("blocks the lane", at, "type");
+
+    builders.put(at, new Builder(grading, false));
+    stopped("blocks the lane", at, "type");
+
+    builders.put(at, new Builder(grading, true));
+    capture.put(at, WALL);
+    stopped("blocks the lane", at, "type");
+  }
+
+  @Test
+  void aStandingCutRequiresTheFitAndAnExactClearanceReservation() {
+    var at = above(MIDDLE, 4);
+    capture.put(at, block("dirt"));
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+
+    stopped("blocks the lane", at, "type");
+
+    fitted = List.of(new Name("grading"));
+    passes();
+
+    rows = List.of(new Formation.Row(2, 7, 63, 4, 0));
+    stopped("blocks the lane", at, "type");
+
+    rows = List.of(new Formation.Row(3, 7, 63, 5, 0));
+    stopped("blocks the lane", at, "type");
+
+    rows = List.of(new Formation.Row(2, 7, 68, 5, 0));
+    stopped("blocks the lane", at, "type");
+  }
+
+  @Test
+  void aStandingCutCannotHideWaterDataOrTheRoadsOwnObstruction() {
+    var at = above(MIDDLE, 1);
+    fitted = List.of(new Name("grading"));
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    capture.put(at, WATER);
+    stopped("blocks the lane", at, "type");
+
+    capture.put(at, block("stone"));
+    data = at;
+    stopped("blocks the lane", at, "type");
+
+    data = null;
+    own = Set.of(at);
+    stopped("blocks the lane", at, "type");
   }
 
   @Test
@@ -335,7 +451,10 @@ class RoadCheckTest {
     forms.add(new Form.Cells(parts));
     forms.addAll(clears);
     int before = lowerCalls;
-    var stops = RoadCheck.check(problem(forms), forms, previous, declared);
+    var stops =
+        rows.isEmpty()
+            ? RoadCheck.check(problem(forms), forms, previous, declared)
+            : RoadCheck.check(problem(forms), forms, previous, declared, rows);
     assertEquals(before + 1, lowerCalls);
     return stops;
   }
@@ -350,6 +469,10 @@ class RoadCheckTest {
               case "setting" -> setting(((Name) args[1]).text());
               case "world" -> world();
               case "builders" -> builders;
+              case "namedBy" -> {
+                assertEquals(new Name("fits"), args[0]);
+                yield fitted;
+              }
               case "ownBlocks" -> own;
               case "lower" -> {
                 assertEquals(forms, args[0]);

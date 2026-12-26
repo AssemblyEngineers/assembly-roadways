@@ -34,7 +34,7 @@ final class RoadFiles {
   }
 
   /// Verify a possibly stale set against its saved inputs, not the current design.
-  static void verify(RoadDetail detail, ByteBuffer solved, ByteBuffer formation)
+  static Formation.Decoded verify(RoadDetail detail, ByteBuffer solved, ByteBuffer formation)
       throws LoweringRefusal {
     ByteBuffer settings =
         settings(detail.driveOn(), detail.maxFill(), detail.maxCut(), detail.clearance());
@@ -57,7 +57,9 @@ final class RoadFiles {
         || host.line() != null && host.line().stations() != detail.stations().size()) {
       throw new LoweringRefusal("The solved host does not match the road detail.");
     }
-    verifyFormation(detail, Formation.decode(formation.duplicate()));
+    var decoded = Formation.decode(formation.duplicate());
+    verifyFormation(detail, decoded);
+    return decoded;
   }
 
   private static void check(byte[] expected, ByteBuffer bytes, String file) throws LoweringRefusal {

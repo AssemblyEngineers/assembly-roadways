@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeSet;
 import org.assemblyengine.authoring.api.Job;
 import org.assemblyengine.authoring.api.Outcome;
@@ -20,9 +21,11 @@ import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.authoring.api.Stopped;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.RoadDetail;
+import roadways.RoadForms;
 import roadways.authoring.RoadDeck.Use;
 import urban_infrastructure.Solved;
 import urban_infrastructure.authoring.SolvedWriter;
@@ -55,7 +58,7 @@ final class RoadSolver implements Solver {
     }
   }
 
-  private Solution propose(Problem problem, Job job) throws LoweringRefusal {
+  private Outcome propose(Problem problem, Job job) throws LoweringRefusal {
     Element road = problem.element();
     Element type = problem.named(road.element(TYPE));
     if (problem.peers(new Name("road_type")).stream()
@@ -93,7 +96,18 @@ final class RoadSolver implements Solver {
         RoadWriter.write(
             road, deck, settings, solved, formation, ground.stations(), writes, claims, slots);
     var accepted = RoadDetail.read(detail);
-    RoadFiles.verify(accepted, solved, formation);
+    var verified = RoadFiles.verify(accepted, solved, formation);
+    var stops =
+        RoadCheck.check(
+            problem,
+            RoadForms.forms(accepted).stream().map(RoadSolver::unguarded).toList(),
+            history.previousTargets(),
+            Map.of(),
+            verified.rows());
+    if (!stops.isEmpty()) {
+      return new Stopped(stops.getFirst().reason(), stops);
+    }
+
     var stores = history.save(detail, ground.stations());
     if (deck != null) {
       ground.measure(deck);
@@ -109,6 +123,16 @@ final class RoadSolver implements Solver {
         List.of(
             new SolvedMember(RoadDetail.SOLVED, solved),
             new SolvedMember(RoadDetail.FORMATION, formation)));
+  }
+
+  /// Problem.lower evaluates the shapes and parts without consulting the capture. Preserve the
+  /// lowerer's order and let the check judge each changed block against the capture.
+  private static Form unguarded(Form form) {
+    return switch (form) {
+      case Form.GuardedSolid solid -> new Form.Solid(solid.box(), solid.part());
+      case Form.Removal removal -> new Form.Clear(removal.box());
+      default -> form;
+    };
   }
 
   private static long limit(Problem problem, String name) {

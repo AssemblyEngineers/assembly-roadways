@@ -197,6 +197,18 @@ final class RoadHistory {
     return full;
   }
 
+  /// Only the verified last writer supplies evidence for a changed cell. A keeper waiting to
+  /// restore a cell has no authority over its current surface.
+  Map<Position, BlockState> previousTargets() {
+    var targets = new TreeMap<Position, BlockState>(GroundWire.ORDER);
+    catalog.entries.forEach((at, entry) -> {
+      if (road.name().equals(entry.writer())) {
+        targets.put(at, entry.target());
+      }
+    });
+    return targets;
+  }
+
   Optional<Survey> survey(Position station) {
     return Optional.ofNullable(catalog.surveys.get(column(station)));
   }
