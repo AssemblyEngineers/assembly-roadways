@@ -254,6 +254,50 @@ class RoadwaysStudioTest {
   }
 
   @Test
+  void keepsTheLockedTypeAndPictureOverADuplicateSiteDefinition() throws Exception {
+    select(Workspace.SolveState.ABSENT);
+    onUi(() -> {
+      assertTrue(context.runAction("type").isEmpty());
+      context.setDesignBuffer("local.ae", "road_type market {}");
+    });
+    settle();
+    onUi(() -> {
+      assertEquals(4, context.picture("market").orElseThrow().strokes().size());
+      assertFalse(descendants(inspector, TypeEditor.class).isEmpty());
+      var editor = descendants(inspector, TypeEditor.class).getFirst();
+      assertFalse(descendants(editor, JTextArea.class).getFirst().isEditable());
+      assertEquals("market_copy", descendants(editor, JTextField.class).getFirst().getText());
+    });
+  }
+
+  @Test
+  void updatesAnOpenTypeEditorForHighContrastAndKeepsTheDraft() throws Exception {
+    select(Workspace.SolveState.ABSENT);
+    onUi(() -> {
+      context.useTheme("light");
+      assertTrue(context.runAction("type").isEmpty());
+      var editor = descendants(inspector, TypeEditor.class).getFirst();
+      var areas = descendants(editor, JTextArea.class);
+      var name = descendants(editor, JTextField.class).getFirst();
+      var choices = descendants(editor, JComboBox.class).getFirst();
+      name.setText("market_draft");
+      choices.setSelectedItem("local");
+      context.useTheme("hc");
+      var tokens = context.tokens();
+      assertEquals("market_draft", name.getText());
+      assertEquals("local", choices.getSelectedItem());
+      assertEquals(tokens.color("surface-editor"), areas.getFirst().getBackground());
+      assertEquals(tokens.color("text-primary"), areas.getFirst().getForeground());
+      assertEquals(tokens.type("code-small"), areas.getFirst().getFont());
+      assertEquals(tokens.color("text-secondary"), areas.getLast().getForeground());
+      assertEquals(tokens.color("surface-editor"), name.getBackground());
+      assertEquals(tokens.color("text-primary"), name.getForeground());
+      assertEquals(tokens.color("surface-editor"), choices.getBackground());
+      assertEquals(tokens.color("text-primary"), choices.getForeground());
+    });
+  }
+
+  @Test
   void refreshesTheOpenChooserAndRejectsRemovedTypes() throws Exception {
     select(Workspace.SolveState.ABSENT);
     onUi(() -> {

@@ -107,7 +107,12 @@ final class RoadTypes implements Contributions.ElementPictures {
       occupied.add(block.name());
       if (!block.kind().equals("road_type")) continue;
       var source = new Source(file, text, block, shipped);
-      if (sources.putIfAbsent(block.name(), source) != null) continue;
+      // Studio may read a site alias to a locked library. Only the library declaration
+      // can decide whether this definition is editable and how its strips are drawn.
+      var previous = sources.get(block.name());
+      if (previous != null && (previous.shipped() || !shipped)) continue;
+      sources.put(block.name(), source);
+      pictures.remove(block.name());
       CrossSection.of(block, 0).ifPresent(section -> pictures.put(block.name(), section.picture()));
     }
   }

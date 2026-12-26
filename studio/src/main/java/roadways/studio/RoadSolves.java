@@ -15,7 +15,20 @@ import org.assemblyengine.studio.api.Workspace.SolveState;
 final class RoadSolves implements Registration {
   private record Summary(String fingerprint, String text) {}
 
-  private record Failure(String message, String previous) {}
+  /// A missing member state means Studio has yet to report it. Only an explicit ABSENT observation
+  /// establishes that an incoming file is new.
+  private record SavedVersion(SolveState state, String fingerprint) {
+    static SavedVersion of(RoadSelection road) {
+      return new SavedVersion(
+          road.state(), road.saved() == null ? null : road.saved().fingerprint());
+    }
+
+    boolean known() {
+      return state == SolveState.ABSENT || fingerprint != null;
+    }
+  }
+
+  private record Failure(String message, SavedVersion previous) {}
 
   private final Jobs jobs;
   private final Background background;
@@ -27,7 +40,7 @@ final class RoadSolves implements Registration {
   private Jobs.OwnedJob active;
   private String target;
   private final Map<String, Failure> failures = new LinkedHashMap<>();
-  private String previous;
+  private SavedVersion previous;
 
   RoadSolves(Jobs jobs, Background background, Runnable changed) {
     this.background = background;
@@ -45,7 +58,7 @@ final class RoadSolves implements Registration {
     var job = jobs.start(Jobs.Request.forElement("road", name, true));
     target = name;
     active = job;
-    previous = road.saved() == null ? null : road.saved().fingerprint();
+    previous = SavedVersion.of(road);
     pending.put(job, name);
     job.follow(update -> updated(job, update));
     updated(job, job.current());
@@ -65,7 +78,9 @@ final class RoadSolves implements Registration {
     active = null;
     var report = update.report();
     if (update.state().equals("stopped")) {
+      stops.remove(name);
       report.ifPresent(result -> stops.put(name, result.stops()));
+      if (jobs.latestStop(name).orElse(null) == Jobs.StopAge.CURRENT) failures.remove(name);
     }
     if (update.state().equals("failed") || update.state().equals("legacy-store")) {
       failures.put(name, new Failure(update.message(), previous));
@@ -78,6 +93,7 @@ final class RoadSolves implements Registration {
       proposal.onDecision(decision -> {
         if (decision.equals("accepted")) {
           failures.remove(name);
+          stops.remove(name);
           pendingReport.accept();
         }
         release(job);
@@ -142,6 +158,7 @@ final class RoadSolves implements Registration {
   }
 
   List<Jobs.Stop> stops(String name) {
+    if (active != null && name.equals(target)) return List.of();
     if (jobs.latestStop(name).orElse(null) != Jobs.StopAge.CURRENT) return List.of();
     return stops.getOrDefault(name, List.of());
   }
@@ -149,14 +166,22 @@ final class RoadSolves implements Registration {
   /// Batch solves expose no job handle. A different accepted current envelope supersedes the
   /// failure. The old solution can still be current after a failed retry or a cancelled preview.
   void observed(RoadSelection road) {
-    if (road == null || road.state() != SolveState.CURRENT || road.saved() == null) return;
+    if (road == null) return;
+    var version = SavedVersion.of(road);
+    if (!version.known()) return;
+    if (active != null && road.name().equals(target) && !previous.known()) previous = version;
     var failure = failures.get(road.name());
-    if (failure != null && !road.saved().fingerprint().equals(failure.previous())) {
+    if (failure == null) return;
+    if (!failure.previous().known()) {
+      failures.put(road.name(), new Failure(failure.message(), version));
+    } else if (road.state() == SolveState.CURRENT
+        && !version.fingerprint().equals(failure.previous().fingerprint())) {
       failures.remove(road.name());
     }
   }
 
   String failure(String name) {
+    if (active != null && name.equals(target)) return null;
     var failure = failures.get(name);
     return failure == null ? null : failure.message();
   }
