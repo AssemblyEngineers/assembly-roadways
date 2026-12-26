@@ -383,7 +383,7 @@ final class RoadCheck {
         missingCapture(neighbor);
         return true;
       }
-      if (RoadWater.opensInto(before, after, face, side) && leaksSide(neighbor, side)) {
+      if (RoadWater.opensInto(before, after, face, side) && leaksSide(at, after, neighbor, side)) {
         return true;
       }
       if (RoadWater.opensInto(after, before, face, side) && cutsFeed(neighbor, side, false)) {
@@ -409,12 +409,12 @@ final class RoadCheck {
     return RoadMaterials.washesAway(floor) && flowing(below);
   }
 
-  private boolean leaksSide(Position at, BlockState side) {
+  private boolean leaksSide(Position from, BlockState water, Position at, BlockState side) {
     if (waterLevel(side) != null) {
       return strengthensFlow(at, side, 2);
     }
     if (RoadMaterials.washesAway(side)) {
-      return flowing(at);
+      return spreadIntoDry(at, from, water).enters() && flowing(at);
     }
     return RoadWater.canReceive(side) && sourceStop(at, side);
   }
@@ -438,6 +438,8 @@ final class RoadCheck {
     return true;
   }
 
+  /// Existing water takes its strength from open neighbors. A falling neighbor still supplies that
+  /// strength while continuing downward, even when it cannot spread into a new dry cell.
   private boolean hasOtherFeed(Position at, int level) {
     var above = new Position(at.x(), at.y() + 1, at.z());
     var top = finished(above);
@@ -451,7 +453,7 @@ final class RoadCheck {
         continue;
       }
       int supply = Integer.parseInt(waterLevel(side));
-      if ((supply < level || supply >= 8) && sideFlow(at, neighbor, side).enters()) {
+      if (supply < level || supply >= 8) {
         return true;
       }
     }
@@ -527,9 +529,8 @@ final class RoadCheck {
           unknown = neighbor;
         }
       } else if (RoadWater.feedsSide(side, direction.name())) {
-        var flow = sideFlow(at, neighbor, side);
-        if (flow.enters()
-            && !RoadSlope.diverted(neighbor, side, at, this::finished, this::canFormSource)) {
+        var flow = spreadIntoDry(at, neighbor, side);
+        if (flow.enters()) {
           return flowing(at);
         }
         if (unknown == null) {
@@ -545,6 +546,16 @@ final class RoadCheck {
   }
 
   private record Flow(boolean enters, Position missing) {}
+
+  /// Check both the downward path at the supplier and the shortest outlet from it. These tests
+  /// apply to an opening in the dry bank and to a newly exposed face on the wet side.
+  private Flow spreadIntoDry(Position at, Position from, BlockState water) {
+    var flow = sideFlow(at, from, water);
+    if (flow.enters() && RoadSlope.diverted(from, water, at, this::finished, this::canFormSource)) {
+      return new Flow(false, null);
+    }
+    return flow;
+  }
 
   /// A non-source stream that can continue down a water hole does not also spill sideways. When it
   /// spreads into a new cell below, three adjacent sources can still send it sideways.

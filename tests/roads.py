@@ -501,6 +501,51 @@ road_type narrow {
         self.solve()
         self.plan()
 
+    def test_a_newly_open_wet_face_keeps_its_shorter_outlet(self):
+        capture = self.wet_edge()
+        put(capture, (20, 65, 18), "dirt")
+        put(capture, (12, 65, 18), "air")
+        put(capture, (11, 65, 19), "water", level="1")
+        put(capture, (11, 64, 19), "water", level="8")
+        put(capture, (10, 65, 19), "water", level="0")
+        for x, z in ((9, 19), (10, 18), (10, 20), (11, 18), (11, 20), (12, 20)):
+            put(capture, (x, 65, z), "dirt")
+        self.save(capture)
+        self.solve()
+
+        # A tied route opens both outlets.
+        put(capture, (12, 64, 18), "air")
+        self.save(capture)
+        self.assertIn("Water would flow into this cell", self.solve(stop=True))
+        put(capture, (12, 64, 18), "dirt")
+
+        # Without the shorter outlet, the same wet edge floods the dry bank.
+        put(capture, (11, 65, 19), "dirt")
+        put(capture, (11, 64, 19), "dirt")
+        self.save(capture)
+        self.assertIn("Water would flow into this cell", self.solve(stop=True))
+
+    def test_a_passing_fall_can_keep_an_existing_stream_fed(self):
+        capture = self.wet_edge()
+        kit = self.site / "data/kits/tiles.aekit"
+        kit.write_text(kit.read_text().replace("polished_andesite_slab[type=bottom,waterlogged=true]",
+                                               "mangrove_roots[waterlogged=true]"))
+        put(capture, (20, 65, 19), "polished_andesite_slab", type="bottom", waterlogged="true")
+        put(capture, (20, 65, 18), "water", level="1")
+        put(capture, (20, 65, 20), "dirt")
+        for y in (64, 65, 66):
+            put(capture, (20, y, 17), "water", level="0" if y == 66 else "8")
+            for x, z in ((19, 17), (21, 17), (20, 16), (20, 18)):
+                if z != 18 or y != 65:
+                    put(capture, (x, y, z), "dirt")
+        self.save(capture)
+        self.solve()
+
+        for y in (64, 65, 66):
+            put(capture, (20, y, 17), "dirt")
+        self.save(capture)
+        self.assertIn("cut off flowing water", self.solve(stop=True))
+
     def test_a_sponge_must_not_drain_the_water_beside_the_road(self):
         registry = terrain.registry()
         for name in ("sponge", "wet_sponge"):

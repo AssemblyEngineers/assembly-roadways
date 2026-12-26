@@ -1064,6 +1064,52 @@ class RoadCheckTest {
   }
 
   @Test
+  void aWetReplacementFollowsTheShortestOutletWhenOpeningADryBank() {
+    var at = withdrawal();
+    clears.clear();
+    capture.put(at, new BlockState("minecraft:mangrove_roots", Map.of("waterlogged", "true")));
+    var bottom =
+        new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true", "type", "bottom"));
+    parts.put(at, part(SpatialClass.BODY, "edge", bottom));
+    var bank = new Position(7, 64, 6);
+    capture.put(bank, AIR);
+    capture.put(above(bank, -1), WALL);
+    var west = new Position(6, 64, 7);
+    capture.put(west, new BlockState("minecraft:water", Map.of("level", "1")));
+    capture.put(above(west, -1), new BlockState("minecraft:water", Map.of("level", "8")));
+    passes();
+
+    capture.put(above(bank, -1), AIR);
+    stopped("Water would flow", bank, "kit");
+    capture.put(above(bank, -1), WALL);
+    capture.put(west, WALL);
+    stopped("Water would flow", bank, "kit");
+  }
+
+  @Test
+  void anExistingSideStreamCanKeepItsLevelBesideAContinuingFall() {
+    var at = withdrawal();
+    clears.clear();
+    capture.put(at, new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true")));
+    var roots = new BlockState("minecraft:mangrove_roots", Map.of("waterlogged", "true"));
+    parts.put(at, part(SpatialClass.BODY, "edge", roots));
+    var stream = new Position(7, 64, 6);
+    capture.put(stream, new BlockState("minecraft:water", Map.of("level", "1")));
+    var supply = new Position(7, 64, 5);
+    var falling = new BlockState("minecraft:water", Map.of("level", "8"));
+    capture.put(supply, falling);
+    capture.put(above(supply, -1), falling);
+    passes();
+
+    capture.put(supply, WALL);
+    stopped("cut off flowing water", stream, "kit");
+    capture.put(supply, roots);
+    stopped("cut off flowing water", stream, "kit");
+    capture.put(supply, new BlockState("minecraft:water", Map.of("level", "1")));
+    stopped("cut off flowing water", stream, "kit");
+  }
+
+  @Test
   void closingAWetUndersideCanCutOffAFallButNotAnIndependentSource() {
     var at = withdrawal();
     clears.clear();
