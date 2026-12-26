@@ -1,0 +1,344 @@
+"""Exercise marked meetings with the installed worker and the locked plain kit."""
+
+from collections import defaultdict
+from math import hypot
+from pathlib import Path
+import sys
+import unittest
+
+from ae import solved_payload
+from gate_detail import REVISION, Reader
+from junctions import Junctions
+from proof import terrain
+import roads
+
+
+TYPES = ("std_crossing", "std_signals", "std_crosswalk")
+SHAPES = ("Crossing", "T intersection", "Slanted crossing")
+SIDES = ("right", "left")
+HERE = Path(__file__).resolve().parent
+KIT = HERE.parent / "library/data/kits/plain.aekit"
+BASE = (48, 65, 48)
+FACING = ("east", "south", "west", "north")
+VECTORS = ((1, 0), (0, 1), (-1, 0), (0, -1))
+SIGNAL = ("curb", "curb", "planter", "amber", "red", "face")
+SIGN = ("curb", "curb", "line", "face")
+BLOCKS = {"curb": "polished_andesite", "planter": "green_concrete", "amber": "yellow_concrete",
+          "red": "red_concrete", "face": "observer", "line": "white_concrete"}
+
+
+def crossing(site, line, width=13, ends=(8, 88)):
+    """Run the second street in reverse, from the south toward the north."""
+    site.road([[ends[0], 65, 48], [ends[1], 65, 48]], width, "std_street", name="west")
+    site.road(line, width, "std_street")
+
+
+def diagonal(site):
+    """The nominal curb offset can fall outside its station on a 45-degree walk."""
+    crossing(site, [[88, 65, 88], [8, 65, 8]])
+    (site.site / "meeting.ae").write_text(
+        "junction meeting { roads = [west, lane] at = [48, 65, 48] type = std_signals }\n")
+
+
+def station_bands(site, name):
+    """Read the independent road's walked stations and assigned strip columns."""
+    reader = Reader(solved_payload(site, name, "detail"))
+    if (reader.take(5) != b"AERD\2" or reader.word() != REVISION or reader.token() != "road"
+            or reader.token() != name or reader.choice(1)):
+        raise AssertionError(f"Expected a standing AERD for {name}")
+    reader.take(4 * 32 + 24)
+    if reader.choice(1):
+        raise AssertionError("Expected an unfollowed line")
+    reader.take(2 * 32)
+    stations = []
+    for _ in reader.count(18):
+        stations.append(reader.position())
+        reader.take(6)
+    reader.take(4 * reader.word())
+    if reader.word():
+        raise AssertionError("Expected a level road")
+    bands = defaultdict(dict)
+    for _ in reader.count(21):
+        x, z, index, y = (reader.word() for _ in range(4))
+        reader.choice(2)
+        strip = reader.token()
+        reader.token()
+        bands[index][x, y, z] = strip
+    return stations, bands
+
+
+def paint(answer):
+    """Read the finished deck rather than counting a white panel as a stripe."""
+    return {(x, col.top, z) for (x, _, z), col in answer.columns.items()
+            if answer.roles[x, col.top, z] == "line"}
+
+
+class Marked(Junctions):
+    def design(self, kind, names=("west", "lane"), center=BASE, extra=""):
+        (self.site / "meeting.ae").write_text(
+            f"junction meeting {{ roads = [{', '.join(names)}] at = {list(center)} "
+            f"type = {kind} {extra} }}\n")
+
+    def land(self, names, junction="meeting"):
+        """Require the Engine plan, exact ownership and a second plan with only confirmations."""
+        path = self.plan()
+        answer, _ = self.verify(names, path, junction)
+        self.build(path)
+        capture = self.capture()
+        for at in answer.fittings:
+            block, properties = answer.cells[at][2]
+            self.assertEqual(roads.read(capture, at), {"block": block, "properties": properties})
+        self.stale([*names, junction])
+        self.settled([*names, junction])
+
+    def check_part(self, answer, origin, turn, name, stack):
+        """Compare every cell and full state with the kit in the arriving driver's frame."""
+        x, y, z = origin
+        base = answer.columns[x, answer.center[1], z]
+        self.assertIn(base.use, (1, 2))
+        self.assertEqual(y, base.top + 1)
+        dx, dz = VECTORS[turn]
+        expected = {(x, y + i, z): ((0, i, 0), role) for i, role in enumerate(stack)}
+        if name == "signal":
+            expected[x - dz, y + 5, z + dx] = (0, 5, 1), "amber"
+        actual = {at: f for at, f in answer.fittings.items() if f.origin == origin}
+        self.assertEqual(set(actual), set(expected))
+        for at, (offset, role) in expected.items():
+            self.assertEqual(actual[at], (name, origin, turn, offset))
+            self.assertEqual(answer.roles[at], role)
+            properties = {"facing": FACING[turn], "powered": "false"} if role == "face" else {}
+            self.assertEqual(answer.cells[at][2], ("minecraft:" + BLOCKS[role], properties))
+            self.assertEqual(answer.claims[at], (0, ("minecraft:air", {})))
+            col = answer.columns[at[0], answer.center[1], at[2]]
+            if col.use == 0:
+                self.assertGreater(at[1], col.top + answer.clearance)
+                self.assertFalse(any((at[0], h, at[2]) in answer.cells
+                                     for h in range(col.top + 1, at[1])))
+
+    def arms(self, answer, shape, side):
+        """Identify each approach from the saved station walk, independent of junction paint."""
+        result = []
+        for name in ("west", "lane"):
+            stations, bands = station_bands(self.site, name)
+            middle = stations.index(BASE)
+            directions = (-1,) if shape == SHAPES[1] and name == "lane" else (-1, 1)
+            for direction in directions:
+                edge = middle
+                while True:
+                    x, _, z = stations[edge + direction]
+                    if (x - 48) ** 2 + (z - 48) ** 2 > answer.radius ** 2:
+                        break
+                    edge += direction
+                near = "right" if (direction < 0) == (side == "right") else "left"
+                result.append((stations, bands, edge, direction, near))
+        return result
+
+    def check_arms(self, answer, shape, side, signals):
+        """Check each transverse band, stop line, lowered walk and near-side support."""
+        expected = set()
+        origins = set()
+        arrows = []
+        for stations, bands, edge, direction, near in self.arms(answer, shape, side):
+            def station(back):
+                return edge + direction * back
+
+            x, _, z = stations[station(5)]
+            x0, _, z0 = stations[station(4)]
+            turn = VECTORS.index((x - x0, z - z0))
+            dx, dz = VECTORS[turn]
+            for back in range(1, 4):
+                band = bands[station(back)]
+                lanes = {at for at, strip in band.items() if strip == "lanes"}
+                self.assertTrue(lanes)
+                before = len(expected)
+                for at in band:
+                    self.assertEqual(answer.columns[at].top, 65, at)
+                if shape == SHAPES[2]:
+                    # For three drive offsets, only the walked centerline stays unpainted.
+                    expected.update(lanes.difference(stations))
+                else:
+                    self.assertEqual(len(lanes), 7)
+                    expected.update(p for p in lanes if ((p[0] - 48) * dz - (p[2] - 48) * dx) % 2)
+                self.assertGreater(len(expected), before, (stations[station(back)], back))
+
+            if signals:
+                band = bands[station(5)]
+                lanes = {p for p, strip in band.items() if strip == "lanes"}
+                curb, = (p for p, strip in band.items() if strip == "curb_" + near)
+                origin = curb[0], 66, curb[2]
+                self.check_part(answer, origin, turn, "signal", SIGNAL)
+                origins.add(origin)
+                stops = sorted(lanes, key=lambda p: (p[0] - x) * dz - (p[2] - z) * dx,
+                               reverse=side == "right")[:len(lanes) // 2]
+                self.assertTrue(stops)
+                expected.update(stops)
+
+            # Use the road's overall heading for traffic. On a slant the last walked
+            # step can be perpendicular to the direction of travel.
+            x, _, z = stations[edge - direction]
+            dx = direction * (stations[-1][0] - stations[0][0])
+            dz = direction * (stations[-1][2] - stations[0][2])
+            length = hypot(dx, dz)
+            dx, dz = dx / length, dz / length
+            across = 1 if shape == SHAPES[2] else 2
+            sign = 1 if side == "right" else -1
+            arrows.append((x + sign * dz * across, z - sign * dx * across, -dx, -dz))
+        self.assertEqual(paint(answer), expected)
+        for at in expected:
+            self.assertEqual(answer.cells[at][2], ("minecraft:white_concrete", {}))
+        self.assertEqual({f.origin for f in answer.fittings.values()}, origins)
+        return arrows
+
+    def test_marked_library(self):
+        """Use fresh sites for each traffic rule and geometry, sharing only the unchanged roads."""
+        figures = defaultdict(dict)
+        for shape in SHAPES:
+            for side in SIDES:
+                with self.subTest(shape=shape, side=side):
+                    self.setUp()
+                    (self.site / "settings.ae").write_text(f"settings roadways {{ drive_on = {side} }}\n")
+                    if shape == SHAPES[2]:
+                        crossing(self, [[57, 65, 84], [39, 65, 12]], 9, (12, 84))
+                    else:
+                        end = 48 if shape == SHAPES[1] else 16
+                        crossing(self, [[48, 65, 80], [48, 65, end]], ends=(16, 80))
+                    for kind in TYPES:
+                        self.design(kind)
+                        if kind == TYPES[0]:
+                            self.stale(["lane", "west", "meeting"])
+                        else:
+                            self.solve_junction()
+                        answer = self.answer()
+                        self.assertEqual(answer.center, BASE)
+                        self.assertEqual(answer.drive_on, SIDES.index(side))
+                        arrows = self.check_arms(answer, shape, side, kind == "std_signals")
+                        figures[kind][shape, side] = answer, arrows
+                        print(kind, shape, side, len(paint(answer)), "painted cells",
+                              len(answer.fittings), "part cells", flush=True)
+                        if (kind, shape, side) == ("std_signals", SHAPES[0], "right"):
+                            self.stale(["lane", "west", "meeting"])
+                            self.land(["lane", "west"])
+        if self.output and all(len(views) == len(SHAPES) * len(SIDES) for views in figures.values()):
+            from junction_draw import draw
+            for kind, views in figures.items():
+                draw(self.output, kind, views, SHAPES, SIDES)
+
+    def low_site(self, top):
+        """A one-chunk capture for the exact examples, including three layers at the world floor."""
+        capture = self.capture()
+        capture["box"].update(cx=0, cz=0, count_x=1, count_z=1)
+        chunk = terrain.chunk(0, 0, lambda x, z: (63, None))
+        if top == -62:
+            blocks = {block["block"]: block for block in chunk["palette"]}
+            chunk["palette"] = [blocks["minecraft:" + name] for name in
+                                ("bedrock", "dirt", "grass_block", "air")]
+            chunk["runs"] = [0, 256, 1, 256, 2, 256, 3, 381 * 256]
+        capture["chunks"] = [chunk]
+        self.save(capture)
+        (self.site / "site.ae").write_text(
+            'site roads { language = 1 uses = ["earthworks", "urban_infrastructure", "roadways"] '
+            'dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] max = [15, 120, 15] } }\n')
+
+    def test_marked_mill_lane(self):
+        self.low_site(-62)
+        self.road([[0, -61, 7], [15, -61, 7]], name="mill_lane")
+        (self.site / "mill_crossing.ae").write_text(
+            "junction mill_crossing { roads = [mill_lane] at = [7, -61, 7] type = std_crosswalk }\n")
+        self.stale(["mill_lane", "mill_crossing"])
+        answer = self.answer("mill_crossing")
+        self.assertEqual(answer.center, (7, -61, 7))
+        self.assertEqual(paint(answer), {(x, -61, z) for x in (6, 7, 8) for z in (5, 7, 9)})
+        self.land(["mill_lane"], "mill_crossing")
+
+    def test_marked_raised_crossing(self):
+        self.low_site(63)
+        self.road([[0, 64, 7], [15, 64, 7]], 13, "std_street")
+        (self.site / "raised.ae").write_text("""
+junction_type raised_crossing {
+  corner = 2
+  marks = [
+    { name = crossing back = 2 deep = 3 on = 2 off = 1 paint = line up = 1 }
+  ]
+}
+""")
+        self.design("raised_crossing", ["lane"], (7, 64, 7))
+        self.stale(["lane", "meeting"])
+        answer = self.answer()
+        self.assertEqual(paint(answer), {(x, 65, z) for x in (6, 7, 8) for z in (4, 5, 7, 8, 10)})
+        self.assertEqual({p for p, role in answer.roles.items() if role == "step"},
+                         {(x, 65, z) for x in (5, 9) for z in range(4, 11)})
+        for x in (6, 7, 8):
+            for z in range(1, 14):
+                self.assertEqual(answer.columns[x, 64, z].top, 65)
+        self.land(["lane"])
+
+    def test_marked_slant_and_bend(self):
+        """Pin the walked stripes, including the shortened band at the outside of a curve."""
+        examples = [
+            ([[16, 65, 16], [64, 65, 64]], None, (40, 65, 40),
+             {(38, 41), (39, 40), (39, 42), (40, 40), (40, 41), (42, 39)}),
+            ([[16, 65, 40], [40, 65, 40], [40, 65, 76]], [8], (38, 65, 42),
+             {(36, 44), (37, 42), (38, 42), (38, 43), (39, 41), (40, 41)}),
+        ]
+        for line, radii, center, expected in examples:
+            with self.subTest(center=center):
+                self.setUp()
+                self.road(line, radius=radii)
+                self.design("std_crosswalk", ["lane"], center)
+                self.stale(["lane", "meeting"])
+                answer = self.answer()
+                self.assertEqual(answer.center, center)
+                self.assertEqual(paint(answer), {(x, 65, z) for x, z in expected})
+                stations, bands = station_bands(self.site, "lane")
+                middle = stations.index(center)
+                self.assertEqual({i for i, band in bands.items() if set(band) & paint(answer)},
+                                 {middle - 1, middle, middle + 1})
+                if radii:
+                    self.land(["lane"])
+
+    def test_marked_custom_type_and_posts(self):
+        self.road([[16, 65, 48], [80, 65, 48]], 13, "std_street")
+        self.junction(["lane"], BASE, corner=0, design="""
+  marks = [
+    { name = band back = 1 deep = 2 on = 2 off = 1 paint = amber },
+    { name = hold back = 2 deep = 1 lanes = entering paint = line }
+  ]
+  parts = [{ part = sign_post back = 4 side = both }]
+""")
+        self.stale(["lane", "meeting"])
+        answer = self.answer()
+        self.assertEqual({at for at, role in answer.roles.items() if role == "amber"},
+                         {(x, 65, z) for x in (48, 49) for z in (45, 46, 48, 49, 51)})
+        self.assertEqual(paint(answer), {(40, 65, z) for z in (49, 50, 51)}
+                         | {(56, 65, z) for z in (45, 46, 47)})
+        origins = {(x, 66, z) for x in (38, 58) for z in (44, 52)}
+        self.assertEqual({f.origin for f in answer.fittings.values()}, origins)
+        for origin in origins:
+            self.check_part(answer, origin, 0 if origin[0] == 58 else 2, "sign_post", SIGN)
+        self.land(["lane"])
+
+    def test_marked_missing_entry_and_unsafe_placement(self):
+        self.road([[16, 65, 48], [80, 65, 48]], 13, "std_street")
+        self.junction(["lane"], BASE, design="marks = [{ name = band back = 1 deep = 1 paint = ink }]")
+        self.assertIn("lacks the role ink", self.solve_junction(stop=True))
+        self.junction(["lane"], BASE, design="parts = [{ part = missing back = 1 }]")
+        self.assertIn("lacks the part missing", self.solve_junction(stop=True))
+        kit = self.site / "data/kits/low.aekit"
+        kit.parent.mkdir(parents=True)
+        kit.write_text(KIT.read_text().replace("[0, 5, 1]", "[0, 1, 1]"))
+        self.junction(["lane"], BASE, design="parts = [{ part = signal back = 2 }]",
+                      extra='kit = "kits/low.aekit"')
+        self.assertIn("obstructs the travel clearance", self.solve_junction(stop=True))
+
+    def test_marked_missing_station_side(self):
+        diagonal(self)
+        message = self.solve_junction(stop=True)
+        self.assertIn("Part signal has no supporting column on road lane", message)
+        self.assertIn("Position[x=65, y=65, z=65]", message)
+
+
+if __name__ == "__main__":
+    Marked.runtime, Marked.fixture, Marked.output = (Path(arg).resolve() for arg in sys.argv[1:4])
+    loader = unittest.TestLoader()
+    loader.testMethodPrefix = "test_marked_"
+    unittest.main(argv=[sys.argv[0], *sys.argv[4:]], testLoader=loader)
