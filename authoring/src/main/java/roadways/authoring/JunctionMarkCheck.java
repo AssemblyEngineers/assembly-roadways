@@ -32,7 +32,6 @@ final class JunctionMarkCheck {
     Surface(Column source, Use route) {
       this.source = source;
       rise = source.strip().up();
-      step = source.original().flatMap(RoadDeck.Column::step).isPresent();
       travel = source.strip().use() == route;
     }
 
@@ -112,7 +111,7 @@ final class JunctionMarkCheck {
   private final JunctionOutline outline;
   private final JunctionLimit limit;
   private final Map<Position, Surface> surfaces = new LinkedHashMap<>();
-  private final Map<RoadDeck, Use> routes = new HashMap<>();
+  private final Map<RoadDeck, Use> routes = new LinkedHashMap<>();
   private final Map<RoadDeck, Map<Integer, List<RoadDeck.Column>>> stations = new HashMap<>();
 
   JunctionMarkCheck(JunctionOutline outline, JunctionLimit limit) {
@@ -155,6 +154,7 @@ final class JunctionMarkCheck {
     }
 
     boundarySteps();
+    approachSteps();
     for (var surface : surfaces.values()) {
       limit.poll();
       checkStep(surface);
@@ -337,6 +337,46 @@ final class JunctionMarkCheck {
       if (source.strip().use() == routes.get(road) && surface.rise == 0) {
         surface.step = true;
       }
+    }
+  }
+
+  /// Walk the original roads from outside the outline. A grade step must survive paint, but an
+  /// original step inside the outline cannot prove a finished height difference.
+  private void approachSteps() {
+    for (var road : routes.keySet()) {
+      for (var outside : road.columns()) {
+        limit.poll();
+        var at = outside.at();
+        var plan = new Position(at.x(), outline.center().y(), at.z());
+        if (surfaces.containsKey(plan)) {
+          continue;
+        }
+        for (var side : JunctionOutline.sides(plan)) {
+          var inside = surfaces.get(side);
+          if (inside != null && inside.source.road() == road) {
+            checkApproach(inside, outside);
+          }
+        }
+      }
+    }
+  }
+
+  private void checkApproach(Surface inside, RoadDeck.Column outside) {
+    long inner = inside.source.at().y();
+    long outer = outside.at().y();
+    if (inside.source.strip().use() == Use.DRIVE && outside.strip().use() == Use.DRIVE) {
+      inner += inside.rise;
+      outer += outside.strip().up();
+    }
+    if (outer > inner + 1 || inner > outer + 1) {
+      throw fail(
+          inside.source.at(), "The junction approach changes height by more than one block.");
+    }
+    if (outer < inner && outside.step().isEmpty()) {
+      throw fail(outside.at(), "The road lacks a low step at the junction approach.");
+    }
+    if (outer > inner) {
+      inside.step = true;
     }
   }
 

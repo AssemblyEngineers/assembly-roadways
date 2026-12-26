@@ -77,6 +77,7 @@ final class JunctionOutline {
       return new Column(at, road, station, offset, strip, original, Optional.empty(), height, role);
     }
 
+    /// Keep the source as evidence. Its old step may depend on a strip that a mark will open.
     static Column from(RoadDeck road, RoadDeck.Column column) {
       return new Column(
           column.at(),
@@ -85,7 +86,7 @@ final class JunctionOutline {
           column.offset(),
           column.strip(),
           Optional.of(column),
-          column.step());
+          Optional.empty());
     }
 
     Column withStep(Position position) {

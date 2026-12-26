@@ -5,8 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.space.Position;
 import org.junit.jupiter.api.Test;
 import roadways.authoring.JunctionOutline.Arm;
@@ -47,6 +49,59 @@ final class JunctionMarkCheckTest {
     var outline =
         new JunctionOutline(
             name, center, 1, List.of(new Arm(road, 3, -1), new Arm(road, 5, 1)), surface, style);
+    new JunctionMarkCheck(outline, new JunctionLimit(name, center, () -> false)).check();
+  }
+
+  @Test
+  void requiresTheLastLowStepBeforeTheRoadClimbsOutsideTheArm() {
+    checkApproach(true);
+    var failure = assertThrows(RoadDeck.Refusal.class, () -> checkApproach(false));
+    assertEquals(new Position(2, 0, 0), failure.stop().box().min());
+  }
+
+  private static void checkApproach(boolean step) {
+    var name = new Name("crossing");
+    var center = new Position(0, 0, 0);
+    var road =
+        RoadDeck.lay(
+            RoadMembers.road(
+                1,
+                List.of(
+                    new Position(-5, 0, 0),
+                    new Position(2, 0, 0),
+                    new Position(3, 1, 0),
+                    new Position(6, 1, 0))),
+            RoadMembers.type(
+                Map.of(
+                    "strips",
+                    List.of(RoadMembers.remainder("lane", 0)),
+                    "max_grade",
+                    new Rational(1, 1))));
+    var line = new Name("line");
+    var stop = new Mark(new Name("stop"), 1, 1, true, 1, 0, line, 0);
+    var surface = new LinkedHashMap<Position, Column>();
+    for (var source : road.columns()) {
+      var at = source.at();
+      if (Math.abs(at.x()) > 2) {
+        continue;
+      }
+      var column = Column.from(road, source);
+      if (Math.abs(at.x()) == 2) {
+        column = column.marked(0, Optional.of(line));
+      }
+      if (step && at.x() == 2) {
+        column = column.withStep(new Position(2, 1, 0));
+      }
+      surface.put(at, column);
+    }
+    var outline =
+        new JunctionOutline(
+            name,
+            center,
+            1,
+            List.of(new Arm(road, 4, -1, 1), new Arm(road, 6, 1, 1)),
+            surface,
+            new JunctionStyle(List.of(stop), List.of(), 0));
     new JunctionMarkCheck(outline, new JunctionLimit(name, center, () -> false)).check();
   }
 

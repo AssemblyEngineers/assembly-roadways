@@ -80,9 +80,9 @@ class Marked(Junctions):
             f"junction meeting {{ roads = [{', '.join(names)}] at = {list(center)} "
             f"type = {kind} {extra} }}\n")
 
-    def land(self, names, junction="meeting"):
+    def land(self, names, junction="meeting", warnings=()):
         """Require the Engine plan, exact ownership and a second plan with only confirmations."""
-        path = self.plan()
+        path = self.plan(warnings)
         answer, _ = self.verify(names, path, junction)
         self.build(path)
         capture = self.capture()
@@ -272,6 +272,34 @@ junction_type raised_crossing {
             for z in range(1, 14):
                 self.assertEqual(answer.columns[x, 64, z].top, 65)
         self.land(["lane"])
+
+    def test_marked_grade_starts_just_outside_the_arm(self):
+        self.road([[16, 65, 48], [58, 65, 48], [66, 66, 48], [80, 66, 48]],
+                  13, "std_street", name="west")
+        self.road([[48, 65, 80], [48, 65, 16]], 13, "std_street")
+        self.design("std_crossing")
+        self.stale(["lane", "west", "meeting"])
+        answer = self.answer()
+        self.assertEqual(answer.radius, 10)
+        west, _ = roads.handover(solved_payload(self.site, "west", "detail"))
+        for z in range(42, 55):
+            self.assertEqual(answer.roles[61, 66, z], "step")
+            self.assertNotIn((62, 65, z), answer.columns)
+            self.assertNotIn((62, 65, z), west)
+            self.assertEqual(west[62, 66, z][0], 0)
+        self.assertEqual(answer.roles[61, 65, 45], "line")
+        self.land(["lane", "west"])
+
+        self.junction(["west", "lane"], BASE, corner=4, design=(
+            "marks = [{ name = stop back = 3 deep = 1 lanes = entering paint = line }]"))
+        self.stale(["lane", "west", "meeting"])
+        answer = self.answer()
+        for z in range(42, 55):
+            height = 67 if z in (42, 43, 53, 54) else 66
+            self.assertEqual(answer.roles[61, height, z], "step")
+        self.assertEqual(answer.roles[61, 65, 45], "line")
+        self.assertEqual(answer.roles[61, 65, 48], "asphalt")
+        self.land(["lane", "west"], warnings=["lane", "west"])
 
     def test_marked_flat_band_replaces_raised_band_and_its_steps(self):
         self.road([[16, 65, 48], [80, 65, 48]], 13, "std_street")

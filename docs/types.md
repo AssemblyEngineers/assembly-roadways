@@ -946,6 +946,8 @@ the band starts at 1.
 Where a later mark changes the rise, take the steps from the finished
 travel heights. A flat mark covering an earlier raised band removes the
 two steps. A flat mark between raised stations adds a low step there.
+At the end of an arm, check the first adjoining road columns outside the
+junction. Keep the low-side step above the paint when the road rises there.
 
 On a walk-only arm skip `entering` marks. Apply an `all` mark across walk
 offsets in the same order and pattern, keeping the surface a walk. Preserve
