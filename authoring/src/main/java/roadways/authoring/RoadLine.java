@@ -4,6 +4,7 @@ import earthworks.authoring.Line;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import org.assemblyengine.authoring.api.StopSubject;
@@ -396,18 +397,20 @@ record RoadLine(
     }
 
     List<Integer> ends = runEnds();
-    if (ends.size() < 3) {
-      return;
+    if (ends.size() >= 3) {
+      var visits = new HashMap<Position, Visit>();
+      for (Position column : plan) {
+        visits.put(column, null);
+      }
+      int from = 0;
+      for (int run = 0; run < ends.size(); run++) {
+        int to = ends.get(run);
+        checkRun(stations, width, visits, run, from, to);
+        from = to;
+      }
     }
-    var visits = new HashMap<Position, Visit>();
-    for (Position column : plan) {
-      visits.put(column, null);
-    }
-    int from = 0;
-    for (int run = 0; run < ends.size(); run++) {
-      int to = ends.get(run);
-      checkRun(stations, width, visits, run, from, to);
-      from = to;
+    if (corners.size() >= 4 && ends.size() < corners.size() - 1) {
+      checkRoundedPasses(stations, width);
     }
   }
 
@@ -417,7 +420,10 @@ record RoadLine(
       List<Position> stations, long width, Map<Position, Visit> visits, int run, int from, int to) {
     List<Path.BandCell> band;
     try {
-      var section = new Line(corners.subList(from, to + 1), radii.subList(from, to + 1));
+      var sectionRadii = new ArrayList<>(radii.subList(from, to + 1));
+      sectionRadii.set(0, 0L);
+      sectionRadii.set(sectionRadii.size() - 1, 0L);
+      var section = new Line(corners.subList(from, to + 1), sectionRadii);
       band = section.cells(width);
     } catch (IllegalArgumentException unfit) {
       throw new Refusal(
@@ -440,6 +446,94 @@ record RoadLine(
         columns.add(cell.at());
       }
     }
+    checkVisits(stations, visits, run, from, to, columns);
+  }
+
+  /// Rounded legs have no square ends. Use the actual offset walks, so an arc cannot claim columns
+  /// past its tangent or beyond the ends of the road.
+  private void checkRoundedPasses(List<Position> stations, long width) {
+    var legs = new ArrayList<LinkedHashSet<Position>>();
+    for (int i = 1; i < corners.size(); i++) {
+      legs.add(new LinkedHashSet<>());
+    }
+    for (long offset = -(width / 2); offset <= width / 2; offset++) {
+      List<Path.Cell> cells;
+      try {
+        cells = line.path().cells(offset);
+      } catch (IllegalArgumentException unfit) {
+        throw new Refusal(
+            new StopSubject(road, WIDTH),
+            around(),
+            "The deck cannot be walked at offset " + offset + ". " + unfit.getMessage() + ".");
+      }
+      int start = 0;
+      for (int i = 1; i < corners.size(); i++) {
+        int end =
+            i == corners.size() - 1 ? cells.size() - 1 : offsetCorner(cells, offset, i, start);
+        for (int j = start; j <= end; j++) {
+          legs.get(i - 1).add(cells.get(j).at());
+        }
+        start = end;
+      }
+    }
+
+    var visits = new HashMap<Position, Visit>();
+    for (int i = 0; i < legs.size(); i++) {
+      checkVisits(stations, visits, i, i, i + 1, List.copyOf(legs.get(i)));
+    }
+  }
+
+  /// Locate a corner along an offset rather than on a later pass near the same corner. The prefix
+  /// ending at the next corner bounds the search where the next turn cuts it short.
+  private int offsetCorner(List<Path.Cell> cells, long offset, int corner, int start) {
+    int end = offsetEnd(cells, offset, corner + 1, start);
+    Position target = walk.get(cornerStations.get(corner));
+    int nearest = start;
+    long best = Long.MAX_VALUE;
+    for (int j = start; j <= end; j++) {
+      Position at = cells.get(j).at();
+      long dx = at.x() - target.x();
+      long dz = at.z() - target.z();
+      long distance = dx * dx + dz * dz;
+      if (distance < best) {
+        best = distance;
+        nearest = j;
+      }
+    }
+    return nearest;
+  }
+
+  /// The trimmed prefix can fold when the full offset fits. In that case search the remaining walk
+  /// itself, which has already passed the full band check.
+  private int offsetEnd(List<Path.Cell> cells, long offset, int next, int start) {
+    if (next == corners.size() - 1) {
+      return cells.size() - 1;
+    }
+    var cutRadii = new ArrayList<>(radii.subList(0, next));
+    cutRadii.add(0L);
+    try {
+      var cut = new Line(corners.subList(0, next + 1), cutRadii);
+      List<Path.Cell> prefix = cut.path().cells(offset);
+      int end = start;
+      while (end + 1 < prefix.size()
+          && end + 1 < cells.size()
+          && prefix.get(end + 1).at().equals(cells.get(end + 1).at())) {
+        end++;
+      }
+      return end;
+    } catch (IllegalArgumentException unfit) {
+      return cells.size() - 1;
+    }
+  }
+
+  /// Each run or leg uses its own nearest station, with ties going to the earlier one.
+  private void checkVisits(
+      List<Position> stations,
+      Map<Position, Visit> visits,
+      int run,
+      int from,
+      int to,
+      List<Position> columns) {
     List<Position> part = stations.subList(cornerStations.get(from), cornerStations.get(to) + 1);
     int[] nearest = SteppedHeights.stationsOf(part, columns);
     for (int i = 0; i < columns.size(); i++) {

@@ -8,6 +8,7 @@ import static roadways.authoring.RoadMembers.road;
 import static roadways.authoring.RoadMembers.strip;
 import static roadways.authoring.RoadMembers.type;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
@@ -194,6 +195,53 @@ final class RoadLimitsTest {
     var deck = RoadDeck.lay(road(7, line), type(remainder("lane", 0)));
 
     assertEquals(List.of(0, 24, 54, 102, 126, 145), deck.cornerStations());
+    assertEquals(line.getLast(), deck.stations().getLast());
+  }
+
+  @Test
+  void aRadiusAtAStraightGradePointDoesNotRoundTheEndsOfItsRuns() {
+    var line =
+        List.of(START, new Position(6, 65, 0), new Position(12, 65, 0), new Position(18, 65, 0));
+    var deck = RoadDeck.lay(road(3, line, 1L, 0L), type(remainder("lane", 0)));
+
+    assertEquals(List.of(0L, 1L, 0L, 0L), deck.radii());
+    assertEquals(List.of(0, 6, 12, 18), deck.cornerStations());
+    assertEquals(57, deck.columns().size());
+  }
+
+  @Test
+  void aRoundedLoopChecksTheActualColumnsOfBothPasses() {
+    var type = type(remainder("lane", 0));
+    var line =
+        List.of(
+            START,
+            new Position(24, 64, 0),
+            new Position(24, 64, 30),
+            new Position(-24, 65, 30),
+            new Position(-24, 65, 6),
+            new Position(0, 65, 6));
+
+    Stop stop = refused(road(7, line, 4L, 4L, 4L, 4L), type, "line", "another height");
+    assertEquals(new Box(new Position(0, 64, 3), new Position(0, 65, 3)), stop.box());
+    refused(road(7, line, 4L, 0L, 4L, 4L), type, "line", "another height");
+    assertEquals(5, RoadDeck.lay(road(5, line, 4L, 4L, 4L, 4L), type).width());
+    var separated = new ArrayList<>(line);
+    separated.set(5, new Position(-5, 65, 6));
+    assertEquals(7, RoadDeck.lay(road(7, separated, 4L, 4L, 4L, 4L), type).width());
+    var level = line.stream().map(p -> new Position(p.x(), 64, p.z())).toList();
+    assertEquals(7, RoadDeck.lay(road(7, level, 4L, 4L, 4L, 4L), type).width());
+  }
+
+  @Test
+  void aClimbingBendWithMixedCornersKeepsOnePass() {
+    var line =
+        List.of(
+            START,
+            new Position(24, 65, 0),
+            new Position(24, 66, 24),
+            new Position(48, 67, 24),
+            new Position(48, 68, 48));
+    var deck = RoadDeck.lay(road(7, line, 4L, 0L, 4L), type(remainder("lane", 0)));
     assertEquals(line.getLast(), deck.stations().getLast());
   }
 
