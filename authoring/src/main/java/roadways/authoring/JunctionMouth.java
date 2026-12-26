@@ -15,24 +15,18 @@ import roadways.authoring.RoadDeck.Use;
 final class JunctionMouth {
   private final JunctionRingLayout layout;
   private final Arm arm;
-  private final JunctionOutlineMeeting.Approach approach;
   private final Map<Position, Column> surface;
   private final JunctionLimit limit;
   private final Set<Position> arriving = new HashSet<>();
   private final Set<Position> leaving = new HashSet<>();
   private final Set<Position> splitter = new HashSet<>();
-  private final Set<Position> outside = new HashSet<>();
+  private final Set<Long> offsets = new HashSet<>();
   private final Set<Position> exits = new HashSet<>();
 
   JunctionMouth(
-      JunctionRingLayout layout,
-      Arm arm,
-      JunctionOutlineMeeting.Approach approach,
-      Map<Position, Column> surface,
-      JunctionLimit limit) {
+      JunctionRingLayout layout, Arm arm, Map<Position, Column> surface, JunctionLimit limit) {
     this.layout = layout;
     this.arm = arm;
-    this.approach = approach;
     this.surface = surface;
     this.limit = limit;
   }
@@ -40,19 +34,20 @@ final class JunctionMouth {
   void check() {
     for (var column : arm.road().columns()) {
       limit.poll();
-      if ((column.station() - approach.anchor()) * arm.direction() < 0
-          || layout.insideLanes(column.at())) {
+      if (!layout.belongs(arm, column.station()) || layout.insideLanes(column.at())) {
         continue;
       }
       var at = column.at();
-      if (!layout.bands().containsKey(at)) {
-        outside.add(at);
+      if ((column.station() - arm.last()) * arm.direction() > 0) {
+        if (column.strip().use() == Use.DRIVE) {
+          var plan = layout.plan(at);
+          if (!surface.containsKey(plan)) {
+            exits.add(plan);
+          }
+        }
+      } else {
+        select(column);
       }
-      if (column.strip().use() == Use.DRIVE
-          && (column.station() - arm.last()) * arm.direction() > 0) {
-        exits.add(at);
-      }
-      select(column);
     }
     if (!reaches(arriving) || !reaches(leaving)) {
       throw new NoFit(
@@ -61,11 +56,11 @@ final class JunctionMouth {
               + " must connect to the ring"
               + (layout.hasSplitter() ? " past its splitter." : "."));
     }
-    if (layout.hasSplitter() && (!reaches(splitter) || !splitter.isEmpty())) {
+    if (layout.hasSplitter() && (offsets.size() != layout.splitterWidth() || !reaches(splitter))) {
       throw new NoFit(
           "The splitter on road "
               + arm.road().name().text()
-              + " must reach both edges of the mouth.");
+              + " must connect by faces across every offset and reach both edges of the mouth.");
     }
   }
 
@@ -77,16 +72,38 @@ final class JunctionMouth {
         && mouth.road() == arm.road()
         && mouth.direction() == arm.direction()) {
       splitter.add(at);
-    } else if (column.strip().use() == Use.DRIVE
-        && surface.containsKey(at)
-        && surface.get(at).strip().use() == Use.DRIVE) {
-      long offset = layout.signed(arm, column.offset());
-      if (offset >= 0) {
-        arriving.add(at);
+      offsets.add(column.offset());
+    } else if (column.strip().use() == Use.DRIVE) {
+      var actual = surface.get(at);
+      if (actual == null || actual.strip().use() != Use.DRIVE) {
+        throw new NoFit("The ring blocks a drive column on road " + arm.road().name().text() + ".");
       }
-      if (offset <= 0) {
-        leaving.add(at);
+      sides(column);
+    }
+  }
+
+  /// Count drive offsets only. A road with a median or unequal exterior strips need not have its
+  /// travel midpoint at zero. A single middle lane can serve both directions.
+  private void sides(RoadDeck.Column column) {
+    long offset = layout.signed(arm, column.offset());
+    if (layout.hasSplitter()) {
+      (offset > 0 ? arriving : leaving).add(column.at());
+      return;
+    }
+    long before = 0;
+    long width = 0;
+    for (var strip : arm.road().stripsAt(column.station())) {
+      if (strip.use() == Use.DRIVE) {
+        width += strip.width();
+        before += Math.clamp(column.offset() - strip.offset(), 0, strip.width());
       }
+    }
+    long index = layout.signed(arm, 1) < 0 ? before : width - 1 - before;
+    if (index < (width + 1) / 2) {
+      arriving.add(column.at());
+    }
+    if (index >= width / 2) {
+      leaving.add(column.at());
     }
   }
 
@@ -94,25 +111,25 @@ final class JunctionMouth {
   /// splitter stops at the outside edge of the outer bands.
   private boolean reaches(Set<Position> side) {
     var pending = new ArrayDeque<Position>();
-    for (var at : side) {
-      limit.poll();
-      if (JunctionOutline.sides(at).stream().anyMatch(layout::lane)) {
-        pending.add(at);
-      }
+    if (side.isEmpty()) {
+      return false;
     }
-    boolean open = false;
+    pending.add(side.iterator().next());
+    boolean inner = false;
+    boolean outer = false;
     while (!pending.isEmpty()) {
       limit.poll();
       var at = pending.remove();
       if (side.remove(at)) {
         for (var neighbor : JunctionOutline.sides(at)) {
-          open |= side == splitter ? outside.contains(neighbor) : exits.contains(neighbor);
+          inner |= layout.lane(neighbor);
+          outer |= side == splitter ? layout.beyondRing(neighbor) : exits.contains(neighbor);
           if (side.contains(neighbor)) {
             pending.add(neighbor);
           }
         }
       }
     }
-    return open;
+    return inner && outer && side.isEmpty();
   }
 }

@@ -36,6 +36,7 @@ final class JunctionRingLayout {
   private final Map<Position, Column> bands = new LinkedHashMap<>();
   private final Map<Position, Arm> mouths = new LinkedHashMap<>();
   private final Map<Position, Column> covered = new LinkedHashMap<>();
+  private final Set<RoadDeck> through = new HashSet<>();
   private final Set<Position> lanes = new HashSet<>();
   private final Map<RoadDeck, JunctionOutlineMeeting.Approach> roads = new LinkedHashMap<>();
   private final Strip curb;
@@ -183,12 +184,19 @@ final class JunctionRingLayout {
     bands.putAll(covered);
     covered.clear();
     mouths.clear();
+    through.clear();
+    var seen = new HashSet<RoadDeck>();
+    for (var arm : arms) {
+      if (!seen.add(arm.road())) {
+        through.add(arm.road());
+      }
+    }
     for (var arm : arms) {
       var approach = roads.get(arm.road());
       var road = approach.road();
       for (var original : arm.road().columns()) {
         limit.poll();
-        if ((original.station() - approach.anchor()) * arm.direction() < 0
+        if (!belongs(arm, original.station())
             || !road.envelope(original)
             || !bands.containsKey(original.at())
             || insideLanes(original.at())) {
@@ -203,6 +211,27 @@ final class JunctionRingLayout {
         covered.put(at, bands.put(at, column));
       }
     }
+  }
+
+  /// A terminating road has one mouth. Split a through road at its anchor, giving the anchor
+  /// station to the forward arm.
+  boolean belongs(Arm arm, int station) {
+    if (!through.contains(arm.road())) {
+      return true;
+    }
+    return (station < roads.get(arm.road()).anchor()) == (arm.direction() < 0);
+  }
+
+  boolean beyondRing(Position at) {
+    return ring.distance(center, at) > square(ring.outerRadius());
+  }
+
+  Position plan(Position at) {
+    return new Position(at.x(), center.y(), at.z());
+  }
+
+  long splitterWidth() {
+    return ring.splitter();
   }
 
   private void separate(Arm arm, Position at) {
@@ -259,7 +288,7 @@ final class JunctionRingLayout {
   /// faces. A single drive column can carry both directions when there is no splitter.
   void check(List<Arm> arms, Map<Position, Column> surface) {
     for (var arm : arms) {
-      new JunctionMouth(this, arm, roads.get(arm.road()), surface, limit).check();
+      new JunctionMouth(this, arm, surface, limit).check();
     }
   }
 }
