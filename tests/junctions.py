@@ -18,7 +18,8 @@ import roads
 
 
 Column = namedtuple("Column", "road strip use top height water")
-Answer = namedtuple("Answer", "center radius columns cells claims")
+Fitting = namedtuple("Fitting", "part origin turn offset")
+Answer = namedtuple("Answer", "center radius columns cells claims fittings roles drive_on clearance")
 
 
 def read_junction(payload, formation):
@@ -38,12 +39,12 @@ def read_junction(payload, formation):
     def state():
         return token(), {token(): token() for _ in range(word())}
 
-    if stream.read(5) != b"AERJ\1" or word() != 1 or token() != "junction":
-        raise AssertionError("Expected an AERJ 1 junction")
+    if stream.read(5) != b"AERJ\2" or word() != 2 or token() != "junction":
+        raise AssertionError("Expected an AERJ 2 junction")
     name = token()
     removed = stream.read(1)[0]
     stream.read(4 * 32)
-    clearance = struct.unpack(">i", stream.read(24)[-4:])[0]
+    drive_on, _, _, clearance = struct.unpack(">iqqi", stream.read(24))
     members = []
     for _ in range(word()):
         members.append(token())
@@ -59,23 +60,36 @@ def read_junction(payload, formation):
         use = stream.read(1)[0]
         columns[at] = Column(road, strip, use, word(), word(), stream.read(1)[0])
     cells = {}
+    roles = {}
     for _ in range(word()):
         at = position()
         action = stream.read(1)[0]
-        token()
+        roles[at] = token()
         cells[at] = action, state(), state()
     claims = {}
     for _ in range(word()):
         at = position()
         claims[at] = stream.read(1)[0], state()
+    fittings = {}
+    peaks = {at: c.top for at, c in columns.items()}
+    for _ in range(word()):
+        at = position()
+        if at in fittings or cells[at][0] != 0:
+            raise AssertionError(f"Duplicate or missing fitting placement at {at}")
+        fittings[at] = Fitting(token(), position(), stream.read(1)[0], position())
+        x, y, z = at
+        base = x, center[1], z
+        if y <= columns[base].top:
+            raise AssertionError(f"Fitting inside the deck at {at}")
+        peaks[base] = max(peaks[base], y)
     if stream.read() != struct.pack(">I", zlib.crc32(payload[:-4])):
         raise AssertionError(f"Wrong checksum for {name}")
 
-    pins = [(x, z, y - 1, c.top - y + 1 + clearance, 0)
-            for (x, y, z), c in columns.items()]
+    pins = [(x, z, y - 1, peak - y + 1 + clearance, 0)
+            for (x, y, z), peak in peaks.items()]
     if rows(formation) != pins:
         raise AssertionError(f"Incorrect junction pins for {name}")
-    return Answer(center, radius, columns, cells, claims)
+    return Answer(center, radius, columns, cells, claims, fittings, roles, drive_on, clearance)
 
 
 def rows(formation):
@@ -118,22 +132,22 @@ class Junctions(roads.Roads):
             accept(self.site, answer, "meeting", ("solved", "formation"), store=ROAD_STORE)
         return answer["report"]["summary"]
 
-    def answer(self):
-        return read_junction(*(solved_payload(self.site, "meeting", member)
+    def answer(self, name="meeting"):
+        return read_junction(*(solved_payload(self.site, name, member)
                                for member in ("solved", "formation")))
 
     def crossing(self, x=40, y=65, stem=False):
         self.road([[16, y, 40], [78, y, 40]], 13, "std_street", name="west")
         self.road([[x, y, 12], [x, y, 40 if stem else 78]])
 
-    def verify(self, names, path):
+    def verify(self, names, path, junction="meeting"):
         """Expect one writer, pin and held original at each occupied layer, even after a move."""
-        answer = self.answer()
-        owners = {at: "meeting" for at in answer.columns}
+        answer = self.answer(junction)
+        owners = {at: junction for at in answer.columns}
         lanes = {(x, z) for (x, _, z), col in answer.columns.items() if col.use == 0}
         writes, claims = {}, {}
-        for name in [*names, "meeting"]:
-            if name == "meeting":
+        for name in [*names, junction]:
+            if name == junction:
                 cells, held = answer.cells, answer.claims
             else:
                 detail = solved_payload(self.site, name, "detail")
@@ -144,7 +158,7 @@ class Junctions(roads.Roads):
                 for (x, z), (_, y, use, winner) in roads.columns(detail):
                     at = x, y, z
                     if at in answer.columns:
-                        self.assertEqual(winner, "meeting", at)
+                        self.assertEqual(winner, junction, at)
                     elif winner == name:
                         self.assertNotIn(at, owners)
                         owners[at] = name
@@ -397,9 +411,7 @@ road_type two_levels {
         self.road([[16, 65, 40], [78, 65, 40]], name="extra")
         self.assertIn("extra", self.solve_junction(stop=True))
         (self.site / "extra.ae").unlink()
-        for field, row in (("marks", "name = crosswalk back = 1 deep = 2 paint = line"),
-                           ("parts", "part = signal back = 2"),
-                           ("ring", "radius = 8 width = 3 paint = asphalt curb = curb"),
+        for field, row in (("ring", "radius = 8 width = 3 paint = asphalt curb = curb"),
                            ("island", "paint = planter")):
             self.junction(["lane", "west"], design=f"{field} = [{{ {row} }}]")
             self.assertIn(field, self.solve_junction(stop=True))

@@ -24,7 +24,7 @@ def check_library(site):
     digest = lock["libraries"]["roadways"].removeprefix("sha256:")
     installed = site / ".ae/libraries" / digest
     sources = ROOT / "library"
-    for path in ("library.json", "roads.ae", "data/kits/plain.aekit"):
+    for path in ("library.json", "roads.ae", "junctions.ae", "data/kits/plain.aekit"):
         if (installed / path).read_bytes() != (sources / path).read_bytes():
             raise AssertionError(f"The locked Roadways library differs at {path}")
 
@@ -32,6 +32,13 @@ def check_library(site):
     published = example("Type examples").split("road_type towpath", 1)[0]
     if definitions != "# Roadways road types, version 1.\n" + published.rstrip() + "\n":
         raise AssertionError("The installed road types differ from docs/types.md")
+
+    definitions = (installed / "junctions.ae").read_text(encoding="utf-8")
+    published = example("Junction type examples")
+    shipped = [block for block in published.split("\n\n")
+               if block.split()[1] in {"std_crossing", "std_signals", "std_crosswalk"}]
+    if definitions != "# Roadways junction types, version 1.\n" + "\n\n".join(shipped) + "\n":
+        raise AssertionError("The installed junction types differ from docs/types.md")
 
 
 def example(heading):
