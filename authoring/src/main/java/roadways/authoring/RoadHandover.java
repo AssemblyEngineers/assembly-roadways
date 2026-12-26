@@ -540,7 +540,7 @@ final class RoadHandover {
         || !junctions.contains(witness.writer())
         || !witness.original().block().equals("minecraft:air")
         || !before.equals(witness.target())
-        || !witness.writer().equals(builders.get(at))) {
+        || !new Observation(witness.writer(), before).equals(builders.get(at))) {
       return false;
     }
     var detail = priorJunctions.computeIfAbsent(witness.writer(), catalog::previousJunction);
