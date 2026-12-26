@@ -6,6 +6,7 @@ import earthworks.authoring.Refusal;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -96,6 +97,13 @@ final class RoadSolver implements Solver {
         RoadWriter.write(
             road, deck, settings, solved, formation, ground.stations(), writes, claims, slots);
     var accepted = RoadDetail.read(detail);
+    var expectedStations =
+        deck == null
+            ? new int[0]
+            : deck.cornerStations().stream().mapToInt(Integer::intValue).toArray();
+    if (!Arrays.equals(accepted.cornerStations(), expectedStations)) {
+      throw new IllegalArgumentException("The saved corner stations differ from the road.");
+    }
     var verified = RoadFiles.verify(accepted, solved, formation);
     var stops =
         RoadCheck.check(

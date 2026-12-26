@@ -164,6 +164,50 @@ class RoadwaysStudioTest {
     assertTrue(context.actionFailures().isEmpty());
   }
 
+  @Test
+  void reopensTheRoundedApproachUsingItsAcceptedCornerIndices() {
+    var fields =
+        Design.blocks(
+                """
+                road lane {
+                  line = [[14, 64, 50], [50, 66, 50], [80, 66, 71]]
+                  radius = [20]
+                  width = 7
+                  type = std_lane
+                }
+                """)
+            .getFirst()
+            .fields();
+    // The real worker regression in tests/roads.py saves 88 stations and indices 0, 37, 87.
+    var stations = new ArrayList<RoadDetail.Station>();
+    for (int index = 0; index < 88; index++) {
+      stations.add(new RoadDetail.Station(index, 64, 50, 64, 0, ""));
+    }
+    var detail = new RoadDetail(stations, List.of(0, 37, 87));
+    assertEquals(
+        new RoadMeasurements("20 blocks", "2/37"),
+        RoadMeasurements.of(fields, detail).orElseThrow());
+    assertTrue(RoadMeasurements.of(fields, new RoadDetail(stations, List.of())).isEmpty());
+    assertTrue(RoadMeasurements.of(fields, new RoadDetail(stations, List.of(0, 87))).isEmpty());
+    assertTrue(RoadMeasurements.of(fields, new RoadDetail(List.of(), List.of())).isEmpty());
+  }
+
+  @Test
+  void readsVersionTwoIndicesAndChecksThemBeforeMeasuring() throws Exception {
+    String hex = Files.readString(Path.of("../docs/fixtures/v2/road/detail.hex"));
+    byte[] bytes = HexFormat.of().parseHex(hex.replaceAll("\\s+", ""));
+    var data = java.nio.ByteBuffer.wrap(bytes);
+    assertEquals(List.of(0, 1), RoadDetail.read(data.duplicate(), "lane").cornerStations());
+    for (int value : List.of(-1, 0, 2, Integer.MAX_VALUE)) {
+      data.putInt(285, value);
+      var checksum = new java.util.zip.CRC32();
+      checksum.update(bytes, 0, bytes.length - 4);
+      data.putInt(bytes.length - 4, (int) checksum.getValue());
+      org.junit.jupiter.api.Assertions.assertThrows(
+          IllegalArgumentException.class, () -> RoadDetail.read(data.duplicate(), "lane"));
+    }
+  }
+
   private static <T> List<T> descendants(Container root, Class<T> kind) {
     var found = new ArrayList<T>();
     for (Component child : root.getComponents()) {
