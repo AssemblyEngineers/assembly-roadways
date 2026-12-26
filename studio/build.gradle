@@ -1,0 +1,12 @@
+dependencies {
+    compileOnly rootProject.studioApi
+    testImplementation rootProject.studioApi, rootProject.studioTestkit
+}
+
+tasks.jar { archiveFileName = 'studio.jar' }
+
+tasks.test {
+    systemProperty 'java.awt.headless', 'true'
+    inputs.dir('src/main/java').withPropertyName('studioSources')
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}

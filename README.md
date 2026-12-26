@@ -1,0 +1,140 @@
+# Roadways
+
+Roadways is an Assembly Engine component for roads, streets, paths and the places where they meet.
+The initial component registers the `roadways` settings group with no members. Its authoring and
+Studio entries load with no solvers or tools yet.
+
+## Build and check
+
+Use Git, a Java 25 JDK and the included Gradle 9.8.1 wrapper. The build resolves these
+`org.assemblyengine` packages.
+
+| Repository | Packages |
+| --- | --- |
+| Assembly Engine | `extension-api:0.5.25`, `authoring-api:0.2.10` |
+| Assembly Studio | `studio-api:2.1.0`, `studio-testkit:2.1.0` (tests only) |
+| Earthworks | `earthworks-authoring:0.1.4` |
+| Urban Infrastructure | `urban-infrastructure:0.0.0-8c2e5650`, `urban-infrastructure-authoring:0.0.0-8c2e5650` |
+
+Urban Infrastructure has no published packages yet. Stage both jars and their Maven metadata
+locally. The version identifies the source revision used for this build.
+
+### Use GitHub Packages
+
+Set `githubPackagesUsername` and `githubPackagesPassword` in your user Gradle properties, or
+use `ORG_GRADLE_PROJECT_githubPackagesUsername` and `ORG_GRADLE_PROJECT_githubPackagesPassword`.
+Use a GitHub username and a token with read access to the packages.
+
+From a fresh Roadways checkout, stage Urban Infrastructure in a separate directory and point
+Gradle at its Maven repository.
+
+```sh
+git clone https://github.com/AssemblyEngineers/assembly-roadways.git
+cd assembly-roadways
+sources=$(mktemp -d)
+git clone https://github.com/AssemblyEngineers/assembly-urban-infrastructure.git "$sources/urban"
+git -C "$sources/urban" checkout --detach 8c2e5650276b5ef0b60d606572cf440ccc9c10e1
+(
+  cd "$sources/urban" &&
+  ./gradlew --max-workers=4 -Pversion=0.0.0-8c2e5650 publishAllPublicationsToStagingRepository
+)
+export ORG_GRADLE_PROJECT_urbanInfrastructureRepository="$sources/urban/build/api-repository"
+./gradlew --max-workers=4 spotlessCheck javaQuality build
+```
+
+### Use a local Maven repository
+
+Set `apiRepository` to an absolute directory containing all the packages above. This takes
+precedence over `urbanInfrastructureRepository`. Maven Central supplies the build tools and
+test libraries in both modes.
+
+To prepare the directory from source, use the following commands from a fresh Roadways
+checkout. Each build stages packages in its own checkout. The final build uses the combined
+repository. Earthworks 0.1.4 itself builds against authoring API 0.2.7 and Studio API 2.0.0.
+Stage these first from separate worktrees, then stage the current APIs for Roadways.
+Earthworks needs the older Studio testkit only for its own tests.
+
+```sh
+set -e
+sources=$(mktemp -d)
+maven="$sources/maven"
+mkdir "$maven"
+stage_sources() {
+  git clone "https://github.com/AssemblyEngineers/$1.git" "$sources/$1"
+  git -C "$sources/$1" checkout --detach "$2"
+}
+stage_sources assembly-engine f8a2aaee2e65e1613f35838e6cf8bea31e39b045
+stage_sources assembly-studio 021b0b5ad0e017de929ab57337d5f86203d51178
+stage_sources assembly-earthworks a0c3342b19a07b001dbb4b143f80ebf743af0b57
+stage_sources assembly-urban-infrastructure 8c2e5650276b5ef0b60d606572cf440ccc9c10e1
+git -C "$sources/assembly-engine" worktree add --detach "$sources/earthworks-engine" \
+  1b225d8047dc5c65b13a851f097a88a23624b4f0
+git -C "$sources/assembly-studio" worktree add --detach "$sources/earthworks-studio" \
+  ae387f3a399f6bd1e91e95625b2bec723359d9fc
+
+stage_apis() {
+  (
+    cd "$sources/$1"
+    shift
+    ./gradlew --max-workers=4 "$@"
+    cp -R build/api-repository/. "$maven/"
+  )
+}
+stage_apis earthworks-engine/engine publishAllPublicationsToStagingRepository
+stage_apis earthworks-studio :studio-api:publishAllPublicationsToStagingRepository
+stage_apis assembly-earthworks -PapiRepository="$maven" publishAllPublicationsToStagingRepository
+stage_apis assembly-engine/engine publishAllPublicationsToStagingRepository
+stage_apis assembly-studio publishAllPublicationsToStagingRepository
+stage_apis assembly-urban-infrastructure -PapiRepository="$maven" -Pversion=0.0.0-8c2e5650 \
+  publishAllPublicationsToStagingRepository
+export ORG_GRADLE_PROJECT_apiRepository="$maven"
+./gradlew --max-workers=4 spotlessCheck javaQuality build
+```
+
+## Component layout
+
+The distribution is `build/libs/roadways.jar`. It holds `component.json`, the engine classes
+and two nested jars under `META-INF/assembly`.
+
+| Project | Entry | Compile dependencies |
+| --- | --- | --- |
+| `engine` | `roadways.Engine` | Extension API and Urban Infrastructure engine exports |
+| `authoring` | `roadways.authoring.Library` | Engine part, Extension and Authoring APIs, Earthworks and Urban Infrastructure authoring exports |
+| `studio` | `roadways.studio.RoadwaysStudio` | Studio API |
+
+The host supplies the APIs and the other components. The Engine follows the full chain of
+`requires` for both engine and authoring exports. Roadways names `urban_infrastructure`,
+which already requires `earthworks`, so the authoring worker can use `GroundHistory` and
+`Formation` directly.
+
+All three jars use fixed timestamps, sorted entries and uncompressed storage. The build
+checks the descriptor, compares two assemblies byte for byte and tests the Studio module
+with the published testkit. To compare separate builds, run the same command from two
+clones of one revision and compare their `build/libs/roadways.jar` files with `cmp`.
+
+## Install in a site
+
+Use an Engine runtime that accepts extension API 0.5.25 and authoring API 0.2.10. Set
+`AE_RUNTIME` to its directory and `ROADWAYS_JAR`, `EARTHWORKS_JAR` and
+`URBAN_INFRASTRUCTURE_JAR` to absolute paths to the component jars. From a new site
+directory, install the three components and the vanilla physics pack together.
+
+```sh
+"$AE_RUNTIME/ae" component add \
+  --file "$AE_RUNTIME/packs/vanilla-1.20.1/vanilla-1.20.1.jar" \
+  --file "$EARTHWORKS_JAR" \
+  --file "$URBAN_INFRASTRUCTURE_JAR" \
+  --file "$ROADWAYS_JAR"
+```
+
+Set `uses = ["earthworks", "urban_infrastructure", "roadways"]` in `site.ae`. A design file
+can include `settings roadways {}`. Use a registry and snapshot for the site's bounds to
+compile the design and confirm that the Engine loads the component.
+
+```sh
+"$AE_RUNTIME/ae" plan --registry "$REGISTRY_ID" --snapshot "$SNAPSHOT_ID"
+```
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

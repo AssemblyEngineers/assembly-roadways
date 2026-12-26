@@ -1,0 +1,14 @@
+dependencies {
+    compileOnly project(':engine')
+    compileOnly rootProject.extensionApi, rootProject.authoringApi
+    compileOnly(rootProject.earthworksAuthoring) { transitive = false }
+    compileOnly(rootProject.infrastructure) { transitive = false }
+    compileOnly(rootProject.infrastructureAuthoring) { transitive = false }
+
+    testImplementation rootProject.extensionApi, rootProject.authoringApi
+    testImplementation(rootProject.earthworksAuthoring) { transitive = false }
+    testImplementation(rootProject.infrastructure) { transitive = false }
+    testImplementation(rootProject.infrastructureAuthoring) { transitive = false }
+}
+
+tasks.jar { archiveFileName = 'authoring.jar' }

@@ -1,0 +1,177 @@
+plugins {
+    id 'base'
+    id 'com.diffplug.spotless' version '8.12.0'
+}
+
+def apiRepository = providers.gradleProperty('apiRepository')
+def infrastructureRepository = apiRepository.orElse(
+    providers.gradleProperty('urbanInfrastructureRepository'))
+
+def localRepository = { property ->
+    def directory = new File(property.get())
+    if (!directory.isAbsolute() || !directory.isDirectory()) {
+        throw new GradleException('The API repository must be an existing absolute directory')
+    }
+    directory
+}
+
+def packages = [
+    'assembly-engine': ['extension-api', 'authoring-api'],
+    'assembly-studio': ['studio-api', 'studio-testkit'],
+    'assembly-earthworks': ['earthworks', 'earthworks-authoring']
+]
+
+allprojects {
+    repositories {
+        if (apiRepository.isPresent()) {
+            exclusiveContent {
+                forRepository {
+                    maven {
+                        name = 'localAssemblyApis'
+                        url = localRepository(apiRepository)
+                    }
+                }
+                filter { includeGroup('org.assemblyengine') }
+            }
+        } else {
+            if (!infrastructureRepository.isPresent()) {
+                throw new GradleException(
+                    'Set urbanInfrastructureRepository to the staged Maven repository. See README.md.')
+            }
+            exclusiveContent {
+                forRepository {
+                    maven {
+                        name = 'localUrbanInfrastructure'
+                        url = localRepository(infrastructureRepository)
+                    }
+                }
+                filter {
+                    includeModule('org.assemblyengine', 'urban-infrastructure')
+                    includeModule('org.assemblyengine', 'urban-infrastructure-authoring')
+                }
+            }
+            packages.each { repository, modules ->
+                exclusiveContent {
+                    forRepository {
+                        maven {
+                            name = repository
+                            url = uri("https://maven.pkg.github.com/assemblyengineers/$repository")
+                            credentials {
+                                username = providers.gradleProperty('githubPackagesUsername').orNull
+                                password = providers.gradleProperty('githubPackagesPassword').orNull
+                            }
+                        }
+                    }
+                    filter {
+                        modules.each { module -> includeModule('org.assemblyengine', module) }
+                    }
+                }
+            }
+        }
+        mavenCentral()
+    }
+}
+
+apply from: 'gradle/java-quality.gradle'
+
+ext.extensionApi = 'org.assemblyengine:extension-api:0.5.25'
+ext.authoringApi = 'org.assemblyengine:authoring-api:0.2.10'
+ext.studioApi = 'org.assemblyengine:studio-api:2.1.0'
+ext.studioTestkit = 'org.assemblyengine:studio-testkit:2.1.0'
+ext.earthworksAuthoring = 'org.assemblyengine:earthworks-authoring:0.1.4'
+ext.infrastructureVersion = '0.0.0-8c2e5650'
+ext.infrastructure = "org.assemblyengine:urban-infrastructure:$infrastructureVersion"
+ext.infrastructureAuthoring = "org.assemblyengine:urban-infrastructure-authoring:$infrastructureVersion"
+
+subprojects {
+    apply plugin: 'java'
+    apply plugin: 'com.diffplug.spotless'
+
+    java {
+        toolchain { languageVersion = JavaLanguageVersion.of(25) }
+    }
+    sourceSets.test.compileClasspath =
+        sourceSets.main.output.classesDirs + configurations.testCompileClasspath
+    spotless {
+        java {
+            target 'src/**/*.java'
+            googleJavaFormat('2.0.0')
+            forbidWildcardImports()
+            endWithNewline()
+        }
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.release = 25
+        options.encoding = 'UTF-8'
+        options.compilerArgs.addAll(['-Xlint:all', '-Werror'])
+    }
+    tasks.withType(Jar).configureEach {
+        preserveFileTimestamps = false
+        reproducibleFileOrder = true
+        entryCompression = ZipEntryCompression.STORED
+        from(rootProject.file('LICENSE')) { into 'META-INF' }
+    }
+    dependencies {
+        testImplementation platform('org.junit:junit-bom:6.1.3')
+        testImplementation 'org.junit.jupiter:junit-jupiter'
+        testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    }
+    tasks.test { useJUnitPlatform() }
+}
+
+def engine = project(':engine')
+def authoringJar = project(':authoring').tasks.named('jar', Jar).flatMap { it.archiveFile }
+def studioJar = project(':studio').tasks.named('jar', Jar).flatMap { it.archiveFile }
+
+// Keep the plain engine jar on the authoring classpath. Only the distribution nests the other parts.
+def componentContents = engine.copySpec {
+    from engine.sourceSets.main.output
+    from rootProject.file('component.json')
+    from(authoringJar) { into 'META-INF/assembly' }
+    from(studioJar) { into 'META-INF/assembly' }
+}
+def component = engine.tasks.register('roadwaysJar', Jar) {
+    archiveFileName = 'roadways.jar'
+    destinationDirectory = rootProject.layout.buildDirectory.dir('libs')
+    with componentContents
+}
+def reassembled = engine.tasks.register('roadwaysReassembledJar', Jar) {
+    archiveFileName = 'roadways.jar'
+    destinationDirectory = engine.layout.buildDirectory.dir('reassembled')
+    with componentContents
+}
+ext.componentJar = component.flatMap { it.archiveFile }
+ext.reassembledComponentJar = reassembled.flatMap { it.archiveFile }
+engine.tasks.named('assemble') { dependsOn component }
+
+tasks.assemble { dependsOn component }
+tasks.check { dependsOn subprojects.collect { it.tasks.named('check') } }
+
+tasks.register('verifyDescriptor') {
+    group = 'verification'
+    inputs.file('component.json')
+    doLast {
+        def descriptor = new groovy.json.JsonSlurper().parse(file('component.json'))
+        def expected = [
+            id: 'roadways',
+            api: extensionApi.tokenize(':').last(),
+            entry: 'roadways.Engine',
+            exports: ['roadways'],
+            requires: ['urban_infrastructure'],
+            authoring: [
+                api: authoringApi.tokenize(':').last(),
+                entry: 'roadways.authoring.Library',
+                exports: ['roadways.authoring']
+            ],
+            studio: [
+                api: studioApi.tokenize(':').last(),
+                entry: 'roadways.studio.RoadwaysStudio'
+            ]
+        ]
+        if (descriptor != expected) {
+            throw new GradleException('component.json must match the pinned APIs and entry points')
+        }
+    }
+}
+tasks.check { dependsOn 'verifyDescriptor' }

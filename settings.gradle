@@ -1,0 +1,3 @@
+rootProject.name = 'assembly-roadways'
+
+include 'engine', 'authoring', 'studio'

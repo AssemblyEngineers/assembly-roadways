@@ -1,0 +1,58 @@
+package roadways;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.jar.JarFile;
+import java.util.zip.ZipInputStream;
+import org.junit.jupiter.api.Test;
+
+/// Checks the component a site installs, including the boundary between its three parts.
+class ComponentJarTest {
+  private final Path component = Path.of(System.getProperty("roadways.jar"));
+
+  @Test
+  void packingTheSameInputsTwiceGivesTheSameBytes() throws IOException {
+    var second = Path.of(System.getProperty("roadways.reassembled"));
+
+    assertArrayEquals(Files.readAllBytes(component), Files.readAllBytes(second));
+  }
+
+  @Test
+  void onlyTheEngineEntryIsOnTheOuterClasspath() throws IOException {
+    try (var jar = new JarFile(component.toFile())) {
+      assertNotNull(jar.getJarEntry("component.json"));
+      assertNotNull(jar.getJarEntry("META-INF/LICENSE"));
+      var classes =
+          jar.stream()
+              .map(entry -> entry.getName())
+              .filter(name -> name.endsWith(".class"))
+              .toList();
+
+      assertEquals(List.of("roadways/Engine.class"), classes);
+      assertEquals(List.of("roadways/authoring/Library.class"), classesIn(jar, "authoring"));
+      assertEquals(List.of("roadways/studio/RoadwaysStudio.class"), classesIn(jar, "studio"));
+    }
+  }
+
+  /// Reads the classes the host sees when it opens one nested part.
+  private static List<String> classesIn(JarFile jar, String part) throws IOException {
+    var entry = jar.getJarEntry("META-INF/assembly/" + part + ".jar");
+    assertNotNull(entry);
+    var classes = new ArrayList<String>();
+    try (var nested = new ZipInputStream(jar.getInputStream(entry))) {
+      for (var file = nested.getNextEntry(); file != null; file = nested.getNextEntry()) {
+        if (file.getName().endsWith(".class")) {
+          classes.add(file.getName());
+        }
+      }
+    }
+    return classes;
+  }
+}

@@ -1,0 +1,14 @@
+dependencies {
+    compileOnly rootProject.extensionApi
+    compileOnly(rootProject.infrastructure) { transitive = false }
+    testImplementation rootProject.extensionApi
+}
+
+tasks.test {
+    inputs.file(rootProject.componentJar).withPropertyName('componentJar')
+        .withPathSensitivity(PathSensitivity.NONE)
+    inputs.file(rootProject.reassembledComponentJar).withPropertyName('reassembledComponentJar')
+        .withPathSensitivity(PathSensitivity.NONE)
+    systemProperty 'roadways.jar', rootProject.componentJar.get().asFile.absolutePath
+    systemProperty 'roadways.reassembled', rootProject.reassembledComponentJar.get().asFile.absolutePath
+}
