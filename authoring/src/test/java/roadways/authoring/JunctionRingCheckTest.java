@@ -298,6 +298,40 @@ final class JunctionRingCheckTest {
   }
 
   @Test
+  void checksBorrowedEdgesAgainstTheWidthOfTheRoundedExterior() {
+    table(true, 0, true);
+    var facing = columns.get(at(7, 2)).strip();
+    for (int x : List.of(7, 8)) {
+      var added = at(x, 3);
+      columns.put(
+          added, new Column(added, east, 19, 2, facing, Optional.empty(), Optional.empty()));
+    }
+    columns.put(at(8, 4), band(at(8, 4), 49));
+    var edge = at(9, 4);
+    columns.put(
+        edge,
+        new Column(edge, east, 19, 3, east.strips().getLast(), Optional.empty(), Optional.empty()));
+    check();
+    var beyond = at(9, 5);
+    columns.put(
+        beyond,
+        new Column(
+            beyond, east, 19, 3, east.strips().getLast(), Optional.empty(), Optional.empty()));
+    refused("borrowed exterior");
+  }
+
+  @Test
+  void refusesADetachedBorrowedEdgeEvenWithARealStripAndStation() {
+    table(true, 0, true);
+    var detached = at(15, 15);
+    columns.put(
+        detached,
+        new Column(
+            detached, east, 19, 3, east.strips().getLast(), Optional.empty(), Optional.empty()));
+    refused("borrowed exterior");
+  }
+
+  @Test
   void refusesAnUnjustifiedCurbOrWalkBeyondTheRing() {
     table(true, 0, true);
     columns.put(at(9, 5), band(at(9, 5), 49));

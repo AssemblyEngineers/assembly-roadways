@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.function.BooleanSupplier;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.RecordValue;
 import org.assemblyengine.extension.api.kit.Kit;
 import org.assemblyengine.extension.api.kit.KitPainter;
@@ -384,6 +385,67 @@ final class JunctionRingTest {
     assertEquals("median", column(outline, 32, 0).strip().name().text());
     assertEquals("west", column(outline, 0, 0).road().name().text());
     assertEquals(Use.DRIVE, column(outline, 32, 4).strip().use());
+  }
+
+  @Test
+  void onlyTheRealApproachGetsGradeStepsRegardlessOfSourceRankTie() {
+    var row =
+        strip(
+            Map.of(
+                "shape",
+                1,
+                "radius",
+                8L,
+                "width",
+                2L,
+                "walk",
+                1L,
+                "sidewalk",
+                new Name("sidewalk"),
+                "paint",
+                new Name("asphalt"),
+                "curb",
+                new Name("curb")));
+    var south = street("south", at(0, 32), at(0, -32));
+    for (String name : List.of("east", "west")) {
+      var line = List.of(at(-32, 0), at(10, 0), new Position(18, 65, 0), new Position(32, 65, 0));
+      var rising =
+          RoadDeck.lay(
+              element(name, Map.of("line", line, "width", 13L)),
+              type(
+                  Map.of(
+                      "rank",
+                      2L,
+                      "strips",
+                      south.strips().stream()
+                          .map(s ->
+                              strip(
+                                  Map.of(
+                                      "name",
+                                      s.name(),
+                                      "use",
+                                      s.use().ordinal(),
+                                      "width",
+                                      s.width(),
+                                      "up",
+                                      s.up(),
+                                      "paint",
+                                      s.paint())))
+                          .toList(),
+                      "max_grade",
+                      new Rational(1, 8))));
+      var outline = lay(design(row), List.of(rising, south));
+      assertEquals(13, outline.radius());
+      for (int z = -6; z <= 6; z++) {
+        var column = column(outline, 13, z);
+        assertEquals(65, column.top());
+        assertEquals(Math.abs(z) <= 3, column.step().isPresent());
+        if (Math.abs(z) > 3) {
+          assertEquals("ring_walk", column.strip().name().text());
+        }
+      }
+      verify(outline);
+    }
   }
 
   @Test

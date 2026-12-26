@@ -40,6 +40,7 @@ final class JunctionRingCheck {
   private final Set<Position> lanes = new LinkedHashSet<>();
   private final Set<Position> added = new LinkedHashSet<>();
   private final Set<Position> exterior = new LinkedHashSet<>();
+  private final Set<Position> borrowed = new LinkedHashSet<>();
   private final Band splitter;
   private RoadDeck source;
 
@@ -83,7 +84,7 @@ final class JunctionRingCheck {
     coverage(outer);
     circulation();
     mouths.connect(lanes);
-    if (!exterior.isEmpty()) {
+    if (!exterior.isEmpty() || !borrowed.isEmpty()) {
       checkExterior();
     }
   }
@@ -117,6 +118,8 @@ final class JunctionRingCheck {
       band(surface.source, distance, mouths);
     } else if (!mouths.roadColumn(surface.source)) {
       exterior(surface.source);
+    } else if (surface.source.original().isEmpty() && surface.source.strip().use() != Use.DRIVE) {
+      borrowed.add(at);
     }
   }
 
@@ -208,6 +211,10 @@ final class JunctionRingCheck {
   private void checkExterior() {
     var rounded = new JunctionRingSquares(added, limit);
     var original = new JunctionRingSquares(lanes, limit);
+    for (var at : borrowed) {
+      limit.poll();
+      checkBorrowed(surfaces.get(at).source, rounded, original);
+    }
     long width = ring.walk() + 1;
     for (var at : exterior) {
       limit.poll();
@@ -218,6 +225,29 @@ final class JunctionRingCheck {
           || !expected.matches(surfaces.get(at).source, source)) {
         throw fail(at, "The ring exterior does not follow the rounded drive.");
       }
+    }
+  }
+
+  /// A borrowed verge must occupy the matching outward band of a rounded drive. Measure from the
+  /// closed added squares and count all exterior strips between the drive and this strip.
+  private void checkBorrowed(
+      Column column, JunctionRingSquares rounded, JunctionRingSquares original) {
+    var at = column.at();
+    var strip = column.strip();
+    var section = JunctionMarkCheck.Section.read(column.road(), column.station(), Use.DRIVE);
+    long end = strip.offset() + strip.width() - 1;
+    boolean right = strip.offset() > section.last();
+    long width = right ? end - section.last() : section.first() - strip.offset();
+    if (width < strip.width() || column.offset() != (right ? end : strip.offset())) {
+      throw fail(at, "The borrowed strip is not on the exterior of the road.");
+    }
+    long inner = width - strip.width();
+    long limitSquared = 4 * width * width;
+    long distance = rounded.distance(at, limitSquared);
+    if (distance <= 4 * inner * inner
+        || distance > limitSquared
+        || original.distance(at, distance) < distance) {
+      throw fail(at, "The borrowed exterior does not follow the rounded drive.");
     }
   }
 
