@@ -132,6 +132,96 @@ final class InterchangeStopTest {
   }
 
   @Test
+  void reverseCarriagewayNeedsClearanceEvenWhenUnused() {
+    var roads =
+        List.of(
+            road("east", 9, List.of(new Position(-1200, 72, 3), new Position(1200, 72, 3))),
+            crossing(false, false).getLast(),
+            road("west", 9, List.of(new Position(1200, 75, -3), new Position(-1200, 75, -3))));
+    check(roads, EXIT, ramp(), "first_right", "east", "west", "clear_over_road", "2 more blocks");
+  }
+
+  @Test
+  void reverseCarriagewayNeedsClearanceAwayFromTheCrossing() {
+    var roads =
+        List.of(
+            crossing(false, false).getFirst(),
+            road("south", 9, List.of(new Position(-10, 64, -600), new Position(-10, 64, 600))),
+            road("west", 9, List.of(new Position(600, 72, -10), new Position(-600, 72, -10))),
+            road(
+                "north",
+                9,
+                List.of(
+                    new Position(10, 67, 600),
+                    new Position(10, 67, -250),
+                    new Position(-5, 67, -500)),
+                0L));
+    check(roads, EXIT, ramp(), "first_right", "north", "south", "clear_over_road", "2 more blocks");
+  }
+
+  @Test
+  void zeroClearanceStillNeedsASeparatePassage() {
+    var roads =
+        List.of(
+            road("highway", 13, List.of(new Position(-500, 65, 0), new Position(500, 65, 0))),
+            crossing(false, true).getLast());
+    var moves = pattern(List.of(move("loop", FIRST, FORWARD, BACKWARD, 1, 0)));
+    var stop =
+        assertThrows(
+            Stop.class,
+            () -> InterchangeGeometry.plan(roads, AT, moves, ramp(), WIDTH, true, 0, SITE));
+    assertTrue(stop.getMessage().contains("loop"));
+    assertTrue(stop.getMessage().contains("highway"));
+    assertTrue(stop.getMessage().contains("1 more block"));
+  }
+
+  @Test
+  void aLoopNeedsTheOppositeTurnForItsTrafficSide() {
+    var moves = pattern(List.of(move("opposite", FIRST, FORWARD, FORWARD, 1, 0)));
+    check(crossing(false, false), moves, ramp(), "opposite", "traffic side");
+  }
+
+  @Test
+  void aDividedCrossingMustContainTheReferencePoint() {
+    var roads =
+        List.of(
+            road("east", 9, List.of(new Position(-300, 72, 10), new Position(300, 72, 10))),
+            crossing(false, false).getLast(),
+            road("west", 9, List.of(new Position(300, 72, -10), new Position(-300, 72, -10))));
+    var stop =
+        assertThrows(
+            Stop.class,
+            () ->
+                InterchangeGeometry.plan(
+                    roads, new Position(0, 64, 150), EXIT, ramp(), WIDTH, true, CLEARANCE, SITE));
+    assertTrue(stop.getMessage().contains("divided crossing"));
+    assertTrue(stop.getMessage().contains("blocks closer"));
+  }
+
+  @Test
+  void aClimbingParentMustMatchTheMouthThroughTheOverlap() {
+    var roads =
+        List.of(
+            road("slope", 13, List.of(new Position(-300, 57, 0), new Position(300, 87, 0))),
+            crossing(false, false).getLast());
+    check(roads, EXIT, ramp(), "first_right", "slope", "through the mouth", "blocks away");
+  }
+
+  @Test
+  void clearanceMustBeInRange() {
+    for (int invalid : List.of(-1, 65)) {
+      var stop =
+          assertThrows(
+              Stop.class,
+              () ->
+                  InterchangeGeometry.plan(
+                      crossing(false, false), AT, EXIT, ramp(), WIDTH, true, invalid, SITE));
+      assertTrue(stop.getMessage().contains("first_right"));
+      assertTrue(stop.getMessage().contains("clear_over_road"));
+    }
+  }
+
+  @Test
   void missingStemCannotCarryTheExit() {
     check(crossing(false, true), EXIT, ramp(), "first_right", "approach", "blocks");
   }

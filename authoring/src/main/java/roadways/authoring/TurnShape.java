@@ -94,7 +94,9 @@ final class TurnShape {
     double distance = Math.max(4 * run + radius, 2 * run + 100);
     var source = from.heading();
     var target = to.heading();
-    if (junction && move.from() == 0) {
+    if (junction && move.from() == 1) {
+      source = source.rotate(Math.PI);
+    } else if (junction) {
       target = target.rotate(Math.PI);
     }
     double arc = StrictMath.acos(Math.clamp(-source.dot(target), -1.0, 1.0));
@@ -108,7 +110,16 @@ final class TurnShape {
         distance = Math.max(distance, outside(prior, arc, outward));
       }
     }
-    distance += extra + (move.from() == 1 ? 2 * run : 0);
+    distance = staggerMouths(previous, distance + extra);
+    var corners = new ArrayList<Position>();
+    corners.addAll(lead(from, to, distance, junction && move.from() == 1));
+    corners.addAll(lead(to, from, distance, junction && move.from() == 0).reversed());
+    return TurnPath.from(corners, 2, 3, radius);
+  }
+
+  /// Opposing ramps that share an arm need room for both leads. A lone turn can use either road as
+  /// its source at the same distance.
+  private double staggerMouths(List<TurnFit> previous, double distance) {
     for (var prior : previous) {
       if (prior.move().form() == Form.DIRECT && prior.move().from() != move.from()) {
         double depth = TurnPoint.of(prior.deck().corners().getLast()).minus(from.origin()).length();
@@ -117,10 +128,7 @@ final class TurnShape {
         }
       }
     }
-    var corners = new ArrayList<Position>();
-    corners.addAll(lead(from, to, distance, junction && move.from() == 1));
-    corners.addAll(lead(to, from, distance, junction && move.from() == 0).reversed());
-    return TurnPath.from(corners, 2, 3, radius);
+    return distance;
   }
 
   /// Project the previous circuit onto the outside chord. A circuit in another quadrant does not
@@ -138,7 +146,7 @@ final class TurnShape {
   /// crossroad at right angles and reaches the chosen lane across its width.
   private List<Position> lead(
       TurnApproach approach, TurnApproach opposite, double distance, boolean junction) {
-    int direction = junction ? -1 : approach.end();
+    int direction = junction ? -approach.end() : approach.end();
     var mouth = approach.mouth(distance, direction, radius);
     var along = mouth.direction();
     var out = along.right(drive);

@@ -120,7 +120,9 @@ record TurnFit(TurnMove move, int source, int target, RoadDeck deck, int leave, 
   static void clear(TurnMove move, Column a, Column b, int clearance, Name first, Name second) {
     var low = a.at().y() < b.at().y() ? a : b;
     var high = low == a ? b : a;
-    long missing = clearance + 1 - (high.at().y() - low.top());
+    // Even with zero clear blocks the ordinary road solver joins a one-block difference.
+    long missing =
+        Math.max(2 - (high.at().y() - low.at().y()), clearance + 1 - (high.at().y() - low.top()));
     if (missing > 0) {
       throw move.stop(
           high.at(),

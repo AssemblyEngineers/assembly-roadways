@@ -70,7 +70,9 @@ so changing `drive_on` changes the departure and arrival sides.
 Select the shared column nearest `at` for each pair of carriageways.
 For undivided roads the column must be at the given x and z. For divided
 roads the reference can lie in the median. Use the lower deck's height
-there. The approaches use the crossing stations and walk the actual road
+there. Check the two carriageways of each divided road for clearance
+at every shared column, including beyond the crossing. The approaches
+use the crossing stations and walk the actual road
 to the mouth. A chord over several stations gives the local direction
 without swinging between the two faces of a diagonal walk.
 
@@ -80,7 +82,9 @@ Use the traffic directions at the crossing to find the angle of the turn.
 On a direct connection, the two leads leave the parent decks before the
 straight middle run. Stagger the mouths when another turn uses the opposite
 side of the same arm. On a direct turn across traffic, use an ordinary
-meeting on the second road.
+meeting on the second road. Use the arm beside the through lane. A
+departure from this junction uses the downstream arm of the second
+road and an arrival uses its upstream arm.
 
 A loop starts after passing the crossing and usually finishes on the
 other road before its crossing. Offset the two travel tangents outside
@@ -124,7 +128,9 @@ The planned line goes through the ordinary road checks for radius, grade,
 station order, footprint, steps, returns and site bounds. Compare every
 shared column of each ramp with each parent and earlier ramp. Joining
 columns must agree in height at the mouth. At a crossing count the empty
-blocks above the lower column's highest layer, including any step. A higher
+blocks above the lower column's highest layer, including any step. The decks
+need at least two blocks of height difference even with zero clearance,
+since a one-block difference makes an ordinary meeting. A higher
 `level` passes above a lower one. Two ramps at the same level need disjoint
 decks. A second circuit would bring the road back over itself.
 
