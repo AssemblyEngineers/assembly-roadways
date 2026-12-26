@@ -193,11 +193,15 @@ final class RoadMeetingsTest {
 
   @Test
   void theClearanceBoundaryAndBothWaysToMoveAreExplicit() {
-    var low = straight("low", 64, 0, 0);
-    var high = straight("high", 67, 0, 0);
+    var low = straight("low", -58, 0, 0);
+    var high = straight("high", -55, 0, 0);
     var refusal = assertThrows(Refusal.class, () -> low.meet(List.of(high), 4));
-    assertTrue(refusal.getMessage().contains("Raise low or lower high by 2 blocks to join"));
-    assertTrue(refusal.getMessage().contains("raise high or lower low by 2 blocks"));
+    assertEquals(new Position(-12, -58, -1), refusal.stop().box().min());
+    assertEquals(
+        "Roads low and high are 3 blocks apart at (-12, -58, -1). "
+            + "Raise low or lower high by 2 blocks to join. "
+            + "To pass over, raise high or lower low by 2 blocks.",
+        refusal.stop().reason());
     assertThrows(Refusal.class, () -> high.meet(List.of(low), 3));
     assertEquals(low.name(), low.meet(List.of(high), 2).winner(low.columns().getFirst()));
     assertEquals(high.name(), high.meet(List.of(low), 2).winner(high.columns().getFirst()));

@@ -303,7 +303,7 @@ class HeightTest(unittest.TestCase):
     def refusal(self, name):
         y = 65 if name == "west" else 68
         point = [37, y, 37]
-        reason = (f"Roads west and east are 3 blocks apart at Position[x=37, y={y}, z=37]. "
+        reason = (f"Roads west and east are 3 blocks apart at (37, {y}, 37). "
                   "Raise west or lower east by 2 blocks to join. "
                   "To pass over, raise east or lower west by 2 blocks.")
         stop = {"reason": reason, "subject": {"element": name, "member": "line"},
@@ -316,7 +316,8 @@ class HeightTest(unittest.TestCase):
         event = self.refusal("west")
         height_stop(event, "west")
         for original, wrong in (("Raise west", "Raise east"), ("by 2 blocks", "by 3 blocks"),
-                                ("3 blocks apart", "4 blocks apart")):
+                                ("3 blocks apart", "4 blocks apart"),
+                                ("(37, 65, 37)", "Position[x=37, y=65, z=37]")):
             altered = deepcopy(event)
             report = altered["result"]["report"]
             report["summary"] = report["summary"].replace(original, wrong)

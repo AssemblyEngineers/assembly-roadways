@@ -31,7 +31,7 @@ def height_stop(event, name):
             or stop["box"]["max"] != [x, y, z] or not (37 <= x <= 43 and 37 <= z <= 43)
             or y != (65 if name == "west" else 68)):
         raise ValueError(f"Wrong height stop location for {name}")
-    expected = (f"Roads west and east are 3 blocks apart at Position[x={x}, y={y}, z={z}]. "
+    expected = (f"Roads west and east are 3 blocks apart at ({x}, {y}, {z}). "
                 "Raise west or lower east by 2 blocks to join. "
                 "To pass over, raise east or lower west by 2 blocks.")
     if report["summary"] != expected or stop["reason"] != expected:

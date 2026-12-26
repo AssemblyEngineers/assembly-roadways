@@ -179,6 +179,18 @@ road_type narrow {
         self.assertIn((39, 65, 37), paint)
         self.assertNotIn((39, 65, 36), paint)
 
+    def test_taper_reports_the_joint_and_required_length(self):
+        (self.site / "custom.ae").write_text(
+            "road_type custom { taper = 2 strips = [{ name = lane use = drive paint = asphalt }] }\n")
+        for x, y in ((40, 65), (20, -61)):
+            with self.subTest(x=x, y=y):
+                self.road([[x - 16, y, 40], [x, y, 40]], 25, "custom", name="street")
+                self.road([[x, y, 40], [x + 24, y, 40]], name="lane")
+                self.assertEqual(
+                    f"Road street needs a taper of at least 9 blocks at ({x}, {y}, 40) "
+                    "to keep its edges connected to lane. Increase taper or reduce the width change.",
+                    self.solve("street", stop=True))
+
     def test_taper_stops_at_the_hanging_end_or_when_too_short(self):
         self.road([[16, 72, 40], [40, 72, 40]], 13, "std_street", name="west")
         self.road([[40, 72, 40], [64, 72, 40]], name="east")

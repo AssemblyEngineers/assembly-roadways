@@ -155,6 +155,21 @@ final class RoadTaperTest {
   }
 
   @Test
+  void aShortTaperNamesTheJointInDesignOrder() {
+    var joint = new Position(-20, -61, -40);
+    var roadType = type(Map.of("taper", 2L, "strips", List.of(remainder("lanes", 0))));
+    var street = deck("street", roadType, 25, new Position(-44, -61, -40), joint, false);
+    var lane = deck("lane", LANE, 7, joint, new Position(4, -61, -40), false);
+
+    var refusal = assertThrows(Refusal.class, () -> street.meet(List.of(lane), 4));
+    assertEquals(joint, refusal.stop().box().min());
+    assertEquals(
+        "Road street needs a taper of at least 9 blocks at (-20, -61, -40) "
+            + "to keep its edges connected to lane. Increase taper or reduce the width change.",
+        refusal.stop().reason());
+  }
+
+  @Test
   void anUnbuildablePeerTaperDoesNotStopOtherRoads() {
     var narrow = deck("near", LANE, 7, point(-15), JOINT, false);
     var shortType = type(Map.of("taper", 1L, "strips", List.of(remainder("road", 0))));

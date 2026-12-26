@@ -53,6 +53,11 @@ public final class RoadDeck {
       stop = new Stop(reason, place, subject);
     }
 
+    /// Show the location in design order in the reason accompanying a stop.
+    static String coordinates(Position at) {
+      return "(" + at.x() + ", " + at.y() + ", " + at.z() + ")";
+    }
+
     /// The stop for the solver's report.
     public Stop stop() {
       return stop;
