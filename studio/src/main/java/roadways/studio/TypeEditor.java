@@ -18,7 +18,9 @@ import org.assemblyengine.studio.api.Tokens;
 /// stays read-only, with a local copy and a change to this road offered in one review.
 @SuppressWarnings("serial")
 final class TypeEditor extends JPanel {
-  private final RoadSelection road;
+  private RoadSelection road;
+  private String suggestedName;
+  private boolean conflict;
   private final Tokens tokens;
   private final JTextArea source = new JTextArea(9, 16);
   private final JTextField name = new JTextField();
@@ -56,7 +58,8 @@ final class TypeEditor extends JPanel {
     controls.add(message, BorderLayout.NORTH);
     if (type.shipped()) {
       message.setText("Locked library. Copy this type under a new name for " + road.name() + ".");
-      name.setText(types.copyName(type.block().name()));
+      suggestedName = types.copyName(type.block().name());
+      name.setText(suggestedName);
       name.getAccessibleContext().setAccessibleName("New road type name");
       controls.add(name, BorderLayout.CENTER);
     } else {
@@ -121,6 +124,63 @@ final class TypeEditor extends JPanel {
         && choices.getSelectedItem() instanceof String selected
         && types.source(selected) != null
         && !road.type().block().name().equals(selected);
+  }
+
+  /// Rebase against the latest whole files only when the edited block is still the same. A conflict
+  /// keeps the draft available for copying and blocks all proposals until the original target
+  /// returns or the builder explicitly closes the editor.
+  boolean rebase(RoadSelection selected, RoadTypes catalog) {
+    if (sameTarget(selected)) {
+      road = selected;
+      if (conflict) {
+        message.setText(
+            road.type().shipped()
+                ? "Locked library. Copy this type under a new name for " + road.name() + "."
+                : "Changes affect every road that uses this type.");
+      }
+      conflict = false;
+      updateTypes(catalog);
+      return true;
+    }
+    if (!hasDraft() || applied(selected)) return false;
+    conflict = true;
+    updateTypes(null);
+    message.setText(
+        "The road or its type changed. Copy your draft before closing, then reopen Type.");
+    return true;
+  }
+
+  private boolean sameTarget(RoadSelection selected) {
+    if (selected == null || selected.type() == null || !selected.name().equals(road.name()))
+      return false;
+    var previous = road.type();
+    var current = selected.type();
+    return current.shipped() == previous.shipped()
+        && current.file().equals(previous.file())
+        && current.block().name().equals(previous.block().name())
+        && current.block().source().equals(previous.block().source());
+  }
+
+  private boolean hasDraft() {
+    return road.type().shipped()
+        ? !suggestedName.equals(name.getText())
+        : !road.type().block().source().equals(source.getText());
+  }
+
+  /// The host can refresh the design as soon as a proposed edit is applied.
+  private boolean applied(RoadSelection selected) {
+    if (selected == null || selected.type() == null || !selected.name().equals(road.name()))
+      return false;
+    var current = selected.type();
+    if (current.shipped()) return false;
+    if (road.type().shipped()) {
+      String copy = name.getText().strip();
+      return current.block().name().equals(copy)
+          && current.block().source().equals(copyBlock(road.type().block(), copy));
+    }
+    return current.file().equals(road.type().file())
+        && current.block().name().equals(road.type().block().name())
+        && current.block().source().equals(source.getText().strip());
   }
 
   /// During a refresh keep the draft, but hold review until the new catalog is available.
@@ -198,13 +258,17 @@ final class TypeEditor extends JPanel {
   static ProposedEdits.Proposal copy(RoadSelection road, String name) {
     var replacement = reassign(road, name);
     var block = road.type().block();
-    String source = block.source();
-    String header = source.substring(0, block.body().start() - block.start());
-    int at = header.lastIndexOf(block.name());
-    String copy = source.substring(0, at) + name + source.substring(at + block.name().length());
+    String copy = copyBlock(block, name);
     String text = replacement.text().stripTrailing() + "\n\n" + copy + "\n";
     return new ProposedEdits.Proposal(
         "Copy " + block.name() + " for " + road.name(),
         List.of(new ProposedEdits.Replace(road.file(), replacement.expectedText(), text)));
+  }
+
+  private static String copyBlock(Design.Block block, String name) {
+    String source = block.source();
+    String header = source.substring(0, block.body().start() - block.start());
+    int at = header.lastIndexOf(block.name());
+    return source.substring(0, at) + name + source.substring(at + block.name().length());
   }
 }

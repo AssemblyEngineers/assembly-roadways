@@ -389,10 +389,45 @@ class RoadHostTest {
                           area.getText().startsWith("road_type std_path_copy") && area.isEditable())
                   != null,
           "an editable type");
+      reviewAfterChangingRoadWidth(window);
       window.choose("Site", "view.site");
       window.choose("Kit", action("kit"));
       namedButton(window, "Copy kit…");
     }
+  }
+
+  /// Change the road in the host's design editor while the copied type has a draft.
+  private static void reviewAfterChangingRoadWidth(RoadWindow window) throws Exception {
+    SwingUtilities.invokeAndWait(() -> {
+      var type =
+          find(
+              window.view,
+              JTextArea.class,
+              area -> area.getText().startsWith("road_type std_path_copy") && area.isEditable());
+      type.setText(type.getText().replace("max_grade = 1/3", "max_grade = 1/4"));
+      var editor = window.view.editorPanel().tabOfFile(Path.of("roads.ae")).editor;
+      var area = (javax.swing.text.JTextComponent) editor.component().getViewport().getView();
+      area.setText(area.getText().replace("width = 7", "width = 9"));
+    });
+    window.choose("Save all", "file.save-all");
+    window.await(
+        () ->
+            !window.view.editorPanel().hasUnsavedDesignFiles()
+                && find(
+                        window.view.elementInspector(),
+                        JTextArea.class,
+                        area -> area.getText().contains("std_path_copy · 9 blocks wide"))
+                    != null,
+        "the changed road width");
+    var review = namedButton(window, "Review changes");
+    SwingUtilities.invokeAndWait(() -> review.doClick(0));
+    window.choose("Accept changes", "proposal.accept");
+    window.await(
+        () -> {
+          String text = window.view.editorPanel().openDesignText(Path.of("roads.ae")).orElse("");
+          return text.contains("max_grade = 1/4") && text.contains("width = 9");
+        },
+        "the reviewed type and changed road width");
   }
 
   @Test

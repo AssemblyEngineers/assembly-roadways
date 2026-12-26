@@ -256,6 +256,113 @@ class RoadwaysStudioTest {
   }
 
   @Test
+  void reviewsDraftAgainstMovedOffsetsInTheSameDesignFile() throws Exception {
+    String road = ROAD.replace("market", "local");
+    String type = TYPE.replace("market", "local");
+    onUi(() -> {
+      context.setDesignBuffer("local.ae", "");
+      context.setDesignBuffer("roads.ae", road + type);
+    });
+    select(Workspace.SolveState.ABSENT);
+    String draft = startDraft();
+    String latest = "# Moved both blocks\n" + road.replace("width = 3", "width = 5") + type;
+    onUi(() -> context.setDesignBuffer("roads.ae", latest));
+    settle();
+    onUi(() -> {
+      var editor = descendants(inspector, TypeEditor.class).getFirst();
+      assertEquals(draft, descendants(editor, JTextArea.class).getFirst().getText());
+      click(editor, "Review changes");
+      var change =
+          (ProposedEdits.Replace) context.proposedChanges().getFirst().changes().getFirst();
+      assertEquals(latest, change.expectedText());
+      assertEquals(latest.replace(type.strip(), draft), change.text());
+      var choices = descendants(editor, JComboBox.class).getFirst();
+      choices.setSelectedItem("market");
+      click(editor, "Use type");
+      var assignment =
+          (ProposedEdits.Replace) context.proposedChanges().getLast().changes().getFirst();
+      assertEquals(latest, assignment.expectedText());
+      assertEquals(latest.replace("type = local", "type = market"), assignment.text());
+    });
+  }
+
+  @Test
+  void preservesTheSeparateTypeDraftAndBlocksConflictingEdits() throws Exception {
+    String road = ROAD.replace("market", "local");
+    String type = TYPE.replace("market", "local");
+    onUi(() -> context.setDesignBuffer("roads.ae", road));
+    select(Workspace.SolveState.ABSENT);
+    String draft = startDraft();
+    String latest = "# New header\n" + type;
+    onUi(() -> {
+      context.setDesignBuffer("roads.ae", road.replace("width = 3", "width = 5"));
+      context.setDesignBuffer("local.ae", latest);
+    });
+    settle();
+    onUi(() -> {
+      var editor = descendants(inspector, TypeEditor.class).getFirst();
+      assertEquals(draft, descendants(editor, JTextArea.class).getFirst().getText());
+      click(editor, "Review changes");
+      var change =
+          (ProposedEdits.Replace) context.proposedChanges().getFirst().changes().getFirst();
+      assertEquals("local.ae", change.file());
+      assertEquals(latest, change.expectedText());
+      assertEquals(latest.replace(type.strip(), draft), change.text());
+    });
+    for (String changed : List.of(type.replace("4", "8"), type.replace("local", "renamed"))) {
+      onUi(() -> context.setDesignBuffer("local.ae", changed));
+      settle();
+      assertDraftBlocked(draft);
+    }
+    onUi(() -> context.setDesignBuffer("roads.ae", ROAD));
+    settle();
+    assertDraftBlocked(draft);
+    onUi(() -> {
+      context.setDesignBuffer("local.ae", type);
+      context.setDesignBuffer("roads.ae", road);
+    });
+    settle();
+    onUi(() -> {
+      var editor = descendants(inspector, TypeEditor.class).getFirst();
+      assertEquals(draft, descendants(editor, JTextArea.class).getFirst().getText());
+      click(editor, "Review changes");
+      assertEquals(2, context.proposedChanges().size());
+    });
+  }
+
+  private String startDraft() throws Exception {
+    String draft =
+        TYPE.replace("market", "local").replace("min_radius = 4", "min_radius = 6").strip();
+    onUi(() -> {
+      assertTrue(context.runAction("type").isEmpty());
+      var editor = descendants(inspector, TypeEditor.class).getFirst();
+      descendants(editor, JTextArea.class).getFirst().setText(draft);
+    });
+    return draft;
+  }
+
+  private void assertDraftBlocked(String draft) throws Exception {
+    onUi(() -> {
+      var editor = descendants(inspector, TypeEditor.class).getFirst();
+      var areas = descendants(editor, JTextArea.class);
+      assertEquals(draft, areas.getFirst().getText());
+      assertTrue(areas.getLast().getText().contains("Copy your draft"));
+      assertFalse(descendants(editor, JComboBox.class).getFirst().isEnabled());
+      click(editor, "Review changes");
+      click(editor, "Use type");
+      assertEquals(1, context.proposedChanges().size());
+    });
+  }
+
+  private static void click(TypeEditor editor, String label) {
+    descendants(editor, AbstractButton.class).stream()
+        .filter(button -> label.equals(button.getText()))
+        .findFirst()
+        .orElseThrow()
+        .doClick(0);
+  }
+
+  @Test
   void recoversAfterMalformedRoadAndTypeValuesWithoutReselecting() throws Exception {
     String road = ROAD.replace("market", "local");
     String type = TYPE.replace("market", "local");

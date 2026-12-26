@@ -476,8 +476,9 @@ the slopes and water for route trials. It does not reproduce the finished world.
 Use Road in the Roadways toolbar or command palette. Place corners in order or enter
 each point as x, y, z. Finish the drawing, then choose a road type and set the width
 in the Inspector. The new road starts with the lane preset in
-`authoring/src/main/java/roadways/authoring/RoadTool.java`. It uses a
-seven-block deck and four-block radii at inner corners.
+`authoring/road-preset.properties`. It uses a seven-block deck and four-block radii at
+inner corners. The build checks the preset type against `library/roads.ae` and compiles
+the values into the authoring worker.
 
 Open the Inspector for the selected road, then use Type to edit its current type
 or choose another site or library road type. Save all design files before reviewing
@@ -486,6 +487,10 @@ name and review the copy and the change to this road together. Kit opens the roa
 kit in Studio, where a locked kit offers a local copy. Solve previews the command
 for the selected road. Review the proposed changes before accepting them. Solve stale
 asks Studio to solve every out-of-date element. Use Show stop to locate a refusal.
+
+A Type draft survives changes to the road width and surrounding text. If you change
+the type block itself or switch to a different type, copy the draft before closing
+the editor. Studio blocks review until the original type returns or you reopen Type.
 
 Use ordinary design files for local types. Studio can read links inside the site
 and gives locked definitions precedence, but its file API cannot identify every

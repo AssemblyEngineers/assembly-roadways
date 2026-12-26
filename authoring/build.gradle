@@ -12,9 +12,56 @@ dependencies {
     testImplementation(rootProject.infrastructureAuthoring) { transitive = false }
 }
 
+// The isolated worker loads classes only. Compile the starting values from data, and
+// check the selected definition against the exact library packed into the component.
+def preset = layout.projectDirectory.file('road-preset.properties')
+def library = rootProject.layout.projectDirectory.file('library/roads.ae')
+def generated = layout.buildDirectory.dir('generated/sources/roadPreset/java')
+def generatePreset = tasks.register('generateRoadPreset') {
+    inputs.file(preset).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(library).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(generated)
+    doLast {
+        def values = new Properties()
+        preset.asFile.withReader('UTF-8') { values.load(it) }
+        def type = values.getProperty('type', '')
+        if (!(type ==~ /[a-z][a-z0-9_]*/)) {
+            throw new GradleException('The road preset needs a valid type name.')
+        }
+        def declarations = library.asFile.readLines('UTF-8').findAll {
+            it ==~ /\s*road_type\s+${type}\s*\{\s*(#.*)?/
+        }
+        if (declarations.size() != 1) {
+            throw new GradleException("Declare the preset road type ${type} once in library/roads.ae.")
+        }
+        def width = values.getProperty('width', '').toLong()
+        def radius = values.getProperty('radius', '').toLong()
+        if (width < 1 || width > 67_108_865 || width % 2 == 0 || radius < 0 || radius > 33_554_432) {
+            throw new GradleException('Check the preset road width and radius.')
+        }
+        def output = generated.get().file('roadways/authoring/RoadPreset.java').asFile
+        output.parentFile.mkdirs()
+        output.setText("""package roadways.authoring;
+
+import org.assemblyengine.extension.api.Name;
+
+/// Starting values from road-preset.properties.
+final class RoadPreset {
+  static final RoadTool.Preset VALUE = new RoadTool.Preset(new Name("${type}"), ${width}L, ${radius}L);
+
+  private RoadPreset() {}
+}
+""", 'UTF-8')
+    }
+}
+sourceSets.main.java.srcDir(generatePreset)
+rootProject.tasks.named('javaQuality') { source generatePreset }
+rootProject.tasks.named('orderedSources') { source generatePreset }
+
 tasks.jar { archiveFileName = 'authoring.jar' }
 
 tasks.test {
+    inputs.file(preset).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootProject.file('docs/fixtures/v1')).withPropertyName('roadDetailsV1')
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootProject.file('docs/fixtures/v2/road')).withPropertyName('roadDetailsV2')

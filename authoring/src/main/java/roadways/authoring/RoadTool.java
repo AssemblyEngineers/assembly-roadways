@@ -20,9 +20,6 @@ final class RoadTool implements Tool {
   /// The initial surface and turn size belong to the drawing preset.
   record Preset(Name type, long width, long turnRadius) {}
 
-  // The isolated authoring loader exposes classes only. The type itself lives in the library.
-  private static final Preset PRESET = new Preset(new Name("std_lane"), 7, 4);
-
   static ToolDeclaration declaration() {
     var road = new Name("road");
     var handle = new Handle(LINE, List.of(Axis.X, Axis.Y, Axis.Z), 1000);
@@ -38,7 +35,7 @@ final class RoadTool implements Tool {
 
   @Override
   public Session scratch(Name kind, Name element) {
-    return new RoadDrawing(PRESET);
+    return new RoadDrawing(RoadPreset.VALUE);
   }
 
   @Override

@@ -4,8 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 import org.assemblyengine.authoring.api.AuthoringRegistry;
 import org.assemblyengine.authoring.api.Axis;
 import org.assemblyengine.authoring.api.Edit;
@@ -38,7 +42,11 @@ class RoadToolTest implements AuthoringRegistry {
   public void solver(SolverDeclaration declaration) {}
 
   @Test
-  void offersASequenceAndOneWholeBlockHandlePerCorner() {
+  void offersASequenceAndOneWholeBlockHandlePerCorner() throws IOException {
+    var preset = new Properties();
+    try (var reader = Files.newBufferedReader(Path.of("road-preset.properties"))) {
+      preset.load(reader);
+    }
     new Library().register(this);
     assertEquals(ROAD, tool.name());
     assertEquals(List.of(ROAD), tool.kinds());
@@ -56,9 +64,9 @@ class RoadToolTest implements AuthoringRegistry {
     assertEquals(
         List.of(
             new Edit(LINE, "[[-2, 3, 4], [10, 3, 4], [10, 4, 20]]"),
-            new Edit(RADIUS, "[4]"),
-            new Edit(new Name("width"), "7"),
-            new Edit(new Name("type"), "std_lane")),
+            new Edit(RADIUS, "[" + preset.getProperty("radius") + "]"),
+            new Edit(new Name("width"), preset.getProperty("width")),
+            new Edit(new Name("type"), preset.getProperty("type"))),
         draft.commit().edits());
   }
 

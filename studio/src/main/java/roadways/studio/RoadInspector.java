@@ -47,17 +47,7 @@ final class RoadInspector extends JPanel {
       page = 0;
       notice = null;
     }
-    if (editor != null
-        && (selected == null
-            || !selected.text().equals(road.text())
-            || !selected.file().equals(road.file())
-            || selected.type() == null
-            || selected.type().shipped() != road.type().shipped()
-            || !selected.type().file().equals(road.type().file())
-            || !selected.type().text().equals(road.type().text()))) {
-      editor = null;
-    }
-    if (editor != null) editor.updateTypes(types);
+    if (editor != null && !editor.rebase(selected, types)) editor = null;
     road = selected;
     refresh();
   }
