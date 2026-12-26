@@ -363,7 +363,8 @@ result against the guarded blocks. Refuse unsupported directions or data.
 
 Fittings use the Roadways edge role. Their cells must be within the outline
 and site. Allow air gaps above the deck and between fitting layers. Each part
-must stand on its finished base, with any overhang above travel clearance.
+must stand on its finished base. Leave at least one air block above travel
+under an overhang, or the recorded clearance if greater.
 Check every cell against the other parts and the actual lanes. Keep original
 claims and guards at each occupied position, including overhangs, under the
 same handover rules as the deck. The outline alone decides which road columns

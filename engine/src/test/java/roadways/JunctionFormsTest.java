@@ -254,6 +254,24 @@ final class JunctionFormsTest {
   }
 
   @Test
+  void requiresAnAirBlockUnderAnOverhangAtZeroClearance() throws IOException, LoweringRefusal {
+    reject(shortOverhang(1));
+    var detail = JunctionDetail.read(shortOverhang(2));
+    assertEquals(0, detail.clearance());
+    assertEquals(new Position(0, 1, -1), detail.part(new Position(-2, 2, 0)).offset());
+  }
+
+  /// Move the first signal head above the lane at (-2, 0), preserving all three position records
+  /// and its offset from the origin at (-2, 1, 1).
+  private static ByteBuffer shortOverhang(int height) throws IOException {
+    var bytes = fixture("post").putInt(175, 0);
+    bytes.putInt(923, height).putInt(2880, height).putInt(3858, height);
+    bytes.putInt(3890, height - 1);
+    checksum(bytes);
+    return bytes;
+  }
+
+  @Test
   void lowersTheStandingOutlineAndItsGuardsOnce() throws IOException, LoweringRefusal {
     var input = new Inputs(false);
     var forms = input.lower();
