@@ -56,23 +56,41 @@ final class JunctionSurface {
 
   /// Check even a mark that is hidden by the next one or skipped on every walk-only arm.
   private void requireEntries(JunctionOutline outline) {
-    for (var mark : outline.style().marks()) {
-      limit.poll();
-      if (!kit.hasRole(mark.paint())) {
-        throw JunctionOutline.stop(
-            outline.name(),
-            outline.center(),
-            "The kit " + kit.name().text() + " lacks the role " + mark.paint().text() + ".");
+    var ring = outline.style().ring();
+    if (ring != null) {
+      requireRole(outline, ring.paint());
+      requireRole(outline, ring.curb());
+      ring.sidewalk().ifPresent(role -> requireRole(outline, role));
+      for (var strip : ring.island()) {
+        requireRole(outline, strip.paint());
       }
+      ring.centerPart().ifPresent(part -> requirePart(outline, part));
+    }
+    for (var mark : outline.style().marks()) {
+      requireRole(outline, mark.paint());
     }
     for (var part : outline.style().parts()) {
-      limit.poll();
-      if (!kit.hasPart(part.part())) {
-        throw JunctionOutline.stop(
-            outline.name(),
-            outline.center(),
-            "The kit " + kit.name().text() + " lacks the part " + part.part().text() + ".");
-      }
+      requirePart(outline, part.part());
+    }
+  }
+
+  private void requireRole(JunctionOutline outline, Name role) {
+    limit.poll();
+    if (!kit.hasRole(role)) {
+      throw JunctionOutline.stop(
+          outline.name(),
+          outline.center(),
+          "The kit " + kit.name().text() + " lacks the role " + role.text() + ".");
+    }
+  }
+
+  private void requirePart(JunctionOutline outline, Name part) {
+    limit.poll();
+    if (!kit.hasPart(part)) {
+      throw JunctionOutline.stop(
+          outline.name(),
+          outline.center(),
+          "The kit " + kit.name().text() + " lacks the part " + part.text() + ".");
     }
   }
 
