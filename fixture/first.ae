@@ -1,0 +1,3 @@
+fixture_marker first {
+  points = [[3, -60, 4], [4, -60, 4]]
+}

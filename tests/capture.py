@@ -1,0 +1,93 @@
+"""Store canonical captures and replay plan writes in a private snapshot."""
+
+import hashlib
+import json
+from itertools import groupby
+
+
+def canonical(value):
+    return json.dumps(value, separators=(",", ":"), sort_keys=True, ensure_ascii=False).encode()
+
+
+def save(directory, value):
+    data = canonical(value)
+    digest = hashlib.sha256(data).hexdigest()
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / (digest + ".json")).write_bytes(data)
+    return digest
+
+
+def save_capture(site, registry, snapshot):
+    return save(site / ".ae/registry", registry), save(site / ".ae/snapshots", snapshot)
+
+
+def flat_ground(site):
+    def family(sturdy):
+        traits = {"block_entity": False}
+        if sturdy:
+            traits["sturdy"] = [{"faces": ["down", "up", "north", "south", "west", "east"],
+                                 "when": {}}]
+        return {"mod": "minecraft", "states": {"default": {}, "properties": {}},
+                "traits": traits}
+
+    blocks = ["minecraft:stone", "minecraft:dirt", "minecraft:air"]
+    registry = {"game": "1.20.1", "mods": {"minecraft": "1.20.1"},
+                "blocks": {name: family(name != "minecraft:air") for name in blocks}}
+    palette = [{"block": name, "properties": {}} for name in blocks]
+    snapshot = {
+        "dimension": "minecraft:overworld", "tick": 800, "min_y": -64, "height": 384,
+        "box": {"cx": 0, "cz": 0, "count_x": 1, "count_z": 1},
+        "chunks": [{"chunk": [0, 0], "status": "ok", "palette": palette,
+                    "runs": [0, 256, 1, 3 * 256, 2, 380 * 256]}],
+    }
+    return save_capture(site, registry, snapshot)
+
+
+def planned_cells(plan):
+    return [cell for page in sorted((plan / "cells").glob("*.json"))
+            for cell in json.loads(page.read_bytes())]
+
+
+def replay(site, snapshot_id, plan):
+    """Check each predecessor before saving a later capture. Only touched chunks change."""
+    directory = site / ".ae/snapshots"
+    data = (directory / (snapshot_id + ".json")).read_bytes()
+    if hashlib.sha256(data).hexdigest() != snapshot_id:
+        raise ValueError("Snapshot digest mismatch")
+    snapshot = json.loads(data)
+    manifest = json.loads((plan / "manifest.json").read_bytes())
+    if manifest["blocking"] or manifest["info"]["snapshot"] != "sha256:" + snapshot_id:
+        raise ValueError("Expected an unblocked plan of this capture")
+    chunks = {tuple(chunk["chunk"]): chunk for chunk in snapshot["chunks"]}
+    if len(chunks) != len(snapshot["chunks"]):
+        raise ValueError("Repeated snapshot chunk")
+    changed = {}
+    for cell in planned_cells(plan):
+        x, y, z = cell["at"]
+        key = x // 16, z // 16
+        chunk = chunks.get(key)
+        layer = y - snapshot["min_y"]
+        if chunk is None or chunk["status"] != "ok" or not 0 <= layer < snapshot["height"]:
+            raise ValueError(f"Missing captured cell at {cell['at']}")
+        if key not in changed:
+            runs = chunk["runs"]
+            changed[key] = [i for i, count in zip(runs[::2], runs[1::2], strict=True)
+                            for _ in range(count)]
+            if len(changed[key]) != 256 * snapshot["height"]:
+                raise ValueError(f"Wrong snapshot size for chunk {key}")
+        values = changed[key]
+        offset = layer * 256 + (z % 16) * 16 + x % 16
+        palette = chunk["palette"]
+        if palette[values[offset]] != cell["from"]:
+            raise ValueError(f"Unexpected predecessor at {cell['at']}")
+        if cell["kind"] == "write":
+            if cell["to"] not in palette:
+                palette.append(cell["to"])
+            values[offset] = palette.index(cell["to"])
+        elif cell["kind"] != "confirm":
+            raise ValueError(f"Unexpected plan cell: {cell}")
+    for key, values in changed.items():
+        chunks[key]["runs"] = [item for i, group in groupby(values)
+                               for item in (i, sum(1 for _ in group))]
+    snapshot["tick"] += 1
+    return save(directory, snapshot)

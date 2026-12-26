@@ -1,0 +1,21 @@
+sourceSets {
+    main { java.srcDir 'src/allowed/java' }
+    forbidden { java.srcDirs = ['src/main/java', 'src/forbidden/java'] }
+}
+dependencies {
+    compileOnly rootProject.extensionApi
+    forbiddenCompileOnly rootProject.extensionApi
+}
+def solver = project(':markerAuthoring').tasks.named('jar', Jar).flatMap { it.archiveFile }
+['marker': sourceSets.main, 'forbidden': sourceSets.forbidden].each { name, classes ->
+    tasks.register("${name}Jar", Jar) {
+        archiveFileName = "${name}.jar"
+        destinationDirectory = rootProject.layout.buildDirectory.dir('fixture-components')
+        from rootProject.file('tests/marker/component.json')
+        from classes.output
+        from(solver) {
+            into 'META-INF/assembly'
+            rename { 'authoring.jar' }
+        }
+    }
+}

@@ -1,0 +1,110 @@
+"""Exercise the offline harness without a runtime or network."""
+
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from capture import flat_ground, replay, save
+from runtime import MODULES, PACK, PIN, sha, validate_pin, validate_runtime, validate_sources
+
+
+class Pins(unittest.TestCase):
+    def test_installation_detects_changed_and_unlisted_jars(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "lib").mkdir()
+            jars = sorted(name + ".jar" for name in MODULES)
+            for name in jars:
+                (root / "lib" / name).write_bytes(name.encode())
+            for name in ("ae", "jdk/bin/java", "jdk/bin/javac", PACK):
+                file = root / name
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(b"fixture")
+                file.chmod(0o700)
+            pin = {**PIN, "vanillaSha256": sha(root / PACK)}
+            record = {"revision": PIN["revision"], "jars": jars,
+                      "runtime_sha256": {name: sha(root / "lib" / name) for name in jars},
+                      "launcher_sha256": sha(root / "ae"), "vanilla_sha256": sha(root / PACK)}
+            (root / ".installed").write_text(json.dumps(record))
+            self.assertEqual(validate_runtime(root, pin), root / PACK)
+            (root / "lib/engine.jar").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "engine.jar"):
+                validate_runtime(root, pin)
+            (root / "lib/unlisted.jar").touch()
+            with self.assertRaisesRegex(ValueError, "inventory"):
+                validate_runtime(root, pin)
+
+    def test_mismatched_dependencies_and_revision_are_refused(self):
+        coordinates = [
+            "org.assemblyengine:earthworks-authoring:" + PIN["earthworks"],
+            "org.assemblyengine:urban-infrastructure:0.0.0-" + PIN["urbanInfrastructure"][:8],
+            "org.assemblyengine:urban-infrastructure-authoring:0.0.0-" + PIN["urbanInfrastructure"][:8],
+        ]
+        validate_pin(PIN, coordinates)
+        for key in ("revision", "earthworks", "urbanInfrastructure"):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate_pin({**PIN, key: "0" * 40}, coordinates)
+        with self.assertRaises(ValueError):
+            validate_pin(PIN, coordinates[:-1])
+
+    def test_installer_and_upstream_must_agree_on_one_engine(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            engine, studio, infrastructure = (root / name for name in ("engine", "studio", "ui"))
+            installer = studio / "tools/engine-runtime/runtime-revision"
+            installer.parent.mkdir(parents=True)
+            installer.write_text(PIN["revision"] + "\n")
+            upstream = infrastructure / "gradle/engine-runtime.json"
+            upstream.parent.mkdir(parents=True)
+            upstream.write_text(json.dumps(PIN))
+            heads = {engine: PIN["revision"], studio: PIN["studioInstaller"],
+                     infrastructure: PIN["urbanInfrastructure"]}
+            with patch("runtime.subprocess.check_output", side_effect=lambda args, **_: heads[args[2]]):
+                validate_sources(engine, studio, infrastructure)
+                with self.assertRaisesRegex(ValueError, "studioInstaller"):
+                    validate_sources(engine, studio, infrastructure, {**PIN, "studioInstaller": "0" * 40})
+                installer.write_text("0" * 40)
+                with self.assertRaisesRegex(ValueError, "Studio installer"):
+                    validate_sources(engine, studio, infrastructure)
+                installer.write_text(PIN["revision"])
+                upstream.write_text(json.dumps({**PIN, "revision": "0" * 40}))
+                with self.assertRaisesRegex(ValueError, "Infrastructure disagrees"):
+                    validate_sources(engine, studio, infrastructure)
+
+
+class Replay(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.site = Path(folder.name)
+        _, self.snapshot = flat_ground(self.site)
+        self.directory = self.site / ".ae/snapshots"
+        self.plan = self.site / "plan"
+        (self.plan / "cells").mkdir(parents=True)
+        manifest = {"blocking": False, "info": {"snapshot": "sha256:" + self.snapshot}}
+        (self.plan / "manifest.json").write_text(json.dumps(manifest))
+        self.cell = {"at": [15, -60, 0], "kind": "write",
+                     "from": {"block": "minecraft:air", "properties": {}},
+                     "to": {"block": "minecraft:oak_log", "properties": {"axis": "z"}}}
+
+    def test_replay_preserves_original_and_adds_palette_state(self):
+        (self.plan / "cells/0.json").write_text(json.dumps([self.cell]))
+        original = self.directory / (self.snapshot + ".json")
+        before = original.read_bytes()
+        later = replay(self.site, self.snapshot, self.plan)
+        self.assertEqual(original.read_bytes(), before)
+        after = json.loads((self.directory / (later + ".json")).read_bytes())
+        chunk, = after["chunks"]
+        self.assertEqual(chunk["palette"][-1], self.cell["to"])
+        self.assertEqual(chunk["runs"], [0, 256, 1, 768, 2, 15, 3, 1, 2, 380 * 256 - 16])
+        self.assertEqual(after["tick"], 801)
+        self.assertEqual(save(self.directory, after), later)
+
+    def test_unexpected_predecessor_does_not_publish_a_capture(self):
+        wrong = {**self.cell, "at": [0, -64, 0]}
+        (self.plan / "cells/0.json").write_text(json.dumps([self.cell, wrong]))
+        with self.assertRaisesRegex(ValueError, "predecessor"):
+            replay(self.site, self.snapshot, self.plan)
+        self.assertEqual(len(list(self.directory.iterdir())), 1)

@@ -78,8 +78,9 @@ ext.extensionApi = 'org.assemblyengine:extension-api:0.5.25'
 ext.authoringApi = 'org.assemblyengine:authoring-api:0.2.10'
 ext.studioApi = 'org.assemblyengine:studio-api:2.1.0'
 ext.studioTestkit = 'org.assemblyengine:studio-testkit:2.1.0'
-ext.earthworksAuthoring = 'org.assemblyengine:earthworks-authoring:0.1.4'
-ext.infrastructureVersion = '0.0.0-8c2e5650'
+def pin = new groovy.json.JsonSlurper().parse(file('gradle/engine-runtime.json'))
+ext.earthworksAuthoring = "org.assemblyengine:earthworks-authoring:${pin.earthworks}"
+ext.infrastructureVersion = "0.0.0-${pin.urbanInfrastructure.take(8)}"
 ext.infrastructure = "org.assemblyengine:urban-infrastructure:$infrastructureVersion"
 ext.infrastructureAuthoring = "org.assemblyengine:urban-infrastructure-authoring:$infrastructureVersion"
 
@@ -175,3 +176,5 @@ tasks.register('verifyDescriptor') {
     }
 }
 tasks.check { dependsOn 'verifyDescriptor' }
+
+apply from: 'gradle/fixture.gradle'

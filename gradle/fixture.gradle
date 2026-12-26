@@ -1,0 +1,52 @@
+def pin = new groovy.json.JsonSlurper().parse(file('gradle/engine-runtime.json'))
+def runtime = file(providers.environmentVariable('AE_RUNTIME').filter { !it.isEmpty() }
+    .getOrElse(new File(System.getProperty('user.home'), pin.path).absolutePath))
+def site = layout.buildDirectory.dir('fixture')
+ext.runtimeDirectory = runtime
+ext.fixtureDirectory = site
+def marker = layout.buildDirectory.file('fixture-components/marker.jar')
+def forbidden = layout.buildDirectory.file('fixture-components/forbidden.jar')
+def python = ['python3', '-E', '-B']
+
+configurations {
+    fixtureComponents { transitive = false }
+}
+dependencies {
+    fixtureComponents "org.assemblyengine:earthworks:${pin.earthworks}"
+    fixtureComponents infrastructure
+}
+
+tasks.register('validateRuntimePin', Exec) {
+    group = 'verification'
+    commandLine python + ['tests/runtime.py', runtime]
+    argumentProviders.add({
+        def dependencies = project(':authoring').configurations.compileOnly.dependencies
+        dependencies.findAll { it.name in ['earthworks-authoring', 'urban-infrastructure',
+                                            'urban-infrastructure-authoring'] }
+            .collect { "${it.group}:${it.name}:${it.version}".toString() }.sort()
+    } as CommandLineArgumentProvider)
+}
+
+tasks.register('fixtureSite', Exec) {
+    group = 'verification'
+    description = 'Install the pinned components and capture in build/fixture.'
+    dependsOn 'validateRuntimePin', componentJar, ':markerEngine:markerJar'
+    inputs.files(configurations.fixtureComponents)
+    commandLine python + ['tests/fixture.py', 'install', runtime, site.get().asFile]
+    argumentProviders.add({
+        configurations.fixtureComponents.files.collect { it.absolutePath }.sort() +
+            [componentJar.get().asFile.absolutePath, marker.get().asFile.absolutePath]
+    } as CommandLineArgumentProvider)
+}
+
+tasks.register('fixtureTest', Exec) {
+    group = 'verification'
+    dependsOn 'fixtureSite', ':markerEngine:forbiddenJar'
+    commandLine python + ['tests/fixture.py', 'verify', runtime, site.get().asFile,
+                          forbidden.get().asFile]
+}
+tasks.register('fixtureTests', Exec) {
+    group = 'verification'
+    commandLine python + ['-m', 'unittest', 'discover', '-s', 'tests']
+}
+tasks.check { dependsOn 'fixtureTests', 'fixtureTest' }

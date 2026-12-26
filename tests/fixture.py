@@ -1,0 +1,154 @@
+"""Install a private offline site and exercise the worker, planner and ownership index."""
+
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from ae import accept, plan, run, solve_stale, solved_payload
+from capture import flat_ground, planned_cells, replay
+from runtime import ROOT, sha, validate_components, validate_runtime
+
+FIXTURE = ROOT / "fixture"
+MARKER = ".roadways-fixture"
+
+
+def add(ae, site, jars, expect=0):
+    files = [part for jar in jars for part in ("--file", jar)]
+    return run(ae, site, "component", "add", *files, expect=expect)[-1]
+
+
+def install(runtime, target, earthworks, infrastructure, roadways, marker):
+    validate_components(earthworks, infrastructure)
+    jars = {"vanilla_1_20_1": validate_runtime(runtime), "earthworks": earthworks,
+            "urban_infrastructure": infrastructure, "roadways": roadways,
+            "roadways_fixture": marker}
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as folder:
+        site = Path(folder) / "site"
+        site.mkdir()
+        shutil.copyfile(FIXTURE / "site.ae", site / "site.ae")
+        event = add(runtime / "ae", site, jars.values())
+        lock = json.loads((site / "ae.lock").read_bytes())
+        expected = {name: "sha256:" + sha(jar) for name, jar in jars.items()}
+        if event["event"] != "finished" or lock["components"] != expected:
+            raise AssertionError(event)
+        if "urban_infrastructure" not in lock["libraries"]:
+            raise AssertionError("Missing Urban Infrastructure type library")
+        registry, snapshot = flat_ground(site)
+        empty = plan(runtime / "ae", site, ("--registry", registry, "--snapshot", snapshot))
+        if planned_cells(empty):
+            raise AssertionError("The empty fixture wrote cells")
+        (site / MARKER).touch()
+        if (target.is_symlink() or (target / MARKER).is_symlink()
+                or (target.exists() and not (target / MARKER).is_file())):
+            raise ValueError(f"Refusing to replace {target}")
+        previous = Path(folder) / "previous"
+        if target.exists():
+            target.rename(previous)
+        try:
+            site.rename(target)
+        except OSError:
+            if previous.exists():
+                previous.rename(target)
+            raise
+    print("Installed fixture", target)
+
+
+def verify_allow_list(runtime, site, forbidden):
+    lock = json.loads((site / "ae.lock").read_bytes())
+    jars = [site / ".ae/components" / (fingerprint[7:] + ".jar")
+            for name, fingerprint in lock["components"].items() if name != "roadways_fixture"]
+    with tempfile.TemporaryDirectory() as folder:
+        trial = Path(folder)
+        shutil.copyfile(site / "site.ae", trial / "site.ae")
+        event = add(runtime / "ae", trial, [*jars, forbidden], expect=1)
+        finding, = event["findings"]
+        if (finding["code"] != "AE8006" or finding["cause"] != "unlisted_class"
+                or finding["name"] != "roadways_fixture" or "java.lang.System" not in finding["message"]
+                or (trial / "ae.lock").exists()):
+            raise AssertionError(event)
+    print("Loader refused the forbidden marker", finding["message"])
+
+
+def verify(runtime, target, forbidden):
+    validate_runtime(runtime)
+    verify_allow_list(runtime, target, forbidden)
+    with tempfile.TemporaryDirectory() as folder:
+        site = Path(folder).resolve() / "site"
+        shutil.copytree(target, site)
+        design = site / "site.ae"
+        design.write_text(design.read_text().replace('"roadways"]', '"roadways", "roadways_fixture"]'))
+        for name in ("first.ae", "second.ae"):
+            shutil.copyfile(FIXTURE / name, site / name)
+        registry, snapshot = flat_ground(site)
+        inputs = ("--registry", registry, "--snapshot", snapshot)
+        ae = runtime / "ae"
+        pending = run(ae, site, "plan", *inputs, expect=1)[-1]
+        findings = sorted((f["name"], f["code"], f["cause"]) for f in pending["findings"])
+        if findings != [(name, "AE3005", "absent") for name in ("first", "second")]:
+            raise AssertionError(pending)
+        answers = solve_stale(ae, site, inputs)
+        if answers.keys() != {"first", "second"}:
+            raise AssertionError(answers)
+        for name, answer in answers.items():
+            accept(site, answer, name, "survey")
+            if solved_payload(site, name, "survey") != b"\x01\x00":
+                raise AssertionError("A fresh marker reported ownership")
+
+        built = plan(ae, site, inputs)
+        cells = planned_cells(built)
+        expected = [
+            {"at": [x, -60, 4], "kind": "write",
+             "from": {"block": "minecraft:air", "properties": {}},
+             "to": {"block": "minecraft:stone", "properties": {}},
+             "owner": {"element": name, "role": "roadways_fixture:stone"}}
+            for x, name in ((3, "first"), (4, "second"))
+        ]
+        if cells != expected:
+            raise AssertionError(cells)
+        later, receipt = build_snapshot(runtime, site, snapshot, built)
+        check = run(ae, site, "check", receipt, "--snapshot", later)[-1]
+        if check["verdict"] != "landed":
+            raise AssertionError(check)
+        wrong = run(ae, site, "check", receipt, "--snapshot", snapshot)[-1]
+        if wrong["verdict"] != "differs":
+            raise AssertionError(wrong)
+
+        inputs = ("--registry", registry, "--snapshot", later)
+        for name, neighbor in (("second", "first"), ("first", "second")):
+            result = run(ae, site, "solve", name, "--component", "roadways_fixture",
+                         "--solver", "survey", *inputs)[-1]["result"]
+            accept(site, result, name, "survey")
+            payload = solved_payload(site, name, "survey")
+            if payload != b"\x01\x01" + neighbor.encode("ascii"):
+                raise AssertionError(f"Unexpected ownership answer for {name}: {payload}")
+        settled = run(ae, site, "plan", *inputs)[-1]
+        findings = sorted((f["name"], f["code"], f["cause"]) for f in settled["findings"])
+        if findings != [(name, "AE5007", "nothing_written") for name in ("first", "second")]:
+            raise AssertionError(settled)
+        if any(c["kind"] == "write" for c in planned_cells(site / settled["path"])):
+            raise AssertionError("The built markers wrote again")
+        if solve_stale(ae, site, inputs):
+            raise AssertionError("The built markers did not settle")
+        print("Two markers built, checked and solved again with their builders and own blocks")
+
+
+def build_snapshot(runtime, site, snapshot, plan_path):
+    """Reproduce an unstaged plan in the offline capture and merge its receipt."""
+    if not (site / MARKER).is_file() or plan_path.parent != site / ".ae/plans":
+        raise ValueError("Expected a plan of a private Roadways fixture")
+    later = replay(site, snapshot, plan_path)
+    result = subprocess.run(
+        [runtime / "jdk/bin/java", "--class-path", str(runtime / "lib/*"),
+         ROOT / "tests/OfflineIndex.java", site, plan_path.name],
+        check=True, capture_output=True, text=True, timeout=120
+    )
+    return later, result.stdout.strip()
+
+
+if __name__ == "__main__":
+    command = {"install": install, "verify": verify}[sys.argv[1]]
+    command(*map(Path, sys.argv[2:]))

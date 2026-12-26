@@ -6,14 +6,16 @@ Studio entries load with no solvers or tools yet.
 
 ## Build and check
 
-Use Git, a Java 25 JDK and the included Gradle 9.8.1 wrapper. The build resolves these
+Use Git, a Java 25 JDK, Python 3.10 or newer as `python3` and the included Gradle 9.8.1 wrapper.
+Provision the [pinned Engine runtime](#provision-the-engine-runtime) before running `check`
+or `build`. The `assemble` task builds the component without a runtime. The build resolves these
 `org.assemblyengine` packages.
 
 | Repository | Packages |
 | --- | --- |
 | Assembly Engine | `extension-api:0.5.25`, `authoring-api:0.2.10` |
 | Assembly Studio | `studio-api:2.1.0`, `studio-testkit:2.1.0` (tests only) |
-| Earthworks | `earthworks-authoring:0.1.4` |
+| Earthworks | `earthworks-authoring:0.1.4`, `earthworks:0.1.4` (offline site) |
 | Urban Infrastructure | `urban-infrastructure:0.0.0-8c2e5650`, `urban-infrastructure-authoring:0.0.0-8c2e5650` |
 
 Urban Infrastructure has no published packages yet. Stage both jars and their Maven metadata
@@ -100,10 +102,60 @@ its pinned commit and runs `./gradlew assemble` with the published APIs.
 
 It restores or installs the pinned Engine runtime, runs `./gradlew spotlessCheck javaQuality`
 and checks that the Checkstyle report covers every tracked Java file. It then runs
-`./gradlew build`, which includes the tests wired into `check`.
+`./gradlew build`, including the offline fixture tests wired into `check`.
 
 Run Studio host discovery, screenshots and live sandbox gates separately. Verify leaves
 those checks to manual runs.
+
+## Provision the Engine runtime
+
+The [runtime pin](gradle/engine-runtime.json) names the Engine and Studio installer commits,
+the vanilla pack digest, the Earthworks version and the Urban Infrastructure commit.
+From the Roadways root, run these commands to get fresh source checkouts and install the
+runtime. The installer checks the source revisions, Studio's Engine selection and the
+runtime pin in Urban Infrastructure before starting Gradle.
+
+```sh
+set -e
+sources=$(mktemp -d)
+for repository in assembly-engine assembly-studio assembly-urban-infrastructure; do
+  git clone --no-checkout "https://github.com/AssemblyEngineers/$repository.git" "$sources/$repository"
+done
+pin() {
+  python3 -c 'import json,sys; print(json.load(open("gradle/engine-runtime.json"))[sys.argv[1]])' "$1"
+}
+git -C "$sources/assembly-engine" checkout --detach "$(pin revision)"
+git -C "$sources/assembly-studio" checkout --detach "$(pin studioInstaller)"
+git -C "$sources/assembly-urban-infrastructure" checkout --detach "$(pin urbanInfrastructure)"
+python3 tests/provision.py "$sources/assembly-engine" "$sources/assembly-studio" \
+  "$sources/assembly-urban-infrastructure"
+```
+
+The default path is the pin's `path` below your home directory. To install elsewhere, set
+`AE_RUNTIME` to an absolute path ending in the full Engine revision before provisioning.
+Keep it set for the build. To use an existing installation, point `AE_RUNTIME` at its
+directory. The checks verify the installed revision, the launcher, the jar inventory
+and hashes, the Java executables and the vanilla pack against the installation record.
+
+## Offline checks
+
+Run `./gradlew --max-workers=4 fixtureSite` to install a fresh empty site in `build/fixture`.
+It includes the three components, the vanilla physics pack, Urban Infrastructure's type
+library, a flat synthetic capture and the test-only marker component. The test copies
+this site and adds the marker designs in `fixture/`. All tests work on private copies.
+
+`./gradlew --max-workers=4 check` runs the Python tests and the Engine checks. The loader
+must refuse a deliberately forbidden marker. The two markers solve with `ae solve --stale`,
+then `ae plan` must give two exact writes. The harness replays the plan into a later snapshot
+and uses the Engine's receipt and index code to record the simulated build. `ae check` must
+report `landed`. An individual `ae solve` then sees the other marker as its neighbor's
+builder and its own stone through `ownBlocks`. The next plan gives two `AE5007` findings
+for unchanged markers and no writes. A final stale solve has no work.
+
+The helper `build_snapshot` in `tests/fixture.py` takes the runtime, private fixture site,
+original snapshot id and an unblocked, unstaged plan with writes. It returns the new
+snapshot id and the receipt id. The replay uses the captured predecessor at each cell
+and keeps the original capture. The index helper runs only in a marked offline site.
 
 ## Component layout
 

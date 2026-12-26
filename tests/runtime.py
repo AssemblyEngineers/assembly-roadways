@@ -1,0 +1,114 @@
+"""Validate the runtime and component pins before the fixture invokes the Engine."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+PIN = json.loads((ROOT / "gradle/engine-runtime.json").read_text())
+PACK = Path("packs/vanilla-1.20.1/vanilla-1.20.1.jar")
+MODULES = {"cli", "engine", "extension-api", "authoring", "authoring-api", "world",
+           "sync-protocol", "canonical-json", "lsp", "workspace", "serve"}
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def validate_pin(pin, compiled):
+    fields = {
+        "revision": "[0-9a-f]{40}", "studioInstaller": "[0-9a-f]{40}",
+        "urbanInfrastructure": "[0-9a-f]{40}", "vanillaSha256": "[0-9a-f]{64}",
+        "earthworks": r"[0-9]+\.[0-9]+\.[0-9]+",
+        "path": r"\.config/assembly-studio/runtimes/[0-9a-f]{40}",
+    }
+    if not isinstance(pin, dict) or pin.keys() != fields.keys():
+        raise ValueError("Unexpected runtime pin fields")
+    for key, pattern in fields.items():
+        if not isinstance(pin[key], str) or not re.fullmatch(pattern, pin[key]):
+            raise ValueError(f"Invalid runtime pin {key}")
+    if Path(pin["path"]).name != pin["revision"]:
+        raise ValueError("Runtime path and Engine revision disagree")
+    infrastructure = "0.0.0-" + pin["urbanInfrastructure"][:8]
+    expected = [
+        "org.assemblyengine:earthworks-authoring:" + pin["earthworks"],
+        "org.assemblyengine:urban-infrastructure:" + infrastructure,
+        "org.assemblyengine:urban-infrastructure-authoring:" + infrastructure,
+    ]
+    if sorted(compiled) != sorted(expected):
+        raise ValueError(f"Expected the pinned dependencies {expected}, got {compiled}")
+
+
+def validate_runtime(runtime, pin=PIN):
+    record = json.loads((runtime / ".installed").read_bytes())
+    if record["revision"] != pin["revision"]:
+        raise ValueError("Installed Engine revision differs from the pin")
+    jars = record["jars"]
+    hashes = record["runtime_sha256"]
+    if (not isinstance(jars, list) or not isinstance(hashes, dict)
+            or len(jars) != len(hashes) or set(jars) != hashes.keys()
+            or not {name + ".jar" for name in MODULES} <= set(jars)):
+        raise ValueError("Incomplete Engine jar inventory")
+    if {p.name for p in (runtime / "lib").glob("*.jar")} != set(jars):
+        raise ValueError("Unexpected Engine jar inventory")
+    for name in jars:
+        if (Path(name).name != name or not name.endswith(".jar")
+                or sha(runtime / "lib" / name) != hashes[name]):
+            raise ValueError(f"Invalid Engine jar {name}")
+    for name in ("ae", "jdk/bin/java", "jdk/bin/javac"):
+        if not (runtime / name).is_file() or not os.access(runtime / name, os.X_OK):
+            raise ValueError(f"Missing executable {name}")
+    if sha(runtime / "ae") != record["launcher_sha256"]:
+        raise ValueError("Engine launcher differs from the installation record")
+    if sha(runtime / PACK) != pin["vanillaSha256"] or record["vanilla_sha256"] != pin["vanillaSha256"]:
+        raise ValueError("Vanilla physics pack differs from the pin")
+    return runtime / PACK
+
+
+def validate_sources(engine, studio, infrastructure, pin=PIN):
+    """Check the source revisions and their runtime agreement before provisioning."""
+    for folder, key in ((engine, "revision"), (studio, "studioInstaller"),
+                        (infrastructure, "urbanInfrastructure")):
+        revision = subprocess.check_output(["git", "-C", folder, "rev-parse", "HEAD"], text=True)
+        if revision.strip() != pin[key]:
+            raise ValueError(f"{folder} does not match {key}")
+    installer = studio / "tools/engine-runtime/runtime-revision"
+    if installer.read_text().strip() != pin["revision"]:
+        raise ValueError("Studio installer points at a different Engine")
+    upstream = json.loads((infrastructure / "gradle/engine-runtime.json").read_bytes())
+    for key in ("revision", "studioInstaller", "earthworks", "vanillaSha256", "path"):
+        if upstream[key] != pin[key]:
+            raise ValueError(f"Urban Infrastructure disagrees on {key}")
+
+
+def validate_components(earthworks, infrastructure):
+    """Check the actual component jars, including the API levels supplied by Infrastructure."""
+    roadways = json.loads((ROOT / "component.json").read_bytes())
+    versions = [(earthworks, PIN["earthworks"]),
+                (infrastructure, "0.0.0-" + PIN["urbanInfrastructure"][:8])]
+    for jar, version in versions:
+        with ZipFile(jar) as archive:
+            manifest = archive.read("META-INF/MANIFEST.MF").decode().splitlines()
+            if "Implementation-Version: " + version not in manifest:
+                raise ValueError(f"Expected {jar.name} at {version}")
+            descriptor = json.loads(archive.read("component.json"))
+            if descriptor["api"] != roadways["api"]:
+                raise ValueError(f"Extension API mismatch in {jar.name}")
+            if jar == infrastructure:
+                for part in ("authoring", "studio"):
+                    if descriptor[part]["api"] != roadways[part]["api"]:
+                        raise ValueError(f"{part} API mismatch in {jar.name}")
+
+
+if __name__ == "__main__":
+    try:
+        validate_pin(PIN, sys.argv[2:])
+        validate_runtime(Path(sys.argv[1]))
+    except (OSError, ValueError, KeyError) as error:
+        raise SystemExit(f"{error}. See Provision the Engine runtime in README.md.") from error
+    print("Validated Engine", PIN["revision"])

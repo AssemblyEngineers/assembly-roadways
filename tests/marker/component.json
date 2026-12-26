@@ -1,0 +1,8 @@
+{
+  "id": "roadways_fixture",
+  "api": "0.5.25",
+  "entry": "fixture.marker.Markers",
+  "exports": [],
+  "requires": ["roadways"],
+  "authoring": {"api": "0.2.10", "entry": "fixture.marker.authoring.Survey", "exports": []}
+}
