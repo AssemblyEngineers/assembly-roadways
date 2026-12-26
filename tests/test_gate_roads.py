@@ -1,0 +1,129 @@
+"""Exercise road assertions, rejected offers and the approved findings without a server."""
+
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+from gate_cases import CASES
+from gate_diff import AIR, HEIGHT, MIN_Y, Capture, source_capture
+from gate_engine import Session, prepare_site
+from gate_roads import ASPHALT, SLAB, check_lanes, check_restoration, solve_roads, street_columns
+from runtime import sha
+
+
+class StreetTest(unittest.TestCase):
+    def columns(self):
+        # A short seven-wide bend with one slab step and six blocks of total rise.
+        columns = {}
+        for x in range(6, 40):
+            for z in range(10, 17):
+                columns[x, z] = (61 + min(3, (x - 6) // 6), ASPHALT, x in (11, 17, 23))
+        for z in range(17, 44):
+            for x in range(33, 40):
+                columns[x, z] = (64 + (z - 17) // 8, ASPHALT, z in (24, 32, 40))
+        return columns
+
+    def test_lane_checks_see_a_hole_even_when_the_road_remains_connected(self):
+        columns = self.columns()
+        self.assertEqual(1, check_lanes(columns, 6)["max_step_half_blocks"])
+        del columns[36, 25]
+        with self.assertRaisesRegex(ValueError, "Gap"):
+            check_lanes(columns, 6)
+
+    def test_missing_slab_and_high_step(self):
+        columns = self.columns()
+        columns[11, 13] = (61, ASPHALT, False)
+        with self.assertRaisesRegex(ValueError, "Missing slab"):
+            check_lanes(columns, 6)
+        columns[11, 13] = (59, ASPHALT, True)
+        with self.assertRaisesRegex(ValueError, "exceeds one block"):
+            check_lanes(columns, 6)
+
+    def test_live_states_require_solid_ground_and_bottom_slabs(self):
+        case = CASES["roads"]
+        world = json.loads(case.world.read_bytes())
+        start = source_capture(world, case.box)
+        built = Capture("built", 1, {key: cells.copy() for key, cells in start.chunks.items()})
+        moved = Capture("moved", 2, {key: cells.copy() for key, cells in start.chunks.items()})
+        slab = {"block": SLAB, "properties": {"type": "bottom", "waterlogged": "false"}}
+        for capture, x in ((built, 6), (moved, 52)):
+            cells = capture.chunks[x // 16, 0]
+            slot = (65 - MIN_Y) * 256 + 13 * 16 + x % 16
+            cells[slot] = {"block": ASPHALT, "properties": {}}
+            cells[slot + 256] = slab
+        columns = street_columns(moved)
+        session = Mock(result={"start": "source", "steps": [{"after": "built"}]})
+        session.snapshot.side_effect = {"source": start, "built": built}.__getitem__
+        restored = check_restoration(session, moved, columns)
+        self.assertEqual((HEIGHT, 2), (restored["cells_checked"], restored["changed_back"]))
+        moved.chunks[0, 0][13 * 16 + 6] = AIR
+        with self.assertRaisesRegex(ValueError, "Old ground differs"):
+            check_restoration(session, moved, columns)
+        cells[slot + 256] = {"block": SLAB, "properties": {"type": "top", "waterlogged": "false"}}
+        with self.assertRaisesRegex(ValueError, "Unexpected slab"):
+            street_columns(moved)
+        cells[slot + 256] = slab
+        cells[slot - 256] = AIR
+        with self.assertRaisesRegex(ValueError, "ground"):
+            street_columns(moved)
+
+
+class GateTest(unittest.TestCase):
+    def test_two_distinct_jobs_must_match_before_publication(self):
+        first = {"job": "first", "design": "a"}
+        second = {"job": "second", "design": "a"}
+        data = {"detail": b"d", "formation": b"f", "solved": b"s", "ground": b"g"}
+        for key in data:
+            changed = {**data, key: b"changed"}
+            with (self.subTest(key=key),
+                  patch("gate_roads.solve_once", side_effect=[(first, data, []), (second, changed, [])]),
+                  patch("ae.publish", create=True) as publish):
+                with self.assertRaisesRegex(ValueError, "Changed staged bytes"):
+                    solve_roads(Mock(), Mock(), ("hill",))
+                publish.assert_not_called()
+        with (patch("gate_roads.solve_once", return_value=(first, data, [])),
+              patch("ae.publish", create=True) as publish):
+            with self.assertRaisesRegex(ValueError, "fresh jobs"):
+                solve_roads(Mock(), Mock(), ("hill",))
+            publish.assert_not_called()
+
+    def test_only_expected_no_op_findings_are_allowed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            site = Path(folder)
+            session = Session(site, None, CASES["roads"], {"registry": "registry"}, Mock())
+            session.site = site
+            (site / "manifest.json").write_text('{"blocking":false}')
+            warning = {"name": "lane", "code": "AE5007", "cause": "nothing_written"}
+            event = {"path": ".", "findings": [warning]}
+            session.finished = Mock(return_value=event)
+            session.plan(Mock(), ("lane",))
+            for findings in ([], [warning, warning], [{**warning, "name": "hill"}],
+                             [{**warning, "cause": "sets_no_cells"}], [{**warning, "code": "AE4091"}]):
+                with self.subTest(findings=findings), self.assertRaisesRegex(ValueError, "findings"):
+                    event["findings"] = findings
+                    session.plan(Mock(), ("lane",))
+
+    def test_only_roads_replace_marker_designs_and_bounds(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            fixture = root / "build/fixture"
+            for directory in ("components", "plans", "registry", "snapshots"):
+                (fixture / ".ae" / directory).mkdir(parents=True)
+            jar = fixture / ".ae/components/fixture.jar"
+            jar.write_bytes(b"test")
+            digest = sha(jar)
+            jar.rename(jar.with_name(digest + ".jar"))
+            (fixture / "ae.lock").write_text(json.dumps({"components": {"fixture": "sha256:" + digest}}))
+            for name in ("first.ae", "second.ae", "site.ae", ".roadways-fixture"):
+                (fixture / name).write_text("marker")
+            for name, case in CASES.items():
+                private = root / name
+                with patch("gate_engine.ROOT", root), patch("gate_engine.PRIVATE", private):
+                    prepare_site(case)
+                site = private / "site"
+                self.assertEqual(name == "markers", (site / "first.ae").exists())
+                self.assertEqual(name == "markers", (site / "second.ae").exists())
+                expected = case.site.read_text() if case.site else "marker"
+                self.assertEqual(expected, (site / "site.ae").read_text())
