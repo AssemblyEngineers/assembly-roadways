@@ -1,3 +1,4 @@
 dependencies {
     compileOnly rootProject.extensionApi, rootProject.authoringApi
+    testImplementation rootProject.extensionApi, rootProject.authoringApi
 }

@@ -138,6 +138,17 @@ class SandboxTest(unittest.TestCase):
                 sandbox.stop()
             docker.assert_called_once_with("inspect", sandbox.identity)
 
+    def test_start_propagates_interruption_without_retrying(self):
+        with patch("gate_sandbox.local_socket", return_value="unix:///test"):
+            sandbox = Sandbox()
+        sandbox.docker = Mock()
+        sandbox.inspect = Mock()
+        sandbox.info = Mock(side_effect=[InterruptedError("SIGTERM"), {}])
+        with patch("gate_sandbox.time.sleep") as sleep, self.assertRaisesRegex(InterruptedError, "SIGTERM"):
+            sandbox.start(BOX)
+        sandbox.info.assert_called_once_with()
+        sleep.assert_not_called()
+
     def test_nonlocal_socket_refused(self):
         with patch.dict("os.environ", {"DOCKER_HOST": "tcp://example.invalid:2375"}, clear=True):
             with self.assertRaises(ValueError):
@@ -165,6 +176,56 @@ class CompletionTest(unittest.TestCase):
                 finish(session, path, {"status": "failed"}, completed=True)
             session.server.stop.assert_not_called()
             self.assertEqual("failed", json.loads(path.read_bytes())["status"])
+
+    def test_retry_after_prepared_apply_settles_as_failed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            site = Path(folder)
+            first = "r-000000000001"
+            second = "r-000000000002"
+            result = {"start": "start", "steps": [
+                {"plan": "p-first", "before": "start", "after": "built", "receipt": first},
+                {"plan": "p-second", "before": "built"},
+            ]}
+            for identity, plan, state in ((first, "p-first", "done"), (second, "p-second", "prepared")):
+                path = site / "receipts" / identity / "receipt.json"
+                path.parent.mkdir(parents=True)
+                path.write_text(json.dumps({"receipt_id": identity, "plan_id": plan,
+                                            "kind": "apply", "state": state}))
+            checkpoint = site / "result.json"
+            server = Mock()
+            server.target.return_value = ()
+
+            def session_for(data):
+                session = Session(Path("/runtime"), server, CASES["markers"], data,
+                                  lambda: checkpoint.write_text(json.dumps(data)))
+                session.site = site
+                session.capture = Mock(return_value=capture())
+                session.settled = Mock(return_value=capture())
+                session.snapshot = Mock(return_value=capture())
+                return session
+
+            def refuse(*args):
+                self.assertEqual(("rollback", second), args)
+                path = site / "receipts" / second / "receipt.json"
+                receipt = json.loads(path.read_bytes())
+                receipt["state"] = "failed"
+                path.write_text(json.dumps(receipt))
+                raise ValueError("The prepared transaction failed")
+
+            session = session_for(result)
+            session.finished = refuse
+            with self.assertRaisesRegex(ValueError, "prepared transaction failed"):
+                session.restore()
+            saved = json.loads(checkpoint.read_bytes())
+            self.assertEqual([{"apply": second}], saved["rollbacks"])
+            retry = session_for(saved)
+            retry.finished = Mock(return_value={"rolls_back": first, "receipt_id": "r-000000000003"})
+            retry.restore()
+            retry.finished.assert_called_once_with("rollback", first)
+            record, = saved["rollbacks"]
+            self.assertEqual(first, record["apply"])
+            self.assertEqual([], record["comparison"]["differences"])
+            self.assertEqual([], saved["restored"]["differences"])
 
     def test_capture_failure_preserves_error_and_allows_cleanup(self):
         with tempfile.TemporaryDirectory() as folder:

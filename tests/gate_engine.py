@@ -154,11 +154,16 @@ class Session:
             if receipts:
                 raise ValueError("Cannot verify receipts without the initial capture")
             return
-        applied = [r for r in receipts if r["kind"] == "apply" and r["state"] != "failed"]
+        failed = {r["receipt_id"] for r in receipts if r["kind"] == "apply" and r["state"] == "failed"}
+        applied = [r for r in receipts if r["kind"] == "apply" and r["receipt_id"] not in failed]
         undone = {r["rolls_back"]: r for r in receipts
                   if r["kind"] == "rollback" and r["state"] == "done"}
         steps = self.result["steps"]
         rollbacks = self.result.setdefault("rollbacks", [])
+        # A prepared apply can settle as failed when the Engine first tries to undo it.
+        # Discard only its provisional entry. A completed rollback keeps its comparison.
+        rollbacks[:] = [record for record in rollbacks
+                        if record["apply"] not in failed or record.keys() != {"apply"}]
         for index, receipt in enumerate(applied):
             identity = receipt["receipt_id"]
             step, = [s for s in steps if s.get("plan") == receipt["plan_id"]]
@@ -197,7 +202,8 @@ class Session:
         initial = self.snapshot(self.result["start"])
         final = self.capture()
         self.result["restored"] = {"snapshot": final.id, **compare(initial, final, {})}
-        expected = [step["receipt"] for step in reversed(steps) if "receipt" in step]
+        expected = [step["receipt"] for step in reversed(steps)
+                    if "receipt" in step and step["receipt"] not in failed]
         if (self.result["restored"]["differences"]
                 or [item["apply"] for item in rollbacks] != expected):
             raise ValueError("Rollback verification failed")

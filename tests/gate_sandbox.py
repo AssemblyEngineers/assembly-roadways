@@ -128,6 +128,8 @@ class Sandbox:
             try:
                 self.info()
                 break
+            except InterruptedError:
+                raise
             except (OSError, http.client.HTTPException):
                 if time.monotonic() > deadline:
                     raise TimeoutError("The sync server did not start")

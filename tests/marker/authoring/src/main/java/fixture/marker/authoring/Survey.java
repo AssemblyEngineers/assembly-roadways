@@ -5,9 +5,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.assemblyengine.authoring.api.Authoring;
 import org.assemblyengine.authoring.api.AuthoringRegistry;
+import org.assemblyengine.authoring.api.Outcome;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.Solution;
 import org.assemblyengine.authoring.api.SolverDeclaration;
+import org.assemblyengine.authoring.api.Stopped;
 import org.assemblyengine.extension.api.Name;
 
 /// Captures both ownership answers in the marker's versioned survey.
@@ -22,8 +24,12 @@ public final class Survey implements Authoring {
   }
 
   /// The first point belongs to the marker. The second asks about the adjacent element.
-  private static Solution survey(Problem problem) {
+  static Outcome survey(Problem problem) {
     var points = problem.element().positions(new Name("points"));
+    if (points.size() < 2 || points.size() > 3) {
+      return new Stopped("A marker needs two or three points.", List.of());
+    }
+
     var own = problem.ownBlocks(List.of(points.getFirst()));
     var builder = problem.builders(List.of(points.get(1))).get(points.get(1));
     var name = builder == null ? "" : builder.element().text();
