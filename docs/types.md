@@ -584,8 +584,9 @@ carry it in this version.
 | `ring` | Ring | Center | Records | - | Empty | Zero or one ring around an island. |
 | `island` | Island | Center | Records | - | Empty | Strips from the edge of the island inward. Required with a ring. |
 
-Ring and island designs are reserved for roundabouts. The current solver requires
-these lists to be empty. It supports ordinary meetings, including midblock crossings.
+For a roundabout, give one ring and at least one island strip. Use more than one
+road, with drive strips on every approach. Leave both lists empty for ordinary
+meetings, including midblock crossings.
 
 The Engine checks record shapes and choices. The solver checks counts, ranges,
 dependencies and fit. All distances and widths fit the site. Check sums and products
@@ -659,7 +660,8 @@ name the obstruction.
 
 Each fixed width subtracts from the previous outer radius. The outer strip takes
 columns farther than the new radius through the previous radius inclusive. Leave
-at least the center column for the last strip. Place its part with its origin at
+at least the center column for the last strip. Fill each column with the strip's
+role from deck height through `up` blocks above it. Place the part with its origin at
 the center, one block above the top, in the kit's unturned orientation. Require
 the entire part to fit on that strip. An island requires a ring and a ring needs
 at least one island strip.
