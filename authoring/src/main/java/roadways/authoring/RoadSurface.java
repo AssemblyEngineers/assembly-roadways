@@ -53,12 +53,14 @@ public final class RoadSurface {
   private final RoadDeck deck;
   private final Kit kit;
   private final Position start;
+  private final Name owner;
   private Map<Name, List<Mark>> marks;
 
-  private RoadSurface(Element road, RoadDeck deck) {
+  private RoadSurface(Element owner, RoadDeck deck, Position start) {
     this.deck = deck;
-    kit = road.kitOrDefault(KIT);
-    start = deck.corners().getFirst();
+    kit = owner.kitOrDefault(KIT);
+    this.start = start;
+    this.owner = owner.name();
   }
 
   /// Paint in deck order, bottom up within each column. Check the deck against the site before
@@ -66,9 +68,14 @@ public final class RoadSurface {
   ///
   /// @throws Refusal for an invalid marking or any missing role, even one this line does not draw
   public static List<Cell> paint(Element road, Element type, RoadDeck deck) {
-    var surface = new RoadSurface(road, deck);
+    var surface = new RoadSurface(road, deck, deck.corners().getFirst());
     surface.resolve(type);
     return surface.cells();
+  }
+
+  /// A junction uses its own kit for all the roles on a named road, including the unused ones.
+  static void requireRoles(Element junction, Element type, RoadDeck deck, Position center) {
+    new RoadSurface(junction, deck, center).resolve(type);
   }
 
   /// Resolve every role before laying the first column, including hidden and unused markings.
@@ -111,7 +118,7 @@ public final class RoadSurface {
   private void require(Name role) {
     if (!kit.hasRole(role)) {
       throw new Refusal(
-          new StopSubject(deck.name(), KIT.name()),
+          new StopSubject(owner, KIT.name()),
           start,
           "The kit " + kit.name().text() + " lacks the role " + role.text() + ".");
     }

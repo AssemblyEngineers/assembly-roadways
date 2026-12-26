@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import org.assemblyengine.extension.api.Member;
 import org.assemblyengine.extension.api.MemberPresentation.ChoiceValue;
+import org.assemblyengine.extension.api.MemberPresentation.DataFileValue;
 import org.assemblyengine.extension.api.MemberPresentation.Declaration;
 import org.assemblyengine.extension.api.MemberPresentation.IntegerValue;
 import org.assemblyengine.extension.api.Name;
@@ -15,7 +16,7 @@ import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.read.Read;
 import org.junit.jupiter.api.Test;
 
-/// Keep the design shape and its dependencies usable before the junction solver lands.
+/// Keep the junction design shape and its dependencies usable by the solver and lowerer.
 class JunctionDeclarationTest {
   @Test
   void aMeetingReadsEachRoadAndItsTypeAndHasAStandingFormation() {
@@ -33,6 +34,9 @@ class JunctionDeclarationTest {
         junction.reads());
     assertEquals(Member.optional(Member.kitFile(new Name("kit"))), junction.members().get(3));
     assertEquals(
+        new DataFileValue("roadways:kits/plain.aekit"),
+        junction.presentation().members().get(3).facts().defaultValue().orElseThrow());
+    assertEquals(
         Member.optional(Member.choice(new Name("remove"), "no", "yes")), junction.members().get(4));
     assertEquals(
         new ChoiceValue("no"),
@@ -46,7 +50,7 @@ class JunctionDeclarationTest {
     var refusal =
         assertThrows(LoweringRefusal.class, () -> Junction.declaration().lowerer().lower(null));
 
-    assertTrue(refusal.getMessage().contains("need a solution"));
+    assertEquals("missing_solution", refusal.getMessage());
   }
 
   @Test

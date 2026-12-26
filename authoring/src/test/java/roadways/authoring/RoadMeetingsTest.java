@@ -11,10 +11,12 @@ import static roadways.authoring.RoadMembers.type;
 
 import java.lang.reflect.Proxy;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import org.assemblyengine.authoring.api.Problem;
+import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
@@ -28,6 +30,116 @@ final class RoadMeetingsTest {
   private static final Position CENTER = new Position(0, 64, 0);
   private static final List<Position> LINE =
       List.of(new Position(-12, 64, 0), new Position(12, 64, 0));
+
+  @Test
+  void indexesActiveOutlinesByNameAndHorizontalColumnWithoutARoadTarget() {
+    var west = straight("west", 64, 0, 0);
+    var site = new Box(new Position(-30, 0, -30), new Position(30, 100, 30));
+    var name = new Name("meeting");
+    var outline =
+        JunctionOutline.lay(name, CENTER, List.of(west.name()), 0, List.of(west), site, 4);
+    var active = new LinkedHashMap<Name, JunctionOutline>();
+    active.put(name, outline);
+    var meetings = new RoadMeetings(null, List.of(west), active);
+    active.clear();
+
+    assertEquals(List.of(name), List.copyOf(meetings.activeJunctions()));
+    assertEquals(
+        outline.columns().stream().map(c -> GroundWire.column(c.at())).toList(),
+        List.copyOf(meetings.junctionColumns(name)));
+    assertTrue(meetings.junctionColumns(west.name()).isEmpty());
+    assertTrue(new RoadMeetings(west, List.of()).activeJunctions().isEmpty());
+    assertThrows(UnsupportedOperationException.class, () -> meetings.activeJunctions().clear());
+    assertThrows(UnsupportedOperationException.class, () -> meetings.junctionColumns(name).clear());
+  }
+
+  @Test
+  void theSameOutlineReplacesBothRoadsAndReservesItsOwnLayers() {
+    var type = type(remainder("way", 0));
+    var west = element("west", Map.of("line", LINE, "width", 3L, "type", type.name()));
+    var north =
+        element(
+            "north",
+            Map.of(
+                "line", List.of(new Position(0, 64, -12), new Position(0, 64, 12)),
+                "width", 3L,
+                "type", type.name()));
+    var corners = element("rounded", Map.of("corner", 3L));
+    var junction =
+        element(
+            "meeting",
+            Map.of(
+                "at",
+                List.of(0L, 64L, 0L),
+                "roads",
+                List.of(west.name(), north.name()),
+                "type",
+                corners.name()));
+    var left =
+        RoadMeetings.read(
+            problem(west, List.of(north), List.of(junction), corners),
+            RoadDeck.lay(west, type),
+            List.of(type),
+            4);
+    var right =
+        RoadMeetings.read(
+            problem(north, List.of(west), List.of(junction), corners),
+            RoadDeck.lay(north, type),
+            List.of(type),
+            4);
+    var center =
+        RoadMeetings.readJunction(
+            problem(junction, List.of(west, north), List.of(), corners), List.of(type), 4);
+
+    assertEquals(left.junctionColumns(junction.name()), right.junctionColumns(junction.name()));
+    assertEquals(left.junctionColumns(junction.name()), center.junctionColumns(junction.name()));
+    var outline = center.junctions().get(junction.name());
+    var corner =
+        outline.columns().stream()
+            .filter(c -> c.original().isEmpty())
+            .findFirst()
+            .orElseThrow()
+            .at();
+    var above = new Position(corner.x(), 65, corner.z());
+    var positions = java.util.Set.of(CENTER, corner, above);
+    for (var meetings : List.of(left, right, center)) {
+      var clearances = new HashMap<Position, RoadMeetings.Clearance>();
+      assertEquals(
+          Map.of(CENTER, junction.name(), corner, junction.name()),
+          meetings.coverage(positions, 4, clearances));
+      assertEquals(junction.name(), clearances.get(above).road());
+      assertEquals(
+          List.of(above),
+          meetings.vegetationRooms(List.of(above), 4).get(junction.name()).triggers());
+    }
+    for (var deck : List.of(left.deck(), right.deck())) {
+      for (var column : deck.columns()) {
+        assertEquals(
+            outline.owns(column.at()) ? junction.name() : deck.name(), deck.winner(column));
+      }
+    }
+  }
+
+  private static Problem problem(
+      Element target, List<Element> roads, List<Element> junctions, Element type) {
+    return (Problem)
+        Proxy.newProxyInstance(
+            Problem.class.getClassLoader(),
+            new Class<?>[] {Problem.class},
+            (_, method, args) ->
+                switch (method.getName()) {
+                  case "element" -> target;
+                  case "bounds" -> new Box(new Position(-30, 0, -30), new Position(30, 100, 30));
+                  case "peers" ->
+                      switch (((Name) args[0]).text()) {
+                        case "road" -> roads;
+                        case "junction" -> junctions;
+                        case "junction_type" -> List.of(type);
+                        default -> throw new AssertionError(args[0]);
+                      };
+                  default -> throw new AssertionError(method);
+                });
+  }
 
   @Test
   void useThenRankThenNameDecideEvenAtTheLimitsOfRank() {
@@ -106,7 +218,10 @@ final class RoadMeetingsTest {
                 new Class<?>[] {Problem.class},
                 (_, method, args) ->
                     switch (method.getName()) {
-                      case "peers" -> List.of(missing, bad, removed, ok);
+                      case "peers" ->
+                          args[0].equals(new Name("road"))
+                              ? List.of(missing, bad, removed, ok)
+                              : List.of();
                       case "bounds" ->
                           new Box(new Position(-30, 0, -30), new Position(30, 100, 30));
                       default -> throw new AssertionError(method);

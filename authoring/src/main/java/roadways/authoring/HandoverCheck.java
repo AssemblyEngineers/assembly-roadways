@@ -10,12 +10,10 @@ import org.assemblyengine.authoring.api.Builder;
 import org.assemblyengine.authoring.api.LoweredCell;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.Stop;
-import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.SpatialClass;
 import org.assemblyengine.extension.api.lowering.Firmness;
 import org.assemblyengine.extension.api.space.BlockState;
-import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 
 /// Cross-check one road's finished blocks against verified history and the current election.
@@ -350,6 +348,6 @@ final class HandoverCheck {
   }
 
   private Stop stop(Position at, String reason) {
-    return new Stop(reason, new Box(at, at), new StopSubject(road, new Name("line")));
+    return meeting.stop(at, reason);
   }
 }

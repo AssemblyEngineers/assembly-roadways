@@ -5,6 +5,7 @@ import earthworks.authoring.NaturalGround;
 import earthworks.authoring.VanillaTraits;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +25,7 @@ import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.JunctionDetail;
 
 /// Checks a road's finished blocks against the design and the captured world before any proposal.
 final class RoadCheck {
@@ -35,6 +37,7 @@ final class RoadCheck {
   private static final Name KIT = new Name("kit");
 
   private final Problem problem;
+  private final Name location;
   private final Map<Position, LoweredCell> cells;
   private final List<Stop> stops = new ArrayList<>();
   private boolean requiresCut;
@@ -48,8 +51,10 @@ final class RoadCheck {
               .thenComparingLong(Position::z)
               .thenComparingLong(Position::y));
 
-  private RoadCheck(Problem problem, Lowered lowered, Formation.Decoded formation) {
+  private RoadCheck(
+      Problem problem, Lowered lowered, Formation.Decoded formation, boolean junction) {
     this.problem = problem;
+    location = junction ? new Name("at") : LINE;
     cells = lowered.cells();
     natural = NaturalGround.read(problem);
     fitted = problem.namedBy(new Name("fits"));
@@ -88,22 +93,24 @@ final class RoadCheck {
       Map<Position, BlockState> declaredWaterChanges,
       Formation.Decoded formation,
       RoadMeeting meeting) {
+    return check(problem, forms, declaredWaterChanges, formation, meeting, null);
+  }
+
+  /// Apply the same capture, custody, restoration, clearance and water rules to both participants.
+  static Result check(
+      Problem problem,
+      List<Form> forms,
+      Map<Position, BlockState> declaredWaterChanges,
+      Formation.Decoded formation,
+      RoadMeeting meeting,
+      JunctionDetail junction) {
     var result = problem.lower(forms);
     if (result instanceof LoweringRefused refused) {
-      var road = problem.element();
-      var corners = road.positions(LINE);
-      var first = corners.isEmpty() ? problem.bounds().min() : corners.getFirst();
-      var reason =
-          "The road cannot be lowered ("
-              + String.join(", ", refused.causes())
-              + "). Check the kit blocks and keep the line and its full width inside the site.";
-      return new Result(
-          List.of(new Stop(reason, new Box(first, first), new StopSubject(road.name(), LINE))),
-          false);
+      return refused(problem, refused, junction);
     }
 
-    var check = new RoadCheck(problem, (Lowered) result, formation);
-    var lanes = new RoadLanes(problem, check.cells);
+    var check = new RoadCheck(problem, (Lowered) result, formation, junction != null);
+    var lanes = new RoadLanes(problem, check.cells, junction != null);
     var band = lanes.band(problem.element().name());
     if (band != null && band.disconnected() != null) {
       check.stop(
@@ -119,18 +126,31 @@ final class RoadCheck {
           "The taper is too short. Increase its length, lengthen the road or reduce the width change.");
       return new Result(List.copyOf(check.stops), false);
     }
+    MeetingCheck election = null;
     if (meeting != null) {
-      var election =
+      var junctions = new CheckedJunctions(problem, junction != null);
+      if (junction != null) {
+        var failed =
+            JunctionCheck.verify(problem, junction, formation, meeting, junctions, check.cells);
+        if (failed != null) {
+          return new Result(List.of(failed), false);
+        }
+      }
+      election =
           new MeetingCheck(
               problem,
               check.cells,
               lanes,
               meeting,
+              junctions,
               check::restoration,
               check::matchesVegetation,
               check::walkingSurface);
       check.handover = new HandoverCheck(problem, election, meeting, check.cells, check::claimAt);
       var failure = election.check();
+      if (failure == null) {
+        failure = check.meetingFormation(junctions, election, formation, meeting);
+      }
       if (failure == null) {
         failure = check.handover.custody();
       }
@@ -141,10 +161,14 @@ final class RoadCheck {
         return new Result(List.of(failure), false);
       }
     }
-    check.connected(lanes);
-    check.steps(lanes);
-    check.clearance(lanes);
-    check.changes(declaredWaterChanges);
+    if (junction == null) {
+      check.connected(lanes);
+      check.steps(lanes);
+      check.clearance(lanes.tops(), lanes, lanes.hasDrive() ? "lane" : "walk");
+    } else {
+      check.clearance(election.travelTops(), lanes, "junction travel surface");
+    }
+    check.changes(declaredWaterChanges, junction);
     return new Result(List.copyOf(check.stops), check.requiresCut);
   }
 
@@ -158,6 +182,31 @@ final class RoadCheck {
     } else {
       stop(gap, TYPE, "The walk surface breaks here. Use paving or steps for the walk strips.");
     }
+  }
+
+  /// Report the failed lowerer at the participant's own location.
+  private static Result refused(Problem problem, LoweringRefused refused, JunctionDetail junction) {
+    var road = problem.element();
+    if (junction != null) {
+      var at = junction.removed() ? problem.bounds().min() : junction.center();
+      var stop =
+          new Stop(
+              "The junction cannot be lowered ("
+                  + String.join(", ", refused.causes())
+                  + "). Check the kit and outline.",
+              new Box(at, at),
+              new StopSubject(road.name(), new Name("at")));
+      return new Result(List.of(stop), false);
+    }
+    var corners = road.positions(LINE);
+    var first = corners.isEmpty() ? problem.bounds().min() : corners.getFirst();
+    var reason =
+        "The road cannot be lowered ("
+            + String.join(", ", refused.causes())
+            + "). Check the kit blocks and keep the line and its full width inside the site.";
+    return new Result(
+        List.of(new Stop(reason, new Box(first, first), new StopSubject(road.name(), LINE))),
+        false);
   }
 
   /// Compare both positive directions so every side-sharing pair is judged once.
@@ -265,7 +314,7 @@ final class RoadCheck {
               + " blocks the lane within clear_over_road when the ground comes back. "
               + "Fit an earthwork to the roads or adjust their heights.",
           new Box(at, at),
-          new StopSubject(road, TYPE));
+          new StopSubject(road, location.equals(LINE) ? TYPE : location));
     }
     return null;
   }
@@ -310,17 +359,12 @@ final class RoadCheck {
   }
 
   /// A clear wins over the capture. Where the road leaves a cell alone, what stands there stays.
-  private void clearance(RoadLanes lanes) {
-    var tops = lanes.tops();
+  private void clearance(Map<Position, Position> tops, RoadLanes lanes, String surface) {
     if (tops.isEmpty()) {
       return;
     }
 
-    var surface = lanes.hasDrive() ? "lane" : "walk";
-    long clear =
-        problem
-            .setting(new Name("urban_infrastructure"), new Name("clear_over_road"))
-            .integerOrDefault();
+    long clear = clearance(problem);
     for (var entry : tops.entrySet()) {
       if (lanes.lost(entry.getKey())) {
         continue;
@@ -354,6 +398,12 @@ final class RoadCheck {
         return;
       }
     }
+  }
+
+  static long clearance(Problem problem) {
+    return problem
+        .setting(new Name("urban_infrastructure"), new Name("clear_over_road"))
+        .integerOrDefault();
   }
 
   /// A fitted earthwork solves after its road. Only a pin covering this block can ask for a cut.
@@ -400,6 +450,59 @@ final class RoadCheck {
         && claim.original().equals(cell.state());
   }
 
+  /// Check ordinary road pins as well as custody on both sides of a junction handover.
+  private Stop meetingFormation(
+      CheckedJunctions junctions,
+      MeetingCheck election,
+      Formation.Decoded formation,
+      RoadMeeting meeting) {
+    if (!junctions.active() && !junctions.target()) {
+      return null;
+    }
+    if (!junctions.target()) {
+      var failure = election.roadPins(formation);
+      if (failure != null) {
+        return failure;
+      }
+    }
+    return claims(formation, meeting);
+  }
+
+  /// Match every claimed elevation to its own write or prior keeper evidence. A fresh deck layer
+  /// must have a held original. An ordinary, unrecorded tree clear can lie outside the footprint.
+  private Stop claims(Formation.Decoded formation, RoadMeeting meeting) {
+    var positions = new HashSet<Position>();
+    for (var claim : formation.claims()) {
+      for (long y = claim.fromY(); y <= claim.toY(); y++) {
+        var at = new Position(claim.x(), y, claim.z());
+        if (!positions.add(at) || claim.sealing() || claim.spill()) {
+          return claimFailure(at);
+        }
+        if (!meeting.witnesses().containsKey(at)
+            && (!cells.containsKey(at) || claim.holding() != Formation.Holding.HELD)) {
+          return claimFailure(at);
+        }
+      }
+    }
+    for (var entry : cells.entrySet()) {
+      var at = entry.getKey();
+      var part = entry.getValue().part().orElse(null);
+      if (part != null
+          && !meeting.witnesses().containsKey(at)
+          && (part.role().spatialClass() == SpatialClass.EARTH || !positions.contains(at))) {
+        return claimFailure(at);
+      }
+    }
+    return null;
+  }
+
+  private Stop claimFailure(Position at) {
+    return new Stop(
+        "The ground claim does not match the junction meeting at this layer.",
+        new Box(at, at),
+        new StopSubject(problem.element().name(), location));
+  }
+
   /// Look up a claim by its first cell without expanding its run.
   private Formation.Claim claimAt(Position at) {
     var run = claims.floorEntry(at);
@@ -430,7 +533,13 @@ final class RoadCheck {
   }
 
   /// Compare exact states first. Asking about changed cells only avoids claiming an adopted block.
-  private void changes(Map<Position, BlockState> declaredWaterChanges) {
+  private void changes(Map<Position, BlockState> declaredWaterChanges, JunctionDetail junction) {
+    var guards = new LinkedHashMap<Position, BlockState>();
+    if (junction != null) {
+      for (var write : junction.cells()) {
+        guards.put(write.at(), write.predecessor());
+      }
+    }
     var changed = new LinkedHashMap<Position, BlockState>();
     for (var entry : cells.entrySet()) {
       var at = entry.getKey();
@@ -439,8 +548,12 @@ final class RoadCheck {
         return;
       }
       var cell = entry.getValue();
+      if (junction != null && !before.equals(guards.get(at))) {
+        stop(at, location, "The junction guard differs from the captured block.");
+        return;
+      }
       if (problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z())) {
-        stop(at, LINE, "A block holding data is in the road. Move the line away from it.");
+        stop(at, location, "A block holding data is in the road. Move the line away from it.");
         return;
       }
       if (VanillaTraits.blockEntities().contains(cell.state().block())
@@ -480,7 +593,7 @@ final class RoadCheck {
       if (builder != null && !(fits(builder) && dryGround(before))) {
         stop(
             at,
-            LINE,
+            location,
             "The road would change a block built by "
                 + builder.element().text()
                 + ". Move the line or narrow the road to leave it in place.");
@@ -489,7 +602,7 @@ final class RoadCheck {
       if (builder == null && handover != null && handover.conflicts(at, before, own.contains(at))) {
         stop(
             at,
-            LINE,
+            location,
             "Cannot verify the road's claim to "
                 + before.block()
                 + " here. Check the capture and ownership index or move the line away from the block.");
@@ -501,7 +614,7 @@ final class RoadCheck {
           && natural.kindOf(before) == NaturalGround.Kind.NONE) {
         stop(
             at,
-            LINE,
+            location,
             "The road would change "
                 + before.block()
                 + " outside its own work. "
@@ -972,12 +1085,14 @@ final class RoadCheck {
   private void missingCapture(Position at) {
     stop(
         at,
-        LINE,
+        location,
         "The capture is missing a block needed to check the road. "
             + "Capture the road, its clear height and the neighboring cells, then solve again.");
   }
 
   private void stop(Position at, Name member, String reason) {
-    stops.add(new Stop(reason, new Box(at, at), new StopSubject(problem.element().name(), member)));
+    var subject = location.equals(LINE) ? member : location;
+    stops.add(
+        new Stop(reason, new Box(at, at), new StopSubject(problem.element().name(), subject)));
   }
 }

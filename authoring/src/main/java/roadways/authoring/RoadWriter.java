@@ -25,7 +25,12 @@ final class RoadWriter {
   record Write(int action, String role, BlockState predecessor, BlockState target) {}
 
   private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-  private final DataOutputStream out = new DataOutputStream(bytes);
+  final DataOutputStream out = new DataOutputStream(bytes);
+  private final String subject;
+
+  RoadWriter(String subject) {
+    this.subject = subject;
+  }
 
   /// All maps arrive in signed x, z, y order. The station survey is looked up in travel order.
   static ByteBuffer write(
@@ -38,7 +43,7 @@ final class RoadWriter {
       Map<Position, Write> cells,
       List<Formation.Claim> claims,
       List<Name> slots) {
-    var writer = new RoadWriter();
+    var writer = new RoadWriter("Road detail");
     try {
       writer.header(road, deck == null, settings, solved, formation);
       writer.geometry(deck, survey);
@@ -75,9 +80,9 @@ final class RoadWriter {
     out.write(RoadFiles.digest(formation));
   }
 
-  private void digest(ByteBuffer source) throws IOException {
+  void digest(ByteBuffer source) throws IOException {
     if (source.remaining() != 32) {
-      throw new IllegalArgumentException("Expected a 32-byte road input digest.");
+      throw new IllegalArgumentException("Expected a 32-byte input digest.");
     }
     byte[] digest = new byte[32];
     source.duplicate().get(digest);
@@ -145,7 +150,7 @@ final class RoadWriter {
     }
   }
 
-  private void cells(Map<Position, Write> cells) throws IOException {
+  void cells(Map<Position, Write> cells) throws IOException {
     out.writeInt(cells.size());
     for (var entry : cells.entrySet()) {
       var write = entry.getValue();
@@ -158,7 +163,7 @@ final class RoadWriter {
     }
   }
 
-  private void claims(List<Formation.Claim> claims) throws IOException {
+  void claims(List<Formation.Claim> claims) throws IOException {
     long count = 0;
     for (var claim : claims) {
       count += (long) claim.toY() - claim.fromY() + 1;
@@ -184,7 +189,7 @@ final class RoadWriter {
     }
   }
 
-  private void position(Position at) throws IOException {
+  void position(Position at) throws IOException {
     out.writeInt(Math.toIntExact(at.x()));
     out.writeInt(Math.toIntExact(at.z()));
     out.writeInt(Math.toIntExact(at.y()));
@@ -199,7 +204,7 @@ final class RoadWriter {
     }
   }
 
-  private void token(String text) throws IOException {
+  void token(String text) throws IOException {
     if (!text.matches("[a-z0-9_:./-]{1,255}")) {
       throw new IllegalArgumentException("A road token must be 1 to 255 ASCII bytes. Got " + text);
     }
@@ -207,13 +212,13 @@ final class RoadWriter {
     out.writeBytes(text);
   }
 
-  private void checkSize() {
+  void checkSize() {
     if (bytes.size() > Solved.MAX_BYTES - 4) {
-      throw new IllegalArgumentException("Road detail exceeds 16 MiB. Split the road.");
+      throw new IllegalArgumentException(subject + " exceeds 16 MiB. Split the road or site.");
     }
   }
 
-  private ByteBuffer finish() throws IOException {
+  ByteBuffer finish() throws IOException {
     checkSize();
     var crc = new CRC32();
     crc.update(bytes.toByteArray());

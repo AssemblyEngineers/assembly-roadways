@@ -88,10 +88,38 @@ final class RoadGround {
     }
   }
 
+  /// Every junction column stands, including the corners outside the original road bands. Survey
+  /// these at deck height, keeping the first bearing even where a fitted earthwork has moved it.
+  void surveyJunction(List<? extends StandingColumn> columns, Job job) {
+    Name name = problem.element().name();
+    for (var column : columns) {
+      if (job.cancelled()) {
+        throw new IllegalArgumentException("The junction solve was canceled.");
+      }
+      Position at = column.at();
+      Survey found = history.survey(at).orElseGet(() -> ground(at, history::original));
+      String reason = support(at, found);
+      if (!reason.isEmpty()) {
+        throw JunctionOutline.stop(
+            name,
+            at,
+            "Junction "
+                + name.text()
+                + " would hang "
+                + reason
+                + " at "
+                + at
+                + ". Move the meeting or change its standing limits.");
+      }
+      stations.put(at, found);
+      job.progress(stations.size(), columns.size());
+    }
+  }
+
   /// Count from the column the finished history will retain. A newly occupied elevation may record
   /// a new original in that column, even when the previous road had a different layer.
-  void measure(RoadDeck deck) {
-    for (var column : deck.ownedColumns()) {
+  void measure(List<? extends StandingColumn> columns) {
+    for (var column : columns) {
       Position at = column.at();
       Survey found = stations.get(at);
       if (found == null) {

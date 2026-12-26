@@ -54,9 +54,9 @@ final class RoadLanes {
   private final long firstHeight;
 
   /// Read the design directly. The solver's column list could omit the very gap we need to find.
-  RoadLanes(Problem problem, Map<Position, LoweredCell> cells) {
+  RoadLanes(Problem problem, Map<Position, LoweredCell> cells, boolean junction) {
     var road = problem.element();
-    bands = RoadBand.read(problem);
+    bands = RoadBand.read(problem, junction);
     var band = bands.get(road.name());
     if (band == null || band.invalid() != null) {
       firstHeight = 0;

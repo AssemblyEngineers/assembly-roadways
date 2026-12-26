@@ -48,7 +48,9 @@ def accept_offer(site, name, offer):
             store = ("earthworks", (name + "/ground.aeground",))
             accept(site, offer, name, "solved", design, store)
         else:
-            accept(site, offer, name, ROAD_MEMBERS, design, ROAD_STORE)
+            primary = Path(unquote(urlsplit(changes[0]["newUri"]).path)).suffix
+            members = ("solved", "formation") if primary == ".solved" else ROAD_MEMBERS
+            accept(site, offer, name, members, design, ROAD_STORE)
         return
     members = [Path(unquote(urlsplit(change["newUri"]).path)).suffix[1:] for change in changes]
     accept(site, offer, name, members, design)

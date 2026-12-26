@@ -1,0 +1,328 @@
+package roadways;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.io.IOException;
+import java.lang.reflect.Proxy;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.CRC32;
+import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Setting;
+import org.assemblyengine.extension.api.SpatialClass;
+import org.assemblyengine.extension.api.kit.Kit;
+import org.assemblyengine.extension.api.lowering.Firmness;
+import org.assemblyengine.extension.api.lowering.Form;
+import org.assemblyengine.extension.api.lowering.LoweringRefusal;
+import org.assemblyengine.extension.api.space.BlockState;
+import org.assemblyengine.extension.api.space.Position;
+import org.junit.jupiter.api.Test;
+
+/// Exercise the actual kind with only its declared inputs and its two implicit members.
+final class JunctionFormsTest {
+  private static ByteBuffer fixture(String name) throws IOException {
+    String hex = Files.readString(Path.of("../docs/fixtures/v1/junction", name + ".hex"));
+    return ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s", "")));
+  }
+
+  private static ByteBuffer digest(int value) {
+    byte[] bytes = new byte[32];
+    Arrays.fill(bytes, (byte) value);
+    return ByteBuffer.wrap(bytes);
+  }
+
+  private static Setting setting(long value) {
+    return (Setting)
+        Proxy.newProxyInstance(
+            Setting.class.getClassLoader(),
+            new Class<?>[] {Setting.class},
+            (proxy, method, args) ->
+                switch (method.getName()) {
+                  case "choiceOrDefault" -> (int) value;
+                  case "integerOrDefault" -> value;
+                  default -> throw new AssertionError(method);
+                });
+  }
+
+  private static final class Inputs {
+    final Map<String, ByteBuffer> files = new HashMap<>();
+    final Map<String, ByteBuffer> digests = new HashMap<>();
+    final Map<String, Long> settings = new HashMap<>();
+    final Map<String, String> kit = new HashMap<>();
+    Map<String, String> walkProperties = Map.of();
+    Name road = new Name("west");
+    Name name = new Name("meeting");
+    boolean removed;
+
+    Inputs(boolean removed) throws IOException {
+      this.removed = removed;
+      files.put("solved", fixture(removed ? "removed" : "solved"));
+      files.put("formation", fixture(removed ? "removed.formation" : "formation"));
+      digests.put("own", digest(removed ? 5 : 1));
+      digests.put("type", digest(2));
+      digests.put("kit", digest(3));
+      digests.put("roads", digest(4));
+      settings.put("drive_on", 0L);
+      settings.put("max_fill", 6L);
+      settings.put("max_cut", 8L);
+      kit.put("walk", "bricks");
+      kit.put("paving", "stone");
+      kit.put("curb", "smooth_stone");
+    }
+
+    private Kit kit() {
+      return (Kit)
+          Proxy.newProxyInstance(
+              Kit.class.getClassLoader(),
+              new Class<?>[] {Kit.class},
+              (proxy, method, args) -> {
+                String role = ((Name) args[0]).text();
+                return switch (method.getName()) {
+                  case "hasRole" -> kit.containsKey(role);
+                  case "role" ->
+                      new BlockState(
+                          "minecraft:" + kit.get(role),
+                          role.equals("walk") ? walkProperties : Map.of());
+                  default -> throw new AssertionError(method);
+                };
+              });
+    }
+
+    private ByteBuffer fileDigest(String member) throws NoSuchAlgorithmException {
+      if (member.equals("kit")) {
+        return digests.get("kit");
+      }
+      var sha = MessageDigest.getInstance("SHA-256");
+      sha.update(files.get(member).duplicate());
+      return ByteBuffer.wrap(sha.digest());
+    }
+
+    private Element element() {
+      return (Element)
+          Proxy.newProxyInstance(
+              Element.class.getClassLoader(),
+              new Class<?>[] {Element.class},
+              (proxy, method, args) -> {
+                String member = args == null ? "" : args[0] instanceof Name n ? n.text() : "kit";
+                return switch (method.getName()) {
+                  case "name" -> name;
+                  case "has" -> member.equals("remove") ? removed : files.containsKey(member);
+                  case "choice" -> removed ? 1 : 0;
+                  case "integers" -> List.of(0L, 0L, 0L);
+                  case "count" -> 1;
+                  case "element" -> road;
+                  case "setting" -> setting(settings.get(member));
+                  case "dataFile" -> files.get(member).asReadOnlyBuffer();
+                  case "dataFileDigest" -> fileDigest(member);
+                  case "digest" -> digests.get("own");
+                  case "digestOf" -> digests.get(member);
+                  case "kitOrDefault" -> kit();
+                  default -> throw new AssertionError(method);
+                };
+              });
+    }
+
+    List<Form> lower() throws LoweringRefusal {
+      return Junction.declaration().lowerer().lower(element());
+    }
+
+    void stale() {
+      assertEquals("stale_solution", assertThrows(LoweringRefusal.class, this::lower).getMessage());
+    }
+  }
+
+  @Test
+  void lowersTheStandingOutlineAndItsGuardsOnce() throws IOException, LoweringRefusal {
+    var input = new Inputs(false);
+    var forms = input.lower();
+    assertEquals(14, forms.size());
+    var walk = assertInstanceOf(Form.GuardedSolid.class, forms.getFirst());
+    assertEquals(SpatialClass.EDGE, walk.part().role().spatialClass());
+    assertEquals("walk", walk.part().tag());
+    assertEquals(List.of("minecraft:dirt"), walk.over());
+    var upper = assertInstanceOf(Form.GuardedSolid.class, forms.get(1));
+    assertEquals(new Position(-1, 1, -1), upper.box().min());
+    assertEquals(List.of("minecraft:air"), upper.over());
+    var lane = assertInstanceOf(Form.GuardedSolid.class, forms.get(2));
+    assertEquals(SpatialClass.SURFACE, lane.part().role().spatialClass());
+    assertEquals(List.of("minecraft:stone"), lane.over());
+    var clear = assertInstanceOf(Form.Removal.class, forms.get(6));
+    assertEquals(List.of("minecraft:oak_leaves"), clear.blocks());
+    assertEquals(new Position(0, 2, -1), clear.box().min());
+    var restore = assertInstanceOf(Form.GuardedSolid.class, forms.getLast());
+    assertEquals(SpatialClass.EARTH, restore.part().role().spatialClass());
+    assertEquals(Firmness.YIELDING, restore.part().firmness().orElseThrow());
+    assertEquals("minecraft:dirt", restore.part().content().block());
+    assertEquals(List.of("minecraft:stone"), restore.over());
+  }
+
+  @Test
+  void withdrawalKeepsItsGuardedClearAndBothRestorations() throws IOException, LoweringRefusal {
+    var forms = new Inputs(true).lower();
+    assertEquals(3, forms.size());
+    assertEquals(List.of("minecraft:oak_leaves"), ((Form.Removal) forms.getFirst()).blocks());
+    assertEquals(List.of("minecraft:bricks"), ((Form.Removal) forms.get(1)).blocks());
+    var ground = assertInstanceOf(Form.GuardedSolid.class, forms.getLast());
+    assertEquals(Firmness.YIELDING, ground.part().firmness().orElseThrow());
+  }
+
+  @Test
+  void refusesRestorationsBetweenClaimsOrBeyondTheLastClaim() throws IOException {
+    for (int x : List.of(2, 4)) {
+      var input = new Inputs(true);
+      var bytes = input.files.get("solved");
+      bytes.putInt(393, x);
+      checksum(bytes);
+      assertThrows(LoweringRefusal.class, input::lower);
+    }
+  }
+
+  @Test
+  void refusesHeldClaimsOnWithdrawalButAllowsDeferredReturns() throws IOException, LoweringRefusal {
+    var removed = fixture("removed");
+    var extended = ByteBuffer.allocate(removed.limit() + 32);
+    extended.put(removed.array(), 0, 538);
+    extended.put(removed.array(), 506, 32);
+    extended.putInt(453, 3);
+    extended.putInt(538, 4);
+    extended.put(550, (byte) 0);
+    reject(extended.rewind());
+
+    for (int holding : List.of(1, 3)) {
+      extended.put(550, (byte) holding);
+      checksum(extended);
+      var detail = JunctionDetail.read(extended);
+      assertEquals(3, detail.claims().size());
+      assertEquals(3, detail.cells().size());
+      assertEquals(holding, detail.claims().getLast().holding());
+    }
+  }
+
+  @Test
+  void refusesAnIncompleteMixedOrStalePair() throws IOException {
+    for (var member : List.of("solved", "formation")) {
+      var input = new Inputs(false);
+      input.files.remove(member);
+      input.stale();
+    }
+    var input = new Inputs(false);
+    input.files.put("formation", fixture("removed.formation"));
+    input.stale();
+    input = new Inputs(false);
+    input.name = new Name("other");
+    input.stale();
+    input = new Inputs(false);
+    input.road = new Name("east");
+    input.stale();
+    input = new Inputs(false);
+    input.removed = true;
+    input.stale();
+    for (String member : List.of("own", "type", "kit", "roads")) {
+      input = new Inputs(false);
+      input.digests.put(member, digest(99));
+      input.stale();
+    }
+    for (String setting : List.of("drive_on", "max_fill", "max_cut")) {
+      input = new Inputs(false);
+      input.settings.put(setting, 1L);
+      input.stale();
+    }
+  }
+
+  @Test
+  void refusesAPlacementOutsideTheCurrentKitEvenWhenTheDigestsMatch() throws IOException {
+    var input = new Inputs(false);
+    input.kit.remove("paving");
+    assertThrows(LoweringRefusal.class, input::lower);
+    input.kit.put("paving", "dirt");
+    assertThrows(LoweringRefusal.class, input::lower);
+  }
+
+  @Test
+  void kitDefaultsCannotBeOverriddenByAnExtraSavedProperty() throws IOException, LoweringRefusal {
+    var input = new Inputs(false);
+    var saved = input.files.get("solved");
+    // The first placement's target is a walk. Add an extra property to its resolved state.
+    byte[] property = "\u000bwaterlogged\u0004true".getBytes(StandardCharsets.US_ASCII);
+    var extended = ByteBuffer.allocate(saved.limit() + property.length);
+    extended.put(saved.array(), 0, 609);
+    extended.putInt(1);
+    extended.put(property);
+    extended.put(saved.array(), 613, saved.limit() - 613);
+    checksum(extended);
+    input.files.put("solved", extended.rewind());
+
+    var detail = JunctionDetail.read(extended);
+    assertEquals("true", detail.cells().getFirst().target().property("waterlogged", ""));
+    var walk = assertInstanceOf(Form.GuardedSolid.class, input.lower().getFirst());
+    assertEquals(new BlockState("minecraft:bricks", Map.of()), walk.part().content());
+    input.walkProperties = Map.of("waterlogged", "false");
+    assertThrows(LoweringRefusal.class, input::lower);
+    input.walkProperties = Map.of("missing", "false");
+    assertThrows(LoweringRefusal.class, input::lower);
+  }
+
+  @Test
+  void refusesAllTruncationsAndChangedChecksums() throws IOException {
+    var bytes = fixture("solved");
+    for (int end = 0; end < bytes.limit(); end++) {
+      var shortFile = bytes.duplicate().limit(end);
+      assertThrows(LoweringRefusal.class, () -> JunctionDetail.read(shortFile));
+    }
+    bytes.put(bytes.limit() - 1, (byte) (bytes.get(bytes.limit() - 1) ^ 1));
+    assertThrows(LoweringRefusal.class, () -> JunctionDetail.read(bytes));
+  }
+
+  @Test
+  void rejectsDamagedRecordsWithRecomputedChecksums() throws IOException {
+    for (int offset : List.of(179, 268, 551, 1403)) {
+      reject(fixture("solved").putInt(offset, Integer.MAX_VALUE));
+      reject(fixture("solved").putInt(offset, -1));
+    }
+    reject(fixture("solved").putInt(0, 0x41455244));
+    reject(fixture("solved").put(4, (byte) 2));
+    reject(fixture("solved").putInt(5, 2));
+    reject(fixture("solved").put(26, (byte) 2));
+    reject(fixture("solved").putLong(159, -1));
+    reject(fixture("solved").putInt(175, 65));
+    reject(fixture("solved").putInt(264, -1));
+    reject(fixture("solved").putInt(284, 1));
+    reject(fixture("solved").put(293, (byte) 3));
+    reject(fixture("solved").putInt(294, 2));
+    reject(fixture("solved").putInt(298, 10));
+    reject(fixture("solved").put(302, (byte) 1));
+    reject(fixture("solved").putInt(563, 1));
+    reject(fixture("solved").put(567, (byte) 1));
+    reject(fixture("solved").put(1419, (byte) 2));
+    reject(fixture("solved").putInt(1447, 0));
+    var columns = fixture("solved");
+    byte[] first = new byte[31];
+    columns.get(272, first);
+    columns.put(272, columns.array(), 303, 31);
+    columns.put(303, first);
+    reject(columns);
+  }
+
+  private static void reject(ByteBuffer bytes) {
+    checksum(bytes);
+    assertThrows(LoweringRefusal.class, () -> JunctionDetail.read(bytes));
+  }
+
+  private static void checksum(ByteBuffer bytes) {
+    var crc = new CRC32();
+    crc.update(bytes.array(), 0, bytes.limit() - 4);
+    bytes.putInt(bytes.limit() - 4, (int) crc.getValue());
+  }
+}

@@ -1,0 +1,91 @@
+package roadways.authoring;
+
+import earthworks.authoring.NaturalGround;
+import earthworks.authoring.Refusal;
+import java.util.List;
+import org.assemblyengine.authoring.api.Job;
+import org.assemblyengine.authoring.api.Outcome;
+import org.assemblyengine.authoring.api.Problem;
+import org.assemblyengine.authoring.api.Solution;
+import org.assemblyengine.authoring.api.SolvedMember;
+import org.assemblyengine.authoring.api.Solver;
+import org.assemblyengine.authoring.api.Stop;
+import org.assemblyengine.authoring.api.StopSubject;
+import org.assemblyengine.authoring.api.Stopped;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.lowering.LoweringRefusal;
+import roadways.JunctionDetail;
+
+/// A junction stands on its own pins. Its two members and shared ground store form one offer.
+final class JunctionSolver implements Solver {
+  @Override
+  public Outcome solve(Problem problem, Job job) {
+    try {
+      return propose(problem, job);
+    } catch (RoadDeck.Refusal refused) {
+      return new Stopped(refused.getMessage(), List.of(refused.stop()));
+    } catch (Refusal refused) {
+      return refused.at(new StopSubject(problem.element().name(), new Name("at"))).stopped();
+    } catch (LoweringRefusal | IllegalArgumentException | ArithmeticException refused) {
+      String reason = "Junction " + problem.element().name().text() + ". " + refused.getMessage();
+      return new Stopped(reason, List.of(new Stop(reason, problem.bounds())));
+    }
+  }
+
+  private Outcome propose(Problem problem, Job job) throws LoweringRefusal {
+    var junction = problem.element();
+    var type =
+        JunctionSpec.type(junction, problem.peers(new Name("junction_type")), problem.bounds());
+    var types = problem.peers(new Name("road_type"));
+    var settings = RoadSettings.read(problem);
+    int clearance = settings.clearance();
+    var meetings = RoadMeetings.readJunction(problem, types, clearance);
+    var outline = meetings.junctions().get(junction.name());
+    var placement = JunctionSurface.paint(junction, outline, types);
+
+    var history =
+        RoadHistory.openJunction(problem, problem.named(type.name()), NaturalGround.vegetation());
+    var handover = history.meetings(meetings, types, clearance);
+    var ground = new RoadGround(problem, history, settings.fill(), settings.cut());
+    ground.surveyJunction(placement.columns(), job);
+    var writes =
+        new RoadChanges(problem, history, placement, handover, new Name("at"))
+            .finish(meetings, clearance);
+    var claims = history.claims();
+    var formation = RoadFormation.write(placement.columns(), claims, clearance);
+    var solved =
+        JunctionWriter.write(
+            junction, outline, settings.bytes(), formation, ground.stations(), writes, claims);
+
+    var accepted = JunctionDetail.read(solved);
+    var verified = JunctionFiles.verify(accepted, formation);
+    var meeting =
+        RoadEvidence.meeting(
+            accepted.columns().stream()
+                .map(column -> new RoadMeeting.Column(column.at(), accepted.name()))
+                .toList(),
+            accepted.cells(),
+            meetings,
+            history,
+            types,
+            handover);
+    var check = JunctionCheck.check(problem, accepted, verified, meeting);
+    if (!check.stops().isEmpty()) {
+      return new Stopped(check.stops().getFirst().reason(), check.stops());
+    }
+
+    var stores = history.save(solved, ground.stations());
+    ground.measure(placement.columns());
+    String summary =
+        RoadSummary.junction(junction.name(), outline, ground, check.requiresCut())
+            + handover.notice();
+    return new Solution(
+        JunctionDetail.SOLVED,
+        solved,
+        summary,
+        List.of(),
+        stores,
+        List.of(),
+        List.of(new SolvedMember(JunctionDetail.FORMATION, formation)));
+  }
+}

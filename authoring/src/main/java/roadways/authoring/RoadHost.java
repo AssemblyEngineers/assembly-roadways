@@ -17,7 +17,6 @@ import org.assemblyengine.extension.api.lowering.Key;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.lowering.Part;
 import org.assemblyengine.extension.api.lowering.Place;
-import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Path;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.RoadForms;
@@ -40,10 +39,10 @@ final class RoadHost {
     this.deck = deck;
   }
 
-  /// Resolve all properties through the Engine, including the default waterlogging of a slab.
-  Map<Position, BlockState> paint() {
+  /// Keep the exact parts for the host projection after the common placement has been checked.
+  RoadPlacement placement() {
     if (deck == null) {
-      return Map.of();
+      return new RoadPlacement(List.of(), parts);
     }
     var type = problem.named(problem.element().element(new Name("type")));
     List<RoadSurface.Cell> painted = RoadSurface.paint(problem.element(), type, deck);
@@ -57,26 +56,7 @@ final class RoadHost {
       }
     }
 
-    if (parts.isEmpty()) {
-      return Map.of();
-    }
-    var lowered = lower(List.of(new Form.Cells(parts)));
-    var states = new LinkedHashMap<Position, BlockState>();
-    for (var entry : parts.entrySet()) {
-      var block = lowered.cells().get(entry.getKey());
-      if (block == null
-          || block.part().isEmpty()
-          || block.state().block().equals("minecraft:air")) {
-        throw new IllegalArgumentException(
-            "The role " + entry.getValue().tag() + " must lay a block at " + entry.getKey() + ".");
-      }
-      states.put(entry.getKey(), block.state());
-    }
-    return states;
-  }
-
-  String role(Position at) {
-    return parts.get(at).tag();
+    return new RoadPlacement(deck.ownedColumns(), parts);
   }
 
   /// A named sweep section can supply only real blocks and must reproduce the deck at bends. Until

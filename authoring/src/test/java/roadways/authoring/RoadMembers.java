@@ -64,8 +64,8 @@ final class RoadMembers {
                 case "has" -> members.containsKey(key);
                 case "count" -> ((List<?>) value).size();
                 case "record" -> ((List<?>) value).get((int) args[1]);
-                case "positions", "integers", "integer", "choice", "number", "name", "element" ->
-                    value;
+                case "element" -> args.length == 1 ? value : ((List<?>) value).get((int) args[1]);
+                case "positions", "integers", "integer", "choice", "number", "name" -> value;
                 default -> throw new AssertionError("Unexpected member read " + method);
               };
             }));

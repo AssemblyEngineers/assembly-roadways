@@ -1,0 +1,289 @@
+package roadways.authoring;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.space.Box;
+import org.assemblyengine.extension.api.space.Position;
+import roadways.authoring.JunctionOutline.Arm;
+import roadways.authoring.JunctionOutline.Column;
+import roadways.authoring.JunctionOutlineMeeting.Approach;
+
+/// Fit the smallest circular core. The radius decides station intervals, not a clipping mask on
+/// their columns. A road's width still counts at each edge.
+final class JunctionOutlineFit {
+  private static final Comparator<Column> WINNER =
+      Comparator.comparing((Column column) -> column.strip().use())
+          .thenComparing(Column::road, JunctionOutline.RANK);
+
+  private final Name junction;
+  private final JunctionOutlineMeeting meeting;
+  private final Position center;
+  private final Box site;
+  private final Map<Position, List<Column>> decks = new LinkedHashMap<>();
+  private final long corner;
+  private final Map<Position, Column> winners = new HashMap<>();
+
+  JunctionOutlineFit(Name junction, JunctionOutlineMeeting meeting, long radius, Box site) {
+    this.junction = junction;
+    this.meeting = meeting;
+    center = meeting.center();
+    this.site = site;
+    corner = radius;
+    for (var approach : meeting.approaches()) {
+      RoadDeck road = approach.road().deck();
+      for (var source : road.columns()) {
+        var column = Column.from(road, source);
+        Position at = plan(source.at());
+        decks.computeIfAbsent(at, _ -> new ArrayList<>()).add(column);
+        if (source.at().y() == center.y()) {
+          winners.merge(at, column, (a, b) -> WINNER.compare(a, b) <= 0 ? a : b);
+        }
+      }
+    }
+  }
+
+  private Position plan(Position at) {
+    return new Position(at.x(), center.y(), at.z());
+  }
+
+  /// The station edge and the gap directions must be recalculated whenever the core grows.
+  JunctionOutline lay() {
+    long radius = meeting.initialRadius();
+    JunctionCorner rounding = null;
+    while (true) {
+      var intervals = new LinkedHashMap<RoadDeck, Interval>();
+      var arms = new ArrayList<Arm>();
+      for (var approach : meeting.approaches()) {
+        var interval = interval(approach, radius);
+        intervals.put(approach.road().deck(), interval);
+        arms.addAll(interval.arms());
+      }
+      arms.sort(this::compare);
+      // Establish that the arms fit before constructing a potentially large corner.
+      if (rounding == null) {
+        rounding = new JunctionCorner(meeting, corner, winners);
+      }
+      var changes = rounding.changes(arms);
+      if (fits(radius, intervals, changes)) {
+        var surface = surface(intervals, changes);
+        var outline = new JunctionOutline(junction, center, radius, arms, surface);
+        new JunctionOutlineConnection(junction, meeting, intervals, outline).check();
+        return outline;
+      }
+      radius++;
+    }
+  }
+
+  /// An interval may have one continuation at a road end. A second visit to the core would give the
+  /// same road another, ambiguous interval.
+  private Interval interval(Approach approach, long radius) {
+    RoadDeck road = approach.road().deck();
+    List<Position> stations = road.stations();
+    int first = approach.anchor();
+    int last = first;
+    while (first > 0 && inside(stations.get(first - 1), radius)) {
+      first--;
+    }
+    while (last + 1 < stations.size() && inside(stations.get(last + 1), radius)) {
+      last++;
+    }
+    if (first > approach.first() || last < approach.last()) {
+      throw fail(road, center, "leaves the core between its meeting stations");
+    }
+    if (first == 0 && last == stations.size() - 1
+        || meeting.approaches().size() == 1 && (first == 0 || last == stations.size() - 1)) {
+      throw fail(road, center, "ends before there is room for the junction's arms");
+    }
+
+    var interval = new Interval(road, first, last);
+    checkStations(interval, radius);
+    return interval;
+  }
+
+  /// A second visit cannot be merged with the selected interval. Every station in the selected
+  /// interval supplies the same deck height, even when its outer strips rise.
+  private void checkStations(Interval interval, long radius) {
+    var road = interval.road();
+    var stations = road.stations();
+    for (int i = 0; i < stations.size(); i++) {
+      Position at = stations.get(i);
+      if (!interval.contains(i)) {
+        if (inside(at, radius)) {
+          throw fail(road, at, "returns into the core on a separate interval");
+        }
+      } else if (at.y() != center.y()) {
+        throw fail(road, at, "must be level with at throughout the outline");
+      }
+    }
+  }
+
+  private RoadDeck.Refusal fail(RoadDeck road, Position at, String reason) {
+    return JunctionOutline.stop(
+        junction,
+        at,
+        "Road "
+            + road.name().text()
+            + " "
+            + reason
+            + " at "
+            + at
+            + " for junction "
+            + junction.text()
+            + ".");
+  }
+
+  private boolean inside(Position at, long radius) {
+    return JunctionOutline.distance(center, at) <= radius * radius;
+  }
+
+  record Interval(RoadDeck road, int first, int last) {
+    boolean contains(int station) {
+      return station >= first && station <= last;
+    }
+
+    List<Arm> arms() {
+      var result = new ArrayList<Arm>();
+      if (first > 0) {
+        result.add(new Arm(road, first, -1));
+      }
+      if (last + 1 < road.stations().size()) {
+        result.add(new Arm(road, last, 1));
+      }
+      return result;
+    }
+
+    boolean edge(int station) {
+      return station == first && first > 0 || station == last && last + 1 < road.stations().size();
+    }
+  }
+
+  private int compare(Arm a, Arm b) {
+    int order = direction(center, a.outside(), b.outside());
+    if (order == 0) {
+      order = JunctionOutline.ROADS.compare(a.road(), b.road());
+    }
+    return order != 0 ? order : Integer.compare(a.station(1), b.station(1));
+  }
+
+  /// Clockwise from north. The north ray starts the first half-plane and south the second.
+  static int direction(Position center, Position a, Position b) {
+    long ax = a.x() - center.x();
+    long az = a.z() - center.z();
+    long bx = b.x() - center.x();
+    long bz = b.z() - center.z();
+    int first = ax > 0 || ax == 0 && az < 0 ? 0 : 1;
+    int second = bx > 0 || bx == 0 && bz < 0 ? 0 : 1;
+    if (first != second) {
+      return Integer.compare(first, second);
+    }
+    return Long.compare(az * bx, ax * bz);
+  }
+
+  /// The selected contact already contains all shared decks and their side contacts. A rounded
+  /// change must fit with every deck it touches and leave the mouths free.
+  private boolean fits(
+      long radius, Map<RoadDeck, Interval> intervals, Map<Position, Column> changes) {
+    for (var at : meeting.contact()) {
+      if (decks.getOrDefault(at, List.of()).size() > 1 && !free(at, intervals)) {
+        return false;
+      }
+    }
+    for (var at : changes.keySet()) {
+      if (!JunctionOutline.inside(site, at)) {
+        throw JunctionOutline.stop(junction, at, "A rounded corner leaves the site at " + at + ".");
+      }
+      if (!inside(at, radius) || !free(at, intervals)) {
+        return false;
+      }
+      for (var side : JunctionOutline.sides(at)) {
+        if (!included(side, intervals)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  private boolean free(Position at, Map<RoadDeck, Interval> intervals) {
+    for (var column : decks.getOrDefault(at, List.of())) {
+      var interval = intervals.get(column.road());
+      if (!interval.contains(column.station()) || interval.edge(column.station())) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private boolean included(Position at, Map<RoadDeck, Interval> intervals) {
+    for (var column : decks.getOrDefault(at, List.of())) {
+      if (!intervals.get(column.road()).contains(column.station())) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Elect the ordinary winner at each included column, then overlay only the rounded changes. A
+  /// full station band may reach beyond the circle.
+  private Map<Position, Column> surface(
+      Map<RoadDeck, Interval> intervals, Map<Position, Column> changes) {
+    var surface = new LinkedHashMap<Position, Column>();
+    for (var entry : decks.entrySet()) {
+      var candidates = entry.getValue();
+      if (candidates.stream().noneMatch(c -> intervals.get(c.road()).contains(c.station()))) {
+        continue;
+      }
+      for (var column : candidates) {
+        if (column.at().y() != center.y()) {
+          throw fail(column.road(), column.at(), "must be level with at throughout the outline");
+        }
+        if (!intervals.get(column.road()).contains(column.station())) {
+          throw fail(column.road(), column.at(), "crosses the outline again beyond an arm");
+        }
+      }
+      surface.put(entry.getKey(), candidates.stream().min(WINNER).orElseThrow());
+    }
+    surface.putAll(changes);
+    checkSurface(surface);
+    return surface;
+  }
+
+  /// A rounded strip can borrow a raise from a different road. Check the resulting surface and
+  /// place the low side of a drive step against its actual neighbors.
+  private void checkSurface(Map<Position, Column> surface) {
+    for (var column : surface.values()) {
+      Position at = column.at();
+      if (column.strip().up() > site.max().y() - at.y()) {
+        throw fail(column.road(), at, "raises a strip outside the site");
+      }
+      if (column.strip().use() == RoadDeck.Use.DRIVE) {
+        checkStep(column, surface);
+      }
+      if (surface.get(at).top() > site.max().y()) {
+        throw fail(column.road(), at, "raises a step outside the site");
+      }
+    }
+  }
+
+  private void checkStep(Column column, Map<Position, Column> surface) {
+    Position at = column.at();
+    long up = column.strip().up();
+    for (var side : JunctionOutline.sides(at)) {
+      var other = surface.get(side);
+      if (other != null && other.strip().use() == RoadDeck.Use.DRIVE) {
+        long rise = other.strip().up() - up;
+        if (rise > 1) {
+          throw fail(column.road(), at, "makes a lane step of more than one block");
+        }
+        if (rise == 1) {
+          surface.put(at, column.withStep(new Position(at.x(), at.y() + up + 1, at.z())));
+        }
+      }
+    }
+  }
+}

@@ -1,6 +1,7 @@
 package roadways.authoring;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -35,18 +36,22 @@ import org.assemblyengine.extension.api.space.Position;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import roadways.JunctionDetail;
 import roadways.RoadDetail;
 import roadways.RoadForms;
 import roadways.authoring.RoadHistory.Survey;
 import urban_infrastructure.authoring.SolvedWriter;
 
-/// Version 1 and 2 fixtures through Earthworks' public history and the private store protocol.
+/// Accepted fixtures through Earthworks' public history and the private store protocol.
 final class RoadHistoryTest {
   private static final BlockState DIRT = new BlockState("minecraft:dirt", Map.of());
   private static final BlockState STONE = new BlockState("minecraft:stone", Map.of());
   private static final BlockState AIR = new BlockState("minecraft:air", Map.of());
   private static final Position FIRST = new Position(0, 0, 0);
   private static final Position SECOND = new Position(1, 0, 0);
+  private static final Position SHARED = new Position(-1, 0, 0);
+  private static final Name MEETING = new Name("meeting");
+  private static final Name WEST = new Name("west");
   private static final Survey DRY = new Survey(0, false);
   private static final List<Position> CELLS =
       List.of(
@@ -59,11 +64,339 @@ final class RoadHistoryTest {
 
   private final Map<String, ByteBuffer> files = new HashMap<>();
   private final Map<Position, BlockState> capture = new HashMap<>();
+  private Box bounds = new Box(new Position(0, -1, -1), new Position(6, 1, 1));
   private Name road = new Name("lane");
   private List<Name> peers = List.of();
+  private List<Name> junctions = List.of();
+  private boolean junction;
+  private boolean withdrawnJunction;
   private byte namedType = 2;
   private byte ownType = 4;
   private byte peerDigest = 1;
+
+  @Test
+  void onlyJunctionReviewSeesPriorLayersAtTheSidesAndNeverTheDiagonal() throws Exception {
+    load();
+    var lane = road;
+    var deck =
+        RoadDeck.lay(
+            RoadMembers.element(
+                "lane",
+                Map.of(
+                    "line", List.of(new Position(-4, 0, 0), new Position(3, 0, 0)), "width", 1L)),
+            RoadMembers.type(RoadMembers.remainder("lane", 0)));
+    bounds = new Box(new Position(-5, -1, -1), new Position(6, 1, 1));
+    var outline = JunctionOutline.lay(MEETING, SHARED, List.of(lane), 1, List.of(deck), bounds, 4);
+    var meetings = new RoadMeetings(null, List.of(deck), Map.of(MEETING, outline));
+    files.keySet().removeIf(name -> !name.startsWith("ground."));
+    peers = List.of(lane);
+    road = MEETING;
+    junction = true;
+    var history = open();
+    var handover = history.meetings(meetings, List.of(type()), 4);
+
+    assertEquals(Set.of(FIRST), handover.witnesses().keySet());
+    var review = handover.reviewWitnesses();
+    assertEquals(Set.of(CELLS.get(0), FIRST, CELLS.get(2), SECOND), review.keySet());
+    assertEquals(lane, review.get(SECOND).writer());
+    assertEquals(STONE, review.get(SECOND).target());
+    assertFalse(review.get(SECOND).retired());
+    assertFalse(handover.covered(SECOND));
+    assertThrows(IllegalArgumentException.class, () -> history.select(List.of(SECOND)));
+
+    junction = false;
+    road = new Name("east");
+    var other = open().meetings(new RoadMeetings(null, List.of(deck)), List.of(type()), 4);
+    assertTrue(other.reviewWitnesses().isEmpty());
+  }
+
+  @Test
+  void namesTheKeeperAndTheMovingKindOnBothSidesOfAConflict() throws Exception {
+    loadJunction();
+    var fromJunction =
+        assertThrows(IllegalArgumentException.class, () -> open().select(List.of(SHARED)));
+    assertTrue(fromJunction.getMessage().contains("recorded by road west. Move junction meeting"));
+
+    junction = false;
+    road = new Name("east");
+    junctions = List.of(MEETING);
+    files.keySet().removeIf(name -> !name.startsWith("ground."));
+    var fromRoad =
+        assertThrows(IllegalArgumentException.class, () -> open().select(List.of(FIRST)));
+    assertTrue(
+        fromRoad.getMessage().contains("recorded by junction meeting. Move or narrow road east"));
+  }
+
+  @Test
+  void verifiedReturnToTheOriginalBuilderAllowsDeletionAndARoadOnlyCatalog() throws Exception {
+    loadSettledWithdrawal();
+    var history = open();
+    var handover = westHandover(history);
+    assertTrue(handover.verifies(FIRST, WEST, history.captured(FIRST)));
+    saveWest(history);
+    var catalog = GroundCatalog.read(files.get("ground.aer"), files.get("ground.aeground"));
+    assertNull(catalog.entries.get(FIRST).transfer());
+    assertEquals(DIRT, history.firstBlock(FIRST));
+
+    junctions = List.of();
+    saveWest(open());
+    assertEquals(2, files.get("ground.aer").get(4));
+    var roads = GroundCatalog.read(files.get("ground.aer"), files.get("ground.aeground"));
+    assertEquals(Set.of("west"), roads.members.keySet());
+    assertEquals(DIRT, open().original(FIRST));
+  }
+
+  @Test
+  void wrongBuilderOrStateCannotReleaseTheWithdrawnSuccessor() throws Exception {
+    loadSettledWithdrawal();
+    var history = open();
+    var handover = westHandover(history);
+    assertFalse(handover.verifies(FIRST, new Name("east"), STONE));
+    assertFalse(handover.verifies(FIRST, WEST, DIRT));
+    saveWest(history);
+    var catalog = GroundCatalog.read(files.get("ground.aer"), files.get("ground.aeground"));
+    assertEquals(MEETING, catalog.entries.get(FIRST).transfer().successor());
+    junctions = List.of();
+    assertThrows(IllegalArgumentException.class, this::open);
+  }
+
+  @Test
+  void aChangedUnappliedTargetPreservesTheOriginalBuildersTransfer() throws Exception {
+    loadSettledWithdrawal();
+    var handover = westHandover(open());
+    assertTrue(handover.verifies(FIRST, WEST, STONE));
+    var catalog = GroundCatalog.read(files.get("ground.aer"), files.get("ground.aeground"));
+    var prior = catalog.entries.get(FIRST);
+    var bricks = new BlockState("minecraft:bricks", Map.of());
+    var next = new GroundCatalog.Entry(WEST, WEST, bricks, 0, prior.transfer());
+    var write = new GroundFile.Write(bricks, STONE, null);
+    assertEquals(prior.transfer(), handover.evidence(FIRST, next, write, new byte[32]).transfer());
+  }
+
+  /// Use west's complete accepted files after the other cells have settled. The previous unchanged
+  /// adoption is the only reference left to the withdrawn junction.
+  private void loadSettledWithdrawal() throws IOException {
+    load();
+    road = WEST;
+    junctions = List.of(MEETING);
+    withdrawnJunction = true;
+    files.put("detail", fixture("v3/ground", "detail"));
+    var bytes = fixture("v3/ground", "ground.aeground");
+    var accepted = GroundCatalog.read(fixture("v3/ground", "ground.aer"), bytes);
+    var catalog = new GroundCatalog();
+    catalog.anchor = accepted.anchor;
+    catalog.members.put("west", accepted.members.get("west"));
+    catalog.members.put(
+        "meeting",
+        new GroundCatalog.Member(
+            new byte[32], new byte[32], new byte[32], true, List.of(), List.of(), true));
+    catalog.surveys.putAll(accepted.surveys);
+    var adopted = RoadFiles.digest(fixture("v1/junction", "solved"));
+    var transfer = new GroundCatalog.Transfer(WEST, MEETING, adopted, STONE);
+    for (var at : CELLS) {
+      var entry = new GroundCatalog.Entry(WEST, WEST, STONE, 0, at.equals(FIRST) ? transfer : null);
+      catalog.entries.put(at, entry);
+      capture.put(at, STONE);
+    }
+    files.put("ground.aer", catalog.encode(bytes));
+    files.put("ground.aeground", bytes);
+  }
+
+  private RoadHandover westHandover(RoadHistory history) {
+    var west =
+        RoadDeck.lay(
+            RoadMembers.element("west", Map.of("line", List.of(FIRST, SECOND), "width", 3L)),
+            RoadMembers.type(RoadMembers.remainder("lanes", 0)));
+    return history.meetings(new RoadMeetings(west, List.of()), List.of(type()), 4);
+  }
+
+  private void saveWest(RoadHistory history) {
+    var selected = history.select(CELLS);
+    CELLS.forEach(at -> selected.write(at, STONE));
+    assertTrue(selected.finish().restorations().isEmpty());
+    assertEquals(6, history.claims().size());
+    history
+        .save(files.get("detail"), Map.of(FIRST, DRY, SECOND, DRY))
+        .forEach(file -> files.put(file.name().path(), file.data()));
+  }
+
+  @Test
+  void validatesAndReproducesTheMixedCatalogAndGround() throws Exception {
+    loadJunction();
+    var index = files.get("ground.aer");
+    var bytes = files.get("ground.aeground");
+    var catalog = GroundCatalog.read(index, bytes);
+    var ground = GroundFile.read(bytes, catalog.anchor);
+    catalog.verify(ground);
+    assertEquals(files.get("solved"), catalog.anchor);
+    assertEquals(index, catalog.encode(bytes));
+    assertEquals(bytes, ground.encode(catalog.anchor));
+    assertTrue(catalog.members.get("meeting").junction());
+    assertEquals(9, catalog.members.get("meeting").stations().size());
+    assertEquals(13, catalog.members.get("meeting").footprint().size());
+    assertNull(ground.write(new Position(0, 2, -1)));
+    assertEquals(WEST, catalog.entries.get(SHARED).keeper());
+    assertEquals(MEETING, catalog.entries.get(SHARED).writer());
+    assertEquals(DIRT, ground.original(SHARED));
+    assertEquals(STONE, ground.write(SHARED).witness());
+    assertEquals(1, catalog.entries.get(new Position(3, 0, 0)).holding());
+    assertEquals(Optional.of(DRY), open().survey(new Position(1, 1, -1)));
+  }
+
+  @Test
+  void checksBothJunctionMembersAndTheNamedTypeEvenAfterTheDesignMoves() throws Exception {
+    loadJunction();
+    var solved = files.remove("solved");
+    assertThrows(IllegalArgumentException.class, this::open);
+    files.put("solved", solved);
+    var formation = files.remove("formation");
+    assertThrows(IllegalArgumentException.class, this::open);
+    files.put("formation", fixture("v1/junction", "removed.formation"));
+    assertThrows(IllegalArgumentException.class, this::open);
+    files.put("formation", formation);
+    ownType++;
+    assertThrows(IllegalArgumentException.class, this::open);
+    namedType++;
+    assertEquals(Optional.of(DRY), open().survey(SHARED));
+    peers = List.of();
+    assertThrows(IllegalArgumentException.class, this::open);
+  }
+
+  @Test
+  void refusesIncorrectKindAndColumnEvidenceEvenWithValidChecksums() throws Exception {
+    loadJunction();
+    var bytes = files.get("ground.aeground");
+    var index = files.get("ground.aer");
+    // Header, anchor blob, ground digest, member count and the token "meeting".
+    int kind = 5 + 4 + files.get("solved").remaining() + 32 + 4 + 8;
+    index.put(kind, (byte) 2);
+    repairChecksum(index);
+    assertThrows(IllegalArgumentException.class, () -> GroundCatalog.read(index, bytes));
+
+    // Swap the two tags while keeping one junction in the file. This must fail on the
+    // anchor mismatch, even though revision 4 is still the canonical layout.
+    int westKind = 2189;
+    index.put(kind, (byte) 0);
+    index.put(westKind, (byte) 1);
+    repairChecksum(index);
+    var mismatch = assertThrows(IllegalArgumentException.class, this::open);
+    assertTrue(mismatch.getMessage().contains("member mismatch for meeting"));
+
+    loadJunction();
+    var unknown = files.get("ground.aer");
+    // The station flag follows the three digests, removal flag and thirteen positions.
+    unknown.put(kind + 1 + 96 + 1 + 4 + 13 * 12, (byte) 0);
+    repairChecksum(unknown);
+    var refusal = assertThrows(IllegalArgumentException.class, this::open);
+    assertTrue(refusal.getMessage().contains("missing junction columns"));
+
+    loadJunction();
+    var catalog = GroundCatalog.read(files.get("ground.aer"), bytes);
+    for (var wrong : List.of(new Survey(0, true), new Survey(1, false))) {
+      catalog.surveys.put(SHARED, wrong);
+      files.put("ground.aer", catalog.encode(bytes));
+      assertThrows(IllegalArgumentException.class, this::open);
+    }
+  }
+
+  @Test
+  void aMovedRoadCannotMakeAnOldJunctionSurfaceLookCurrent() throws Exception {
+    loadJunction();
+    junction = false;
+    road = new Name("east");
+    junctions = List.of(MEETING);
+    files.keySet().removeIf(name -> !name.startsWith("ground."));
+    // West has moved. The meeting's own digest and type still match the saved junction.
+    peerDigest++;
+    var history = open();
+    assertTrue(history.surfaces(Set.of(MEETING), List.of()).isEmpty());
+    assertEquals(DIRT, history.original(SHARED));
+    var east =
+        RoadDeck.lay(
+            RoadMembers.element("east", Map.of("line", List.of(FIRST, SECOND), "width", 1L)),
+            RoadMembers.type(RoadMembers.remainder("lane", 0)));
+    var west = westDeck();
+    var outline = outline(west);
+    var meetings = new RoadMeetings(east, List.of(west), Map.of(MEETING, outline));
+    var handover = history.meetings(meetings, List.of(type()), 4);
+    assertEquals(MEETING, handover.witnesses().get(FIRST).writer());
+    assertEquals(STONE, handover.witnesses().get(FIRST).target());
+    junctions = List.of();
+    peers = List.of(WEST, MEETING);
+    assertThrows(IllegalArgumentException.class, this::open);
+  }
+
+  @Test
+  void savesAJunctionWithTheRoadsOriginalAndNoDuplicateClaim() throws Exception {
+    loadJunction();
+    var history = open();
+    var detail = JunctionDetail.read(files.get("solved"));
+    var west = westDeck();
+    var outline = outline(west);
+    var meetings = new RoadMeetings(null, List.of(west), Map.of(MEETING, outline));
+    var handover = history.meetings(meetings, List.of(type()), 4);
+    assertTrue(handover.verifies(SHARED, WEST, STONE));
+    assertFalse(handover.verifies(SHARED, new Name("other"), STONE));
+    var placement = detail.cells().stream().filter(cell -> cell.action() == 0).toList();
+    var selected = history.select(placement.stream().map(RoadDetail.Cell::at).toList());
+    placement.forEach(cell -> selected.write(cell.at(), cell.target()));
+    selected.noteRemoval(new Position(0, 2, -1));
+    assertEquals(1, selected.finish().restorations().size());
+    var claims = history.claims();
+    assertEquals(Formation.decode(files.get("formation")).claims(), claims);
+    var surveys = new HashMap<Position, Survey>();
+    detail.columns().forEach(column -> surveys.put(column.at(), DRY));
+    for (var file : history.save(files.get("solved"), surveys)) {
+      assertEquals(files.get(file.name().path()), file.data());
+    }
+  }
+
+  private static RoadDeck westDeck() {
+    return RoadDeck.lay(
+        RoadMembers.element(
+            "west",
+            Map.of("line", List.of(new Position(-2, 0, 0), new Position(2, 0, 0)), "width", 3L)),
+        RoadMembers.type(RoadMembers.remainder("road", 0)));
+  }
+
+  private static JunctionOutline outline(RoadDeck west) {
+    return JunctionOutline.lay(
+        MEETING,
+        FIRST,
+        List.of(WEST),
+        0,
+        List.of(west),
+        new Box(new Position(-4, -1, -4), new Position(4, 2, 4)),
+        4);
+  }
+
+  @Test
+  void aJunctionSurveysTheRoadEdgeBeforeFillAndAnUntouchedCornerFromCapture() throws Exception {
+    var underEdge = new Position(0, -1, -1);
+    var corner = new Position(2, -1, -1);
+    capture.put(underEdge, AIR);
+    var history = open();
+    var selected = history.select(CELLS);
+    CELLS.forEach(at -> selected.write(at, STONE));
+    selected.finish();
+    history.claims();
+    history
+        .save(fixture("detail"), Map.of(FIRST, DRY, SECOND, DRY))
+        .forEach(file -> files.put(file.name().path(), file.data()));
+
+    // The fitted earthwork has since filled the air under the edge. Its own pin is outside
+    // the road's tracked writes, and this edge lies outside the road's station list.
+    CELLS.forEach(at -> capture.put(at, STONE));
+    capture.put(underEdge, DIRT);
+    peers = List.of(road);
+    road = MEETING;
+    assertEquals(DIRT, open().original(underEdge));
+    junction = true;
+    var meeting = open();
+    assertTrue(meeting.survey(underEdge).isEmpty());
+    assertEquals(AIR, meeting.original(underEdge));
+    assertEquals(DIRT, meeting.original(corner));
+  }
 
   @Test
   void reproducesBothStoresAndReopensThem() throws IOException {
@@ -107,7 +440,7 @@ final class RoadHistoryTest {
     assertEquals(index, catalog.encode(bytes));
     assertEquals(fixture("v3/ground", "detail"), catalog.anchor);
     var lane = fixture("detail");
-    catalog.verifyDetail(RoadDetail.read(lane), lane, ground);
+    catalog.verifyDetail(SavedParticipant.of(RoadDetail.read(lane)), lane, ground);
     var west = new Name("west");
     for (var at : CELLS) {
       var entry = catalog.entries.get(at);
@@ -478,6 +811,25 @@ final class RoadHistoryTest {
     }
   }
 
+  private void loadJunction() throws IOException {
+    junction = true;
+    bounds = new Box(new Position(-1, -1, -1), new Position(6, 2, 1));
+    road = MEETING;
+    peers = List.of(WEST);
+    ownType = 6;
+    peerDigest = 4;
+    for (var name : List.of("ground.aer", "ground.aeground")) {
+      files.put(name, fixture("v1/junction-ground", name));
+    }
+    for (var name : List.of("solved", "formation")) {
+      files.put(name, fixture("v1/junction", name));
+    }
+    capture.put(SHARED, STONE);
+    capture.put(new Position(3, 0, 0), STONE);
+    capture.put(
+        new Position(0, 2, -1), new BlockState("minecraft:oak_leaves", Map.of("distance", "1")));
+  }
+
   private static ByteBuffer fixture(String name) throws IOException {
     return fixture("v1", name);
   }
@@ -487,16 +839,19 @@ final class RoadHistoryTest {
     return ByteBuffer.wrap(HexFormat.of().parseHex(Files.readString(path).replaceAll("\\s", "")));
   }
 
+  private Element type() {
+    return view(
+        Element.class,
+        (method, args) ->
+            switch (method) {
+              case "name" -> new Name("street");
+              case "digest" -> digest(ownType);
+              default -> throw new AssertionError(method);
+            });
+  }
+
   private RoadHistory open() {
-    var type =
-        view(
-            Element.class,
-            (method, args) ->
-                switch (method) {
-                  case "name" -> new Name("street");
-                  case "digest" -> digest(ownType);
-                  default -> throw new AssertionError(method);
-                });
+    var type = type();
     var element = element();
     var problem =
         view(
@@ -506,19 +861,13 @@ final class RoadHistoryTest {
                   case "element" -> element;
                   case "named" -> type;
                   case "peers" ->
-                      peers.stream()
-                          .map(name ->
-                              view(
-                                  Element.class,
-                                  (key, values) ->
-                                      switch (key) {
-                                        case "name" -> name;
-                                        case "element" -> new Name("street");
-                                        case "digest" -> digest(peerDigest);
-                                        default -> throw new AssertionError(key);
-                                      }))
-                          .toList();
-                  case "bounds" -> new Box(new Position(0, -1, -1), new Position(6, 1, 1));
+                      switch (((Name) args[0]).text()) {
+                        case "road" -> peers.stream().map(this::peer).toList();
+                        case "junction" -> junctions.stream().map(this::peer).toList();
+                        case "junction_type" -> List.of(type);
+                        default -> throw new AssertionError(args[0]);
+                      };
+                  case "bounds" -> bounds;
                   case "protections" -> List.of();
                   case "world" -> view(SnapshotWorld.class, this::world);
                   case "setting" -> view(Setting.class, (key, values) -> false);
@@ -527,7 +876,23 @@ final class RoadHistoryTest {
                   case "storeFile" -> Optional.ofNullable(files.get(((StoreName) args[0]).path()));
                   default -> throw new AssertionError(method);
                 });
-    return RoadHistory.open(problem, type, List.of());
+    return junction
+        ? RoadHistory.openJunction(problem, type, List.of())
+        : RoadHistory.open(problem, type, List.of());
+  }
+
+  private Element peer(Name name) {
+    return view(
+        Element.class,
+        (key, values) ->
+            switch (key) {
+              case "name" -> name;
+              case "has" -> withdrawnJunction && name.equals(MEETING);
+              case "choice" -> 1;
+              case "element" -> new Name("street");
+              case "digest" -> digest(name.equals(MEETING) ? (byte) 1 : peerDigest);
+              default -> throw new AssertionError(key);
+            });
   }
 
   private Element element() {

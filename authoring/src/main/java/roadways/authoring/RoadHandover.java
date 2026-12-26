@@ -9,7 +9,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
@@ -18,28 +17,32 @@ import org.assemblyengine.extension.api.space.Position;
 import roadways.authoring.GroundCatalog.Entry;
 import roadways.authoring.GroundCatalog.Transfer;
 import roadways.authoring.RoadDeck.Refusal;
+import roadways.authoring.RoadHistory.Participants;
 
 /// Resolve only the elevations in the accepted ground file. The design decides who can supply each
 /// layer. A live builder answer and an exact earlier state decide what may be replaced.
 final class RoadHandover {
-  private static final Name LINE = new Name("line");
   private static final Name REMOVE = new Name("remove");
   private static final Name TYPE = new Name("type");
   private final Name road;
+  private final Name subject;
   private final GroundCatalog catalog;
   private final GroundFile ground;
   private final GroundHistory full;
   private final Map<Position, Name> coverage;
   private final Map<Position, RoadMeetings.Clearance> clearances = new HashMap<>();
   private final Map<Name, Element> peers = new HashMap<>();
+  private final Map<Name, Element> peerTypes = new HashMap<>();
+  private final Set<Name> junctions = new HashSet<>();
   private final Set<Name> removed = new HashSet<>();
   private final Set<Name> active = new HashSet<>();
   private final Map<Position, Name> builders = new TreeMap<>(GroundWire.ORDER);
   private final Map<Position, RoadMeeting.Witness> witnesses = new TreeMap<>(GroundWire.ORDER);
+  private final Map<Position, RoadMeeting.Witness> sideWitnesses = new TreeMap<>(GroundWire.ORDER);
   private final Set<String> followUp = new TreeSet<>();
 
   RoadHandover(
-      Problem problem,
+      Participants participants,
       GroundCatalog catalog,
       GroundFile ground,
       GroundHistory full,
@@ -49,39 +52,68 @@ final class RoadHandover {
     this.catalog = catalog;
     this.ground = ground;
     this.full = full;
-    road = problem.element().name();
-    var relevant = relevantPositions(meetings.deck());
+    road = participants.target();
+    subject = new Name(participants.junction() ? "at" : "line");
+    var relevant = relevantPositions(meetings);
     coverage = meetings.coverage(relevant, clearance, clearances);
     retainPlantClears(relevant);
-    if (meetings.deck() == null) {
-      removed.add(road);
-    } else {
+    active.addAll(meetings.activeJunctions());
+    if (meetings.deck() != null) {
       active.add(road);
+    } else if (!active.contains(road)) {
+      removed.add(road);
     }
     meetings.others().forEach(peer -> active.add(peer.name()));
-    for (var peer : problem.peers(new Name("road"))) {
-      peers.put(peer.name(), peer);
-      if (peer.has(REMOVE) && peer.choice(REMOVE) == 1) {
-        removed.add(peer.name());
-      }
-    }
+    participants.junctions().forEach(peer -> junctions.add(peer.name()));
+    index(participants.roads(), types);
+    index(participants.junctions(), participants.junctionTypes());
 
-    var byName = new HashMap<Name, Element>();
-    types.forEach(type -> byName.put(type.name(), type));
     for (var at : relevant) {
       var entry = catalog.entries.get(at);
       if (road.equals(entry.keeper())
           || road.equals(entry.writer())
           || road.equals(coverage.get(at))) {
-        verifyParticipant(at, entry.keeper(), byName);
+        verifyParticipant(at, entry.keeper());
         if (entry.writer() != null) {
-          verifyParticipant(at, entry.writer(), byName);
+          verifyParticipant(at, entry.writer());
         }
         if (coverage.containsKey(at)) {
-          verifyParticipant(at, coverage.get(at), byName);
+          verifyParticipant(at, coverage.get(at));
         }
       }
-      witnesses.put(at, witness(at, entry));
+      witnesses.put(at, witness(at, entry, !coverage.containsKey(at)));
+    }
+    if (participants.junction()) {
+      observeNeighbors(meetings.junctionColumns(road));
+    }
+  }
+
+  /// A prior writer can explain a missing approach layer just beyond a junction. Keep these
+  /// observations outside the working history so they cannot change the selected edit.
+  private void observeNeighbors(Set<Position> columns) {
+    if (columns.isEmpty()) {
+      return;
+    }
+    var sides = new HashSet<Position>();
+    columns.forEach(column -> sides.addAll(JunctionOutline.sides(column)));
+    sides.removeAll(columns);
+    catalog.entries.forEach((at, entry) -> {
+      if (sides.contains(GroundWire.column(at)) && !witnesses.containsKey(at)) {
+        sideWitnesses.put(at, witness(at, entry, false));
+      }
+    });
+  }
+
+  /// Resolve peer type names only among the types of the same kind.
+  private void index(List<Element> participants, List<Element> types) {
+    var byName = new HashMap<Name, Element>();
+    types.forEach(type -> byName.put(type.name(), type));
+    for (var peer : participants) {
+      peers.put(peer.name(), peer);
+      peerTypes.put(peer.name(), byName.get(peer.element(TYPE)));
+      if (peer.has(REMOVE) && peer.choice(REMOVE) == 1) {
+        removed.add(peer.name());
+      }
     }
   }
 
@@ -108,8 +140,9 @@ final class RoadHandover {
 
   /// A disjoint meeting need not settle on this road's solve. Include historical elevations in the
   /// target's actual band and all positions it kept or wrote, even where it moved away.
-  private Set<Position> relevantPositions(RoadDeck deck) {
-    var plans = new HashSet<Position>();
+  private Set<Position> relevantPositions(RoadMeetings meetings) {
+    var plans = new HashSet<>(meetings.junctionColumns(road));
+    var deck = meetings.deck();
     if (deck != null) {
       deck.columns().forEach(column -> plans.add(GroundWire.column(column.at())));
     }
@@ -124,23 +157,32 @@ final class RoadHandover {
     return relevant;
   }
 
-  /// A broken, previously accepted road has no usable geometry. Do not treat its failed read as a
+  /// A broken, previously accepted peer has no usable geometry. Do not treat its failed read as a
   /// withdrawal. Compare only peer member digests, since a peer supplies no files.
-  private void verifyParticipant(Position at, Name name, Map<Name, Element> types) {
+  private void verifyParticipant(Position at, Name name) {
     if (name.equals(road)) {
       return;
     }
     var peer = peers.get(name);
+    boolean junction = junctions.contains(name);
     if (peer == null || !active.contains(name) && !removed.contains(name)) {
       throw stop(
           at,
-          "Road "
-              + name.text()
-              + " has no usable deck. Check its line and type and solve it first.");
+          junction
+              ? "Junction " + name.text() + " has no usable outline. Check its roads and type."
+              : "Road "
+                  + name.text()
+                  + " has no usable deck. Check its line and type and solve it first.");
     }
-    var type = types.get(peer.element(TYPE));
+    var type = peerTypes.get(name);
     if (type == null) {
-      throw stop(at, "Restore the road type of " + name.text() + " and solve it first.");
+      throw stop(
+          at,
+          "Restore the "
+              + (junction ? "junction" : "road")
+              + " type of "
+              + name.text()
+              + " and solve it first.");
     }
     var member = catalog.members.get(name.text());
     if (member == null
@@ -151,7 +193,7 @@ final class RoadHandover {
     }
   }
 
-  private RoadMeeting.Witness witness(Position at, Entry entry) {
+  private RoadMeeting.Witness witness(Position at, Entry entry, boolean retired) {
     var write = ground.write(at);
     var transfer = entry.transfer();
     return new RoadMeeting.Witness(
@@ -164,13 +206,25 @@ final class RoadHandover {
         transfer == null ? null : transfer.builder(),
         transfer == null ? null : transfer.successor(),
         transfer == null ? null : transfer.state(),
-        !coverage.containsKey(at),
+        retired,
         catalog.observed.get(at),
         null);
   }
 
   Map<Position, RoadMeeting.Witness> witnesses() {
     return witnesses;
+  }
+
+  /// Include side observations only in the independent check. Use the latest working witnesses
+  /// after predecessor verification or the release of a dormant original.
+  Map<Position, RoadMeeting.Witness> reviewWitnesses() {
+    if (sideWitnesses.isEmpty()) {
+      return witnesses;
+    }
+    var review = new TreeMap<Position, RoadMeeting.Witness>(GroundWire.ORDER);
+    review.putAll(sideWitnesses);
+    review.putAll(witnesses);
+    return review;
   }
 
   /// A continuing winner can be the keeper's successor or a different writer. A first solve never
@@ -302,20 +356,20 @@ final class RoadHandover {
   /// successor's own detail. A changed proposal preserves an existing transfer until applied.
   Entry evidence(Position at, Entry entry, GroundFile.Write write, byte[] digest) {
     var builder = builders.get(at);
-    var transfer = entry.transfer();
+    var transfer = retainedTransfer(entry.transfer(), builder, write);
     catalog.observed.remove(at);
     if (builder != null && !builder.equals(entry.keeper()) && !builder.equals(entry.writer())) {
       catalog.observed.put(at, builder);
     }
-    if (transfer != null
-        && (!write.witness().equals(transfer.state())
-            || transfer.successor().equals(builder)
-            || builder != null && !builder.equals(transfer.builder()))) {
-      transfer = null;
-    }
     if (road.equals(entry.writer())) {
       if (builder != null && !builder.equals(road) && write.target().equals(write.witness())) {
         transfer = new Transfer(builder, road, digest, write.witness());
+      } else if (transfer != null
+          && road.equals(builder)
+          && road.equals(transfer.builder())
+          && write.target().equals(write.witness())) {
+        // The original builder has resumed the unchanged block. The former successor can leave.
+        transfer = null;
       } else if (transfer != null && road.equals(transfer.successor())) {
         transfer = new Transfer(transfer.builder(), road, digest, transfer.state());
       }
@@ -323,7 +377,16 @@ final class RoadHandover {
     return new Entry(entry.keeper(), entry.writer(), entry.target(), entry.holding(), transfer);
   }
 
+  /// A changed witness or a positive answer for another builder ends the earlier adoption.
+  private static Transfer retainedTransfer(
+      Transfer transfer, Name builder, GroundFile.Write write) {
+    if (transfer == null || !write.witness().equals(transfer.state())) {
+      return null;
+    }
+    return builder == null || builder.equals(transfer.builder()) ? transfer : null;
+  }
+
   private Refusal stop(Position at, String reason) {
-    return new Refusal(new StopSubject(road, LINE), at, reason);
+    return new Refusal(new StopSubject(road, subject), at, reason);
   }
 }

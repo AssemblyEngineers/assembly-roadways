@@ -116,7 +116,13 @@ final class RoadTapers {
         columns.add(retained);
       }
     }
-    return deck.tapered(columns, lengths.start, lengths.finish);
+    return deck.tapered(columns, new Profiles(lengths.start, lengths.finish, left, right));
+  }
+
+  /// Keep only the two interpolation rules for later station reads. The section cache used to lay
+  /// individual columns is temporary, even on a long taper.
+  record Profiles(int startLength, int finishLength, TaperProfile start, TaperProfile finish) {
+    static final Profiles NONE = new Profiles(0, 0, null, null);
   }
 
   private static TaperProfile profile(RoadDeck deck, End other, boolean first, int length) {

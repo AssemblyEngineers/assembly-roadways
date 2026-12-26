@@ -65,6 +65,28 @@ final class RoadTaperTest {
   }
 
   @Test
+  void completeStationProfilesUseTheSameTapersBeforeAndAfterMeetingDecisions() {
+    var first = deck("first", LANE, 7, point(-20), JOINT, false);
+    var middle = deck("middle", STREET, 13, JOINT, point(9), false);
+    var last = deck("last", LANE, 7, point(9), point(30), true);
+    var tapered = new RoadTapers(middle, List.of(first, last)).apply(middle);
+    var settled = middle.meet(List.of(first, last), 4);
+    for (int i = 0; i < middle.stations().size(); i++) {
+      var profile = tapered.stripsAt(i);
+      assertEquals(profile, settled.stripsAt(i));
+      assertEquals(
+          widths(tapered, i, 1, 1).getFirst().longValue(),
+          profile.stream().mapToLong(RoadDeck.Strip::width).sum());
+    }
+    assertEquals(middle.strips(), settled.stripsAt(5));
+    assertEquals(
+        List.of("curb_left", "lanes", "curb_right"),
+        settled.stripsAt(9).stream().map(s -> s.name().text()).toList());
+    assertThrows(IndexOutOfBoundsException.class, () -> settled.stripsAt(-1));
+    assertThrows(IndexOutOfBoundsException.class, () -> settled.stripsAt(10));
+  }
+
+  @Test
   void theMedianClosesAndTheCarriagewaysMeet() {
     var avenue = deck("avenue", AVENUE, 21, point(-24), JOINT, false);
     var street = deck("street", STREET, 13, JOINT, point(24), false);

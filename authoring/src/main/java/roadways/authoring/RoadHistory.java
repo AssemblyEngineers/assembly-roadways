@@ -28,23 +28,43 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.JunctionDetail;
 import roadways.RoadDetail;
 import roadways.authoring.GroundCatalog.Entry;
 import roadways.authoring.RoadDeck.Refusal;
 
-/// The accepted component store and the one road's working view. The full history answers ground
+/// The accepted component store and one participant's working view. The full history answers ground
 /// and guard queries. Only the selected history may retire cells or publish claims.
 final class RoadHistory {
   private static final StoreName CATALOG = StoreName.parse("ground.aer");
   private static final StoreName GROUND = StoreName.parse("ground.aeground");
   private static final Name TYPE = new Name("type");
 
-  /// The first bearing height and water observation for an occupied station column.
+  /// The first bearing height and water observation for a station or outline column.
   record Survey(int height, boolean water) {}
+
+  /// The target and the member-only inputs used for history, handover and inspection.
+  record Participants(
+      Name target,
+      boolean junction,
+      List<Element> roads,
+      List<Element> junctions,
+      List<Element> junctionTypes) {
+    static Participants read(Problem problem, boolean junction) {
+      var roads = problem.peers(new Name("road"));
+      var junctions = problem.peers(new Name("junction"));
+      var types =
+          junctions.isEmpty() ? List.<Element>of() : problem.peers(new Name("junction_type"));
+      return new Participants(problem.element().name(), junction, roads, junctions, types);
+    }
+  }
 
   private final Problem problem;
   private final Element road;
   private final Element type;
+  private final boolean junction;
+  private final Name primary;
+  private final Participants participants;
   private final Collection<String> replaceable;
   private final GroundCatalog catalog;
   private final GroundFile ground;
@@ -60,12 +80,22 @@ final class RoadHistory {
 
   /// Validate the accepted chain even when today's design has made the answer stale.
   static RoadHistory open(Problem problem, Element type, Collection<String> replaceable) {
+    return open(problem, type, replaceable, false);
+  }
+
+  /// A junction binds the same store to its primary solved member.
+  static RoadHistory openJunction(Problem problem, Element type, Collection<String> replaceable) {
+    return open(problem, type, replaceable, true);
+  }
+
+  private static RoadHistory open(
+      Problem problem, Element type, Collection<String> replaceable, boolean junction) {
     var road = problem.element();
     try {
-      return new RoadHistory(problem, type, replaceable);
+      return new RoadHistory(problem, type, replaceable, junction);
     } catch (LoweringRefusal | IllegalArgumentException bad) {
       throw new IllegalArgumentException(
-          "Saved road "
+          (junction ? "Saved junction " : "Saved road ")
               + road.name().text()
               + ", ground.aer or ground.aeground: "
               + bad.getMessage(),
@@ -73,11 +103,15 @@ final class RoadHistory {
     }
   }
 
-  private RoadHistory(Problem problem, Element type, Collection<String> replaceable)
+  private RoadHistory(
+      Problem problem, Element type, Collection<String> replaceable, boolean junction)
       throws LoweringRefusal {
     this.problem = problem;
     road = problem.element();
     this.type = type;
+    this.junction = junction;
+    primary = junction ? JunctionDetail.SOLVED : RoadDetail.DETAIL;
+    participants = Participants.read(problem, junction);
     this.replaceable = List.copyOf(replaceable);
 
     var index = problem.storeFile(CATALOG);
@@ -98,11 +132,16 @@ final class RoadHistory {
     }
   }
 
-  /// The anchor may name another road. Only this target can supply its three solved files.
+  /// The anchor can name another participant. Only this target can supply its full solution.
   private void verifyMembers() throws LoweringRefusal {
     var member = catalog.members.get(road.name().text());
     boolean saved = member != null;
-    for (var name : List.of(RoadDetail.DETAIL, RoadDetail.SOLVED, RoadDetail.FORMATION)) {
+    require(!saved || member.junction() == junction, "changed participant kind");
+    var files =
+        junction
+            ? List.of(JunctionDetail.SOLVED, JunctionDetail.FORMATION)
+            : List.of(RoadDetail.DETAIL, RoadDetail.SOLVED, RoadDetail.FORMATION);
+    for (var name : files) {
       require(
           road.has(name) == saved,
           saved ? "missing " + name.text() : "saved " + name.text() + " has no ground record");
@@ -111,9 +150,28 @@ final class RoadHistory {
       return;
     }
 
-    ByteBuffer payload = road.dataFile(RoadDetail.DETAIL);
+    ByteBuffer payload = road.dataFile(primary);
+    var detail = verifySolution(payload);
+    require(detail.name().equals(road.name()), "wrong participant in saved solution");
+    catalog.verifyDetail(detail, payload, ground);
+    if (ByteBuffer.wrap(detail.namedType()).equals(road.digestOf(TYPE))) {
+      require(Arrays.equals(member.type(), ownType()), "type digest mismatch");
+    }
+  }
+
+  /// Check historical companions against the saved digests even when the design has moved.
+  private SavedParticipant verifySolution(ByteBuffer payload) throws LoweringRefusal {
+    if (junction) {
+      var detail = JunctionDetail.read(payload);
+      require(
+          ByteBuffer.wrap(detail.formationDigest())
+              .equals(road.dataFileDigest(JunctionDetail.FORMATION)),
+          "formation digest mismatch");
+      JunctionFiles.verify(detail, road.dataFile(JunctionDetail.FORMATION));
+      return SavedParticipant.of(detail);
+    }
+
     var detail = RoadDetail.read(payload);
-    require(detail.name().equals(road.name()), "wrong road in detail");
     require(
         ByteBuffer.wrap(detail.solvedDigest()).equals(road.dataFileDigest(RoadDetail.SOLVED)),
         "solved digest mismatch");
@@ -121,18 +179,16 @@ final class RoadHistory {
         ByteBuffer.wrap(detail.formationDigest()).equals(road.dataFileDigest(RoadDetail.FORMATION)),
         "formation digest mismatch");
     RoadFiles.verify(detail, road.dataFile(RoadDetail.SOLVED), road.dataFile(RoadDetail.FORMATION));
-    catalog.verifyDetail(detail, payload, ground);
-    if (ByteBuffer.wrap(detail.typeDigest()).equals(road.digestOf(TYPE))) {
-      require(Arrays.equals(member.type(), ownType()), "type digest mismatch");
-    }
+    return SavedParticipant.of(detail);
   }
 
-  /// An active road cannot simply disappear from the design. A retired member is safe to drop once
-  /// its last restoration or debt has settled, even if it supplied the previous anchor.
+  /// An active member cannot simply disappear from the design. A retired member is safe to drop
+  /// once its last restoration or debt has settled, even if it supplied the previous anchor.
   private void checkPeers() {
-    var present = new TreeSet<String>();
-    present.add(road.name().text());
-    problem.peers(new Name("road")).forEach(peer -> present.add(peer.name().text()));
+    var present = new TreeMap<String, Boolean>();
+    present.put(road.name().text(), junction);
+    participants.roads().forEach(peer -> present.put(peer.name().text(), false));
+    participants.junctions().forEach(peer -> present.put(peer.name().text(), true));
     var keepers = new TreeSet<String>();
     catalog
         .entries
@@ -151,7 +207,7 @@ final class RoadHistory {
         .entrySet()
         .removeIf(observation -> {
           var builder = observation.getValue();
-          if (present.contains(builder.text())) {
+          if (present.containsKey(builder.text())) {
             return false;
           }
           var entry = catalog.entries.get(observation.getKey());
@@ -170,25 +226,29 @@ final class RoadHistory {
         .entrySet()
         .removeIf(row -> {
           var name = row.getKey();
-          if (present.contains(name)) {
+          var member = row.getValue();
+          if (present.containsKey(name)) {
+            require(member.junction() == present.get(name), "changed kind for " + name);
             return false;
           }
           require(
-              row.getValue().removed()
-                  && row.getValue().footprint().isEmpty()
-                  && !keepers.contains(name),
-              "Road " + name + " is missing. Restore the element and use removal first.");
+              member.removed() && member.footprint().isEmpty() && !keepers.contains(name),
+              (member.junction() ? "Junction " : "Road ")
+                  + name
+                  + " is missing. Restore the element and use removal first.");
           return true;
         });
   }
 
-  /// Accept only the exact states recorded for current peer designs. A kit edit alone is invisible
-  /// through peers. The edited road checks its new states against the other accepted surfaces.
+  /// Check the accepted road surfaces against the visible road and type digests. A junction's own
+  /// digest can stay unchanged when a named road moves. Peers cannot read those named digests, so
+  /// use the current outline for junction geometry and keep its saved blocks only as handover
+  /// witnesses.
   Map<Name, Map<Position, BlockState>> surfaces(Set<Name> peers, List<Element> types) {
+    var result = new java.util.LinkedHashMap<Name, Map<Position, BlockState>>();
     var byName = new TreeMap<String, Element>();
     types.forEach(element -> byName.put(element.name().text(), element));
-    var result = new java.util.LinkedHashMap<Name, Map<Position, BlockState>>();
-    for (var peer : problem.peers(new Name("road"))) {
+    for (var peer : participants.roads()) {
       if (!peers.contains(peer.name())) {
         continue;
       }
@@ -233,16 +293,25 @@ final class RoadHistory {
           .blockState(Math.toIntExact(at.x()), Math.toIntExact(at.y()), Math.toIntExact(at.z()));
     } catch (IllegalStateException missing) {
       throw new Refusal(
-          new StopSubject(road.name(), new Name("line")),
+          new StopSubject(road.name(), new Name(junction ? "at" : "line")),
           at,
-          "The capture misses " + at + " for road " + road.name().text() + ".");
+          "The capture misses " + at + " for " + kind() + " " + road.name().text() + ".");
     }
+  }
+
+  private String kind() {
+    return junction ? "junction" : "road";
   }
 
   /// Resolve the full state behind the public history's original ID. An old deck can have different
   /// waterlogging from the block it covered, even with the very same ID.
   BlockState original(Position at) {
     BlockState current = captured(at);
+    // A former road edge has no station survey. Its first column still includes the ground
+    // beneath its deck, even where an earthwork has since filled or cut an unwritten layer.
+    if (junction && ground != null && ground.hasColumn(at)) {
+      return ground.original(at);
+    }
     String block = full.originalBlock(at);
     var entry = catalog.entries.get(at);
     if (entry != null && ground.original(at).block().equals(block)) {
@@ -293,8 +362,29 @@ final class RoadHistory {
 
   /// Use the same meeting decisions as the deck, including the other roads at a withdrawn column.
   RoadHandover meetings(RoadMeetings meetings, List<Element> types, int clearance) {
-    handover = new RoadHandover(problem, catalog, ground, full, meetings, types, clearance);
+    handover = new RoadHandover(participants, catalog, ground, full, meetings, types, clearance);
     return handover;
+  }
+
+  /// Give the keeper's kind even if it no longer has an active deck in the meeting.
+  private IllegalArgumentException keeperConflict(Position at, Name keeper) {
+    var member = catalog.members.get(keeper.text());
+    String owner = member != null && member.junction() ? "junction " : "road ";
+    String action = junction ? "Move junction " : "Move or narrow road ";
+    return new IllegalArgumentException(
+        "The block at ("
+            + at.x()
+            + ", "
+            + at.y()
+            + ", "
+            + at.z()
+            + ") is recorded by "
+            + owner
+            + keeper.text()
+            + ". "
+            + action
+            + road.name().text()
+            + " to leave the block in place.");
   }
 
   /// Include prior withdrawals and debts even when this road has moved away from the column.
@@ -305,18 +395,7 @@ final class RoadHistory {
       if (entry != null
           && !entry.keeper().equals(road.name())
           && (handover == null || !handover.covered(at))) {
-        throw new IllegalArgumentException(
-            "The block at ("
-                + at.x()
-                + ", "
-                + at.y()
-                + ", "
-                + at.z()
-                + ") is recorded by road "
-                + entry.keeper().text()
-                + ". Move or narrow road "
-                + road.name().text()
-                + " to leave the block in place.");
+        throw keeperConflict(at, entry.keeper());
       }
       writes.add(at);
     }
@@ -501,8 +580,11 @@ final class RoadHistory {
   List<StoreFile> save(ByteBuffer detail, Map<Position, Survey> stations) {
     require(temporary != null, "claim the finished selection first");
     try {
-      var accepted = RoadDetail.read(detail);
-      require(accepted.name().equals(road.name()), "wrong road in new detail");
+      var accepted =
+          junction
+              ? SavedParticipant.of(JunctionDetail.read(detail))
+              : SavedParticipant.of(RoadDetail.read(detail));
+      require(accepted.name().equals(road.name()), "wrong name in new ground anchor");
       var encoded = selected.encode(detail).data();
       var fresh = GroundFile.read(encoded, detail);
       // Only the 32-byte anchor digest and the checksum change between the two encodings.
@@ -548,7 +630,7 @@ final class RoadHistory {
             Element.class,
             road,
             (method, args) -> {
-              if (args != null && RoadDetail.DETAIL.equals(args[0])) {
+              if (args != null && primary.equals(args[0])) {
                 if (method.equals("has")) {
                   return bytes.isPresent();
                 }
@@ -571,7 +653,7 @@ final class RoadHistory {
               }
               return null;
             });
-    return GroundHistory.open(view, RoadDetail.DETAIL, GROUND, replaceable);
+    return GroundHistory.open(view, primary, GROUND, replaceable);
   }
 
   /// A null substitution means the call must reach the real problem or element unchanged.

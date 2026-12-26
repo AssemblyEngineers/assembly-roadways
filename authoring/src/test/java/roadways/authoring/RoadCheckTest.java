@@ -4260,7 +4260,12 @@ class RoadCheckTest {
               case "element" -> road();
               case "bounds" -> bounds;
               case "named" -> type();
-              case "peers" -> args[0].equals(new Name("road")) ? peerRoads : peerTypes;
+              case "peers" ->
+                  switch (((Name) args[0]).text()) {
+                    case "road" -> peerRoads;
+                    case "road_type" -> peerTypes;
+                    default -> List.of();
+                  };
               case "setting" -> setting(((Name) args[1]).text());
               case "world" -> world();
               case "builders" -> builders;
