@@ -355,20 +355,31 @@ class Roads(unittest.TestCase):
                          {at for at, (_, _, use, _) in band.items() if use == 1})
 
     def test_rail_takeover_at_the_end_of_a_bridge(self):
+        """Transfer a built railing while the original bridge keeps every one of its supports."""
         for built, order in ((True, ("west", "east")), (True, ("east", "west")),
                              (False, ("west", "east")), (False, ("east", "west"))):
             with self.subTest(built=built, order=order):
                 self.setUp()
                 self.bents_kit()
+                # The second bridge needs the shared end for its own abutment. Leave that end
+                # open from the start and keep the first bridge's bents at fixed stations.
+                (self.site / "open.ae").write_text(
+                    'bridge_type open_bents {\n'
+                    '  abutments = start\n'
+                    '  guides = [{ name = edge side = both }]\n'
+                    '  supports = [{ part = leg every = 12 spacing = fixed start = 6 side = both '
+                    'cap = cap cap_deep = 2 footing = footing }]\n'
+                    '  slots = [{ name = parapet follows = edge up = 1 }]\n'
+                    '}\n')
                 self.road([[12, 72, 40], [48, 72, 40]], name="west")
                 (self.site / "firstspan.ae").write_text(
-                    'bridge firstspan { carries = west type = std_bents kit = "kits/bents.aekit" }\n')
+                    'bridge firstspan { carries = west type = open_bents kit = "kits/bents.aekit" }\n')
                 self.stale(["west", "firstspan"])
                 if built:
                     self.build(self.plan())
                     self.stale(["west", "firstspan"])
                 (self.site / "firstspan.ae").write_text(
-                    'bridge firstspan { carries = west type = std_bents to = 35 kit = "kits/bents.aekit" }\n')
+                    'bridge firstspan { carries = west type = open_bents to = 35 kit = "kits/bents.aekit" }\n')
                 extra = ""
                 if order[0] == "east":
                     kit = self.site / "data/kits/other.aekit"
@@ -386,7 +397,7 @@ class Roads(unittest.TestCase):
                 offers = solve_stale(self.ae, self.site, self.inputs)
                 for name, offer in offers.items():
                     accept_offer(self.site, name, offer)
-                path = self.plan()
+                path = self.plan(["firstspan", "west"] if built else [])
                 self.build(path)
                 offers = solve_stale(self.ae, self.site, self.inputs)
                 for name, offer in offers.items():
