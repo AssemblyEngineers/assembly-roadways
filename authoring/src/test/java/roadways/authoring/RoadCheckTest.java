@@ -81,6 +81,8 @@ class RoadCheckTest {
   private final Set<Name> removedPeers = new HashSet<>();
   private long peerMinRadius;
   private List<RecordValue> peerMarks = List.of();
+  private final Map<Position, RoadMeeting.Witness> witnesses = new LinkedHashMap<>();
+  private final Map<Name, List<Position>> peerSteps = new LinkedHashMap<>();
   private List<RoadMeeting.Column> reported;
   private long rank;
   private boolean marking;
@@ -2183,6 +2185,381 @@ class RoadCheckTest {
     passes();
   }
 
+  @Test
+  void aWinningRoadCanRepaintTheBuiltBlockWithoutTakingItsClaim() {
+    var street = builtStreet();
+    passes();
+
+    claims = List.of(claim(MIDDLE, block("dirt"), Formation.Holding.HELD));
+    stopped("ground record belongs to street", MIDDLE, "line");
+
+    claims = List.of();
+    builders.clear();
+    stopped("Cannot verify", MIDDLE, "line");
+
+    builders.put(MIDDLE, new Builder(street, false));
+    witnesses.clear();
+    stopped("built by street", MIDDLE, "line");
+  }
+
+  @Test
+  void aRepaintedSlabWithDifferentPropertiesIsNotTheRecordedBlock() {
+    builtStreet();
+    var state = new BlockState("minecraft:stone_slab", Map.of("type", "bottom"));
+    capture.put(MIDDLE, state);
+    witnesses.put(MIDDLE, held("street", "street", state, false));
+    passes();
+
+    capture.put(MIDDLE, new BlockState("minecraft:stone_slab", Map.of("type", "top")));
+    stopped("built by street", MIDDLE, "line");
+    builders.clear();
+    stopped("Cannot verify", MIDDLE, "line");
+  }
+
+  @Test
+  void aBuilderMustBeAParticipantOrARecordedEarlierWriter() {
+    builtStreet();
+    peer("other", 0, 0, 0, List.of(new Position(7, 64, 7), new Position(8, 64, 7)));
+    builders.put(MIDDLE, new Builder(new Name("other"), false));
+    stopped("built by other", MIDDLE, "line");
+
+    builders.put(MIDDLE, new Builder(new Name("street"), false));
+    peerDecks.remove(new Name("street"));
+    passes();
+
+    peerRoads.clear();
+    stopped("built by street", MIDDLE, "line");
+  }
+
+  @Test
+  void theKeeperKeepsTheOriginalAfterLosingToTwoRoads() {
+    crossing("avenue", 0, 1, 0, 64);
+    crossing("boulevard", 0, 2, 0, 64);
+    report("boulevard");
+    parts.remove(MIDDLE);
+    witnesses.put(MIDDLE, held("road", "avenue", WALL, false));
+    claims = List.of(claim(MIDDLE, block("dirt"), Formation.Holding.HELD));
+    passes();
+
+    claims = List.of();
+    stopped("lost its claim", MIDDLE, "line");
+
+    claims = List.of(claim(MIDDLE, block("grass_block"), Formation.Holding.HELD));
+    stopped("different original block", MIDDLE, "line");
+  }
+
+  @Test
+  void aPreservedTransferRequiresItsExactStateAndParticipatingSuccessor() {
+    var street = builtStreet();
+    builders.clear();
+    var old = new Name("old");
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            street, street, block("dirt"), WALL, block("dirt"), null, old, street, WALL, false));
+    passes();
+
+    builders.put(MIDDLE, new Builder(new Name("house"), false));
+    stopped("built by house", MIDDLE, "line");
+
+    builders.clear();
+    capture.put(MIDDLE, new BlockState("minecraft:bricks", Map.of("changed", "true")));
+    stopped("Cannot verify", MIDDLE, "line");
+
+    capture.put(MIDDLE, WALL);
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            street,
+            street,
+            block("dirt"),
+            WALL,
+            block("dirt"),
+            null,
+            old,
+            new Name("absent"),
+            WALL,
+            false));
+    stopped("Cannot verify", MIDDLE, "line");
+  }
+
+  @Test
+  void anEarlierBuilderNeedsBothTheLiveAnswerAndTheWitnessedState() {
+    var street = builtStreet();
+    var earlier = new Name("earlier");
+    peer("earlier", 0, 0, 0, List.of(new Position(7, 64, 7), new Position(8, 64, 7)));
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            street,
+            street,
+            block("dirt"),
+            block("stone"),
+            WALL,
+            null,
+            null,
+            null,
+            null,
+            false,
+            earlier));
+    builders.put(MIDDLE, new Builder(earlier, false));
+    passes();
+
+    builders.clear();
+    stopped("Cannot verify", MIDDLE, "line");
+
+    builders.put(MIDDLE, new Builder(earlier, false));
+    capture.put(MIDDLE, block("stone"));
+    stopped("built by earlier", MIDDLE, "line");
+  }
+
+  @Test
+  void aSettledWallNeedsItsExactPropertiesAndPositiveBuilder() {
+    var street = builtStreet();
+    var wall = new BlockState("minecraft:stone_brick_wall", Map.of("north", "none"));
+    var settled = new BlockState("minecraft:stone_brick_wall", Map.of("north", "low"));
+    capture.put(MIDDLE, settled);
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            street,
+            street,
+            block("dirt"),
+            wall,
+            wall,
+            wall,
+            null,
+            null,
+            null,
+            false,
+            street,
+            settled));
+    passes();
+
+    capture.put(MIDDLE, new BlockState("minecraft:stone_brick_wall", Map.of("north", "tall")));
+    stopped("built by street", MIDDLE, "line");
+    capture.put(MIDDLE, settled);
+    builders.clear();
+    stopped("Cannot verify", MIDDLE, "line");
+
+    own = Set.of(MIDDLE);
+    stopped("Cannot verify", MIDDLE, "line");
+    var road = new Name("road");
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            street,
+            street,
+            block("dirt"),
+            wall,
+            wall,
+            wall,
+            null,
+            null,
+            null,
+            false,
+            road,
+            settled));
+    stopped("Cannot verify", MIDDLE, "line");
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            street, road, block("dirt"), WALL, WALL, WALL, null, null, null, false, road, settled));
+    stopped("Cannot verify", MIDDLE, "line");
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            street, road, block("dirt"), wall, wall, wall, null, null, null, false, road, settled));
+    passes();
+  }
+
+  @Test
+  void aTransferDoesNotExtendToSettledProperties() {
+    var street = builtStreet();
+    var old = new Name("old");
+    peer("old", 0, 0, 0, List.of(new Position(7, 64, 7), new Position(8, 64, 7)));
+    var wall = new BlockState("minecraft:stone_brick_wall", Map.of("north", "none"));
+    var settled = new BlockState("minecraft:stone_brick_wall", Map.of("north", "low"));
+    capture.put(MIDDLE, settled);
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            street,
+            street,
+            block("dirt"),
+            wall,
+            wall,
+            wall,
+            old,
+            street,
+            wall,
+            false,
+            old,
+            settled));
+    builders.put(MIDDLE, new Builder(old, false));
+    stopped("built by old", MIDDLE, "line");
+    builders.clear();
+    stopped("Cannot verify", MIDDLE, "line");
+    capture.put(MIDDLE, wall);
+    passes();
+  }
+
+  @Test
+  void theKeeperCanClearAnOldRailingAboveTheWinningDeck() {
+    var rail = above(MIDDLE, 1);
+    crossing("avenue", 0, 1, 0, 64);
+    report("avenue");
+    parts.remove(MIDDLE);
+    capture.put(rail, WALL);
+    builders.put(rail, new Builder(new Name("avenue"), false));
+    witnesses.put(
+        rail,
+        new RoadMeeting.Witness(
+            new Name("road"), new Name("avenue"), AIR, WALL, AIR, null, null, null, null, true));
+    claims = List.of(claim(rail, AIR, Formation.Holding.GIVING_BACK));
+    clears.add(new Form.Clear(new Box(rail, rail)));
+    passes();
+
+    peerSteps.put(new Name("avenue"), List.of(rail));
+    stopped("writes a column owned by avenue", rail, "line");
+  }
+
+  @Test
+  void aDifferentKeeperMustRestoreTheOldObstruction() {
+    var rail = above(MIDDLE, 1);
+    var street = builtStreet();
+    capture.put(rail, WALL);
+    builders.put(rail, new Builder(street, false));
+    witnesses.put(rail, held("street", "street", WALL, true));
+    passes();
+
+    clears.add(new Form.Clear(new Box(rail, rail)));
+    stopped("Only street can restore", rail, "line");
+
+    clears.clear();
+    builders.remove(rail);
+    stopped("blocks the lane", rail, "type");
+  }
+
+  @Test
+  void aRetirementCannotCoverAWinnersBaseOrItsActualStep() {
+    builtStreet();
+    witnesses.put(MIDDLE, held("street", "street", WALL, true));
+    stopped("give back a covered cell", MIDDLE, "line");
+
+    witnesses.clear();
+    var step = above(MIDDLE, 1);
+    parts.put(step, part(SpatialClass.SURFACE, "step", block("stone_slab")));
+    witnesses.put(step, held("street", "street", WALL, true));
+    stopped("give back a covered cell", step, "line");
+  }
+
+  @Test
+  void onlyTheKeeperCanRestoreAnExactOriginalOverItsOwnPriorClear() {
+    remove = true;
+    corners = List.of();
+    reported = List.of();
+    parts.clear();
+    var road = new Name("road");
+    var original = new BlockState("minecraft:tall_grass", Map.of("half", "upper"));
+    var earth = new Role(new RoleName("roadways:earth"), SpatialClass.EARTH, Scope.UNSCOPED);
+    parts.put(MIDDLE, Part.earth(earth, "restore", original, Firmness.YIELDING));
+    claims = List.of(claim(MIDDLE, original, Formation.Holding.GIVING_BACK));
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(road, road, original, AIR, original, AIR, null, null, null, true));
+    passes();
+
+    capture.put(MIDDLE, block("cave_air"));
+    stopped("Cannot verify", MIDDLE, "line");
+    capture.put(MIDDLE, AIR);
+    builders.put(MIDDLE, new Builder(new Name("house"), false));
+    stopped("built by house", MIDDLE, "line");
+    builders.clear();
+
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(road, new Name("street"), original, AIR, original, AIR, null, null, null, true));
+    stopped("Cannot verify", MIDDLE, "line");
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(road, null, original, AIR, original, AIR, null, null, null, true));
+    passes();
+    claims = List.of();
+    stopped("recorded original", MIDDLE, "line");
+    claims = List.of(claim(MIDDLE, original, Formation.Holding.OWED));
+    stopped("recorded original", MIDDLE, "line");
+    parts.clear();
+    clears.add(new Form.Clear(new Box(MIDDLE, MIDDLE)));
+    passes();
+  }
+
+  @Test
+  void aPriorClearIsNotPermissionToPaveOverTheVacantCell() {
+    report("road");
+    var road = new Name("road");
+    var original = block("dirt");
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(road, road, original, AIR, original, AIR, null, null, null, false));
+    claims = List.of(claim(MIDDLE, original, Formation.Holding.HELD));
+    stopped("Cannot verify", MIDDLE, "line");
+  }
+
+  @Test
+  void aRemovedKeeperReturnsTheExactOriginalAsYieldingEarth() {
+    remove = true;
+    corners = List.of();
+    reported = List.of();
+    parts.clear();
+    capture.put(MIDDLE, WALL);
+    own = Set.of(MIDDLE);
+    witnesses.put(MIDDLE, held("road", "road", WALL, true));
+    var dirt = block("dirt");
+    claims = List.of(claim(MIDDLE, dirt, Formation.Holding.GIVING_BACK));
+    var earth = new Role(new RoleName("roadways:earth"), SpatialClass.EARTH, Scope.UNSCOPED);
+    parts.put(MIDDLE, Part.earth(earth, "restore", dirt, Firmness.YIELDING));
+    passes();
+
+    parts.put(MIDDLE, Part.earth(earth, "restore", dirt, Firmness.FIRM));
+    stopped("recorded original", MIDDLE, "line");
+
+    parts.put(MIDDLE, Part.earth(earth, "restore", block("stone"), Firmness.YIELDING));
+    stopped("recorded original", MIDDLE, "line");
+  }
+
+  private Name builtStreet() {
+    crossing("street", 1, 0, 0, 64);
+    report("road");
+    var name = new Name("street");
+    capture.put(MIDDLE, WALL);
+    builders.put(MIDDLE, new Builder(name, false));
+    witnesses.put(MIDDLE, held("street", "street", WALL, false));
+    return name;
+  }
+
+  private static RoadMeeting.Witness held(
+      String keeper, String writer, BlockState target, boolean retired) {
+    var original = block("dirt");
+    return new RoadMeeting.Witness(
+        new Name(keeper),
+        new Name(writer),
+        original,
+        target,
+        original,
+        null,
+        null,
+        null,
+        null,
+        retired);
+  }
+
+  private static Formation.Claim claim(
+      Position at, BlockState original, Formation.Holding holding) {
+    return new Formation.Claim(
+        (int) at.x(), (int) at.z(), (int) at.y(), (int) at.y(), original, holding);
+  }
+
   private void report(String owner) {
     var target = new Name("road");
     reported =
@@ -2540,7 +2917,7 @@ class RoadCheckTest {
                 forms,
                 declared,
                 new Formation.Decoded(rows, List.of(), claims),
-                new RoadMeeting(reported, peerDecks, peerSurfaces, guardedClears))
+                new RoadMeeting(reported, peerDecks, peerSurfaces, guardedClears, witnesses, peerSteps))
             : rows.isEmpty() && claims.isEmpty()
                 ? RoadCheck.check(problem(forms), forms, declared)
                 : RoadCheck.check(

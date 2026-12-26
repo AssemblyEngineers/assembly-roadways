@@ -27,9 +27,9 @@ final class MeetingCheck {
   private static final Name TYPE = new Name("type");
   private static final Name RANK = new Name("rank");
 
-  private record Deck(Name road, long rank, Position base, RoadLanes.Strip strip) {
+  private record Deck(Name road, long rank, Position base, RoadLanes.Strip strip, boolean step) {
     Position top() {
-      return new Position(base.x(), base.y() + strip.raise(), base.z());
+      return new Position(base.x(), base.y() + strip.raise() + (step ? 1 : 0), base.z());
     }
 
     boolean outranks(Deck other) {
@@ -57,6 +57,7 @@ final class MeetingCheck {
   private final Map<Position, Deck> winners = new LinkedHashMap<>();
   private final Map<Name, Map<Position, Deck>> approaches = new LinkedHashMap<>();
   private final Map<Position, List<Deck>> joins = new LinkedHashMap<>();
+  private final Map<Name, Element> roadPeers = new LinkedHashMap<>();
 
   MeetingCheck(
       Problem problem,
@@ -94,13 +95,12 @@ final class MeetingCheck {
         }
       }
     }
-    if (records.isEmpty()) {
-      return null;
-    }
-
     var peerFailure = readPeers();
     if (peerFailure != null) {
       return peerFailure;
+    }
+    if (records.isEmpty()) {
+      return null;
     }
     for (var at : cells.keySet()) {
       writes.computeIfAbsent(plan(at), _ -> new ArrayList<>()).add(at);
@@ -112,7 +112,8 @@ final class MeetingCheck {
             .integerOrDefault();
     for (var entry : records.entrySet()) {
       var column = entry.getKey();
-      var target = new Deck(road, rank, entry.getValue().at(), lanes.footprint().get(column));
+      var target =
+          new Deck(road, rank, entry.getValue().at(), lanes.footprint().get(column), false);
       var failure = elect(column, target, clear);
       if (failure != null) {
         return failure;
@@ -136,6 +137,7 @@ final class MeetingCheck {
       types.put(type.name(), type);
     }
     for (var peer : problem.peers(new Name("road"))) {
+      roadPeers.put(peer.name(), peer);
       var remove = new Name("remove");
       if (peer.has(remove) && peer.choice(remove) == 1) {
         continue;
@@ -157,34 +159,65 @@ final class MeetingCheck {
                 + peer.name().text()
                 + ". Check both lines and solve again.");
       }
-      var columns = new LinkedHashMap<Position, Deck>();
-      long rank = rank(type);
-      for (var at : positions) {
-        var column = plan(at);
-        var strip = footprint.get(column);
-        if (strip == null || columns.containsKey(column)) {
-          return stop(
-              at,
-              "The deck of "
-                  + peer.name().text()
-                  + " has an extra or duplicate column. Check the lines and solve again.");
-        }
-        columns.put(column, new Deck(peer.name(), rank, at, strip));
+      var failure = indexPeer(peer, type, positions, footprint);
+      if (failure != null) {
+        return failure;
       }
-      for (var column : footprint.keySet()) {
-        if (!columns.containsKey(column)) {
-          var at = new Position(column.x(), peer.positions(LINE).getFirst().y(), column.z());
-          return stop(
-              at,
-              "The deck of "
-                  + peer.name().text()
-                  + " omits a column. Check the lines and solve again.");
-        }
+    }
+    return null;
+  }
+
+  /// Match the peer's bare heights to the independently walked band, then index its full deck.
+  private Stop indexPeer(Element peer, Element type, List<Position> positions, Map<Position, RoadLanes.Strip> footprint) {
+    var columns = new LinkedHashMap<Position, Deck>();
+    long rank = rank(type);
+    for (var at : positions) {
+      var column = plan(at);
+      var strip = footprint.get(column);
+      if (strip == null || columns.containsKey(column)) {
+        return stop(
+            at,
+            "The deck of "
+                + peer.name().text()
+                + " has an extra or duplicate column. Check the lines and solve again.");
       }
-      approaches.put(peer.name(), columns);
-      for (var entry : columns.entrySet()) {
-        peers.computeIfAbsent(entry.getKey(), _ -> new ArrayList<>()).add(entry.getValue());
+      columns.put(column, new Deck(peer.name(), rank, at, strip, false));
+    }
+    for (var column : footprint.keySet()) {
+      if (!columns.containsKey(column)) {
+        var at = new Position(column.x(), peer.positions(LINE).getFirst().y(), column.z());
+        return stop(
+            at,
+            "The deck of "
+                + peer.name().text()
+                + " omits a column. Check the lines and solve again.");
       }
+    }
+    var stepFailure = addSteps(peer.name(), columns);
+    if (stepFailure != null) {
+      return stepFailure;
+    }
+    approaches.put(peer.name(), columns);
+    for (var entry : columns.entrySet()) {
+      peers.computeIfAbsent(entry.getKey(), _ -> new ArrayList<>()).add(entry.getValue());
+    }
+    return null;
+  }
+
+  /// Only the one extra layer above the raised strip can be a peer's climbing step.
+  private Stop addSteps(Name name, Map<Position, Deck> columns) {
+    for (var at : evidence.peerSteps().getOrDefault(name, List.of())) {
+      var column = plan(at);
+      var deck = columns.get(column);
+      if (deck == null || deck.step() || at.y() != deck.top().y() + 1) {
+        return stop(
+            at,
+            "The step of "
+                + name.text()
+                + " does not match its deck. "
+                + "Check the line and strip raises and solve again.");
+      }
+      columns.put(column, new Deck(name, deck.rank(), deck.base(), deck.strip(), true));
     }
     return null;
   }
@@ -277,8 +310,8 @@ final class MeetingCheck {
     if (!winner.road().equals(road)) {
       for (var at : writes.getOrDefault(column, List.of())) {
         var cell = cells.get(at);
-        boolean restoring = at.y() > winner.top().y() && restoration.test(at, cell);
-        if (!restoring && !vegetationClear(column, at, cell, winner, clear)) {
+        if (covers(at) || !(restoration.test(at, cell)
+            || vegetationClear(column, at, cell, winner, clear))) {
           return stop(
               at,
               "The road writes a column owned by "
@@ -367,6 +400,56 @@ final class MeetingCheck {
     return winner.road().equals(road)
         ? lanes.tops().getOrDefault(column, winner.top())
         : winner.top();
+  }
+
+  /// Only the elected deck occupies its layers. A separate pass-over can cover another height in
+  /// the same column. A moved or removed road may have no current column at a former meeting.
+  boolean covers(Position at) {
+    var column = plan(at);
+    var winner = winners.get(column);
+    if (winner != null && at.y() >= winner.base().y() && at.y() <= top(column).y()) {
+      return true;
+    }
+    var nearby = peers.getOrDefault(column, List.of());
+    for (var candidate : nearby) {
+      if (joins.getOrDefault(column, List.of()).contains(candidate)) {
+        continue;
+      }
+      if (at.y() >= candidate.base().y()
+          && at.y() <= candidate.top().y()
+          && winsAmongPeers(candidate, nearby)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  boolean writesDeck(Position at) {
+    var column = plan(at);
+    var winner = winners.get(column);
+    return winner != null
+        && road.equals(winner.road())
+        && at.y() >= winner.base().y()
+        && at.y() <= top(column).y();
+  }
+
+  boolean joins(Position at, Name name) {
+    for (var peer : joins.getOrDefault(plan(at), List.of())) {
+      if (peer.road().equals(name) && at.y() >= peer.base().y() && at.y() <= peer.top().y()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  boolean roadExists(Name name) {
+    return road.equals(name) || roadPeers.containsKey(name);
+  }
+
+  boolean departing(Name name) {
+    var peer = roadPeers.get(name);
+    var remove = new Name("remove");
+    return peer != null && peer.has(remove) && peer.choice(remove) == 1;
   }
 
   /// The winning top has to meet each peer's drive approaches within one step. Where the approach

@@ -20,7 +20,10 @@ from proof import terrain
 
 def columns(payload):
     """Read the saved decisions independently of the solver and of the plan's owner labels."""
-    stream = BytesIO(payload)
+    return read_columns(BytesIO(payload))
+
+
+def read_columns(stream):
 
     def word():
         return struct.unpack(">i", stream.read(4))[0]
@@ -50,6 +53,38 @@ def columns(payload):
         use = stream.read(1)[0]
         token()
         yield (x, z), (name, y, use, token())
+
+
+def handover(payload):
+    """Read the proposed cells and claims by elevation, using the wire order x, z, y."""
+    stream = BytesIO(payload)
+    list(read_columns(stream))
+
+    def word():
+        return struct.unpack(">i", stream.read(4))[0]
+
+    def token():
+        return stream.read(stream.read(1)[0]).decode("ascii")
+
+    def state():
+        block = token()
+        return block, {token(): token() for _ in range(word())}
+
+    def position():
+        x, z, y = struct.unpack(">iii", stream.read(12))
+        return x, y, z
+
+    cells = {}
+    for _ in range(word()):
+        at = position()
+        action = stream.read(1)[0]
+        token()
+        cells[at] = action, state(), state()
+    claims = {}
+    for _ in range(word()):
+        at = position()
+        claims[at] = stream.read(1)[0], state()
+    return cells, claims
 
 
 def put(snapshot, at, block, **properties):
@@ -108,8 +143,10 @@ class Roads(unittest.TestCase):
             f"road {name} {{ line = {line} {bends} width = {width} type = {kind} {extra} }}\n")
 
     def solve(self, name="lane", stop=False, design=None):
-        result = run(self.ae, self.site, "solve", name, "--component", "roadways",
-                     "--solver", "road", *self.inputs, expect=int(stop))[-1]["result"]
+        event = run(self.ae, self.site, "solve", name, "--component", "roadways",
+                    "--solver", "road", *self.inputs, expect=int(stop))[-1]
+        result = event["result"]
+        self.assertIsNotNone(result, event)
         if stop:
             self.assertEqual(result["outcome"], "stopped")
             self.assertIsNone(result["edit"])
@@ -680,15 +717,205 @@ road_type raised { strips = [{ name = only use = edge paint = curb up = 1 }] }
         self.assertIn("west must be a road_type", self.solve("east", stop=True))
         self.assertTrue(all(row[3] == "west" for _, row in columns(self.payloads("west")[0])))
 
-    def test_failed_handover_preserves_built_ground(self):
-        self.road([[16, 65, 40], [64, 65, 40]], name="west")
+    def test_a_new_lane_takes_a_built_street_column(self):
+        self.road([[16, 65, 40], [64, 65, 40]], 13, "std_street", name="west")
         self.solve("west")
         self.build(self.plan())
-        previous = self.payloads("west")
-        self.road([[40, 65, 16], [40, 65, 64]], name="east")
-        self.assertIn("handover", self.solve("west", stop=True))
-        self.assertIn("west", self.solve("east", stop=True))
-        self.assertEqual(previous, self.payloads("west"))
+        self.road([[40, 65, 16], [40, 65, 40]], name="east")
+        self.solve("west")
+        self.solve("east")
+        self.check_handover("west", "east", (40, 65, 34))
+        self.build(self.plan())
+        capture = self.capture()
+        self.assertEqual(read(capture, (40, 65, 34))["block"], "minecraft:gray_concrete")
+        self.assertEqual(read(capture, (40, 66, 34))["block"], "minecraft:air")
+        self.assertEqual(read(capture, (40, 66, 46))["block"], "minecraft:smooth_stone")
+
+    def check_handover(self, keeper, writer, at):
+        kept, claims = handover(self.payloads(keeper)[0])
+        placed, foreign = handover(self.payloads(writer)[0])
+        self.assertNotIn(at, kept)
+        self.assertEqual(claims[at], (0, ("minecraft:air", {})))
+        self.assertEqual(placed[at][0], 0)
+        self.assertNotIn(at, foreign)
+        self.assertEqual(self.payloads(writer)[3][:5], b"AERG\x03")
+
+    def street_and_lane(self, y=65, fitted=False):
+        """Build both roads and accept their settled history before changing either line."""
+        self.road([[16, y, 40], [64, y, 40]], 13, "std_street", name="west")
+        self.road([[40, y, 12], [40, y, 40]])
+        names = ["lane", "west"]
+        if fitted:
+            (self.site / "grade.ae").write_text(
+                "earthwork grade { areas = [{ box = { min = [5,48,5] max = [90,84,81] } }] "
+                "cut_slope = 1 fill_slope = 1 replant = none fits = [lane, west] }\n")
+            names.append("grade")
+        self.stale(names)
+        self.build(self.plan())
+        self.stale(names)
+        self.settled(names)
+        return names
+
+    def move_mouth(self, y):
+        names = self.street_and_lane(y, fitted=True)
+        self.road([[46, y, 12], [46, y, 40]])
+        self.stale(names)
+        path = self.plan()
+        cells = planned_cells(path)
+        places = [tuple(c["at"]) for c in cells]
+        self.assertEqual(len(places), len(set(places)))
+        self.build(path)
+        capture = self.capture()
+        self.assertEqual(read(capture, (40, y + 1, 34))["block"], "minecraft:smooth_stone")
+        self.assertEqual(read(capture, (46, y + 1, 34))["block"], "minecraft:air")
+        self.assertEqual(read(capture, (46, y, 34))["block"], "minecraft:gray_concrete")
+        self.stale(names)
+        self.settled(names)
+
+        self.road([[46, y, 12], [46, y, 22]])
+        self.stale(names)
+        self.build(self.plan())
+        self.stale(names)
+        self.settled(names)
+        final = self.capture()
+        self.assertEqual(read(final, (46, y + 1, 34))["block"], "minecraft:smooth_stone")
+        initial = terrain.capture("level")
+        for height in range(61, 71):
+            self.assertEqual(read(final, (46, height, 26)), read(initial, (46, height, 26)))
+
+    def test_move_mouth_on_fill(self):
+        self.move_mouth(67)
+
+    def test_move_mouth_in_cut(self):
+        self.move_mouth(63)
+
+    def test_handover_in_both_orders_with_an_unapplied_move(self):
+        self.street_and_lane()
+        self.road([[46, 65, 12], [46, 65, 40]])
+        self.solve("west")
+        self.solve("lane")
+        self.plan()
+        self.road([[52, 65, 12], [52, 65, 40]])
+        self.solve("lane")
+        self.solve("west")
+        self.build(self.plan())
+        capture = self.capture()
+        self.assertEqual(read(capture, (40, 66, 34))["block"], "minecraft:smooth_stone")
+        self.assertEqual(read(capture, (46, 66, 34))["block"], "minecraft:smooth_stone")
+        self.assertEqual(read(capture, (52, 66, 34))["block"], "minecraft:air")
+
+    def test_handover_refuses_a_player_block(self):
+        self.street_and_lane()
+        capture = self.capture()
+        put(capture, (46, 65, 34), "oak_planks")
+        self.save(capture)
+        self.road([[46, 65, 12], [46, 65, 40]])
+        before = self.payloads("west")
+        self.assertIn("minecraft:oak_planks", self.solve(stop=True))
+        self.assertEqual(before, self.payloads("west"))
+        self.assertEqual(read(self.capture(), (46, 65, 34))["block"], "minecraft:oak_planks")
+
+    def test_handover_refuses_missing_builder_evidence(self):
+        self.street_and_lane()
+        self.road([[46, 65, 12], [46, 65, 40]])
+        before = self.payloads("west")
+        # Receipts naming a missing index must trigger the Engine's own refusal.
+        (self.site / "index").rename(self.site / "unavailable")
+        event = run(self.ae, self.site, "solve", "lane", "--component", "roadways",
+                    "--solver", "road", *self.inputs, expect=1)[-1]
+        self.assertIsNone(event["result"], event)
+        self.assertIn(("AE5003", "inconsistent"),
+                      [(f["code"], f["cause"]) for f in event["findings"]], event)
+        self.assertEqual(before, self.payloads("west"))
+
+        # An imported capture with neither the ownership index nor receipts reaches the worker.
+        (self.site / "receipts").rename(self.site / "old_receipts")
+        self.assertIn("builder evidence", self.solve(stop=True))
+        self.assertEqual(before, self.payloads("west"))
+
+    def test_third_road_takes_the_same_block_twice(self):
+        self.road([[16, 65, 40], [64, 65, 40]], 13, "std_street", name="west")
+        self.solve("west")
+        self.build(self.plan())
+        self.road([[40, 65, 12], [40, 65, 40]])
+        self.solve()
+        self.solve("west")
+        self.build(self.plan())
+        kit = self.site / "data/kits/north.aekit"
+        kit.parent.mkdir(parents=True)
+        plain = (Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_text()
+        kit.write_text(plain.replace("minecraft:gray_concrete", "minecraft:stone_bricks"))
+        self.road([[40, 65, 12], [40, 65, 40]], 7, "std_ramp", name="north",
+                  extra='kit = "kits/north.aekit"')
+        self.stale(["lane", "north", "west"])
+        self.check_handover("west", "north", (40, 65, 34))
+        self.solve("north")
+        self.build(self.plan(["lane", "west"]))
+        self.assertEqual(read(self.capture(), (40, 65, 34))["block"], "minecraft:stone_bricks")
+        self.road([], name="north", extra="remove = yes")
+        self.stale(["lane", "north", "west"])
+        path = self.plan(["north"])
+        # The ramp outranked the street's drive and curbs. The remaining lane loses both.
+        west = [cell for cell in planned_cells(path)
+                if cell.get("owner", {}).get("element") == "west" and cell["kind"] != "confirm"]
+        actual = [(tuple(cell["at"]), cell["from"]["block"], cell["to"]["block"]) for cell in west]
+        expected = [
+            ((x, 65, z), "minecraft:stone_bricks", "minecraft:gray_concrete")
+            for x in range(38, 43) for z in range(37, 41)
+        ]
+        expected.extend(
+            ((x, 65, 36), "minecraft:light_gray_concrete", "minecraft:polished_andesite")
+            for x in (37, 43)
+        )
+        self.assertCountEqual(actual, expected)
+        self.build(path)
+        self.assertEqual(read(self.capture(), (40, 65, 34))["block"], "minecraft:gray_concrete")
+
+    def test_raised_rail_and_plant_are_returned_by_the_first_keeper(self):
+        (self.site / "border.ae").write_text(
+            "road_type border { strips = ["
+            "{ name = rail use = edge width = 1 up = 1 paint = railing }, "
+            "{ name = lane use = drive paint = asphalt }, "
+            "{ name = path use = walk width = 1 up = 1 paint = sidewalk }] }\n")
+        capture = self.capture()
+        put(capture, (40, 65, 37), "tall_grass", half="lower")
+        put(capture, (40, 66, 37), "tall_grass", half="upper")
+        self.save(capture)
+        self.road([[16, 65, 40], [64, 65, 40]], 7, "border", name="west")
+        self.solve("west")
+        self.build(self.plan())
+        self.road([[40, 65, 12], [40, 65, 40]])
+        self.solve()
+        self.solve("west")
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), (40, 66, 37))["block"], "minecraft:air")
+        self.road([], name="west", extra="remove = yes")
+        self.road([], extra="remove = yes")
+        self.stale(["lane", "west"])
+        self.build(self.plan())
+        for height in (65, 66):
+            self.assertEqual(read(self.capture(), (40, height, 37)), read(capture, (40, height, 37)))
+
+    def test_unchanged_adoption_survives_removal_of_the_old_name(self):
+        line = [[16, 65, 20], [36, 65, 20]]
+        self.road(line)
+        self.solve()
+        self.build(self.plan())
+        self.road(line, extra="remove = yes")
+        self.road(line, name="west")
+        self.solve("west")
+        self.solve()
+        self.solve("west")
+        self.settled(["lane", "west"])
+        _, claims = handover(self.payloads("west")[0])
+        self.assertEqual(claims[20, 65, 20], (0, ("minecraft:air", {})))
+        (self.site / "lane.ae").unlink()
+        for member in ROAD_MEMBERS:
+            (self.site / "data/solved" / ("lane." + member)).unlink()
+        self.road([[16, 65, 30], [36, 65, 30]], name="west")
+        self.solve("west")
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), (20, 65, 20))["block"], "minecraft:air")
 
     def test_climbing_bend_and_fitted_earthwork(self):
         def street(middle):

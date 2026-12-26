@@ -56,5 +56,8 @@ tasks.register('roadTest', Exec) {
     description = 'Solve, build, move and remove standing roads in private offline sites.'
     dependsOn 'fixtureSite'
     commandLine python + ['tests/roads.py', runtime, site.get().asFile]
+    if (providers.gradleProperty('roadTests').isPresent()) {
+        args providers.gradleProperty('roadTests').get().split(',') as List
+    }
 }
 tasks.check { dependsOn 'fixtureTests', 'fixtureTest', 'roadTest' }
