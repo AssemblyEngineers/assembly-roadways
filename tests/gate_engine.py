@@ -140,7 +140,9 @@ class Session:
         record["writes"] = [{"at": at, "to": state} for at, state in writes.items()]
         if step.meeting:
             initial = self.snapshot(self.result["start"])
-            record["decisions"] = step.meeting.decisions(self.site, before, directory, initial)
+            previous = self.result["steps"][-2]["verified"]["settled"]["decisions"] \
+                if len(self.result["steps"]) > 1 else None
+            record["decisions"] = step.meeting.decisions(self.site, before, directory, initial, previous)
         self.checkpoint()
         applied = self.finished("apply", plan["plan_id"], *self.server.target())
         record["receipt"] = applied["receipt_id"]
