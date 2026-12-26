@@ -143,11 +143,16 @@ outside those limits stops the solve and names the stretch.
 
 The fill and cut counts estimate the change from the original bearing surface to the pin
 one block below the deck in each column. They use the first survey at stations and the
-saved column runs elsewhere. Earthworks also grades the surroundings. If the review says
-the road needs an earthwork, list the road in its `fits` and solve it after accepting the
-road. Without that work, a deck above ground can remain in the air with only warning
-`AE4091`. Plan against the same capture. After the build, solve again against the new
-capture and ownership index.
+saved column runs elsewhere. Cut includes the blocks the deck replaces, up through any
+raised strip or step. The review shows how many of the cut blocks the deck replaces.
+A road flush with the ground can replace the topsoil without an earthwork. A road one
+block above the ground already rests on it.
+
+The road needs an earthwork if there is a gap below the deck or ground above its highest
+layer in any column. List the road in the earthwork's `fits` and solve it after accepting
+the road. Earthworks also grades the surroundings. Without that work, an unsupported deck
+can remain in the air with only warning `AE4091`. Plan against the same capture. After the
+build, solve again against the new capture and ownership index.
 
 The solver clears trees and plants by Earthworks' rules. It records both halves of a
 two-block plant when the deck covers the lower half. Covering the upper half alone
