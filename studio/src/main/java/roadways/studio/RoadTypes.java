@@ -46,9 +46,11 @@ final class RoadTypes implements Contributions.ElementPictures {
   /// can be a design, and only the site's own site.ae is reserved.
   private void scan(SiteFiles files, String root) throws Exception {
     var pending = new ArrayDeque<String>();
+    var visited = new TreeSet<String>();
     pending.add(root);
     while (!pending.isEmpty()) {
       String parent = pending.removeFirst();
+      String prefix = parent.isEmpty() ? "" : parent + "/";
       List<String> entries;
       try {
         entries = files.list(parent);
@@ -57,12 +59,16 @@ final class RoadTypes implements Contributions.ElementPictures {
       }
       for (String entry : entries) {
         if (Thread.interrupted()) throw new InterruptedException();
+        // Studio resolves links before listing. A canonical child outside this directory
+        // cannot belong to the requested subtree, even when the entry itself ends in .ae.
+        if (!entry.startsWith(prefix) || entry.length() == prefix.length() || !visited.add(entry))
+          continue;
         String relative = root.isEmpty() ? entry : entry.substring(root.length() + 1);
         if (skip(relative, root.isEmpty())) continue;
         if (entry.endsWith(".ae")) {
           readEntry(files, entry, !root.isEmpty(), pending);
-        } else if (entry.indexOf('/', parent.isEmpty() ? 0 : parent.length() + 1) < 0
-            && !entry.substring(parent.isEmpty() ? 0 : parent.length() + 1).startsWith(".")) {
+        } else if (entry.indexOf('/', prefix.length()) < 0
+            && !entry.substring(prefix.length()).startsWith(".")) {
           pending.add(entry);
         }
       }
@@ -85,7 +91,6 @@ final class RoadTypes implements Contributions.ElementPictures {
     try {
       text = shipped ? files.readText(entry) : files.readDesignText(entry);
     } catch (java.io.IOException unreadable) {
-      files.list(entry);
       pending.add(entry);
       return;
     }
