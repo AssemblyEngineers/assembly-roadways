@@ -651,9 +651,65 @@ the first apply. The moved street can retire restored ground claims on the secon
 The only allowed findings are `AE5007 nothing_written` for the five unchanged examples
 on the move and all seven elements on the settled plans.
 
+### Road meetings
+
+The [meeting designs](tests/gate_cases/) use the same level world and a 96 by 96
+capture. Each road has its own design file. Run one case at a time. For a walk,
+disconnect and run `python3 -B tests/gate.py down` before starting the next case.
+
+```sh
+python3 -B tests/gate.py run --engine "$engine" --case crossing --leave-up --walk
+python3 -B tests/gate.py run --engine "$engine" --case tee --leave-up --walk
+python3 -B tests/gate.py run --engine "$engine" --case slant --leave-up --walk
+python3 -B tests/gate.py run --engine "$engine" --case ramp --leave-up --walk
+python3 -B tests/gate.py run --engine "$engine" --case taper --leave-up --walk
+python3 -B tests/gate.py run --engine "$engine" --case wrong-height
+python3 -B tests/gate.py run --engine "$engine" --case handover
+python3 -B tests/gate.py run --engine "$engine" --case handover-cut
+```
+
+Omit `--leave-up --walk` for an automatic rollback. Use `--leave-up` alone to
+inspect from above. Each retained case prints camera positions and a route.
+
+| Case | What to inspect |
+| --- | --- |
+| `crossing` | Walk south from `40 66 20` to `40 66 60`. Cross both mouths at road height. Follow the street east through the break in its markings. |
+| `tee` | Turn east at `40 66 40`. Check the open north curb and the continuous raised walk on the south side at z = 46. |
+| `slant` | Follow the street southeast from `24 66 26` and the lane northeast from `24 66 54`. Check the diagonal edges and both openings. |
+| `ramp` | Leave the freeway at `24 66 40` and walk southeast to `72 66 72`. Look for a continuous surface through the shoulder. |
+| `taper` | Walk east from `20 66 40` to `60 66 40`. Check how the raised walk at `32 67 34` ends at the low curb by `40 66 37`. |
+| `handover`, `handover-cut` | Inspect the final sidewalk at x = 40 and x = 46, z = 34. Look south from the short lane at z = 22 toward the restored ground at z = 26. |
+
+The gate runs each stale solve twice on the same inputs. It checks each offer,
+including the shared store left by the preceding road, and compares the staged
+bytes before accepting the second set. It compares the saved decisions with the
+[strip maps](tests/gate_layouts.py) and the plan's actual writers. It checks every
+deck layer, the original ground records, support down to bedrock and four clear
+blocks above the surface. It walks the measured lanes by shared faces and verifies
+the Engine ownership index against the receipt and the fresh capture. The gate
+compares `index verify` with the full record count and `index diff` with the live
+records. It checks the indexed owner of each shared deck write.
+
+The two handover cases put both roads in one earthwork. They build at y = 67 on
+fill or y = 63 in a cut. The lane moves six blocks east, then shortens to z = 22.
+The gate checks the old and new mouths at every step. After withdrawal it requires
+two separate surfaces. It compares the full height of every previously changed
+column outside the new roads and their one-in-one slopes with the initial capture.
+
+Each successful build requires a landed receipt, an exact whole-world comparison
+and a fresh set of solves with no further writes. Only `AE5007 nothing_written`
+for the named elements is allowed on the settled plan. The result records shared
+votes, actual plan writers, the keeper and writer of transferred cells, measured surfaces and
+the settled job IDs. Rollback checks each prior capture and the initial world.
+
+The `wrong-height` case expects both solves to stop at the three-block difference.
+It checks the advice to raise west or lower east by two blocks to join, verifies
+that the outputs and the world stayed untouched and records both stops. There is
+no plan or apply for this case. It cannot retain a world for a walk.
+
 Each run prints the path to `build/gate/runs/<id>/result.json`. The file records pins,
 component digests, plans, receipts, snapshot IDs, surveys, cell differences and water
-changes. Add `--wrong` to expect water in a dry corner outside the plan. This run must
+changes. Add `--wrong` to markers or roads to expect water in a dry corner outside the plan. This run must
 fail with a difference at `[15, -59, 15]` for markers or `[143, 65, 63]` for roads
 and still restore the world. The road result also records both job IDs and file hashes
 for each repeated solve, the measured surfaces and the settled plans.

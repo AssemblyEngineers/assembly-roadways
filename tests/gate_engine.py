@@ -9,7 +9,9 @@ from urllib.parse import unquote, urlsplit
 
 from ae import ROAD_MEMBERS, ROAD_STORE, accept, run, solve_stale
 from gate_diff import Capture, DIMENSION, compare, expected_writes, source_capture
+from gate_meetings import prepare_meeting, verify_meeting
 from gate_roads import solve_roads
+from gate_stop import verify_height_stop
 from gate_sandbox import PRIVATE
 from runtime import ROOT, sha
 
@@ -119,7 +121,10 @@ class Session:
         self.result["steps"].append(record)
         for name, source in step.designs.items():
             shutil.copyfile(source, self.site / name)
-        if step.solvers:
+        if step.meeting:
+            record["solves"] = prepare_meeting(self, before, step.meeting)
+            record["solved"] = list(record["solves"])
+        elif step.solvers:
             record["solves"] = solve_roads(self, before, step.solvers)
             record["solved"] = list(step.solvers)
         else:
@@ -133,6 +138,9 @@ class Session:
         record["plan"] = plan["plan_id"]
         record["unchanged"] = list(step.unchanged)
         record["writes"] = [{"at": at, "to": state} for at, state in writes.items()]
+        if step.meeting:
+            initial = self.snapshot(self.result["start"])
+            record["decisions"] = step.meeting.decisions(self.site, before, directory, initial)
         self.checkpoint()
         applied = self.finished("apply", plan["plan_id"], *self.server.target())
         record["receipt"] = applied["receipt_id"]
@@ -148,7 +156,9 @@ class Session:
         record["comparison"] = compare(before, after, writes)
         if check["verdict"] != "landed" or record["comparison"]["differences"]:
             raise ValueError(f"World differs after {step.name}")
-        if step.verify:
+        if step.meeting:
+            record["verified"] = verify_meeting(self, after, step.meeting)
+        elif step.verify:
             record["verified"] = step.verify(self, after)
         self.checkpoint()
         return after
@@ -164,6 +174,10 @@ class Session:
         self.checkpoint()
         if initial["differences"]:
             raise ValueError("The generated world differs from the case source")
+        if self.case.stop_designs:
+            self.result["stops"] = verify_height_stop(self, before)
+            self.checkpoint()
+            return
         for index, step in enumerate(self.case.steps):
             print("Running", step.name, flush=True)
             wrong = self.result["wrong"] and index == len(self.case.steps) - 1
