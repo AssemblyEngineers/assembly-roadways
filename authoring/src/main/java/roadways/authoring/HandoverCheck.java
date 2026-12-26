@@ -239,7 +239,8 @@ final class HandoverCheck {
   private boolean unverifiedClearTransfer(Position at, RoadMeeting.Witness upper) {
     return !upper.retired()
         && !meeting.covers(at)
-        && RoadMaterials.simplePlant(upper.original())
+        && (RoadMaterials.simplePlant(upper.original())
+            || !upper.original().property("half", "").isEmpty())
         && RoadCheck.air(upper.target())
         && upper.writer() != null
         && !road.equals(upper.writer())
@@ -249,21 +250,47 @@ final class HandoverCheck {
 
   /// The former writer can still appear on the clear after its keeper has changed.
   private boolean takingClear(Position at, RoadMeeting.Witness upper) {
+    if (!RoadMaterials.simplePlant(upper.original())) {
+      return takingPair(at, upper);
+    }
     var below = new Position(at.x(), at.y() - 1, at.z());
     var lower = witnesses.get(below);
+    return vacantPlacement(at, upper)
+        && lower != null
+        && upper.keeper().equals(lower.keeper())
+        && solidPlacement(below)
+        && indexedBase(below, lower);
+  }
+
+  /// For a pair above the deck, the builder is below the bottom half. Neither clear may have an
+  /// indexed builder of its own, and the successor must claim both.
+  private boolean takingPair(Position at, RoadMeeting.Witness plant) {
+    var other = otherHalf(at, plant.original());
+    var base = pairBase(at, plant.original());
+    var lower = witnesses.get(base);
+    var partner = witnesses.get(other);
+    var claim = claims.apply(other);
+    return supportedPair(at, plant.original())
+        && lower != null
+        && lower.keeper().equals(plant.keeper())
+        && solidPlacement(base)
+        && indexedBase(base, lower)
+        && claim != null
+        && claim.holding() == Formation.Holding.HELD
+        && claim.original().equals(partner.original())
+        && vacantPlacement(at, plant)
+        && vacantPlacement(other, partner);
+  }
+
+  private boolean vacantPlacement(Position at, RoadMeeting.Witness upper) {
     var cell = cells.get(at);
     var before = problem.world().blockState((int) at.x(), (int) at.y(), (int) at.z());
     var positions = List.of(at);
-    return RoadMaterials.simplePlant(upper.original())
-        && heldClear(upper, before, true)
+    return heldClear(upper, before, true)
         && cell != null
         && RoadCheck.air(cell.state())
         && cell.part().isEmpty()
         && meeting.guardedClear(at)
-        && lower != null
-        && upper.keeper().equals(lower.keeper())
-        && solidPlacement(below)
-        && indexedBase(below, lower)
         && !problem.ownBlocks(positions).contains(at)
         && !problem.builders(positions).containsKey(at);
   }

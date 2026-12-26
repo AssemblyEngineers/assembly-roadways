@@ -54,7 +54,7 @@ Version 2 adds the corner station list and its checksum coverage. Revision 2 set
 meetings. Revision 3 requires room above the walks of roads with no drive strip.
 Revision 4 preserves the first keeper when roads exchange blocks.
 Revision 5 narrows wider approaches at a shared end.
-Revision 6 keeps single plants cleared immediately above a winning deck.
+Revision 6 keeps single plants and matching dry pairs cleared immediately above a winning deck.
 Read earlier revisions for history and drawings. A plan requires revision 6 and
 treats older revisions as stale. Advance the revision when a solver changes its answer
 for identical inputs. A different wire layout needs a new format version and a fixture.
@@ -180,10 +180,22 @@ the upper position. Record the same plant as held in AEFM and AERD and keep the
 air write in AEGS. If a raised walk replaces the lane, its placement supersedes
 the clear while the original keeper retains the grass for final withdrawal.
 
+For tall grass at (66, 67, 137) and (66, 68, 137) above a lane at y = 66,
+record a guarded air write and a held claim for each half. When a raised walk
+replaces the lane, the walk writes its paving at y = 67 and keeps y = 68 clear.
+The original keeper holds both halves. Replacing the lower clear requires the
+indexed deck below and an unclaimed, vacant upper cell.
+
 For a clear from an earlier revision with no separate ground entry, solve the
 clear's writer first. Recover the held plant only if the saved clear's predecessor
 matches the original column run, the capture shows unclaimed air and the builder
 index confirms the writer's exact deck below. Stop if those records disagree.
+For a pair, verify both predecessors, both original runs and both vacant
+cells against the same indexed deck before recovering either half.
+If a revision 5 solve after apply dropped the clear of a single plant or both
+halves of a pair from AERD, the original runs in AEGS are only column context.
+They cannot establish who removed the plant.
+Do not create a claim or restore a plant from that run alone.
 
 ### The host file
 

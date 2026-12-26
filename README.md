@@ -113,11 +113,20 @@ when its original ground can support it.
 If you withdraw the street first, the lane keeps the plant clear and takes over
 its ground record. Solve both roads before planning the withdrawal.
 
+The same move works when tall grass grows on the soil at either mouth. The
+first road keeps both halves. A flat lane clears both positions. When the
+raised walk returns, it covers the lower half and keeps the upper one clear.
+
 When upgrading a built road from solver revision 5 or earlier, a previous
 plant clear can still belong to the lane at the old mouth. If the street asks
 you to solve that lane first, accept the lane's new solution, then solve stale
 roads before planning. The lane checks its saved clear against the original
 column and the builder index before keeping the plant.
+In revision 5, a solve after apply could drop the clear for a single plant
+or both halves of a two-block plant from the road detail.
+In that case the saved column alone cannot show who cleared the plant. The
+solver leaves those cells as captured, so the old plant may stay gone when
+the road moves. A backup with the original guarded clear preserves that evidence.
 
 After accepting roads separately, solve the named winner and then the keeper again
 if a review calls for a handover. This also applies to a kit-only change or an earlier
@@ -279,7 +288,8 @@ place to check. Fill any gap below the deck or move the road. A surface grade ca
 an underground cavity open.
 
 The solver clears trees and plants by Earthworks' rules. It records both halves of a
-two-block plant when the deck covers the lower half. Covering the upper half alone
+two-block plant when the deck covers the lower half or clears the whole plant
+immediately above the deck. Covering the upper half alone
 stops the solve. When a road moves, the history restores the ground it covered,
 including a log under a deck block or a plant that can stand again. The other blocks
 of a felled tree stay gone. A house in the way stops the solve and names the block.

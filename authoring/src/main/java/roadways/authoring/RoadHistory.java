@@ -177,32 +177,61 @@ final class RoadHistory {
   /// verified writer can recover that clear, and only over its own still indexed placement.
   private boolean recoverClears(SavedParticipant detail) {
     boolean recovered = false;
-    var deck = new TreeSet<Position>(GroundWire.ORDER);
+    var cells = new TreeMap<Position, RoadDetail.Cell>(GroundWire.ORDER);
     for (var cell : detail.cells()) {
-      if (cell.action() == 0) {
-        deck.add(cell.at());
-      }
+      cells.put(cell.at(), cell);
     }
     for (var cell : detail.cells()) {
       var at = cell.at();
-      if (cell.action() != 1
-          || catalog.entries.containsKey(at)
-          || !RoadMaterials.simplePlant(cell.predecessor())) {
+      if (cell.action() != 1 || catalog.entries.containsKey(at)) {
         continue;
       }
       var below = new Position(at.x(), at.y() - 1, at.z());
-      if (!deck.contains(below)) {
+      var deck = cells.get(below);
+      if (deck == null || deck.action() != 0) {
         continue;
       }
-      if (cell.predecessor().equals(captured(at))) {
-        continue;
+      if (cell.predecessor().property("half", "").equals("lower")) {
+        recovered |= recoverPair(cell, cells, below);
+      } else if (RoadMaterials.simplePlant(cell.predecessor())
+          && !cell.predecessor().equals(captured(at))) {
+        verifyClear(cell, below);
+        recoverClear(cell);
+        recovered = true;
       }
-      verifyClear(cell, below);
-      ground.recoverClear(at, cell.predecessor(), cell.target());
-      catalog.entries.put(at, new Entry(road.name(), road.name(), cell.target(), 0));
-      recovered = true;
     }
     return recovered;
+  }
+
+  /// The legacy detail and column must independently confirm both halves. Validate the entire pair
+  /// before adding either clear to the working history.
+  private boolean recoverPair(
+      RoadDetail.Cell lower, Map<Position, RoadDetail.Cell> cells, Position below) {
+    var at = lower.at();
+    var above = new Position(at.x(), at.y() + 1, at.z());
+    var upper = cells.get(above);
+    require(
+        upper != null
+            && upper.action() == 1
+            && !catalog.entries.containsKey(above)
+            && RoadHandover.plantPair(upper.predecessor(), lower.predecessor()),
+        "Cannot verify both halves of the earlier plant clear at "
+            + coordinates(at)
+            + ". Check the saved roads and ground record.");
+    if (lower.predecessor().equals(captured(at)) && upper.predecessor().equals(captured(above))) {
+      return false;
+    }
+    verifyClear(lower, below);
+    verifyClear(upper, below);
+    recoverClear(lower);
+    recoverClear(upper);
+    return true;
+  }
+
+  private void recoverClear(RoadDetail.Cell cell) {
+    var at = cell.at();
+    ground.recoverClear(at, cell.predecessor(), cell.target());
+    catalog.entries.put(at, new Entry(road.name(), road.name(), cell.target(), 0));
   }
 
   /// The saved predecessor must match the column, and the clear must still sit over its builder.

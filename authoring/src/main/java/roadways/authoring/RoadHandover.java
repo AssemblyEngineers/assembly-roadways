@@ -131,9 +131,10 @@ final class RoadHandover {
       if (winner == null) {
         continue;
       }
-      if (RoadMaterials.simplePlant(original)) {
+      if (RoadMaterials.simplePlant(original) || original.property("half", "").equals("lower")) {
         if (entry.target().block().equals("minecraft:air")
-            && (removed.contains(entry.keeper()) || removed.contains(entry.writer()))) {
+            && (removed.contains(entry.keeper()) || removed.contains(entry.writer()))
+            && (RoadMaterials.simplePlant(original) || coveredPair(at, entry))) {
           coverage.putIfAbsent(at, winner);
         }
         continue;
@@ -143,6 +144,18 @@ final class RoadHandover {
         coverage.putIfAbsent(at, winner);
       }
     }
+  }
+
+  /// A departure can move both empty layers to the continuing deck, but only together.
+  private boolean coveredPair(Position at, Entry lower) {
+    var above = new Position(at.x(), at.y() + 1, at.z());
+    var upper = catalog.entries.get(above);
+    return upper != null
+        && upper.holding() == 0
+        && lower.keeper().equals(upper.keeper())
+        && lower.writer().equals(upper.writer())
+        && lower.target().equals(upper.target())
+        && plantPair(ground.original(above), ground.original(at));
   }
 
   /// A proposed raise over a standing pair has yet to displace the plant. The winning lower
@@ -158,9 +171,17 @@ final class RoadHandover {
             && plantPair(original, ground.original(below))
             && ground.original(below).equals(history.captured(below));
     boolean clear = entry.target().block().equals("minecraft:air");
+    var partner = catalog.entries.get(below);
+    boolean raising =
+        clear
+            && partner.target().equals(entry.target())
+            && partner.keeper().equals(entry.keeper())
+            && entry.writer().equals(partner.writer())
+            && plantPair(original, ground.original(below));
     // A repeated air guard is still the same clear. Its writer must not change just because
     // a subsequent solve saw the result of applying it.
     return standingPair
+        || raising
         || clear && (winner.equals(entry.writer()) || removed.contains(entry.keeper()));
   }
 
@@ -338,7 +359,9 @@ final class RoadHandover {
     return !upper.retired()
         && winner != null
         && winner.equals(coverage.get(below(at)))
-        && RoadMaterials.simplePlant(upper.original())
+        && (RoadMaterials.simplePlant(upper.original())
+            || upper.original().property("half", "").equals("lower")
+                && heldPair(upper, witnesses.get(new Position(at.x(), at.y() + 1, at.z()))))
         && upper.target().block().equals("minecraft:air")
         && (removed.contains(upper.keeper()) || removed.contains(upper.writer()));
   }
@@ -481,7 +504,7 @@ final class RoadHandover {
                 && RoadCheck.waterLevel(upper.witnessed()) == null);
   }
 
-  private static boolean plantPair(BlockState upper, BlockState lower) {
+  static boolean plantPair(BlockState upper, BlockState lower) {
     if (!VanillaTraits.foliage().contains(upper.block())
         || !upper.block().equals(lower.block())
         || !upper.property("half", "").equals("upper")

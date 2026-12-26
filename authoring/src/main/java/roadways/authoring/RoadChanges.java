@@ -302,13 +302,20 @@ final class RoadChanges {
               + above
               + ". Raise or lower the line.");
     }
+    boolean pair =
+        half.equals("lower")
+            && targets.containsKey(below)
+            && RoadHandover.plantPair(history.captured(above), clear.predecessor());
     if (targets.containsKey(below)
-        && (half.equals("upper") || RoadMaterials.simplePlant(clear.predecessor()))) {
+        && (half.equals("upper") || pair || RoadMaterials.simplePlant(clear.predecessor()))) {
       var witness = handover.witnesses().get(at);
       if (witness != null && witness.retired() && !name.equals(witness.keeper())) {
         return;
       }
       targets.put(at, AIR);
+      if (pair) {
+        targets.put(above, AIR);
+      }
       return;
     }
     clears.add(at);
@@ -382,9 +389,12 @@ final class RoadChanges {
       }
       var before = history.captured(at);
       var below = new Position(at.x(), at.y() - 1, at.z());
-      var positions = List.of(at);
-      if (problem.ownBlocks(positions).contains(at)
-          || problem.builders(positions).containsKey(at)
+      var above = new Position(at.x(), at.y() + 1, at.z());
+      boolean pair = witness.original().property("half", "").equals("lower");
+      var positions = pair ? List.of(at, above) : List.of(at);
+      if (!problem.ownBlocks(positions).isEmpty()
+          || !problem.builders(positions).isEmpty()
+          || pair && !AIR.equals(history.captured(above))
           || !handover.verifiedClear(at, before, history.captured(below))) {
         throw missingBuilder(at, before);
       }

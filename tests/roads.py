@@ -23,7 +23,7 @@ def columns(payload):
     return read_columns(BytesIO(payload))
 
 
-def read_columns(stream):
+def read_columns(stream, allow_removed=False):
 
     def word():
         return struct.unpack(">i", stream.read(4))[0]
@@ -34,7 +34,8 @@ def read_columns(stream):
     if stream.read(5) != b"AERD\x02" or word() != 6 or token() != "road":
         raise AssertionError("Expected a meeting detail")
     name = token()
-    if stream.read(1) != b"\x00":
+    removed = stream.read(1)
+    if removed != b"\x00" and not (allow_removed and removed == b"\x01"):
         raise AssertionError("Expected a standing road")
     stream.read(4 * 32 + 24)
     if stream.read(1) == b"\x01":
@@ -55,10 +56,10 @@ def read_columns(stream):
         yield (x, z), (name, y, use, token())
 
 
-def handover(payload):
+def handover(payload, allow_removed=False):
     """Read the proposed cells and claims by elevation, using the wire order x, z, y."""
     stream = BytesIO(payload)
-    list(read_columns(stream))
+    list(read_columns(stream, allow_removed))
 
     def word():
         return struct.unpack(">i", stream.read(4))[0]
@@ -1132,6 +1133,107 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
 
     def test_move_over_a_pair_above_the_deck(self):
         self.join_planted_walk(moving=True, above=True)
+
+    def planted_lane(self):
+        original = self.capture()
+        for y, half in ((65, "lower"), (66, "upper")):
+            put(original, (40, y, 35), "tall_grass", half=half)
+        registry = terrain.registry()
+        registry["blocks"]["minecraft:grass"] = registry["blocks"]["minecraft:air"]
+        put(original, (46, 65, 35), "grass")
+        self.registry, self.snapshot = save_capture(self.site, registry, original)
+        self.road([[40, 64, 12], [40, 64, 40]])
+        return original
+
+    def check_original_pair(self, writer, keeper, raised=False):
+        for y, half in ((65, "lower"), (66, "upper")):
+            at = (40, y, 35)
+            for name in ("lane", "west"):
+                if not (self.site / (name + ".ae")).exists():
+                    continue
+                cells, claims = handover(self.payloads(name)[0], allow_removed=True)
+                self.assertEqual(at in cells, name == writer)
+                self.assertEqual(at in claims, name == keeper)
+                if name == writer:
+                    target = "minecraft:smooth_stone" if raised and y == 65 else "minecraft:air"
+                    self.assertEqual(cells[at][2], (target, {}))
+                if name == keeper:
+                    self.assertEqual(claims[at], (0, ("minecraft:tall_grass", {"half": half})))
+
+    def test_flat_lane_holds_a_pair_above_its_deck(self):
+        original = self.planted_lane()
+        self.solve()
+        self.check_original_pair("lane", "lane")
+        self.build(self.plan())
+        for _ in range(2):
+            self.solve()
+            self.check_original_pair("lane", "lane")
+            self.settled(["lane"])
+        self.road([], extra="remove = yes")
+        self.solve()
+        self.build(self.plan())
+        for y in range(64, 67):
+            at = (40, y, 35)
+            self.assertEqual(read(self.capture(), at), read(original, at))
+
+    def test_departing_lane_passes_both_held_halves_to_its_successor(self):
+        original = self.planted_lane()
+        self.solve()
+        self.build(self.plan())
+        self.road([], extra="remove = yes")
+        self.road([[40, 64, 12], [40, 64, 40]], name="west")
+        self.solve("west")
+        self.solve()
+        self.solve("west")
+        self.check_original_pair("west", "west")
+        self.settled(["lane", "west"])
+        self.road([], name="west", extra="remove = yes")
+        self.stale(["lane", "west"])
+        self.build(self.plan(["lane"]))
+        for y in range(64, 67):
+            pos = (40, y, 35)
+            self.assertEqual(read(self.capture(), pos), read(original, pos))
+
+    def move_from_pair_to_grass(self, order=None):
+        original = self.planted_lane()
+        self.road([[16, 64, 40], [64, 64, 40]], 13, "std_street", name="west")
+        names = ["lane", "west"]
+        self.stale(names)
+        self.check_original_pair("lane", "lane")
+        self.build(self.plan())
+        self.road([[46, 64, 12], [46, 64, 40]])
+        if order:
+            for name in order:
+                self.solve(name)
+        else:
+            self.stale(names)
+        self.check_original_pair("west", "lane", raised=True)
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), (46, 65, 35))["block"], "minecraft:air")
+        self.stale(names)
+        self.settled(names)
+        self.check_original_pair("west", "lane", raised=True)
+        self.road([[40, 64, 12], [40, 64, 40]])
+        self.stale(names)
+        self.check_original_pair("lane", "lane")
+        self.build(self.plan())
+        self.road([], extra="remove = yes")
+        self.road([], name="west", extra="remove = yes")
+        self.stale(names)
+        self.build(self.plan())
+        for x in (40, 46):
+            for y in range(64, 67):
+                at = (x, y, 35)
+                self.assertEqual(read(self.capture(), at), read(original, at))
+
+    def test_stale_move_from_pair_to_grass(self):
+        self.move_from_pair_to_grass()
+
+    def test_lane_first_move_from_pair_to_grass(self):
+        self.move_from_pair_to_grass(["lane", "west"])
+
+    def test_street_first_move_from_pair_to_grass(self):
+        self.move_from_pair_to_grass(["west", "lane"])
 
     def check_repeated_plant_clear(self, order, pair):
         self.build_planted_walk(pair=pair)
