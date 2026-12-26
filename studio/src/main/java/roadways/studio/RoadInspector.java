@@ -41,7 +41,7 @@ final class RoadInspector extends JPanel {
     setVisible(false);
   }
 
-  void showRoad(RoadSelection selected) {
+  void showRoad(RoadSelection selected, RoadTypes types) {
     if (road == null || selected == null || !road.name().equals(selected.name())) {
       page = 0;
       notice = null;
@@ -53,11 +53,12 @@ final class RoadInspector extends JPanel {
             || !selected.type().text().equals(road.type().text()))) {
       editor = null;
     }
+    if (editor != null) editor.updateTypes(types);
     road = selected;
     refresh();
   }
 
-  void openType(List<String> types) {
+  void openType(RoadTypes types) {
     if (editor == null) editor = new TypeEditor(context, road, types, this::closeType);
     refresh();
     editor.focus();
@@ -141,21 +142,24 @@ final class RoadInspector extends JPanel {
       line("The last solve removed this road.", "text-secondary");
       return;
     }
+    // A batch solve can replace a road while another road is selected. Take every fact
+    // from the same accepted detail, regardless of which command produced it.
     String summary = solves.summary(road);
     if (summary != null) {
       line(summary, "text-primary");
-    } else {
-      line("Length " + saved.length() + " blocks", "text-primary");
-      if (road.state() == SolveState.CURRENT && saved.measurements().isEmpty()) {
-        line("Solve again to see the tightest curve and steepest climb.", "text-secondary");
-      }
-      saved
-          .measurements()
-          .ifPresent(measured ->
-              line(
-                  "Tightest curve " + measured.curve() + " · Steepest climb " + measured.grade(),
-                  "text-primary"));
+      stretches(saved.stretches());
+      return;
     }
+    line("Length " + saved.length() + " blocks", "text-primary");
+    if (road.state() == SolveState.CURRENT && saved.measurements().isEmpty()) {
+      line("Solve again to see the tightest curve and steepest climb.", "text-secondary");
+    }
+    saved
+        .measurements()
+        .ifPresent(measured ->
+            line(
+                "Tightest curve " + measured.curve() + " · Steepest climb " + measured.grade(),
+                "text-primary"));
     stretches(saved.stretches());
   }
 

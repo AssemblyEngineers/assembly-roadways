@@ -30,7 +30,7 @@ dependencies {
     hostTestImplementation platform('org.junit:junit-bom:6.1.3')
     hostTestImplementation 'org.junit.jupiter:junit-jupiter'
     hostTestRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-    hostTestCompileOnly host
+    hostTestCompileOnly host, libraries
     hostTestRuntimeOnly host, libraries
 }
 def available = {
