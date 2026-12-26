@@ -121,6 +121,28 @@ final class RoadLimitsTest {
   }
 
   @Test
+  void shallowTurnsWithinOnePassMayChangeHeight() {
+    var line =
+        List.of(START, new Position(24, 64, 8), new Position(30, 65, 8), new Position(54, 65, 0));
+    var deck = RoadDeck.lay(road(13, line), type(remainder("lane", 0)));
+
+    assertEquals(List.of(0, 32, 38, 70), deck.cornerStations());
+    assertEquals(64, deck.stations().get(25).y());
+    assertEquals(65, deck.stations().get(41).y());
+    assertTrue(deck.columns().stream().anyMatch(c -> c.step().isPresent()));
+  }
+
+  @Test
+  void reportsTheTurnWhereTheWalkUndoesTooManySteps() {
+    var line = List.of(START, END, new Position(0, 64, 1));
+    Stop stop = refused(road(1, line), type(remainder("lane", 0)), "line", "corner 2");
+
+    assertEquals(
+        new StopSubject(new Name("street"), new Name("line"), 1), stop.subject().orElseThrow());
+    assertEquals(new Box(END, END), stop.box());
+  }
+
+  @Test
   void aReturnAtTheSameHeightIsAllowedButNotACrossingAtAnotherHeight() {
     var type = type(remainder("lane", 0));
     var level =
@@ -273,6 +295,24 @@ final class RoadLimitsTest {
     var failure = assertThrows(Refusal.class, () -> deck.requireWithin(shortSite));
     assertEquals(new Name("step"), failure.stop().subject().orElseThrow().member());
     assertEquals(new Position(5, 66, -1), failure.stop().box().min());
+  }
+
+  @Test
+  void checksDeclaredWidthEvenWhenEveryDiagonalColumnFits() {
+    var line = List.of(new Position(7, 64, 7), new Position(8, 64, 8));
+    var type = type(remainder("lane", 0));
+    var site = new Box(START, new Position(15, 64, 15));
+    var deck = RoadDeck.lay(road(21, line), type);
+
+    assertTrue(
+        deck.columns().stream()
+            .allMatch(
+                c -> c.at().x() >= 0 && c.at().x() <= 15 && c.at().z() >= 0 && c.at().z() <= 15));
+    deck.requireWithin(new Box(START, new Position(20, 64, 15)));
+    var failure = assertThrows(Refusal.class, () -> deck.requireWithin(site));
+    assertEquals(new Name("width"), failure.stop().subject().orElseThrow().member());
+    assertEquals(site, failure.stop().box());
+    assertTrue(failure.stop().reason().contains("horizontal span of 16"));
   }
 
   @Test

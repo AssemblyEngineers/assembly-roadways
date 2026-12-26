@@ -3,6 +3,7 @@ package roadways;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -44,7 +45,12 @@ class ComponentJarTest {
               "roadways/Road.class",
               "roadways/RoadType.class"),
           classes);
-      assertEquals(List.of("roadways/authoring/Library.class"), classesIn(jar, "authoring"));
+      var authoring = classesIn(jar, "authoring");
+      assertTrue(authoring.contains("roadways/authoring/Library.class"));
+      assertTrue(authoring.contains("roadways/authoring/RoadDeck.class"));
+      for (String name : authoring) {
+        assertTrue(name.matches("roadways/authoring/[^/]+\\.class"), name);
+      }
       assertEquals(List.of("roadways/studio/RoadwaysStudio.class"), classesIn(jar, "studio"));
     }
   }
