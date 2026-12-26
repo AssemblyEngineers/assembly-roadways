@@ -54,7 +54,7 @@ final class JunctionFit {
         throw failure(at, "A part extends above the site or the saved height limit.");
       }
       var column = columns.get(new Position(at.x(), outline.center().y(), at.z()));
-      if (travel(column) && at.y() <= column.top() + clearance) {
+      if (travel(column) && at.y() <= column.top() + Math.max(1, clearance)) {
         throw failure(at, "Part " + fitting.name().text() + " obstructs the travel clearance.");
       }
       instances.computeIfAbsent(fitting.origin(), _ -> new HashSet<>()).add(at);
