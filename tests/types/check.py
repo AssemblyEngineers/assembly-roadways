@@ -36,7 +36,7 @@ def check_library(site):
     definitions = (installed / "junctions.ae").read_text(encoding="utf-8")
     published = example("Junction type examples")
     shipped = [block for block in published.split("\n\n")
-               if block.split()[1] in {"std_crossing", "std_signals", "std_crosswalk"}]
+               if block.split()[1] in {"std_crossing", "std_signals", "std_roundabout", "std_crosswalk"}]
     if definitions != "# Roadways junction types, version 1.\n" + "\n\n".join(shipped) + "\n":
         raise AssertionError("The installed junction types differ from docs/types.md")
 

@@ -17,6 +17,23 @@ junction_type std_signals {
   ]
 }
 
+junction_type std_roundabout {
+  corner = 3
+  ring = [
+    { radius = 8 lanes = 1 width = 5 walk = 2 splitter = 1 paint = asphalt curb = curb sidewalk = sidewalk }
+  ]
+  island = [
+    { width = 2 paint = sidewalk up = 1 },
+    { paint = planter up = 1 }
+  ]
+  marks = [
+    { name = crossing back = 1 deep = 3 on = 1 off = 1 paint = line }
+  ]
+  parts = [
+    { part = sign_post back = 5 side = near }
+  ]
+}
+
 junction_type std_crosswalk {
   marks = [
     { name = crossing back = 1 deep = 3 on = 1 off = 1 paint = line }
