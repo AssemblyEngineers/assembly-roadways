@@ -970,10 +970,11 @@ In a kit part, x points forward, y points up and z points right. The unturned
 part faces east. Turn its cells and their directional properties together.
 Write directional properties explicitly when a turn would change a default.
 The origin needs a block at offset zero and a bearing surface below it. Every
-other occupied cell must connect to the origin by shared faces. A signal arm
-can reach over a lane above `clear_over_road`, with air beneath it. Reserve
-the space through the highest occupied block and leave the gaps empty. Do
-not use blocks with block entity data.
+other occupied cell must connect to the origin by shared faces. An overhang
+must leave at least `clear_over_road` air blocks above travel, with a minimum
+of one even when the setting is zero. Reserve the space through the highest
+occupied block and leave the gaps empty. Do not use blocks with block entity
+data.
 
 ### Ownership and removal
 

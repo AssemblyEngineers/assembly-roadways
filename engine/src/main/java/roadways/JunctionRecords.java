@@ -152,7 +152,7 @@ final class JunctionRecords {
         throw wire.invalid("fitting offset");
       }
       var column = columns.get(base(at));
-      if (column.use() == 0 && at.y() <= column.top() + detail.clearance()) {
+      if (column.use() == 0 && at.y() <= column.top() + StrictMath.max(1, detail.clearance())) {
         throw wire.invalid("fitting in lane clearance");
       }
       column.formationTop = (int) at.y();

@@ -299,6 +299,25 @@ final class JunctionDesignCheckTest {
   }
 
   @Test
+  void requiresAirOverTravelEvenWithoutConfiguredClearance() {
+    var request = new JunctionStyle(List.of(), List.of(new Fitting(LAMP, 2, 0)), 0);
+    var outline = sparseBand(request, 2);
+    model.clear();
+    model.put(CENTER, new Name("pole"));
+    model.put(at(0, 0, 1), new Name("pole"));
+    var failure =
+        assertThrows(RoadDeck.Refusal.class, () -> checkParts(outline, new ArrayList<>(), 0));
+    assertTrue(failure.getMessage().contains("lane clearance"));
+
+    model.remove(at(0, 0, 1));
+    model.put(at(0, 1, 0), new Name("pole"));
+    model.put(at(0, 1, 1), new Name("pole"));
+    var forms = new ArrayList<Form>();
+    checkParts(outline, forms, 0);
+    assertEquals(2, forms.size());
+  }
+
+  @Test
   void choosesTheNextOccupiedExteriorOffsetButNeverBorrowsFromAnotherStation() {
     var request = new JunctionStyle(List.of(), List.of(new Fitting(LAMP, 1, 0)), 0);
     var outline = sparseBand(request, 1);
@@ -320,11 +339,16 @@ final class JunctionDesignCheckTest {
   private void checkParts(JunctionOutline outline, List<Form> forms) {
     model.clear();
     model.put(CENTER, new Name("pole"));
+    checkParts(outline, forms, 3);
+  }
+
+  private void checkParts(JunctionOutline outline, List<Form> forms, int clearance) {
     var limit = new JunctionLimit(MEETING, CENTER, () -> false);
     var checker = new JunctionMarkCheck(outline, limit);
     var surfaces = checker.check();
     var parts =
-        new JunctionPartCheck(outline, checker, limit, kit(), SITE, 3, surfaces, actual, forms);
+        new JunctionPartCheck(
+            outline, checker, limit, kit(), SITE, clearance, surfaces, actual, forms);
     parts.check(List.of(outline.arms().getFirst().road()));
   }
 

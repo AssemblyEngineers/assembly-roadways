@@ -458,6 +458,36 @@ road_type promenade {
                       extra='kit = "kits/low.aekit"')
         self.assertIn("obstructs the travel clearance", self.solve_junction(stop=True))
 
+    def test_marked_zero_clearance_still_needs_air_over_travel(self):
+        (self.site / "settings.ae").write_text(
+            "settings urban_infrastructure { clear_over_road = 0 }\n")
+        self.road([[16, 65, 48], [80, 65, 48]], 13, "std_street")
+        kit = self.site / "data/kits/feet.aekit"
+        kit.parent.mkdir(parents=True)
+        feet = """
+part feet {
+  cells = [
+    { at = [0, 0, 0] role = curb },
+    { at = [0, 0, 1] role = curb }
+  ]
+}
+"""
+        kit.write_text(KIT.read_text() + feet)
+        self.junction(["lane"], BASE, design="parts = [{ part = feet back = 2 }]",
+                      extra='kit = "kits/feet.aekit"')
+        self.assertIn("obstructs the travel clearance", self.solve_junction(stop=True))
+
+        kit.write_text(KIT.read_text() + feet.replace(
+            "{ at = [0, 0, 1] role = curb }",
+            "{ at = [0, 1, 0] role = curb }, { at = [0, 1, 1] role = curb }"))
+        self.stale(["lane", "meeting"])
+        answer = self.answer()
+        self.assertEqual(answer.clearance, 0)
+        self.assertEqual(answer.columns[57, 65, 45].top, 65)
+        self.assertNotIn((57, 66, 45), answer.cells)
+        self.assertIn((57, 67, 45), answer.fittings)
+        self.land(["lane"])
+
     def test_marked_missing_station_side(self):
         diagonal(self)
         self.junction(["west", "lane"], BASE, design="parts = [{ part = signal back = 5 }]")

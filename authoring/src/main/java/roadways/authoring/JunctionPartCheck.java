@@ -223,7 +223,7 @@ final class JunctionPartCheck {
     if (!JunctionOutline.inside(site, at) || surface == null || at.y() <= surface.top()) {
       throw fail(at, "The junction part crosses the outline, deck or site bounds.");
     }
-    if (surface.travel && at.y() - surface.top() <= clearance) {
+    if (surface.travel && at.y() - surface.top() <= Math.max(1, clearance)) {
       throw fail(at, "The junction part enters lane clearance.");
     }
     if (expected.put(at, fitting) != null) {
