@@ -698,6 +698,14 @@ final class MeetingCheck {
         && vegetation.test(at, original);
   }
 
+  /// A held clear can retire paving. Its guard must still describe the exact captured state.
+  boolean guardedClear(Position at) {
+    var guard = evidence.guardedClears().get(at);
+    return guard != null
+        && guard.equals(problem.world().blockState((int) at.x(), (int) at.y(), (int) at.z()))
+        && RoadCheck.waterLevel(guard) == null;
+  }
+
   boolean joins(Position at, Name name) {
     for (var peer : joins.getOrDefault(plan(at), List.of())) {
       if (peer.road().equals(name) && at.y() >= peer.base().y() && at.y() <= peer.top().y()) {

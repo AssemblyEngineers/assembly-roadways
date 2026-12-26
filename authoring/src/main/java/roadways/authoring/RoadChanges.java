@@ -77,6 +77,7 @@ final class RoadChanges {
   Map<Position, Write> finish(RoadMeetings meetings, int clearance) {
     targets.putAll(placement.paint(problem));
     findRoom(clearance);
+    handover.keepClearance(targets, AIR);
 
     while (true) {
       clearVegetation(meetings, clearance);

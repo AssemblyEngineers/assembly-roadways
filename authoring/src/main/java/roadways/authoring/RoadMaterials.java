@@ -68,6 +68,14 @@ final class RoadMaterials {
 
   private RoadMaterials() {}
 
+  /// A dry single-cell plant has no attached parts, water or saved state to reconcile.
+  static boolean simplePlant(BlockState state) {
+    return state.properties().isEmpty()
+        && VanillaTraits.foliage().contains(state.block())
+        && washesAway(state)
+        && RoadCheck.waterLevel(state) == null;
+  }
+
   /// A new clear or replaceable block can admit ordinary flow even without a second source.
   static boolean washesAway(BlockState state) {
     if (RoadCheck.air(state)) {

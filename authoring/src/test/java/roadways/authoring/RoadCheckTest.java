@@ -3431,6 +3431,60 @@ class RoadCheckTest {
   }
 
   @Test
+  void aPlantClearCannotReplaceATreeOrAMismatchedHalf() {
+    var street = builtStreet();
+    var upper = above(MIDDLE, 1);
+    capture.put(upper, WALL);
+    builders.put(upper, new Builder(street, false));
+    var leaf = block("oak_leaves");
+    var plant = new BlockState("minecraft:tall_grass", Map.of("half", "upper"));
+    for (var original : List.of(leaf, plant)) {
+      witnesses.put(
+          upper,
+          new RoadMeeting.Witness(
+              street, street, original, WALL, original, WALL, null, null, null, true));
+      stopped("blocks the lane", upper, "type");
+    }
+  }
+
+  @Test
+  void onlyTheKeeperCanClearPavingOverGrassInTheWinningLanesHeadroom() {
+    var upper = above(MIDDLE, 1);
+    var road = new Name("road");
+    var grass = block("grass");
+    crossing("avenue", 0, 1, 0, 64);
+    report("avenue");
+    parts.remove(MIDDLE);
+    capture.put(upper, WALL);
+    own = Set.of(upper);
+    witnesses.put(MIDDLE, held("road", "road", WALL, false));
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(road, road, grass, WALL, grass, WALL, null, null, null, true));
+    claims =
+        List.of(
+            claim(MIDDLE, block("dirt"), Formation.Holding.HELD),
+            claim(upper, grass, Formation.Holding.HELD));
+    clears.add(new Form.Clear(new Box(upper, upper)));
+    guardedClears.put(upper, WALL);
+    passes();
+
+    guardedClears.put(upper, grass);
+    stopped("writes a column owned by avenue", upper, "line");
+    guardedClears.put(upper, WALL);
+    own = Set.of();
+    stopped("Cannot verify", upper, "line");
+    own = Set.of(upper);
+    capture.put(upper, block("oak_planks"));
+    guardedClears.put(upper, block("oak_planks"));
+    stopped("Cannot verify", upper, "line");
+    capture.put(upper, WALL);
+    guardedClears.put(upper, WALL);
+    witnesses.remove(MIDDLE);
+    stopped("writes a column owned by avenue", upper, "line");
+  }
+
+  @Test
   void aDifferentKeeperMustRestoreTheOldObstruction() {
     var rail = above(MIDDLE, 1);
     var street = builtStreet();

@@ -351,7 +351,7 @@ final class RoadCheck {
   /// even if the keeper has already cleared the old block.
   private boolean foreignLeavesRoom(Position at, BlockState original, Position base) {
     if (!air(original)
-        && !handover.owedUpperHalf(at, original)
+        && !handover.keeperClearsPlant(at, original)
         && (fitted.isEmpty() || !dryGround(original) || !pinsClearance(at, base))) {
       return false;
     }

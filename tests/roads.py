@@ -1019,6 +1019,98 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
     def test_move_mouth_in_cut(self):
         self.move_mouth(63)
 
+    def build_planted_walk(self, moving=False, pair=False):
+        registry = terrain.registry()
+        registry["blocks"]["minecraft:grass"] = registry["blocks"]["minecraft:air"]
+        capture = self.capture()
+        if pair:
+            put(capture, (46, 64, 35), "tall_grass", half="lower")
+            put(capture, (46, 65, 35), "tall_grass", half="upper")
+        else:
+            put(capture, (46, 65, 35), "grass")
+        self.registry, self.snapshot = save_capture(self.site, registry, capture)
+        self.road([[16, 64, 40], [64, 64, 40]], 13, "std_street", name="west")
+        names = ["west"]
+        if moving:
+            self.road([[40, 64, 12], [40, 64, 40]])
+            names.insert(0, "lane")
+        self.stale(names)
+        self.build(self.plan())
+        self.stale(names)
+        self.settled(names)
+        self.assertEqual(read(self.capture(), (46, 65, 35))["block"], "minecraft:smooth_stone")
+        self.road([[46, 64, 12], [46, 64, 40]])
+        return capture
+
+    def join_planted_walk(self, order=None, moving=False, pair=False):
+        original = self.build_planted_walk(moving, pair)
+        at = (46, 65, 35)
+        names = ["lane", "west"]
+        if order:
+            for name in order:
+                self.solve(name)
+        else:
+            self.stale(names)
+        cells, claims = handover(self.payloads("west")[0])
+        self.assertEqual(cells[at], (1, ("minecraft:smooth_stone", {}), ("minecraft:air", {})))
+        plant = read(original, at)
+        self.assertEqual(claims[at], (0, (plant["block"], plant["properties"])))
+        other, foreign = handover(self.payloads("lane")[0])
+        self.assertNotIn(at, other)
+        self.assertNotIn(at, foreign)
+        path = self.plan()
+        self.assertEqual(sum(tuple(cell["at"]) == at for cell in planned_cells(path)), 1)
+        self.build(path)
+        self.assertEqual(read(self.capture(), at)["block"], "minecraft:air")
+        self.stale(names)
+        self.settled(names)
+        self.road([[40, 64, 12], [40, 64, 40]])
+        self.stale(names)
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), at)["block"], "minecraft:smooth_stone")
+        self.road([], extra="remove = yes")
+        self.road([], name="west", extra="remove = yes")
+        self.stale(names)
+        self.build(self.plan())
+        for y in range(63, 66):
+            self.assertEqual(read(self.capture(), (46, y, 35)), read(original, (46, y, 35)))
+
+    def test_add_lane_over_grass_under_a_walk(self):
+        self.join_planted_walk(["west", "lane"])
+
+    def test_move_lane_over_grass_under_a_walk(self):
+        self.join_planted_walk(["lane", "west"], moving=True)
+
+    def test_stale_lane_over_grass_under_a_walk(self):
+        self.join_planted_walk()
+
+    def test_move_lane_over_tall_grass_under_a_walk(self):
+        self.join_planted_walk(moving=True, pair=True)
+
+    def test_a_player_block_over_the_lane_stops_the_plant_clear(self):
+        self.build_planted_walk()
+        capture = self.capture()
+        put(capture, (46, 65, 35), "oak_planks")
+        self.save(capture)
+        self.assertIn("minecraft:oak_planks", self.solve("west", stop=True))
+        self.assertIn("minecraft:oak_planks", self.solve(stop=True))
+
+    def test_an_unindexed_walk_cannot_be_cleared_for_a_lane(self):
+        self.build_planted_walk()
+        (self.site / "index").rename(self.site / "unavailable")
+        (self.site / "receipts").rename(self.site / "old_receipts")
+        self.assertIn("builder evidence", self.solve("west", stop=True))
+        self.assertIn("builder evidence", self.solve(stop=True))
+
+    def test_a_protected_plant_cannot_be_cleared_or_returned(self):
+        self.build_planted_walk()
+        (self.site / "guard.ae").write_text(
+            "protection lawn { box = { min = [46,65,35] max = [46,65,35] } }\n")
+        self.assertIn("protection", self.solve("west", stop=True))
+        (self.site / "lane.ae").unlink()
+        self.road([], name="west", extra="remove = yes")
+        self.assertIn("protection", self.solve("west", stop=True))
+
     def test_handover_in_both_orders_with_an_unapplied_move(self):
         self.street_and_lane()
         self.road([[46, 65, 12], [46, 65, 40]])

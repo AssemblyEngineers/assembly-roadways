@@ -110,29 +110,17 @@ final class HandoverCheck {
     return replacesLowerHalf(new Position(at.x(), at.y() - 1, at.z()), original);
   }
 
-  /// A keeper owes the upper half while this road's solid deck occupies the matching lower half.
-  /// The lower ground record can predate the captured deck, so use its verified original.
-  boolean owedUpperHalf(Position at, BlockState upper) {
-    var below = new Position(at.x(), at.y() - 1, at.z());
-    var placement = cells.get(below);
-    var lower = witnesses.get(below);
-    return lower != null
-        && !lower.retired()
-        && meeting.roadExists(lower.keeper())
-        && plantPair(upper, lower.original())
-        && meeting.writesDeck(below)
-        && placement != null
-        && placement.part().isPresent()
-        && RoadLanes.bearing(placement.state());
-  }
-
   private static boolean plantPair(BlockState upper, BlockState lower) {
-    return VanillaTraits.foliage().contains(upper.block())
-        && RoadCheck.waterLevel(upper) == null
-        && "upper".equals(upper.properties().get("half"))
-        && lower.block().equals(upper.block())
-        && "lower".equals(lower.properties().get("half"))
-        && RoadCheck.waterLevel(lower) == null;
+    if (!VanillaTraits.foliage().contains(upper.block())
+        || RoadCheck.waterLevel(upper) != null
+        || !"upper".equals(upper.properties().get("half"))
+        || !lower.block().equals(upper.block())
+        || RoadCheck.waterLevel(lower) != null) {
+      return false;
+    }
+    var properties = new TreeMap<>(upper.properties());
+    properties.put("half", "lower");
+    return properties.equals(lower.properties());
   }
 
   /// The lower block must still be part of this road's winning deck. Its ground record can belong
@@ -199,18 +187,51 @@ final class HandoverCheck {
       return false;
     }
     if (RoadCheck.air(cell.state())) {
-      return claim.holding() == Formation.Holding.OWED
+      return holdsClearance(at, witness, claim, cell)
+          || claim.holding() == Formation.Holding.OWED
           || claim.holding() == Formation.Holding.GIVING_BACK && RoadCheck.air(witness.original());
     }
     return claim.holding() == Formation.Holding.GIVING_BACK
         && cell.state().equals(witness.original())
-        && cell.part()
-            .filter(part ->
-                part.tag().equals("restore")
-                    && part.role().spatialClass() == SpatialClass.EARTH
-                    && part.firmness().orElse(null) == Firmness.YIELDING
-                    && part.payload().isEmpty())
-            .isPresent();
+        && yieldingRestoration(cell);
+  }
+
+  private static boolean yieldingRestoration(LoweredCell cell) {
+    return cell.part()
+        .filter(part ->
+            part.tag().equals("restore")
+                && part.role().spatialClass() == SpatialClass.EARTH
+                && part.firmness().orElse(null) == Firmness.YIELDING
+                && part.payload().isEmpty())
+        .isPresent();
+  }
+
+  /// A keeper's clear leaves the original held. The election must independently place this
+  /// elevation in the headroom above a continued deck, with the exact captured predecessor.
+  private boolean holdsClearance(
+      Position at, RoadMeeting.Witness witness, Formation.Claim claim, LoweredCell cell) {
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    return claim.holding() == Formation.Holding.HELD
+        && cell.part().isEmpty()
+        && meeting.clearanceBase(at) != null
+        && meeting.covers(below)
+        && clearancePlant(witness.original(), witnesses.get(below))
+        && meeting.guardedClear(at);
+  }
+
+  /// A losing keeper must leave this plant held and clear while the winner lays its deck.
+  boolean keeperClearsPlant(Position at, BlockState original) {
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var lower = witnesses.get(below);
+    return solidPlacement(below) && clearancePlant(original, lower);
+  }
+
+  /// The original must be a single plant or the exact upper half of the one below.
+  private boolean clearancePlant(BlockState original, RoadMeeting.Witness lower) {
+    return lower != null
+        && !lower.retired()
+        && meeting.roadExists(lower.keeper())
+        && (RoadMaterials.simplePlant(original) || plantPair(original, lower.original()));
   }
 
   /// An accepted write is not proof of ownership. Without a live answer or transfer, only the
@@ -252,7 +273,7 @@ final class HandoverCheck {
   private boolean replacingUpperClear(Position at, RoadMeeting.Witness witness) {
     return meeting.writesDeck(at)
         && RoadCheck.air(witness.target())
-        && "upper".equals(witness.original().properties().get("half"));
+        && VanillaTraits.foliage().contains(witness.original().block());
   }
 
   /// Only the vacant, held half of the same plant may receive a new upper layer. The lower deck
@@ -267,14 +288,13 @@ final class HandoverCheck {
         || lower.retired()
         || !heldByKeeper(below, lower)
         || !upper.keeper().equals(lower.keeper())
-        || !upper.writer().equals(lower.writer())
-        || !plantPair(upper.original(), lower.original())
         || !solidPlacement(below)) {
       return false;
     }
-    var properties = new TreeMap<>(upper.original().properties());
-    properties.put("half", "lower");
-    return properties.equals(lower.original().properties()) && indexedBase(below, lower);
+    boolean paired =
+        upper.writer().equals(lower.writer()) && plantPair(upper.original(), lower.original());
+    boolean held = upper.writer().equals(upper.keeper()) && clearancePlant(upper.original(), lower);
+    return (paired || held) && indexedBase(below, lower);
   }
 
   private boolean heldClear(RoadMeeting.Witness upper, BlockState before) {

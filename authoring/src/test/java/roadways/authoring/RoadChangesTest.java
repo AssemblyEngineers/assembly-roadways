@@ -45,6 +45,32 @@ final class RoadChangesTest {
   }
 
   @Test
+  void onlyTheKeepersClearCanReceiveARaisedLayerAboveADifferentWriter() {
+    var grass = new BlockState("minecraft:grass", Map.of());
+    var clear = new Witness(KEEPER, KEEPER, grass, AIR, AIR, null, null, null, null, false);
+    assertTrue(RoadHandover.pairedClear(clear, lower(STONE), BASE));
+    assertFalse(RoadHandover.pairedClear(clear, lower(STONE), null));
+    var unrelated = new Witness(KEEPER, WRITER, grass, AIR, AIR, null, null, null, null, false);
+    assertFalse(RoadHandover.pairedClear(unrelated, lower(STONE), BASE));
+    var top = new Witness(KEEPER, KEEPER, UPPER, AIR, AIR, null, null, null, null, false);
+    assertTrue(RoadHandover.pairedClear(top, lower(LOWER), BASE));
+    assertFalse(RoadHandover.pairedClear(top, lower(STONE), BASE));
+  }
+
+  @Test
+  void onlyDrySinglePlantsOrMatchingPairsCanStayUnderClearance() {
+    var base = lower(STONE);
+    assertTrue(RoadHandover.clearancePlant(new BlockState("minecraft:grass", Map.of()), base));
+    assertFalse(RoadHandover.clearancePlant(UPPER, base));
+    assertFalse(RoadHandover.clearancePlant(UPPER, null));
+    for (var id : java.util.List.of("oak_leaves", "oak_log", "stone", "tall_seagrass")) {
+      assertFalse(RoadHandover.clearancePlant(new BlockState("minecraft:" + id, Map.of()), base));
+    }
+    var wet = new BlockState("minecraft:grass", Map.of("waterlogged", "true"));
+    assertFalse(RoadHandover.clearancePlant(wet, base));
+  }
+
+  @Test
   void refusesMismatchedWetOrUnpairedGround() {
     var upper = upper(AIR);
     assertFalse(RoadHandover.pairedClear(upper, lower(UPPER), BASE));

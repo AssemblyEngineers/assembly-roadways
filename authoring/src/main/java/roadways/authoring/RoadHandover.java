@@ -122,7 +122,8 @@ final class RoadHandover {
   private void retainPlantClears(Set<Position> relevant) {
     for (var at : relevant) {
       var entry = catalog.entries.get(at);
-      if (entry.holding() != 0
+      if (clearances.containsKey(at)
+          || entry.holding() != 0
           || !entry.target().block().equals("minecraft:air")
           || !ground.original(at).property("half", "").equals("upper")) {
         continue;
@@ -137,6 +138,32 @@ final class RoadHandover {
 
   RoadMeetings.Clearance clearanceAt(Position at) {
     return clearances.get(at);
+  }
+
+  /// A keeper losing a raised layer keeps its plant in trust and clears the old paving. The winning
+  /// deck owns the layer below, so it must leave this clear to the keeper.
+  void keepClearance(Map<Position, BlockState> targets, BlockState air) {
+    witnesses.forEach((at, witness) -> {
+      if (road.equals(witness.keeper())
+          && clearances.containsKey(at)
+          && !coverage.containsKey(at)
+          && clearancePlant(witness.original(), witnesses.get(below(at)))) {
+        targets.putIfAbsent(at, air);
+      }
+    });
+  }
+
+  private static Position below(Position at) {
+    return new Position(at.x(), at.y() - 1, at.z());
+  }
+
+  /// Only dry, clearable plants may stay under a lane. A two-block plant needs the matching lower
+  /// half under the continuing deck.
+  static boolean clearancePlant(BlockState original, RoadMeeting.Witness lower) {
+    if (lower == null || lower.retired() || RoadCheck.waterLevel(original) != null) {
+      return false;
+    }
+    return RoadMaterials.simplePlant(original) || plantPair(original, lower.original());
   }
 
   /// A disjoint meeting need not settle on this road's solve. Include historical elevations in the
@@ -330,15 +357,16 @@ final class RoadHandover {
     return pairedClear(upper, lower, base) && verifies(below, builder, base.predecessor());
   }
 
-  /// Both halves must belong to the same accepted change. The lower placement must still stand.
+  /// A paired clear belongs to the same accepted change, unless the keeper cleared the raised layer
+  /// while another road laid the base. The lower placement must still stand.
   static boolean pairedClear(
       RoadMeeting.Witness upper, RoadMeeting.Witness lower, RoadWriter.Write base) {
     return heldClear(upper)
         && lower != null
         && !lower.retired()
-        && upper.writer().equals(lower.writer())
         && upper.keeper().equals(lower.keeper())
-        && plantPair(upper.original(), lower.original())
+        && (upper.writer().equals(lower.writer()) && plantPair(upper.original(), lower.original())
+            || upper.writer().equals(upper.keeper()) && clearancePlant(upper.original(), lower))
         && base != null
         && base.action() == 0
         && RoadMaterials.bearsLane(base.target())

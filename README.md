@@ -105,6 +105,11 @@ For a cut or fill, list both names in the earthwork's `fits` and solve it after 
 roads. To withdraw the lane from the meeting, end it at z = 22. Check the street
 and the ground beyond it after applying each move.
 
+You can add a lane or move its mouth across a raised walk built over grass.
+The street keeps the original plant and clears its raised layer above the lane.
+Moving the lane away restores the walk. Withdrawing both roads returns the plant
+when its original ground can support it.
+
 After accepting roads separately, solve the named winner and then the keeper again
 if a review calls for a handover. This also applies to a kit-only change or an earlier
 restoration that a new road supersedes before apply. Changing the private store can
