@@ -9,11 +9,12 @@ from urllib.parse import unquote, urlsplit
 
 from ae import ROAD_MEMBERS, ROAD_STORE, accept, run, solve_stale
 from gate_diff import Capture, DIMENSION, compare, expected_writes, source_capture
+from gate_roads import solve_roads
 from gate_sandbox import PRIVATE
 from runtime import ROOT, sha
 
 
-def prepare_site():
+def prepare_site(case=None):
     fixture = ROOT / "build/fixture"
     site = PRIVATE / "site"
     if not (fixture / ".roadways-fixture").is_file():
@@ -24,6 +25,10 @@ def prepare_site():
         raise ValueError("Expected a fresh fixture without receipts or ownership")
     for folder in ("plans", "registry", "snapshots"):
         shutil.rmtree(site / ".ae" / folder)
+    if case and case.site:
+        for name in ("first.ae", "second.ae"):
+            (site / name).unlink()
+        shutil.copyfile(case.site, site / "site.ae")
     components = json.loads((site / "ae.lock").read_bytes())["components"]
     for digest in components.values():
         jar = site / ".ae/components" / (digest[7:] + ".jar")
@@ -98,24 +103,35 @@ class Session:
             time.sleep(0.5)
         return self.capture()
 
+    def plan(self, capture, unchanged):
+        """Allow only the exact no-op findings for elements expected to stand unchanged."""
+        plan = self.finished("plan", *self.inputs(capture))
+        directory = self.site / plan["path"]
+        manifest = json.loads((directory / "manifest.json").read_bytes())
+        findings = sorted((f["name"], f["code"], f["cause"]) for f in plan["findings"])
+        expected = [(name, "AE5007", "nothing_written") for name in sorted(unchanged)]
+        if manifest["blocking"] or findings != expected:
+            raise ValueError(f"Unexpected plan findings {findings}")
+        return plan, directory
+
     def build(self, step, before, wrong):
         record = {"step": step.name, "before": before.id}
         self.result["steps"].append(record)
         for name, source in step.designs.items():
             shutil.copyfile(source, self.site / name)
-        inputs = self.inputs(before)
-        answers = solve_stale(self.ae, self.site, inputs)
-        for name, offer in answers.items():
-            accept_offer(self.site, name, offer)
-        record["solved"] = list(answers)
+        if step.solvers:
+            record["solves"] = solve_roads(self, before, step.solvers)
+            record["solved"] = list(step.solvers)
+        else:
+            answers = solve_stale(self.ae, self.site, self.inputs(before))
+            for name, offer in answers.items():
+                accept_offer(self.site, name, offer)
+            record["solved"] = list(answers)
 
-        plan = self.finished("plan", *inputs)
-        directory = self.site / plan["path"]
-        manifest = json.loads((directory / "manifest.json").read_bytes())
-        if manifest["blocking"] or any(f["code"] != "AE5007" for f in plan["findings"]):
-            raise ValueError("The plan has unexpected findings")
+        plan, directory = self.plan(before, step.unchanged)
         writes = expected_writes(before, directory)
         record["plan"] = plan["plan_id"]
+        record["unchanged"] = list(step.unchanged)
         record["writes"] = [{"at": at, "to": state} for at, state in writes.items()]
         self.checkpoint()
         applied = self.finished("apply", plan["plan_id"], *self.server.target())
