@@ -926,6 +926,7 @@ final class RoadHistoryTest {
             switch (method) {
               case "name" -> new Name("street");
               case "digest" -> digest(ownType);
+              case "has" -> false;
               default -> throw new AssertionError(method);
             });
   }
