@@ -68,17 +68,14 @@ final class RoadSummary {
     if (!slots.isEmpty()) {
       var names = new StringJoiner(", ");
       for (var slot : slots) {
-        names.add(
-            surviving.contains(slot)
-                ? slot.text()
-                : slot.text() + " (no " + slot.text() + " section survives)");
+        names.add(surviving.contains(slot) ? slot.text() : slot.text() + " (no strip remains)");
       }
       summary
           .append(" Empty fixture slots on ")
           .append(name.text())
           .append(" include ")
           .append(names)
-          .append(". AEUI 4 cannot publish them until fixture sections are available.");
+          .append(". Fixtures can't use these slots yet. Give the fixtures their own path.");
     }
     return summary.toString();
   }
