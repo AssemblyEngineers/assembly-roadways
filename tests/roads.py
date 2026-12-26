@@ -331,6 +331,74 @@ class Roads(unittest.TestCase):
         self.solve()
         self.plan()
 
+    def test_a_thin_step_does_not_hide_a_wall_under_it(self):
+        registry = terrain.registry()
+        registry["blocks"]["minecraft:white_carpet"] = {
+            "mod": "minecraft", "traits": {"block_entity": False},
+            "states": {"default": {}, "properties": {}}}
+        self.registry, self.snapshot = save_capture(self.site, registry, terrain.capture("level"))
+        kit = self.site / "data/kits/tiles.aekit"
+        kit.parent.mkdir(parents=True)
+        plain = (Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_text()
+        kit.write_text(plain.replace("minecraft:white_concrete", "minecraft:white_carpet"))
+        self.road([[12, 65, 20], [35, 65, 20]], 3, "narrow", extra='kit = "kits/tiles.aekit"')
+        design = self.site / "narrow.ae"
+        design.write_text("""road_type narrow {
+  step = line
+  strips = [
+    { name = a use = drive width = 1 paint = line },
+    { name = b use = drive width = 1 paint = railing },
+    { name = c use = drive up = 1 paint = asphalt }
+  ]
+}
+""")
+        # The middle wall reaches 24/16 even with a carpet at 17/16 above its base.
+        self.assertIn("more than one block", self.solve(stop=True))
+        self.road([[12, 65, 20], [35, 66, 20]], 1, "narrow", extra='kit = "kits/tiles.aekit"')
+        design.write_text(
+            "road_type narrow { step = line strips = [{ name = lane use = drive paint = railing }] }\n")
+        self.solve()
+
+    def test_wet_paving_must_not_open_a_water_source_to_a_dry_neighbor(self):
+        registry = terrain.registry()
+        registry["blocks"]["minecraft:mangrove_roots"] = {
+            "mod": "minecraft", "traits": {"block_entity": False},
+            "states": {"default": {"waterlogged": "false"},
+                       "properties": {"waterlogged": ["false", "true"]}}}
+        self.registry, self.snapshot = save_capture(self.site, registry, terrain.capture("level"))
+        kit = self.site / "data/kits/tiles.aekit"
+        kit.parent.mkdir(parents=True)
+        plain = (Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_text()
+        kit.write_text(plain.replace("minecraft:light_gray_concrete",
+                                     "minecraft:polished_andesite_slab[type=bottom,waterlogged=true]"))
+        self.road([[12, 65, 20], [35, 65, 20]], 3, "narrow", extra='kit = "kits/tiles.aekit"')
+        (self.site / "narrow.ae").write_text("""settings earthworks {
+  extra_natural = [{ block = "minecraft:mangrove_roots" }]
+}
+road_type narrow {
+  strips = [
+    { name = a use = edge width = 1 paint = edge },
+    { name = b use = drive paint = asphalt },
+    { name = c use = edge width = 1 paint = edge }
+  ]
+}
+""")
+        capture = self.capture()
+        for z in (19, 21):
+            for x in range(12, 36):
+                put(capture, (x, 65, z), "mangrove_roots", waterlogged="true")
+            for x in (11, 36):
+                put(capture, (x, 65, z), "dirt")
+        for z in (18, 22):
+            for x in range(12, 36):
+                if (x, z) != (20, 18):
+                    put(capture, (x, 65, z), "dirt")
+        self.save(capture)
+        self.assertIn("Water would flow into this cell", self.solve(stop=True))
+        put(capture, (20, 65, 18), "dirt")
+        self.save(capture)
+        self.solve()
+
     def test_a_wall_across_a_climb_rises_more_than_one_block(self):
         self.road([[12, 65, 20], [35, 66, 20]], 3, "narrow")
         design = self.site / "narrow.ae"

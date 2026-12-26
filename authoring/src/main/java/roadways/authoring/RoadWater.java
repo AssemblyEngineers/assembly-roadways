@@ -89,6 +89,18 @@ final class RoadWater {
     return openQuarters(state, direction) != 0;
   }
 
+  /// A changed shape can expose a new quarter even when both blocks are still waterlogged.
+  static boolean opensSide(BlockState before, BlockState after, String direction) {
+    return (openQuarters(after, direction) & ~openQuarters(before, direction)) != 0;
+  }
+
+  static boolean opensInto(
+      BlockState before, BlockState after, String direction, BlockState neighbor) {
+    int open = openQuarters(neighbor, opposite(direction));
+    return (openQuarters(before, direction) & open) == 0
+        && (openQuarters(after, direction) & open) != 0;
+  }
+
   private static int openQuarters(BlockState state, String face) {
     var id = state.block();
     if (VanillaTraits.leaves().contains(id) || id.equals("minecraft:mangrove_roots")) {

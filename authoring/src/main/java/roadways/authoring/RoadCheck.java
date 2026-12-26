@@ -105,23 +105,34 @@ final class RoadCheck {
 
   /// Compare both positive directions so every side-sharing pair is judged once.
   private void steps(Map<Position, Position> tops) {
-    for (var at : tops.values()) {
-      var east = tops.get(new Position(at.x() + 1, 0, at.z()));
-      var south = tops.get(new Position(at.x(), 0, at.z() + 1));
-      if (tooSteep(at, east) || tooSteep(at, south)) {
+    var surfaces = new LinkedHashMap<Position, WalkingSurface>();
+    for (var entry : tops.entrySet()) {
+      var surface = walkingSurface(entry.getValue());
+      if (surface == null) {
+        return;
+      }
+      surfaces.put(entry.getKey(), surface);
+    }
+    for (var entry : surfaces.entrySet()) {
+      var at = entry.getKey();
+      var east = surfaces.get(new Position(at.x() + 1, 0, at.z()));
+      var south = surfaces.get(new Position(at.x(), 0, at.z() + 1));
+      if (tooSteep(entry.getValue(), east) || tooSteep(entry.getValue(), south)) {
         return;
       }
     }
   }
 
-  private boolean tooSteep(Position at, Position other) {
-    if (other == null || Math.abs(walkingHeight(at) - walkingHeight(other)) <= 32) {
+  private record WalkingSurface(Position at, long height) {}
+
+  private boolean tooSteep(WalkingSurface surface, WalkingSurface other) {
+    if (other == null || Math.abs(surface.height() - other.height()) <= 32) {
       return false;
     }
 
-    var higher = walkingHeight(at) > walkingHeight(other) ? at : other;
+    var higher = surface.height() > other.height() ? surface : other;
     stop(
-        higher,
+        higher.at(),
         LINE,
         "Neighboring lane columns step by more than one block. "
             + "Lengthen the climb or adjust the corner heights and strip raises.");
@@ -129,11 +140,27 @@ final class RoadCheck {
   }
 
   /// Compare walking surfaces in half-sixteenths so a horizontal chain's 9.5 sixteenths stay exact.
-  /// A projected peer top has no local part and uses the full block height.
-  private long walkingHeight(Position at) {
-    var cell = cells.get(at);
+  /// A wall, fence or closed gate can rise through a thin layer above it. The tallest known shape
+  /// reaches 24 sixteenths, so only the cell directly below a layer thinner than eight matters.
+  /// Clearance still starts above the highest occupied lane cell.
+  private WalkingSurface walkingSurface(Position top) {
+    var cell = cells.get(top);
     long height = cell == null ? 32 : (long) (2 * RoadMaterials.walkingHeight(cell.state()));
-    return at.y() * 32 + height;
+    var surface = new WalkingSurface(top, top.y() * 32 + height);
+    if (height >= 16) {
+      return surface;
+    }
+    var below = new Position(top.x(), top.y() - 1, top.z());
+    var state = finished(below);
+    if (state == null) {
+      missingCapture(below);
+      return null;
+    }
+    if (!RoadLanes.bearing(state)) {
+      return surface;
+    }
+    long lowerHeight = below.y() * 32 + (long) (2 * RoadMaterials.walkingHeight(state));
+    return lowerHeight > surface.height() ? new WalkingSurface(below, lowerHeight) : surface;
   }
 
   /// A clear wins over the capture. Where the road leaves a cell alone, what stands there stays.
@@ -309,6 +336,10 @@ final class RoadCheck {
         return;
       }
       if (waterLevel(after) != null) {
+        if (Objects.equals(waterLevel(entry.getValue()), waterLevel(after))
+            && leaks(at, entry.getValue(), after)) {
+          return;
+        }
         continue;
       }
       if (after.block().equals("minecraft:sponge") && absorbsWater(at)) {
@@ -332,6 +363,43 @@ final class RoadCheck {
         return;
       }
     }
+  }
+
+  /// A waterlogged replacement can change the route out of the cell without changing its level.
+  /// Check only newly joined openings, including the underside, against the finished world.
+  private boolean leaks(Position at, BlockState before, BlockState after) {
+    if (RoadWater.feedsBelow(after) && !RoadWater.feedsBelow(before)) {
+      var below = new Position(at.x(), at.y() - 1, at.z());
+      var floor = finished(below);
+      if (floor == null) {
+        missingCapture(below);
+        return true;
+      }
+      if (waterLevel(floor) == null && RoadMaterials.washesAway(floor)) {
+        return flowing(below);
+      }
+    }
+    for (var direction : DIRECTIONS) {
+      if (!RoadWater.opensSide(before, after, direction.name())) {
+        continue;
+      }
+      var neighbor = new Position(at.x() + direction.dx(), at.y(), at.z() + direction.dz());
+      var side = finished(neighbor);
+      if (side == null) {
+        missingCapture(neighbor);
+        return true;
+      }
+      if (waterLevel(side) != null || !RoadWater.opensInto(before, after, direction.name(), side)) {
+        continue;
+      }
+      if (RoadMaterials.washesAway(side)) {
+        return flowing(neighbor);
+      }
+      if (RoadWater.canReceive(side) && sourceStop(neighbor, side)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// A newly placed dry sponge absorbs adjacent water directly, including water held in a block. An

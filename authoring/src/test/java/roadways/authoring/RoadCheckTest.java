@@ -955,6 +955,61 @@ class RoadCheckTest {
   }
 
   @Test
+  void retainingWaterCanStillOpenANewSideOrUnderside() {
+    var at = withdrawal();
+    clears.clear();
+    capture.put(at, new BlockState("minecraft:mangrove_roots", Map.of("waterlogged", "true")));
+    var bottom =
+        new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true", "type", "bottom"));
+    parts.put(at, part(SpatialClass.BODY, "edge", bottom));
+    var side = new Position(7, 64, 6);
+    capture.put(side, AIR);
+    stopped("Water would flow", side, "kit");
+
+    parts.put(side, PAVING);
+    passes();
+    parts.remove(side);
+    capture.put(side, WALL);
+    var below = above(at, -1);
+    capture.put(below, AIR);
+    passes();
+
+    var top = new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true", "type", "top"));
+    parts.put(at, part(SpatialClass.BODY, "edge", top));
+    stopped("Water would flow", below, "kit");
+
+    capture.put(below, WATER);
+    passes();
+  }
+
+  @Test
+  void aWetReplacementMayKeepAnAlreadyOpenFace() {
+    var at = withdrawal();
+    clears.clear();
+    var side = new Position(7, 64, 6);
+    capture.put(side, AIR);
+    capture.put(
+        at, new BlockState("minecraft:oak_slab", Map.of("waterlogged", "true", "type", "bottom")));
+    var bottom =
+        new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true", "type", "bottom"));
+    parts.put(at, part(SpatialClass.BODY, "edge", bottom));
+    passes();
+
+    missing = side;
+    passes();
+    capture.put(at, new BlockState("minecraft:mangrove_roots", Map.of("waterlogged", "true")));
+    stopped("capture is missing", side, "line");
+    missing = null;
+    capture.put(
+        side,
+        new BlockState("minecraft:stone_slab", Map.of("waterlogged", "false", "type", "bottom")));
+    passes();
+    capture.put(new Position(7, 64, 5), WATER);
+    capture.put(above(side, -1), WALL);
+    stopped("form a source", side, "kit");
+  }
+
+  @Test
   void drainingWaterFailsOnlyTheWaterRow() {
     var pond = new Position(7, 63, 7);
     capture.put(pond, WATER);
@@ -1104,6 +1159,54 @@ class RoadCheckTest {
     parts.put(START, part(SpatialClass.SURFACE, "paving", block("stone_brick_wall")));
     parts.put(MIDDLE, part(SpatialClass.SURFACE, "paving", block("white_carpet")));
     stopped("step by more than one", START, "line");
+  }
+
+  @Test
+  void aCarpetStepCannotHideTheWallBelowIt() {
+    width = 3;
+    strips = List.of(strip("first", 0, 1), strip("second", 0, 1), strip("third", 0, 0));
+    var carpet = part(SpatialClass.SURFACE, "step", block("white_carpet"));
+    for (var at : cornersAlongLine()) {
+      parts.put(new Position(at.x(), 64, 6), carpet);
+      parts.put(at, part(SpatialClass.SURFACE, "paving", block("stone_brick_wall")));
+      parts.put(above(at, 1), carpet);
+      parts.put(new Position(at.x(), 64, 8), PAVING);
+      parts.put(new Position(at.x(), 65, 8), PAVING);
+    }
+    stopped("step by more than one", START, "line");
+  }
+
+  @Test
+  void aCarpetStepOverAWallKeepsTheOneBlockClimbAndTheHigherClearance() {
+    var wall = part(SpatialClass.SURFACE, "paving", block("stone_brick_wall"));
+    corners = List.of(START, above(END, 1));
+    parts.put(START, wall);
+    parts.put(MIDDLE, wall);
+    parts.put(above(MIDDLE, 1), part(SpatialClass.SURFACE, "step", block("white_carpet")));
+    parts.remove(END);
+    parts.put(above(END, 1), wall);
+    passes();
+
+    capture.put(above(MIDDLE, 5), WALL);
+    stopped("blocks the lane", above(MIDDLE, 5), "type");
+  }
+
+  @Test
+  void aThinTopUsesTheFinishedBlockBelowItEvenWhenTheRoadLeavesItAlone() {
+    var carpet = part(SpatialClass.SURFACE, "step", block("white_carpet"));
+    parts.put(START, carpet);
+    parts.remove(MIDDLE);
+    parts.put(above(MIDDLE, 1), carpet);
+    capture.put(MIDDLE, block("oak_fence"));
+    stopped("step by more than one", MIDDLE, "line");
+
+    capture.put(MIDDLE, new BlockState("minecraft:oak_fence_gate", Map.of("open", "true")));
+    passes();
+
+    capture.put(MIDDLE, block("oak_fence"));
+    parts.put(MIDDLE, PAVING);
+    own = Set.of(MIDDLE);
+    passes();
   }
 
   @Test
