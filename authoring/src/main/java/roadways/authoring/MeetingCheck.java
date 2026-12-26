@@ -24,8 +24,6 @@ import org.assemblyengine.extension.api.space.Position;
 /// deck heights, never a saved decision. Accepted blocks can establish physical contact only.
 final class MeetingCheck {
   private static final Name LINE = new Name("line");
-  private static final Name TYPE = new Name("type");
-  private static final Name RANK = new Name("rank");
 
   private record Deck(Name road, long rank, Position base, RoadLanes.Strip strip, boolean step) {
     Position top() {
@@ -111,10 +109,11 @@ final class MeetingCheck {
     if (records.isEmpty()) {
       return null;
     }
-    for (var at : cells.keySet()) {
-      writes.computeIfAbsent(plan(at), _ -> new ArrayList<>()).add(at);
+    var writeFailure = indexWrites();
+    if (writeFailure != null) {
+      return writeFailure;
     }
-    var rank = rank(problem.named(problem.element().element(TYPE)));
+    var rank = lanes.band(road).rank();
     for (var entry : records.entrySet()) {
       var column = entry.getKey();
       var target =
@@ -134,26 +133,31 @@ final class MeetingCheck {
     return connections();
   }
 
+  /// The surface must end at the tapered band. Clears and restorations can still lie outside it.
+  private Stop indexWrites() {
+    boolean tapered = lanes.band(road).tapered();
+    for (var at : cells.keySet()) {
+      var column = plan(at);
+      var part = cells.get(at).part().orElse(null);
+      if (tapered
+          && !records.containsKey(column)
+          && part != null
+          && (part.role().spatialClass() == SpatialClass.SURFACE
+              || part.role().spatialClass() == SpatialClass.EDGE)) {
+        return stop(at, "The road places a surface outside its taper. Check the line and width.");
+      }
+      writes.computeIfAbsent(column, _ -> new ArrayList<>()).add(at);
+    }
+    return null;
+  }
+
   /// Match the supplied active decks to the peer members. A removed or unreadable peer has no place
   /// in this election. Neither a peer's kit nor any of its saved files is available here.
   private Stop readPeers() {
-    var types = new LinkedHashMap<Name, Element>();
-    for (var type : problem.peers(new Name("road_type"))) {
-      types.put(type.name(), type);
-    }
     for (var peer : problem.peers(new Name("road"))) {
       roadPeers.put(peer.name(), peer);
-      var remove = new Name("remove");
-      if (peer.has(remove) && peer.choice(remove) == 1) {
-        continue;
-      }
-      var type = peerType(peer, types);
-      if (type == null) {
-        continue;
-      }
-
-      var footprint = RoadLanes.readableFootprint(peer, type, problem.bounds());
-      if (footprint.isEmpty()) {
+      var band = lanes.band(peer.name());
+      if (band == null || band.invalid() != null) {
         continue;
       }
       var positions = evidence.peers().get(peer.name());
@@ -164,7 +168,7 @@ final class MeetingCheck {
                 + peer.name().text()
                 + ". Check both lines and solve again.");
       }
-      var failure = indexPeer(peer, type, positions, footprint);
+      var failure = indexPeer(peer, band, positions);
       if (failure != null) {
         return failure;
       }
@@ -173,13 +177,10 @@ final class MeetingCheck {
   }
 
   /// Match the peer's bare heights to the independently walked band, then index its full deck.
-  private Stop indexPeer(
-      Element peer,
-      Element type,
-      List<Position> positions,
-      Map<Position, RoadLanes.Strip> footprint) {
+  private Stop indexPeer(Element peer, RoadBand band, List<Position> positions) {
+    var footprint = band.footprint();
     var columns = new LinkedHashMap<Position, Deck>();
-    long rank = rank(type);
+    long rank = band.rank();
     for (var at : positions) {
       var column = plan(at);
       var strip = footprint.get(column);
@@ -232,19 +233,6 @@ final class MeetingCheck {
       columns.put(column, new Deck(name, deck.rank(), deck.base(), deck.strip(), true));
     }
     return null;
-  }
-
-  private static long rank(Element type) {
-    return type.has(RANK) ? type.integer(RANK) : 0;
-  }
-
-  /// A missing type reference belongs to the unreadable peer's own solve.
-  private static Element peerType(Element peer, Map<Name, Element> types) {
-    try {
-      return types.get(peer.element(TYPE));
-    } catch (IllegalArgumentException | IllegalStateException invalid) {
-      return null;
-    }
   }
 
   /// First judge the separation of the bare decks. Then compare only the elected surfaces. A raised
@@ -335,13 +323,21 @@ final class MeetingCheck {
       return null;
     }
 
-    if (!joins.containsKey(column)) {
+    if (!joins.containsKey(column) && !lanes.band(road).tapered()) {
       return null;
     }
-    boolean crossing = joins.get(column).stream().anyMatch(peer -> peer.strip().drive());
+    boolean crossing =
+        joins.getOrDefault(column, List.of()).stream().anyMatch(peer -> peer.strip().drive());
     for (long y = winner.base().y(); y <= winner.top().y(); y++) {
       var at = new Position(column.x(), y, column.z());
-      if (!surface(cells.get(at), winner.strip(), crossing)) {
+      var strip = winner.strip();
+      var cell = cells.get(at);
+      if (!surface(cell, strip, crossing)
+          || lanes.band(road).tapered()
+              && !crossing
+              && y == winner.top().y()
+              && strip.marking() != null
+              && !strip.marking().equals(cell.part().orElseThrow().tag())) {
         return stop(
             at,
             "The winning road has a gap or the wrong surface here. Check the strip "

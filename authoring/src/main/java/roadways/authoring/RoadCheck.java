@@ -98,6 +98,14 @@ final class RoadCheck {
 
     var check = new RoadCheck(problem, (Lowered) result, formation);
     var lanes = new RoadLanes(problem, check.cells);
+    var band = lanes.band(problem.element().name());
+    if (band != null && band.invalid() != null) {
+      check.stop(
+          band.invalid(),
+          TYPE,
+          "The taper is too short. Increase its length, lengthen the road or reduce the width change.");
+      return List.copyOf(check.stops);
+    }
     if (meeting != null) {
       var election =
           new MeetingCheck(

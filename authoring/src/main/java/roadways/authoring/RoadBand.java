@@ -1,0 +1,293 @@
+package roadways.authoring;
+
+import earthworks.authoring.Line;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.assemblyengine.authoring.api.Problem;
+import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.space.Path;
+import org.assemblyengine.extension.api.space.Position;
+import urban_infrastructure.SteppedHeights;
+
+/// The checker's view of a road. Identify continuations from the written bands before deciding
+/// which roads have a buildable taper or which columns they win.
+final class RoadBand {
+  private static final Name TYPE = new Name("type");
+  private static final Name LINE = new Name("line");
+  private static final Name WIDTH = new Name("width");
+  private static final Name TAPER = new Name("taper");
+  private static final Name REMOVE = new Name("remove");
+
+  private record End(RoadBand road, Position at, Position next, boolean first) {
+    /// Compare the terminal legs in plan. The common point, including height, is the index key.
+    boolean continues(End other) {
+      long dx = next.x() - at.x();
+      long dz = next.z() - at.z();
+      long ox = other.next.x() - at.x();
+      long oz = other.next.z() - at.z();
+      return dx * oz == dz * ox && dx * ox + dz * oz < 0;
+    }
+
+    /// Prefer the smallest width change, then the first name. Both ends use the written widths.
+    End narrower(List<End> candidates) {
+      End best = null;
+      for (var other : candidates) {
+        if (other.road.width >= road.width || !continues(other)) {
+          continue;
+        }
+        if (best == null
+            || other.road.width > best.road.width
+            || other.road.width == best.road.width
+                && other.road.name.text().compareTo(best.road.name.text()) < 0) {
+          best = other;
+        }
+      }
+      return best;
+    }
+  }
+
+  private record Taper(End partner, int length, long[] joint) {}
+
+  private final Element road;
+  private final Element type;
+  private final Name name;
+  private final long width;
+  private final long rank;
+  private final long requested;
+  private final CheckedStrips strips;
+  private final Line line;
+  private final End first;
+  private final End last;
+  private Taper start;
+  private Taper finish;
+  private Position invalid;
+  private List<Path.BandCell> full;
+
+  private RoadBand(Element road, Element type) {
+    this.road = road;
+    this.type = type;
+    name = road.name();
+    width = road.integer(WIDTH);
+    var rankMember = new Name("rank");
+    rank = type.has(rankMember) ? type.integer(rankMember) : 0;
+    requested = type.has(TAPER) ? type.integer(TAPER) : 8;
+    if (width <= 0 || width % 2 == 0 || width / 2 > 4096 || requested < 1) {
+      throw new IllegalArgumentException("Invalid road width or taper");
+    }
+    strips = CheckedStrips.read(type, width);
+    var corners = road.positions(LINE);
+    line = RoadLanes.line(road, corners);
+    first = new End(this, corners.getFirst(), corners.get(1), true);
+    last = new End(this, corners.getLast(), corners.get(corners.size() - 2), false);
+  }
+
+  /// A removed road keeps its historical identity but has no ends in the current design.
+  static Map<Name, RoadBand> read(Problem problem) {
+    var types = new LinkedHashMap<Name, Element>();
+    for (var type : problem.peers(new Name("road_type"))) {
+      types.put(type.name(), type);
+    }
+    var roads = new LinkedHashMap<Name, RoadBand>();
+    var target = problem.element();
+    if (!removed(target)) {
+      var type = problem.named(target.element(TYPE));
+      types.put(target.element(TYPE), type);
+      roads.put(target.name(), new RoadBand(target, type));
+    }
+    for (var peer : problem.peers(new Name("road"))) {
+      var candidate = readablePeer(peer, types, problem);
+      if (candidate != null) {
+        roads.put(peer.name(), candidate);
+      }
+    }
+
+    var ends = new LinkedHashMap<Position, List<End>>();
+    for (var road : roads.values()) {
+      ends.computeIfAbsent(road.first.at(), _ -> new ArrayList<>()).add(road.first);
+      ends.computeIfAbsent(road.last.at(), _ -> new ArrayList<>()).add(road.last);
+    }
+    for (var road : roads.values()) {
+      road.resolve(
+          road.first.narrower(ends.get(road.first.at())),
+          road.last.narrower(ends.get(road.last.at())));
+      if (!road.name.equals(target.name()) && road.tapered() && !road.readable(problem)) {
+        road.invalid = road.start == null ? road.last.at() : road.first.at();
+      }
+    }
+    return roads;
+  }
+
+  /// Only readable members can supply a continuation. Check the full walk before narrowing,
+  /// including the space needed for a formation pin beneath each deck.
+  private static RoadBand readablePeer(Element peer, Map<Name, Element> types, Problem problem) {
+    try {
+      if (removed(peer) || peer.has(new Name("move")) || peer.has(new Name("follows"))) {
+        return null;
+      }
+      var type = types.get(peer.element(TYPE));
+      if (type == null || peer.positions(LINE).size() < 2) {
+        return null;
+      }
+      var bounds = problem.bounds();
+      long span =
+          Math.max(bounds.max().x() - bounds.min().x(), bounds.max().z() - bounds.min().z());
+      if (peer.integer(WIDTH) > span + 1) {
+        return null;
+      }
+      var candidate = new RoadBand(peer, type);
+      return candidate.readable(problem) ? candidate : null;
+    } catch (IllegalArgumentException | IllegalStateException unreadable) {
+      return null;
+    }
+  }
+
+  private boolean readable(Problem problem) {
+    return RoadLanes.readable(road, type, problem.bounds(), line, full(), footprint());
+  }
+
+  private static boolean removed(Element road) {
+    return road.has(REMOVE) && road.choice(REMOVE) == 1;
+  }
+
+  /// The two ends can share their full-width station. Keep each minimum when splitting the run.
+  private void resolve(End left, End right) {
+    if (left == null && right == null) {
+      return;
+    }
+
+    int steps = line.stations().size() - 1;
+    int length = (int) Math.min(requested, steps);
+    int startMinimum = minimum(left);
+    int endMinimum = minimum(right);
+    if (length < startMinimum || length < endMinimum || steps < startMinimum + endMinimum) {
+      invalid = length < startMinimum ? first.at() : last.at();
+      return;
+    }
+
+    int a = left == null ? 0 : length;
+    int b = right == null ? 0 : length;
+    if (a + b > steps) {
+      a = Math.clamp((steps + 1) / 2, startMinimum, steps - endMinimum);
+      b = steps - a;
+    }
+    start = taper(first, left, a);
+    finish = taper(last, right, b);
+  }
+
+  private int minimum(End partner) {
+    return partner == null ? 0 : (int) ((width - partner.road.width) / 2);
+  }
+
+  private Taper taper(End end, End partner, int length) {
+    if (partner == null) {
+      return null;
+    }
+    var joint = strips.joint(partner.road.strips, end.first == partner.first);
+    return new Taper(partner, length, joint);
+  }
+
+  long rank() {
+    return rank;
+  }
+
+  Position invalid() {
+    return invalid;
+  }
+
+  boolean tapered() {
+    return start != null || finish != null;
+  }
+
+  /// Keep the full band for notch tests even if this road narrows at its other end.
+  private List<Path.BandCell> full() {
+    if (full == null) {
+      full = line.cells(width);
+    }
+    return full;
+  }
+
+  /// Assign each original offset at its nearest station. The walked offset itself can run backward
+  /// along a slanted leg, so it cannot be used to count stations from the end.
+  Map<Position, RoadLanes.Strip> footprint() {
+    var band = full();
+    var kept = new LinkedHashMap<Position, RoadLanes.Strip>();
+    if (!tapered() && !strips.hasMarkings()) {
+      var section = section(0, 0);
+      for (var cell : band) {
+        kept.put(cell.at(), section.at(cell.across()));
+      }
+      return kept;
+    }
+
+    var walk = line.stations().stream().map(Path.Cell::at).toList();
+    var stations = SteppedHeights.stationsOf(walk, band.stream().map(Path.BandCell::at).toList());
+    var sections = new CheckedStrips.Section[walk.size()];
+    var outside = new LinkedHashMap<Position, RoadLanes.Strip>();
+    for (int i = 0; i < band.size(); i++) {
+      var cell = band.get(i);
+      int station = stations[i];
+      if (sections[station] == null) {
+        sections[station] = section(station, walk.size() - 1 - station);
+      }
+      var section = sections[station];
+      var strip = section.at(cell.across());
+      if (Math.abs(cell.across()) <= section.half()) {
+        kept.put(cell.at(), strip);
+      } else {
+        outside.put(cell.at(), strip);
+      }
+    }
+    if (!outside.isEmpty()) {
+      closeNotches(kept, outside);
+    }
+    return kept;
+  }
+
+  private CheckedStrips.Section section(int station, int fromLast) {
+    if (start != null && station < start.length) {
+      return strips.section(station, start.joint, station, start.length);
+    }
+    if (finish != null && fromLast < finish.length) {
+      return strips.section(station, finish.joint, fromLast, finish.length);
+    }
+    return strips.section(station, null, 0, 0);
+  }
+
+  /// Restoring a cell can expose another three-sided hole. Revisit only its discarded neighbors.
+  private void closeNotches(
+      Map<Position, RoadLanes.Strip> kept, Map<Position, RoadLanes.Strip> outside) {
+    var covered = new HashSet<>(kept.keySet());
+    for (var taper : new Taper[] {start, finish}) {
+      if (taper != null) {
+        for (var cell : taper.partner.road.full()) {
+          covered.add(cell.at());
+        }
+      }
+    }
+
+    var pending = new ArrayDeque<>(outside.keySet());
+    while (!pending.isEmpty()) {
+      var at = pending.remove();
+      if (!outside.containsKey(at)) {
+        continue;
+      }
+      var neighbors = RoadLanes.neighbors(at);
+      if (neighbors.stream().filter(covered::contains).count() < 3) {
+        continue;
+      }
+      kept.put(at, outside.remove(at));
+      if (covered.add(at)) {
+        for (var neighbor : neighbors) {
+          if (outside.containsKey(neighbor)) {
+            pending.add(neighbor);
+          }
+        }
+      }
+    }
+  }
+}

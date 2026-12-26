@@ -1,0 +1,254 @@
+package roadways.authoring;
+
+import java.math.BigInteger;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
+import org.assemblyengine.extension.api.RecordValue;
+
+/// The written cross section and the strip boundaries it implies at a joint.
+final class CheckedStrips {
+  private static final Name STRIPS = new Name("strips");
+  private static final Name WIDTH = new Name("width");
+  private static final Name PAINT = new Name("paint");
+  private static final Name LINES = new Name("lines");
+  private static final Name STEP = new Name("step");
+  private static final Name UP = new Name("up");
+  private static final Name ON = new Name("on");
+  private static final Name OFF = new Name("off");
+
+  private record Span(RoadLanes.Strip strip, long width, List<Mark> marks) {
+    int use() {
+      return strip.use();
+    }
+  }
+
+  private record Mark(Rational fraction, long on, long off, String paint) {
+    /// Compare the exact fraction even for a denominator close to the largest integer.
+    long offset(long width) {
+      var numerator =
+          BigInteger.valueOf(fraction.numerator()).multiply(BigInteger.valueOf(width - 1));
+      var denominator = BigInteger.valueOf(fraction.denominator());
+      return numerator.add(denominator.shiftRight(1)).divide(denominator).longValueExact();
+    }
+
+    boolean active(int station) {
+      if (station < on) {
+        return true;
+      }
+      return off <= station && station % (on + off) < on;
+    }
+  }
+
+  private final List<Span> spans;
+  private final long width;
+  private final long[] full;
+
+  private CheckedStrips(List<Span> spans, long width) {
+    this.spans = spans;
+    this.width = width;
+    full = new long[spans.size() + 1];
+    full[0] = -(width / 2);
+    for (int i = 0; i < spans.size(); i++) {
+      full[i + 1] = full[i] + spans.get(i).width();
+    }
+  }
+
+  /// Resolve the optional remainder before using any strip as a partner.
+  static CheckedStrips read(Element type, long width) {
+    var records = new ArrayList<RecordValue>();
+    long remaining = width;
+    int missing = 0;
+    for (int i = 0; i < type.count(STRIPS); i++) {
+      var record = type.record(STRIPS, i);
+      records.add(record);
+      if (!record.has(WIDTH)) {
+        missing++;
+        continue;
+      }
+      long fixed = record.integer(WIDTH);
+      if (fixed <= 0 || fixed > remaining) {
+        throw new IllegalArgumentException("Invalid strip width");
+      }
+      remaining -= fixed;
+    }
+    if (missing != (remaining == 0 ? 0 : 1)) {
+      throw new IllegalArgumentException("The strips do not fill the road");
+    }
+
+    return spans(type, width, records, remaining);
+  }
+
+  /// Validate names and raises before binding markings to their strips.
+  private static CheckedStrips spans(
+      Element type, long width, List<RecordValue> records, long remaining) {
+    var markings = markings(type);
+    var step = type.has(STEP) ? type.name(STEP).text() : STEP.text();
+    var spans = new ArrayList<Span>();
+    var names = new HashSet<Name>();
+    int group = 0;
+    for (var record : records) {
+      int use = record.choice(new Name("use"));
+      long raise = record.has(UP) ? record.integer(UP) : 0;
+      if (raise < 0 || use < 0 || use > 2 || !names.add(record.name(new Name("name")))) {
+        throw new IllegalArgumentException("Invalid strip");
+      }
+      var strip = new RoadLanes.Strip(use, group, raise, record.name(PAINT).text(), step, null);
+      var marks = markings.getOrDefault(record.name(new Name("name")), List.of());
+      spans.add(new Span(strip, record.has(WIDTH) ? record.integer(WIDTH) : remaining, marks));
+      if (!strip.drive()) {
+        group++;
+      }
+    }
+    if (!names.containsAll(markings.keySet())) {
+      throw new IllegalArgumentException("Marking names an unknown strip");
+    }
+    return new CheckedStrips(spans, width);
+  }
+
+  /// Group markings by strip in written order so the last applicable marking wins.
+  private static Map<Name, List<Mark>> markings(Element type) {
+    var result = new LinkedHashMap<Name, List<Mark>>();
+    if (type.has(LINES)) {
+      for (int i = 0; i < type.count(LINES); i++) {
+        var record = type.record(LINES, i);
+        var fraction = record.number(new Name("at"));
+        long on = record.has(ON) ? record.integer(ON) : 1;
+        long off = record.has(OFF) ? record.integer(OFF) : 0;
+        if (on < 1
+            || off < 0
+            || fraction.numerator() < 0
+            || fraction.numerator() > fraction.denominator()) {
+          throw new IllegalArgumentException("Invalid marking");
+        }
+        var mark = new Mark(fraction, on, off, record.name(PAINT).text());
+        result.computeIfAbsent(record.name(new Name("on_strip")), _ -> new ArrayList<>()).add(mark);
+      }
+    }
+    return result;
+  }
+
+  /// The two exteriors and the travel envelope have independent lists of partners.
+  private record Regions(List<Span> left, List<Span> middle, List<Span> right, int travel) {
+    static Regions of(List<Span> spans) {
+      int travel =
+          spans.stream().anyMatch(span -> span.use() == 0)
+              ? 0
+              : spans.stream().anyMatch(span -> span.use() == 2) ? 2 : 1;
+      int first = 0;
+      int last = spans.size() - 1;
+      while (spans.get(first).use() != travel) {
+        first++;
+      }
+      while (spans.get(last).use() != travel) {
+        last--;
+      }
+      return new Regions(
+          spans.subList(0, first),
+          spans.subList(first, last + 1),
+          spans.subList(last + 1, spans.size()).reversed(),
+          travel);
+    }
+  }
+
+  /// Match borders by use, working inward from the outer edge on the right.
+  private static void pair(List<Span> own, List<Span> other, int travel, Map<Span, Long> widths) {
+    var partners = new LinkedHashMap<Integer, ArrayDeque<Long>>();
+    for (var span : other) {
+      partners.computeIfAbsent(span.use(), _ -> new ArrayDeque<>()).add(span.width());
+    }
+    for (var span : own) {
+      if (span.use() == travel) {
+        continue;
+      }
+      var choices = partners.get(span.use());
+      long partner = choices == null || choices.isEmpty() ? 0 : choices.removeFirst();
+      widths.put(span, Math.min(span.width(), partner));
+    }
+  }
+
+  /// Share the remaining width by rounding the cumulative travel, including across a median.
+  long[] joint(CheckedStrips other, boolean reverse) {
+    var own = Regions.of(spans);
+    var peer = Regions.of(reverse ? other.spans.reversed() : other.spans);
+    var widths = new LinkedHashMap<Span, Long>();
+    pair(own.left(), peer.left(), own.travel(), widths);
+    pair(own.middle(), peer.middle(), own.travel(), widths);
+    pair(own.right(), peer.right(), own.travel(), widths);
+
+    long borders = widths.values().stream().mapToLong(Long::longValue).sum();
+    long travel =
+        spans.stream().filter(span -> span.use() == own.travel()).mapToLong(Span::width).sum();
+    long available = other.width - borders;
+    long[] boundaries = new long[full.length];
+    boundaries[0] = -(other.width / 2);
+    long cumulative = 0;
+    long fixed = 0;
+    for (int i = 0; i < spans.size(); i++) {
+      var span = spans.get(i);
+      if (span.use() == own.travel()) {
+        cumulative += span.width();
+      } else {
+        fixed += widths.get(span);
+      }
+      boundaries[i + 1] = boundaries[0] + fixed + rounded(available * cumulative, travel);
+    }
+    return boundaries;
+  }
+
+  boolean hasMarkings() {
+    return spans.stream().anyMatch(span -> !span.marks().isEmpty());
+  }
+
+  /// The section at a station includes only nonempty strips. A restored column takes the nearest
+  /// surviving offset, including its marking if present.
+  record Section(long half, TreeMap<Long, RoadLanes.Strip> starts, Map<Long, String> marks) {
+    RoadLanes.Strip at(long across) {
+      long offset = Math.clamp(across, -half, half);
+      var strip = starts.floorEntry(offset).getValue();
+      var mark = marks.get(offset);
+      return mark == null ? strip : strip.marked(mark);
+    }
+  }
+
+  /// Round the two edges symmetrically. Interior ties go to the right even on the left side.
+  Section section(int station, long[] joint, int distance, int length) {
+    long[] boundaries = full;
+    if (joint != null) {
+      boundaries = new long[full.length];
+      for (int i = 1; i < full.length; i++) {
+        boundaries[i] = joint[i] + rounded((full[i] - joint[i]) * distance, length);
+      }
+      boundaries[0] = 1 - boundaries[full.length - 1];
+    }
+
+    var starts = new TreeMap<Long, RoadLanes.Strip>();
+    var marks = new LinkedHashMap<Long, String>();
+    for (int i = 0; i < spans.size(); i++) {
+      long start = boundaries[i];
+      long size = boundaries[i + 1] - start;
+      if (size == 0) {
+        continue;
+      }
+      var span = spans.get(i);
+      starts.put(start, span.strip());
+      for (var mark : span.marks()) {
+        if (mark.active(station)) {
+          marks.put(start + mark.offset(size), mark.paint());
+        }
+      }
+    }
+    return new Section(-boundaries[0], starts, marks);
+  }
+
+  private static long rounded(long numerator, long denominator) {
+    return Math.floorDiv(numerator + denominator / 2, denominator);
+  }
+}

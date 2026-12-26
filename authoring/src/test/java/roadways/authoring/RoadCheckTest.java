@@ -55,7 +55,7 @@ class RoadCheckTest {
   private final Map<Position, Part> parts = new LinkedHashMap<>();
   private final List<Form> clears = new ArrayList<>();
   private final Map<Position, BlockState> capture = new LinkedHashMap<>();
-  private static final Box BOUNDS = new Box(new Position(0, -64, 0), new Position(15, 319, 15));
+  private static final Box BOUNDS = new Box(new Position(0, -64, 0), new Position(31, 319, 31));
   private final Map<Position, BlockState> declared = new LinkedHashMap<>();
   private final Map<Position, Builder> builders = new LinkedHashMap<>();
   private List<Name> fitted = List.of();
@@ -80,12 +80,16 @@ class RoadCheckTest {
   private final Map<Position, BlockState> guardedClears = new LinkedHashMap<>();
   private final Set<Name> removedPeers = new HashSet<>();
   private long peerMinRadius;
+  private final Map<Name, Name> peerPlans = new LinkedHashMap<>();
+  private final Map<Name, Long> peerTapers = new LinkedHashMap<>();
   private List<RecordValue> peerMarks = List.of();
   private final Map<Position, RoadMeeting.Witness> witnesses = new LinkedHashMap<>();
   private final Map<Name, List<Position>> peerSteps = new LinkedHashMap<>();
   private List<RoadMeeting.Column> reported;
   private long rank;
   private boolean marking;
+  private boolean dashed;
+  private long taper;
 
   RoadCheckTest() {
     parts.put(START, PAVING);
@@ -1570,6 +1574,358 @@ class RoadCheckTest {
   }
 
   @Test
+  void aSlantedClimbRestoresTheNotchAtItsNearestStationAndUsesTheSurvivingPaint() {
+    width = 13;
+    rank = 1;
+    strips = List.of(painted("c", 0, 1, 0), strip("lane", 0, 0), painted("right", 0, 1, 0, "c"));
+    corners = List.of(at(0, 0), above(at(6, 2), 1));
+    var line = List.of(at(-6, -2), at(0, 0));
+    var deck = Line.sharp(line).cells(7).stream().map(cell -> above(cell.at(), 64)).toList();
+    peer("lane", 7, line, List.of(strip("lane", 0, 0)), deck);
+
+    parts.clear();
+    reported = new ArrayList<>();
+    slantRow(-4, 1, "....C..C");
+    slantRow(-3, 1, "cccDDCCD");
+    slantRow(-2, 1, "ddcDDDD");
+    slantRow(-1, 0, "dddDDDDD");
+    slantRow(0, 0, "dddDDDDD");
+    slantRow(1, 0, "dddDDDD");
+    slantRow(2, -1, "ddddDDDD");
+    slantRow(3, -1, "ddddDDDD");
+    slantRow(4, -1, "ccdDDDD");
+    slantRow(5, -2, "...cDDDD");
+    slantRow(6, -2, "....CCDD");
+    slantRow(7, 1, "...C");
+    passes();
+
+    // At station 1 the offset -4 would be outside the half-width of 3. Three sides are covered.
+    var notch = at(3, -3);
+    parts.put(notch, PAVING);
+    stopped("gap or the wrong surface", notch, "line");
+    parts.remove(notch);
+    reported.removeIf(column -> column.at().equals(notch));
+    stopped("omits a column", notch, "line");
+  }
+
+  /// Rows parallel to x. Uppercase is the high half of the climb. A dot is outside the road.
+  private void slantRow(int z, int first, String row) {
+    for (int i = 0; i < row.length(); i++) {
+      char symbol = row.charAt(i);
+      if (symbol == '.') {
+        continue;
+      }
+      var cell = above(at(first + i, z), Character.isUpperCase(symbol) ? 1 : 0);
+      reported.add(new RoadMeeting.Column(cell, new Name("road")));
+      parts.put(
+          cell,
+          Character.toLowerCase(symbol) == 'd' ? PAVING : part(SpatialClass.SURFACE, "c", WALL));
+    }
+  }
+
+  @Test
+  void aStreetClosesItsWalksAndKeepsTheCurbsAndDashedCenter() {
+    width = 13;
+    rank = 2;
+    marking = true;
+    dashed = true;
+    strips =
+        List.of(
+            painted("w", 2, 2, 1),
+            painted("c", 1, 1, 0),
+            strip("lane", 0, 0),
+            painted("right", 1, 1, 0, "c"),
+            painted("walk", 2, 2, 1, "w"));
+    peer(
+        "lane",
+        7,
+        List.of(at(-2, 0), at(0, 0)),
+        List.of(strip("left", 1, 1), strip("lane", 0, 0), strip("right", 1, 1)),
+        straightDeck(-2, 3, 3, 3));
+    rows(
+        "cdddddc",
+        "cddsddc",
+        "wcddsddcw",
+        "wcdddddcw",
+        "wwcddddddcw",
+        "wcdddddddcw",
+        "wcdddsdddcw",
+        "wwcdddsdddcww",
+        "wwcdddsdddcww");
+    passes();
+
+    var curb = at(2, -3);
+    var previous = parts.remove(curb);
+    stopped("gap or the wrong surface", curb, "line");
+    parts.put(curb, previous);
+    var lane = at(4, 0);
+    parts.put(lane, part(SpatialClass.EDGE, "c", WALL));
+    stopped("gap or the wrong surface", lane, "line");
+    parts.put(lane, PAVING);
+    parts.put(at(6, 0), PAVING);
+    stopped("gap or the wrong surface", at(6, 0), "line");
+  }
+
+  @Test
+  void aClosingMedianOpensBothCarriagewaysToTheSameStreet() {
+    width = 21;
+    rank = 3;
+    strips =
+        List.of(
+            painted("w", 2, 2, 0),
+            painted("l", 0, 7, 0),
+            painted("m", 1, 3, 1),
+            painted("r", 0, 0, 0),
+            painted("walk", 2, 2, 0, "w"));
+    peer(
+        "street",
+        13,
+        List.of(at(-2, 0), at(0, 0)),
+        List.of(
+            strip("left", 2, 2),
+            strip("curb", 1, 1),
+            strip("lane", 0, 0),
+            strip("side", 1, 1),
+            strip("right", 2, 2)),
+        straightDeck(-2, 6, 6, 6));
+    rows(
+        "wwlllllrrrrww",
+        "wwwlllllrrrrrww",
+        "wwllllllrrrrrww",
+        "wwwlllllmrrrrrrww",
+        "wwllllllmmrrrrrww",
+        "wwwllllllmmrrrrrrww",
+        "wwlllllllmmrrrrrrww",
+        "wwwllllllmmmrrrrrrrww",
+        "wwlllllllmmmrrrrrrrww");
+    passes();
+
+    parts.put(at(1, 0), part(SpatialClass.EDGE, "m", WALL));
+    stopped("gap or the wrong surface", at(1, 0), "line");
+  }
+
+  @Test
+  void aReversedContinuationPairsExteriorStripsAndKeepsTheTwoDrivePaints() {
+    width = 9;
+    rank = 1;
+    strips =
+        List.of(
+            painted("c", 1, 1, 0),
+            painted("l", 0, 4, 0),
+            painted("r", 0, 2, 0),
+            painted("w", 2, 2, 0));
+    peer(
+        "lane",
+        5,
+        List.of(at(0, 0), at(-2, 0)),
+        List.of(strip("walk", 2, 1), strip("lane", 0, 3), strip("curb", 1, 1)),
+        straightDeck(-2, 2, 2, 2));
+    rows(
+        "cllrw",
+        "cllrw",
+        "ccllrww",
+        "clllrww",
+        "clllrrw",
+        "clllrrw",
+        "cclllrrww",
+        "cllllrrww",
+        "cllllrrww");
+    passes();
+
+    parts.put(at(4, 1), part(SpatialClass.SURFACE, "l", WALL));
+    stopped("gap or the wrong surface", at(4, 1), "line");
+  }
+
+  @Test
+  void theFirstNamedContinuationPairsRightHandWalksFromTheOutsideIn() {
+    width = 11;
+    rank = 1;
+    strips =
+        List.of(
+            painted("left", 1, 1, 0, "c"),
+            strip("lane", 0, 4),
+            painted("m", 2, 1, 1),
+            painted("w", 2, 2, 0),
+            painted("c", 2, 3, 0));
+    var line = List.of(at(-2, 0), at(0, 0));
+    var deck = straightDeck(-2, 3, 3, 3);
+    peer(
+        "zulu",
+        7,
+        line,
+        List.of(
+            strip("left", 1, 1), strip("lane", 0, 3), strip("inner", 2, 1), strip("outer", 2, 2)),
+        deck);
+    peer(
+        "alpha",
+        7,
+        line,
+        List.of(
+            strip("left", 1, 1), strip("lane", 0, 3), strip("inner", 2, 2), strip("outer", 2, 1)),
+        deck);
+    rows("cdddwwc", "ccdddwwcc", "cddddwwcc", "ccdddmwwccc", "cddddmwwccc");
+    passes();
+
+    Collections.reverse(peerRoads);
+    passes();
+  }
+
+  @Test
+  void theOddStepGoesToTheFirstEndInWrittenOrder() {
+    width = 9;
+    rank = 1;
+    peer("west", 3, List.of(at(-2, 0), at(0, 0)), strips, straightDeck(-2, 1, 1, 1));
+    peer("east", 3, List.of(at(7, 0), at(9, 0)), strips, straightDeck(7, 1, 1, 1));
+    rows("ddd", "ddddd", "ddddddd", "ddddddddd", "ddddddd", "ddddddd", "ddddd", "ddd");
+    corners = corners.reversed();
+    passes();
+
+    corners = corners.reversed();
+    stopped("extra or duplicate", at(3, -4), "line");
+  }
+
+  @Test
+  void aShortTurnLaneGivesTheLargerChangeEnoughStepsAtTheLastEnd() {
+    width = 9;
+    rank = 1;
+    peer("near", 7, List.of(at(-2, 0), at(0, 0)), strips, straightDeck(-2, 3, 3, 3));
+    peer("far", 1, List.of(at(5, 0), at(7, 0)), strips, straightDeck(5, 0, 0, 0));
+    rows("ddddddd", "ddddddddd", "ddddddd", "ddddd", "ddd", "d");
+    passes();
+
+    var bad = at(0, 4);
+    parts.put(bad, PAVING);
+    stopped("outside its taper", bad, "line");
+    parts.remove(bad);
+    reported.add(new RoadMeeting.Column(bad, new Name("road")));
+    stopped("extra or duplicate", bad, "line");
+    reported.removeLast();
+    reported.removeIf(column -> column.at().equals(at(3, 2)));
+    stopped("omits a column", at(3, 2), "line");
+  }
+
+  @Test
+  void anAngledOrBacktrackingEndLeavesTheFullWidth() {
+    width = 5;
+    rank = 1;
+    peer("side", 1, 0, 0, List.of(at(0, 0), at(0, 1), at(0, 2)));
+    peer("back", 1, 0, 0, straightDeck(0, 0, 0, 0));
+    rows("ddddd", "ddddd", "ddddd");
+    passes();
+  }
+
+  @Test
+  void aTaperTooShortForTheWidthChangeStopsAtTheNamedEnd() {
+    width = 9;
+    taper = 3;
+    peer("lane", 0, 0, 0, straightDeck(-2, 0, 0, 0));
+    rows("ddddddddd", "ddddddddd", "ddddddddd", "ddddddddd", "ddddddddd");
+    stopped("taper is too short", at(0, 0), "type");
+  }
+
+  @Test
+  void aPeerWithAnImpossibleFarEndStillSetsTheJointButCannotWinIt() {
+    width = 11;
+    peer("middle", 7, List.of(at(-2, 0), at(0, 0)), strips, straightDeck(-2, 3, 3, 3));
+    peer("lane", 0, 0, 0, straightDeck(-4, 0, 0, 0));
+    rows(
+        "ddddddd",
+        "ddddddd",
+        "ddddddddd",
+        "ddddddddd",
+        "ddddddddd",
+        "ddddddddd",
+        "ddddddddddd",
+        "ddddddddddd",
+        "ddddddddddd");
+    passes();
+  }
+
+  @Test
+  void aNarrowRoadChecksTheTaperedPeerAndItsApproachIndependently() {
+    width = 3;
+    rank = 1;
+    peer("wide", 7, List.of(at(-2, 0), at(0, 0)), strips, straightDeck(-2, 3, 2, 1));
+    rows("ddd", "ddd", "ddd");
+    passes();
+
+    var missing = at(-1, 2);
+    peerDecks.get(new Name("wide")).remove(missing);
+    stopped("deck of wide omits a column", missing, "line");
+    peerDecks.remove(new Name("wide"));
+    stopped("omits the deck of wide", at(-2, 0), "line");
+  }
+
+  @Test
+  void aTaperedLossReservesThePeerStepAndOnlyAllowsAGuardedClearAboveIt() {
+    width = 5;
+    var lane = new Name("lane");
+    peer("lane", 1, List.of(at(-2, 0), at(0, 0)), 1, strips, straightDeck(-2, 0, 0, 0));
+    rows("d", "ddd", "ddddd");
+    var joint = at(0, 0);
+    reported.set(0, new RoadMeeting.Column(joint, lane));
+    parts.remove(joint);
+    var crown = above(joint, 5);
+    var leaves = block("oak_leaves");
+    capture.put(crown, leaves);
+    guardedClears.put(crown, leaves);
+    clears.add(new Form.Clear(new Box(crown, crown)));
+    passes();
+
+    var step = above(joint, 1);
+    peerSteps.put(lane, List.of(step));
+    stopped("writes a column owned by lane", crown, "line");
+    peerSteps.put(lane, List.of(step, step));
+    stopped("does not match its deck", step, "line");
+    peerSteps.put(lane, List.of(above(joint, 2)));
+    stopped("does not match its deck", above(joint, 2), "line");
+    peerSteps.clear();
+    guardedClears.clear();
+    stopped("writes a column owned by lane", crown, "line");
+  }
+
+  /// Each row is a hand-written cross section from the first station eastward.
+  private void rows(String... sections) {
+    parts.clear();
+    reported = new ArrayList<>();
+    corners = List.of(at(0, 0), at(sections.length - 1, 0));
+    for (int x = 0; x < sections.length; x++) {
+      var row = sections[x];
+      for (int i = 0; i < row.length(); i++) {
+        var cell = at(x, i - row.length() / 2);
+        reported.add(new RoadMeeting.Column(cell, new Name("road")));
+        var tag = row.substring(i, i + 1);
+        boolean edge = "cwm".contains(tag);
+        var paint =
+            switch (tag) {
+              case "d" -> "paving";
+              case "s" -> "stripe";
+              default -> tag;
+            };
+        var layer = part(edge ? SpatialClass.EDGE : SpatialClass.SURFACE, paint, WALL);
+        parts.put(cell, layer);
+        if (tag.equals("m") || tag.equals("w") && width == 13) {
+          parts.put(above(cell, 1), layer);
+        }
+      }
+    }
+  }
+
+  private static Position at(int x, int offset) {
+    return new Position(x + 10, 64, 12 + offset);
+  }
+
+  private static List<Position> straightDeck(int first, int... halfWidths) {
+    var deck = new ArrayList<Position>();
+    for (int i = 0; i < halfWidths.length; i++) {
+      for (int offset = -halfWidths[i]; offset <= halfWidths[i]; offset++) {
+        deck.add(at(first + i, offset));
+      }
+    }
+    return deck;
+  }
+
+  @Test
   void aPeerCanCarryTheLaneAcrossAnOmittedColumn() {
     crossing("avenue", 0, 0, 0, 64);
     report("avenue");
@@ -1907,6 +2263,49 @@ class RoadCheckTest {
     peer("bad", 0, 0, 0, List.of(MIDDLE, MIDDLE));
     peerDecks.clear();
     passes();
+  }
+
+  @Test
+  void unreadablePeersCannotDisplaceAValidContinuationOrRequireDeckEvidence() {
+    width = 7;
+    rank = 1;
+    var line = List.of(at(-2, 0), at(0, 0));
+    peer("lane", 3, line, strips, straightDeck(-2, 1, 1, 1));
+    var other = new Name("other");
+    peer("other", 5, line, strips, straightDeck(-2, 2, 2, 2));
+    peerDecks.remove(other);
+    rows("ddd", "ddddd", "ddddddd");
+    for (var plan : List.of("move", "follows")) {
+      peerPlans.put(other, new Name(plan));
+      passes();
+    }
+    peerPlans.clear();
+    for (long length : List.of(0L, -1L)) {
+      peerTapers.put(other, length);
+      passes();
+    }
+    peerTapers.clear();
+    rows("ddddd", "ddddddd", "ddddddd");
+    stopped("omits the deck of other", line.getFirst(), "line");
+  }
+
+  @Test
+  void aPeerAtTheSiteFloorHasNoRoomForItsPinButOneBlockHigherItMustParticipate() {
+    width = 7;
+    rank = 1;
+    peer("lane", 3, List.of(at(-2, 0), at(0, 0)), strips, straightDeck(-2, 1, 1, 1));
+    var bottom = new Position(2, BOUNDS.min().y(), 7);
+    var line = List.of(bottom, new Position(4, bottom.y(), 7));
+    peer("floor", 0, 0, 0, line);
+    peerDecks.remove(new Name("floor"));
+    rows("ddd", "ddddd", "ddddddd");
+    passes();
+
+    peerRoads.removeLast();
+    peerTypes.removeLast();
+    peer("floor", 0, 0, 0, List.of(above(bottom, 1), above(line.getLast(), 1)));
+    peerDecks.remove(new Name("floor"));
+    stopped("omits the deck of floor", above(bottom, 1), "line");
   }
 
   @Test
@@ -2884,6 +3283,15 @@ class RoadCheckTest {
 
   private void peer(
       String name,
+      int width,
+      List<Position> corners,
+      List<RecordValue> strips,
+      List<Position> positions) {
+    peer(name, 0, corners, width, strips, positions);
+  }
+
+  private void peer(
+      String name,
       long rank,
       List<Position> line,
       long width,
@@ -2903,7 +3311,8 @@ class RoadCheckTest {
                   case "integer" -> args[0].equals(new Name("min_radius")) ? peerMinRadius : width;
                   case "has" ->
                       args[0].equals(new Name("min_radius")) && peerMinRadius > 0
-                          || args[0].equals(new Name("remove")) && removedPeers.contains(id);
+                          || args[0].equals(new Name("remove")) && removedPeers.contains(id)
+                          || args[0].equals(peerPlans.get(id));
                   case "choice" -> removedPeers.contains(id) ? 1 : 0;
                   default -> throw new AssertionError(method);
                 }));
@@ -2915,8 +3324,9 @@ class RoadCheckTest {
                   case "name" -> type;
                   case "has" ->
                       args[0].equals(new Name("rank"))
-                          || args[0].equals(new Name("lines")) && !peerMarks.isEmpty();
-                  case "integer" -> rank;
+                          || args[0].equals(new Name("lines")) && !peerMarks.isEmpty()
+                          || args[0].equals(new Name("taper")) && peerTapers.containsKey(id);
+                  case "integer" -> args[0].equals(new Name("taper")) ? peerTapers.get(id) : rank;
                   case "count" ->
                       args[0].equals(new Name("lines")) ? peerMarks.size() : strips.size();
                   case "record" ->
@@ -2940,12 +3350,15 @@ class RoadCheckTest {
             });
   }
 
-  private static RecordValue marking() {
+  private RecordValue marking() {
     return view(
         RecordValue.class,
         (_, method, args) ->
             switch (method.getName()) {
               case "name" -> new Name(args[0].equals(new Name("on_strip")) ? "lane" : "stripe");
+              case "number" -> new Rational(1, 2);
+              case "has" -> dashed;
+              case "integer" -> 3L;
               default -> throw new AssertionError(method);
             });
   }
@@ -3294,8 +3707,10 @@ class RoadCheckTest {
         (_, method, args) ->
             switch (method.getName()) {
               case "has" ->
-                  args[0].equals(new Name("rank")) || marking && args[0].equals(new Name("lines"));
-              case "integer" -> rank;
+                  args[0].equals(new Name("rank"))
+                      || marking && args[0].equals(new Name("lines"))
+                      || taper != 0 && args[0].equals(new Name("taper"));
+              case "integer" -> args[0].equals(new Name("taper")) ? taper : rank;
               case "count" -> args[0].equals(new Name("lines")) ? 1 : strips.size();
               case "record" ->
                   args[0].equals(new Name("lines")) ? marking() : strips.get((int) args[1]);
@@ -3308,6 +3723,14 @@ class RoadCheckTest {
   }
 
   private static RecordValue strip(String name, int use, long width, long raise) {
+    return painted(name, use, width, raise, "paving");
+  }
+
+  private static RecordValue painted(String name, int use, long width, long raise) {
+    return painted(name, use, width, raise, name);
+  }
+
+  private static RecordValue painted(String name, int use, long width, long raise, String paint) {
     return view(
         RecordValue.class,
         (_, method, args) ->
@@ -3317,7 +3740,7 @@ class RoadCheckTest {
                       || args[0].equals(new Name("up")) && raise > 0;
               case "integer" -> args[0].equals(new Name("width")) ? width : raise;
               case "choice" -> use;
-              case "name" -> new Name(args[0].equals(new Name("name")) ? name : "paving");
+              case "name" -> new Name(args[0].equals(new Name("name")) ? name : paint);
               default -> throw new AssertionError(method);
             });
   }

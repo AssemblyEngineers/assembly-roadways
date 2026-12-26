@@ -9,13 +9,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import org.assemblyengine.authoring.api.LoweredCell;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.Rational;
-import org.assemblyengine.extension.api.RecordValue;
 import org.assemblyengine.extension.api.SpatialClass;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
@@ -26,17 +24,11 @@ import urban_infrastructure.SteppedHeights;
 /// The drive columns a road asks for and the finished tops to check for clearance. With no drive
 /// strip, the walk strips supply those tops. Keys are positions in plan, at y zero.
 final class RoadLanes {
-  private static final Name STRIPS = new Name("strips");
-  private static final Name WIDTH = new Name("width");
-  private static final Name PAINT = new Name("paint");
-  private static final Name LINES = new Name("lines");
-  private static final Name STEP = new Name("step");
-  private static final Name UP = new Name("up");
   private static final Name RADIUS = new Name("radius");
 
   /// Strip data comes from the design. A drive group can contain adjacent strips of different
   /// paint.
-  record Strip(int use, int group, long raise, String paint, String step, Set<String> markings) {
+  record Strip(int use, int group, long raise, String paint, String step, String marking) {
     boolean drive() {
       return use == 0;
     }
@@ -46,11 +38,16 @@ final class RoadLanes {
     }
 
     boolean accepts(String tag) {
-      return paint.equals(tag) || step.equals(tag) || markings.contains(tag);
+      return paint.equals(tag) || step.equals(tag) || tag.equals(marking);
+    }
+
+    Strip marked(String mark) {
+      return new Strip(use, group, raise, paint, step, mark);
     }
   }
 
   private final Map<Position, Strip> columns = new LinkedHashMap<>();
+  private final Map<Name, RoadBand> bands;
   private final Map<Position, Strip> footprint;
   private final Map<Position, Position> tops = new LinkedHashMap<>();
   private final Set<Position> losses = new HashSet<>();
@@ -59,17 +56,16 @@ final class RoadLanes {
   /// Read the design directly. The solver's column list could omit the very gap we need to find.
   RoadLanes(Problem problem, Map<Position, LoweredCell> cells) {
     var road = problem.element();
-    var remove = new Name("remove");
-    if (road.has(remove) && road.choice(remove) == 1) {
+    bands = RoadBand.read(problem);
+    var band = bands.get(road.name());
+    if (band == null || band.invalid() != null) {
       firstHeight = 0;
       footprint = Map.of();
       return;
     }
 
-    var corners = road.positions(new Name("line"));
-    firstHeight = corners.getFirst().y();
-    var type = problem.named(road.element(new Name("type")));
-    footprint = footprint(road, type);
+    firstHeight = road.positions(new Name("line")).getFirst().y();
+    footprint = band.footprint();
     for (var entry : footprint.entrySet()) {
       if (entry.getValue().drive()) {
         columns.put(entry.getKey(), entry.getValue());
@@ -78,53 +74,28 @@ final class RoadLanes {
     cells.forEach(this::takeSurface);
   }
 
-  /// Resolve every strip of a road, including its walk and edge columns, from its members.
-  static Map<Position, Strip> footprint(Element road, Element type) {
-    long width = road.integer(WIDTH);
-    return footprint(type, width, line(road, road.positions(new Name("line"))).cells(width));
-  }
-
-  private static Map<Position, Strip> footprint(Element type, long width, List<BandCell> cells) {
-    var strips = strips(type, width);
-    var band = new LinkedHashMap<Position, Strip>();
-    for (var cell : cells) {
-      band.put(cell.at(), strips.floorEntry(cell.across()).getValue());
-    }
-    return band;
+  RoadBand band(Name name) {
+    return bands.get(name);
   }
 
   /// Check a peer's members independently of whether it supplied geometric evidence. A malformed
   /// strip layout or a path the Engine cannot walk belongs to the peer's own solve.
-  static Map<Position, Strip> readableFootprint(Element road, Element type, Box bounds) {
-    try {
-      var corners = road.positions(new Name("line"));
-      long width = road.integer(WIDTH);
-      if (corners.size() < 2 || width < 1 || width % 2 == 0 || !fitsStrips(type, width)) {
-        return Map.of();
+  static boolean readable(
+      Element road,
+      Element type,
+      Box bounds,
+      Line line,
+      List<BandCell> cells,
+      Map<Position, Strip> band) {
+    for (var column : band.keySet()) {
+      if (column.x() < bounds.min().x()
+          || column.x() > bounds.max().x()
+          || column.z() < bounds.min().z()
+          || column.z() > bounds.max().z()) {
+        return false;
       }
-      if (width
-          > Math.max(bounds.max().x() - bounds.min().x(), bounds.max().z() - bounds.min().z())
-              + 1) {
-        return Map.of();
-      }
-      var line = line(road, corners);
-      var cells = line.cells(width);
-      var band = footprint(type, width, cells);
-      if (!withinLimits(road, type, corners, line, cells, band, bounds)) {
-        return Map.of();
-      }
-      for (var column : band.keySet()) {
-        if (column.x() < bounds.min().x()
-            || column.x() > bounds.max().x()
-            || column.z() < bounds.min().z()
-            || column.z() > bounds.max().z()) {
-          return Map.of();
-        }
-      }
-      return band;
-    } catch (IllegalArgumentException | IllegalStateException invalid) {
-      return Map.of();
     }
+    return withinLimits(road, type, road.positions(new Name("line")), line, cells, band, bounds);
   }
 
   /// Apply the published turn and grade limits to actual walked stations. A peer whose walk cannot
@@ -200,7 +171,7 @@ final class RoadLanes {
       long base = heights[nearest == null ? 0 : nearest[index]];
       index++;
       var strip = entry.getValue();
-      if (base < bounds.min().y()
+      if (base <= bounds.min().y()
           || base > bounds.max().y()
           || strip.raise() > bounds.max().y() - base) {
         return false;
@@ -251,62 +222,6 @@ final class RoadLanes {
     return measured.compareTo(allowed) > 0;
   }
 
-  private static boolean fitsStrips(Element type, long width) {
-    var names = new HashSet<Name>();
-    long remaining = width;
-    boolean remainder = false;
-    for (int i = 0; i < type.count(STRIPS); i++) {
-      var strip = type.record(STRIPS, i);
-      int use = strip.choice(new Name("use"));
-      if (use < 0
-          || use > 2
-          || !names.add(strip.name(new Name("name")))
-          || strip.has(UP) && strip.integer(UP) < 0) {
-        return false;
-      }
-      if (!strip.has(WIDTH)) {
-        if (remainder) {
-          return false;
-        }
-        remainder = true;
-        continue;
-      }
-      long fixed = strip.integer(WIDTH);
-      if (fixed < 1 || fixed > remaining) {
-        return false;
-      }
-      remaining -= fixed;
-    }
-    boolean filled = remainder ? remaining > 0 : remaining == 0;
-    return filled && validMarkings(type, names);
-  }
-
-  /// A malformed marking invalidates the peer even when its strip never reaches this road. Read
-  /// only the type's fields, including the optional on/off defaults, without consulting a kit.
-  private static boolean validMarkings(Element type, Set<Name> strips) {
-    var taper = new Name("taper");
-    if (type.has(taper) && type.integer(taper) < 1) {
-      return false;
-    }
-    if (!type.has(LINES)) {
-      return true;
-    }
-    var on = new Name("on");
-    var off = new Name("off");
-    for (int i = 0; i < type.count(LINES); i++) {
-      var marking = type.record(LINES, i);
-      var at = marking.number(new Name("at"));
-      if (!strips.contains(marking.name(new Name("on_strip")))
-          || at.numerator() < 0
-          || at.numerator() > at.denominator()
-          || marking.has(on) && marking.integer(on) < 1
-          || marking.has(off) && marking.integer(off) < 0) {
-        return false;
-      }
-    }
-    return true;
-  }
-
   Map<Position, Strip> footprint() {
     return footprint;
   }
@@ -328,57 +243,8 @@ final class RoadLanes {
     return losses.contains(column);
   }
 
-  /// Index strip starts by offset. Adjacent drive strips share a group, even with different paint.
-  private static TreeMap<Long, Strip> strips(Element type, long width) {
-    int count = type.count(STRIPS);
-    long remainder = width;
-    for (int i = 0; i < count; i++) {
-      var strip = type.record(STRIPS, i);
-      if (strip.has(WIDTH)) {
-        remainder -= strip.integer(WIDTH);
-      }
-    }
-
-    var starts = new TreeMap<Long, Strip>();
-    long offset = -(width / 2);
-    int group = 0;
-    for (int i = 0; i < count; i++) {
-      var strip = type.record(STRIPS, i);
-      var use = strip.choice(new Name("use"));
-      starts.put(offset, strip(type, strip, group, use));
-      if (use != 0) {
-        group++;
-      }
-      offset += strip.has(WIDTH) ? strip.integer(WIDTH) : remainder;
-    }
-    return starts;
-  }
-
-  /// A marking can replace the top paint, as can a step on the low side of a rise.
-  private static Strip strip(Element type, RecordValue strip, int group, int use) {
-    var markings = new HashSet<String>();
-    var step = type.has(STEP) ? type.name(STEP).text() : STEP.text();
-
-    if (type.has(LINES)) {
-      var name = strip.name(new Name("name"));
-      for (int i = 0; i < type.count(LINES); i++) {
-        var marking = type.record(LINES, i);
-        if (marking.name(new Name("on_strip")).equals(name)) {
-          markings.add(marking.name(PAINT).text());
-        }
-      }
-    }
-    return new Strip(
-        use,
-        group,
-        strip.has(UP) ? strip.integer(UP) : 0,
-        strip.name(PAINT).text(),
-        step,
-        markings);
-  }
-
   /// The design lists only inner radii. Earthworks includes a zero at each end.
-  private static Line line(Element road, List<Position> corners) {
+  static Line line(Element road, List<Position> corners) {
     if (!road.has(RADIUS)) {
       return Line.sharp(corners);
     }
