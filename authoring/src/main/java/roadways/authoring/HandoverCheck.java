@@ -226,6 +226,25 @@ final class HandoverCheck {
     return solidPlacement(below) && clearancePlant(original, lower);
   }
 
+  /// Before the first build the keeper's own guard can still show the original plant.
+  boolean standingPlant(Position at, BlockState before) {
+    var witness = witnesses.get(at);
+    if (witness == null
+        || !witness.retired()
+        || road.equals(witness.keeper())
+        || !meeting.roadExists(witness.keeper())
+        || !before.equals(witness.original())
+        || !before.equals(witness.witnessed())
+        || !RoadMaterials.simplePlant(before)
+        || !keeperClearsPlant(at, before)) {
+      return false;
+    }
+    var positions = List.of(at);
+    return !problem.ownBlocks(positions).contains(at)
+        && !problem.builders(positions).containsKey(at)
+        && !problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z());
+  }
+
   /// The original must be a single plant or the exact upper half of the one below.
   private boolean clearancePlant(BlockState original, RoadMeeting.Witness lower) {
     return lower != null

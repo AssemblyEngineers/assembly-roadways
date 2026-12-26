@@ -106,9 +106,16 @@ roads. To withdraw the lane from the meeting, end it at z = 22. Check the street
 and the ground beyond it after applying each move.
 
 You can add a lane or move its mouth across a raised walk built over grass.
-The street keeps the original plant and clears its raised layer above the lane.
+The first road to clear a plant above its deck keeps the original. The street
+clears its raised layer above the lane when the mouth moves onto the walk.
 Moving the lane away restores the walk. Withdrawing both roads returns the plant
 when its original ground can support it.
+
+When upgrading a built road from solver revision 5 or earlier, a previous
+plant clear can still belong to the lane at the old mouth. If the street asks
+you to solve that lane first, accept the lane's new solution, then solve stale
+roads before planning. The lane checks its saved clear against the original
+column and the builder index before keeping the plant.
 
 After accepting roads separately, solve the named winner and then the keeper again
 if a review calls for a handover. This also applies to a kit-only change or an earlier

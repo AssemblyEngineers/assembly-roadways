@@ -3448,6 +3448,29 @@ class RoadCheckTest {
   }
 
   @Test
+  void aStandingPlantNeedsItsKeepersExactGuardAndAnUnclaimedCell() {
+    var street = builtStreet();
+    var upper = above(MIDDLE, 1);
+    var grass = block("grass");
+    capture.put(upper, grass);
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(street, street, grass, WALL, grass, null, null, null, null, true));
+    passes();
+
+    builders.put(upper, new Builder(new Name("house"), false));
+    stopped("blocks the lane", upper, "type");
+    builders.remove(upper);
+    own = Set.of(upper);
+    stopped("blocks the lane", upper, "type");
+    own = Set.of();
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(street, street, grass, WALL, WALL, null, null, null, null, true));
+    stopped("blocks the lane", upper, "type");
+  }
+
+  @Test
   void onlyTheKeeperCanClearPavingOverGrassInTheWinningLanesHeadroom() {
     var upper = above(MIDDLE, 1);
     var road = new Name("road");

@@ -69,6 +69,7 @@ final class RoadHistory {
   private final GroundCatalog catalog;
   private final GroundFile ground;
   private final GroundHistory full;
+  private final Map<Position, String> unclaimedClears = new TreeMap<>(GroundWire.ORDER);
   private final Set<Position> selection = new TreeSet<>(GroundWire.ORDER);
   private final Set<Position> writes = new TreeSet<>(GroundWire.ORDER);
   private final Map<Position, Integer> holdings = new TreeMap<>(GroundWire.ORDER);
@@ -124,8 +125,20 @@ final class RoadHistory {
     if (ground != null) {
       catalog.verify(ground);
     }
-    verifyMembers();
+    var prior = verifyMembers();
     checkPeers();
+    if (prior != null && !junction && recoverClears(prior)) {
+      bytes = Optional.of(ground.encode(catalog.anchor));
+    }
+    catalog.members.forEach((name, member) -> {
+      if (!name.equals(road.name().text())) {
+        for (var at : member.footprint()) {
+          if (!catalog.entries.containsKey(at)) {
+            unclaimedClears.put(at, name);
+          }
+        }
+      }
+    });
     full = history(catalog.anchor, bytes);
     if (ground != null) {
       ground.forEach((at, write) -> captured(at));
@@ -133,7 +146,7 @@ final class RoadHistory {
   }
 
   /// The anchor can name another participant. Only this target can supply its full solution.
-  private void verifyMembers() throws LoweringRefusal {
+  private SavedParticipant verifyMembers() throws LoweringRefusal {
     var member = catalog.members.get(road.name().text());
     boolean saved = member != null;
     require(!saved || member.junction() == junction, "changed participant kind");
@@ -147,7 +160,7 @@ final class RoadHistory {
           saved ? "missing " + name.text() : "saved " + name.text() + " has no ground record");
     }
     if (!saved) {
-      return;
+      return null;
     }
 
     ByteBuffer payload = road.dataFile(primary);
@@ -157,6 +170,61 @@ final class RoadHistory {
     if (ByteBuffer.wrap(detail.namedType()).equals(road.digestOf(TYPE))) {
       require(Arrays.equals(member.type(), ownType()), "type digest mismatch");
     }
+    return detail;
+  }
+
+  /// Earlier details could clear a plant above a deck without holding its original. Only the
+  /// verified writer can recover that clear, and only over its own still indexed placement.
+  private boolean recoverClears(SavedParticipant detail) {
+    boolean recovered = false;
+    var deck = new TreeSet<Position>(GroundWire.ORDER);
+    for (var cell : detail.cells()) {
+      if (cell.action() == 0) {
+        deck.add(cell.at());
+      }
+    }
+    for (var cell : detail.cells()) {
+      var at = cell.at();
+      if (cell.action() != 1
+          || catalog.entries.containsKey(at)
+          || !RoadMaterials.simplePlant(cell.predecessor())) {
+        continue;
+      }
+      var below = new Position(at.x(), at.y() - 1, at.z());
+      if (!deck.contains(below)) {
+        continue;
+      }
+      if (cell.predecessor().equals(captured(at))) {
+        continue;
+      }
+      verifyClear(cell, below);
+      ground.recoverClear(at, cell.predecessor(), cell.target());
+      catalog.entries.put(at, new Entry(road.name(), road.name(), cell.target(), 0));
+      recovered = true;
+    }
+    return recovered;
+  }
+
+  /// The saved predecessor must match the column, and the clear must still sit over its builder.
+  private void verifyClear(RoadDetail.Cell cell, Position below) {
+    var at = cell.at();
+    var base = catalog.entries.get(below);
+    var positions = List.of(below, at);
+    var own = problem.ownBlocks(positions);
+    require(
+        ground.hasColumn(at)
+            && ground.original(at).equals(cell.predecessor())
+            && base != null
+            && road.name().equals(base.writer())
+            && base.target().equals(captured(below))
+            && RoadMaterials.bearsLane(base.target())
+            && own.contains(below)
+            && !own.contains(at)
+            && !problem.builders(positions).containsKey(at)
+            && cell.target().equals(captured(at)),
+        "Cannot verify the earlier plant clear at "
+            + coordinates(at)
+            + ". Check the capture, receipts and ground record.");
   }
 
   /// Check historical companions against the saved digests even when the design has moved.
@@ -392,6 +460,11 @@ final class RoadHistory {
     require(selected == null, "history already selected");
     for (var at : positions) {
       var entry = catalog.entries.get(at);
+      var writer = unclaimedClears.get(at);
+      if (writer != null) {
+        throw new IllegalArgumentException(
+            "Solve " + writer + " first to check its earlier clear at " + coordinates(at) + ".");
+      }
       if (entry != null
           && !entry.keeper().equals(road.name())
           && (handover == null || !handover.covered(at))) {
@@ -414,6 +487,10 @@ final class RoadHistory {
             : Optional.of(ground.subset(selection, true).encode(catalog.anchor));
     selected = history(catalog.anchor, bytes);
     return selected;
+  }
+
+  private static String coordinates(Position at) {
+    return "(" + at.x() + ", " + at.y() + ", " + at.z() + ")";
   }
 
   /// Discard a finished attempt before clearing additional stranded vegetation. Reopen the accepted

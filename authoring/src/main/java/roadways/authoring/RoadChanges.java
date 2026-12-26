@@ -301,7 +301,12 @@ final class RoadChanges {
               + above
               + ". Raise or lower the line.");
     }
-    if (half.equals("upper") && targets.containsKey(below)) {
+    if (targets.containsKey(below)
+        && (half.equals("upper") || RoadMaterials.simplePlant(clear.predecessor()))) {
+      var witness = handover.witnesses().get(at);
+      if (witness != null && witness.retired() && !name.equals(witness.keeper())) {
+        return;
+      }
       targets.put(at, AIR);
       return;
     }

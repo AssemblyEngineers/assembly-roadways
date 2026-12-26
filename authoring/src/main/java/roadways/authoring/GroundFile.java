@@ -203,6 +203,17 @@ final class GroundFile {
     return column == null ? null : column.writes.get(Math.toIntExact(at.y()));
   }
 
+  /// Recover a verified earlier clear in the working view using the unchanged original run.
+  void recoverClear(Position at, BlockState original, BlockState air) {
+    var column = columns.get(column(at));
+    int y = Math.toIntExact(at.y());
+    String position = "(" + at.x() + ", " + y + ", " + at.z() + ")";
+    require(column.original(y).equals(original), "different original at " + position);
+    require(
+        column.writes.putIfAbsent(y, new Write(air, original, null)) == null,
+        "existing clear at " + position);
+  }
+
   /// A single saved layer preserves the runs for the entire column, including its bearing soil.
   boolean hasColumn(Position at) {
     return columns.containsKey(column(at));

@@ -49,12 +49,13 @@ bytes. The writer reads back its answer before proposing it.
 ## Road detail, AERD 1 and 2
 
 Read the fields below in order. The first four bytes are ASCII `AERD`, followed by version
-byte 1 or 2 and solver revision integer 1 through 5. New solves write version 2, revision 5.
+byte 1 or 2 and solver revision integer 1 through 6. New solves write version 2, revision 6.
 Version 2 adds the corner station list and its checksum coverage. Revision 2 settles
 meetings. Revision 3 requires room above the walks of roads with no drive strip.
 Revision 4 preserves the first keeper when roads exchange blocks.
 Revision 5 narrows wider approaches at a shared end.
-Read earlier revisions for history and drawings. A plan requires revision 5 and
+Revision 6 keeps single plants cleared immediately above a winning deck.
+Read earlier revisions for history and drawings. A plan requires revision 6 and
 treats older revisions as stale. Advance the revision when a solver changes its answer
 for identical inputs. A different wire layout needs a new format version and a fixture.
 
@@ -172,6 +173,17 @@ If withdrawing the deck would leave a plant unsupported, record the guarded clea
 in AERD alone. The removed host stays empty. Such clears have no claim or AEGS
 write, but count in the member's footprint until the next solve confirms their
 removal. Solve again after the last build before dropping the member.
+
+For example, if a lane at (63, 66, 137) clears grass at (63, 67, 137), write a
+guarded clear with predecessor `minecraft:grass` and target `minecraft:air` at
+the upper position. Record the same plant as held in AEFM and AERD and keep the
+air write in AEGS. If a raised walk replaces the lane, its placement supersedes
+the clear while the original keeper retains the grass for final withdrawal.
+
+For a clear from an earlier revision with no separate ground entry, solve the
+clear's writer first. Recover the held plant only if the saved clear's predecessor
+matches the original column run, the capture shows unclaimed air and the builder
+index confirms the writer's exact deck below. Stop if those records disagree.
 
 ### The host file
 

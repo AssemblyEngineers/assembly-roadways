@@ -6,7 +6,7 @@ import struct
 from zlib import crc32
 
 # Do not accept a saved road from before the taper solve.
-REVISION = 5
+REVISION = 6
 
 
 @dataclass(frozen=True)

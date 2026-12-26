@@ -350,8 +350,9 @@ final class RoadCheck {
   /// Check the captured obstruction as well as the original. A fit must cut through the latter,
   /// even if the keeper has already cleared the old block.
   private boolean foreignLeavesRoom(Position at, BlockState original, Position base) {
+    boolean plant = handover.keeperClearsPlant(at, original);
     if (!air(original)
-        && !handover.keeperClearsPlant(at, original)
+        && !plant
         && (fitted.isEmpty() || !dryGround(original) || !pinsClearance(at, base))) {
       return false;
     }
@@ -359,7 +360,8 @@ final class RoadCheck {
     return before != null
         && !problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z())
         && (air(before)
-            || before.equals(original) && fittedCut(at, before, null)
+            || before.equals(original)
+                && (plant && handover.standingPlant(at, before) || fittedCut(at, before, null))
             || handover.retiring(at, before));
   }
 
@@ -396,7 +398,9 @@ final class RoadCheck {
           requiresCut = true;
           continue;
         }
-        if (cell == null && handover != null && handover.retiring(at, state)) {
+        if (cell == null
+            && handover != null
+            && (handover.retiring(at, state) || handover.standingPlant(at, state))) {
           continue;
         }
         stop(
