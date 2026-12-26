@@ -203,6 +203,11 @@ final class GroundFile {
     return column == null ? null : column.writes.get(Math.toIntExact(at.y()));
   }
 
+  /// A single saved layer preserves the runs for the entire column, including its bearing soil.
+  boolean hasColumn(Position at) {
+    return columns.containsKey(column(at));
+  }
+
   BlockState original(Position at) {
     return columns.get(column(at)).original(Math.toIntExact(at.y()));
   }

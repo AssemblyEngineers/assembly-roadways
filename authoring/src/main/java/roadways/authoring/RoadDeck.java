@@ -31,8 +31,8 @@ public final class RoadDeck {
 
   /// The block at deck height, its nearest station and its walked offset. A step is the extra block
   /// above the strip's paint at the low side of a rise or fall.
-  public record Column(
-      Position at, int station, long offset, Strip strip, Optional<Position> step) {
+  public record Column(Position at, int station, long offset, Strip strip, Optional<Position> step)
+      implements StandingColumn {
     /// Highest occupied layer, including the step when present.
     public long top() {
       return step.map(Position::y).orElse(at.y() + strip.up());
@@ -71,8 +71,7 @@ public final class RoadDeck {
   private final long width;
   private final long rank;
   private final long taper;
-  private final int startTaper;
-  private final int finishTaper;
+  private final RoadTapers.Profiles profiles;
   private final RoadLine line;
   private final Name stepRole;
   private final List<Strip> strips;
@@ -89,8 +88,7 @@ public final class RoadDeck {
     typeName = type.name();
     width = road.integer(WIDTH);
     this.line = line;
-    startTaper = 0;
-    finishTaper = 0;
+    profiles = RoadTapers.Profiles.NONE;
     taper = type.has(TAPER) ? type.integer(TAPER) : 8;
     if (taper < 1) {
       throw new Refusal(
@@ -126,11 +124,9 @@ public final class RoadDeck {
   private RoadDeck(
       RoadDeck bare,
       List<Column> columns,
-      int startTaper,
-      int finishTaper,
+      RoadTapers.Profiles profiles,
       Map<Position, RoadMeetings.Decision> meetings) {
-    this.startTaper = startTaper;
-    this.finishTaper = finishTaper;
+    this.profiles = profiles;
     line = bare.line;
     taper = bare.taper;
     name = bare.name;
@@ -179,10 +175,10 @@ public final class RoadDeck {
   /// The end of the road to move if this station must hang. The full-width station immediately
   /// beyond each taper is free to take a carrier.
   Optional<Position> taperedEnd(int station) {
-    if (station < startTaper) {
+    if (station < profiles.startLength()) {
       return Optional.of(corners.getFirst());
     }
-    if (stations.size() - 1 - station < finishTaper) {
+    if (stations.size() - 1 - station < profiles.finishLength()) {
       return Optional.of(corners.getLast());
     }
     return Optional.empty();
@@ -200,6 +196,20 @@ public final class RoadDeck {
 
   /// The strips from left to right.
   public List<Strip> strips() {
+    return strips;
+  }
+
+  /// The complete cross section at a station, even when the walked band on a slant gives one of its
+  /// strips no column there. Read the taper directly from its interpolation rule.
+  List<Strip> stripsAt(int station) {
+    java.util.Objects.checkIndex(station, stations.size());
+    if (station < profiles.startLength()) {
+      return profiles.start().at(station);
+    }
+    int fromEnd = stations.size() - 1 - station;
+    if (fromEnd < profiles.finishLength()) {
+      return profiles.finish().at(fromEnd);
+    }
     return strips;
   }
 
@@ -237,20 +247,20 @@ public final class RoadDeck {
   }
 
   RoadDeck settled(Map<Position, RoadMeetings.Decision> decisions) {
-    return new RoadDeck(this, columns, startTaper, finishTaper, decisions);
+    return new RoadDeck(this, columns, profiles, decisions);
   }
 
   /// Keep the original station heights and place steps against the new neighbors.
-  RoadDeck tapered(List<Column> retained, int start, int finish) {
+  RoadDeck tapered(List<Column> retained, RoadTapers.Profiles profiles) {
     var byColumn = new LinkedHashMap<Position, Column>();
     for (Column column : retained) {
       Position at = column.at();
       byColumn.put(new Position(at.x(), 0, at.z()), column);
     }
-    return new RoadDeck(this, steps(byColumn), start, finish, Map.of());
+    return new RoadDeck(this, steps(byColumn), profiles, Map.of());
   }
 
-  /// The road that builds this column at its joining height.
+  /// The road or junction that builds this column at its joining height.
   public Name winner(Column column) {
     var decision = meetings.get(column.at());
     return decision == null ? name : decision.winner();

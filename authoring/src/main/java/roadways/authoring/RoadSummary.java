@@ -9,6 +9,27 @@ import org.assemblyengine.extension.api.Name;
 final class RoadSummary {
   private RoadSummary() {}
 
+  static String junction(
+      Name name, JunctionOutline outline, RoadGround ground, boolean requiresCut) {
+    if (outline == null) {
+      return "Remove junction " + name.text() + " and give back the ground it held.";
+    }
+    var summary =
+        new StringBuilder("Junction ")
+            .append(name.text())
+            .append(". Meeting at ")
+            .append(outline.center())
+            .append(". Core radius ")
+            .append(blocks(outline.radius()))
+            .append(". Arms ")
+            .append(outline.arms().size())
+            .append(". Standing columns ")
+            .append(outline.columns().size())
+            .append(".");
+    ground(summary, ground, requiresCut, "junction");
+    return summary.toString();
+  }
+
   static String of(
       Name name, RoadDeck deck, RoadGround ground, List<Name> slots, boolean requiresCut) {
     if (deck == null) {
@@ -25,12 +46,37 @@ final class RoadSummary {
             .append(".")
             .append(" Steepest climb ")
             .append(grade(deck))
-            .append(".")
-            .append(" Fill ")
-            .append(blocks(ground.fill()))
-            .append(".")
-            .append(" Cut ")
-            .append(blocks(ground.cut()));
+            .append(".");
+    ground(summary, ground, requiresCut, "road");
+
+    var surviving = new HashSet<Name>();
+    for (var column : deck.ownedColumns()) {
+      surviving.add(column.strip().name());
+    }
+    if (!slots.isEmpty()) {
+      var names = new StringJoiner(", ");
+      for (var slot : slots) {
+        names.add(surviving.contains(slot) ? slot.text() : slot.text() + " (no strip remains)");
+      }
+      summary
+          .append(" Empty fixture slots on ")
+          .append(name.text())
+          .append(" include ")
+          .append(names)
+          .append(". Fixtures can't use these slots yet. Give the fixtures their own path.");
+    }
+    return summary.toString();
+  }
+
+  /// Report earthwork needs and hidden cavities from the first ground beneath the occupied layers.
+  private static void ground(
+      StringBuilder summary, RoadGround ground, boolean requiresCut, String kind) {
+    summary
+        .append(" Fill ")
+        .append(blocks(ground.fill()))
+        .append(".")
+        .append(" Cut ")
+        .append(blocks(ground.cut()));
     if (ground.cut() > 0) {
       summary.append(", ");
       if (ground.cut() == ground.replaced()) {
@@ -59,25 +105,9 @@ final class RoadSummary {
             .append(pin.y())
             .append(", ")
             .append(pin.z())
-            .append("). Fill any gap there or move the road."));
-
-    var surviving = new HashSet<Name>();
-    for (var column : deck.ownedColumns()) {
-      surviving.add(column.strip().name());
-    }
-    if (!slots.isEmpty()) {
-      var names = new StringJoiner(", ");
-      for (var slot : slots) {
-        names.add(surviving.contains(slot) ? slot.text() : slot.text() + " (no strip remains)");
-      }
-      summary
-          .append(" Empty fixture slots on ")
-          .append(name.text())
-          .append(" include ")
-          .append(names)
-          .append(". Fixtures can't use these slots yet. Give the fixtures their own path.");
-    }
-    return summary.toString();
+            .append("). Fill any gap there or move the ")
+            .append(kind)
+            .append("."));
   }
 
   private static String blocks(long count) {

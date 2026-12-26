@@ -353,7 +353,7 @@ public final class RoadDetail {
     }
   }
 
-  private static boolean same(byte[] digest, ByteBuffer actual) {
+  static boolean same(byte[] digest, ByteBuffer actual) {
     if (actual.remaining() != digest.length) {
       return false;
     }
@@ -365,7 +365,7 @@ public final class RoadDetail {
     return true;
   }
 
-  private static byte[] copy(byte[] value) {
+  static byte[] copy(byte[] value) {
     if (value == null) {
       return null;
     }

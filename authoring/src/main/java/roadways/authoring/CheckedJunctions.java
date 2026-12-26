@@ -1,0 +1,154 @@
+package roadways.authoring;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BooleanSupplier;
+import org.assemblyengine.authoring.api.Problem;
+import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.space.Box;
+import urban_infrastructure.Solved;
+
+/// Rebuild the shared outline from the design. No proposed winner, accepted surface or peer file
+/// can add or remove a column. Keep withdrawn participants for checking historical transfers.
+final class CheckedJunctions {
+  private static final Name TYPE = new Name("type");
+  private static final Name REMOVE = new Name("remove");
+  private final Map<Name, RoadDeck> roads = new LinkedHashMap<>();
+  private final Map<Name, JunctionOutline> outlines = new LinkedHashMap<>();
+  private final List<Element> peers;
+  private final boolean target;
+
+  CheckedJunctions(Problem problem, boolean target) {
+    this(problem, target, () -> false);
+  }
+
+  CheckedJunctions(Problem problem, boolean target, BooleanSupplier cancelled) {
+    this.target = target;
+    peers = problem.peers(new Name("junction"));
+    var members = new ArrayList<>(peers);
+    if (target) {
+      members.add(problem.element());
+    }
+    members.removeIf(JunctionSpec::removed);
+    if (members.isEmpty()) {
+      return;
+    }
+
+    var types = problem.peers(new Name("junction_type"));
+    var site = problem.bounds();
+    int clearance = Math.toIntExact(RoadCheck.clearance(problem));
+    readRoads(problem, site);
+    var decks = List.copyOf(roads.values());
+    for (var member : members) {
+      var spec = JunctionSpec.read(member, types, site);
+      var outline =
+          JunctionOutline.lay(
+              spec.name(),
+              spec.at(),
+              spec.roads(),
+              spec.corner(),
+              decks,
+              site,
+              clearance,
+              cancelled);
+      outlines.put(spec.name(), outline);
+    }
+    JunctionOutline.requireSeparate(List.copyOf(outlines.values()));
+  }
+
+  /// The outline needs station intervals and tapered sections. The independently walked RoadBand
+  /// still checks the election's strip uses. A broken unrelated road has no deck to contribute.
+  private void readRoads(Problem problem, Box site) {
+    var types = new LinkedHashMap<Name, Element>();
+    for (var type : problem.peers(new Name("road_type"))) {
+      types.put(type.name(), type);
+    }
+    var members = new ArrayList<>(problem.peers(new Name("road")));
+    if (!target) {
+      members.add(problem.element());
+    }
+    var bare = new ArrayList<RoadDeck>();
+    for (var member : members) {
+      var deck = deck(member, types, site);
+      if (deck != null) {
+        bare.add(deck);
+      }
+    }
+    var tapers = new RoadTapers(null, bare);
+    for (var road : bare) {
+      try {
+        roads.put(road.name(), tapers.apply(road));
+      } catch (RoadDeck.Refusal invalid) {
+        // The outline reports a missing named deck. An unrelated failure belongs to that road.
+      }
+    }
+  }
+
+  private static RoadDeck deck(Element member, Map<Name, Element> types, Box site) {
+    try {
+      if (member.has(REMOVE) && member.choice(REMOVE) == 1
+          || member.has(new Name("move"))
+          || member.has(new Name("follows"))) {
+        return null;
+      }
+      var type = types.get(member.element(TYPE));
+      if (type == null) {
+        return null;
+      }
+      long span = Math.max(site.max().x() - site.min().x(), site.max().z() - site.min().z());
+      long width = member.integer(new Name("width"));
+      if (width > span + 1) {
+        return null;
+      }
+      CheckedStrips.read(type, width);
+      var deck = RoadDeck.lay(member, type);
+      deck.requireWithin(site);
+      long layers = 0;
+      for (var column : deck.columns()) {
+        var at = column.at();
+        layers += column.top() - at.y() + 1;
+        if (at.y() <= site.min().y()
+            || at.y() < Solved.MIN_HEIGHT
+            || column.top() > Solved.MAX_HEIGHT
+            || Math.abs(at.x()) > Solved.MAX_COORDINATE
+            || Math.abs(at.z()) > Solved.MAX_COORDINATE
+            || layers > RoadBand.MAX_HOST_LAYERS) {
+          return null;
+        }
+      }
+      return deck;
+    } catch (RoadDeck.Refusal
+        | IllegalArgumentException
+        | IllegalStateException
+        | ArithmeticException invalid) {
+      return null;
+    }
+  }
+
+  boolean target() {
+    return target;
+  }
+
+  boolean active() {
+    return !outlines.isEmpty();
+  }
+
+  List<Element> peers() {
+    return peers;
+  }
+
+  JunctionOutline outline(Name name) {
+    return outlines.get(name);
+  }
+
+  List<JunctionOutline> outlines() {
+    return List.copyOf(outlines.values());
+  }
+
+  RoadDeck road(Name name) {
+    return roads.get(name);
+  }
+}

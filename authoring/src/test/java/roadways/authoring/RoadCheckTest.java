@@ -3791,6 +3791,118 @@ class RoadCheckTest {
     stopped("built by lane", MIDDLE, "line");
   }
 
+  /// The lower paint is unchanged. Its builder must still be checked, although the upper layer is
+  /// the only changed cell in this column.
+  private Position raisedOverPlant() {
+    report("road");
+    strips = List.of(strip("lane", 0, 0, 1));
+    for (var at : cornersAlongLine()) {
+      parts.put(above(at, 1), PAVING);
+    }
+    var upper = above(MIDDLE, 1);
+    var top = new BlockState("minecraft:tall_grass", Map.of("half", "upper"));
+    var base = new BlockState("minecraft:tall_grass", Map.of("half", "lower"));
+    var road = new Name("road");
+    capture.put(MIDDLE, PAVING.content());
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            road, road, base, PAVING.content(), base, null, null, null, null, false));
+    witnesses.put(
+        upper, new RoadMeeting.Witness(road, road, top, AIR, top, null, null, null, null, false));
+    claims =
+        List.of(
+            claim(MIDDLE, base, Formation.Holding.HELD), claim(upper, top, Formation.Holding.HELD));
+    return upper;
+  }
+
+  @Test
+  void aRaisedDeckCanCoverItsPairedClearWithAnIndexedBase() {
+    var upper = raisedOverPlant();
+    own = Set.of(MIDDLE);
+    passes();
+    own = Set.of();
+    builders.put(MIDDLE, new Builder(targetName, false));
+    passes();
+    capture.put(upper, block("cave_air"));
+    stopped("Cannot verify", upper, "line");
+  }
+
+  @Test
+  void aPairedClearNeedsAnExactLiveBaseEvenIfTheLowerPaintIsUnchanged() {
+    var upper = raisedOverPlant();
+    stopped("Cannot verify", upper, "line");
+    var previous = witnesses.get(MIDDLE);
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            targetName,
+            targetName,
+            previous.original(),
+            PAVING.content(),
+            previous.original(),
+            null,
+            new Name("street"),
+            targetName,
+            PAVING.content(),
+            false));
+    stopped("Cannot verify", upper, "line");
+    builders.put(MIDDLE, new Builder(new Name("house"), false));
+    stopped("Cannot verify", upper, "line");
+    builders.clear();
+    own = Set.of(MIDDLE);
+    capture.put(MIDDLE, previous.original());
+    stopped("Cannot verify", upper, "line");
+  }
+
+  @Test
+  void anUpperClearCannotBeReplacedOverCompetingOwnershipOrDebt() {
+    var upper = raisedOverPlant();
+    own = Set.of(MIDDLE, upper);
+    stopped("Cannot verify", upper, "line");
+    own = Set.of(MIDDLE);
+    builders.put(upper, new Builder(targetName, false));
+    stopped("built by road", upper, "line");
+    builders.clear();
+    var previous = witnesses.get(upper);
+    claims =
+        List.of(
+            claim(MIDDLE, witnesses.get(MIDDLE).original(), Formation.Holding.HELD),
+            claim(upper, previous.original(), Formation.Holding.OWED));
+    stopped("Cannot verify", upper, "line");
+  }
+
+  @Test
+  void aPairedClearNeedsTheSameWriterAndMatchingDryPlant() {
+    var upper = raisedOverPlant();
+    own = Set.of(MIDDLE);
+    var previous = witnesses.get(upper);
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(
+            targetName,
+            new Name("street"),
+            previous.original(),
+            AIR,
+            previous.original(),
+            null,
+            null,
+            null,
+            null,
+            false));
+    stopped("Cannot verify", upper, "line");
+    var other = new BlockState("minecraft:tall_grass", Map.of("half", "upper", "age", "1"));
+    claims =
+        List.of(
+            claim(MIDDLE, witnesses.get(MIDDLE).original(), Formation.Holding.HELD),
+            claim(upper, other, Formation.Holding.HELD));
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(
+            targetName, targetName, other, AIR, other, null, null, null, null, false));
+    stopped("Cannot verify", upper, "line");
+  }
+
   @Test
   void aPriorClearIsNotPermissionToPaveOverTheVacantCell() {
     report("road");
@@ -4260,7 +4372,12 @@ class RoadCheckTest {
               case "element" -> road();
               case "bounds" -> bounds;
               case "named" -> type();
-              case "peers" -> args[0].equals(new Name("road")) ? peerRoads : peerTypes;
+              case "peers" ->
+                  switch (((Name) args[0]).text()) {
+                    case "road" -> peerRoads;
+                    case "road_type" -> peerTypes;
+                    default -> List.of();
+                  };
               case "setting" -> setting(((Name) args[1]).text());
               case "world" -> world();
               case "builders" -> builders;

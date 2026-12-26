@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import org.assemblyengine.authoring.api.Builder;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Name;
@@ -24,7 +25,10 @@ final class RoadChanges {
   private static final BlockState AIR = new BlockState("minecraft:air", Map.of());
   private final Problem problem;
   private final RoadHistory history;
-  private final RoadHost host;
+  private final RoadPlacement placement;
+  private final Name name;
+  private final Name subject;
+  private final String kind;
   private final RoadHandover handover;
   private final GroundHistory full;
   private final Map<Position, Write> writes = new TreeMap<>(RoadSolver.ORDER);
@@ -34,10 +38,18 @@ final class RoadChanges {
   private final Set<Position> built;
   private final Set<Position> byPeer = new TreeSet<>(RoadSolver.ORDER);
 
-  RoadChanges(Problem problem, RoadHistory history, RoadHost host, RoadHandover handover) {
+  RoadChanges(
+      Problem problem,
+      RoadHistory history,
+      RoadPlacement placement,
+      RoadHandover handover,
+      Name subject) {
     this.problem = problem;
     this.history = history;
-    this.host = host;
+    this.placement = placement;
+    name = problem.element().name();
+    this.subject = subject;
+    kind = subject.text().equals("at") ? "junction" : "road";
     full = history.full();
     this.handover = handover;
     built = new TreeSet<>(RoadSolver.ORDER);
@@ -63,11 +75,8 @@ final class RoadChanges {
 
   /// Plan a single edit, then independently check the exact guard and permission at every cell.
   Map<Position, Write> finish(RoadMeetings meetings, int clearance) {
-    RoadDeck deck = meetings.deck();
-    targets.putAll(host.paint());
-    if (deck != null) {
-      findRoom(deck, clearance);
-    }
+    targets.putAll(placement.paint(problem));
+    findRoom(clearance);
 
     while (true) {
       clearVegetation(meetings, clearance);
@@ -98,7 +107,7 @@ final class RoadChanges {
           at,
           new Write(
               clear ? 1 : 0,
-              clear ? "clear" : host.role(at),
+              clear ? "clear" : placement.parts().get(at).tag(),
               guard.predecessor(),
               targets.get(at)));
     }
@@ -106,15 +115,15 @@ final class RoadChanges {
       var at = restore.cell();
       if (writes.put(at, new Write(2, "restore", restore.predecessor(), restore.original()))
           != null) {
-        throw stop(at, "The road would both write and restore " + at + ".");
+        throw stop(at, "The " + kind + " would both write and restore " + at + ".");
       }
     }
   }
 
   /// A road must have room for all its layers and the space above them. A built obstruction in that
   /// space cannot be cut away by an earthwork. The road's own old layer can be retired.
-  private void findRoom(RoadDeck deck, int clearance) {
-    for (var column : deck.ownedColumns()) {
+  private void findRoom(int clearance) {
+    for (var column : placement.columns()) {
       Position at = column.at();
       long top = column.top();
       long highest = Math.min(problem.bounds().max().y(), top + clearance);
@@ -131,13 +140,15 @@ final class RoadChanges {
           && !retiring(at, current)) {
         throw stop(
             at,
-            "Road "
-                + problem.element().name().text()
+            (kind.equals("road") ? "Road " : "Junction ")
+                + name.text()
                 + " needs clear space at "
                 + at
                 + ". Move the "
                 + current.block()
-                + " or the road.");
+                + " or the "
+                + kind
+                + ".");
       }
       var witness = handover.witnesses().get(at);
       if (retainsUpperHalf(at, witness)) {
@@ -178,7 +189,9 @@ final class RoadChanges {
     if (before.equals(witness.target()) || before.equals(witness.witnessed())) {
       throw stop(
           at,
-          "The road needs builder evidence for "
+          "The "
+              + kind
+              + " needs builder evidence for "
               + before.block()
               + " at "
               + at
@@ -195,7 +208,8 @@ final class RoadChanges {
     }
     var removals = VegetationClearing.plan(problem, room, built::contains);
     byPeer.clear();
-    if (meetings.deck() != null && !meetings.others().isEmpty() && !removals.isEmpty()) {
+    if ((!meetings.others().isEmpty() || !meetings.activeJunctions().isEmpty())
+        && !removals.isEmpty()) {
       var vegetation = removals.stream().map(VegetationClearing.Clear::cell).toList();
       assignRemovals(meetings, vegetation, clearance);
     }
@@ -206,12 +220,11 @@ final class RoadChanges {
     }
   }
 
-  /// The winning room has priority. Outside it, a road that clears a tree keeps its own vertical
+  /// The winning room has priority. Outside it, an owner that clears a tree keeps its own vertical
   /// columns through the crown. Only a peer that actually needs a cell removed can take it. Equal
   /// claims go to the earlier name, including where neither road covers the column.
   private void assignRemovals(RoadMeetings meetings, List<Position> vegetation, int clearance) {
     var rooms = meetings.vegetationRooms(vegetation, clearance);
-    Name name = meetings.deck().name();
     var here = rooms.get(name);
     for (var entry : rooms.entrySet()) {
       var peer = entry.getValue();
@@ -260,7 +273,7 @@ final class RoadChanges {
       }
       String block = history.captured(at).block();
       if (!VanillaTraits.foliage().contains(block) || !room.add(at)) {
-        throw stop(at, "The road would leave " + block + " unsupported at " + at + ".");
+        throw stop(at, "The " + kind + " would leave " + block + " unsupported at " + at + ".");
       }
       expanded = true;
     }
@@ -279,7 +292,9 @@ final class RoadChanges {
     if (half.equals("lower") && targets.containsKey(above)) {
       throw stop(
           at,
-          "The road covers only the top of "
+          "The "
+              + kind
+              + " covers only the top of "
               + clear.predecessor().block()
               + " at "
               + above
@@ -310,6 +325,12 @@ final class RoadChanges {
         throw stop(at, "The guard for " + at + " differs from the captured block.");
       }
       var builder = builders.get(at);
+      if (replacesClear(at, write)) {
+        if (coversPlantClear(at, write, own, builders)) {
+          continue;
+        }
+        throw missingBuilder(at, write.predecessor());
+      }
       if (builder != null) {
         if (handover.verifies(at, builder.element(), write.predecessor())) {
           continue;
@@ -322,8 +343,8 @@ final class RoadChanges {
         }
         throw stop(
             at,
-            "Road "
-                + problem.element().name().text()
+            (kind.equals("road") ? "Road " : "Junction ")
+                + name.text()
                 + " would take "
                 + write.predecessor().block()
                 + " at ("
@@ -334,10 +355,38 @@ final class RoadChanges {
                 + at.z()
                 + "), built by "
                 + builder.element().text()
-                + ". Check its ground record or move the road.");
+                + ". Check its ground record or move the "
+                + kind
+                + ".");
       }
       verifyUnclaimed(at, write, own.contains(at));
     }
+  }
+
+  /// A placement over a logged clear needs more than the ordinary permission to fill air.
+  private boolean replacesClear(Position at, Write write) {
+    var witness = handover.witnesses().get(at);
+    return write.action() == 0
+        && write.predecessor().equals(AIR)
+        && witness != null
+        && witness.target().equals(AIR)
+        && !witness.original().equals(AIR);
+  }
+
+  /// The cleared upper half has no builder. Require a positive answer for the actual placement
+  /// below it, from the same ownership query as the other final guards.
+  private boolean coversPlantClear(
+      Position at, Write write, Set<Position> own, Map<Position, Builder> builders) {
+    if (own.contains(at) || builders.containsKey(at) || !RoadMaterials.bearsLane(write.target())) {
+      return false;
+    }
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var builder = builders.get(below);
+    if (own.contains(below) == (builder != null)) {
+      return false;
+    }
+    return handover.coversPlantClear(
+        at, below, writes.get(below), builder == null ? name : builder.element());
   }
 
   /// Judge the resulting clearance, including an upper layer another keeper has to restore. A
@@ -376,7 +425,9 @@ final class RoadChanges {
               + clearance.surface()
               + " of "
               + clearance.road().text()
-              + ". Fit the road to an earthwork or adjust the line.");
+              + ". Fit the "
+              + kind
+              + " to an earthwork or adjust the line.");
     }
   }
 
@@ -398,14 +449,20 @@ final class RoadChanges {
       return;
     }
     if (!full.fillAllows(before.block()) || witness != null && !witness.original().equals(before)) {
-      throw stop(
-          at,
-          "The road cannot replace "
-              + before.block()
-              + " at "
-              + at
-              + " without builder evidence. Check the ownership index and the saved roads, then solve again.");
+      throw missingBuilder(at, before);
     }
+  }
+
+  private Refusal missingBuilder(Position at, BlockState before) {
+    return stop(
+        at,
+        "The "
+            + kind
+            + " cannot replace "
+            + before.block()
+            + " at "
+            + at
+            + " without builder evidence. Check the ownership index and the saved roads, then solve again.");
   }
 
   /// Air carries no build record after a clear. Only its keeper can return the exact original over
@@ -442,6 +499,6 @@ final class RoadChanges {
   }
 
   private Refusal stop(Position at, String reason) {
-    return new Refusal(new StopSubject(problem.element().name(), new Name("line")), at, reason);
+    return new Refusal(new StopSubject(name, subject), at, reason);
   }
 }

@@ -1,9 +1,11 @@
 package roadways.authoring;
 
+import earthworks.authoring.Formation;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -25,12 +27,28 @@ import org.assemblyengine.extension.api.space.Position;
 final class MeetingCheck {
   private static final Name LINE = new Name("line");
 
-  private record Deck(Name road, long rank, Position base, RoadLanes.Strip strip, boolean step) {
+  /// Junction precedence applies only at a joining height. The selected strip still determines the
+  /// required clear height and which surface can carry an approach.
+  record Deck(
+      Name road,
+      long rank,
+      Position base,
+      RoadLanes.Strip strip,
+      boolean step,
+      boolean junction,
+      boolean travel) {
+    Deck(Name road, long rank, Position base, RoadLanes.Strip strip, boolean step) {
+      this(road, rank, base, strip, step, false, false);
+    }
+
     Position top() {
       return new Position(base.x(), base.y() + strip.raise() + (step ? 1 : 0), base.z());
     }
 
     boolean outranks(Deck other) {
+      if (junction != other.junction) {
+        return junction;
+      }
       if (strip.use() != other.strip.use()) {
         return strip.use() < other.strip.use();
       }
@@ -45,6 +63,9 @@ final class MeetingCheck {
   private final Name road;
   private final RoadLanes lanes;
   private final RoadMeeting evidence;
+  private final CheckedJunctions junctions;
+  private final Map<Position, Deck> ownJunction = new LinkedHashMap<>();
+  private final Set<Position> localSteps = new HashSet<>();
   private final Map<Position, LoweredCell> cells;
   private final BiPredicate<Position, LoweredCell> restoration;
   private final BiPredicate<Position, BlockState> vegetation;
@@ -64,6 +85,7 @@ final class MeetingCheck {
       Map<Position, LoweredCell> cells,
       RoadLanes lanes,
       RoadMeeting evidence,
+      CheckedJunctions junctions,
       BiPredicate<Position, LoweredCell> restoration,
       BiPredicate<Position, BlockState> vegetation,
       Function<Position, RoadCheck.WalkingSurface> localSurface) {
@@ -72,35 +94,66 @@ final class MeetingCheck {
     this.cells = cells;
     this.lanes = lanes;
     this.evidence = evidence;
+    this.junctions = junctions;
     this.restoration = restoration;
     this.vegetation = vegetation;
     this.localSurface = localSurface;
     if (lanes.footprint().values().stream().anyMatch(RoadLanes.Strip::drive)) {
       driveRoads.add(road);
     }
-    clear =
-        problem
-            .setting(new Name("urban_infrastructure"), new Name("clear_over_road"))
-            .integerOrDefault();
+    clear = RoadCheck.clearance(problem);
+    indexJunctions();
+  }
+
+  /// Include the junction's winning strips in the same elevation index as the ordinary roads. An
+  /// exterior walk next to a drive is different from a walk-only road's travel surface.
+  private void indexJunctions() {
+    for (var member : junctions.peers()) {
+      roadPeers.put(member.name(), member);
+    }
+    for (var outline : junctions.outlines()) {
+      var drives = new HashSet<Name>();
+      for (var arm : outline.arms()) {
+        if (arm.road().strips().stream().anyMatch(s -> s.use() == RoadDeck.Use.DRIVE)) {
+          drives.add(arm.road().name());
+        }
+      }
+      for (var column : outline.columns()) {
+        var strip = column.strip();
+        var source = column.road();
+        var lane =
+            new RoadLanes.Strip(
+                strip.use().ordinal(),
+                0,
+                strip.up(),
+                strip.paint().text(),
+                source.stepRole().text(),
+                null);
+        boolean travel = lane.drive() || lane.walk() && !drives.contains(source.name());
+        var deck =
+            new Deck(
+                outline.name(),
+                source.rank(),
+                column.at(),
+                lane,
+                column.step().isPresent(),
+                true,
+                travel);
+        var plan = plan(column.at());
+        if (road.equals(outline.name())) {
+          ownJunction.put(plan, deck);
+        } else {
+          peers.computeIfAbsent(plan, _ -> new ArrayList<>()).add(deck);
+        }
+      }
+    }
   }
 
   /// A column table has exactly one entry per designed column, including every loss.
   Stop check() {
-    for (var record : evidence.columns()) {
-      var column = plan(record.at());
-      if (!lanes.footprint().containsKey(column) || records.put(column, record) != null) {
-        return stop(
-            record.at(), "The road has an extra or duplicate column. Check the line and width.");
-      }
-    }
-    if (records.size() != lanes.footprint().size()) {
-      var first = problem.element().positions(LINE).getFirst();
-      for (var column : lanes.footprint().keySet()) {
-        if (!records.containsKey(column)) {
-          var at = new Position(column.x(), first.y(), column.z());
-          return stop(at, "The road omits a column. Check the line and width and solve again.");
-        }
-      }
+    var columnFailure = readColumns();
+    if (columnFailure != null) {
+      return columnFailure;
     }
     var peerFailure = readPeers();
     if (peerFailure != null) {
@@ -113,11 +166,17 @@ final class MeetingCheck {
     if (writeFailure != null) {
       return writeFailure;
     }
-    var rank = lanes.band(road).rank();
     for (var entry : records.entrySet()) {
       var column = entry.getKey();
       var target =
-          new Deck(road, rank, entry.getValue().at(), lanes.footprint().get(column), false);
+          junctions.target()
+              ? ownJunction.get(column)
+              : new Deck(
+                  road,
+                  lanes.band(road).rank(),
+                  entry.getValue().at(),
+                  lanes.footprint().get(column),
+                  localSteps.contains(column));
       var failure = elect(column, target, clear);
       if (failure != null) {
         return failure;
@@ -130,16 +189,82 @@ final class MeetingCheck {
         return failure;
       }
     }
-    return connections();
+    var failure = junctions.target() ? null : connections();
+    if (failure == null && junctions.active()) {
+      failure = new JunctionTravel(this, junctions, road).check();
+    }
+    return failure;
+  }
+
+  /// Index every reported column, including losses, before considering any writes.
+  private Stop readColumns() {
+    for (var record : evidence.columns()) {
+      var column = plan(record.at());
+      if (!(junctions.target()
+              ? ownJunction.containsKey(column)
+              : lanes.footprint().containsKey(column))
+          || records.put(column, record) != null) {
+        return stop(
+            record.at(), "The road has an extra or duplicate column. Check the line and width.");
+      }
+    }
+    if (!junctions.target() && records.size() != lanes.footprint().size()) {
+      var first = problem.element().positions(LINE).getFirst();
+      for (var column : lanes.footprint().keySet()) {
+        if (!records.containsKey(column)) {
+          var at = new Position(column.x(), first.y(), column.z());
+          return stop(at, "The road omits a column. Check the line and width and solve again.");
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Lost columns have no pin, even where the road keeps its original ground. Recompute the full
+  /// headroom from the winning strip and the actual low-side step.
+  Stop roadPins(Formation.Decoded formation) {
+    var expected = new LinkedHashSet<Formation.Row>();
+    for (var winner : winners.values()) {
+      if (road.equals(winner.road())) {
+        expected.add(RoadFiles.pin(winner.base(), winner.top().y(), Math.toIntExact(clear)));
+      }
+    }
+    for (var row : formation.rows()) {
+      if (!expected.remove(row)) {
+        return stop(
+            new Position(row.x(), row.topY(), row.z()),
+            "The road has an extra or wrong pin at a junction.");
+      }
+    }
+    if (!expected.isEmpty()) {
+      var row = expected.getFirst();
+      return stop(
+          new Position(row.x(), row.topY(), row.z()), "The road omits a pin at a junction.");
+    }
+    if (!formation.openings().isEmpty()) {
+      return stop(problem.bounds().min(), "The road formation has an unexpected opening.");
+    }
+    return null;
+  }
+
+  /// The junction owns its travel surfaces even when the contributing roads use different modes.
+  Map<Position, Position> travelTops() {
+    var tops = new LinkedHashMap<Position, Position>();
+    winners.forEach((column, winner) -> {
+      if (winner.travel()) {
+        tops.put(column, winner.top());
+      }
+    });
+    return tops;
   }
 
   /// The surface must end at the tapered band. Clears and restorations can still lie outside it.
   private Stop indexWrites() {
-    boolean tapered = lanes.band(road).tapered();
+    boolean tapered = !junctions.target() && lanes.band(road).tapered();
     for (var at : cells.keySet()) {
       var column = plan(at);
       var part = cells.get(at).part().orElse(null);
-      if (tapered
+      if ((tapered || junctions.active())
           && !records.containsKey(column)
           && part != null
           && (part.role().spatialClass() == SpatialClass.SURFACE
@@ -158,6 +283,11 @@ final class MeetingCheck {
       roadPeers.put(peer.name(), peer);
       var band = lanes.band(peer.name());
       if (band == null || band.invalid() != null) {
+        if (junctions.road(peer.name()) != null) {
+          return stop(
+              peer.positions(LINE).getFirst(),
+              "The road " + peer.name().text() + " has no checked band.");
+        }
         continue;
       }
       var positions = evidence.peers().get(peer.name());
@@ -168,10 +298,48 @@ final class MeetingCheck {
                 + peer.name().text()
                 + ". Check both lines and solve again.");
       }
+      if (junctions.active()) {
+        var failure =
+            matchWalk(
+                peer.name(), positions, evidence.peerSteps().getOrDefault(peer.name(), List.of()));
+        if (failure != null) {
+          return failure;
+        }
+      }
       var failure = indexPeer(peer, band, positions);
       if (failure != null) {
         return failure;
       }
+    }
+    if (junctions.active() && !junctions.target() && !records.isEmpty()) {
+      return matchWalk(
+          road, evidence.columns().stream().map(RoadMeeting.Column::at).toList(), null);
+    }
+    return null;
+  }
+
+  /// The bare height and any step must agree with the walked deck even if a saved surface exists.
+  private Stop matchWalk(Name name, List<Position> positions, List<Position> steps) {
+    var deck = junctions.road(name);
+    var actual = new HashSet<>(positions);
+    var rises = steps == null ? null : new HashSet<>(steps);
+    if (deck == null) {
+      return stop(
+          positions.isEmpty() ? problem.bounds().min() : positions.getFirst(),
+          "The deck of " + name.text() + " has no matching road.");
+    }
+    for (var column : deck.columns()) {
+      if (steps == null && column.step().isPresent()) {
+        localSteps.add(plan(column.at()));
+      }
+      if (!actual.remove(column.at())
+          || rises != null && column.step().isPresent() && !rises.remove(column.step().get())) {
+        return stop(
+            column.at(), "The deck or step of " + name.text() + " does not match its line.");
+      }
+    }
+    if (!actual.isEmpty() || rises != null && !rises.isEmpty()) {
+      return stop(deck.corners().getFirst(), "The deck of " + name.text() + " has an extra layer.");
     }
     return null;
   }
@@ -308,23 +476,19 @@ final class MeetingCheck {
   /// layer, but it cannot set or clear a cell of the winning deck.
   private Stop checkBlocks(Position column, Deck winner, long clear) {
     if (!winner.road().equals(road)) {
-      for (var at : writes.getOrDefault(column, List.of())) {
-        var cell = cells.get(at);
-        if (covers(at)
-            || !(restoration.test(at, cell) || vegetationClear(column, at, cell, winner, clear))) {
-          return stop(
-              at,
-              "The road writes a column owned by "
-                  + winner.road().text()
-                  + ". Leave the winning road's column open and solve again.");
-        }
-      }
-      lanes.join(column, winner.top());
+      return checkLoss(column, winner, clear);
+    }
+    if (junctions.target()) {
       return null;
     }
-
-    if (!joins.containsKey(column) && !lanes.band(road).tapered()) {
+    if (!joins.containsKey(column) && !lanes.band(road).tapered() && !junctions.active()) {
       return null;
+    }
+    if (junctions.active()) {
+      var failure = checkLayers(column, winner);
+      if (failure != null) {
+        return failure;
+      }
     }
     boolean crossing =
         joins.getOrDefault(column, List.of()).stream().anyMatch(peer -> peer.strip().drive());
@@ -342,6 +506,47 @@ final class MeetingCheck {
             at,
             "The winning road has a gap or the wrong surface here. Check the strip "
                 + "paint and leave the meeting open, then solve again.");
+      }
+    }
+    return null;
+  }
+
+  /// A losing road can restore only a vacated layer. A guarded tree clear must also be outside
+  /// every winning surface and its clearance.
+  private Stop checkLoss(Position column, Deck winner, long clear) {
+    for (var at : writes.getOrDefault(column, List.of())) {
+      var cell = cells.get(at);
+      if (covers(at)
+          || !(restoration.test(at, cell) || vegetationClear(column, at, cell, winner, clear))) {
+        return stop(
+            at,
+            "The road writes a column owned by "
+                + winner.road().text()
+                + ". Leave the winning road's column open and solve again.");
+      }
+    }
+    lanes.join(column, winner.top());
+    return null;
+  }
+
+  /// A junction meeting must not let an extra placement impersonate a low-side step or hide a
+  /// missing layer. Other elevations can carry only clears and restorations.
+  private Stop checkLayers(Position column, Deck winner) {
+    for (var at : writes.getOrDefault(column, List.of())) {
+      var cell = cells.get(at);
+      var part = cell.part().orElse(null);
+      if (part != null
+          && part.role().spatialClass() != SpatialClass.EARTH
+          && (at.y() < winner.base().y() || at.y() > winner.top().y())) {
+        return stop(at, "The road places a surface outside its winning layers.");
+      }
+    }
+    if (winner.step()) {
+      var cell = cells.get(winner.top());
+      if (cell == null
+          || cell.part().isEmpty()
+          || !cell.part().get().tag().equals(winner.strip().step())) {
+        return stop(winner.top(), "The road omits its step at this junction.");
       }
     }
     return null;
@@ -405,7 +610,7 @@ final class MeetingCheck {
   /// for the nominal clearance test, independently of any accepted surface evidence.
   private Position top(Position column) {
     var winner = winners.get(column);
-    return winner.road().equals(road)
+    return winner.road().equals(road) && !winner.junction()
         ? lanes.tops().getOrDefault(column, winner.top())
         : winner.top();
   }
@@ -464,13 +669,15 @@ final class MeetingCheck {
   /// Where there is no drive strip, the walk itself is the route. A curb or a sidewalk beside a
   /// drive does not reserve the lane's headroom.
   private boolean needsClearance(Deck deck) {
-    return deck.strip().drive() || deck.strip().use() == 2 && !driveRoads.contains(deck.road());
+    return deck.junction()
+        ? deck.travel()
+        : deck.strip().drive() || deck.strip().walk() && !driveRoads.contains(deck.road());
   }
 
   /// A local walk can have its own step even though the drive tops omit this strip.
   private Position clearanceTop(Deck deck) {
     var top = top(plan(deck.base()));
-    if (!road.equals(deck.road()) || deck.strip().drive()) {
+    if (!road.equals(deck.road()) || deck.junction() || deck.strip().drive()) {
       return top;
     }
     var step = new Position(top.x(), top.y() + 1, top.z());
@@ -517,6 +724,9 @@ final class MeetingCheck {
     for (var entry : joins.entrySet()) {
       var column = entry.getKey();
       var winner = winners.get(column);
+      if (winner.junction()) {
+        continue;
+      }
       if (winner.strip().drive()
           && (lanes.lost(column) || !lanes.footprint().get(column).drive())) {
         var failure = approachSteps(column, winner, road);
@@ -877,7 +1087,11 @@ final class MeetingCheck {
   private RoadCheck.WalkingSurface walkingSurface(Deck deck) {
     var column = plan(deck.base());
     if (deck.road().equals(road)) {
-      return localSurface.apply(lanes.tops().getOrDefault(column, deck.top()));
+      return localSurface.apply(
+          deck.junction() ? deck.top() : lanes.tops().getOrDefault(column, deck.top()));
+    }
+    if (deck.junction()) {
+      return null;
     }
     var states = evidence.surfaces().get(deck.road());
     if (states == null) {
@@ -897,11 +1111,90 @@ final class MeetingCheck {
     return RoadCheck.walkingSurface(at, state, states.get(below));
   }
 
+  /// Return the effective junction column and approach, excluding a separate pass-over at the same
+  /// plan position. A drive that wins over a walk still supplies a route.
+  Deck junctionColumn(Name junction, Position at) {
+    var column = plan(at);
+    if (road.equals(junction)) {
+      return ownJunction.get(column);
+    }
+    for (var peer : peers.getOrDefault(column, List.of())) {
+      if (peer.road().equals(junction)) {
+        return peer;
+      }
+    }
+    return null;
+  }
+
+  Deck armColumn(Name name, Position at) {
+    var column = plan(at);
+    if (name.equals(road)) {
+      return winners.get(column);
+    }
+    var original = approaches.getOrDefault(name, Map.of()).get(column);
+    return original == null ? null : projected(column, original);
+  }
+
+  /// A current peer can establish the actual material at its winning layers. A stale surface above
+  /// the designed top cannot supply a step. The first solve can only use geometric heights.
+  RoadCheck.WalkingSurface travelSurface(Deck deck) {
+    if (deck.road().equals(road)) {
+      return localSurface.apply(deck.top());
+    }
+    var states = evidence.surfaces().get(deck.road());
+    if (states == null || deck.junction()) {
+      return null;
+    }
+    var top = deck.top();
+    var state = states.get(top);
+    if (state == null) {
+      return null;
+    }
+    var below = new Position(top.x(), top.y() - 1, top.z());
+    return RoadCheck.walkingSurface(top, state, states.get(below));
+  }
+
+  /// Check all layers of an accepted winning approach. A new winner can still await the handover
+  /// from the previous writer. Only a current accepted layer can contribute fractional height.
+  Stop travelFailure(Deck deck) {
+    if (!needsClearance(deck)) {
+      return stop(deck.base(), "A border cuts off this junction approach.");
+    }
+    if (deck.road().equals(road)) {
+      var top = cells.get(deck.top());
+      if (top == null || !RoadLanes.bearing(top.state())) {
+        return stop(deck.top(), "The junction travel surface has a gap or cannot carry traffic.");
+      }
+      return null;
+    }
+    var states = evidence.surfaces().get(deck.road());
+    if (states == null || deck.junction()) {
+      return null;
+    }
+    for (long y = deck.base().y(); y <= deck.top().y(); y++) {
+      var at = new Position(deck.base().x(), y, deck.base().z());
+      var state = states.get(at);
+      var previous = evidence.witnesses().get(at);
+      if (state == null
+          && previous != null
+          && !deck.road().equals(previous.writer())
+          && roadExists(previous.keeper())) {
+        continue;
+      }
+      if (state == null || !RoadLanes.bearing(state)) {
+        return stop(
+            at, "The approach of " + deck.road().text() + " has a missing or impassable layer.");
+      }
+    }
+    return null;
+  }
+
   private static Position plan(Position at) {
     return new Position(at.x(), 0, at.z());
   }
 
-  private Stop stop(Position at, String reason) {
-    return new Stop(reason, new Box(at, at), new StopSubject(road, LINE));
+  Stop stop(Position at, String reason) {
+    return new Stop(
+        reason, new Box(at, at), new StopSubject(road, junctions.target() ? new Name("at") : LINE));
   }
 }

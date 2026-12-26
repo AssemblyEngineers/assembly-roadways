@@ -18,6 +18,7 @@ import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.RecordValue;
 import org.assemblyengine.extension.api.kit.Kit;
 import org.assemblyengine.extension.api.space.BlockState;
+import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import org.junit.jupiter.api.Test;
 import roadways.authoring.RoadDeck.Refusal;
@@ -148,6 +149,55 @@ final class RoadSurfaceTest {
       assertTrue(refusal.getMessage().contains(missing.text()));
       assertTrue(refusal.getMessage().contains("sample"));
     }
+  }
+
+  @Test
+  void junctionUsesItsKitForTheWinningStripsAndStepsButOmitsLongitudinalPaint() {
+    var band = strip(Map.of("name", BAND, "use", 0, "paint", BASE));
+    var upper =
+        strip(Map.of("name", new Name("upper"), "use", 0, "paint", DOT, "up", 1L, "width", 1L));
+    var type =
+        type(
+            Map.of(
+                "strips",
+                List.of(band, upper),
+                "lines",
+                List.of(mark(DASH, new Rational(0, 1), 1, 0)),
+                "step",
+                STEP,
+                "railing",
+                RAIL));
+    var deck =
+        RoadDeck.lay(
+            RoadMembers.element(
+                "lane",
+                Map.of(
+                    "line",
+                    List.of(new Position(-10, 64, 0), new Position(10, 64, 0)),
+                    "width",
+                    3L)),
+            type);
+    var outline =
+        JunctionOutline.lay(
+            new Name("street"),
+            new Position(0, 64, 0),
+            List.of(deck.name()),
+            0,
+            List.of(deck),
+            new Box(new Position(-20, 0, -20), new Position(20, 100, 20)),
+            4);
+    var placement = JunctionSurface.paint(road(ROLES), outline, List.of(type));
+    assertEquals(BASE.text(), placement.parts().get(new Position(0, 64, -1)).tag());
+    assertEquals(STEP.text(), placement.parts().get(new Position(0, 65, 0)).tag());
+    assertEquals(DOT.text(), placement.parts().get(new Position(0, 65, 1)).tag());
+    assertTrue(
+        placement.parts().values().stream().noneMatch(part -> part.tag().equals(DASH.text())));
+    var missing = road(List.of(BASE, DOT, STEP, RAIL));
+    var refusal =
+        assertThrows(Refusal.class, () -> JunctionSurface.paint(missing, outline, List.of(type)));
+    assertEquals(
+        new StopSubject(missing.name(), new Name("kit")), refusal.stop().subject().orElseThrow());
+    assertTrue(refusal.getMessage().contains(DASH.text()));
   }
 
   @Test

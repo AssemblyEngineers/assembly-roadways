@@ -20,6 +20,7 @@ final class Junction implements Lowerer {
   private static final Name SOLUTION = new Name("solution");
   private static final Name ROADS = new Name("roads");
   private static final Name TYPE = new Name("type");
+  static final Member KIT = Member.optional(Member.kitFile(new Name("kit")));
 
   /// A junction has a standing formation but no host line for a carrier.
   static ElementKind declaration() {
@@ -68,13 +69,11 @@ final class Junction implements Lowerer {
                         "Junction type",
                         "Corners, markings, parts and any ring.")
                     .build()),
-        Member.optional(Member.kitFile(new Name("kit")))
-            .withPresentation(
-                Declarations.facts(
-                        Declarations.SURFACE,
-                        "Kit",
-                        "Roles and parts. Leave out for the plain kit.")
-                    .build()),
+        KIT.withPresentation(
+            Declarations.facts(
+                    Declarations.SURFACE, "Kit", "Roles and parts. Leave out for the plain kit.")
+                .defaultDataFile("roadways:kits/plain.aekit")
+                .build()),
         Member.optional(Member.choice(new Name("remove"), "no", "yes"))
             .withPresentation(
                 Declarations.facts(
@@ -98,7 +97,6 @@ final class Junction implements Lowerer {
 
   @Override
   public List<Form> lower(Element junction) throws LoweringRefusal {
-    throw new LoweringRefusal(
-        "Junctions need a solution before planning. The junction solver is not available yet.");
+    return JunctionForms.lower(junction);
   }
 }

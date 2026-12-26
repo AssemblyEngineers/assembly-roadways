@@ -1,24 +1,27 @@
-# Saved roads and ground
+# Saved roads, junctions and ground
 
-A solve proposes three solved members and two private store files together. The Engine accepts
-all five or none. The members contain payloads inside the Engine's solved-file envelopes.
+A road solve proposes three solved members and two private store files together. A junction
+proposes two solved members and the same two store files. The Engine accepts the whole change
+or none of it. The members contain payloads inside the Engine's solved-file envelopes.
 All lengths and digests here refer to payloads. The Engine tracks the site, capture, settings,
 protections, queries and declared reads separately.
 
 | Location | Format | Reader |
 | --- | --- | --- |
 | `detail` | AERD 1 and 2 | Roadways lowerer, solver and Studio |
-| `solved` | AEUI 4 | Urban Infrastructure's `HostSlots` and Roadways |
+| Road's `solved` | AEUI 4 | Urban Infrastructure's `HostSlots` and Roadways |
+| Junction's `solved` | [AERJ 1](#junction-solution-aerj-1) | Roadways lowerer and solver |
 | `formation` | AEFM 1, 2 or 3 | Earthworks |
-| `data/stores/roadways/ground.aer` | AERG 1, 2 or 3 | Roadways solver |
+| `data/stores/roadways/ground.aer` | AERG 1, 2, 3 or [4](ground-history.md#ground-catalog-aerg-4) | Roadways solver |
 | `data/stores/roadways/ground.aeground` | AEGS 4, 5 or 6 | Earthworks' `GroundHistory` |
 
-Use `Solution` with `detail` as its primary member and `solved` and `formation` in `others`.
+For a road, use `Solution` with `detail` as its primary member and `solved` and `formation`
+in `others`. A junction uses `solved` as its primary member and only `formation` in `others`.
 The two store names have no owner directory. An owned file can only be replaced by its own
 element, and an orphan directory prevents a solve (AE8028). A component-wide file lets a
 successor keep the original when an element goes away. Store files are upserts.
 
-The three solved members are implicit. The Engine binds `data/solved/<name>.detail`,
+The three road solution members are implicit. The Engine binds `data/solved/<name>.detail`,
 `data/solved/<name>.formation` and `data/solved/<name>.solved` under the design file's
 data root. Writing a solved member in the design is refused (AE2341). See the Engine's
 `Binder.extensionMembers`.
@@ -233,10 +236,100 @@ Check all three solved members against the Engine's payload limits and the store
 the Engine's 64 MiB file and 256 MiB total limits. A size refusal names the limit and
 suggests splitting the road or site.
 
+## Junction solution, AERJ 1
+
+A junction saves two implicit members. The primary member is `solved`, with
+the AERJ payload. The other is `formation`, with the Earthworks AEFM payload.
+Use the [encoding above](#encoding) and a maximum of 16 MiB for AERJ, including
+its checksum. Check the Engine's payload limits for both members.
+
+Read ASCII `AERJ`, version byte 1 and solver revision integer 1. Advance the
+revision for a change in the answer on identical inputs. A layout change
+requires a new version and fixtures.
+
+| Field | Encoding and meaning |
+| --- | --- |
+| Element | Kind name `junction`, element name, flag for removal |
+| Junction | `Element.digest()` |
+| Type | `Element.digestOf(type)` |
+| Kit | `Element.dataFileDigest(kit)` including the default kit |
+| Settings | Digest of the 24 road settings bytes, then those bytes |
+| Roads | List of road name and `Element.digestOf(roads, index)` in written order |
+| Formation | Digest of the entire formation payload |
+| Meeting | Center position and core radius integer, omitted on removal |
+| Columns | List of column records in signed x, z order |
+| Cells | List of AERD cell records in signed x, z, y order |
+| Claims | List of AERD claim records in signed x, z, y order |
+| End | CRC-32 |
+
+Require at least one named road and distinct road names. The geometry comes
+from members and types. The named digests bind the Engine's declared reads,
+including the files those reads cover. The junction uses its own kit for all
+placements. The lowerer compares the current name, removal, input digests,
+ordered road names, traffic side, fill and cut limits, and formation digest.
+The worker verifies the settings digest and reads the foreign clearance through
+`Problem.setting`. The Engine tracks that read. A missing pair needs a solve.
+A partial pair or changed input makes the result stale. Reject an invalid
+payload before emitting any form. For history, check the saved pair against
+its own bindings even when the design has since changed.
+
+### Standing columns
+
+Save the center selected for the meeting, which can differ from `at`.
+The radius is the fitted core radius in blocks, from 0 to 33,554,432.
+A column holds the following fields in order.
+
+| Field | Encoding and meaning |
+| --- | --- |
+| Base | Position at the common deck height |
+| Source | Integer index into Roads, starting at 0, then strip name |
+| Use | Byte 0 drive, 1 edge or 2 walk |
+| Top | Integer height of the highest placed layer, including a step |
+| Survey | Integer first bearing height, then water flag |
+
+Save every column of the actual outline once, including the borrowed strips
+around a corner. The junction owns every column. An active outline contains
+the center. All base heights equal its height. The base, pin, top, survey and
+cell positions use the road limits of -33,554,432 to 33,554,432 on x and z
+and -2,048 to 2,047 on y. Each column stands on dry ground within the saved
+fill and cut limits measured from the base. There is no missing bearing
+height. On removal the column list is empty.
+
+Use the [road cell and claim rules](#records). Every column has a placement
+at each height from its base through its top. Each placement belongs to one
+such column and has a kit role name. Save the complete state resolved by the
+Engine, including default properties. Require the kit role's block and every
+explicit property to match. The lowerer gives the Engine the kit role as written
+so the registry supplies omitted defaults. A clear uses `clear` and targets air.
+A restoration
+uses `restore` and requires a keeper claim at that exact position. A giving-back
+claim restores the original. An owed claim restores air. Either claim can
+remain without a write while the return is deferred. Vegetation clears and
+restorations may lie outside the outline. A removal can retain clears,
+restorations and giving-back or owed claims. A claim at a placement or clear
+is held. Only the keeper publishes a claim. A held claim can lack a local
+write when a different participant builds the cell.
+
+Lower each saved cell once, in order, guarding with its predecessor block.
+Drive uses the Roadways surface role. Edge and walk use the edge role.
+A non-air restoration uses yielding ground. An air target removes the block.
+The junction has no host file, station or slot.
+
+Use `Formation.Builder` to pin every column at base minus one with
+`clearAbove` equal to the top minus that pin height plus `clear_over_road`.
+Use no faces, openings, seals or spills. Check the decoded rows and expanded
+claims against the saved answer before proposing it or using its history.
+Read back the complete AERJ and verify its current inputs and formation.
+The [junction fixtures](fixtures/v1/junction/README.md) show a standing
+answer and a withdrawal.
+
 ## Ground, AERG 1 to 3
 
-One history covers the component. Its active cells have one keeper each. A keeper remembers
-what was there first. The road entitled to place the current block is its writer. The two
+One history covers the component. While the catalog includes a junction, use
+[AERG 4](ground-history.md). The road-only versions below also define the fields it shares.
+
+Active cells have one keeper each. A keeper remembers what was there first.
+The road or junction entitled to place the current block is its writer. The two
 names may differ. The keeper keeps the claim and the writer owns the guarded write. The
 history covers each affected elevation, including an upper sidewalk layer or a railing.
 

@@ -1,14 +1,10 @@
 package roadways.authoring;
 
-import earthworks.authoring.Formation;
 import earthworks.authoring.NaturalGround;
 import earthworks.authoring.Refusal;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
@@ -25,7 +21,6 @@ import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
-import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.RoadDetail;
@@ -47,6 +42,9 @@ final class RoadSolver implements Solver {
   @Override
   public Outcome solve(Problem problem, Job job) {
     try {
+      if (job.cancelled()) {
+        throw new IllegalArgumentException("The road solve was canceled.");
+      }
       return propose(problem, job);
     } catch (RoadDeck.Refusal refused) {
       return new Stopped(refused.getMessage(), List.of(refused.stop()));
@@ -64,46 +62,40 @@ final class RoadSolver implements Solver {
 
   private Outcome propose(Problem problem, Job job) throws LoweringRefusal {
     Element road = problem.element();
-    Name typeName = road.element(TYPE);
     List<Element> types = problem.peers(new Name("road_type"));
-    if (types.stream().noneMatch(peer -> peer.name().equals(typeName))) {
-      throw new RoadDeck.Refusal(
-          new StopSubject(road.name(), TYPE),
-          problem.bounds(),
-          typeName.text() + " must be a road_type.");
-    }
-    Element type = problem.named(typeName);
+    Element type = type(problem, types);
 
-    int side = road.setting(new Name("drive_on")).choiceOrDefault();
-    long fill = limit(problem, "max_fill");
-    long cut = limit(problem, "max_cut");
-    long clearance =
-        problem
-            .setting(new Name("urban_infrastructure"), new Name("clear_over_road"))
-            .integerOrDefault();
-    if (clearance < 0 || clearance > 64) {
-      throw new IllegalArgumentException("Set clear_over_road from 0 to 64 blocks.");
-    }
-    ByteBuffer settings = RoadFiles.settings(side, fill, cut, (int) clearance);
+    var settings = RoadSettings.read(problem);
+    int clearance = settings.clearance();
     boolean removed = road.has(REMOVE) && road.choice(REMOVE) == 1;
     var bare = removed ? null : deck(road, type, problem.bounds());
-    var meetings = RoadMeetings.read(problem, bare, types, (int) clearance);
+    var meetings = RoadMeetings.read(problem, bare, types, clearance, job::cancelled);
     RoadDeck deck = meetings.deck();
     var history = RoadHistory.open(problem, type, NaturalGround.vegetation());
-    var handover = history.meetings(meetings, types, (int) clearance);
-    var ground = new RoadGround(problem, history, fill, cut);
+    var handover = history.meetings(meetings, types, clearance);
+    var ground = new RoadGround(problem, history, settings.fill(), settings.cut());
     ground.survey(deck, job);
 
     var host = new RoadHost(problem, deck);
+    var placement = host.placement();
     var writes =
-        new RoadChanges(problem, history, host, handover).finish(meetings, (int) clearance);
+        new RoadChanges(problem, history, placement, handover, new Name("line"))
+            .finish(meetings, clearance);
     var claims = history.claims();
-    ByteBuffer formation = formation(deck, claims, (int) clearance);
+    ByteBuffer formation = RoadFormation.write(placement.columns(), claims, clearance);
     ByteBuffer solved = host.encode(formation, writes);
     List<Name> slots = slots(deck);
     ByteBuffer detail =
         RoadWriter.write(
-            road, deck, settings, solved, formation, ground.stations(), writes, claims, slots);
+            road,
+            deck,
+            settings.bytes(),
+            solved,
+            formation,
+            ground.stations(),
+            writes,
+            claims,
+            slots);
     var accepted = RoadDetail.read(detail);
     var expectedStations =
         deck == null
@@ -119,15 +111,23 @@ final class RoadSolver implements Solver {
             RoadForms.forms(accepted).stream().map(RoadSolver::unguarded).toList(),
             Map.of(),
             verified,
-            meeting(accepted, meetings, history, types, handover));
+            RoadEvidence.meeting(
+                accepted.columns().stream()
+                    .map(column -> new RoadMeeting.Column(column.at(), column.winner()))
+                    .toList(),
+                accepted.cells(),
+                meetings,
+                history,
+                types,
+                handover),
+            null,
+            job::cancelled);
     if (!check.stops().isEmpty()) {
       return new Stopped(check.stops().getFirst().reason(), check.stops());
     }
 
     var stores = history.save(detail, ground.stations());
-    if (deck != null) {
-      ground.measure(deck);
-    }
+    ground.measure(placement.columns());
     String summary =
         RoadSummary.of(road.name(), deck, ground, slots, check.requiresCut()) + handover.notice();
     return new Solution(
@@ -142,46 +142,16 @@ final class RoadSolver implements Solver {
             new SolvedMember(RoadDetail.FORMATION, formation)));
   }
 
-  /// A withdrawal has no current deck, but still needs precise historical witnesses for every
-  /// restoration. Supply all low-side steps independently of the peer's kit.
-  private static RoadMeeting meeting(
-      RoadDetail detail,
-      RoadMeetings meetings,
-      RoadHistory history,
-      List<Element> types,
-      RoadHandover handover) {
-    var columns =
-        detail.columns().stream()
-            .map(column -> new RoadMeeting.Column(column.at(), column.winner()))
-            .toList();
-    var peers = new LinkedHashMap<Name, List<Position>>();
-    var steps = new LinkedHashMap<Name, List<Position>>();
-    for (var peer : meetings.others()) {
-      peers.put(peer.name(), peer.columns().stream().map(RoadDeck.Column::at).toList());
-      steps.put(
-          peer.name(), peer.columns().stream().flatMap(column -> column.step().stream()).toList());
+  private static Element type(Problem problem, List<Element> types) {
+    var road = problem.element();
+    Name typeName = road.element(TYPE);
+    if (types.stream().noneMatch(peer -> peer.name().equals(typeName))) {
+      throw new RoadDeck.Refusal(
+          new StopSubject(road.name(), TYPE),
+          problem.bounds(),
+          typeName.text() + " must be a road_type.");
     }
-    return new RoadMeeting(
-        columns,
-        peers,
-        history.surfaces(peers.keySet(), types),
-        guardedClears(detail),
-        handover.witnesses(),
-        steps);
-  }
-
-  /// Lowering omits guards. Retain the exact predecessor of each clear in the saved detail so the
-  /// independent check can verify vegetation above a neighboring road.
-  private static Map<Position, BlockState> guardedClears(RoadDetail detail) {
-    var clears = new LinkedHashMap<Position, BlockState>();
-    for (var cell : detail.cells()) {
-      if (cell.action() == 1
-          && cell.role().equals("clear")
-          && cell.target().block().equals("minecraft:air")) {
-        clears.put(cell.at(), cell.predecessor());
-      }
-    }
-    return clears;
+    return problem.named(typeName);
   }
 
   /// Problem.lower evaluates the shapes and parts without consulting the capture. Preserve the
@@ -192,14 +162,6 @@ final class RoadSolver implements Solver {
       case Form.Removal removal -> new Form.Clear(removal.box());
       default -> form;
     };
-  }
-
-  private static long limit(Problem problem, String name) {
-    long value = problem.element().setting(new Name(name)).integerOrDefault();
-    if (value < 0) {
-      throw new IllegalArgumentException("Set " + name + " to at least zero.");
-    }
-    return value;
   }
 
   /// Check the site and the wire range before expanding the walked band or raised strips.
@@ -257,40 +219,5 @@ final class RoadSolver implements Solver {
       }
     }
     return List.copyOf(names);
-  }
-
-  /// Every winning column stands one block above the pin. Room starts above the actual top,
-  /// including any step and the full height of the raised strip.
-  private static ByteBuffer formation(RoadDeck deck, List<Formation.Claim> claims, int clear) {
-    var builder = Formation.builder();
-    if (deck != null) {
-      for (var column : deck.ownedColumns()) {
-        Position at = column.at();
-        long top = column.top();
-        builder.column(
-            Math.toIntExact(at.x()),
-            Math.toIntExact(at.z()),
-            Math.toIntExact(at.y() - 1),
-            Math.toIntExact(top - at.y() + 1 + clear));
-      }
-    }
-    for (var claim : claims) {
-      switch (claim.holding()) {
-        case HELD ->
-            builder.hold(claim.x(), claim.z(), claim.fromY(), claim.toY(), claim.original());
-        case GIVING_BACK ->
-            builder.giveBack(claim.x(), claim.z(), claim.fromY(), claim.toY(), claim.original());
-        case OWED ->
-            builder.owe(claim.x(), claim.z(), claim.fromY(), claim.toY(), claim.original());
-      }
-    }
-
-    var bytes = new ByteArrayOutputStream();
-    try {
-      builder.writeTo(bytes);
-    } catch (IOException impossible) {
-      throw new IllegalStateException(impossible);
-    }
-    return ByteBuffer.wrap(bytes.toByteArray());
   }
 }

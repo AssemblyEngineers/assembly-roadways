@@ -1,0 +1,312 @@
+package roadways.authoring;
+
+import java.math.BigInteger;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.BooleanSupplier;
+import org.assemblyengine.authoring.api.StopSubject;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.space.Box;
+import org.assemblyengine.extension.api.space.Position;
+import roadways.authoring.RoadDeck.Refusal;
+import roadways.authoring.RoadDeck.Strip;
+
+/// The common member-only answer for a junction and its roads. Columns are in plan order, smaller z
+/// then smaller x. The roads still have their original stations and offsets.
+final class JunctionOutline {
+  static final Comparator<Position> PLAN =
+      Comparator.comparingLong(Position::z).thenComparingLong(Position::x);
+  static final Comparator<RoadDeck> ROADS = Comparator.comparing(road -> road.name().text());
+  static final Comparator<RoadDeck> RANK =
+      Comparator.comparingLong(RoadDeck::rank).reversed().thenComparing(ROADS);
+  private static final Name AT = new Name("at");
+  private static final Name MEMBERS = new Name("roads");
+
+  /// Edge is the last station inside the core. Positive direction follows the written line.
+  record Arm(RoadDeck road, int edge, int direction) {
+    int station(int back) {
+      return Math.addExact(edge, Math.multiplyExact(direction, back));
+    }
+
+    Position outside() {
+      return road.stations().get(station(1));
+    }
+  }
+
+  /// The strip and station that supply the surface. On a rounded column the offset is the facing
+  /// edge of the source strip. Only an unchanged road column carries its original.
+  record Column(
+      Position at,
+      RoadDeck road,
+      int station,
+      long offset,
+      Strip strip,
+      Optional<RoadDeck.Column> original,
+      Optional<Position> step)
+      implements StandingColumn {
+    static Column from(RoadDeck road, RoadDeck.Column column) {
+      return new Column(
+          column.at(),
+          road,
+          column.station(),
+          column.offset(),
+          column.strip(),
+          Optional.of(column),
+          column.step());
+    }
+
+    Column withStep(Position position) {
+      return new Column(at, road, station, offset, strip, original, Optional.of(position));
+    }
+
+    @Override
+    public long top() {
+      return step.map(Position::y).orElseGet(() -> Math.addExact(at.y(), strip.up()));
+    }
+  }
+
+  private final Name name;
+  private final Position center;
+  private final long radius;
+  private final List<Arm> arms;
+  private final List<Column> columns;
+  private final Map<Position, Column> byPosition;
+
+  JunctionOutline(
+      Name name, Position center, long radius, List<Arm> arms, Map<Position, Column> surface) {
+    this.name = name;
+    this.center = center;
+    this.radius = radius;
+    this.arms = List.copyOf(arms);
+    columns = surface.values().stream().sorted(Comparator.comparing(Column::at, PLAN)).toList();
+    byPosition = new HashMap<>(surface);
+  }
+
+  /// Use all active decks after tapering, before electing ordinary road winners. A missing
+  /// reference, including a removed or wrong-kind road, is absent from the active decks.
+  static JunctionOutline lay(
+      Name junction,
+      Position at,
+      List<Name> roads,
+      long corner,
+      List<RoadDeck> active,
+      Box site,
+      int clearance) {
+    return lay(junction, at, roads, corner, active, site, clearance, () -> false);
+  }
+
+  static JunctionOutline lay(
+      Name junction,
+      Position at,
+      List<Name> roads,
+      long corner,
+      List<RoadDeck> active,
+      Box site,
+      int clearance,
+      BooleanSupplier cancelled) {
+    var limit = new JunctionLimit(junction, at, cancelled);
+    limit.poll();
+    if (!inside(site, at) || !inRange(at.x()) || !inRange(at.z())) {
+      throw stop(junction, at, "The meeting point at is outside the site or the coordinate range.");
+    }
+    if (corner < 0 || corner > RoadLine.MAX_RADIUS) {
+      throw stop(junction, at, "Set corner from 0 to " + RoadLine.MAX_RADIUS + " blocks.");
+    }
+    if (clearance < 0 || clearance > 64) {
+      throw new IllegalArgumentException("Set clear_over_road from 0 to 64 blocks.");
+    }
+
+    var named = members(junction, at, roads, active);
+    var meeting = JunctionOutlineMeeting.find(junction, at, named, corner, limit);
+    var outline = new JunctionOutlineFit(junction, meeting, corner, site, limit).lay();
+    outline.checkNeighbors(active, roads, clearance, limit);
+    return outline;
+  }
+
+  private static boolean inRange(long value) {
+    return value >= -RoadLine.MAX_RADIUS && value <= RoadLine.MAX_RADIUS;
+  }
+
+  static boolean inside(Box site, Position at) {
+    return at.x() >= site.min().x()
+        && at.x() <= site.max().x()
+        && at.y() >= site.min().y()
+        && at.y() <= site.max().y()
+        && at.z() >= site.min().z()
+        && at.z() <= site.max().z();
+  }
+
+  private static List<JunctionOutlineRoad> members(
+      Name junction, Position at, List<Name> roads, List<RoadDeck> active) {
+    if (roads.isEmpty()) {
+      throw new Refusal(new StopSubject(junction, MEMBERS), at, "Name at least one active road.");
+    }
+    var byName = new HashMap<Name, RoadDeck>();
+    for (var deck : active) {
+      byName.put(deck.name(), deck);
+    }
+
+    var named = new LinkedHashMap<Name, JunctionOutlineRoad>();
+    for (Name name : roads.stream().sorted(Comparator.comparing(Name::text)).toList()) {
+      RoadDeck deck = byName.get(name);
+      if (deck == null || named.containsKey(name)) {
+        String reason = deck == null ? " is missing, removed or not a road." : " appears twice.";
+        throw new Refusal(new StopSubject(junction, MEMBERS), at, "Road " + name.text() + reason);
+      }
+      named.put(name, new JunctionOutlineRoad(junction, at, deck));
+    }
+    return List.copyOf(named.values());
+  }
+
+  static Refusal stop(Name junction, Position at, String reason) {
+    return new Refusal(new StopSubject(junction, AT), at, reason);
+  }
+
+  static long distance(Position a, Position b) {
+    // An active deck and a checked meeting are within the walked coordinate range.
+    long x = a.x() - b.x();
+    long z = a.z() - b.z();
+    return x * x + z * z;
+  }
+
+  static long radius(long squared) {
+    long floor = BigInteger.valueOf(squared).sqrt().longValueExact();
+    return floor * floor == squared ? floor : floor + 1;
+  }
+
+  static Position move(Position at, long x, long z) {
+    return new Position(at.x() + x, at.y(), at.z() + z);
+  }
+
+  static List<Position> sides(Position at) {
+    return List.of(move(at, 0, -1), move(at, -1, 0), move(at, 1, 0), move(at, 0, 1));
+  }
+
+  Name name() {
+    return name;
+  }
+
+  Position center() {
+    return center;
+  }
+
+  long radius() {
+    return radius;
+  }
+
+  List<Arm> arms() {
+    return arms;
+  }
+
+  List<Column> columns() {
+    return columns;
+  }
+
+  /// A passing road at a different deck height keeps its own column.
+  boolean owns(Position at) {
+    return byPosition.containsKey(at);
+  }
+
+  /// Check every active outline together. Diagonal contact also needs a gap between junctions.
+  static void requireSeparate(List<JunctionOutline> outlines) {
+    var ordered = outlines.stream().sorted(Comparator.comparing(o -> o.name.text())).toList();
+    for (int i = 0; i < ordered.size(); i++) {
+      for (int j = 0; j < i; j++) {
+        ordered.get(i).requireSeparate(ordered.get(j));
+      }
+    }
+  }
+
+  private void requireSeparate(JunctionOutline other) {
+    if (!joins(center.y(), other.center.y())) {
+      return;
+    }
+    for (var column : columns) {
+      Position at = column.at();
+      for (int x = -1; x <= 1; x++) {
+        for (int z = -1; z <= 1; z++) {
+          if (other.owns(new Position(at.x() + x, other.center.y(), at.z() + z))) {
+            throw stop(
+                name,
+                at,
+                "Junctions "
+                    + other.name.text()
+                    + " and "
+                    + name.text()
+                    + " touch at "
+                    + at
+                    + ". Move them apart or design one meeting.");
+          }
+        }
+      }
+    }
+  }
+
+  private static boolean joins(long a, long b) {
+    return a == b || Math.min(a, b) + 1 == Math.max(a, b);
+  }
+
+  /// A side contact can join a road to the meeting. At a shared column a passing road also needs
+  /// space above the winning lower surface, including its raised strip or step.
+  private void checkNeighbors(
+      List<RoadDeck> active, List<Name> roads, int clearance, JunctionLimit limit) {
+    for (RoadDeck road : active.stream().sorted(ROADS).toList()) {
+      if (roads.contains(road.name())) {
+        continue;
+      }
+      for (var source : road.columns()) {
+        limit.poll();
+        Position at = source.at();
+        var plan = new Position(at.x(), center.y(), at.z());
+        Column own = byPosition.get(plan);
+        if (joins(center.y(), at.y())) {
+          if (own != null || sides(plan).stream().anyMatch(this::owns)) {
+            throw new Refusal(
+                new StopSubject(name, MEMBERS),
+                at,
+                "Road "
+                    + road.name().text()
+                    + " meets junction "
+                    + name.text()
+                    + " at "
+                    + at
+                    + ". Add it to roads or move it away.");
+          }
+        } else if (own != null) {
+          checkPassage(road, source, own, clearance);
+        }
+      }
+    }
+  }
+
+  private void checkPassage(RoadDeck road, RoadDeck.Column source, Column own, int clearance) {
+    boolean above = source.at().y() > center.y();
+    long top = above ? own.top() : source.top();
+    long bottom = above ? source.at().y() : center.y();
+    var required =
+        BigInteger.valueOf(top)
+            .add(BigInteger.valueOf(clearance + 1L))
+            .subtract(BigInteger.valueOf(bottom));
+    if (required.signum() > 0) {
+      String high = above ? "road " + road.name().text() : "junction " + name.text();
+      throw stop(
+          name,
+          own.at(),
+          "Road "
+              + road.name().text()
+              + " and junction "
+              + name.text()
+              + " need clearance at "
+              + own.at()
+              + ". Raise "
+              + high
+              + " by "
+              + required
+              + " blocks.");
+    }
+  }
+}

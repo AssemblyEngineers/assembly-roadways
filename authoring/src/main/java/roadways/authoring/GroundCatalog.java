@@ -27,15 +27,28 @@ final class GroundCatalog {
   static final int DORMANT = 4;
   private static final BlockState AIR = new BlockState("minecraft:air", Map.of());
 
-  /// The footprint includes vegetation clears. Null stations mark a member carried over from v1.
+  /// The footprint includes vegetation clears. A junction lists its actual columns instead of
+  /// stations. Only a road carried over from v1 may have an unknown list.
   record Member(
       byte[] detail,
       byte[] road,
       byte[] type,
       boolean removed,
       List<Position> footprint,
-      List<Position> stations) {
+      List<Position> stations,
+      boolean junction) {
+    Member(
+        byte[] detail,
+        byte[] road,
+        byte[] type,
+        boolean removed,
+        List<Position> footprint,
+        List<Position> stations) {
+      this(detail, road, type, removed, footprint, stations, false);
+    }
+
     static Member read(Reader in, int version) {
+      boolean junction = version >= 4 && in.flag();
       byte[] detail = in.digest();
       byte[] road = in.digest();
       byte[] type = in.digest();
@@ -49,8 +62,9 @@ final class GroundCatalog {
         footprint.add(at);
       }
       List<Position> stations = version >= 2 && in.flag() ? readStations(in) : null;
+      require(!junction || stations != null, "missing junction columns");
       require(stations == null || removed == stations.isEmpty(), "member station count");
-      return new Member(detail, road, type, removed, footprint, stations);
+      return new Member(detail, road, type, removed, footprint, stations, junction);
     }
 
     private static List<Position> readStations(Reader in) {
@@ -65,7 +79,10 @@ final class GroundCatalog {
       return List.copyOf(stations);
     }
 
-    void write(Writer out) {
+    void write(Writer out, int version) {
+      if (version >= 4) {
+        out.flag(junction);
+      }
       out.bytes(detail);
       out.bytes(road);
       out.bytes(type);
@@ -139,7 +156,7 @@ final class GroundCatalog {
   static GroundCatalog read(ByteBuffer bytes, ByteBuffer ground) {
     var in = new Reader(bytes, MAGIC);
     int version = in.octet();
-    require(version >= 1 && version <= 3, "unsupported AERG version");
+    require(version >= 1 && version <= 4, "unsupported AERG version");
     var catalog = new GroundCatalog();
     catalog.anchor = in.blob();
     require(
@@ -150,7 +167,7 @@ final class GroundCatalog {
       String name = in.name().text();
       require(previous.compareTo(name) < 0, "member order");
       catalog.members.put(name, Member.read(in, version));
-      if (version == 3) {
+      if (version >= 3) {
         catalog.readPending(in, name);
       }
       previous = name;
@@ -188,12 +205,12 @@ final class GroundCatalog {
       require(previous == null || GroundWire.ORDER.compare(previous, at) < 0, "record order");
       var entry = Entry.read(in, version);
       if (in.flag()) {
-        require(version == 3, "unexpected transfer evidence");
+        require(version >= 3, "unexpected transfer evidence");
         entry =
             new Entry(entry.keeper, entry.writer, entry.target, entry.holding, Transfer.read(in));
       }
       entries.put(at, entry);
-      if (version == 3 && in.flag()) {
+      if (version >= 3 && in.flag()) {
         observed.put(at, in.name());
       }
       previous = at;
@@ -208,8 +225,8 @@ final class GroundCatalog {
     out.word(members.size());
     members.forEach((name, member) -> {
       out.token(name);
-      member.write(out);
-      if (version == 3) {
+      member.write(out, version);
+      if (version >= 3) {
         var rows = pending.getOrDefault(name, Map.of());
         out.word(rows.size());
         rows.forEach((at, prior) -> {
@@ -233,7 +250,7 @@ final class GroundCatalog {
       if (entry.transfer != null) {
         entry.transfer.write(out);
       }
-      if (version == 3) {
+      if (version >= 3) {
         var builder = observed.get(at);
         out.flag(builder != null);
         if (builder != null) {
@@ -245,6 +262,9 @@ final class GroundCatalog {
   }
 
   private int version() {
+    if (members.values().stream().anyMatch(Member::junction)) {
+      return 4;
+    }
     if (!pending.isEmpty() || !observed.isEmpty()) {
       return 3;
     }
@@ -297,7 +317,7 @@ final class GroundCatalog {
       checkTarget(ground, at, entry);
       verifyEvidence(ground, at, entry);
     });
-    var detail = RoadDetail.read(anchor);
+    var detail = SavedParticipant.anchor(anchor);
     require(!pending.containsKey(detail.name().text()), "superseded anchor");
     pending.forEach(
         (name, rows) -> rows.forEach((at, prior) -> verifyPrior(name, at, prior, ground)));
@@ -359,14 +379,15 @@ final class GroundCatalog {
     }
   }
 
-  /// Verify the anchor and the actual target separately. A different road can be the anchor.
-  void verifyDetail(RoadDetail detail, ByteBuffer payload, GroundFile ground) {
+  /// Verify the anchor and the actual target separately. Either kind can supply the anchor.
+  void verifyDetail(SavedParticipant detail, ByteBuffer payload, GroundFile ground) {
     Name name = detail.name();
     var member = members.get(name.text());
     require(
         member != null
             && Arrays.equals(member.detail, RoadFiles.digest(payload))
-            && Arrays.equals(member.road, detail.roadDigest())
+            && member.junction == detail.junction()
+            && Arrays.equals(member.road, detail.own())
             && member.removed == detail.removed()
             && member.footprint.equals(footprint(detail)),
         "member mismatch for " + name.text());
@@ -380,11 +401,9 @@ final class GroundCatalog {
     } else {
       require(member.stations.equals(stations), "station mismatch for " + name.text());
     }
-    for (var station : detail.stations()) {
+    for (var station : detail.bearings()) {
       var survey = surveys.get(column(station.at()));
-      require(
-          survey != null && survey.height() == station.ground(),
-          "survey mismatch at " + station.at());
+      require(detail.matches(station, survey), "survey mismatch at " + station.at());
     }
     detail.cells().forEach(cell -> verifyCell(name, cell));
     verifyClaims(detail, ground);
@@ -405,7 +424,7 @@ final class GroundCatalog {
         "saved cell mismatch at " + cell.at());
   }
 
-  private void verifyClaims(RoadDetail detail, GroundFile ground) {
+  private void verifyClaims(SavedParticipant detail, GroundFile ground) {
     var claims = detail.claims().iterator();
     for (var item : entries.entrySet()) {
       var entry = visible(detail.name().text(), item.getKey());
@@ -424,7 +443,7 @@ final class GroundCatalog {
     require(!claims.hasNext(), "unexpected saved claim");
   }
 
-  static List<Position> footprint(RoadDetail detail) {
+  private static List<Position> footprint(SavedParticipant detail) {
     return detail.cells().stream()
         .filter(cell -> cell.action() != 2)
         .map(RoadDetail.Cell::at)
@@ -447,31 +466,33 @@ final class GroundCatalog {
     return used;
   }
 
-  private static List<Position> stationColumns(RoadDetail detail) {
+  private static List<Position> stationColumns(SavedParticipant detail) {
     var stations = new TreeSet<Position>(GroundWire.ORDER);
-    detail.stations().forEach(station -> stations.add(column(station.at())));
+    detail.bearings().forEach(station -> stations.add(column(station.at())));
     return List.copyOf(stations);
   }
 
-  /// Replace only this road, retaining every other member's accepted station list.
-  void replace(ByteBuffer bytes, RoadDetail detail, byte[] type, Map<Position, Survey> stations) {
+  /// Replace only this member, retaining every other accepted survey list.
+  void replace(
+      ByteBuffer bytes, SavedParticipant detail, byte[] type, Map<Position, Survey> stations) {
     anchor = bytes.asReadOnlyBuffer();
     var member =
         new Member(
             RoadFiles.digest(bytes),
-            detail.roadDigest(),
+            detail.own(),
             type,
             detail.removed(),
             footprint(detail),
-            stationColumns(detail));
+            stationColumns(detail),
+            detail.junction());
     members.put(detail.name().text(), member);
     pending.remove(detail.name().text());
 
     var current = new TreeSet<Position>(GroundWire.ORDER);
-    for (var station : detail.stations()) {
+    for (var station : detail.bearings()) {
       Position at = station.at();
       var survey = stations.get(at);
-      require(survey != null && survey.height() == station.ground(), "missing survey at " + at);
+      require(detail.matches(station, survey), "missing survey at " + at);
       var prior = surveys.putIfAbsent(column(at), survey);
       require(prior == null || prior.equals(survey), "changed first survey at " + at);
       current.add(at);

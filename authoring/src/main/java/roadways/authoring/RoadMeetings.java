@@ -1,6 +1,7 @@
 package roadways.authoring;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -8,10 +9,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.authoring.RoadDeck.Column;
 import roadways.authoring.RoadDeck.Refusal;
@@ -19,10 +22,37 @@ import roadways.authoring.RoadDeck.Use;
 
 /// The settled road and the member-only decks visible to an independent check. Peer files,
 /// including kits, never enter the calculation.
-record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
+record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutline> junctions) {
   private static final Name TYPE = new Name("type");
   private static final Name REMOVE = new Name("remove");
   private static final Name LINE = new Name("line");
+  private static final Name JUNCTION = new Name("junction");
+  private static final Name JUNCTION_TYPE = new Name("junction_type");
+
+  RoadMeetings {
+    junctions = Collections.unmodifiableMap(new LinkedHashMap<>(junctions));
+  }
+
+  RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
+    this(deck, others, Map.of());
+  }
+
+  /// The active junctions, including the target when this is a junction solve.
+  Set<Name> activeJunctions() {
+    return junctions.keySet();
+  }
+
+  /// A junction has no road stations. Its actual outline selects every historical elevation in the
+  /// corresponding horizontal columns, including raised layers and vegetation clears.
+  Set<Position> junctionColumns(Name target) {
+    var outline = junctions.get(target);
+    if (outline == null) {
+      return Set.of();
+    }
+    var columns = new LinkedHashSet<Position>();
+    outline.columns().forEach(column -> columns.add(GroundWire.column(column.at())));
+    return Collections.unmodifiableSet(columns);
+  }
 
   record Decision(Name winner, boolean crossed) {}
 
@@ -33,26 +63,64 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
     }
   }
 
-  private record Candidate(RoadDeck deck, Column column) {
+  /// A junction uses its source road to distinguish a walk-only arm from a sidewalk. Its name and
+  /// final layers come from the outline, including changes that replaced an original strip.
+  private record Candidate(Name owner, RoadDeck deck, Position at, Use use, long top) {
+    Candidate(RoadDeck deck, Column column) {
+      this(deck.name(), deck, column.at(), column.strip().use(), column.top());
+    }
+
+    Candidate(Name owner, JunctionOutline.Column column) {
+      this(owner, column.road(), column.at(), column.strip().use(), column.top());
+    }
+
     boolean needsClearance() {
-      var use = column.strip().use();
       return use == Use.DRIVE
           || use == Use.WALK && deck.strips().stream().noneMatch(strip -> strip.use() == Use.DRIVE);
     }
 
     long height() {
-      return column.at().y();
+      return at.y();
     }
   }
 
   private static final Comparator<Candidate> STRENGTH =
-      Comparator.comparing((Candidate c) -> c.column.strip().use())
+      Comparator.comparing(Candidate::use)
           .thenComparing(Comparator.comparingLong((Candidate c) -> c.deck.rank()).reversed())
           .thenComparing(c -> c.deck.name().text());
 
   /// Validate neighbors with the same member and site rules as the target. Only an unreadable
   /// neighbor is skipped. A conflict between readable roads must reach the solver.
   static RoadMeetings read(Problem problem, RoadDeck bare, List<Element> types, int clearance) {
+    return read(problem, bare, types, clearance, () -> false);
+  }
+
+  static RoadMeetings read(
+      Problem problem,
+      RoadDeck bare,
+      List<Element> types,
+      int clearance,
+      BooleanSupplier cancelled) {
+    return read(problem, bare, types, clearance, null, cancelled);
+  }
+
+  /// A junction has its own surface, so its target is never included as a road deck.
+  static RoadMeetings readJunction(Problem problem, List<Element> types, int clearance) {
+    return readJunction(problem, types, clearance, () -> false);
+  }
+
+  static RoadMeetings readJunction(
+      Problem problem, List<Element> types, int clearance, BooleanSupplier cancelled) {
+    return read(problem, null, types, clearance, problem.element(), cancelled);
+  }
+
+  private static RoadMeetings read(
+      Problem problem,
+      RoadDeck bare,
+      List<Element> types,
+      int clearance,
+      Element junction,
+      BooleanSupplier cancelled) {
     var byName = new HashMap<Name, Element>();
     for (Element type : types) {
       byName.put(type.name(), type);
@@ -76,12 +144,33 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
         // The peer's own solve reports its member and place. Its invalid deck has no vote.
       }
     }
-    return join(bare, others, clearance);
+    var typesOfJunctions = problem.peers(JUNCTION_TYPE);
+    var junctions = new ArrayList<>(problem.peers(JUNCTION));
+    if (junction != null) {
+      junctions.add(junction);
+    }
+    var specs = new ArrayList<JunctionSpec>();
+    for (var peer : junctions) {
+      if (!JunctionSpec.removed(peer)) {
+        specs.add(JunctionSpec.read(peer, typesOfJunctions, problem.bounds()));
+      }
+    }
+    return join(bare, others, clearance, specs, problem.bounds(), cancelled);
   }
 
   /// Read all terminal directions before clipping any road. In particular, a third road crossing
   /// the taper must see its actual columns and strips on every solve.
   static RoadMeetings join(RoadDeck bare, List<RoadDeck> peers, int clearance) {
+    return join(bare, peers, clearance, List.of(), null, () -> false);
+  }
+
+  private static RoadMeetings join(
+      RoadDeck bare,
+      List<RoadDeck> peers,
+      int clearance,
+      List<JunctionSpec> specs,
+      Box site,
+      BooleanSupplier cancelled) {
     var tapers = new RoadTapers(bare, peers);
     RoadDeck target = bare == null ? null : tapers.apply(bare);
     var others = new ArrayList<RoadDeck>();
@@ -94,9 +183,50 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
         }
       }
     }
-    return new RoadMeetings(
-        target == null ? null : target.settled(settle(target, others, clearance)),
-        List.copyOf(others));
+    var outlines = outlines(target, others, specs, site, clearance, cancelled);
+    var settled =
+        target == null ? null : target.settled(settle(target, others, outlines, clearance));
+    return new RoadMeetings(settled, List.copyOf(others), outlines);
+  }
+
+  /// Every outline sees the same complete tapered roads, before any road has surrendered a column.
+  private static Map<Name, JunctionOutline> outlines(
+      RoadDeck target,
+      List<RoadDeck> others,
+      List<JunctionSpec> specs,
+      Box site,
+      int clearance,
+      BooleanSupplier cancelled) {
+    var active = new ArrayList<>(others);
+    if (target != null) {
+      active.add(target);
+    }
+    var result = new LinkedHashMap<Name, JunctionOutline>();
+    for (var spec : specs.stream().sorted(Comparator.comparing(s -> s.name().text())).toList()) {
+      var outline =
+          JunctionOutline.lay(
+              spec.name(),
+              spec.at(),
+              spec.roads(),
+              spec.corner(),
+              active,
+              site,
+              clearance,
+              cancelled);
+      result.put(spec.name(), outline);
+    }
+    JunctionOutline.requireSeparate(List.copyOf(result.values()));
+    return result;
+  }
+
+  /// Match the exact deck height. A road passing above or below the outline keeps its own column.
+  private static Name junctionAt(Map<Name, JunctionOutline> outlines, Position at) {
+    for (var outline : outlines.values()) {
+      if (outline.owns(at)) {
+        return outline.name();
+      }
+    }
+    return null;
   }
 
   /// A road can move away from a column it still keeps in trust. Elect the current winner there
@@ -105,14 +235,7 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
       Set<Position> positions, int clearance, Map<Position, Clearance> clearances) {
     var plans = new java.util.HashSet<Position>();
     positions.forEach(at -> plans.add(plan(at)));
-    var candidates = new HashMap<Position, List<Candidate>>();
-    for (var peer : others) {
-      index(peer, plans, candidates);
-    }
-    if (deck != null) {
-      index(deck, plans, candidates);
-    }
-
+    var candidates = candidates(plans);
     var result = new HashMap<Position, Name>();
     for (var at : positions) {
       var column = candidates.get(plan(at));
@@ -120,15 +243,15 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
         continue;
       }
       for (var candidate : List.copyOf(column)) {
-        if (at.y() < candidate.height() || at.y() > candidate.column.top() + clearance) {
+        if (at.y() < candidate.height() || at.y() > candidate.top() + clearance) {
           continue;
         }
         var decision = decide(candidate, column, clearance);
-        if (candidate.deck.name().equals(decision.winner())) {
-          if (at.y() <= candidate.column.top()) {
+        if (candidate.owner().equals(decision.winner())) {
+          if (at.y() <= candidate.top()) {
             result.put(at, decision.winner());
           } else if (candidate.needsClearance()) {
-            clearances.put(at, new Clearance(decision.winner(), candidate.column.strip().use()));
+            clearances.put(at, new Clearance(decision.winner(), candidate.use()));
           }
         }
       }
@@ -136,11 +259,34 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
     return result;
   }
 
-  private static void index(
+  /// Index only the current layers. A replaced curb can be lower than a former sidewalk at the same
+  /// plan position, and a rounded corner may have no original road underneath it.
+  private Map<Position, List<Candidate>> candidates(Set<Position> plans) {
+    var result = new LinkedHashMap<Position, List<Candidate>>();
+    for (var peer : others) {
+      index(peer, plans, result);
+    }
+    if (deck != null) {
+      index(deck, plans, result);
+    }
+    for (var outline : junctions.values()) {
+      for (var column : outline.columns()) {
+        var key = plan(column.at());
+        if (plans.contains(key)) {
+          result
+              .computeIfAbsent(key, _ -> new ArrayList<>())
+              .add(new Candidate(outline.name(), column));
+        }
+      }
+    }
+    return result;
+  }
+
+  private void index(
       RoadDeck deck, Set<Position> plans, Map<Position, List<Candidate>> candidates) {
     for (var column : deck.columns()) {
       Position plan = plan(column.at());
-      if (plans.contains(plan)) {
+      if (plans.contains(plan) && junctionAt(junctions, column.at()) == null) {
         candidates.computeIfAbsent(plan, _ -> new ArrayList<>()).add(new Candidate(deck, column));
       }
     }
@@ -160,29 +306,18 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
     for (var at : vegetation) {
       affected.computeIfAbsent(plan(at), _ -> new ArrayList<>()).add(at);
     }
-    var nearby = new LinkedHashMap<Position, List<Candidate>>();
-    var roads = new ArrayList<>(others);
-    roads.add(deck);
-    for (var road : roads) {
-      for (var column : road.columns()) {
-        var key = plan(column.at());
-        if (affected.containsKey(key)) {
-          nearby.computeIfAbsent(key, _ -> new ArrayList<>()).add(new Candidate(road, column));
-        }
-      }
-    }
-
+    var nearby = candidates(affected.keySet());
     var rooms = new LinkedHashMap<Name, VegetationRoom>();
     nearby.forEach((key, candidates) -> {
       for (var candidate : candidates) {
         if (wins(candidate, candidates)) {
           var room =
               rooms.computeIfAbsent(
-                  candidate.deck.name(),
+                  candidate.owner(),
                   _ -> new VegetationRoom(new LinkedHashSet<>(), new ArrayList<>()));
           room.columns().add(key);
           for (var at : affected.get(key)) {
-            if (at.y() >= candidate.height() && at.y() <= candidate.column.top() + clearance) {
+            if (at.y() >= candidate.height() && at.y() <= candidate.top() + clearance) {
               room.triggers().add(at);
             }
           }
@@ -206,11 +341,11 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
   /// Index the target once. Keep only peer columns at the same plan positions. Resolve each group
   /// in the target's walked order, independently of the order in which peers were read.
   private static Map<Position, Decision> settle(
-      RoadDeck target, List<RoadDeck> peers, int clearance) {
+      RoadDeck target, List<RoadDeck> peers, Map<Name, JunctionOutline> outlines, int clearance) {
     if (clearance < 0 || clearance > 64) {
       throw new IllegalArgumentException("Set clear_over_road from 0 to 64 blocks.");
     }
-    if (peers.isEmpty()) {
+    if (peers.isEmpty() && outlines.isEmpty()) {
       return Map.of();
     }
     var plan = new HashMap<Position, Column>();
@@ -224,7 +359,7 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
       }
       for (Column column : peer.columns()) {
         Column own = plan.get(plan(column.at()));
-        if (own != null) {
+        if (own != null && junctionAt(outlines, column.at()) == null) {
           meetings
               .computeIfAbsent(own.at(), _ -> new ArrayList<>())
               .add(new Candidate(peer, column));
@@ -234,6 +369,11 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
 
     var result = new HashMap<Position, Decision>();
     for (Column column : target.columns()) {
+      var owner = junctionAt(outlines, column.at());
+      if (owner != null) {
+        result.put(column.at(), new Decision(owner, false));
+        continue;
+      }
       var candidates = meetings.get(column.at());
       if (candidates != null) {
         var own = new Candidate(target, column);
@@ -281,9 +421,8 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
         checkPassage(own, joined, other, clearance);
       }
     }
-    boolean crossed =
-        joined.stream().anyMatch(c -> c != own && c.column.strip().use() == Use.DRIVE);
-    return new Decision(winner.deck.name(), crossed);
+    boolean crossed = joined.stream().anyMatch(c -> c != own && c.use() == Use.DRIVE);
+    return new Decision(winner.owner(), crossed);
   }
 
   private static Candidate winner(List<Candidate> group) {
@@ -297,7 +436,7 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
     Candidate low = below.getLast();
     Candidate high = above.getFirst();
     if (high.height() - low.height() <= clearance) {
-      long required = winner(below).column.top() + clearance + 1 - high.height();
+      long required = winner(below).top() + clearance + 1 - high.height();
       throw conflict(own, low, high, clearance, required);
     }
     if (!joins(below.getFirst(), low) || !joins(high, above.getLast())) {
@@ -306,7 +445,7 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
 
     low = winner(below);
     high = winner(above);
-    long needed = low.column.top() + clearance + 1 - high.height();
+    long needed = low.top() + clearance + 1 - high.height();
     if (needed > 0) {
       String reason =
           "Road "
@@ -314,15 +453,15 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
               + " needs room over "
               + low.deck.name().text()
               + " at "
-              + own.column.at()
+              + own.at()
               + ". Raise "
               + high.deck.name().text()
               + " by "
               + distance(needed)
               + " to clear the lower road's top at "
-              + low.column.top()
+              + low.top()
               + ".";
-      throw new Refusal(new StopSubject(own.deck.name(), LINE), own.column.at(), reason);
+      throw new Refusal(new StopSubject(own.deck.name(), LINE), own.at(), reason);
     }
   }
 
@@ -346,7 +485,7 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
             + " are "
             + gap
             + " blocks apart at "
-            + own.column.at()
+            + own.at()
             + ". Raise "
             + a
             + " or lower "
@@ -367,7 +506,7 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
       reason +=
           " The joining roads span both heights. Separate the decks or bring them to one height.";
     }
-    return new Refusal(new StopSubject(own.deck.name(), LINE), own.column.at(), reason);
+    return new Refusal(new StopSubject(own.deck.name(), LINE), own.at(), reason);
   }
 
   private static String distance(long blocks) {

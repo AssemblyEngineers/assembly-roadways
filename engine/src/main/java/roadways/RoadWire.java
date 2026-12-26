@@ -1,6 +1,7 @@
 package roadways;
 
 import java.nio.ByteBuffer;
+import java.util.List;
 import java.util.TreeMap;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
@@ -12,14 +13,20 @@ import urban_infrastructure.Solved;
 /// ByteBuffer's typed reads nor java.util.zip.CRC32.
 final class RoadWire {
   private final ByteBuffer bytes;
+  private final String source;
   private final int end;
   private int cursor;
 
   RoadWire(ByteBuffer bytes) throws LoweringRefusal {
+    this(bytes, "road detail");
+  }
+
+  RoadWire(ByteBuffer bytes, String source) throws LoweringRefusal {
     this.bytes = bytes;
+    this.source = source;
     end = bytes.remaining() - 4;
     if (end < 5 || bytes.remaining() > Solved.MAX_BYTES || checksum() != wordAt(end)) {
-      throw broken("size or checksum");
+      throw invalid("size or checksum");
     }
   }
 
@@ -42,8 +49,16 @@ final class RoadWire {
   }
 
   static LoweringRefusal broken(String field) {
+    return invalid("road detail", field);
+  }
+
+  LoweringRefusal invalid(String field) {
+    return invalid(source, field);
+  }
+
+  private static LoweringRefusal invalid(String source, String field) {
     return new LoweringRefusal(
-        "Damaged road detail. Check the " + field + " and restore its matching files.");
+        "Damaged " + source + ". Check the " + field + " and restore its matching files.");
   }
 
   private int wordAt(int offset) {
@@ -55,7 +70,7 @@ final class RoadWire {
 
   private void require(int length) throws LoweringRefusal {
     if (length > end - cursor) {
-      throw broken("length");
+      throw invalid("length");
     }
   }
 
@@ -69,7 +84,7 @@ final class RoadWire {
   long limit() throws LoweringRefusal {
     long value = ((long) word() << 32) | (word() & 0xffffffffL);
     if (value < 0) {
-      throw broken("ground limits");
+      throw invalid("ground limits");
     }
     return value;
   }
@@ -78,7 +93,7 @@ final class RoadWire {
     require(1);
     int value = bytes.get(cursor++) & 255;
     if (value > maximum) {
-      throw broken("code");
+      throw invalid("code");
     }
     return value;
   }
@@ -86,7 +101,7 @@ final class RoadWire {
   int count(int minimumBytes, int limit) throws LoweringRefusal {
     int count = word();
     if (count < 0 || count > limit || count > (end - cursor) / minimumBytes) {
-      throw broken("list length");
+      throw invalid("list length");
     }
     return count;
   }
@@ -104,7 +119,7 @@ final class RoadWire {
   private String token(boolean name) throws LoweringRefusal {
     int length = choice(255);
     if (length == 0) {
-      throw broken("empty token");
+      throw invalid("empty token");
     }
     require(length);
 
@@ -115,7 +130,7 @@ final class RoadWire {
       boolean basic = letter || value == '_' || value >= '0' && value <= '9';
       boolean extra = value == '.' || value == '/' || value == ':' || value == '-';
       if (name ? !basic || i == 0 && !letter : !basic && !extra) {
-        throw broken("token");
+        throw invalid("token");
       }
       text = text + (char) value;
     }
@@ -147,12 +162,17 @@ final class RoadWire {
   /// Read an ordered key and return its offset for comparison with the next key.
   int ordered(int previous) throws LoweringRefusal {
     if (previous >= 0 && !before(previous, cursor)) {
-      throw broken("name order");
+      throw invalid("name order");
     }
     return cursor;
   }
 
   BlockState state() throws LoweringRefusal {
+    return state(null);
+  }
+
+  /// Keep the property names for comparing a resolved placement with an explicit kit role.
+  BlockState state(List<String> keys) throws LoweringRefusal {
     String block = token(false);
     int count = count(4, 64);
     var properties = new TreeMap<String, String>();
@@ -161,9 +181,12 @@ final class RoadWire {
       int offset = cursor;
       String key = token(false);
       if (previous >= 0 && !before(previous, offset)) {
-        throw broken("property order");
+        throw invalid("property order");
       }
       properties.put(key, token(false));
+      if (keys != null) {
+        keys.add(key);
+      }
       previous = offset;
     }
     return new BlockState(block, properties);
@@ -172,7 +195,7 @@ final class RoadWire {
   int height() throws LoweringRefusal {
     int height = word();
     if (height < Solved.MIN_HEIGHT || height > Solved.MAX_HEIGHT) {
-      throw broken("height");
+      throw invalid("height");
     }
     return height;
   }
@@ -180,7 +203,7 @@ final class RoadWire {
   private int coordinate() throws LoweringRefusal {
     int value = word();
     if (value < -Solved.MAX_COORDINATE || value > Solved.MAX_COORDINATE) {
-      throw broken("coordinate");
+      throw invalid("coordinate");
     }
     return value;
   }
@@ -197,7 +220,7 @@ final class RoadWire {
 
   void finish() throws LoweringRefusal {
     if (cursor != end) {
-      throw broken("trailing bytes");
+      throw invalid("trailing bytes");
     }
   }
 }

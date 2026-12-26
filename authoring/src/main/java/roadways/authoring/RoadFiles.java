@@ -38,9 +38,9 @@ final class RoadFiles {
       throws LoweringRefusal {
     ByteBuffer settings =
         settings(detail.driveOn(), detail.maxFill(), detail.maxCut(), detail.clearance());
-    check(detail.settingsDigest(), settings, "detail settings");
-    check(detail.solvedDigest(), solved, "solved");
-    check(detail.formationDigest(), formation, "formation");
+    check(detail.settingsDigest(), settings, "detail settings", "road");
+    check(detail.solvedDigest(), solved, "solved", "road");
+    check(detail.formationDigest(), formation, "formation", "road");
 
     var inputs =
         new SolvedInputs(new Name("road"), ByteBuffer.wrap(detail.roadDigest()))
@@ -62,9 +62,10 @@ final class RoadFiles {
     return decoded;
   }
 
-  private static void check(byte[] expected, ByteBuffer bytes, String file) throws LoweringRefusal {
+  static void check(byte[] expected, ByteBuffer bytes, String file, String owner)
+      throws LoweringRefusal {
     if (!Arrays.equals(expected, digest(bytes))) {
-      throw new LoweringRefusal("The " + file + " digest does not match the saved road.");
+      throw new LoweringRefusal("The " + file + " digest does not match the saved " + owner + ".");
     }
   }
 
@@ -89,18 +90,25 @@ final class RoadFiles {
         }
         cell++;
       }
-      rows.add(
-          new Formation.Row(
-              (int) at.x(),
-              (int) at.z(),
-              (int) at.y() - 1,
-              (int) (top - at.y() + 1) + detail.clearance(),
-              0));
+      rows.add(pin(at, top, detail.clearance()));
     }
+    verifyFormation(rows, detail.claims(), formation);
+  }
+
+  /// A standing column pins the block immediately below its base and clears through its top.
+  static Formation.Row pin(Position at, long top, int clearance) {
+    return new Formation.Row(
+        (int) at.x(), (int) at.z(), (int) at.y() - 1, (int) (top - at.y() + 1) + clearance, 0);
+  }
+
+  /// Both participants publish exactly their own pins and the claims they keep in trust.
+  static void verifyFormation(
+      List<Formation.Row> rows, List<RoadDetail.Claim> claims, Formation.Decoded formation)
+      throws LoweringRefusal {
     if (!formation.rows().equals(rows) || !formation.openings().isEmpty()) {
-      throw new LoweringRefusal("The formation pins do not match the road detail.");
+      throw new LoweringRefusal("The formation pins do not match the saved columns.");
     }
-    verifyClaims(detail.claims(), formation.claims());
+    verifyClaims(claims, formation.claims());
   }
 
   private static void verifyClaims(List<RoadDetail.Claim> expected, List<Formation.Claim> runs)
@@ -118,7 +126,7 @@ final class RoadFiles {
             || !claim.at().equals(new Position(run.x(), y, run.z()))
             || run.sealing()
             || run.spill()) {
-          throw new LoweringRefusal("The formation claims do not match the road detail.");
+          throw new LoweringRefusal("The formation claims do not match the saved claims.");
         }
       }
     }

@@ -1,0 +1,411 @@
+"""Exercise junctions with the pinned worker, private captures and real ownership receipts."""
+
+from collections import namedtuple
+from hashlib import sha256
+from io import BytesIO
+import json
+from pathlib import Path
+import struct
+import sys
+import unittest
+import zlib
+
+from ae import ROAD_MEMBERS, ROAD_STORE, accept, run, solved_payload
+from capture import planned_cells
+from gate_meetings import connected
+import roads
+
+
+Column = namedtuple("Column", "road strip use top height water")
+Answer = namedtuple("Answer", "center radius columns cells claims")
+
+
+def read_junction(payload, formation):
+    """Decode the two payloads independently of the author's placement and guard checks."""
+    stream = BytesIO(payload)
+
+    def word():
+        return struct.unpack(">i", stream.read(4))[0]
+
+    def token():
+        return stream.read(stream.read(1)[0]).decode("ascii")
+
+    def position():
+        x, z, y = struct.unpack(">iii", stream.read(12))
+        return x, y, z
+
+    def state():
+        return token(), {token(): token() for _ in range(word())}
+
+    if stream.read(5) != b"AERJ\1" or word() != 1 or token() != "junction":
+        raise AssertionError("Expected an AERJ 1 junction")
+    name = token()
+    removed = stream.read(1)[0]
+    stream.read(4 * 32)
+    clearance = struct.unpack(">i", stream.read(24)[-4:])[0]
+    members = []
+    for _ in range(word()):
+        members.append(token())
+        stream.read(32)
+    if stream.read(32) != sha256(formation).digest():
+        raise AssertionError(f"Unbound formation for {name}")
+    center, radius = (None, 0) if removed else (position(), word())
+    columns = {}
+    for _ in range(word()):
+        at = position()
+        road = members[word()]
+        strip = token()
+        use = stream.read(1)[0]
+        columns[at] = Column(road, strip, use, word(), word(), stream.read(1)[0])
+    cells = {}
+    for _ in range(word()):
+        at = position()
+        action = stream.read(1)[0]
+        token()
+        cells[at] = action, state(), state()
+    claims = {}
+    for _ in range(word()):
+        at = position()
+        claims[at] = stream.read(1)[0], state()
+    if stream.read() != struct.pack(">I", zlib.crc32(payload[:-4])):
+        raise AssertionError(f"Wrong checksum for {name}")
+
+    pins = [(x, z, y - 1, c.top - y + 1 + clearance, 0)
+            for (x, y, z), c in columns.items()]
+    if rows(formation) != pins:
+        raise AssertionError(f"Incorrect junction pins for {name}")
+    return Answer(center, radius, columns, cells, claims)
+
+
+def rows(formation):
+    """Read the standing rows without relying on the solver's choice of claim encoding."""
+    if formation[:4] != b"AEFM":
+        raise AssertionError("Missing formation")
+    count = struct.unpack_from(">i", formation, 5)[0]
+    return [struct.unpack_from(">iiiii", formation, 9 + 20 * i) for i in range(count)]
+
+
+class Junctions(roads.Roads):
+    def plan(self, warnings=()):
+        """Require exactly the expected no-op findings, including their cause."""
+        event = run(self.ae, self.site, "plan", *self.inputs)[-1]
+        self.assertEqual(event["event"], "finished")
+        findings = sorted((f["name"], f["code"], f["cause"]) for f in event["findings"])
+        self.assertEqual(findings, [(name, "AE5007", "nothing_written") for name in sorted(warnings)],
+                         event)
+        path = self.site / event["path"]
+        self.assertFalse(json.loads((path / "manifest.json").read_bytes())["blocking"])
+        return path
+
+    def junction(self, names, at=(40, 65, 40), corner=4, extra="", design=""):
+        (self.site / "corners.ae").write_text(
+            f"junction_type rounded {{ corner = {corner} {design} }}\n")
+        (self.site / "meeting.ae").write_text(
+            f"junction meeting {{ roads = [{', '.join(names)}] at = {list(at)} "
+            f"type = rounded {extra} }}\n")
+
+    def solve_junction(self, stop=False):
+        event = run(self.ae, self.site, "solve", "meeting", "--component", "roadways",
+                    "--solver", "junction", *self.inputs, expect=int(stop))[-1]
+        answer = event["result"]
+        self.assertIsNotNone(answer, event)
+        if stop:
+            self.assertEqual(answer["outcome"], "stopped")
+            self.assertIsNone(answer["edit"])
+            self.assertFalse(answer["files"])
+        else:
+            accept(self.site, answer, "meeting", ("solved", "formation"), store=ROAD_STORE)
+        return answer["report"]["summary"]
+
+    def answer(self):
+        return read_junction(*(solved_payload(self.site, "meeting", member)
+                               for member in ("solved", "formation")))
+
+    def crossing(self, x=40, y=65, stem=False):
+        self.road([[16, y, 40], [78, y, 40]], 13, "std_street", name="west")
+        self.road([[x, y, 12], [x, y, 40 if stem else 78]])
+
+    def verify(self, names, path):
+        """Expect one writer, pin and held original at each occupied layer, even after a move."""
+        answer = self.answer()
+        owners = {at: "meeting" for at in answer.columns}
+        lanes = {(x, z) for (x, _, z), col in answer.columns.items() if col.use == 0}
+        writes, claims = {}, {}
+        for name in [*names, "meeting"]:
+            if name == "meeting":
+                cells, held = answer.cells, answer.claims
+            else:
+                detail = solved_payload(self.site, name, "detail")
+                cells, held = roads.handover(detail)
+                pins = {(x, y + 1, z) for x, z, y, _, _ in
+                        rows(solved_payload(self.site, name, "formation"))}
+                expected = set()
+                for (x, z), (_, y, use, winner) in roads.columns(detail):
+                    at = x, y, z
+                    if at in answer.columns:
+                        self.assertEqual(winner, "meeting", at)
+                    elif winner == name:
+                        self.assertNotIn(at, owners)
+                        owners[at] = name
+                        expected.add(at)
+                        if use == 0:
+                            lanes.add((x, z))
+                self.assertEqual(pins, expected)
+            for at, (action, _, target) in cells.items():
+                self.assertNotIn(at, writes, f"{name} and {writes.get(at)} both write {at}")
+                writes[at] = name, action, target
+            for at, (holding, original) in held.items():
+                self.assertNotIn(at, claims, at)
+                claims[at] = name, holding, original
+
+        connected(lanes, 1)
+        for at, name in owners.items():
+            self.assertEqual(writes[at][:2], (name, 0))
+        for at, (name, action, _) in writes.items():
+            if action == 0:
+                self.assertEqual(claims[at][1], 0, at)
+                x, y, z = at
+                self.assertEqual(owners[x, answer.center[1], z], name)
+        seen = set()
+        for cell in planned_cells(path):
+            at = tuple(cell["at"])
+            self.assertNotIn(at, seen)
+            seen.add(at)
+            if at in writes and writes[at][1] == 0 and cell["kind"] == "write":
+                name, _, (block, properties) = writes[at]
+                self.assertEqual(cell["owner"]["element"], name)
+                self.assertEqual(cell["to"], {"block": block, "properties": properties})
+        return answer, claims
+
+    def test_junction_crossing_and_tee(self):
+        for stem in (False, True):
+            with self.subTest(stem=stem):
+                self.setUp()
+                self.crossing(stem=stem)
+                self.junction(["west", "lane"])
+                names = ["lane", "west"]
+                summaries = self.stale(names + ["meeting"])
+                self.assertIn(f"Arms {3 if stem else 4}.", summaries["meeting"])
+                path = self.plan()
+                answer, _ = self.verify(names, path)
+                self.assertEqual(answer.center, (40, 65, 40))
+                self.assertEqual(answer.columns[40, 65, 34].use, 0)
+                self.assertNotIn((40, 66, 34), answer.cells)
+                self.assertEqual(answer.columns[40, 65, 46].use, 2 if stem else 0)
+                self.assertNotIn((40, 65, 40), {at for at, (_, _, target) in
+                                                 answer.cells.items()
+                                                 if target[0] == "minecraft:white_concrete"})
+                self.build(path)
+                self.stale(names + ["meeting"])
+                self.settled(names + ["meeting"])
+
+    def test_junction_rounded_walks_and_curbs(self):
+        self.crossing()
+        self.road([[40, 65, 12], [40, 65, 78]], 13, "std_street")
+        self.junction(["west", "lane"])
+        self.stale(["lane", "west", "meeting"])
+        answer, _ = self.verify(["lane", "west"], self.plan())
+        self.assertEqual(answer.radius, 10)
+        for dx in (-1, 1):
+            for dz in (-1, 1):
+                for x, z, block in ((4, 5, "gray_concrete"), (5, 5, "polished_andesite"),
+                                    (7, 7, "smooth_stone")):
+                    at = 40 + dx * x, 65, 40 + dz * z
+                    self.assertEqual(answer.cells[at][2][0], "minecraft:" + block)
+                corner = 40 + dx * 7, 66, 40 + dz * 7
+                self.assertEqual(answer.cells[corner][2][0], "minecraft:smooth_stone")
+                self.assertEqual(answer.claims[corner], (0, ("minecraft:air", {})))
+                self.assertNotIn((40 + dx * 8, 65, 40 + dz * 7), answer.columns)
+
+    def test_junction_slanted_crossing_and_five_arms(self):
+        center = [48, 65, 48]
+        examples = [
+            {"across": [[8, 65, 48], [87, 65, 48]], "diagonal": [[80, 65, 80], [16, 65, 16]]},
+            {"north": [center, [48, 65, 8]], "east": [center, [87, 65, 48]],
+             "southeast": [center, [74, 65, 84]], "southwest": [center, [22, 65, 84]],
+             "west": [center, [8, 65, 48]]},
+        ]
+        for design in examples:
+            with self.subTest(roads=list(design)):
+                self.setUp()
+                for name, line in design.items():
+                    self.road(line, 13, "std_street", name=name)
+                self.junction(list(reversed(design)), center, 3)
+                names = sorted(design)
+                summaries = self.stale(names + ["meeting"])
+                self.assertIn(f"Arms {4 if len(names) == 2 else 5}.", summaries["meeting"])
+                path = self.plan()
+                answer, _ = self.verify(names, path)
+                self.assertEqual(answer.center, tuple(center))
+                self.build(path)
+                self.stale(names + ["meeting"])
+                self.settled(names + ["meeting"])
+
+    def test_junction_added_to_built_crossing_and_moved_in_one_stale_run(self):
+        # Both streets give back raised sidewalk layers where the corner opens the lanes.
+        self.built_crossing(65, 13, "std_street", 8, 48, 41, [])
+
+    def test_junction_move_covers_the_clear_above_a_tall_plant(self):
+        capture = self.capture()
+        roads.put(capture, (40, 65, 34), "tall_grass", half="lower")
+        roads.put(capture, (40, 66, 34), "tall_grass", half="upper")
+        self.save(capture)
+        self.built_crossing(65, 13, "std_street", 8, 48, 41, [])
+        answer = self.answer()
+        claims = {name: roads.handover(solved_payload(self.site, name, "detail"))[1]
+                  for name in ("lane", "west")}
+        keepers = []
+        for height, half in ((65, "lower"), (66, "upper")):
+            at = (40, height, 34)
+            self.assertEqual(answer.cells[at][0], 0)
+            self.assertNotIn(at, answer.claims)
+            names = [name for name, held in claims.items() if at in held]
+            self.assertEqual(len(names), 1)
+            keepers.append(names[0])
+            self.assertEqual(claims[names[0]][at], (0, ("minecraft:tall_grass", {"half": half})))
+        self.assertEqual(keepers[0], keepers[1])
+
+    def test_junction_fitted_lane_keeps_its_unchanged_approaches(self):
+        # The lane owns no raised layers and its surviving approaches already stand.
+        self.built_crossing(67, 7, "std_lane", 4, 46, 42, ["lane"])
+
+    def built_crossing(self, y, width, kind, corner, shift, center, unchanged):
+        names = ["lane", "west"]
+        self.road([[16, y, 40], [78, y, 40]], 13, "std_street", name="west")
+        self.road([[40, y, 12], [40, y, 78]], width, kind)
+        grade = self.site / "grade.ae"
+        template = ("earthwork grade { areas = [{ box = { min = [5,48,5] max = [90,84,81] } }] "
+                    "cut_slope = 1 fill_slope = 1 replant = none fits = [%s] }\n")
+        fitted = ["grade"] if y == 67 else []
+        if fitted:
+            grade.write_text(template % "lane, west")
+        self.stale(names + fitted)
+        self.build(self.plan())
+        self.stale(names + fitted)
+        self.settled(names + fitted)
+        old = {at: name for name in names
+               for at in roads.handover(solved_payload(self.site, name, "detail"))[1]}
+
+        self.junction(names, (40, y, 40), corner=corner)
+        if fitted:
+            grade.write_text(template % "lane, west, meeting")
+        all_names = names + ["meeting"] + fitted
+        self.stale(all_names)
+        path = self.plan(unchanged)
+        answer, claims = self.verify(names, path)
+        self.assertEqual(answer.center, (40, y, 40))
+        self.assertTrue(answer.claims)
+        for at, keeper in old.items():
+            self.assertEqual(claims[at][0], keeper, at)
+            self.assertNotIn(at, answer.claims)
+        for name in names:
+            cells, _ = roads.handover(solved_payload(self.site, name, "detail"))
+            restored = {at for at, (action, _, _) in cells.items() if action == 2}
+            if name in unchanged:
+                self.assertFalse(restored)
+            else:
+                self.assertTrue(restored)
+                for x, height, z in restored:
+                    self.assertEqual(height, y + 1)
+                    self.assertEqual(answer.columns[x, y, z].top, y)
+                    self.assertEqual(old[x, height, z], name)
+        self.build(path)
+        self.stale(all_names)
+        self.settled(all_names)
+
+        self.road([[shift, y, 12], [shift, y, 78]], width, kind)
+        self.stale(all_names)
+        path = self.plan()
+        moved, claims = self.verify(names, path)
+        # The nearest contact includes the outside column sharing a side with the moved road.
+        self.assertEqual(moved.center, (center, y, 40))
+        self.assertNotEqual(moved.columns, answer.columns)
+        self.assertEqual(claims[40, y, 40][0], old[40, y, 40])
+        self.build(path)
+        self.assertEqual(roads.read(self.capture(), (40, y + 1, 34))["block"],
+                         "minecraft:smooth_stone")
+        self.assertEqual(roads.read(self.capture(), (shift, y + 1, 34))["block"],
+                         "minecraft:air")
+        self.stale(all_names)
+        self.settled(all_names)
+
+    def test_junction_ignores_removed_peers_and_preserves_unrelated_road_bytes(self):
+        self.road([[12, 65, 88], [80, 65, 88]], 3, "std_path", name="path")
+        self.solve("path")
+        before = [solved_payload(self.site, "path", member) for member in ROAD_MEMBERS]
+        self.crossing()
+        self.junction(["west", "lane"])
+        self.solve("path")
+        self.assertEqual(before, [solved_payload(self.site, "path", member)
+                                  for member in ROAD_MEMBERS])
+        self.junction(["west", "lane"], extra="remove = yes")
+        self.stale(["lane", "path", "west", "meeting"])
+        self.assertFalse(self.answer().columns)
+        self.assertEqual(before, [solved_payload(self.site, "path", member)
+                                  for member in ROAD_MEMBERS])
+
+    def test_junction_step_uses_its_own_kit_and_binds_the_full_state(self):
+        (self.site / "custom.ae").write_text("""
+road_type two_levels {
+  strips = [
+    { name = lower use = drive paint = asphalt },
+    { name = higher use = drive paint = asphalt width = 1 up = 1 }
+  ]
+}
+""")
+        self.road([[16, 65, 40], [78, 65, 40]], 3, "two_levels", name="west")
+        kit = self.site / "data/kits/custom.aekit"
+        kit.parent.mkdir(parents=True)
+        plain = (Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_text()
+        kit.write_text(plain.replace("minecraft:gray_concrete", "minecraft:bricks"))
+        self.junction(["west"], extra='kit = "kits/custom.aekit"')
+        self.stale(["west", "meeting"])
+        path = self.plan()
+        answer, _ = self.verify(["west"], path)
+        self.assertEqual(answer.cells[40, 65, 40][2][0], "minecraft:bricks")
+        self.assertEqual(answer.cells[40, 66, 40][2],
+                         ("minecraft:polished_andesite_slab", {"type": "bottom", "waterlogged": "false"}))
+        before = solved_payload(self.site, "west", "detail")
+        kit.write_text(plain.replace("minecraft:gray_concrete", "minecraft:stone_bricks"))
+        self.stale(["meeting"])
+        self.assertEqual(before, solved_payload(self.site, "west", "detail"))
+        self.assertEqual(self.answer().cells[40, 65, 40][2][0], "minecraft:stone_bricks")
+        self.plan()
+        kit.write_text(plain.replace("minecraft:polished_andesite_slab[type=bottom]",
+                                    "minecraft:polished_andesite_slab"))
+        self.stale(["meeting"])
+        path = self.plan()
+        self.verify(["west"], path)
+        step = next(cell for cell in planned_cells(path) if cell["at"] == [40, 66, 40])
+        self.assertEqual(step["to"], {"block": "minecraft:polished_andesite_slab",
+                                      "properties": {"type": "bottom", "waterlogged": "false"}})
+        kit.write_text(plain.replace("railing = ", "unused = ").replace("r = railing", "r = unused"))
+        self.assertIn("lacks the role railing", self.solve_junction(stop=True))
+
+    def test_junction_refuses_invalid_meetings_and_unsupported_features(self):
+        self.crossing()
+        self.junction(["west", "lane"], at=(24, 65, 40))
+        self.assertIn("at", self.solve_junction(stop=True))
+        self.junction(["west", "lane"])
+        self.road([[40, 66, 12], [40, 66, 78]])
+        self.assertIn("at", self.solve_junction(stop=True))
+        self.crossing()
+        self.road([[40, 65, 12], [40, 65, 78]], extra="remove = yes")
+        self.assertIn("lane", self.solve_junction(stop=True))
+        self.crossing()
+        self.road([[16, 65, 40], [78, 65, 40]], name="extra")
+        self.assertIn("extra", self.solve_junction(stop=True))
+        (self.site / "extra.ae").unlink()
+        for field, row in (("marks", "name = crosswalk back = 1 deep = 2 paint = line"),
+                           ("parts", "part = signal back = 2"),
+                           ("ring", "radius = 8 width = 3 paint = asphalt curb = curb"),
+                           ("island", "paint = planter")):
+            self.junction(["lane", "west"], design=f"{field} = [{{ {row} }}]")
+            self.assertIn(field, self.solve_junction(stop=True))
+
+
+if __name__ == "__main__":
+    Junctions.runtime, Junctions.fixture = (Path(arg).resolve() for arg in sys.argv[1:3])
+    loader = unittest.TestLoader()
+    loader.testMethodPrefix = "test_junction_"
+    unittest.main(argv=[sys.argv[0], *sys.argv[3:]], testLoader=loader)

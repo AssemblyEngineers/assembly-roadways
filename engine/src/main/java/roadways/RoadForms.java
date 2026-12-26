@@ -100,25 +100,27 @@ public final class RoadForms {
 
     var forms = new ArrayList<Form>();
     for (Cell cell : detail.cells()) {
-      var box = new Box(cell.at(), cell.at());
-      var over = List.of(cell.predecessor().block());
-      if (cell.target().block().equals("minecraft:air")) {
-        forms.add(new Form.Removal(box, over));
-      } else {
-        forms.add(new Form.GuardedSolid(box, part(cell, columns.get(plan(cell.at()))), over));
-      }
+      int use = cell.action() == 0 ? columns.get(plan(cell.at())).use() : 0;
+      forms.add(form(cell, use));
     }
     return forms;
   }
 
-  private static Position plan(Position at) {
-    return new Position(at.x(), 0, at.z());
+  /// Guard every write with the witnessed predecessor. Only placements need a column use.
+  static Form form(Cell cell, int use) {
+    var box = new Box(cell.at(), cell.at());
+    var over = List.of(cell.predecessor().block());
+    if (cell.target().block().equals("minecraft:air")) {
+      return new Form.Removal(box, over);
+    }
+    Part part =
+        cell.action() == 2
+            ? Part.earth(GROUND, cell.role(), cell.target(), Firmness.YIELDING)
+            : Part.of(role(use), cell.role(), cell.target());
+    return new Form.GuardedSolid(box, part, over);
   }
 
-  private static Part part(Cell cell, Column column) {
-    if (cell.action() == 2) {
-      return Part.earth(GROUND, cell.role(), cell.target(), Firmness.YIELDING);
-    }
-    return Part.of(role(column.use()), cell.role(), cell.target());
+  private static Position plan(Position at) {
+    return new Position(at.x(), 0, at.z());
   }
 }

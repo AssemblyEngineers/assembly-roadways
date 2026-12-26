@@ -4,8 +4,9 @@ Roadways is an Assembly Engine component for roads, streets, paths and the place
 The Engine reads roads, junctions, interchanges, their types and the `roadways` settings.
 The library supplies six road types and the default plain kit. The road solver lays
 standing roads, including crossings, T intersections and ramps. It stops at a stretch
-that hangs or a meeting with insufficient clearance. The junction and interchange
-solvers are still to come.
+that hangs or a meeting with insufficient clearance. The junction solver lays
+unmarked meetings with rounded curbs and sidewalks. Interchange planning is
+still to come.
 
 ## Roads and road types
 
@@ -120,6 +121,39 @@ the winner again. Check the plan before applying it.
 The [road and type contract](docs/types.md) gives each member's units, limits and
 defaults, the settings for cut and fill, and examples of nine road types. It also
 explains how to follow a plan and how to take a built road out before deleting it.
+
+## Round a meeting
+
+Add a [junction](docs/types.md#junction) to the street and lane above. The meeting
+point gives the common deck height and selects the crossing when the same roads
+meet more than once. Name all the roads that touch the outline at this height.
+
+```ae
+junction_type town_corner {
+  corner = 4
+}
+junction market {
+  roads = [west, lane]
+  at = [40, 65, 40]
+  type = town_corner
+}
+```
+
+The roads leave the [outline](docs/types.md#finding-the-outline) to the junction.
+The junction continues each winning strip in its own kit. The drive surface opens
+the curb at the lane mouth. The curb and walk follow the rounded edge. Use a type
+with only `corner` for now. Keep the roads level through the meeting and leave
+enough room for every approach.
+
+Solve stale after adding the junction, changing its type or moving an approach.
+Review the junction's two implicit members, `solved` and `formation`, with the same
+two shared store files as the roads. For a fitted cut or fill, include the junction
+and its roads in the earthwork's `fits`. The junction pins the columns inside its
+outline. On a built crossing, the original keeper still claims each block it held.
+The junction claims new ground, such as a rounded corner. See the
+[junction format](docs/formats.md#junction-solution-aerj-1) for the saved layers.
+
+## Interchanges
 
 An [interchange](docs/types.md#interchange) names the main roads, a turn pattern
 and a ramp type. Its [plan](docs/formats.md#road-plans-aerp-1) supplies a line
@@ -485,6 +519,12 @@ Run `./gradlew --max-workers=4 taperTest` to solve tapers with the installed wor
 The tests inspect the planned edges, sidewalks, median and markings, build a
 slanted climb in an offline capture and exercise the stops for a short or hanging
 taper. The task runs during `check`.
+
+Run `./gradlew --max-workers=4 junctionTest` to solve a crossing, a T, a slanted
+crossing and a five-arm meeting. The task checks lane connectivity, rounded walks,
+pins, claims and the change of owner on a built crossing. It moves a road and
+checks the new outline and restored sidewalk in an offline capture. The task runs
+during `check`.
 
 Run `./gradlew --max-workers=4 gridTest` to survey and build a six by six street
 grid on level and rolling terrain. It checks all 36 crossings in each offline

@@ -10,12 +10,10 @@ import org.assemblyengine.authoring.api.Builder;
 import org.assemblyengine.authoring.api.LoweredCell;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.Stop;
-import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.SpatialClass;
 import org.assemblyengine.extension.api.lowering.Firmness;
 import org.assemblyengine.extension.api.space.BlockState;
-import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 
 /// Cross-check one road's finished blocks against verified history and the current election.
@@ -222,6 +220,9 @@ final class HandoverCheck {
     if (witness == null) {
       return false;
     }
+    if (replacingUpperClear(at, witness)) {
+      return own || !coversUpperClear(at, before, witness);
+    }
     if (own) {
       return !matches(witness, before) && !settled(witness, before, road);
     }
@@ -235,11 +236,109 @@ final class HandoverCheck {
       return false;
     }
     if (meeting.writesDeck(at)) {
+      // An upper clear has no live builder. Even a matching name or transfer cannot authorize it.
+      if (replacingUpperClear(at, witness)) {
+        return false;
+      }
       return provesBuilder(at, before, witness, builder);
     }
     return restores(at, cells.get(at))
         && (provesBuilder(at, before, witness, builder)
             || builder == null && priorClear(at, witness, before));
+  }
+
+  /// A former upper clear is distinct from a restoration. Require its own evidence even if the
+  /// ordinary ownership path could match an earlier name or a transfer.
+  private boolean replacingUpperClear(Position at, RoadMeeting.Witness witness) {
+    return meeting.writesDeck(at)
+        && RoadCheck.air(witness.target())
+        && "upper".equals(witness.original().properties().get("half"));
+  }
+
+  /// Only the vacant, held half of the same plant may receive a new upper layer. The lower deck
+  /// must be present in this proposal and still indexed in the capture, even when its paint stays.
+  private boolean coversUpperClear(Position at, BlockState before, RoadMeeting.Witness upper) {
+    if (!heldClear(upper, before) || !solidPlacement(at) || !heldByKeeper(at, upper)) {
+      return false;
+    }
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var lower = witnesses.get(below);
+    if (lower == null
+        || lower.retired()
+        || !heldByKeeper(below, lower)
+        || !upper.keeper().equals(lower.keeper())
+        || !upper.writer().equals(lower.writer())
+        || !plantPair(upper.original(), lower.original())
+        || !solidPlacement(below)) {
+      return false;
+    }
+    var properties = new TreeMap<>(upper.original().properties());
+    properties.put("half", "lower");
+    return properties.equals(lower.original().properties()) && indexedBase(below, lower);
+  }
+
+  private boolean heldClear(RoadMeeting.Witness upper, BlockState before) {
+    return !upper.retired()
+        && upper.writer() != null
+        && meeting.roadExists(upper.writer())
+        && meeting.roadExists(upper.keeper())
+        && upper.applied() == null
+        && upper.observedBuilder() == null
+        && upper.settled() == null
+        && upper.transferredFrom() == null
+        && upper.successor() == null
+        && upper.transferredState() == null
+        && before.block().equals("minecraft:air")
+        && before.properties().isEmpty()
+        && before.equals(upper.target())
+        && (before.equals(upper.witnessed()) || upper.original().equals(upper.witnessed()));
+  }
+
+  private boolean heldByKeeper(Position at, RoadMeeting.Witness witness) {
+    var claim = claims.apply(at);
+    if (!road.equals(witness.keeper())) {
+      return claim == null;
+    }
+    return claim != null
+        && claim.holding() == Formation.Holding.HELD
+        && claim.original().equals(witness.original());
+  }
+
+  /// A clear, yielding restoration or unrelated part cannot continue a deck.
+  private boolean solidPlacement(Position at) {
+    var cell = cells.get(at);
+    if (cell == null || !meeting.writesDeck(at) || !RoadLanes.bearing(cell.state())) {
+      return false;
+    }
+    var part = cell.part().orElse(null);
+    if (part == null) {
+      return false;
+    }
+    var role = part.role().spatialClass();
+    return role == SpatialClass.SURFACE || role == SpatialClass.EDGE;
+  }
+
+  /// Recheck the live lower block independently of the changed-cell list. A transfer without a
+  /// positive builder answer cannot establish that the earlier installation still stands.
+  private boolean indexedBase(Position below, RoadMeeting.Witness lower) {
+    var before = problem.world().blockState((int) below.x(), (int) below.y(), (int) below.z());
+    if (!before.equals(lower.target()) || !RoadLanes.bearing(before)) {
+      return false;
+    }
+    var positions = List.of(below);
+    var builder = problem.builders(positions).get(below);
+    var own = problem.ownBlocks(positions).contains(below);
+    if (builder != null && own && !road.equals(builder.element())) {
+      return false;
+    }
+    var name = builder == null ? own ? road : null : builder.element();
+    if (name == null || !meeting.roadExists(name)) {
+      return false;
+    }
+    return name.equals(lower.writer())
+        || name.equals(lower.keeper())
+        || name.equals(lower.observedBuilder()) && before.equals(lower.witnessed())
+        || name.equals(lower.transferredFrom()) && transfer(below, before, lower);
   }
 
   /// An indexed clear can leave no builder on air. Only its keeper may restore the original over
@@ -350,6 +449,6 @@ final class HandoverCheck {
   }
 
   private Stop stop(Position at, String reason) {
-    return new Stop(reason, new Box(at, at), new StopSubject(road, new Name("line")));
+    return meeting.stop(at, reason);
   }
 }
