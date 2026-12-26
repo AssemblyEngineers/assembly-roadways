@@ -1,0 +1,1 @@
+road lane { line = [[40, 65, 12], [40, 65, 72]] width = 7 type = std_lane }

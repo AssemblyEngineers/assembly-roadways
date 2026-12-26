@@ -132,10 +132,13 @@ def down():
         raise ValueError("Use the same checkout and runtime to finish the gate")
     case = CASES[result["case"]]
     completed = result["status"] == "rollback_pending"
-    if completed and (result["wrong"] or [step["step"] for step in result["steps"]] != [
+    if completed and (case.stop_designs or result["wrong"] or [step["step"] for step in result["steps"]] != [
             s.name for s in case.steps] or any(step["check"] != "landed"
             or step["comparison"]["differences"] for step in result["steps"])):
         raise ValueError("The retained gate has incomplete results")
+    if completed and any(step.meeting and record["verified"]["settled"]["writes"] != 0
+                         for step, record in zip(case.steps, result["steps"], strict=True)):
+        raise ValueError("The retained meeting did not settle")
     session = Session(runtime(), server, case, result, lambda: save(path, result))
     finish(session, path, result, completed)
     print("Restored", result["restored"]["cells"], "cells. Gate", result["status"])
@@ -159,6 +162,8 @@ def main():
     args = parser.parse_args()
     if args.command == "run" and args.walk and (not args.leave_up or args.wrong):
         parser.error("--walk requires --leave-up and a passing case without --wrong")
+    if args.command == "run" and args.leave_up and CASES[args.case].stop_designs:
+        parser.error("The stopped solve has no build to visit")
     RUNS.mkdir(parents=True, exist_ok=True)
     with (RUNS.parent / "active.lock").open("a") as lock:
         try:
