@@ -1,0 +1,163 @@
+package roadways.authoring;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static roadways.authoring.RoadMembers.remainder;
+import static roadways.authoring.RoadMembers.strip;
+import static roadways.authoring.RoadMembers.type;
+
+import java.util.List;
+import java.util.Map;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.space.Box;
+import org.assemblyengine.extension.api.space.Position;
+import org.junit.jupiter.api.Test;
+import roadways.authoring.JunctionStyle.Fitting;
+import roadways.authoring.JunctionStyle.Mark;
+import roadways.authoring.RoadDeck.Refusal;
+
+/// Exercise the common member-only geometry without access to files, kit or ground.
+final class JunctionMarksTest {
+  private static final Name MEETING = new Name("meeting");
+  private static final Position CENTER = new Position(7, 64, 7);
+  private static final Box SITE = new Box(new Position(-80, 0, -80), new Position(80, 100, 80));
+  private static final Mark CROSSING =
+      new Mark(new Name("crossing"), 1, 3, false, 1, 1, new Name("line"), 0);
+
+  private static RoadDeck street(String name, Position first, Position last) {
+    var walk = Map.of("use", 2, "width", 2L, "up", 1L, "paint", new Name("walk"));
+    var left = new java.util.HashMap<String, Object>(walk);
+    var right = new java.util.HashMap<String, Object>(walk);
+    left.put("name", new Name("left"));
+    right.put("name", new Name("right"));
+    return RoadDeck.lay(
+        RoadMembers.element(name, Map.of("line", List.of(first, last), "width", 13L)),
+        type(
+            strip(left),
+            strip("curb_left", 1, 1),
+            remainder("lane", 0),
+            strip("curb_right", 1, 1),
+            strip(right)));
+  }
+
+  private static JunctionOutline outline(JunctionStyle style, long corner, RoadDeck... roads) {
+    var decks = List.of(roads);
+    return JunctionOutline.lay(
+        MEETING,
+        CENTER,
+        decks.stream().map(RoadDeck::name).toList(),
+        corner,
+        decks,
+        SITE,
+        4,
+        style,
+        () -> false);
+  }
+
+  private static JunctionOutline.Column column(JunctionOutline outline, int x, int z) {
+    return outline.columns().stream()
+        .filter(c -> c.at().x() == x && c.at().z() == z)
+        .findFirst()
+        .orElseThrow();
+  }
+
+  @Test
+  void millLaneHasOneSharedBandInWrittenOrder() {
+    var road =
+        RoadDeck.lay(
+            RoadMembers.road(7, List.of(new Position(0, 64, 7), new Position(15, 64, 7))),
+            type(strip("left", 1, 1), remainder("lanes", 0), strip("right", 1, 1)));
+    var answer = outline(new JunctionStyle(List.of(CROSSING), List.of(), 1), 0, road);
+    assertEquals(3, answer.radius());
+    assertEquals(49, answer.columns().size());
+    assertEquals(9, answer.columns().stream().filter(c -> c.paint().isPresent()).count());
+    for (int x = 6; x <= 8; x++) {
+      for (int z = 4; z <= 10; z++) {
+        assertEquals(List.of(5, 7, 9).contains(z), column(answer, x, z).paint().isPresent());
+      }
+    }
+    assertTrue(answer.arms().stream().allMatch(arm -> arm.extent() == 0));
+  }
+
+  @Test
+  void raisedCrossingIncludesTheGapsAndTheTwoLowSteps() {
+    var road = street("street", new Position(0, 64, 7), new Position(15, 64, 7));
+    var mark = new Mark(new Name("crossing"), 2, 3, false, 2, 1, new Name("line"), 1);
+    var answer = outline(new JunctionStyle(List.of(mark), List.of(), 0), 2, road);
+    for (int x = 6; x <= 8; x++) {
+      for (int z = 1; z <= 13; z++) {
+        assertEquals(65, column(answer, x, z).top());
+        assertEquals(List.of(4, 5, 7, 8, 10).contains(z), column(answer, x, z).paint().isPresent());
+      }
+    }
+    for (int x : List.of(5, 9)) {
+      for (int z = 4; z <= 10; z++) {
+        assertEquals(new Position(x, 65, z), column(answer, x, z).step().orElseThrow());
+      }
+    }
+    assertEquals(14, answer.columns().stream().filter(c -> c.step().isPresent()).count());
+  }
+
+  @Test
+  void approachingTrafficChangesSidesWhenTheRoadOrTheTrafficReverses() {
+    var stop = new Mark(new Name("stop"), 5, 1, true, 1, 0, new Name("white"), 0);
+    var west = new Position(-36, 64, 7);
+    var east = new Position(50, 64, 7);
+    var crossing = street("south", new Position(7, 64, -36), new Position(7, 64, 50));
+    for (int side : List.of(0, 1)) {
+      for (var road : List.of(street("east", west, east), street("east", east, west))) {
+        var style =
+            new JunctionStyle(
+                List.of(CROSSING, stop), List.of(new Fitting(new Name("signal"), 5, 0)), side);
+        var answer = outline(style, 4, road, crossing);
+        assertEquals(10, answer.radius());
+        assertEquals(
+            12,
+            answer.columns().stream()
+                .filter(c -> c.paint().equals(java.util.Optional.of(stop.paint())))
+                .count());
+        assertEquals(0, column(answer, 18, 1).rise());
+        assertEquals(1, column(answer, 22, 1).rise());
+        assertFalse(column(answer, 22, 7).paint().isPresent());
+        assertEquals(side == 0, column(answer, 22, 4).paint().isPresent());
+        assertEquals(side == 1, column(answer, 22, 10).paint().isPresent());
+        assertEquals(side == 1, column(answer, -8, 4).paint().isPresent());
+        assertEquals(side == 0, column(answer, -8, 10).paint().isPresent());
+      }
+    }
+  }
+
+  @Test
+  void walkOnlyApproachesSkipEnteringMarksEvenWhenThoseWouldRunOffTheRoad() {
+    var path =
+        RoadDeck.lay(
+            RoadMembers.road(3, List.of(new Position(0, 64, 7), new Position(15, 64, 7))),
+            type(remainder("path", 2)));
+    var stop = new Mark(new Name("stop"), 100, 1, true, 1, 0, new Name("white"), 0);
+    var answer = outline(new JunctionStyle(List.of(stop, CROSSING), List.of(), 0), 0, path);
+    assertEquals(2, answer.radius());
+    assertEquals(6, answer.columns().stream().filter(c -> c.paint().isPresent()).count());
+    assertEquals(15, answer.columns().size());
+  }
+
+  @Test
+  void refusesBadDimensionsAndAnInsufficientSharedReserveBeforeAllocating() {
+    var fields = new java.util.HashMap<String, Object>();
+    fields.put("name", new Name("line"));
+    fields.put("paint", new Name("white"));
+    fields.put("back", 1L);
+    fields.put("deep", 1L);
+    for (var field : List.of("deep", "back", "on", "off", "up")) {
+      var invalid = new java.util.HashMap<>(fields);
+      invalid.put(field, Long.MAX_VALUE);
+      var design = type(Map.of("marks", List.of(strip(invalid))));
+      assertThrows(Refusal.class, () -> JunctionStyle.read(design, CENTER, SITE, () -> 0));
+    }
+    var shortRoad = street("street", new Position(5, 64, 7), new Position(9, 64, 7));
+    assertThrows(
+        Refusal.class,
+        () -> outline(new JunctionStyle(List.of(CROSSING), List.of(), 0), 0, shortRoad));
+  }
+}

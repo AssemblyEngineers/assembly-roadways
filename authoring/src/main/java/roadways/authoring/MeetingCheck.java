@@ -65,6 +65,7 @@ final class MeetingCheck {
   private final RoadMeeting evidence;
   private final CheckedJunctions junctions;
   private final Map<Position, Deck> ownJunction = new LinkedHashMap<>();
+  private final Set<Position> localFittings = new HashSet<>();
   private final Set<Position> localSteps = new HashSet<>();
   private final Map<Position, LoweredCell> cells;
   private final BiPredicate<Position, LoweredCell> restoration;
@@ -125,8 +126,8 @@ final class MeetingCheck {
             new RoadLanes.Strip(
                 strip.use().ordinal(),
                 0,
-                strip.up(),
-                strip.paint().text(),
+                column.rise(),
+                column.paint().orElse(strip.paint()).text(),
                 source.stepRole().text(),
                 null);
         boolean travel = lane.drive() || lane.walk() && !drives.contains(source.name());
@@ -620,9 +621,24 @@ final class MeetingCheck {
         : winner.top();
   }
 
+  /// The independent junction check has verified these additional cells against the actual kit.
+  void fittings(roadways.JunctionDetail detail) {
+    if (detail == null) {
+      return;
+    }
+    for (var cell : detail.cells()) {
+      if (detail.part(cell.at()) != null) {
+        localFittings.add(cell.at());
+      }
+    }
+  }
+
   /// Only the elected deck occupies its layers. A separate pass-over can cover another height in
   /// the same column. A moved or removed road may have no current column at a former meeting.
   boolean covers(Position at) {
+    if (localFittings.contains(at)) {
+      return true;
+    }
     var column = plan(at);
     var winner = winners.get(column);
     if (winner != null && at.y() >= winner.base().y() && at.y() <= top(column).y()) {
@@ -643,6 +659,9 @@ final class MeetingCheck {
   }
 
   boolean writesDeck(Position at) {
+    if (localFittings.contains(at)) {
+      return true;
+    }
     var column = plan(at);
     var winner = winners.get(column);
     return winner != null

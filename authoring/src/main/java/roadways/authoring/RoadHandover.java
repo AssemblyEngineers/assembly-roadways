@@ -58,12 +58,7 @@ final class RoadHandover {
     subject = new Name(participants.junction() ? "at" : "line");
     var relevant = relevantPositions(meetings);
     coverage = meetings.coverage(relevant, clearance, clearances);
-    for (var at : relevant) {
-      if (placed.contains(at)) {
-        coverage.put(at, road);
-        clearances.remove(at);
-      }
-    }
+    retainUpperLayers(meetings, relevant, placed);
     active.addAll(meetings.activeJunctions());
     if (meetings.deck() != null) {
       active.add(road);
@@ -121,6 +116,33 @@ final class RoadHandover {
       peerTypes.put(peer.name(), byName.get(peer.element(TYPE)));
       if (peer.has(REMOVE) && peer.choice(REMOVE) == 1) {
         removed.add(peer.name());
+      }
+    }
+  }
+
+  /// Reserve the actual layers of this road or junction, including rails and fittings. A peer
+  /// can keep its previous fittings until its own solve replaces them. Gaps remain unoccupied.
+  private void retainUpperLayers(
+      RoadMeetings meetings, Set<Position> relevant, Set<Position> placed) {
+    for (var at : relevant) {
+      if (placed.contains(at)) {
+        coverage.put(at, road);
+        clearances.remove(at);
+        continue;
+      }
+      var entry = catalog.entries.get(at);
+      if (entry.writer() == null
+          || entry.writer().equals(road)
+          || entry.holding() != 0
+          || entry.target().block().equals("minecraft:air")) {
+        continue;
+      }
+      var outline = meetings.junctions().get(entry.writer());
+      if (outline != null
+          && !outline.style().parts().isEmpty()
+          && at.y() > outline.center().y()
+          && outline.owns(new Position(at.x(), outline.center().y(), at.z()))) {
+        coverage.putIfAbsent(at, entry.writer());
       }
     }
   }

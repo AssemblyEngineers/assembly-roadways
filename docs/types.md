@@ -585,7 +585,7 @@ Both solution members are implicit. Leave them out of the design. Keep
 The solution binds the formation. An earthwork can list the junction in `fits`
 beside its roads. A junction stands on the ground at one deck height. Check
 `max_fill`, `max_cut` and `clear_over_road` as for roads. A bridge or tunnel cannot
-carry it in version 1.
+carry it in this version.
 
 ## Junction type
 
@@ -596,6 +596,9 @@ carry it in version 1.
 | `parts` | Parts | Arms | Records | - | Empty | Stand kit parts on each arm in list order. |
 | `ring` | Ring | Center | Records | - | Empty | Zero or one ring around an island. |
 | `island` | Island | Center | Records | - | Empty | Strips from the edge of the island inward. Required with a ring. |
+
+Ring and island designs are reserved for roundabouts. The current solver requires
+these lists to be empty. It supports ordinary meetings, including midblock crossings.
 
 The Engine checks record shapes and choices. The solver checks counts, ranges,
 dependencies and fit. All distances and widths fit the site. Check sums and products
@@ -972,6 +975,15 @@ station to this station. Check all occupied cells against the site, other
 parts and the lanes. Stop if a part cannot stand there, crosses the outline or
 enters lane clearance. A kit can change the fit, never the outline.
 
+In a kit part, x points forward, y points up and z points right. The unturned
+part faces east. Turn its cells and their directional properties together.
+Write directional properties explicitly when a turn would change a default.
+The origin needs a block at offset zero and a bearing surface below it. Every
+other occupied cell must connect to the origin by shared faces. A signal arm
+can reach over a lane above `clear_over_road`, with air beneath it. Reserve
+the space through the highest occupied block and leave the gaps empty. Do
+not use blocks with block entity data.
+
 ### Ownership and removal
 
 An active junction takes precedence over the ordinary road join rule throughout
@@ -987,7 +999,10 @@ For a cell already built by a road, that road keeps its original ground record
 while the junction supplies the new target. The junction records new cells,
 such as an added corner. Only the keeper claims the original in its formation.
 Apply the handover and restoration rules in [Saved roads and ground](formats.md)
-to every occupied layer.
+to every occupied layer. The junction records each new part cell separately,
+including a head over a lane. Its formation clears through the highest occupied
+layer in each column. The road leaves the same columns free regardless of the
+kit or the order of solving.
 
 To take out a built junction, keep it in the design with `remove = yes`. Its
 outline disappears from the meeting calculation. The roads take back the plain

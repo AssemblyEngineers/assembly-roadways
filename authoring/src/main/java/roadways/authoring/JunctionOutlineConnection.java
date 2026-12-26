@@ -74,15 +74,15 @@ final class JunctionOutlineConnection {
         if (!connected.contains(other)) {
           throw JunctionOutline.stop(
               junction,
-              arm.outside(),
+              arm.exit(),
               "Road "
                   + arm.road().name().text()
                   + " at station "
-                  + arm.station(1)
+                  + arm.station(arm.extent() + 1)
                   + " cannot reach road "
                   + other.road().name().text()
                   + " at station "
-                  + other.station(1)
+                  + other.station(other.extent() + 1)
                   + " through the junction.");
         }
       }

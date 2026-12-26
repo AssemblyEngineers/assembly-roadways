@@ -22,6 +22,54 @@ public final class JunctionDetail {
   private static final Name KIT = new Name("kit");
   private static final Name REMOVE = new Name("remove");
 
+  /// A fitting placement with its original kit offset and clockwise turn from east.
+  public static final class Fitting {
+    private final Name name;
+    private final Position origin;
+    private final int turn;
+    private final Position offset;
+    private final Name role;
+
+    /// Associate a turned cell with its kit part and paint.
+    public Fitting(Name name, Position origin, int turn, Position offset, Name role) {
+      this.name = name;
+      this.origin = origin;
+      this.turn = turn;
+      this.offset = offset;
+      this.role = role;
+    }
+
+    /// Position after turning the original offset around the origin.
+    public Position at() {
+      return JunctionTurn.position(this);
+    }
+
+    /// The kit part name.
+    public Name name() {
+      return name;
+    }
+
+    /// The first block above the finished support.
+    public Position origin() {
+      return origin;
+    }
+
+    /// Clockwise quarter turns from east.
+    public int turn() {
+      return turn;
+    }
+
+    /// The unturned kit offset.
+    public Position offset() {
+      return offset;
+    }
+
+    /// The paint used by this offset.
+    public Name role() {
+      return role;
+    }
+  }
+
   /// The strip that supplies a column, its highest layer and the original standing survey.
   public static final class Column {
     private final Position at;
@@ -29,6 +77,7 @@ public final class JunctionDetail {
     private final Name strip;
     private final int use;
     private final int top;
+    int formationTop;
     private final int ground;
     private final boolean water;
 
@@ -38,6 +87,7 @@ public final class JunctionDetail {
       this.strip = strip;
       this.use = use;
       this.top = top;
+      formationTop = top;
       this.ground = ground;
       this.water = water;
     }
@@ -67,6 +117,11 @@ public final class JunctionDetail {
       return top;
     }
 
+    /// Highest occupied layer, including any fitting over this deck.
+    public long formationTop() {
+      return formationTop;
+    }
+
     /// The original bearing height.
     public int ground() {
       return ground;
@@ -78,6 +133,7 @@ public final class JunctionDetail {
     }
   }
 
+  final int version;
   private final Name name;
   private final boolean removed;
   private final byte[] junctionDigest;
@@ -96,11 +152,17 @@ public final class JunctionDetail {
   final List<Column> columns = new ArrayList<Column>();
   final List<Cell> cells = new ArrayList<Cell>();
   final TreeMap<Position, List<String>> properties = new TreeMap<Position, List<String>>();
+  final TreeMap<Position, BlockState> turned = new TreeMap<Position, BlockState>();
+  final TreeMap<Position, Fitting> fittings = new TreeMap<Position, Fitting>();
   final List<Claim> claims = new ArrayList<Claim>();
 
   /// Read the bindings and standing limits before interpreting the outline.
   private JunctionDetail(RoadWire wire) throws LoweringRefusal {
-    if (wire.word() != 0x4145524a || wire.choice(1) != 1 || wire.word() != 1) {
+    if (wire.word() != 0x4145524a) {
+      throw wire.invalid("AERJ magic");
+    }
+    version = wire.choice(2);
+    if (version == 0 || wire.word() != version) {
       throw wire.invalid("AERJ version or solver revision");
     }
     if (!wire.name().text().equals("junction")) {
@@ -156,6 +218,9 @@ public final class JunctionDetail {
 
   /// Check the current inputs and the companion before any forms are made.
   public void requireCurrent(Element junction) throws LoweringRefusal {
+    if (version != 2) {
+      throw new LoweringRefusal("stale_solution");
+    }
     requireInputs(junction);
     if (!RoadDetail.same(formationDigest, junction.dataFileDigest(FORMATION))) {
       throw new LoweringRefusal("stale_solution");
@@ -193,8 +258,9 @@ public final class JunctionDetail {
       throw new LoweringRefusal("The saved junction does not match its meeting point.");
     }
     var kit = junction.kitOrDefault(Junction.KIT);
+    new JunctionKit(this, kit).verify();
     for (Cell cell : cells) {
-      if (cell.action() == 0) {
+      if (cell.action() == 0 && part(cell.at()) == null) {
         var role = new Name(cell.role());
         if (!kit.hasRole(role) || !matches(cell, kit.role(role))) {
           throw new LoweringRefusal("The saved junction placement does not match its kit.");
@@ -206,7 +272,7 @@ public final class JunctionDetail {
   /// A saved state includes registry defaults. Compare every explicit kit property, even when the
   /// saved state omits one. The loader permits property lookup by name, so use the ordered names
   /// read from the payload and compare the resulting explicit state with the entire kit role.
-  private boolean matches(Cell cell, BlockState role) {
+  boolean matches(Cell cell, BlockState role) {
     BlockState target = cell.target();
     if (role.equals(target)) {
       return true;
@@ -311,6 +377,11 @@ public final class JunctionDetail {
   /// All guarded writes in signed x, z, y order.
   public List<Cell> cells() {
     return cells;
+  }
+
+  /// The fitting at this placement, or null for an ordinary deck layer.
+  public Fitting part(Position at) {
+    return fittings.get(at);
   }
 
   /// The keeper claims in signed x, z, y order.

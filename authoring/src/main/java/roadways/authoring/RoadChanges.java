@@ -126,7 +126,7 @@ final class RoadChanges {
   private void findRoom(int clearance) {
     for (var column : placement.columns()) {
       Position at = column.at();
-      long top = column.top();
+      long top = placement.formationTop(column);
       if (targets.containsKey(new Position(at.x(), top + 1, at.z()))) {
         top++;
       }

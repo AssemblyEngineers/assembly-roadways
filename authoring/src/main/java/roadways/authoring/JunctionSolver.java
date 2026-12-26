@@ -46,21 +46,30 @@ final class JunctionSolver implements Solver {
     var outline = meetings.junctions().get(junction.name());
     var placement = JunctionSurface.paint(junction, outline, types, job::cancelled);
 
+    JunctionFit.check(problem, meetings, placement, clearance, job::cancelled);
     var history =
         RoadHistory.openJunction(problem, problem.named(type.name()), NaturalGround.vegetation());
-    var handover = history.meetings(meetings, types, clearance);
+    var handover = history.meetings(meetings, types, clearance, placement.fittings().keySet());
     var ground = new RoadGround(problem, history, settings.fill(), settings.cut());
     ground.surveyJunction(placement.columns(), job);
     var writes =
         new RoadChanges(problem, history, placement, handover, new Name("at"))
             .finish(meetings, clearance);
     var claims = history.claims();
-    var formation = RoadFormation.write(placement.columns(), claims, clearance);
+    var formation = RoadFormation.write(placement, claims, clearance);
     var solved =
         JunctionWriter.write(
-            junction, outline, settings.bytes(), formation, ground.stations(), writes, claims);
+            junction,
+            outline,
+            settings.bytes(),
+            formation,
+            ground.stations(),
+            writes,
+            claims,
+            placement.fittings());
 
     var accepted = JunctionDetail.read(solved);
+    accepted.requireInputs(junction);
     var verified = JunctionFiles.verify(accepted, formation);
     var meeting =
         RoadEvidence.meeting(

@@ -79,7 +79,7 @@ final class JunctionTravel {
       }
     }
     for (var column : road.columns()) {
-      if (column.strip().use() != use || (column.station() - arm.edge()) * arm.direction() <= 0) {
+      if (column.strip().use() != use || (column.station() - arm.last()) * arm.direction() <= 0) {
         continue;
       }
       var at = column.at();
@@ -146,7 +146,7 @@ final class JunctionTravel {
     for (var arm : arms) {
       if (!connected.getOrDefault(arm, Set.of()).containsAll(arms)) {
         return election.stop(
-            arm.outside(),
+            arm.exit(),
             "The travel surface of "
                 + arm.road().name().text()
                 + " cannot reach every arm through the junction.");

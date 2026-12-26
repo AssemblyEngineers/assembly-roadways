@@ -433,7 +433,7 @@ final class RoadHistory {
     return meetings(meetings, types, clearance, Set.of());
   }
 
-  /// The settled placement includes any upper layers that are absent from the bare deck.
+  /// Only the participant's own solve knows which upper layers its rails or fittings occupy.
   RoadHandover meetings(
       RoadMeetings meetings, List<Element> types, int clearance, Set<Position> placed) {
     handover =

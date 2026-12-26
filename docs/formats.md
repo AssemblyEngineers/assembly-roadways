@@ -10,7 +10,7 @@ protections, queries and declared reads separately.
 | --- | --- | --- |
 | `detail` | AERD 1 and 2 | Roadways lowerer, solver and Studio |
 | Road's `solved` | AEUI 4 | Urban Infrastructure's `HostSlots` and Roadways |
-| Junction's `solved` | [AERJ 1](#junction-solution-aerj-1) | Roadways lowerer and solver |
+| Junction's `solved` | [AERJ 1 and 2](#junction-solution-aerj-1-and-2) | Roadways lowerer and solver |
 | `formation` | AEFM 1, 2 or 3 | Earthworks |
 | `data/stores/roadways/ground.aer` | AERG 1, 2, 3 or [4](ground-history.md#ground-catalog-aerg-4) | Roadways solver |
 | `data/stores/roadways/ground.aeground` | AEGS 4, 5 or 6 | Earthworks' `GroundHistory` |
@@ -261,14 +261,16 @@ Check all three solved members against the Engine's payload limits and the store
 the Engine's 64 MiB file and 256 MiB total limits. A size refusal names the limit and
 suggests splitting the road or site.
 
-## Junction solution, AERJ 1
+## Junction solution, AERJ 1 and 2
 
 A junction saves two implicit members. The primary member is `solved`, with
 the AERJ payload. The other is `formation`, with the Earthworks AEFM payload.
 Use the [encoding above](#encoding) and a maximum of 16 MiB for AERJ, including
 its checksum. Check the Engine's payload limits for both members.
 
-Read ASCII `AERJ`, version byte 1 and solver revision integer 1. Advance the
+Read ASCII `AERJ`, version byte 1 and solver revision integer 1, or version byte 2
+and solver revision integer 2. New solves write version 2. Read version 1 for
+history and drawings. A plan with version 1 needs a fresh solve. Advance the
 revision for a change in the answer on identical inputs. A layout change
 requires a new version and fixtures.
 
@@ -285,6 +287,7 @@ requires a new version and fixtures.
 | Columns | List of column records in signed x, z order |
 | Cells | List of AERD cell records in signed x, z, y order |
 | Claims | List of AERD claim records in signed x, z, y order |
+| Fittings | Version 2 only, list of fitting cells in signed x, z, y order |
 | End | CRC-32 |
 
 Require at least one named road and distinct road names. The geometry comes
@@ -322,7 +325,8 @@ height. On removal the column list is empty.
 
 Use the [road cell and claim rules](#records). Every column has a placement
 at each height from its base through its top. Each placement belongs to one
-such column and has a kit role name. Save the complete state resolved by the
+such column and has a kit role name. Version 2 also permits the separate
+fitting placements described below. Save the complete state resolved by the
 Engine, including default properties. Require the kit role's block and every
 explicit property to match. The lowerer gives the Engine the kit role as written
 so the registry supplies omitted defaults. A clear uses `clear` and targets air.
@@ -335,18 +339,52 @@ restorations and giving-back or owed claims. A claim at a placement or clear
 is held. Only the keeper publishes a claim. A held claim can lack a local
 write when a different participant builds the cell.
 
+### Fitting cells
+
+Version 2 adds a list after the claims. Use an empty list for a withdrawal
+or a junction with no fittings. Each entry describes one occupied cell.
+
+| Field | Encoding and meaning |
+| --- | --- |
+| Cell | Position of the placement, strictly above the column top |
+| Part | Kit part name |
+| Origin | Position one block above the finished walk or edge |
+| Turn | Byte 0 east, 1 south, 2 west or 3 north |
+| Offset | Unturned position relative to the origin, with x forward, y up and z right |
+
+Every placement above the deck top has exactly one such record. The cell's
+role names the kit paint at that offset. The origin must itself be an occupied
+cell at offset zero. The origin, part and turn identify a complete instance.
+Match all offsets against the current kit, including the role at each offset.
+Turn clockwise about the origin, so one turn maps (x, y, z) to (-z, y, x).
+Check the turned block and every explicitly written property against the
+resolved target. The lowerer supplies the turned explicit properties and the
+Engine supplies defaults. The worker also lowers the kit stamp and checks the
+result against the guarded blocks. Refuse unsupported directions or data.
+
+Fittings use the Roadways edge role. Their cells must be within the outline
+and site. Allow air gaps above the deck and between fitting layers. Each part
+must stand on its finished base, with any overhang above travel clearance.
+Check every cell against the other parts and the actual lanes. Keep original
+claims and guards at each occupied position, including overhangs, under the
+same handover rules as the deck. The outline alone decides which road columns
+are surrendered. Only the junction reads its kit and places these additional
+layers.
+
 Lower each saved cell once, in order, guarding with its predecessor block.
 Drive uses the Roadways surface role. Edge and walk use the edge role.
 A non-air restoration uses yielding ground. An air target removes the block.
 The junction has no host file, station or slot.
 
 Use `Formation.Builder` to pin every column at base minus one with
-`clearAbove` equal to the top minus that pin height plus `clear_over_road`.
+`clearAbove` equal to the highest occupied layer minus that pin height plus `clear_over_road`.
+Take the maximum of the deck top and every fitting cell in the column.
 Use no faces, openings, seals or spills. Check the decoded rows and expanded
 claims against the saved answer before proposing it or using its history.
 Read back the complete AERJ and verify its current inputs and formation.
-The [junction fixtures](fixtures/v1/junction/README.md) show a standing
-answer and a withdrawal.
+The [version 1 fixtures](fixtures/v1/junction/README.md) show a standing
+answer and a withdrawal. The [version 2 fixtures](fixtures/v2/junction/README.md)
+include a turned part with a gap below its overhang.
 
 ## Ground, AERG 1 to 3
 
