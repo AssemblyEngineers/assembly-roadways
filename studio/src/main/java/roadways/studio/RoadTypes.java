@@ -87,6 +87,10 @@ final class RoadTypes implements Contributions.ElementPictures {
     }
   }
 
+  List<String> names() {
+    return List.copyOf(sources.keySet());
+  }
+
   Source source(String name) {
     return sources.get(name);
   }
