@@ -9,10 +9,9 @@ final class RoadWater {
   private RoadWater() {}
 
   static boolean canReceive(BlockState state) {
-    return RoadCheck.air(state)
-        || (!state.property("type", "").equals("double")
-            && (state.property("waterlogged", "").equals("false")
-                || VanillaTraits.waterloggable().contains(state.block())));
+    return !state.property("type", "").equals("double")
+        && (state.property("waterlogged", "").equals("false")
+            || VanillaTraits.waterloggable().contains(state.block()));
   }
 
   /// A source can form over another source or over solid material. Flowing water, other fluids,
@@ -24,18 +23,43 @@ final class RoadWater {
     }
 
     var id = below.block();
-    if (id.equals("minecraft:bamboo")
-        || id.equals("minecraft:bamboo_sapling")
-        || id.equals("minecraft:cactus")) {
+    if (RoadMaterials.slenderSupport(id)) {
       return true;
     }
-    return !RoadCheck.air(below)
-        && !id.equals("minecraft:lava")
+    return !RoadMaterials.washesAway(below)
         && !VanillaTraits.foliage().contains(id)
-        && !id.equals("minecraft:vine")
-        && !id.endsWith("_torch")
         && !id.endsWith("_rail")
         && !id.equals("minecraft:rail");
+  }
+
+  /// A level-seven stream is spent sideways. Falling water has the strength of a full cell, and a
+  /// waterlogged block supplies a source only through an opening on that side.
+  static boolean feedsSide(BlockState state, String towardSource) {
+    var level = RoadCheck.waterLevel(state);
+    return level != null && !level.equals("7") && openFace(state, opposite(towardSource));
+  }
+
+  /// Water can fall from any level. A waterlogged part can hold it back with a closed underside.
+  static boolean feedsBelow(BlockState state) {
+    if (RoadCheck.waterLevel(state) == null) {
+      return false;
+    }
+    var id = state.block();
+    if (id.endsWith("_slab")) {
+      return state.property("type", "bottom").equals("top");
+    }
+    if (id.endsWith("_stairs")) {
+      return state.property("half", "bottom").equals("top");
+    }
+    if (id.endsWith("_trapdoor")) {
+      return state.property("open", "false").equals("true")
+          || state.property("half", "bottom").equals("top");
+    }
+    return !VanillaTraits.leaves().contains(id)
+        && !id.equals("minecraft:mangrove_roots")
+        && !id.endsWith("sculk_sensor")
+        && !id.equals("minecraft:sculk_shrieker")
+        && !id.endsWith("campfire");
   }
 
   /// The two blocks must share an open quarter of the face. Bits 0 and 1 are the lower pair, bits 2

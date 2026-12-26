@@ -300,7 +300,11 @@ final class RoadCheck {
                 + "Move the line out of the water or choose dry kit blocks.");
         return;
       }
-      if (waterLevel(after) == null && RoadWater.canReceive(after) && sourceStop(at, after)) {
+      if (waterLevel(after) != null) {
+        continue;
+      }
+      boolean flow = RoadMaterials.washesAway(after);
+      if (flow ? flowStop(at) : RoadWater.canReceive(after) && sourceStop(at, after)) {
         return;
       }
     }
@@ -317,6 +321,42 @@ final class RoadCheck {
         return;
       }
     }
+  }
+
+  /// A clear or washable block admits a stream from one open face. Check the finished blocks above
+  /// and beside it, preferring a known flow to an unknown cell elsewhere.
+  private boolean flowStop(Position at) {
+    var above = new Position(at.x(), at.y() + 1, at.z());
+    var top = finished(above);
+    if (top != null && RoadWater.feedsBelow(top)) {
+      return flowing(at);
+    }
+    Position unknown = top == null ? above : null;
+    for (var direction : DIRECTIONS) {
+      var neighbor = new Position(at.x() + direction.dx(), at.y(), at.z() + direction.dz());
+      var side = finished(neighbor);
+      if (side == null) {
+        if (unknown == null) {
+          unknown = neighbor;
+        }
+      } else if (RoadWater.feedsSide(side, direction.name())) {
+        return flowing(at);
+      }
+    }
+    if (unknown != null) {
+      missingCapture(unknown);
+      return true;
+    }
+    return false;
+  }
+
+  private boolean flowing(Position at) {
+    stop(
+        at,
+        KIT,
+        "Water would flow into this cell. Leave a solid block there or move the line "
+            + "away from the water.");
+    return true;
   }
 
   /// Count the known sources and the unknown open sides that could still supply one. An unknown

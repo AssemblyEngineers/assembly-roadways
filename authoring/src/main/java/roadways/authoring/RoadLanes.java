@@ -1,7 +1,6 @@
 package roadways.authoring;
 
 import earthworks.authoring.Line;
-import earthworks.authoring.VanillaTraits;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -141,35 +140,7 @@ final class RoadLanes {
   /// A paint tag cannot make a torch or a plant into a surface. The authoring API has no general
   /// collision query. Reject known non-bearing materials and allow unfamiliar blocks and steps.
   static boolean bearing(BlockState state) {
-    if (RoadCheck.air(state) || RoadCheck.openWater(state)) {
-      return false;
-    }
-    var id = state.block();
-    if (!id.startsWith("minecraft:")) {
-      return true;
-    }
-    return !VanillaTraits.foliage().contains(id)
-        && !id.endsWith("_torch")
-        && !id.endsWith("_rail")
-        && !id.endsWith("_button")
-        && !id.endsWith("_pressure_plate")
-        && switch (id) {
-          case "minecraft:lava",
-              "minecraft:torch",
-              "minecraft:rail",
-              "minecraft:vine",
-              "minecraft:fire",
-              "minecraft:soul_fire",
-              "minecraft:light",
-              "minecraft:structure_void",
-              "minecraft:powder_snow",
-              "minecraft:cobweb",
-              "minecraft:redstone_wire",
-              "minecraft:tripwire",
-              "minecraft:lever" ->
-              false;
-          default -> true;
-        };
+    return RoadMaterials.bearsLane(state);
   }
 
   Map<Position, Position> tops() {

@@ -77,6 +77,59 @@ class RoadCheckTest {
   }
 
   @Test
+  void cropsAndOtherNonBearingPlantsCannotFillALane() {
+    for (var plant :
+        List.of(
+            "wither_rose",
+            "grass",
+            "wheat",
+            "carrots",
+            "potatoes",
+            "beetroots",
+            "nether_wart",
+            "pitcher_crop",
+            "torchflower_crop",
+            "melon_stem",
+            "pumpkin_stem",
+            "attached_melon_stem",
+            "attached_pumpkin_stem",
+            "crimson_fungus",
+            "warped_fungus",
+            "crimson_roots",
+            "warped_roots",
+            "nether_sprouts",
+            "twisting_vines",
+            "twisting_vines_plant",
+            "weeping_vines",
+            "weeping_vines_plant",
+            "chorus_flower",
+            "chorus_plant",
+            "bamboo_sapling",
+            "mangrove_propagule")) {
+      parts.put(MIDDLE, part(SpatialClass.SURFACE, "paving", block(plant)));
+      stopped("lane surface breaks", MIDDLE, "type");
+    }
+  }
+
+  @Test
+  void aGateOrSnowLayerMustPresentAWalkingSurface() {
+    var gate = new BlockState("minecraft:oak_fence_gate", Map.of("open", "true"));
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "paving", gate));
+    stopped("lane surface breaks", MIDDLE, "type");
+
+    var closed = new BlockState("minecraft:oak_fence_gate", Map.of("open", "false"));
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "paving", closed));
+    passes();
+
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "paving", block("snow")));
+    stopped("lane surface breaks", MIDDLE, "type");
+
+    var packed = new BlockState("minecraft:snow", Map.of("layers", "8"));
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "paving", packed));
+    passes();
+  }
+
+  @Test
   void aPaintTagCannotTurnATorchIntoALane() {
     parts.put(MIDDLE, part(SpatialClass.SURFACE, "paving", block("torch")));
     stopped("lane surface breaks", MIDDLE, "type");
@@ -444,24 +497,128 @@ class RoadCheckTest {
   }
 
   @Test
-  void aClearBetweenSourcesRequiresSolidGroundOrASourceBelow() {
+  void anOpenClearCanFloodEvenWithoutSupportForANewSource() {
     var at = new Position(7, 64, 7);
     capture.put(at, block("dirt"));
     capture.put(new Position(7, 64, 6), WATER);
     capture.put(new Position(7, 64, 8), WATER);
     clears.add(new Form.Clear(new Box(at, at)));
 
-    passes();
-
-    capture.put(above(at, -1), WATER);
-    stopped("form a source", at, "kit");
+    stopped("Water would flow", at, "kit");
 
     capture.put(above(at, -1), block("stone"));
-    stopped("form a source", at, "kit");
+    stopped("Water would flow", at, "kit");
 
     var below = above(at, -1);
     clears.add(new Form.Clear(new Box(below, below)));
+    stopped("Water would flow", at, "kit");
+  }
+
+  @Test
+  void withdrawingAnOwnedBlockCanOpenACellToOneSource() {
+    var at = withdrawal();
+    var side = new Position(7, 64, 6);
+    capture.put(side, WATER);
+    stopped("Water would flow", at, "kit");
+
+    capture.put(side, block("dirt"));
     passes();
+
+    capture.put(above(at, 1), WATER);
+    stopped("Water would flow", at, "kit");
+  }
+
+  @Test
+  void flowingWaterFeedsAnOpeningOnlyWithStrengthLeftOrFromAbove() {
+    var at = withdrawal();
+    var side = new Position(7, 64, 6);
+    capture.put(side, new BlockState("minecraft:water", Map.of("level", "7")));
+    passes();
+
+    capture.put(side, new BlockState("minecraft:water", Map.of("level", "6")));
+    stopped("Water would flow", at, "kit");
+
+    capture.put(side, block("dirt"));
+    capture.put(above(at, 1), new BlockState("minecraft:water", Map.of("level", "7")));
+    stopped("Water would flow", at, "kit");
+
+    capture.put(above(at, 1), new BlockState("minecraft:water", Map.of("level", "8")));
+    stopped("Water would flow", at, "kit");
+  }
+
+  @Test
+  void aClosedWaterloggedFaceStopsOrdinaryFlow() {
+    var at = withdrawal();
+    var side = new Position(7, 64, 6);
+    capture.put(side, new BlockState("minecraft:mangrove_roots", Map.of("waterlogged", "true")));
+    capture.put(
+        above(at, 1),
+        new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true", "type", "bottom")));
+    passes();
+
+    capture.put(
+        above(at, 1),
+        new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true", "type", "top")));
+    stopped("Water would flow", at, "kit");
+
+    capture.put(above(at, 1), AIR);
+    capture.put(
+        side,
+        new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true", "type", "bottom")));
+    stopped("Water would flow", at, "kit");
+  }
+
+  @Test
+  void aChangedWashableTargetCanFloodButAnUnchangedOneIsOutsideTheEdit() {
+    var at = withdrawal();
+    clears.clear();
+    parts.put(at, part(SpatialClass.BODY, "edge", block("torch")));
+    capture.put(new Position(7, 64, 6), WATER);
+    stopped("Water would flow", at, "kit");
+
+    capture.put(at, block("torch"));
+    passes();
+
+    parts.put(at, part(SpatialClass.BODY, "edge", WALL));
+    passes();
+  }
+
+  @Test
+  void anOpenCellNeedsNeighborEvidenceButAKnownFlowWinsOverUnknowns() {
+    var at = withdrawal();
+    missing = above(at, 1);
+    stopped("capture is missing", missing, "line");
+
+    capture.put(new Position(7, 64, 6), WATER);
+    stopped("Water would flow", at, "kit");
+  }
+
+  @Test
+  void aDrySlabBetweenSourcesCannotGainWaterOverATorch() {
+    placeSlabBetweenSources();
+    capture.put(above(MIDDLE, -1), block("torch"));
+    passes();
+  }
+
+  /// A former deck block in a dry cell, boxed in on all four sides and supported from below.
+  private Position withdrawal() {
+    var at = new Position(7, 64, 7);
+    remove = true;
+    corners = List.of();
+    parts.clear();
+    capture.put(at, WALL);
+    own = Set.of(at);
+    capture.put(above(at, -1), block("stone"));
+    for (var side :
+        List.of(
+            new Position(6, 64, 7),
+            new Position(8, 64, 7),
+            new Position(7, 64, 6),
+            new Position(7, 64, 8))) {
+      capture.put(side, block("dirt"));
+    }
+    clears.add(new Form.Clear(new Box(at, at)));
+    return at;
   }
 
   @Test

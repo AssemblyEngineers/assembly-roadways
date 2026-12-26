@@ -348,6 +348,29 @@ class Roads(unittest.TestCase):
         self.assertIn("minecraft:gray_concrete", self.solve(stop=True))
         self.assertEqual(self.payloads("lane"), before)
 
+    def test_withdrawal_does_not_release_water_into_the_old_lane(self):
+        self.road([[12, 65, 20], [35, 65, 20]], 1, "narrow")
+        (self.site / "narrow.ae").write_text(
+            "road_type narrow { strips = [{ name = lane use = drive paint = asphalt }] }\n")
+        self.solve()
+        self.build(self.plan())
+        before = self.payloads("lane")
+        original = self.snapshot
+        self.road([], 1, "narrow", extra="remove = yes")
+        # The Engine flags the unsupported source above before the lowered-block check.
+        for water, reason in (((20, 65, 19), "Water would flow into this cell"),
+                              ((20, 66, 20), "leave minecraft:water unsupported")):
+            with self.subTest(source=water):
+                self.snapshot = original
+                capture = self.capture()
+                if water[1] == 65:
+                    for bank in ((19, 65, 19), (21, 65, 19), (20, 65, 18)):
+                        put(capture, bank, "dirt")
+                put(capture, water, "water", level="0")
+                self.save(capture)
+                self.assertIn(reason, self.solve(stop=True))
+                self.assertEqual(self.payloads("lane"), before)
+
     def test_empty_line_can_withdraw_a_built_road(self):
         self.road([[12, 65, 20], [35, 65, 20]])
         self.solve()
