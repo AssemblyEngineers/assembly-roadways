@@ -7,6 +7,7 @@ import tempfile
 
 from ae import plan
 from capture import planned_cells, save_capture
+from fixture_java import fixture_runtime
 from proof import terrain, real
 
 
@@ -39,4 +40,6 @@ def main(runtime, fixture):
 
 
 if __name__ == "__main__":
-    main(*(Path(arg).resolve() for arg in sys.argv[1:]))
+    runtime, fixture = (Path(arg).resolve() for arg in sys.argv[1:])
+    with fixture_runtime(runtime) as private:
+        main(private, fixture)

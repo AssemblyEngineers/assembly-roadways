@@ -1,6 +1,7 @@
 """Install a private offline site and exercise the worker, planner and ownership index."""
 
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -9,6 +10,7 @@ import tempfile
 
 from ae import accept, plan, run, solve_stale, solved_payload
 from capture import flat_ground, planned_cells, replay_with_tick, save
+from fixture_java import OPTIONS, fixture_runtime
 from runtime import ROOT, sha, validate_components, validate_runtime
 
 FIXTURE = ROOT / "fixture"
@@ -26,11 +28,11 @@ def install(runtime, target, earthworks, infrastructure, roadways, marker):
             "urban_infrastructure": infrastructure, "roadways": roadways,
             "roadways_fixture": marker}
     target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=target.parent) as folder:
+    with tempfile.TemporaryDirectory(dir=target.parent) as folder, fixture_runtime(runtime) as private:
         site = Path(folder) / "site"
         site.mkdir()
         shutil.copyfile(FIXTURE / "site.ae", site / "site.ae")
-        event = add(runtime / "ae", site, jars.values())
+        event = add(private / "ae", site, jars.values())
         lock = json.loads((site / "ae.lock").read_bytes())
         expected = {name: "sha256:" + sha(jar) for name, jar in jars.items()}
         if event["event"] != "finished" or lock["components"] != expected:
@@ -38,7 +40,7 @@ def install(runtime, target, earthworks, infrastructure, roadways, marker):
         if "urban_infrastructure" not in lock["libraries"]:
             raise AssertionError("Missing Urban Infrastructure type library")
         registry, snapshot = flat_ground(site)
-        empty = plan(runtime / "ae", site, ("--registry", registry, "--snapshot", snapshot))
+        empty = plan(private / "ae", site, ("--registry", registry, "--snapshot", snapshot))
         if planned_cells(empty):
             raise AssertionError("The empty fixture wrote cells")
         design = site / "site.ae"
@@ -79,6 +81,11 @@ def verify_allow_list(runtime, site, forbidden):
 
 def verify(runtime, target, forbidden):
     validate_runtime(runtime)
+    with fixture_runtime(runtime) as private:
+        verify_site(private, target, forbidden)
+
+
+def verify_site(runtime, target, forbidden):
     verify_allow_list(runtime, target, forbidden)
     with tempfile.TemporaryDirectory() as folder:
         site = Path(folder).resolve() / "site"
@@ -219,6 +226,7 @@ def build_snapshot(runtime, site, snapshot, plan_path):
     result = subprocess.run(
         [runtime / "jdk/bin/java", "--class-path", str(runtime / "lib/*"),
          ROOT / "tests/OfflineIndex.java", site, plan_path.name, str(tick)],
+        env={name: value for name, value in os.environ.items() if name not in OPTIONS},
         check=True, capture_output=True, text=True, timeout=120
     )
     return later, result.stdout.strip()

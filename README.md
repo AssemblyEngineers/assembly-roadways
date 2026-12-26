@@ -539,6 +539,50 @@ roads run in all six orders. A road that loses its entire deck gives `AE5007` fo
 setting no cells. A high pass without earthwork gives `AE4091` on the unsupported
 upper road. The task runs during `check`.
 
+Road tests run up to two cases at once, capped by Gradle's `--max-workers`.
+Use `-ProadWorkers=1` for serial execution or set a different positive limit.
+Each case copies the fixture into a private directory and removes it after the
+test. Pass comma-separated unittest names to `-ProadTests` to select cases.
+Repeated names run once. For example, run two cases in order with
+
+```sh
+./gradlew --max-workers=4 roadTest -ProadWorkers=1 \
+  -ProadTests=Roads.test_partial_capture,Roads.test_repeat_lowered_road_before_apply
+```
+
+The offline fixture, road, taper, junction, grid and terrain checks use a
+temporary copy of the Engine launcher. After clearing inherited Java options
+and the classpath, it sets `-XX:TieredStopAtLevel=1` for the CLI and its workers.
+GitHub runs on `refs/heads/main` use the installed launcher with standard
+optimization. The test harness also clears inherited options for the direct
+Java invocation that records offline receipts.
+
+To time the same cases against one installation, set `AE_RUNTIME` to the pinned
+runtime and run from the repository root.
+
+```sh
+./gradlew --max-workers=4 fixtureSite
+set -- Roads.test_partial_capture Roads.test_repeat_lowered_road_before_apply \
+  Roads.test_disjoint_roads_repeat_and_remove Roads.test_a_new_lane_takes_a_built_street_column
+for ref in refs/heads/main refs/heads/feature; do
+  for workers in 1 2; do
+    time env GITHUB_REF="$ref" python3 -E -B tests/roads.py "$AE_RUNTIME" build/fixture \
+      --workers "$workers" "$@"
+  done
+done
+```
+
+One local comparison used the pinned runtime and measured elapsed time and
+child process CPU time in seconds. The four cases produced identical SHA-256
+digests for all 21 files under `data/solved` and `data/stores` before cleanup.
+
+| JVM | Workers | Elapsed | Child CPU |
+| --- | ---: | ---: | ---: |
+| Standard | 1 | 38.03 | 153.39 |
+| Tier 1 | 1 | 53.45 | 73.28 |
+| Tier 1 | 2 | 27.07 | 72.31 |
+| Standard | 2 | 37.03 | 168.32 |
+
 Run `./gradlew --max-workers=4 :authoring:test` for the member-only meeting tests.
 They use 1,000 pairs of roads with varied widths, uses, ranks, slopes and directions.
 Each side solves independently and both must agree at every shared column.

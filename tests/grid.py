@@ -12,6 +12,7 @@ import unittest
 from ae import check_path, run, solve_stale, solved_payload
 from capture import save_capture
 from fixture import build_snapshot
+from fixture_java import fixture_runtime
 from gate_diff import Capture
 from gate_engine import accept_offer
 from gate_roads import LANES
@@ -226,5 +227,6 @@ class Grid(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    Grid.runtime, Grid.fixture = map(Path, sys.argv[1:3])
-    unittest.main(argv=[sys.argv[0], *sys.argv[3:]])
+    runtime, Grid.fixture = (Path(arg).resolve() for arg in sys.argv[1:3])
+    with fixture_runtime(runtime) as Grid.runtime:
+        unittest.main(argv=[sys.argv[0], *sys.argv[3:]])

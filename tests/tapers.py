@@ -5,6 +5,7 @@ import sys
 import unittest
 
 from capture import planned_cells
+from fixture_java import fixture_runtime
 import roads
 
 
@@ -209,7 +210,8 @@ road_type narrow {
 
 
 if __name__ == "__main__":
-    Tapers.runtime, Tapers.fixture = (Path(arg).resolve() for arg in sys.argv[1:3])
+    runtime, Tapers.fixture = (Path(arg).resolve() for arg in sys.argv[1:3])
     loader = unittest.TestLoader()
     loader.testMethodPrefix = "test_taper_"
-    unittest.main(argv=[sys.argv[0], *sys.argv[3:]], testLoader=loader)
+    with fixture_runtime(runtime) as Tapers.runtime:
+        unittest.main(argv=[sys.argv[0], *sys.argv[3:]], testLoader=loader)

@@ -12,6 +12,7 @@ import zlib
 
 from ae import ROAD_MEMBERS, ROAD_STORE, accept, run, solved_payload
 from capture import planned_cells
+from fixture_java import fixture_runtime
 from gate_meetings import connected
 import roads
 
@@ -405,7 +406,8 @@ road_type two_levels {
 
 
 if __name__ == "__main__":
-    Junctions.runtime, Junctions.fixture = (Path(arg).resolve() for arg in sys.argv[1:3])
+    runtime, Junctions.fixture = (Path(arg).resolve() for arg in sys.argv[1:3])
     loader = unittest.TestLoader()
     loader.testMethodPrefix = "test_junction_"
-    unittest.main(argv=[sys.argv[0], *sys.argv[3:]], testLoader=loader)
+    with fixture_runtime(runtime) as Junctions.runtime:
+        unittest.main(argv=[sys.argv[0], *sys.argv[3:]], testLoader=loader)
