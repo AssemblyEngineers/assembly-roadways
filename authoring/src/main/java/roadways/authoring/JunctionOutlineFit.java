@@ -104,6 +104,15 @@ final class JunctionOutlineFit {
     }
     for (var approach : meeting.approaches()) {
       var road = approach.road().deck();
+      if (!ring.square() && ring.walk() == 0 && ring.splitter() > 1 && axial(road)) {
+        // At the axial tip the center offset has a lane inward and open ground outward.
+        // Its two lateral neighbors are outside the circle at every integer radius.
+        throw fail(
+            road,
+            center,
+            "has a disconnected splitter at every radius. Set splitter to 1 or 0, "
+                + "add a sidewalk with walk and sidewalk, or use a square ring");
+      }
       long first = 0;
       long last = 0;
       for (var column : road.columns()) {
@@ -120,6 +129,11 @@ final class JunctionOutlineFit {
         throw fail(road, center, "has no room for lanes beside the splitter");
       }
     }
+  }
+
+  private boolean axial(RoadDeck road) {
+    return road.corners().stream().allMatch(at -> at.x() == center.x())
+        || road.corners().stream().allMatch(at -> at.z() == center.z());
   }
 
   private JunctionOutline fit(long outerRadius) {

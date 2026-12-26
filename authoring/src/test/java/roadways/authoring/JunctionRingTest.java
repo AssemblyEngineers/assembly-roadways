@@ -298,9 +298,9 @@ final class JunctionRingTest {
   }
 
   @Test
-  void tWithNoWalkAndEvenSplitterTracksBothTrafficSides() {
+  void tWithEvenSplitterTracksBothTrafficSides() {
     var roads = List.of(lane("west", at(-50, 0), at(50, 0)), lane("north", CENTER, at(0, -50)));
-    var type = design(ring(3, 3, 0, 2));
+    var type = design(ring(3, 3, 1, 2));
     var right = lay(type, roads);
     var left = lay(type, roads, 1, SITE, () -> false);
     assertEquals(3, right.arms().size());
@@ -310,7 +310,23 @@ final class JunctionRingTest {
     band(left, -7, -1, "ring_splitter", 65);
     assertEquals(Use.DRIVE, column(right, 7, 1).strip().use());
     assertEquals(Use.DRIVE, column(left, 7, -1).strip().use());
-    assertFalse(right.columns().stream().anyMatch(c -> c.strip().use() == Use.WALK));
+    band(right, 8, -1, "ring_splitter", 65);
+    band(right, 8, 0, "ring_splitter", 65);
+  }
+
+  @Test
+  void axialSplitterCannotJoinAcrossADiagonalAtAnyRadiusWithoutAWalk() {
+    var roads = List.of(lane("west", at(-40, 0), at(40, 0)), lane("north", CENTER, at(0, -40)));
+    for (int side : List.of(0, 1)) {
+      var failure =
+          assertThrows(
+              Refusal.class, () -> lay(design(ring(3, 3, 0, 2)), roads, side, SITE, () -> false));
+      assertTrue(failure.getMessage().contains("disconnected splitter at every radius"));
+      assertTrue(failure.getMessage().contains("Set splitter to 1 or 0"));
+    }
+    var narrow = lay(design(ring(3, 3, 0, 1)), roads);
+    band(narrow, 0, -8, "ring_splitter", 65);
+    assertFalse(narrow.columns().stream().anyMatch(c -> c.strip().use() == Use.WALK));
   }
 
   @Test
@@ -364,6 +380,16 @@ final class JunctionRingTest {
     assertEquals("median", column(outline, 32, 0).strip().name().text());
     assertEquals("west", column(outline, 0, 0).road().name().text());
     assertEquals(Use.DRIVE, column(outline, 32, 4).strip().use());
+  }
+
+  @Test
+  void recommendsTheFirstRadiusWithSeparatedMouthsAndConnectedEvenSplitters() {
+    var roads = crossing();
+    var failure = assertThrows(Refusal.class, () -> lay(design(ring(1, 2, 1, 2)), roads));
+    assertTrue(failure.getMessage().contains("least fitting ring radius is 2 blocks"));
+    var outline = lay(design(ring(2, 2, 1, 2)), roads);
+    band(outline, 6, 0, "ring_splitter", 65);
+    band(outline, 5, -1, "ring_splitter", 65);
   }
 
   @Test
