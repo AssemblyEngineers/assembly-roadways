@@ -7,6 +7,63 @@ tasks.jar { archiveFileName = 'studio.jar' }
 
 tasks.test {
     systemProperty 'java.awt.headless', 'true'
+    inputs.dir(rootProject.file('docs/fixtures/v1')).withPropertyName('roadDetails')
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir('src/main/java').withPropertyName('studioSources')
         .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+// The real host loads its module from the fixture's installed jar. Keep its application and
+// libraries off both the main and the normal test classpaths.
+def studio = rootProject.file(providers.gradleProperty('studioCheckout').getOrElse('../assembly-studio'))
+def lib = new File(studio, 'build/install/assembly-studio/lib')
+def host = files("$lib/assembly-studio.jar", "$lib/app.jar")
+def libraries = fileTree(lib) {
+    include '*.jar'
+    exclude 'assembly-studio.jar', 'app.jar', 'studio-api*.jar'
+}
+sourceSets { hostTest {} }
+dependencies {
+    hostTestImplementation rootProject.studioApi
+    hostTestImplementation platform('org.junit:junit-bom:6.1.3')
+    hostTestImplementation 'org.junit.jupiter:junit-jupiter'
+    hostTestRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    hostTestCompileOnly host
+    hostTestRuntimeOnly host, libraries
+}
+def available = {
+    if (host.files.every { it.isFile() }) return true
+    logger.lifecycle("Skipping Studio host checks. Run :installDist in the pinned Studio checkout and set -PstudioCheckout=path.")
+    false
+}
+tasks.named('compileHostTestJava') { onlyIf { available() } }
+
+def screenshots = layout.buildDirectory.dir('screenshots')
+def hostCheck = { Test task ->
+    task.group = 'verification'
+    task.dependsOn ':fixtureSite'
+    task.testClassesDirs = sourceSets.hostTest.output.classesDirs
+    task.classpath = sourceSets.hostTest.runtimeClasspath
+    task.useJUnitPlatform()
+    task.systemProperty 'java.awt.headless', 'true'
+    task.systemProperty 'java.io.tmpdir', task.temporaryDir.absolutePath
+    task.systemProperty 'roadways.site', rootProject.fixtureDirectory.get().asFile.absolutePath
+    task.systemProperty 'roadways.ae', new File(rootProject.runtimeDirectory, 'ae').absolutePath
+    task.systemProperty 'roadways.jar', rootProject.componentJar.get().asFile.absolutePath
+    task.systemProperty 'roadways.screenshots', screenshots.get().asFile.absolutePath
+    task.onlyIf { available() }
+    task.outputs.upToDateWhen { false }
+}
+tasks.register('studioDiscoveryTest', Test) {
+    hostCheck(it)
+    filter { includeTestsMatching '*DiscoveryTest' }
+}
+tasks.register('studioHostTest', Test) {
+    hostCheck(it)
+    filter { excludeTestsMatching '*ScreenshotTest' }
+}
+tasks.register('studioScreenshots', Test) {
+    hostCheck(it)
+    filter { includeTestsMatching '*ScreenshotTest' }
+    doFirst { screenshots.get().asFile.deleteDir() }
 }
