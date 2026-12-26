@@ -37,7 +37,7 @@ record RoadLine(
     checkCorners(road.name(), corners);
     List<Long> radii = radii(road, type, corners);
     Line line = lay(road.name(), corners, radii);
-    List<Position> walk = line.stations().stream().map(Path.Cell::at).toList();
+    List<Position> walk = walk(road.name(), corners, radii, line);
     List<Integer> stations = locate(road.name(), corners, radii, walk);
 
     var result = new RoadLine(road.name(), corners, radii, line, walk, stations);
@@ -188,6 +188,35 @@ record RoadLine(
     }
   }
 
+  /// The path may fit its tangents but undo too many cells when walked. On failure, find the first
+  /// turn whose outgoing leg causes the walk to fail.
+  private static List<Position> walk(
+      Name road, List<Position> corners, List<Long> radii, Line line) {
+    try {
+      return line.stations().stream().map(Path.Cell::at).toList();
+    } catch (IllegalArgumentException unfit) {
+      for (int i = 1; i < corners.size() - 1; i++) {
+        try {
+          prefix(corners, radii, i + 1);
+        } catch (IllegalArgumentException fault) {
+          throw folded(road, corners, i, fault);
+        }
+      }
+      throw new Refusal(
+          new StopSubject(road, LINE),
+          corners.getFirst(),
+          "The line cannot be walked. " + unfit.getMessage() + ".");
+    }
+  }
+
+  private static Refusal folded(
+      Name road, List<Position> corners, int i, IllegalArgumentException fault) {
+    return new Refusal(
+        new StopSubject(road, LINE, i),
+        corners.get(i),
+        "The line cannot be walked at corner " + (i + 1) + ". " + fault.getMessage() + ".");
+  }
+
   /// A rounded corner uses the carrier's station rule. For a sharp corner the prefix must survive
   /// the next leg, even when an earlier pass already visited the same column.
   private static List<Integer> locate(
@@ -197,12 +226,16 @@ record RoadLine(
     for (int i = 1; i < corners.size(); i++) {
       int previous = stations.getLast();
       int station;
-      if (i == corners.size() - 1) {
-        station = walk.size() - 1;
-      } else if (radii.get(i) > 0 && turn(corners, i)) {
-        station = SteppedHeights.cornerStation(walk, corners, radii, i, previous);
-      } else {
-        station = sharpStation(corners, radii, walk, i);
+      try {
+        if (i == corners.size() - 1) {
+          station = walk.size() - 1;
+        } else if (radii.get(i) > 0 && turn(corners, i)) {
+          station = SteppedHeights.cornerStation(walk, corners, radii, i, previous);
+        } else {
+          station = sharpStation(corners, radii, walk, i);
+        }
+      } catch (IllegalArgumentException fault) {
+        throw folded(road, corners, i, fault);
       }
 
       if (station <= previous) {
@@ -219,9 +252,7 @@ record RoadLine(
   /// The last station of the walk ending here. A fold can undo a part of this walk.
   private static int sharpStation(
       List<Position> corners, List<Long> radii, List<Position> walk, int i) {
-    var prefixRadii = new ArrayList<>(radii.subList(0, i));
-    prefixRadii.add(0L);
-    List<Path.Cell> prefix = new Line(corners.subList(0, i + 1), prefixRadii).stations();
+    List<Path.Cell> prefix = prefix(corners, radii, i);
     if (prefix.size() > walk.size()) {
       return -1;
     }
@@ -231,6 +262,13 @@ record RoadLine(
       }
     }
     return prefix.size() - 1;
+  }
+
+  /// Walk up to a written corner, ending there without rounding it.
+  private static List<Path.Cell> prefix(List<Position> corners, List<Long> radii, int end) {
+    var prefixRadii = new ArrayList<>(radii.subList(0, end));
+    prefixRadii.add(0L);
+    return new Line(corners.subList(0, end + 1), prefixRadii).stations();
   }
 
   /// Compare exact fractions on the drawn grade, before moving steps. The height difference and
@@ -315,8 +353,8 @@ record RoadLine(
     return List.copyOf(stations);
   }
 
-  /// A host cannot come back within its width at another height. A single bend can reverse x or z
-  /// without returning over the road, as when a slant turns from southeast to southwest.
+  /// An exact revisit at another height always conflicts. For nearby stations use the carrier's
+  /// one-pass rule. A bend may reverse x or z without returning over the road.
   private void checkReturns(List<Position> stations, long width) {
     if (corners.stream().allMatch(corner -> corner.y() == corners.getFirst().y())) {
       return;
@@ -362,8 +400,7 @@ record RoadLine(
       if (here.y() != there.y()
           && Math.abs(here.x() - there.x()) <= width
           && Math.abs(here.z() - there.z()) <= width
-          && (distance(here, there) == 0
-              || (turns[i - 1] - turns[j] > 1 && i - j > distance(here, there)))) {
+          && (distance(here, there) == 0 || (i - j > 2 * width && turns[i - 1] - turns[j] > 1))) {
         throw new Refusal(
             new StopSubject(road, LINE),
             between(there, here),
