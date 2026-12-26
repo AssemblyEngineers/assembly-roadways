@@ -1,11 +1,7 @@
 package roadways.authoring;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
-import java.util.Properties;
 import org.assemblyengine.authoring.api.Axis;
 import org.assemblyengine.authoring.api.Handle;
 import org.assemblyengine.authoring.api.SequenceGesture;
@@ -22,23 +18,10 @@ final class RoadTool implements Tool {
   static final int MAX_CORNERS = 1024;
 
   /// The initial surface and turn size belong to the drawing preset.
-  record Preset(Name type, long width, long turnRadius) {
-    static Preset load() {
-      var data = new Properties();
-      try (var stream =
-          Objects.requireNonNull(RoadTool.class.getResourceAsStream("new-road.properties"))) {
-        data.load(stream);
-      } catch (IOException failure) {
-        throw new UncheckedIOException(failure);
-      }
-      return new Preset(
-          new Name(data.getProperty("type")),
-          Long.parseLong(data.getProperty("width")),
-          Long.parseLong(data.getProperty("turnRadius")));
-    }
-  }
+  record Preset(Name type, long width, long turnRadius) {}
 
-  private final Preset preset = Preset.load();
+  // The isolated authoring loader exposes classes only. The type itself lives in the library.
+  private static final Preset PRESET = new Preset(new Name("std_lane"), 7, 4);
 
   static ToolDeclaration declaration() {
     var road = new Name("road");
@@ -55,7 +38,7 @@ final class RoadTool implements Tool {
 
   @Override
   public Session scratch(Name kind, Name element) {
-    return new RoadDrawing(preset);
+    return new RoadDrawing(PRESET);
   }
 
   @Override
