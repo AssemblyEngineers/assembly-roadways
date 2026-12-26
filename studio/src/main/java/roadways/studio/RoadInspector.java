@@ -6,11 +6,13 @@ import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.geom.Path2D;
 import java.util.List;
-import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
+import javax.swing.JViewport;
+import javax.swing.SwingUtilities;
+import javax.swing.text.View;
 import org.assemblyengine.studio.api.Contributions.Picture;
 import org.assemblyengine.studio.api.Jobs;
 import org.assemblyengine.studio.api.StudioContext;
@@ -34,7 +36,7 @@ final class RoadInspector extends JPanel {
     this.context = context;
     this.tokens = context.tokens();
     this.solves = solves;
-    setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
+    setLayout(null);
     setOpaque(false);
     setVisible(false);
   }
@@ -55,8 +57,8 @@ final class RoadInspector extends JPanel {
     refresh();
   }
 
-  void openType() {
-    if (editor == null) editor = new TypeEditor(context, road, this::closeType);
+  void openType(List<String> types) {
+    if (editor == null) editor = new TypeEditor(context, road, types, this::closeType);
     refresh();
     editor.focus();
   }
@@ -95,7 +97,7 @@ final class RoadInspector extends JPanel {
       line(
           "Minimum radius "
               + road.limit("min_radius", "0")
-              + " blocks · Maximum grade "
+              + " blocks\nMaximum grade "
               + road.limit("max_grade", "1/6"),
           "text-secondary");
     }
@@ -202,15 +204,65 @@ final class RoadInspector extends JPanel {
     area.setFocusable(false);
     area.setLineWrap(true);
     area.setWrapStyleWord(true);
-    area.setSize(
-        Math.max(1, getWidth() > 0 ? getWidth() : tokens.size("dock-properties-min-width")),
-        Short.MAX_VALUE);
     addRow(area);
   }
 
   private void addRow(JComponent row) {
     row.setAlignmentX(Component.LEFT_ALIGNMENT);
     add(row);
+  }
+
+  /// The Inspector measures this section before it lays out the scrolling form. Wrap every sentence
+  /// at the available width and keep the diagram and editor at their natural heights.
+  @Override
+  public Dimension getPreferredSize() {
+    int width = availableWidth();
+    return new Dimension(width, heightAt(width, false));
+  }
+
+  @Override
+  public Dimension getMinimumSize() {
+    return new Dimension(0, getPreferredSize().height);
+  }
+
+  @Override
+  public Dimension getMaximumSize() {
+    return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
+  }
+
+  private int availableWidth() {
+    var viewport = (JViewport) SwingUtilities.getAncestorOfClass(JViewport.class, this);
+    if (viewport != null && viewport.getWidth() > 0) {
+      int width = viewport.getWidth();
+      for (var parent = getParent(); parent != viewport; parent = parent.getParent()) {
+        var insets = parent.getInsets();
+        width -= insets.left + insets.right;
+      }
+      return Math.max(1, width);
+    }
+    return getWidth() > 0 ? getWidth() : tokens.size("dock-properties-min-width");
+  }
+
+  @Override
+  public void doLayout() {
+    heightAt(Math.max(1, getWidth()), true);
+  }
+
+  private int heightAt(int width, boolean layout) {
+    int y = 0;
+    for (var row : getComponents()) {
+      if (y > 0) y += tokens.size("space-4");
+      int height = row.getPreferredSize().height;
+      if (row instanceof JTextArea area) {
+        var root = area.getUI().getRootView(area);
+        var insets = area.getInsets();
+        root.setSize(Math.max(1, width - insets.left - insets.right), Float.MAX_VALUE);
+        height = (int) Math.ceil(root.getPreferredSpan(View.Y_AXIS)) + insets.top + insets.bottom;
+      }
+      if (layout) row.setBounds(0, y, width, height);
+      y += height;
+    }
+    return y;
   }
 
   /// A theme-aware rendering of the same artwork Studio uses in the type picker.

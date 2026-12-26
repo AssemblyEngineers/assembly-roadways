@@ -4,6 +4,7 @@ import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.util.List;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
@@ -21,15 +22,18 @@ final class TypeEditor extends JPanel {
   private final JTextArea message = new JTextArea();
   private final ProposedEdits edits;
 
-  TypeEditor(StudioContext context, RoadSelection road, Runnable close) {
+  TypeEditor(StudioContext context, RoadSelection road, List<String> types, Runnable close) {
     super(new BorderLayout());
     this.road = road;
     edits = context.proposedEdits();
     var type = road.type();
     var tokens = context.tokens();
     setOpaque(false);
+    add(chooser(types), BorderLayout.NORTH);
     source.setText(type.block().source());
     source.setEditable(!type.shipped());
+    source.setLineWrap(true);
+    source.setWrapStyleWord(true);
     source.setFont(tokens.type("code-small"));
     source.setForeground(tokens.color("text-primary"));
     source.setBackground(tokens.color("surface-editor"));
@@ -40,6 +44,7 @@ final class TypeEditor extends JPanel {
     var controls = new JPanel(new BorderLayout());
     controls.setOpaque(false);
     message.setOpaque(false);
+    message.setRows(3);
     message.setEditable(false);
     message.setLineWrap(true);
     message.setWrapStyleWord(true);
@@ -57,6 +62,7 @@ final class TypeEditor extends JPanel {
     var buttons = new JPanel(new FlowLayout(FlowLayout.LEADING, tokens.size("space-4"), 0));
     buttons.setOpaque(false);
     var review = new JButton(type.shipped() ? "Copy type" : "Review changes");
+    review.setToolTipText("Save all design files before reviewing changes.");
     review.addActionListener(_ -> review());
     buttons.add(review);
     var dismiss = new JButton("Close");
@@ -64,6 +70,29 @@ final class TypeEditor extends JPanel {
     buttons.add(dismiss);
     controls.add(buttons, BorderLayout.SOUTH);
     add(controls, BorderLayout.SOUTH);
+  }
+
+  /// Studio's generic element picker includes other kinds. This list only offers road types.
+  private JPanel chooser(List<String> types) {
+    var row = new JPanel(new BorderLayout());
+    row.setOpaque(false);
+    var choices = new JComboBox<>(types.toArray(String[]::new));
+    choices.getAccessibleContext().setAccessibleName("Choose road type");
+    choices.setSelectedItem(road.type().block().name());
+    var use = new JButton("Use type");
+    use.setEnabled(false);
+    use.setToolTipText("Save all design files before reviewing a type change.");
+    choices.addActionListener(
+        _ -> use.setEnabled(!road.type().block().name().equals(choices.getSelectedItem())));
+    use.addActionListener(_ -> {
+      String type = (String) choices.getSelectedItem();
+      edits.review(
+          new ProposedEdits.Proposal(
+              "Use " + type + " for " + road.name(), List.of(reassign(road, type))));
+    });
+    row.add(choices, BorderLayout.CENTER);
+    row.add(use, BorderLayout.EAST);
+    return row;
   }
 
   void focus() {
@@ -108,18 +137,23 @@ final class TypeEditor extends JPanel {
   }
 
   /// Guard the entire road file, including unsaved changes. Keep comments and strings untouched.
-  static ProposedEdits.Proposal copy(RoadSelection road, String name) {
+  private static ProposedEdits.Replace reassign(RoadSelection road, String name) {
     var reference = road.fields().get("type");
     String old = road.text();
     String next = old.substring(0, reference.start()) + name + old.substring(reference.end());
+    return new ProposedEdits.Replace(road.file(), old, next);
+  }
+
+  static ProposedEdits.Proposal copy(RoadSelection road, String name) {
+    var replacement = reassign(road, name);
     var block = road.type().block();
     String source = block.source();
     String header = source.substring(0, block.body().start() - block.start());
     int at = header.lastIndexOf(block.name());
     String copy = source.substring(0, at) + name + source.substring(at + block.name().length());
-    String text = next.stripTrailing() + "\n\n" + copy + "\n";
+    String text = replacement.text().stripTrailing() + "\n\n" + copy + "\n";
     return new ProposedEdits.Proposal(
         "Copy " + block.name() + " for " + road.name(),
-        List.of(new ProposedEdits.Replace(road.file(), old, text)));
+        List.of(new ProposedEdits.Replace(road.file(), replacement.expectedText(), text)));
   }
 }
