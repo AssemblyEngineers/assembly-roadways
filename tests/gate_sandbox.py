@@ -64,6 +64,7 @@ class Sandbox:
         self.claimed = False
         self.creating = False
         self.run_id = None
+        self.mode = SETTINGS["MODE"]
 
     def docker(self, *args):
         env = os.environ.copy()
@@ -118,7 +119,7 @@ class Sandbox:
         return {"gate": {"key": self.key, "port": SYNC, "sandbox": True,
                          "sites": [str(PRIVATE / "site")]}}
 
-    def create(self, runtime, mod, world, run_id):
+    def create(self, runtime, mod, world, run_id, *, walk=False):
         """Docker reserves the fixed name atomically. A collision leaves the other server alone."""
         for port in PORTS.values():
             with socket.socket() as probe:
@@ -140,7 +141,9 @@ class Sandbox:
                 "--env-file", str(PRIVATE / "rcon.env")]
         generator = {"biome": world["biome"], "layers": [
             {"height": layer["height"], "block": layer["block"]} for layer in world["layers"]]}
-        settings = {**SETTINGS, "SEED": str(world["seed"]), "GENERATOR_SETTINGS": json.dumps(generator)}
+        self.mode = "adventure" if walk else SETTINGS["MODE"]
+        settings = {**SETTINGS, "MODE": self.mode, "SEED": str(world["seed"]),
+                    "GENERATOR_SETTINGS": json.dumps(generator)}
         for key, value in settings.items():
             args.extend(["--env", f"{key}={value}"])
         for port, number in PORTS.items():
@@ -190,6 +193,15 @@ class Sandbox:
                 [cx, cz] not in forced for cx in range(x, end_x) for cz in range(z, end_z)):
             raise ValueError("Server did not disable random ticks and load the capture")
         return settings
+
+    def visitor_mode(self):
+        """Read just the two visitor settings after the server has applied its configuration."""
+        self.inspect()
+        names = "^(gamemode|force-gamemode)="
+        settings = self.docker("exec", self.identity, "grep", "-E", names, "/data/server.properties")
+        if sorted(settings.splitlines()) != ["force-gamemode=true", "gamemode=" + self.mode]:
+            raise ValueError("The sandbox did not enable the requested visitor mode")
+        return self.mode
 
     def info(self):
         self.inspect()
