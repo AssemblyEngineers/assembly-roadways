@@ -173,6 +173,9 @@ final class JunctionCheck {
     }
     var kit = problem.element().kitOrDefault(RoadSurface.KIT);
     var forms = new ArrayList<Form>();
+    if (outline.style().ring() != null) {
+      requireRingRoles(outline, kit);
+    }
     for (var mark : outline.style().marks()) {
       limit.poll();
       if (!kit.hasRole(mark.paint())) {
@@ -225,6 +228,48 @@ final class JunctionCheck {
       }
     }
     return null;
+  }
+
+  /// Check every declared band even when every cell of a curb or sidewalk is open at a mouth. The
+  /// road list is also the source of the indices in the saved column table.
+  private void requireRingRoles(JunctionOutline outline, Kit kit) {
+    var ring = outline.style().ring();
+    requireRole(kit, ring.paint());
+    requireRole(kit, ring.curb());
+    ring.sidewalk().ifPresent(role -> requireRole(kit, role));
+    for (var strip : ring.island()) {
+      limit.poll();
+      requireRole(kit, strip.paint());
+    }
+    var names = new HashSet<Name>();
+    for (var arm : outline.arms()) {
+      limit.poll();
+      if (names.add(arm.road().name())) {
+        for (var strip : arm.road().strips()) {
+          limit.poll();
+          requireRole(kit, strip.paint());
+        }
+        requireRole(kit, arm.road().stepRole());
+      }
+    }
+    if (names.size() != detail.roads().size() || !names.containsAll(detail.roads())) {
+      throw JunctionOutline.stop(detail.name(), detail.center(), "The ring omits a named road.");
+    }
+    var site = problem.bounds();
+    for (var surface : columns.values()) {
+      limit.poll();
+      var at = surface.source.at();
+      if (!JunctionOutline.inside(site, at) || surface.top() > site.max().y()) {
+        throw JunctionOutline.stop(detail.name(), at, "A ring column leaves the site.");
+      }
+    }
+  }
+
+  private void requireRole(Kit kit, Name role) {
+    if (!kit.hasRole(role)) {
+      throw JunctionOutline.stop(
+          detail.name(), detail.center(), "The junction kit lacks role " + role.text() + ".");
+    }
   }
 
   private Map<Position, Part> layers(Kit kit) {
