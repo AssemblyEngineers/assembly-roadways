@@ -40,6 +40,41 @@ class RoadHostTest {
   }
 
   @Test
+  void recoversTheInspectorAfterAnInvalidLimitInTheOpenRoad() throws Exception {
+    try (var window = new RoadWindow(temporary, Theme.DARK)) {
+      draw(window, true);
+      var area =
+          edt(() -> {
+            var editor = window.view.editorPanel().tabOfFile(Path.of("roads.ae")).editor;
+            return (javax.swing.text.JTextComponent) editor.component().getViewport().getView();
+          });
+      String source = edt(area::getText);
+      SwingUtilities.invokeAndWait(
+          () -> area.setText(source.replace("width = 7", "width = 7\n  max_grade = []")));
+      window.await(
+          () ->
+              find(
+                      window.view.elementInspector(),
+                      JTextArea.class,
+                      text -> text.getText().contains("Check minimum radius"))
+                  != null,
+          "the malformed limit warning");
+      SwingUtilities.invokeAndWait(() -> area.setText(source));
+      window.await(
+          () ->
+              find(
+                      window.view.elementInspector(),
+                      JTextArea.class,
+                      text -> text.getText().contains("Maximum grade"))
+                  != null,
+          "the repaired limits");
+      window.choose("Type", action("type"));
+      namedButton(window, "Copy type");
+      assertTrue(edt(() -> window.view.unavailableReason(action("solve")) == null));
+    }
+  }
+
+  @Test
   void drawsWithThePointer() throws Exception {
     try (var window = new RoadWindow(temporary, Theme.DARK)) {
       draw(window, false);

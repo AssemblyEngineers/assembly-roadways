@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
@@ -70,8 +69,7 @@ class RoadSolvesTest {
         fingerprint == null
             ? null
             : new RoadSelection.Saved(0, List.of(), Optional.empty(), fingerprint);
-    return new RoadSelection(
-        "lane", "roads.ae", "", Map.of(), null, Optional.empty(), state, saved);
+    return new RoadSelection("lane", "roads.ae", "", null, null, null, state, saved);
   }
 
   /// A terminal job with no summary can still propose an acceptance decision.
