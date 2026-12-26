@@ -58,6 +58,8 @@ final class MeetingCheck {
   private final Map<Name, Map<Position, Deck>> approaches = new LinkedHashMap<>();
   private final Map<Position, List<Deck>> joins = new LinkedHashMap<>();
   private final Map<Name, Element> roadPeers = new LinkedHashMap<>();
+  private final Set<Name> driveRoads = new HashSet<>();
+  private final long clear;
 
   MeetingCheck(
       Problem problem,
@@ -75,6 +77,13 @@ final class MeetingCheck {
     this.restoration = restoration;
     this.vegetation = vegetation;
     this.localSurface = localSurface;
+    if (lanes.footprint().values().stream().anyMatch(RoadLanes.Strip::drive)) {
+      driveRoads.add(road);
+    }
+    clear =
+        problem
+            .setting(new Name("urban_infrastructure"), new Name("clear_over_road"))
+            .integerOrDefault();
   }
 
   /// A column table has exactly one entry per designed column, including every loss.
@@ -106,10 +115,6 @@ final class MeetingCheck {
       writes.computeIfAbsent(plan(at), _ -> new ArrayList<>()).add(at);
     }
     var rank = rank(problem.named(problem.element().element(TYPE)));
-    long clear =
-        problem
-            .setting(new Name("urban_infrastructure"), new Name("clear_over_road"))
-            .integerOrDefault();
     for (var entry : records.entrySet()) {
       var column = entry.getKey();
       var target =
@@ -202,6 +207,9 @@ final class MeetingCheck {
       return stepFailure;
     }
     approaches.put(peer.name(), columns);
+    if (footprint.values().stream().anyMatch(RoadLanes.Strip::drive)) {
+      driveRoads.add(peer.name());
+    }
     for (var entry : columns.entrySet()) {
       peers.computeIfAbsent(entry.getKey(), _ -> new ArrayList<>()).add(entry.getValue());
     }
@@ -435,6 +443,56 @@ final class MeetingCheck {
         && road.equals(winner.road())
         && at.y() >= winner.base().y()
         && at.y() <= top(column).y();
+  }
+
+  /// Find the route whose headroom contains this layer, including a separate passing deck or a peer
+  /// that remains after this road moves away. Count the actual step above a raised strip.
+  Position clearanceBase(Position at) {
+    var column = plan(at);
+    var winner = winners.get(column);
+    if (winner != null && needsClearance(winner) && aboveDeck(at, clearanceTop(winner))) {
+      return winner.base();
+    }
+    var nearby = peers.getOrDefault(column, List.of());
+    for (var candidate : nearby) {
+      if (needsClearance(candidate)
+          && !joins.getOrDefault(column, List.of()).contains(candidate)
+          && winsAmongPeers(candidate, nearby)
+          && aboveDeck(at, candidate.top())) {
+        return candidate.base();
+      }
+    }
+    return null;
+  }
+
+  /// Where there is no drive strip, the walk itself is the route. A curb or a sidewalk beside a
+  /// drive does not reserve the lane's headroom.
+  private boolean needsClearance(Deck deck) {
+    return deck.strip().drive() || deck.strip().use() == 2 && !driveRoads.contains(deck.road());
+  }
+
+  /// A local walk can have its own step even though the drive tops omit this strip.
+  private Position clearanceTop(Deck deck) {
+    var top = top(plan(deck.base()));
+    if (!road.equals(deck.road()) || deck.strip().drive()) {
+      return top;
+    }
+    var step = new Position(top.x(), top.y() + 1, top.z());
+    var cell = cells.get(step);
+    return surface(cell, deck.strip(), false)
+            && cell.part().orElseThrow().tag().equals(deck.strip().step())
+        ? step
+        : top;
+  }
+
+  private boolean aboveDeck(Position at, Position top) {
+    return at.y() > top.y() && at.y() - top.y() <= clear;
+  }
+
+  /// A continued plant clear needs the same captured vegetation and any explicit guard.
+  boolean guardedVegetation(Position at, BlockState original) {
+    return original.equals(evidence.guardedClears().getOrDefault(at, original))
+        && vegetation.test(at, original);
   }
 
   boolean joins(Position at, Name name) {

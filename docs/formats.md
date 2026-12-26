@@ -436,7 +436,10 @@ With no other entries the result is the exact output of `GroundHistory.encode`.
    a block. A protection that allows A can still exclude B. The Engine's
    `Problem.protections()` returns the exclusions for this target only.
    When no participant covers an elevation, only the keeper omits it and emits the
-   restoration. If a peer's changed height or kit could affect an upper layer, keep
+   restoration. Keep an upper plant half clear while its lower half remains covered.
+   Check a retired layer against the winning lane's clearance, or the walking
+   surface on a road without a drive strip. If restoring the original would block
+   that space, require a fitted cut for dry ground or change the line. If a peer's changed height or kit could affect an upper layer, keep
    that layer until the peer has solved its actual footprint. If the winning road
    drops a layer it formerly wrote, and the keeper is another road, name that keeper
    for a final solve. The writer's new footprint excludes the layer. Every later job
@@ -467,7 +470,10 @@ For each selected write in the encoded AEGS, find the claim from
 present. Otherwise keep the existing keeper and mark the entry dormant. A new
 write has its first keeper. A keeper survives until its saved write disappears
 from the encoded history or an explicit handover succeeds. A claim disappearing
-alone never releases the keeper.
+alone never releases the keeper. If the original is already visible but a different
+member still lists an unapplied placement, keep the exact write dormant and record
+the superseded footprint. Solve that writer to withdraw the placement, then solve
+the keeper again to release the record.
 
 Rebuild the current keeper's claims from the resulting records, including cells
 outside its selection. For each position whose keeper is this road, take the
@@ -578,13 +584,15 @@ the cell updates the actual target in the common history. It writes no duplicate
 formation claim. When the keeper goes away, transfer the record to the winning road
 without changing the original. For each covered cell whose keeper has `remove = yes`,
 both the departing keeper and the winner choose the same successor from the current
-members and types. Whichever solves first updates the keeper in the catalog. The winner
+members and types. If the winner has no accepted row, solve it first. Otherwise
+whichever solves first updates the keeper in the catalog. The winner
 publishes the claim on its solve, and the departing road excludes it on its solve.
 Keep the departing element in the design during this exchange.
 
 For a rename, add the replacement under its new name and set `remove = yes` on the old
-one. For removal alone set the same flag. Solve the old name while it is still present,
-then solve the successor and any affected earthworks. The old name still answers ownership
+one. Solve the new name first so its accepted row can receive the original. Solve the
+old name while it is still present, then solve the successor again and any affected
+earthworks. For removal alone set the same flag and solve the departing road. The old name still answers ownership
 queries until the plan is applied. A new name has no `ownBlocks` evidence. Verify the
 successor's claim, apply the reviewed plan and check the result before deleting the old
 element. Keep the old name while any restoration or debt waits. Once the old name has

@@ -2433,7 +2433,9 @@ class RoadCheckTest {
     var street = builtStreet();
     capture.put(rail, WALL);
     builders.put(rail, new Builder(street, false));
-    witnesses.put(rail, held("street", "street", WALL, true));
+    witnesses.put(
+        rail,
+        new RoadMeeting.Witness(street, street, AIR, WALL, AIR, null, null, null, null, true));
     passes();
 
     clears.add(new Form.Clear(new Box(rail, rail)));
@@ -2442,6 +2444,173 @@ class RoadCheckTest {
     clears.clear();
     builders.remove(rail);
     stopped("blocks the lane", rail, "type");
+  }
+
+  @Test
+  void aRetiredSidewalkCannotReturnDirtAboveTheIncomingLane() {
+    var street = builtStreet();
+    var upper = above(MIDDLE, 1);
+    witnesses.put(upper, held("street", "street", WALL, true));
+    capture.put(upper, WALL);
+    builders.put(upper, new Builder(street, false));
+    stopped("blocks the lane", upper, "type");
+
+    capture.remove(upper);
+    builders.remove(upper);
+    stopped("blocks the lane", upper, "type");
+
+    fitted = List.of(new Name("grading"));
+    rows = List.of(new Formation.Row(2, 7, 64, 1, 0));
+    stopped("blocks the lane", upper, "type");
+    rows = List.of(new Formation.Row(2, 7, 63, 1, 0));
+    stopped("blocks the lane", upper, "type");
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    passes();
+
+    peerRoads.clear();
+    stopped("blocks the lane", upper, "type");
+    crossing("street", 1, 0, 0, 64);
+
+    capture.put(upper, WALL);
+    builders.put(upper, new Builder(street, false));
+    passes();
+    builders.put(upper, new Builder(new Name("house"), false));
+    stopped("blocks the lane", upper, "type");
+  }
+
+  @Test
+  void theKeeperChecksTheWinningLaneEvenWhenItsOwnStripIsASidewalk() {
+    var upper = above(MIDDLE, 1);
+    crossing("avenue", 0, 1, 0, 64);
+    report("avenue");
+    strips = List.of(strip("walk", 2, 0, 1));
+    parts.clear();
+    var dirt = block("dirt");
+    var earth = new Role(new RoleName("roadways:earth"), SpatialClass.EARTH, Scope.UNSCOPED);
+    parts.put(upper, Part.earth(earth, "restore", dirt, Firmness.YIELDING));
+    capture.put(upper, WALL);
+    own = Set.of(upper);
+    witnesses.put(upper, held("road", "road", WALL, true));
+    claims = List.of(claim(upper, dirt, Formation.Holding.GIVING_BACK));
+    stopped("blocks the lane", upper, "type");
+
+    fitted = List.of(new Name("grading"));
+    passes();
+    fitted = List.of();
+    clearHeight = 0;
+    passes();
+    clearHeight = 4;
+    claims = List.of(claim(upper, dirt, Formation.Holding.OWED));
+    parts.clear();
+    clears.add(new Form.Clear(new Box(upper, upper)));
+    passes();
+  }
+
+  @Test
+  void aRaisedPathCannotReturnDirtAboveAFlatWalkInEitherSolveOrder() {
+    var upper = above(MIDDLE, 1);
+    var walk = part(SpatialClass.EDGE, "paving", WALL);
+    var earth = new Role(new RoleName("roadways:earth"), SpatialClass.EARTH, Scope.UNSCOPED);
+    var dirt = block("dirt");
+    strips = List.of(strip("path", 2, 0, 1));
+    crossing("flat", 2, 1, 0, 64);
+    report("flat");
+    parts.clear();
+    for (var at : List.of(START, END)) {
+      parts.put(at, walk);
+      parts.put(above(at, 1), walk);
+    }
+    parts.put(upper, Part.earth(earth, "restore", dirt, Firmness.YIELDING));
+    capture.put(upper, WALL);
+    own = Set.of(upper);
+    witnesses.put(upper, held("road", "road", WALL, true));
+    claims = List.of(claim(upper, dirt, Formation.Holding.GIVING_BACK));
+    stopped("blocks the lane", upper, "type");
+
+    peerRoads.clear();
+    peerTypes.clear();
+    strips = List.of(strip("path", 2, 0));
+    rank = 1;
+    crossing("raised", 2, 0, 1, 64);
+    report("road");
+    parts.clear();
+    for (var at : cornersAlongLine()) {
+      parts.put(at, walk);
+    }
+    own = Set.of();
+    builders.put(upper, new Builder(new Name("raised"), false));
+    witnesses.put(upper, held("raised", "raised", WALL, true));
+    claims = List.of();
+    stopped("blocks the lane", upper, "type");
+
+    fitted = List.of(new Name("grading"));
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    passes();
+  }
+
+  @Test
+  void aRestorationUsesTheActualStepAndLastClearCellOfTheWinner() {
+    var upper = above(MIDDLE, 5);
+    crossing("avenue", 0, 1, 0, 64);
+    report("avenue");
+    parts.remove(MIDDLE);
+    var earth = new Role(new RoleName("roadways:earth"), SpatialClass.EARTH, Scope.UNSCOPED);
+    parts.put(upper, Part.earth(earth, "restore", block("dirt"), Firmness.YIELDING));
+    capture.put(upper, WALL);
+    own = Set.of(upper);
+    witnesses.put(upper, held("road", "road", WALL, true));
+    claims = List.of(claim(upper, block("dirt"), Formation.Holding.GIVING_BACK));
+    passes();
+
+    peerSteps.put(new Name("avenue"), List.of(above(MIDDLE, 1)));
+    stopped("blocks the lane", upper, "type");
+  }
+
+  @Test
+  void aHeldUpperPlantClearCanContinueWhileTheRoadStillReplacesItsLowerHalf() {
+    report("road");
+    var upper = above(MIDDLE, 1);
+    var plant = new BlockState("minecraft:tall_grass", Map.of("half", "upper"));
+    var lower = new BlockState("minecraft:tall_grass", Map.of("half", "lower"));
+    var road = new Name("road");
+    capture.put(MIDDLE, lower);
+    capture.put(upper, plant);
+    clears.add(new Form.Clear(new Box(upper, upper)));
+    guardedClears.put(upper, plant);
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(road, road, plant, AIR, plant, null, null, null, null, true));
+    claims =
+        List.of(
+            claim(MIDDLE, lower, Formation.Holding.HELD),
+            claim(upper, plant, Formation.Holding.HELD));
+    passes();
+    guardedClears.clear();
+    passes();
+
+    var street = new Name("street");
+    crossing("street", 1, 0, 0, 64);
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            street, road, lower, PAVING.content(), lower, null, null, null, null, false));
+    claims = List.of(claim(upper, plant, Formation.Holding.HELD));
+    passes();
+
+    guardedClears.put(upper, lower);
+    stopped("recorded original", upper, "line");
+    guardedClears.clear();
+    capture.put(upper, WALL);
+    stopped("recorded original", upper, "line");
+    capture.put(upper, plant);
+    capture.put(MIDDLE, block("dirt"));
+    stopped("recorded original", upper, "line");
+    capture.put(MIDDLE, lower);
+    claims = List.of(claim(upper, plant, Formation.Holding.GIVING_BACK));
+    stopped("recorded original", upper, "line");
+    claims = List.of(claim(upper, plant, Formation.Holding.HELD));
+    parts.remove(MIDDLE);
+    stopped("gap or the wrong surface", MIDDLE, "line");
   }
 
   @Test

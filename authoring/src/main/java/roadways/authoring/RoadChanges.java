@@ -139,13 +139,27 @@ final class RoadChanges {
                 + current.block()
                 + " or the road.");
       }
+      var witness = handover.witnesses().get(at);
+      if (retainsUpperHalf(at, witness)) {
+        targets.putIfAbsent(at, AIR);
+      }
       if (!targets.containsKey(at)
-          && !handover.witnesses().containsKey(at)
+          && witness == null
           && !current.block().equals(original)
           && NaturalGround.vegetation().contains(original)) {
         targets.put(at, AIR);
       }
     }
+  }
+
+  /// Keep a two-block plant's upper half clear with its lower placement, whether the plant is still
+  /// standing before apply or its upper cell is already empty.
+  private boolean retainsUpperHalf(Position at, RoadMeeting.Witness witness) {
+    return witness != null
+        && !witness.retired()
+        && witness.target().equals(AIR)
+        && witness.original().property("half", "").equals("upper")
+        && targets.containsKey(new Position(at.x(), at.y() - 1, at.z()));
   }
 
   /// A previous raised layer can stand in the new road's clearance until its keeper retires it.
@@ -286,6 +300,7 @@ final class RoadChanges {
     var builders = problem.builders(positions);
     var fits = problem.namedBy(new Name("fits"));
     var ground = NaturalGround.read(problem);
+    checkRestoredClearance(fits, ground);
     for (var entry : writes.entrySet()) {
       var at = entry.getKey();
       var write = entry.getValue();
@@ -316,6 +331,46 @@ final class RoadChanges {
                 + ". Check its ground record or move the road.");
       }
       verifyUnclaimed(at, write, own.contains(at));
+    }
+  }
+
+  /// Judge the resulting clearance, including an upper layer another keeper has to restore. A
+  /// fitted earthwork may take dry ground within the winning road's formation.
+  private void checkRestoredClearance(List<Name> fits, NaturalGround ground) {
+    for (var entry : handover.witnesses().entrySet()) {
+      var at = entry.getKey();
+      var witness = entry.getValue();
+      var clearance = handover.clearanceAt(at);
+      if (clearance == null || !witness.retired()) {
+        continue;
+      }
+      var write = writes.get(at);
+      if (write == null && !clearance.road().equals(problem.element().name())) {
+        continue;
+      }
+      var state = write == null ? witness.original() : write.target();
+      var kind = ground.kindOf(state);
+      if (state.equals(AIR)
+          || kind == NaturalGround.Kind.VEGETATION && write == null
+          || !fits.isEmpty()
+              && (kind == NaturalGround.Kind.SOIL || kind == NaturalGround.Kind.ROCK)) {
+        continue;
+      }
+      throw stop(
+          at,
+          "Returning "
+              + state.block()
+              + " at "
+              + at.x()
+              + ", "
+              + at.y()
+              + ", "
+              + at.z()
+              + " would block the "
+              + clearance.surface()
+              + " of "
+              + clearance.road().text()
+              + ". Fit the road to an earthwork or adjust the line.");
     }
   }
 

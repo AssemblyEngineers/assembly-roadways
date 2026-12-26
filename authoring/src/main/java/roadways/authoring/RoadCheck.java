@@ -113,6 +113,9 @@ final class RoadCheck {
       if (failure == null) {
         failure = check.handover.custody();
       }
+      if (failure == null) {
+        failure = check.retirementClearance(election, meeting);
+      }
       if (failure != null) {
         return List.of(failure);
       }
@@ -210,6 +213,80 @@ final class RoadCheck {
     var lower = new Position(top.x(), top.y() - 1, top.z());
     long lowerHeight = lower.y() * 32 + (long) (2 * RoadMaterials.walkingHeight(below));
     return lowerHeight > surface.height() ? new WalkingSurface(lower, lowerHeight) : surface;
+  }
+
+  /// A retiring rail may expose air or bring back solid ground. Check that result even when the
+  /// capture already shows air and when the keeper lost its column or moved away entirely.
+  private Stop retirementClearance(MeetingCheck election, RoadMeeting evidence) {
+    var road = problem.element().name();
+    for (var entry : new TreeMap<>(evidence.witnesses()).entrySet()) {
+      var at = entry.getKey();
+      var witness = entry.getValue();
+      if (!witness.retired()) {
+        continue;
+      }
+      var base = election.clearanceBase(at);
+      if (base == null) {
+        continue;
+      }
+      var original = witness.original();
+      boolean local = election.writesDeck(base);
+      if (road.equals(witness.keeper())) {
+        if (keeperLeavesRoom(at, original, base, local)) {
+          continue;
+        }
+      } else if (!local
+          || election.roadExists(witness.keeper()) && foreignLeavesRoom(at, original, base)) {
+        continue;
+      }
+      return new Stop(
+          original.block()
+              + " blocks the lane within clear_over_road when the ground comes back. "
+              + "Fit an earthwork to the roads or adjust their heights.",
+          new Box(at, at),
+          new StopSubject(road, TYPE));
+    }
+    return null;
+  }
+
+  /// The keeper can inspect its own yielding restoration. A losing keeper has no row at this column
+  /// and cannot read the winner's formation. Both roads must name a fit, and the winner
+  /// independently checks its exact row before allowing this original to return.
+  private boolean keeperLeavesRoom(Position at, BlockState original, Position base, boolean local) {
+    var cell = cells.get(at);
+    if (cell == null) {
+      var claim = claimAt(at);
+      var before = observe(at);
+      return before != null
+          && air(before)
+          && (air(original) || claim != null && claim.holding() == Formation.Holding.OWED);
+    }
+    return air(cell.state())
+        || yieldingRestoration(at, cell)
+            && dryGround(original)
+            && !fitted.isEmpty()
+            && (!local || pinsClearance(at, base));
+  }
+
+  /// Check the captured obstruction as well as the original. A fit must cut through the latter,
+  /// even if the keeper has already cleared the old block.
+  private boolean foreignLeavesRoom(Position at, BlockState original, Position base) {
+    if (!air(original) && (fitted.isEmpty() || !dryGround(original) || !pinsClearance(at, base))) {
+      return false;
+    }
+    var before = observe(at);
+    return before != null
+        && !problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z())
+        && (air(before)
+            || before.equals(original) && fittedCut(at, before, null)
+            || handover.retiring(at, before));
+  }
+
+  /// The fitted ground sits one block below the bare deck. Its clearance includes the deck, any
+  /// raise and step, and the headroom above the finished surface.
+  private boolean pinsClearance(Position at, Position base) {
+    var pin = pins.get(new Position(at.x(), 0, at.z()));
+    return pin != null && pin.topY() == base.y() - 1 && at.y() - pin.topY() <= pin.clearAbove();
   }
 
   /// A clear wins over the capture. Where the road leaves a cell alone, what stands there stays.

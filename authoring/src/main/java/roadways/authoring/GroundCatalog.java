@@ -528,7 +528,20 @@ final class GroundCatalog {
     }
   }
 
+  /// A withdrawn writer can still list its proposed cell, even if the original is already visible.
+  /// A superseded footprint also needs its original until the corresponding member solves again.
+  boolean neededByOther(Position at, Name road) {
+    var entry = entries.get(at);
+    if (entry.writer != null && !road.equals(entry.writer) && lists(entry.writer, at)) {
+      return true;
+    }
+    return pending.entrySet().stream()
+        .anyMatch(row -> !row.getKey().equals(road.text()) && row.getValue().containsKey(at));
+  }
+
   void release(Position at) {
+    var entry = entries.get(at);
+    require(entry.writer == null || !lists(entry.writer, at), "writer still lists " + at);
     require(
         pending.values().stream().noneMatch(rows -> rows.containsKey(at)),
         "A road still lists " + at + ". Solve the former writer before releasing it.");

@@ -26,7 +26,20 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
 
   record Decision(Name winner, boolean crossed) {}
 
+  /// A winning drive, or the walking surface of a road without driving lanes.
+  record Clearance(Name road, Use use) {
+    String surface() {
+      return use == Use.DRIVE ? "lane" : "walk";
+    }
+  }
+
   private record Candidate(RoadDeck deck, Column column) {
+    boolean needsClearance() {
+      var use = column.strip().use();
+      return use == Use.DRIVE
+          || use == Use.WALK && deck.strips().stream().noneMatch(strip -> strip.use() == Use.DRIVE);
+    }
+
     long height() {
       return column.at().y();
     }
@@ -69,7 +82,8 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
 
   /// A road can move away from a column it still keeps in trust. Elect the current winner there
   /// from all active members, including heights that no longer meet the target's new line.
-  Map<Position, Name> coverage(Set<Position> positions, int clearance) {
+  Map<Position, Name> coverage(
+      Set<Position> positions, int clearance, Map<Position, Clearance> clearances) {
     var plans = new java.util.HashSet<Position>();
     positions.forEach(at -> plans.add(plan(at)));
     var candidates = new HashMap<Position, List<Candidate>>();
@@ -87,12 +101,16 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
         continue;
       }
       for (var candidate : List.copyOf(column)) {
-        if (at.y() < candidate.height() || at.y() > candidate.column.top()) {
+        if (at.y() < candidate.height() || at.y() > candidate.column.top() + clearance) {
           continue;
         }
         var decision = decide(candidate, column, clearance);
         if (candidate.deck.name().equals(decision.winner())) {
-          result.put(at, decision.winner());
+          if (at.y() <= candidate.column.top()) {
+            result.put(at, decision.winner());
+          } else if (candidate.needsClearance()) {
+            clearances.put(at, new Clearance(decision.winner(), candidate.column.strip().use()));
+          }
         }
       }
     }

@@ -30,6 +30,7 @@ final class RoadHandover {
   private final GroundFile ground;
   private final GroundHistory full;
   private final Map<Position, Name> coverage;
+  private final Map<Position, RoadMeetings.Clearance> clearances = new HashMap<>();
   private final Map<Name, Element> peers = new HashMap<>();
   private final Set<Name> removed = new HashSet<>();
   private final Set<Name> active = new HashSet<>();
@@ -50,7 +51,8 @@ final class RoadHandover {
     this.full = full;
     road = problem.element().name();
     var relevant = relevantPositions(meetings.deck());
-    coverage = meetings.coverage(relevant, clearance);
+    coverage = meetings.coverage(relevant, clearance, clearances);
+    retainPlantClears(relevant);
     if (meetings.deck() == null) {
       removed.add(road);
     } else {
@@ -81,6 +83,27 @@ final class RoadHandover {
       }
       witnesses.put(at, witness(at, entry));
     }
+  }
+
+  /// An upper half held clear belongs to the continuing lower placement, even before apply.
+  private void retainPlantClears(Set<Position> relevant) {
+    for (var at : relevant) {
+      var entry = catalog.entries.get(at);
+      if (entry.holding() != 0
+          || !entry.target().block().equals("minecraft:air")
+          || !ground.original(at).property("half", "").equals("upper")) {
+        continue;
+      }
+      var below = new Position(at.x(), at.y() - 1, at.z());
+      var winner = coverage.get(below);
+      if (winner != null) {
+        coverage.putIfAbsent(at, winner);
+      }
+    }
+  }
+
+  RoadMeetings.Clearance clearanceAt(Position at) {
+    return clearances.get(at);
   }
 
   /// A disjoint meeting need not settle on this road's solve. Include historical elevations in the
@@ -175,6 +198,15 @@ final class RoadHandover {
 
   boolean covered(Position at) {
     return coverage.containsKey(at);
+  }
+
+  /// The original is visible, but a different member still has a proposal at this elevation.
+  void awaitWithdrawal(Position at) {
+    catalog.members.forEach((name, member) -> {
+      if (!name.equals(road.text()) && catalog.lists(new Name(name), at)) {
+        followUp.add(name);
+      }
+    });
   }
 
   /// When a road drops an upper layer that another road keeps, that keeper alone can retire it.

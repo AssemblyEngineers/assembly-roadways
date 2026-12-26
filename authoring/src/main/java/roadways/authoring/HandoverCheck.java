@@ -76,7 +76,7 @@ final class HandoverCheck {
             "The road has lost its claim under a covered cell. Restore the ground "
                 + "record and solve the keeper again.");
       }
-      if (witness.retired() && cells.containsKey(at) && !restores(at, cells.get(at))) {
+      if (witness.retired() && !validRetirement(at, witness, claim)) {
         return stop(
             at,
             "The road must give back the recorded original here. Check the ground "
@@ -84,6 +84,60 @@ final class HandoverCheck {
       }
     }
     return null;
+  }
+
+  private boolean validRetirement(Position at, RoadMeeting.Witness witness, Formation.Claim claim) {
+    var cell = cells.get(at);
+    return cell == null || restores(at, cell) || continuesPlantClear(at, witness, claim);
+  }
+
+  /// A repeated solve can still need the upper clear while the lower half is under the deck. Keep
+  /// this exception separate from restoration so it never authorizes a foreign replacement.
+  private boolean continuesPlantClear(
+      Position at, RoadMeeting.Witness witness, Formation.Claim claim) {
+    var cell = cells.get(at);
+    var original = witness.original();
+    if (claim == null
+        || claim.holding() != Formation.Holding.HELD
+        || !road.equals(witness.writer())
+        || !cell.state().equals(witness.target())
+        || !RoadCheck.air(cell.state())
+        || cell.part().isPresent()
+        || !"upper".equals(original.properties().get("half"))
+        || !meeting.guardedVegetation(at, original)) {
+      return false;
+    }
+
+    return replacesLowerHalf(new Position(at.x(), at.y() - 1, at.z()), original);
+  }
+
+  /// The lower block must still be part of this road's winning deck. Its ground record can belong
+  /// to a different keeper when the lower block passed between roads.
+  private boolean replacesLowerHalf(Position below, BlockState upper) {
+    var placement = cells.get(below);
+    var lower = lowerOriginal(below);
+    return meeting.writesDeck(below)
+        && placement != null
+        && placement.part().isPresent()
+        && !RoadCheck.air(placement.state())
+        && lower != null
+        && lower.block().equals(upper.block())
+        && "lower".equals(lower.properties().get("half"))
+        && meeting.guardedVegetation(below, lower);
+  }
+
+  private BlockState lowerOriginal(Position below) {
+    var claim = claims.apply(below);
+    if (claim != null) {
+      return claim.holding() == Formation.Holding.HELD ? claim.original() : null;
+    }
+    var witness = witnesses.get(below);
+    return witness != null
+            && !witness.retired()
+            && !road.equals(witness.keeper())
+            && meeting.roadExists(witness.keeper())
+        ? witness.original()
+        : null;
   }
 
   /// A new writer can take a departing keeper's claim, but never its retired restoration.

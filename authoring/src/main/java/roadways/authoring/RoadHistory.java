@@ -371,8 +371,31 @@ final class RoadHistory {
     for (var at : writes) {
       require(Integer.valueOf(0).equals(holdings.get(at)), "missing held claim at " + at);
     }
+    deferReleases(proposed);
     proposal = ground == null ? proposed : ground.merge(selection, proposed);
     return publishClaims(proposed);
+  }
+
+  /// Earthworks may release an unapplied proposal immediately. Keep the exact old write dormant
+  /// while a foreign detail still lists it. Its next solve can withdraw the footprint without
+  /// claiming the original, and the keeper can then release the remaining record.
+  private void deferReleases(GroundFile proposed) {
+    if (ground == null) {
+      return;
+    }
+    selection.removeIf(at -> {
+      if (proposed.write(at) != null || !catalog.neededByOther(at, road.name())) {
+        return false;
+      }
+      var prior = catalog.entries.get(at);
+      updates.put(
+          at,
+          new Entry(prior.keeper(), null, prior.target(), GroundCatalog.DORMANT, prior.transfer()));
+      if (handover != null) {
+        handover.awaitWithdrawal(at);
+      }
+      return true;
+    });
   }
 
   /// Keep even a claim with no write in this member's new detail. An adopted cell still has its
@@ -380,7 +403,7 @@ final class RoadHistory {
   private List<Formation.Claim> publishClaims(GroundFile proposed) {
     var builder = Formation.builder();
     catalog.entries.forEach((at, entry) -> {
-      if (!selection.contains(at)) {
+      if (!selection.contains(at) && !updates.containsKey(at)) {
         var keeper = keeper(at, entry);
         if (handover != null
             && (road.name().equals(entry.writer()) || road.name().equals(entry.keeper()))) {

@@ -731,6 +731,60 @@ road_type raised { strips = [{ name = only use = edge paint = curb up = 1 }] }
         self.assertEqual(read(capture, (40, 66, 34))["block"], "minecraft:air")
         self.assertEqual(read(capture, (40, 66, 46))["block"], "minecraft:smooth_stone")
 
+    def test_buried_lane(self):
+        for order in permutations(("west", "east")):
+            with self.subTest(order=order):
+                self.setUp()
+                self.check_buried_lane(order)
+
+    def check_buried_lane(self, order):
+        capture = self.capture()
+        for y in (65, 66):
+            put(capture, (40, y, 34), "dirt")
+        self.save(capture)
+        self.road([[16, 65, 40], [64, 65, 40]], 13, "std_street", name="west")
+        self.solve("west")
+        self.build(self.plan())
+        self.road([[40, 65, 16], [40, 65, 40]], name="east")
+        before = self.payloads("west")
+        for name in order:
+            reason = self.solve(name, stop=True)
+            self.assertIn("Returning minecraft:dirt at 40, 66, 34 would block the lane of east", reason)
+            self.assertEqual(before, self.payloads("west"))
+
+    def test_buried_walk(self):
+        (self.site / "paths.ae").write_text("""
+road_type raised_walk { strips = [{ name = path use = walk up = 1 paint = surface }] }
+road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surface }] }
+""")
+        capture = self.capture()
+        for y in (65, 66):
+            put(capture, (40, y, 40), "dirt")
+        self.save(capture)
+        self.road([[16, 65, 40], [64, 65, 40]], 1, "raised_walk", name="west")
+        self.solve("west")
+        self.build(self.plan())
+        self.road([[40, 65, 16], [40, 65, 64]], 1, "level_walk", name="east")
+        for name in ("east", "west"):
+            reason = self.solve(name, stop=True)
+            self.assertIn("Returning minecraft:dirt at 40, 66, 40 would block the walk of east", reason)
+
+    def test_unapplied_withdrawals(self):
+        line = [[12, 65, 20], [30, 65, 20]]
+        self.road(line, name="west")
+        self.solve("west")
+        self.road(line, name="east")
+        self.solve("west")
+        self.solve("east")
+        for name in ("west", "east"):
+            self.road(line, name=name, extra="remove = yes")
+        self.solve("west")
+        self.assertEqual(self.payloads("west")[3][:5], b"AERG\x03")
+        self.solve("east")
+        self.solve("west")
+        self.assertEqual(self.payloads("west")[3][:5], b"AERG\x02")
+        self.settled(["east", "west"])
+
     def check_handover(self, keeper, writer, at):
         kept, claims = handover(self.payloads(keeper)[0])
         placed, foreign = handover(self.payloads(writer)[0])
@@ -967,11 +1021,22 @@ road_type raised { strips = [{ name = only use = edge paint = curb up = 1 }] }
 
         self.road([[16, 65, 16], [47, 65, 16], [47, 65, 54]], radius=[4])
         self.assertIn("No earthwork needed.", self.solve())
+        first = self.payloads("lane")
+        self.solve()
+        self.assertEqual(first, self.payloads("lane"))
+        cells, claims = handover(first[0])
+        self.assertEqual(cells[47, 66, 38][0], 1)
+        self.assertEqual(claims[47, 66, 38], (0, ("minecraft:tall_grass", {"half": "upper"})))
         path = self.plan()
         clears = {tuple(c["at"]) for c in planned_cells(path) if c["kind"] == "clear"}
         self.assertIn((47, 66, 38), clears)
         self.assertIn((47, 69, 32), clears)
         self.build(path)
+        self.solve()
+        self.settled(["lane"])
+        cells, claims = handover(self.payloads("lane")[0])
+        self.assertEqual(cells[47, 66, 38][0], 1)
+        self.assertEqual(claims[47, 66, 38], (0, ("minecraft:tall_grass", {"half": "upper"})))
 
         self.road([[16, 65, 16], [60, 65, 16], [47, 65, 54]], radius=[4])
         self.solve()
