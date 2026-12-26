@@ -223,10 +223,10 @@ final class MeetingCheck {
 
   /// Lost columns have no pin, even where the road keeps its original ground. Recompute the full
   /// headroom from the winning strip and the actual low-side step.
-  Stop roadPins(Formation.Decoded formation) {
+  Stop roadPins(Formation.Decoded formation, Set<Position> hanging) {
     var expected = new LinkedHashSet<Formation.Row>();
     for (var winner : winners.values()) {
-      if (road.equals(winner.road())) {
+      if (road.equals(winner.road()) && !hanging.contains(winner.base())) {
         expected.add(RoadFiles.pin(winner.base(), winner.top().y(), Math.toIntExact(clear)));
       }
     }
@@ -536,6 +536,11 @@ final class MeetingCheck {
     for (var at : writes.getOrDefault(column, List.of())) {
       var cell = cells.get(at);
       var part = cell.part().orElse(null);
+      if (part != null
+          && part.role().spatialClass() == SpatialClass.BODY
+          && at.y() == winner.top().y() + 1) {
+        continue;
+      }
       if (part != null
           && part.role().spatialClass() != SpatialClass.EARTH
           && (at.y() < winner.base().y() || at.y() > winner.top().y())) {

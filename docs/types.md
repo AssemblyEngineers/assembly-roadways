@@ -81,7 +81,7 @@ member and the offending corner, run, strip, marking or cell where applicable.
 | `move` | Turn | Plan | Name | - | Absent | One turn from the named interchange. Required with an interchange, omitted with a route and ignored without `follows`. |
 | `remove` | Take out | Build | Choice | - | `no` | `yes` takes the road out of the world. `no` keeps it in the design. |
 | `solved` | Host solution | Solution | Solved data file | - | Absent | One file for the host's line, slots and cells, readable by Urban Infrastructure. |
-| `formation` | Formation | Solution | Solved data file | - | Absent | One Earthworks formation for the standing deck. |
+| `formation` | Formation | Solution | Solved data file | - | Absent | One Earthworks formation with standing pins and deck claims. |
 | `detail` | Road solution | Solution | Solved data file | - | Absent | One Roadways file for the road's decisions and ground record binding. |
 
 The three solution members are implicit. Never write `solved`, `formation` or `detail`
@@ -163,7 +163,7 @@ The saved line is the one other roads read. To take control by hand, delete only
 `follows`. The corners and radii stay as written. A remaining `move` has no effect
 without `follows` and can be removed separately.
 
-The current standing-road solver stops on either `follows` or `move`. Until it
+The current road solver stops on either `follows` or `move`. Until it
 supports following, remove both to solve a detached road. The Engine already
 binds the design after deleting `follows` alone.
 
@@ -258,6 +258,17 @@ The defaults apply even without a `settings roadways` block. A stretch within th
 limits stands on the ground and can ask Earthworks for a cut or fill. Over water or
 ground farther below, it hangs and needs a bridge. Ground farther above calls for
 a tunnel. Use `clear_over_road` from `settings urban_infrastructure` for clearance.
+Read the first survey at the station center, including the water flag, even after a
+fill, cut or abutment. A hanging station stays in its run even if it is the only
+one. A dry dip within the fill limit stands. Consecutive stations with the same
+support and carrier form one span. A standing station between runs keeps its pin.
+Two adjacent runs with different reasons can use the same bridge.
+
+Only the winning road supplies a span at a shared column. The railing goes one
+block above the highest layer of each outer offset, including a raised strip or
+step. A road with drive strips needs room outside them for both rails. For a
+walk-only road leave room between the rails for the path. At an approach or a
+shared side, leave the opening at the height where the other deck touches.
 
 ## Where roads meet
 
