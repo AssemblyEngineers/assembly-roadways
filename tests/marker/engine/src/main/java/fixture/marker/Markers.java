@@ -18,7 +18,7 @@ import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.lowering.Part;
 import org.assemblyengine.extension.api.space.Box;
 
-/// Registers the fixture's two-point marker and its solved survey.
+/// Registers the fixture's marker and its solved survey.
 public final class Markers implements Component {
   private static final Name POINTS = new Name("points");
   private static final Name SURVEY = new Name("survey");
@@ -52,12 +52,18 @@ public final class Markers implements Component {
       } catch (IllegalStateException absent) {
         throw new LoweringRefusal("missing_solution");
       }
-      if (survey.remaining() < 2 || survey.get(0) != 1 || marker.positions(POINTS).size() != 2) {
+      var points = marker.positions(POINTS);
+      if (survey.remaining() < 2 || survey.get(0) != 1 || points.size() < 2 || points.size() > 3) {
         throw new LoweringRefusal("stale_solution");
       }
 
-      var at = marker.positions(POINTS).get(0);
-      return List.of(new Form.Solid(new Box(at, at), Part.of(role, "marker", Stone.block())));
+      var at = points.get(0);
+      var stone = new Form.Solid(new Box(at, at), Part.of(role, "marker", Stone.block()));
+      if (points.size() == 2) {
+        return List.of(stone);
+      }
+      var old = points.get(2);
+      return List.of(stone, new Form.Clear(new Box(old, old)));
     }
   }
 }
