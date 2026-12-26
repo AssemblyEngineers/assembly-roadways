@@ -1,8 +1,45 @@
 # Roadways
 
 Roadways is an Assembly Engine component for roads, streets, paths and the places where they meet.
-The initial component registers the `roadways` settings group with no members. Its authoring and
-Studio entries load with no solvers or tools yet.
+The Engine reads road types, roads and the `roadways` settings. A site can plan with types alone.
+The road solver and plain kit are still to come. Planning a road stops until it can be solved.
+
+## Roads and road types
+
+Write the corners of a road in order, with the height of the deck at each one. Give
+it an odd width and name a type. The type lists strips from left to right looking
+along the line. Here the two edges take one block each and the path takes the other
+three. The bend is sharp because the road leaves out `radius`.
+
+```ae
+road_type garden_path {
+  max_grade = 1/6
+  strips = [
+    { name = left use = edge width = 1 paint = edge },
+    { name = path use = walk paint = surface },
+    { name = right use = edge width = 1 paint = edge }
+  ]
+}
+
+road garden_walk {
+  line = [[8, 64, 8], [24, 64, 8], [24, 64, 24]]
+  width = 5
+  type = garden_path
+}
+```
+
+The plain kit supplies the blocks. To round the bend, add `radius = [4]` to the road.
+To change the paving, give the road a kit that fills the type's roles. A type or kit
+edit makes the roads using it stale. A road may override its type's `min_radius` or
+`max_grade`.
+
+Roads that meet at the same height join on their own. Where they share a column, a
+lane wins over an edge, and an edge over a walk. Equal uses go by higher type
+`rank`, then by the first road name in alphabetical order.
+
+The [road and type contract](docs/types.md) gives each member's units, limits and
+defaults, the settings for cut and fill, and examples of nine types. It also explains
+how to follow a plan and how to take a built road out before deleting it.
 
 ## Build and check
 
@@ -210,11 +247,22 @@ directory, install the three components and the vanilla physics pack together.
 ```
 
 Set `uses = ["earthworks", "urban_infrastructure", "roadways"]` in `site.ae`. A design file
-can include `settings roadways {}`. Use a registry and snapshot for the site's bounds to
+can include `settings roadways {}` and road types. Use a registry and snapshot for the site's bounds to
 compile the design and confirm that the Engine loads the component.
 
 ```sh
 "$AE_RUNTIME/ae" plan --registry "$REGISTRY_ID" --snapshot "$SNAPSHOT_ID"
+```
+
+To plan all nine examples in the [type contract](docs/types.md), run
+`./gradlew --max-workers=4 typeExamples`. This check also runs during `build`.
+It plans a temporary copy of the fixture with just the types and settings.
+
+To select another installed site and its captures, set `SITE` to its absolute path.
+
+```sh
+python3 tests/types/check.py --ae "$AE_RUNTIME/ae" --site "$SITE" \
+  --registry "$REGISTRY_ID" --snapshot "$SNAPSHOT_ID"
 ```
 
 ## Proof terrain
