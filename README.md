@@ -349,20 +349,19 @@ the slopes and water for route trials. It does not reproduce the finished world.
 
 Run gates locally. CI runs the offline tests and leaves live gates to a manual run.
 Use the pinned runtime and the build dependencies above, a local Docker socket and a
-clean Engine checkout at the revision in `gradle/engine-runtime.json`. Build the
-Minecraft 1.20.1 sync mod once in that checkout, then run the gate from Roadways.
+clean Engine checkout at the revision in `gradle/engine-runtime.json`. Run the gate
+from Roadways. Each run builds the Minecraft 1.20.1 sync mod with the Engine wrapper
+from a private archive of the pinned commit. Ignored jars in the source checkout stay out.
 
 ```sh
 engine=/absolute/path/to/assembly-engine
-(
-  cd "$engine/engine"
-  ./gradlew --max-workers=4 :sync-mod-1.20.1:remapJar
-)
 python3 -B tests/gate.py run --engine "$engine" --case markers
 ```
 
 The gate rebuilds `fixtureSite` and uses a private copy with a fresh registry, snapshots
-and real Engine receipts. Docker starts a fresh flat world with seed 0 in `roadways-gate`.
+and real Engine receipts. Docker starts a fresh world in `roadways-gate`.
+The [marker world](tests/gate_cases/markers.json) declares its seed and terrain, including
+a layer of water. The gate compares all captured cells to this source before planning.
 The server uses the pinned image in `tests/gate_sandbox.py` and publishes only
 `127.0.0.1:25610` for the game and `127.0.0.1:25611` for sync. A name, port or sandbox
 directory collision stops the run. Only Engine apply and rollback edit blocks.
@@ -377,7 +376,7 @@ whole area against the start.
 Each run prints the path to `build/gate/runs/<id>/result.json`. The file records pins,
 component digests, plans, receipts, snapshot IDs, surveys, cell differences and water
 changes. Add `--wrong` to expect water in a dry corner outside the plan. This run must
-fail with a difference at `[15, -60, 15]` and still restore the world.
+fail with a difference at `[15, -59, 15]` and still restore the world.
 
 Add `--leave-up` to visit the final build in spectator mode. The command prints the
 address and camera positions. The result stays `rollback_pending` until you finish
@@ -387,9 +386,11 @@ from the same checkout with the same runtime.
 python3 -B tests/gate.py down
 ```
 
-This command checks the container ID, name and run label, verifies rollback and removes
-the sandbox and its private files. After an interrupted startup it removes the owned
-sandbox and leaves the run failed.
+The gate checkpoints its plans and receipts before and after each apply. The `down`
+command refuses an active run. After an interruption it checks ownership, uses the
+Engine's receipt store to recover any outstanding applies, verifies rollback and
+removes the sandbox. An interrupted run stays failed. If rollback cannot be verified,
+the sandbox and private site stay available for recovery.
 
 ## License
 

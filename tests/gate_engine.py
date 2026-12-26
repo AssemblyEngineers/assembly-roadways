@@ -8,7 +8,7 @@ import time
 from urllib.parse import unquote, urlsplit
 
 from ae import accept, run, solve_stale
-from gate_diff import Capture, DIMENSION, compare, expected_writes
+from gate_diff import Capture, DIMENSION, compare, expected_writes, source_capture
 from gate_sandbox import PRIVATE
 from runtime import ROOT, sha
 
@@ -41,12 +41,13 @@ def accept_offer(site, name, offer):
 
 
 class Session:
-    def __init__(self, runtime, sandbox, case, result):
+    def __init__(self, runtime, sandbox, case, result, checkpoint):
         self.ae = runtime / "ae"
         self.site = PRIVATE / "site"
         self.server = sandbox
         self.case = case
         self.result = result
+        self.checkpoint = checkpoint
 
     def finished(self, *args):
         event = run(self.ae, self.site, *args)[-1]
@@ -109,8 +110,10 @@ class Session:
         writes = expected_writes(before, directory)
         record["plan"] = plan["plan_id"]
         record["writes"] = [{"at": at, "to": state} for at, state in writes.items()]
+        self.checkpoint()
         applied = self.finished("apply", plan["plan_id"], *self.server.target())
         record["receipt"] = applied["receipt_id"]
+        self.checkpoint()
 
         after = self.settled()
         record["after"] = after.id
@@ -124,6 +127,7 @@ class Session:
             raise ValueError(f"World differs after {step.name}")
         if step.verify:
             record["verified"] = step.verify(self, after)
+        self.checkpoint()
         return after
 
     def exercise(self):
@@ -131,44 +135,69 @@ class Session:
         self.result["registry"] = Path(registry["path"]).stem
         before = self.capture()
         self.result["start"] = before.id
+        expected = source_capture(self.result["world"], self.case.box)
+        initial = compare(expected, before, {})
+        self.result["initial"] = initial
+        self.checkpoint()
+        if initial["differences"]:
+            raise ValueError("The generated world differs from the case source")
         for index, step in enumerate(self.case.steps):
             print("Running", step.name, flush=True)
             wrong = self.result["wrong"] and index == len(self.case.steps) - 1
             before = self.build(step, before, wrong)
 
     def restore(self):
-        """Use the receipt store even if an apply failed before its last event reached us."""
-        rollbacks = self.result.setdefault("rollbacks", [])
-        steps = {step["receipt"]: step for step in self.result["steps"] if "receipt" in step}
-        for path in sorted((self.site / "receipts").glob("*/receipt.json"), reverse=True):
-            receipt = json.loads(path.read_bytes())
-            if receipt["kind"] != "apply" or receipt["state"] not in ("done", "prepared"):
-                continue
-            identity = receipt["receipt_id"]
-            record = {"apply": identity}
-            rollbacks.append(record)
-            try:
-                event = self.finished("rollback", identity, *self.server.target())
-                record["receipt"] = event["receipt_id"]
-                if event["rolls_back"] != identity or event.get("left"):
-                    raise ValueError("Rollback left cells behind")
-                restored = self.settled()
-                record["snapshot"] = restored.id
-                if identity in steps:
-                    step = steps[identity]
-                    prior = self.snapshot(step["before"])
-                    post_apply = self.snapshot(step["after"])
-                    record["comparison"] = compare(post_apply, restored, {}, target=prior)
-            except Exception as error:
-                record["error"] = type(error).__name__
-
+        """Match durable apply receipts to the plans recorded before sending them."""
+        receipts = [json.loads(path.read_bytes()) for path in sorted(
+            (self.site / "receipts").glob("*/receipt.json"), reverse=True)]
         if "start" not in self.result:
+            if receipts:
+                raise ValueError("Cannot verify receipts without the initial capture")
             return
+        applied = [r for r in receipts if r["kind"] == "apply" and r["state"] != "failed"]
+        undone = {r["rolls_back"]: r for r in receipts
+                  if r["kind"] == "rollback" and r["state"] == "done"}
+        steps = self.result["steps"]
+        rollbacks = self.result.setdefault("rollbacks", [])
+        for index, receipt in enumerate(applied):
+            identity = receipt["receipt_id"]
+            step, = [s for s in steps if s.get("plan") == receipt["plan_id"]]
+            if step.setdefault("receipt", identity) != identity:
+                raise ValueError("Apply receipt differs from its checkpoint")
+            if index < len(rollbacks):
+                record = rollbacks[index]
+                if record["apply"] != identity:
+                    raise ValueError("Rollback order changed")
+                if "comparison" in record:
+                    if record["comparison"]["differences"] or identity not in undone:
+                        raise ValueError("Previous rollback did not restore its cells")
+                    continue
+            else:
+                record = {"apply": identity}
+                rollbacks.append(record)
+            if "after" not in step:
+                step["after"] = self.capture().id
+            self.checkpoint()
+            event = undone.get(identity)
+            if event is None:
+                event = self.finished("rollback", identity, *self.server.target())
+            if event["rolls_back"] != identity or event.get("left"):
+                raise ValueError("Rollback left cells behind")
+            record["receipt"] = event["receipt_id"]
+            self.checkpoint()
+            restored = self.settled()
+            record["snapshot"] = restored.id
+            prior = self.snapshot(step["before"])
+            post_apply = self.snapshot(step["after"])
+            record["comparison"] = compare(post_apply, restored, {}, target=prior)
+            self.checkpoint()
+            if record["comparison"]["differences"]:
+                raise ValueError("Rollback differs from its starting capture")
+
         initial = self.snapshot(self.result["start"])
         final = self.capture()
         self.result["restored"] = {"snapshot": final.id, **compare(initial, final, {})}
-        expected = [step.get("receipt") for step in reversed(self.result["steps"])]
-        if (self.result["restored"]["differences"] or [item["apply"] for item in rollbacks] != expected
-                or any("comparison" not in item or item["comparison"]["differences"]
-                       for item in rollbacks)):
+        expected = [step["receipt"] for step in reversed(steps) if "receipt" in step]
+        if (self.result["restored"]["differences"]
+                or [item["apply"] for item in rollbacks] != expected):
             raise ValueError("Rollback verification failed")
