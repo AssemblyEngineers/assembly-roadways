@@ -84,9 +84,11 @@ member and the offending corner, run, strip, marking or cell where applicable.
 | `formation` | Formation | Solution | Solved data file | - | Absent | One Earthworks formation for the standing deck. |
 | `detail` | Road solution | Solution | Solved data file | - | Absent | One Roadways file for the road's decisions and ground record binding. |
 
-The three solution members are written together by the solver. Leave them out of a new
-road. Keep them together on edits so the next solve can check the previous result. The
-solver checks the files against each other and the store before reusing the ground record.
+The three solution members are implicit. Never write `solved`, `formation` or `detail`
+in an `.ae` file. The Engine reports `AE2341` for a written solution member. It finds
+each file by the road's name under `data/solved/`. The solver writes them together.
+Keep them together on edits so the next solve can check the previous result against
+the store before reusing the ground record.
 
 An empty kit selection means the `kit` member is absent. To use a site kit, write
 `kit = "kits/brick.aekit"` for a file at `data/kits/brick.aekit`. A written kit must
@@ -161,9 +163,22 @@ The saved line is the one other roads read. To take control by hand, drop `follo
 `move` if present. The corners and radii stay as written.
 
 To take out a built road, keep its members and set `remove = yes`. The road leaves every
-meeting. Solve, review and apply the removal before deleting the element. Its neighbors
-take back their columns, and the last road to leave a cell gives back its ground. A rename
-creates a new element. Use the removal procedure for the old name before deleting it.
+meeting. Solve, review and apply the removal. Check that the original ground is back
+where no road remains and that the remaining roads have taken over their columns and
+ground records.
+
+Only then delete the element and remove its three solution files or archive them outside
+`data/solved/`. For `market_street`, take out these files with the element.
+
+* `data/solved/market_street.detail`
+* `data/solved/market_street.formation`
+* `data/solved/market_street.solved`
+
+Leave the shared ground store in place. If any old solution file remains under
+`data/solved/`, the next plan or solve reports `AE2342` for the orphan file.
+A rename creates a new element. Add the road under its new name and set `remove = yes`
+on the old one. Keep both names while solving and applying the handover. Verify the
+new road's claim before deleting the old element and archiving its three files.
 
 ## Road type
 
