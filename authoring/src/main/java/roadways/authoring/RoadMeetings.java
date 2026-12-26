@@ -333,6 +333,33 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
     return rooms;
   }
 
+  /// For an opening, a losing deck cannot make up the height difference to the next road. Index all
+  /// winning heights once, including a junction's replacement columns.
+  Map<Position, List<Position>> winningBases() {
+    var plans = new LinkedHashSet<Position>();
+    for (var peer : others) {
+      for (var column : peer.columns()) {
+        plans.add(plan(column.at()));
+      }
+    }
+    if (deck != null) {
+      deck.columns().forEach(column -> plans.add(plan(column.at())));
+    }
+    for (var outline : junctions.values()) {
+      outline.columns().forEach(column -> plans.add(plan(column.at())));
+    }
+    var result = new LinkedHashMap<Position, List<Position>>();
+    candidates(plans)
+        .forEach((key, group) -> {
+          for (var candidate : group) {
+            if (wins(candidate, group)) {
+              result.computeIfAbsent(key, _ -> new ArrayList<>()).add(candidate.at());
+            }
+          }
+        });
+    return result;
+  }
+
   /// Only a winning deck can require clearance or reserve a block in the meeting.
   private static boolean wins(Candidate candidate, List<Candidate> candidates) {
     for (var other : candidates) {

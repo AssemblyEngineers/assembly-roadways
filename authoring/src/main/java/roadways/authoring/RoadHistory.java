@@ -452,6 +452,12 @@ final class RoadHistory {
     return Optional.ofNullable(catalog.surveys.get(column(station)));
   }
 
+  /// Use the same limits for identifying the continuing rail of a written peer.
+  RoadGround peerGround() {
+    var settings = RoadSettings.read(problem);
+    return new RoadGround(problem, this, settings.fill(), settings.cut());
+  }
+
   /// The review reads the proposed column only after saving the finished history. This does not
   /// authorize writes or change the station survey.
   BlockState firstBlock(Position at) {

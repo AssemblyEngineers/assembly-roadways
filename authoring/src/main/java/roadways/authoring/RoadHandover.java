@@ -64,7 +64,6 @@ final class RoadHandover {
     subject = new Name(participants.junction() ? "at" : "line");
     var relevant = relevantPositions(meetings);
     coverage = meetings.coverage(relevant, clearance, clearances);
-    retainUpperLayers(meetings, relevant, placed);
     active.addAll(meetings.activeJunctions());
     if (meetings.deck() != null) {
       active.add(road);
@@ -75,6 +74,8 @@ final class RoadHandover {
     participants.junctions().forEach(peer -> junctions.add(peer.name()));
     index(participants.roads(), types);
     index(participants.junctions(), participants.junctionTypes());
+    retainUpperLayers(meetings, relevant, placed);
+    RoadRailings.reservePeers(meetings, peerTypes, history, relevant, coverage);
     retainPlantClears(relevant, history);
 
     for (var at : relevant) {

@@ -82,6 +82,12 @@ final class RoadGround {
     }
   }
 
+  /// A peer can require a rail at a formerly occupied layer before its own solve. Its written
+  /// center uses the same first survey as the target, without adding a new station to this road.
+  int peerSupport(Position at) {
+    return support(at, history.survey(at).orElseGet(() -> ground(at, history::original)));
+  }
+
   int support(int station) {
     return supports.get(station);
   }

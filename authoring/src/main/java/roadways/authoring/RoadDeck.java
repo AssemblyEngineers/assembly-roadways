@@ -2,11 +2,9 @@ package roadways.authoring;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import org.assemblyengine.authoring.api.Stop;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
@@ -176,14 +174,8 @@ public final class RoadDeck {
 
   /// A turn can put an outer walk on the same cell as a smaller offset. Keep the two walks intact
   /// so a railing cannot silently lose the shared cell to the band assignment.
-  Set<Position> rims() {
-    var result = new LinkedHashSet<Position>();
-    for (long offset : List.of(-width / 2, width / 2)) {
-      for (var cell : line.line().path().cells(offset)) {
-        result.add(cell.at());
-      }
-    }
-    return result;
+  List<Position> rim(long offset) {
+    return line.line().path().cells(offset).stream().map(Path.Cell::at).toList();
   }
 
   /// The full width in blocks.

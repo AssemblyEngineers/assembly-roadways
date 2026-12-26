@@ -215,8 +215,7 @@ class Roads(unittest.TestCase):
     def test_handwritten_street_bridge(self):
         self.cross_river(13, "std_street", 67)
 
-    def cross_river(self, width, kind, rail_y):
-        self.save(terrain.capture("river"))
+    def bents_kit(self):
         kit = self.site / "data/kits/bents.aekit"
         kit.parent.mkdir(parents=True, exist_ok=True)
         kit.write_text("""kit bents {
@@ -229,6 +228,9 @@ class Roads(unittest.TestCase):
   legend = { l = leg c = cap f = footing }
 }
 """)
+    def cross_river(self, width, kind, rail_y):
+        self.save(terrain.capture("river"))
+        self.bents_kit()
         (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
         self.road([[12, 65, 40], [89, 65, 40]], width, kind, name="road")
         summary = self.solve("road")
@@ -351,6 +353,104 @@ class Roads(unittest.TestCase):
         self.assertEqual(len(rails), count)
         self.assertEqual({(x, z) for x, _, z in rails},
                          {at for at, (_, _, use, _) in band.items() if use == 1})
+
+    def test_rail_takeover_at_the_end_of_a_bridge(self):
+        for built, order in ((True, ("west", "east")), (True, ("east", "west")),
+                             (False, ("west", "east")), (False, ("east", "west"))):
+            with self.subTest(built=built, order=order):
+                self.setUp()
+                self.bents_kit()
+                self.road([[12, 72, 40], [48, 72, 40]], name="west")
+                (self.site / "firstspan.ae").write_text(
+                    'bridge firstspan { carries = west type = std_bents kit = "kits/bents.aekit" }\n')
+                self.stale(["west", "firstspan"])
+                if built:
+                    self.build(self.plan())
+                    self.stale(["west", "firstspan"])
+                (self.site / "firstspan.ae").write_text(
+                    'bridge firstspan { carries = west type = std_bents to = 35 kit = "kits/bents.aekit" }\n')
+                extra = ""
+                if order[0] == "east":
+                    kit = self.site / "data/kits/other.aekit"
+                    source = Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit"
+                    kit.write_text(source.read_text().replace("minecraft:stone_brick_wall", "minecraft:bricks"))
+                    extra = 'kit = "kits/other.aekit"'
+                self.road([[48, 72, 40], [74, 72, 40]], name="east", extra=extra)
+                (self.site / "secondspan.ae").write_text(
+                    'bridge secondspan { carries = east type = std_bents kit = "kits/bents.aekit" }\n')
+                for name in order:
+                    self.solve(name)
+                target = "minecraft:bricks" if extra else "minecraft:stone_brick_wall"
+                before = "minecraft:stone_brick_wall" if built else "minecraft:air"
+                self.check_rail_takeover(before, target)
+                offers = solve_stale(self.ae, self.site, self.inputs)
+                for name, offer in offers.items():
+                    accept_offer(self.site, name, offer)
+                path = self.plan()
+                self.build(path)
+                offers = solve_stale(self.ae, self.site, self.inputs)
+                for name, offer in offers.items():
+                    accept_offer(self.site, name, offer)
+                self.check_rail_takeover(target, target)
+                self.settled(["west", "east", "firstspan", "secondspan"])
+
+    def check_rail_takeover(self, before, target):
+        west, original = handover(self.payloads("west")[0])
+        east, new = handover(self.payloads("east")[0])
+        for z in (37, 43):
+            at = (48, 73, z)
+            self.assertNotIn(at, west)
+            self.assertEqual(east[at][0], 0)
+            self.assertEqual(east[at][1][0], before)
+            self.assertEqual(east[at][2][0], target)
+            self.assertEqual(original[at], (0, ("minecraft:air", {})))
+            self.assertNotIn(at, new)
+
+    def test_slanted_seams_follow_the_actual_outer_faces(self):
+        for offset in (11, 10, 12, 0):
+            with self.subTest(offset=offset):
+                self.setUp()
+                for name, z in (("east", 12), ("west", 12 + offset)):
+                    self.road([[12, 72, z], [48, 72, z + 36]], name=name)
+                self.stale(["east", "west"])
+                rails = self.rails_on(("east", "west"))
+                rows = {-5, -4, offset + 4, offset + 5}
+                if offset == 12:
+                    rows.update((4, 5, 7, 8))
+                self.assertEqual({(x, z - x) for x, y, z in rails if 18 <= x <= 41},
+                                 {(x, row) for x in range(18, 42) for row in rows})
+
+    def test_hanging_paths_require_a_walk_between_the_walls(self):
+        for width, rise in ((3, 36), (3, 18), (3, 30), (3, 0), (5, 36)):
+            with self.subTest(width=width, rise=rise):
+                self.setUp()
+                self.road([[12, 72, 12], [48, 72, 12 + rise]], width, "std_path")
+                if width == 3 and rise:
+                    self.assertIn("Widen the path", self.solve(stop=True))
+                    continue
+                self.solve()
+                cells, _ = handover(self.payloads("lane")[0])
+                free = {(x, z) for x, y, z in cells if y == 72 and (x, 73, z) not in cells}
+                pending = [(12, 12)]
+                while pending:
+                    x, z = pending.pop()
+                    if (x, z) in free:
+                        free.remove((x, z))
+                        pending.extend(((x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)))
+                self.assertNotIn((48, 12 + rise), free)
+                self.assertFalse(free)
+
+    def test_winning_height_decides_the_opening(self):
+        for order in (("lane", "east", "west"), ("west", "east", "lane")):
+            with self.subTest(order=order):
+                self.setUp()
+                for name, y, z in (("lane", 74, 40), ("east", 72, 47), ("west", 73, 47)):
+                    self.road([[12, y, z], [48, y, z]], name=name)
+                for name in order:
+                    self.solve(name)
+                rails = self.rails_on(order)
+                self.assertEqual(rails, {(x, y, z) for x in range(12, 49)
+                                         for y, z in ((75, 37), (75, 43), (73, 44), (73, 50))})
 
     def test_overlapping_hanging_lanes_keep_both_exterior_rails(self):
         for offset in (0, 1):

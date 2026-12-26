@@ -267,10 +267,13 @@ Two adjacent runs with different reasons can use the same bridge.
 Only the winning road supplies a span at a shared column. The railing goes one
 block above the highest layer of each outer offset, including a raised strip or
 step. A road with drive strips needs room outside them for both rails. For a
-walk-only road leave room between the rails for the path. At an approach or a
-shared side, open the railing where the other deck extends beyond the rim at
-the joining height. A road sharing only the inside of a rim leaves the rail
-above the exposed edge. The winner paints it once.
+walk-only road the unguarded walking cells must connect by faces along the
+path. Widen a path where the railings leave only diagonal gaps. At an approach
+or shared side, open the railing where the winning deck extends beyond the rim
+at the joining height. A road sharing only the inside of a rim leaves the rail
+above the exposed edge. The winner paints it once. When a new road takes a
+railing, the first keeper retains its original claim. Solve both roads before
+building so only the winning road supplies the guarded block.
 
 ## Where roads meet
 
