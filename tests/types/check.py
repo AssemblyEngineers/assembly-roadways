@@ -180,8 +180,8 @@ def check_detachment(ae, site):
     """Removing follows alone leaves the turn name and the written line intact."""
     path = site / "ramp.ae"
     design = """road valley_first_right {
-  line = [[0, -53, 7], [5, -53, 7], [7, -53, 12]]
-  radius = [2]
+  line = [[0, -53, 7], [7, -53, 7], [14, -53, 10]]
+  radius = [16]
   width = 7
   type = example_std_ramp
   follows = valley
