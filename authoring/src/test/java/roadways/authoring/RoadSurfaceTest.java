@@ -41,20 +41,22 @@ final class RoadSurfaceTest {
 
     var cells = RoadSurface.paint(road, type, deck);
 
-    var center = cells.stream().filter(c -> c.at().z() == 0 && c.at().y() == 66).toList();
-    assertEquals(List.of(DOT, DASH, BASE), center.stream().map(Cell::role).toList());
-    assertEquals(
-        List.of(BASE, BASE, BASE, STEP),
-        cells.stream()
-            .filter(c -> c.at().x() == 2 && c.at().z() == -1)
-            .map(Cell::role)
-            .toList());
-    assertEquals(
-        List.of(BASE, BASE, DASH),
-        cells.stream()
-            .filter(c -> c.at().x() == 3 && c.at().z() == 0)
-            .map(Cell::role)
-            .toList());
+    var centerPaint = List.of(DOT, DASH, BASE, DASH, DOT, BASE, DASH);
+    for (int station = 0; station < centerPaint.size(); station++) {
+      int x = station;
+      int deckY = x < 3 ? 64 : 65;
+      for (int z = -1; z <= 1; z++) {
+        int offset = z;
+        var column = cells.stream().filter(c -> c.at().x() == x && c.at().z() == offset).toList();
+        Name top = z == 0 ? centerPaint.get(station) : BASE;
+        var expected = x == 2 ? List.of(BASE, BASE, top, STEP) : List.of(BASE, BASE, top);
+
+        assertEquals(expected, column.stream().map(Cell::role).toList(), "Column " + x + ", " + z);
+        for (int layer = 0; layer < expected.size(); layer++) {
+          assertEquals(new Position(x, deckY + layer, z), column.get(layer).at());
+        }
+      }
+    }
     assertEquals(3, cells.stream().filter(c -> c.role().equals(STEP)).count());
     assertEquals(3 * 7 * 3 + 3, cells.size());
     assertEquals(cells.size(), cells.stream().map(Cell::at).distinct().count());
@@ -85,7 +87,8 @@ final class RoadSurfaceTest {
 
       var refusal = assertThrows(Refusal.class, () -> RoadSurface.paint(road, type, deck));
 
-      assertEquals(new StopSubject(road.name(), new Name("kit")), refusal.stop().subject().orElseThrow());
+      assertEquals(
+          new StopSubject(road.name(), new Name("kit")), refusal.stop().subject().orElseThrow());
       assertTrue(refusal.getMessage().contains(missing.text()));
       assertTrue(refusal.getMessage().contains("sample"));
     }
@@ -111,7 +114,8 @@ final class RoadSurfaceTest {
 
   private static Element painted(RecordValue... marks) {
     var band = strip(Map.of("name", BAND, "use", 2, "paint", BASE, "up", 2L));
-    return type(Map.of("strips", List.of(band), "lines", List.of(marks), "step", STEP, "railing", RAIL));
+    return type(
+        Map.of("strips", List.of(band), "lines", List.of(marks), "step", STEP, "railing", RAIL));
   }
 
   private static RecordValue mark(Name paint, Rational at, long on, long off) {
@@ -122,20 +126,28 @@ final class RoadSurfaceTest {
   private static Element road(Collection<Name> roles) {
     var line = List.of(new Position(0, 64, 0), new Position(6, 65, 0));
     var members = RoadMembers.road(3, line);
-    var kit = (Kit) Proxy.newProxyInstance(
-        Kit.class.getClassLoader(), new Class<?>[] {Kit.class}, (_, method, args) -> switch (method.getName()) {
-          case "name" -> new Name("sample");
-          case "hasRole" -> roles.contains(args[0]);
-          case "role" -> new BlockState("minecraft:bricks", Map.of());
-          default -> throw new AssertionError(method);
-        });
-    return (Element) Proxy.newProxyInstance(
-        Element.class.getClassLoader(), new Class<?>[] {Element.class}, (_, method, args) -> {
-          if (method.getName().equals("kitOrDefault")) {
-            assertEquals(RoadSurface.KIT, args[0]);
-            return kit;
-          }
-          return method.invoke(members, args);
-        });
+    var kit =
+        (Kit)
+            Proxy.newProxyInstance(
+                Kit.class.getClassLoader(),
+                new Class<?>[] {Kit.class},
+                (_, method, args) ->
+                    switch (method.getName()) {
+                      case "name" -> new Name("sample");
+                      case "hasRole" -> roles.contains(args[0]);
+                      case "role" -> new BlockState("minecraft:bricks", Map.of());
+                      default -> throw new AssertionError(method);
+                    });
+    return (Element)
+        Proxy.newProxyInstance(
+            Element.class.getClassLoader(),
+            new Class<?>[] {Element.class},
+            (_, method, args) -> {
+              if (method.getName().equals("kitOrDefault")) {
+                assertEquals(RoadSurface.KIT, args[0]);
+                return kit;
+              }
+              return method.invoke(members, args);
+            });
   }
 }
