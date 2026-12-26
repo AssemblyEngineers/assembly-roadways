@@ -54,7 +54,7 @@ final class RoadWriter {
       Element road, boolean removed, ByteBuffer settings, ByteBuffer solved, ByteBuffer formation)
       throws IOException {
     out.writeInt(0x41455244);
-    out.writeByte(1);
+    out.writeByte(2);
     out.writeInt(1);
     token("road");
     token(road.name().text());
@@ -88,6 +88,7 @@ final class RoadWriter {
       out.writeInt(0);
       out.writeInt(0);
       out.writeInt(0);
+      out.writeInt(0);
       return;
     }
 
@@ -97,6 +98,10 @@ final class RoadWriter {
       out.writeInt(survey.get(at).height());
       out.writeByte(0);
       out.writeBoolean(false);
+    }
+    out.writeInt(deck.cornerStations().size());
+    for (int station : deck.cornerStations()) {
+      out.writeInt(station);
     }
     steps(deck);
     columns(deck);

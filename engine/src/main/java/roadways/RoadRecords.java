@@ -30,6 +30,9 @@ final class RoadRecords {
 
   void read() throws LoweringRefusal {
     stations();
+    if (road.version == 2) {
+      cornerStations();
+    }
     steps();
     columns();
     cells();
@@ -66,6 +69,29 @@ final class RoadRecords {
       }
       road.stations.add(new Station(at, ground, support, carrier));
       previous = at;
+    }
+  }
+
+  /// A version 2 road names each corner's station once, including the two ends.
+  private void cornerStations() throws LoweringRefusal {
+    int last = road.stations.size() - 1;
+    int count = wire.count(4, 1024);
+    if (road.removed() ? count != 0 : count < 2 || count > last + 1) {
+      throw RoadWire.broken("corner count");
+    }
+
+    road.cornerStations = new int[count];
+    int previous = -1;
+    for (int i = 0; i < count; i++) {
+      int station = wire.word();
+      if (station <= previous || station > last || (i == 0 && station != 0)) {
+        throw RoadWire.broken("corner station");
+      }
+      road.cornerStations[i] = station;
+      previous = station;
+    }
+    if (previous != last) {
+      throw RoadWire.broken("last corner station");
     }
   }
 
