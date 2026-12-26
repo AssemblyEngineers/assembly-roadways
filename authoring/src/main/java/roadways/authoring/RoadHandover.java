@@ -10,11 +10,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.BooleanSupplier;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.JunctionDetail;
 import roadways.authoring.GroundCatalog.Entry;
 import roadways.authoring.GroundCatalog.Transfer;
 import roadways.authoring.RoadDeck.Refusal;
@@ -27,11 +29,13 @@ final class RoadHandover {
   private static final Name TYPE = new Name("type");
   private final Name road;
   private final Name subject;
+  private final BooleanSupplier cancelled;
   private final GroundCatalog catalog;
   private final GroundFile ground;
   private final GroundHistory full;
   private final Map<Position, Name> coverage;
   private final Map<Position, RoadMeetings.Clearance> clearances = new HashMap<>();
+  private final Map<Name, JunctionDetail> priorJunctions = new HashMap<>();
   private final Map<Name, Element> peers = new HashMap<>();
   private final Map<Name, Element> peerTypes = new HashMap<>();
   private final Set<Name> junctions = new HashSet<>();
@@ -50,7 +54,9 @@ final class RoadHandover {
       RoadMeetings meetings,
       List<Element> types,
       int clearance,
-      Set<Position> placed) {
+      Set<Position> placed,
+      BooleanSupplier cancelled) {
+    this.cancelled = cancelled;
     this.catalog = catalog;
     this.ground = ground;
     full = history.full();
@@ -120,31 +126,120 @@ final class RoadHandover {
     }
   }
 
-  /// Reserve the actual layers of this road or junction, including rails and fittings. A peer can
-  /// keep its previous fittings until its own solve replaces them. Gaps remain unoccupied.
+  /// Only the junction itself knows its new model. A road can see the current support and retain an
+  /// earlier guarded fitting attached to that same request. A raised walk is not a fitting.
   private void retainUpperLayers(
       RoadMeetings meetings, Set<Position> relevant, Set<Position> placed) {
     for (var at : relevant) {
       if (placed.contains(at)) {
+        var prior = catalog.entries.get(at);
+        if (!road.equals(prior.keeper())
+            && (prior.holding() == 1 || prior.holding() == 3)
+            && !prior.target().equals(ground.write(at).witness())) {
+          throw stop(
+              at,
+              "Road "
+                  + prior.keeper().text()
+                  + " already proposes a restoration here. Restore the matching files from before "
+                  + "that proposal, solve junction "
+                  + road.text()
+                  + " first, then solve "
+                  + prior.keeper().text()
+                  + " again.");
+        }
         coverage.put(at, road);
         clearances.remove(at);
-        continue;
-      }
-      var entry = catalog.entries.get(at);
-      if (entry.writer() == null
-          || entry.writer().equals(road)
-          || entry.holding() != 0
-          || entry.target().block().equals("minecraft:air")) {
-        continue;
-      }
-      var outline = meetings.junctions().get(entry.writer());
-      if (outline != null
-          && !outline.style().parts().isEmpty()
-          && at.y() > outline.center().y()
-          && outline.owns(new Position(at.x(), outline.center().y(), at.z()))) {
-        coverage.putIfAbsent(at, entry.writer());
       }
     }
+    if (relevant.isEmpty()) {
+      return;
+    }
+    for (var outline : meetings.junctions().values()) {
+      if (!outline.name().equals(road) && !outline.style().parts().isEmpty()) {
+        var limit = new JunctionLimit(outline.name(), outline.center(), cancelled);
+        var affected = new TreeSet<Position>(GroundWire.ORDER);
+        for (var at : relevant) {
+          limit.poll();
+          if (at.y() > outline.center().y()
+              && outline.owns(new Position(at.x(), outline.center().y(), at.z()))) {
+            affected.add(at);
+          }
+        }
+        if (!affected.isEmpty()) {
+          retainPeerFittings(outline, affected, limit);
+        }
+      }
+    }
+  }
+
+  /// An origin is guaranteed to be occupied even when it replaces a former raised strip. Any other
+  /// cell requires the earlier accepted instance and its exact current writer.
+  private void retainPeerFittings(
+      JunctionOutline outline, Set<Position> relevant, JunctionLimit limit) {
+    var requests = new HashMap<Position, JunctionFittings.Request>();
+    for (var request : JunctionFittings.requests(outline, limit)) {
+      requests.put(request.origin(), request);
+      if (relevant.contains(request.origin())) {
+        coverage.putIfAbsent(request.origin(), outline.name());
+      }
+    }
+    var previous = priorJunctions.computeIfAbsent(outline.name(), catalog::previousJunction);
+    if (previous == null) {
+      verifyLegacyLayers(outline, relevant, requests.keySet(), limit);
+      return;
+    }
+    for (var at : relevant) {
+      limit.poll();
+      var entry = catalog.entries.get(at);
+      if (!possibleFitting(at, entry)) {
+        continue;
+      }
+      if (!outline.name().equals(entry.writer())) {
+        continue;
+      }
+      var fitting = previous.part(at);
+      if (fitting != null
+          && requests.containsKey(fitting.origin())
+          && requests.get(fitting.origin()).matches(fitting)) {
+        coverage.put(at, outline.name());
+        clearances.remove(at);
+      }
+    }
+  }
+
+  /// A missing historical model is ambiguous where a raised layer is now open or the junction
+  /// supplied the former block. Elsewhere a road can already retire its own former surface.
+  private void verifyLegacyLayers(
+      JunctionOutline outline, Set<Position> relevant, Set<Position> origins, JunctionLimit limit) {
+    var opened = new HashSet<Position>();
+    for (var column : outline.columns()) {
+      limit.poll();
+      if (column.original().isPresent() && column.rise() < column.strip().up()) {
+        opened.add(GroundWire.column(column.at()));
+      }
+    }
+    boolean openedSupport = origins.stream().map(GroundWire::column).anyMatch(opened::contains);
+    for (var at : relevant) {
+      limit.poll();
+      var entry = catalog.entries.get(at);
+      if (possibleFitting(at, entry)
+          && (outline.name().equals(entry.writer())
+              || openedSupport && opened.contains(GroundWire.column(at)))) {
+        throw stop(
+            at,
+            "Solve junction "
+                + outline.name().text()
+                + " first to check its fittings above the old deck, then solve "
+                + road.text()
+                + ".");
+      }
+    }
+  }
+
+  private boolean possibleFitting(Position at, Entry entry) {
+    return !coverage.containsKey(at)
+        && !entry.target().block().equals("minecraft:air")
+        && !clearances.containsKey(at);
   }
 
   /// An upper half held clear belongs to the continuing lower placement, even before apply.
@@ -376,6 +471,29 @@ final class RoadHandover {
     review.putAll(sideWitnesses);
     review.putAll(witnesses);
     return review;
+  }
+
+  /// The lower layer's keeper may be the first to solve a removed post. An upper block of that post
+  /// is due for a separate restoration by the junction. Require its accepted model, an exact
+  /// indexed builder and original air before letting the junction retire it in the same plan.
+  boolean retiringFitting(Position at, BlockState before) {
+    var witness = witnesses.get(at);
+    if (witness == null
+        || !witness.retired()
+        || road.equals(witness.keeper())
+        || !witness.keeper().equals(witness.writer())
+        || !junctions.contains(witness.writer())
+        || !witness.original().block().equals("minecraft:air")
+        || !before.equals(witness.target())
+        || !witness.writer().equals(builders.get(at))) {
+      return false;
+    }
+    var detail = priorJunctions.computeIfAbsent(witness.writer(), catalog::previousJunction);
+    if (detail == null || detail.part(at) == null) {
+      return false;
+    }
+    followUp.add(witness.keeper().text());
+    return true;
   }
 
   /// A continuing winner can be the keeper's successor or a different writer. A first solve never

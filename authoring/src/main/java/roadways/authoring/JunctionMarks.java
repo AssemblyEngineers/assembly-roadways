@@ -2,9 +2,11 @@ package roadways.authoring;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.authoring.JunctionOutline.Arm;
 import roadways.authoring.JunctionOutline.Column;
@@ -15,6 +17,7 @@ import roadways.authoring.RoadDeck.Use;
 /// Paint transverse patterns on the resolved station bands, after rounding and before steps. Only
 /// the original band carries a walked offset for a mark.
 final class JunctionMarks {
+  private final Set<Boundary> boundaries = new LinkedHashSet<>();
   private final JunctionStyle style;
   private final JunctionOutlineMeeting meeting;
   private final JunctionLimit limit;
@@ -55,7 +58,14 @@ final class JunctionMarks {
         }
       }
     }
+    for (var boundary : boundaries) {
+      step(surface, boundary);
+    }
   }
+
+  /// A raised crossing contributes a step only if the inside of its band still rises after the last
+  /// mark. A later flat crossing can replace the entire earlier band.
+  private record Boundary(RoadDeck road, Use travel, int inside, int outside) {}
 
   private static boolean drive(RoadDeck road) {
     return road.strips().stream().anyMatch(strip -> strip.use() == Use.DRIVE);
@@ -74,6 +84,10 @@ final class JunctionMarks {
     for (int i = 0; i < mark.deep(); i++) {
       limit.poll();
       int station = first + i * direction;
+      if (mark.up() == 1) {
+        boundaries.add(new Boundary(road, travel, station, station - direction));
+        boundaries.add(new Boundary(road, travel, station, station + direction));
+      }
       var section = new Section(road.stripsAt(station), travel, fromRight);
       for (var source : band(road, station)) {
         limit.poll();
@@ -101,18 +115,27 @@ final class JunctionMarks {
               + at.z()
               + "). Change the setback (back) to reach the lanes.");
     }
-    if (mark.up() == 1) {
-      step(surface, road, travel, first - direction);
-      step(surface, road, travel, first + mark.deep() * direction);
-    }
   }
 
   private List<Column> band(RoadDeck road, int station) {
     return bands.getOrDefault(road, Map.of()).getOrDefault(station, List.of());
   }
 
-  private void step(Map<Position, Column> surface, RoadDeck road, Use travel, int station) {
-    for (var source : band(road, station)) {
+  private void step(Map<Position, Column> surface, Boundary boundary) {
+    var road = boundary.road();
+    var travel = boundary.travel();
+    boolean raised = false;
+    for (var source : band(road, boundary.inside())) {
+      limit.poll();
+      if (source.strip().use() == travel && surface.get(source.at()).rise() == 1) {
+        raised = true;
+        break;
+      }
+    }
+    if (!raised) {
+      return;
+    }
+    for (var source : band(road, boundary.outside())) {
       limit.poll();
       var column = surface.get(source.at());
       if (column.strip().use() == travel && column.rise() == 0) {

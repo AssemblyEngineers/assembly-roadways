@@ -6,9 +6,10 @@ import java.util.Map;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.RecordValue;
+import org.assemblyengine.extension.api.Setting;
 import org.assemblyengine.extension.api.space.Position;
 
-/// Member-only fixtures. Accessing a kit, file, setting or any other read fails the test.
+/// Member-only fixtures with the default traffic side. Other settings, kits and files are absent.
 final class RoadMembers {
   private RoadMembers() {}
 
@@ -62,6 +63,20 @@ final class RoadMembers {
               Object value = members.get(key);
               return switch (method.getName()) {
                 case "has" -> members.containsKey(key);
+                case "setting" -> {
+                  if (!key.equals("drive_on")) {
+                    throw new AssertionError(key);
+                  }
+                  yield Proxy.newProxyInstance(
+                      Setting.class.getClassLoader(),
+                      new Class<?>[] {Setting.class},
+                      (_, read, _) -> {
+                        if (!read.getName().equals("choiceOrDefault")) {
+                          throw new AssertionError(read);
+                        }
+                        return 0;
+                      });
+                }
                 case "count" -> ((List<?>) value).size();
                 case "record" -> ((List<?>) value).get((int) args[1]);
                 case "element" -> args.length == 1 ? value : ((List<?>) value).get((int) args[1]);

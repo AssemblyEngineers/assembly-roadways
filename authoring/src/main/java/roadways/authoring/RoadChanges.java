@@ -273,7 +273,11 @@ final class RoadChanges {
                 + at
                 + ".");
       }
-      String block = history.captured(at).block();
+      var before = history.captured(at);
+      if (handover.retiringFitting(at, before)) {
+        continue;
+      }
+      String block = before.block();
       if (!VanillaTraits.foliage().contains(block) || !room.add(at)) {
         throw stop(at, "The " + kind + " would leave " + block + " unsupported at " + at + ".");
       }

@@ -19,6 +19,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BiFunction;
+import java.util.function.BooleanSupplier;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.authoring.api.StoreFile;
@@ -459,14 +460,19 @@ final class RoadHistory {
 
   /// Use the same meeting decisions as the deck, including the other roads at a withdrawn column.
   RoadHandover meetings(RoadMeetings meetings, List<Element> types, int clearance) {
-    return meetings(meetings, types, clearance, Set.of());
+    return meetings(meetings, types, clearance, Set.of(), () -> false);
   }
 
   /// Only the participant's own solve knows which upper layers its rails or fittings occupy.
   RoadHandover meetings(
-      RoadMeetings meetings, List<Element> types, int clearance, Set<Position> placed) {
+      RoadMeetings meetings,
+      List<Element> types,
+      int clearance,
+      Set<Position> placed,
+      BooleanSupplier cancelled) {
     handover =
-        new RoadHandover(participants, catalog, ground, this, meetings, types, clearance, placed);
+        new RoadHandover(
+            participants, catalog, ground, this, meetings, types, clearance, placed, cancelled);
     return handover;
   }
 

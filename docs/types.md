@@ -943,6 +943,10 @@ leaves the walks and median intact. For a raised arm mark, count the low
 stations immediately before and after its band, including the edge at 0 if
 the band starts at 1.
 
+Where a later mark changes the rise, take the steps from the finished
+travel heights. A flat mark covering an earlier raised band removes the
+two steps. A flat mark between raised stations adds a low step there.
+
 On a walk-only arm skip `entering` marks. Apply an `all` mark across walk
 offsets in the same order and pattern, keeping the surface a walk. Preserve
 the edges and use the same rise and low-side steps for a raised mark. On a

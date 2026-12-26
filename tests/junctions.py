@@ -192,6 +192,22 @@ class Junctions(roads.Roads):
                 self.assertEqual(cell["to"], {"block": block, "properties": properties})
         return answer, claims
 
+    def test_junction_corner_only_respects_both_traffic_settings(self):
+        for side in ("left", "right"):
+            with self.subTest(side=side):
+                self.setUp()
+                (self.site / "settings.ae").write_text(f"settings roadways {{ drive_on = {side} }}\n")
+                self.crossing()
+                self.junction(["west", "lane"])
+                names = ["lane", "west"]
+                self.stale([*names, "meeting"])
+                path = self.plan()
+                answer, _ = self.verify(names, path)
+                self.assertEqual(answer.drive_on, int(side == "left"))
+                self.build(path)
+                self.stale([*names, "meeting"])
+                self.settled([*names, "meeting"])
+
     def test_junction_crossing_and_tee(self):
         for stem in (False, True):
             with self.subTest(stem=stem):

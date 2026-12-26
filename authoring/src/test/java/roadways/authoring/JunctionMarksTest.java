@@ -82,6 +82,44 @@ final class JunctionMarksTest {
   }
 
   @Test
+  void anEmptyStyleKeepsTheSitesTrafficSide() {
+    for (int side : List.of(0, 1)) {
+      var style = JunctionStyle.read(type(Map.of("corner", 4L)), CENTER, SITE, () -> side);
+      assertEquals(side, style.driveOn());
+      assertTrue(style.marks().isEmpty());
+      assertTrue(style.parts().isEmpty());
+    }
+  }
+
+  @Test
+  void aLaterFlatMarkCancelsTheEarlierRiseAndBothSteps() {
+    var road = street("street", new Position(0, 64, 7), new Position(15, 64, 7));
+    var raised = new Mark(new Name("raised"), 1, 3, false, 1, 0, new Name("line"), 1);
+    var flat = new Mark(new Name("flat"), 1, 3, false, 1, 0, new Name("white"), 0);
+    var answer = outline(new JunctionStyle(List.of(raised, flat), List.of(), 0), 0, road);
+    assertTrue(answer.columns().stream().noneMatch(c -> c.step().isPresent()));
+    assertEquals(64, column(answer, 7, 7).top());
+    assertEquals(flat.paint(), column(answer, 7, 7).paint().orElseThrow());
+  }
+
+  @Test
+  void aFlatMarkInsideARaisedWalkNeedsItsOwnLowSideStep() {
+    var path =
+        RoadDeck.lay(
+            RoadMembers.road(3, List.of(new Position(0, 64, 7), new Position(15, 64, 7))),
+            type(remainder("path", 2)));
+    var raised = new Mark(new Name("raised"), 1, 3, false, 1, 0, new Name("line"), 1);
+    var flat = new Mark(new Name("flat"), 1, 1, false, 1, 0, new Name("white"), 0);
+    var answer = outline(new JunctionStyle(List.of(raised, flat), List.of(), 0), 0, path);
+    for (int x : List.of(5, 7, 9)) {
+      for (int z = 6; z <= 8; z++) {
+        assertEquals(new Position(x, 65, z), column(answer, x, z).step().orElseThrow());
+      }
+    }
+    assertEquals(9, answer.columns().stream().filter(c -> c.step().isPresent()).count());
+  }
+
+  @Test
   void raisedCrossingIncludesTheGapsAndTheTwoLowSteps() {
     var road = street("street", new Position(0, 64, 7), new Position(15, 64, 7));
     var mark = new Mark(new Name("crossing"), 2, 3, false, 2, 1, new Name("line"), 1);
