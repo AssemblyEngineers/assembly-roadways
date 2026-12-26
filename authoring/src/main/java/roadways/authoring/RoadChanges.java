@@ -126,7 +126,10 @@ final class RoadChanges {
           gone.add(clear.cell());
         }
       }
-      var stranded = problem.stranded(gone, targets);
+      // A road above the ground can be waiting for an earthwork. Only blocks the road
+      // leaves standing need an extra vegetation clear or a stop here.
+      var stranded =
+          problem.stranded(gone, targets).stream().filter(at -> !targets.containsKey(at)).toList();
       if (stranded.isEmpty()) {
         for (var clear : removed) {
           clear(clear);

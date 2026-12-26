@@ -348,7 +348,8 @@ final class RoadHistoryTest {
               }
               case "dataFileDigest" -> {
                 String name = ((Name) args[0]).text();
-                yield name.equals("kit") ? digest((byte) 3)
+                yield name.equals("kit")
+                    ? digest((byte) 3)
                     : ByteBuffer.wrap(RoadFiles.digest(files.get(name)));
               }
               case "element" -> {

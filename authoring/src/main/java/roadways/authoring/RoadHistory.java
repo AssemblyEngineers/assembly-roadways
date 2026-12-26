@@ -108,9 +108,11 @@ final class RoadHistory {
     ByteBuffer payload = road.dataFile(RoadDetail.DETAIL);
     var detail = RoadDetail.read(payload);
     require(detail.name().equals(road.name()), "wrong road in detail");
-    require(ByteBuffer.wrap(detail.solvedDigest()).equals(road.dataFileDigest(RoadDetail.SOLVED)),
+    require(
+        ByteBuffer.wrap(detail.solvedDigest()).equals(road.dataFileDigest(RoadDetail.SOLVED)),
         "solved digest mismatch");
-    require(ByteBuffer.wrap(detail.formationDigest()).equals(road.dataFileDigest(RoadDetail.FORMATION)),
+    require(
+        ByteBuffer.wrap(detail.formationDigest()).equals(road.dataFileDigest(RoadDetail.FORMATION)),
         "formation digest mismatch");
     RoadFiles.verify(detail, road.dataFile(RoadDetail.SOLVED), road.dataFile(RoadDetail.FORMATION));
     catalog.verifyDetail(detail, payload, ground);
