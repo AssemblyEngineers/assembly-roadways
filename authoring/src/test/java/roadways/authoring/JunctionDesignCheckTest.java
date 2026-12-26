@@ -3,6 +3,7 @@ package roadways.authoring;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import earthworks.authoring.Formation;
@@ -278,6 +279,110 @@ final class JunctionDesignCheckTest {
             RoadMembers.road(1, List.of(at(3, 7, -5), at(3, 7, 5))),
             RoadMembers.type(RoadMembers.remainder("lane", 0))));
     stopped("clearance");
+  }
+
+  @Test
+  void refusesAStopWithOnlyDepartingAndMiddleOffsetsOnOneArm() {
+    var stop = new Mark(new Name("stop"), 1, 1, true, 1, 0, new Name("bar"), 0);
+    var outline = sparseBand(new JunctionStyle(List.of(stop), List.of(), 0), 1);
+    var failure = assertThrows(RoadDeck.Refusal.class, () -> checkMarks(outline));
+    assertTrue(failure.getMessage().contains("no selected travel column"));
+    assertEquals(at(3, 0, 0), failure.stop().box().min());
+  }
+
+  @Test
+  void acceptsSelectionOnOnlyOneStationAndCountsAnUnpaintedGap() {
+    var deep = new Mark(new Name("deep"), 1, 2, true, 1, 0, new Name("bar"), 0);
+    checkMarks(sparseBand(new JunctionStyle(List.of(deep), List.of(), 0), 2));
+    var gap = new Mark(new Name("gap"), 1, 1, true, 1, 1, new Name("bar"), 0);
+    checkMarks(sparseBand(new JunctionStyle(List.of(gap), List.of(), 0), 1));
+  }
+
+  @Test
+  void choosesTheNextOccupiedExteriorOffsetButNeverBorrowsFromAnotherStation() {
+    var request = new JunctionStyle(List.of(), List.of(new Fitting(LAMP, 1, 0)), 0);
+    var outline = sparseBand(request, 1);
+    var forms = new ArrayList<Form>();
+    checkParts(outline, forms);
+    var stamp = (Form.Stamp) forms.getLast();
+    assertEquals(new Anchor.At(at(3, 1, -4)), stamp.origin());
+
+    var missing = sparseBand(request, 1, true);
+    var failure =
+        assertThrows(RoadDeck.Refusal.class, () -> checkParts(missing, new ArrayList<>()));
+    assertTrue(failure.getMessage().contains("no walk or edge"));
+  }
+
+  private static void checkMarks(JunctionOutline outline) {
+    new JunctionMarkCheck(outline, new JunctionLimit(MEETING, CENTER, () -> false)).check();
+  }
+
+  private void checkParts(JunctionOutline outline, List<Form> forms) {
+    model.clear();
+    model.put(CENTER, new Name("pole"));
+    var limit = new JunctionLimit(MEETING, CENTER, () -> false);
+    var checker = new JunctionMarkCheck(outline, limit);
+    var surfaces = checker.check();
+    var parts =
+        new JunctionPartCheck(outline, checker, limit, kit(), SITE, 3, surfaces, actual, forms);
+    parts.check(List.of(outline.arms().getFirst().road()));
+  }
+
+  private JunctionOutline sparseBand(JunctionStyle design, int extent) {
+    return sparseBand(design, extent, false);
+  }
+
+  /// Hand-build the sparse station of a slant. The written lanes are -2 through 2. At the east arm
+  /// the arriving half has either no cells or only the second offset.
+  private JunctionOutline sparseBand(JunctionStyle design, int extent, boolean missingSide) {
+    var full =
+        RoadDeck.lay(
+            RoadMembers.road(9, List.of(at(-6, 0, 0), at(6, 0, 0))),
+            RoadMembers.type(
+                RoadMembers.strip("edge", 1, 2),
+                RoadMembers.remainder("lane", 0),
+                RoadMembers.strip("walk", 2, 2)));
+    boolean gap = !design.marks().isEmpty() && design.marks().getFirst().off() == 1;
+    var retained =
+        full.columns().stream()
+            .filter(c -> {
+              if (c.at().x() != 3) {
+                return true;
+              }
+              if (!design.parts().isEmpty()) {
+                return c.offset() != -3 && (!missingSide || c.offset() != -4);
+              }
+              return c.offset() != -2 && (gap || c.offset() != -1);
+            })
+            .toList();
+    var sparse = full.tapered(retained, RoadTapers.Profiles.NONE);
+    var surface = new LinkedHashMap<Position, Column>();
+    for (var original : sparse.columns()) {
+      var at = original.at();
+      if (Math.abs(at.x()) > 2 + extent) {
+        continue;
+      }
+      var column = Column.from(sparse, original);
+      if (!design.marks().isEmpty() && painted(at, gap)) {
+        column = column.marked(0, Optional.of(new Name("bar")));
+      }
+      surface.put(at, column);
+      put(at, original.strip().use().ordinal(), "stone", STONE);
+    }
+    return new JunctionOutline(
+        MEETING,
+        CENTER,
+        2,
+        List.of(new Arm(sparse, 4, -1, extent), new Arm(sparse, 8, 1, extent)),
+        surface,
+        design);
+  }
+
+  private static boolean painted(Position at, boolean gap) {
+    if (at.x() <= -3) {
+      return at.z() == 2 || !gap && at.z() == 1;
+    }
+    return at.x() == 4 && (at.z() == -2 || at.z() == -1);
   }
 
   private void stopped(String reason) throws LoweringRefusal {
