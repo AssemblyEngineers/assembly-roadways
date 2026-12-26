@@ -82,6 +82,15 @@ class MeetingTest(unittest.TestCase):
                     surface = meeting.surface(built)
                     self.assertEqual(len(surface["components"]), 2 if step.name == "withdraw" else 1)
 
+    def test_ramp_has_the_correct_offset_ends_and_shoulders(self):
+        lane = Meeting("ramp").footprint()["lane"]
+        self.assertEqual(len(lane), 439)
+        self.assertEqual(lane[25, 38], 0)
+        self.assertEqual(lane[71, 74], 0)
+        self.assertNotIn((26, 37), lane)
+        self.assertEqual(lane[26, 38], 1)
+        self.assertEqual(lane[70, 74], 1)
+
     def test_rejects_missing_wrong_second_owner_and_stale_ground(self):
         initial = flat()
         meeting = Meeting("tee")
@@ -131,7 +140,11 @@ class MeetingTest(unittest.TestCase):
         radii = [max(z - 40 for x, z in meeting.footprint()["west"] if x == row)
                  for row in range(40, 31, -1)]
         self.assertEqual(radii, [3, 3, 4, 4, 5, 5, 5, 6, 6])
-        for at in ((40, 66, 37), (36, 65, 36)):
+        # At the halfway station the two inner boundaries round to the right.
+        west = meeting.footprint()["west"]
+        self.assertEqual([west[36, z] for z in range(35, 46)], [2, 2, 1, 0, 0, 0, 0, 0, 0, 1, 2])
+        self.assertEqual([west[38, z] for z in range(36, 45)], [2, 1, 0, 0, 0, 0, 0, 1, 2])
+        for at in ((40, 66, 37), (36, 65, 37)):
             put(built, at, WALK)
             with self.assertRaises(ValueError):
                 meeting.surface(built)
@@ -145,16 +158,130 @@ class MeetingTest(unittest.TestCase):
                 old, _, first = build(build_step.meeting, initial)
                 moved, _, second = build(move.meeting, initial)
                 final, _, _ = build(withdraw.meeting, initial)
+                height = move.meeting.height
+                top = 65 if height == 67 else 63
+                # One block of grade at the side of the moved lane, then at the
+                # ends of the gap between the short lane and the street.
+                for capture, positions in (
+                        (moved, [(42, z) for z in range(12, 33)] + [(x, 33) for x in range(37, 43)]),
+                        (final, [(42, z) for z in range(12, 23)]
+                         + [(x, 23) for x in range(43, 50)] + [(x, 33) for x in range(37, 50)])):
+                    for x, z in positions:
+                        for y in range(61, 66):
+                            block = ("minecraft:stone" if y < top - 2 else
+                                     "minecraft:dirt" if y < top else
+                                     initial.at((x, 64, z)) if y == top else AIR)
+                            put(capture, (x, y, z), block)
                 steps = [{"after": "old", "writes": list(first.values())},
                          {"after": "moved", "writes": list(second.values())}, {}]
                 session = Mock(result={"start": "source", "steps": steps})
                 session.snapshot.side_effect = {"source": initial, "old": old, "moved": moved}.__getitem__
-                self.assertGreater(restored(session, final, withdraw.meeting)["changed_back"], 0)
-                for at in ((46, 64, 26), (37, 48, 18)):
-                    put(final, at, ASPHALT)
+                for step, capture, positions in (
+                        (move, moved, [(41, 20), (42, 20)]),
+                        (withdraw, final, [(46, 23), (46, 24), (46, 32), (46, 33), (42, 23)])):
+                    session.result["steps"] = steps[:2] if step is move else steps
+                    evidence = restored(session, capture, step.meeting)
+                    changed_back = slope_changes = 0
+                    prior = old if step is move else moved
+                    occupied = set().union(*step.meeting.footprint().values())
+                    old_columns = {(x, z) for x, _, z in first}
+                    if step is withdraw:
+                        old_columns.update((x, z) for x, _, z in second)
+                    for x, z in old_columns - occupied:
+                        for y in range(61, 69):
+                            at = x, y, z
+                            if prior.at(at) != capture.at(at):
+                                changed_back += capture.at(at) == initial.at(at)
+                                slope_changes += capture.at(at) != initial.at(at)
+                    self.assertEqual(evidence["changed_back"], changed_back)
+                    self.assertEqual(evidence["slope_changes"], slope_changes)
+                    self.assertEqual(evidence["slope_top"], top)
+                    self.assertGreater(evidence["slope_columns"], 0)
+                    for x, z in positions:
+                        at = (x, height, z)
+                        prior = capture.at(at)
+                        put(capture, at, ASPHALT)
+                        with self.assertRaisesRegex(ValueError, "Old ground"):
+                            restored(session, capture, step.meeting)
+                        put(capture, at, prior)
+                for at in ((46, 64, 26), (37, 48, 18), (46, top, 33), (46, top - 2, 33)):
+                    prior = final.at(at)
+                    put(final, at, AIR)
                     with self.assertRaisesRegex(ValueError, "Old ground"):
                         restored(session, final, withdraw.meeting)
-                    put(final, at, initial.at(at))
+                    put(final, at, prior)
+
+    def test_first_keeper_survives_move_settlement_and_withdrawal(self):
+        initial = flat()
+        for name in ("handover", "handover-cut"):
+            first, move, withdraw = (step.meeting for step in CASES[name].steps)
+            _, details, plan = build(first, initial)
+            original = first.check_decisions(details, initial, plan, initial)
+            prior = {row["at"]: row["keeper"] for row in original["keepers"]}
+            for meeting in (move, withdraw):
+                _, details, plan = build(meeting, initial)
+                for at, cell in plan.items():
+                    writer = cell["owner"]["element"]
+                    if at in prior and prior[at] != writer:
+                        details[prior[at]].claims[at] = details[writer].claims.pop(at)
+                decisions = meeting.check_decisions(details, initial, plan, initial, original)
+                self.assertGreater(decisions["continuous"], 0)
+                at = (40, meeting.height, 34)
+                self.assertIn({"at": at, "keeper": "lane", "writer": "west"}, decisions["handovers"])
+                details["west"].claims[at] = details["lane"].claims.pop(at)
+                for previous in (original, decisions):
+                    with self.assertRaisesRegex(ValueError, "first keeper"):
+                        meeting.check_decisions(details, initial, plan, initial, previous)
+                original = decisions
+
+    def test_cut_claims_keep_the_first_captured_slope_through_withdrawal(self):
+        initial = flat()
+        first, move, withdraw = (step.meeting for step in CASES["handover-cut"].steps)
+        old, details, plan = build(first, initial)
+        prior = first.check_decisions(details, initial, plan, initial)
+        grass = initial.at((44, 64, 12))
+        for z in range(12, 34):
+            put(old, (44, 61, z), "minecraft:dirt")
+            put(old, (44, 63, z), grass)
+            put(old, (44, 64, z), AIR)
+        moved, details, plan = build(move, old)
+        for row in prior["keepers"]:
+            at = row["at"]
+            if at in plan:
+                writer = plan[at]["owner"]["element"]
+                del details[writer].claims[at]
+                details[row["keeper"]].claims[at] = (0, row["original"])
+
+        covered = (44, 63, 12)
+        departing = (44, 63, 26)
+        self.assertEqual(details["lane"].claims[covered], (0, grass))
+        for wrong in (initial.at(covered), {"block": grass["block"], "properties": {"snowy": "true"}}):
+            details["lane"].claims[covered] = (0, wrong)
+            with self.assertRaisesRegex(ValueError, "changed original"):
+                move.check_decisions(details, old, plan, initial, prior)
+        details["lane"].claims[covered] = (0, grass)
+        accepted = move.check_decisions(details, old, plan, initial, prior)
+        self.assertIn({"at": covered, "keeper": "lane", "original": grass}, accepted["keepers"])
+        for detail in details.values():
+            for at, (action, role, _, target) in detail.cells.items():
+                detail.cells[at] = action, role, moved.at(at), target
+        settled = move.check_decisions(details, moved, {}, initial, accepted)
+        details["lane"].claims[covered] = (0, moved.at(covered))
+        with self.assertRaisesRegex(ValueError, "changed original"):
+            move.check_decisions(details, moved, {}, initial, accepted)
+
+        _, details, plan = build(withdraw, moved)
+        for row in settled["keepers"]:
+            at = row["at"]
+            if at in plan:
+                writer = plan[at]["owner"]["element"]
+                del details[writer].claims[at]
+                details[row["keeper"]].claims[at] = (0, row["original"])
+        details["lane"].claims[departing] = (1, grass)
+        withdraw.check_decisions(details, moved, plan, initial, settled)
+        details["lane"].claims[departing] = (1, initial.at(departing))
+        with self.assertRaisesRegex(ValueError, "changed original"):
+            withdraw.check_decisions(details, moved, plan, initial, settled)
 
     def test_actual_index_and_zero_writes_required_after_build(self):
         meeting = Meeting("tee")
