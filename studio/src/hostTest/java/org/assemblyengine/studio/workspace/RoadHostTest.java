@@ -9,8 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import javax.swing.AbstractButton;
+import javax.swing.JComboBox;
+import javax.swing.JTextArea;
 import javax.swing.JTextField;
-import javax.swing.JToggleButton;
 import javax.swing.SwingUtilities;
 import org.assemblyengine.studio.theme.Theme;
 import org.assemblyengine.studio.ui.kit.PicturePicker;
@@ -39,10 +40,153 @@ class RoadHostTest {
     }
   }
 
+  @Test
+  void assignsARoadTypeFromTheFilteredList() throws Exception {
+    try (var window = new RoadWindow(temporary, Theme.DARK)) {
+      draw(window, true);
+      window.choose("Save all", "file.save-all");
+      window.await(() -> window.view.unavailableReason("checkpoint.save") == null, "saved source");
+      window.choose("Type", action("type"));
+      var choices =
+          edt(() ->
+              find(
+                  window.view,
+                  JComboBox.class,
+                  combo ->
+                      "Choose road type".equals(combo.getAccessibleContext().getAccessibleName())));
+      SwingUtilities.invokeAndWait(() -> choices.setSelectedItem("std_street"));
+      window.click(namedButton(window, "Use type"));
+      window.choose("Accept changes", "proposal.accept");
+      window.await(
+          () ->
+              window
+                  .view
+                  .editorPanel()
+                  .openDesignText(Path.of("roads.ae"))
+                  .orElse("")
+                  .contains("type = std_street"),
+          "new street type");
+    }
+  }
+
+  @Test
+  void opensAndCopiesTheSelectedTypeAndOffersAKitCopy() throws Exception {
+    try (var window = new RoadWindow(temporary, Theme.DARK)) {
+      draw(window, true);
+      window.choose("Save all", "file.save-all");
+      window.await(() -> window.view.unavailableReason("checkpoint.save") == null, "saved source");
+      window.choose("Type", action("type"));
+      window.await(
+          () ->
+              find(
+                      window.view,
+                      JTextArea.class,
+                      area -> area.getText().startsWith("road_type std_path") && !area.isEditable())
+                  != null,
+          "the locked type");
+      var choices =
+          edt(() ->
+              find(
+                  window.view,
+                  JComboBox.class,
+                  combo ->
+                      "Choose road type".equals(combo.getAccessibleContext().getAccessibleName())));
+      assertTrue(
+          edt(() -> choices.getItemCount() == 6 && "std_path".equals(choices.getSelectedItem())));
+      var copy = namedButton(window, "Copy type");
+      SwingUtilities.invokeAndWait(() -> {
+        RoadWindow.layout(window.view);
+        RoadWindow.layout(window.view);
+        copy.scrollRectToVisible(copy.getVisibleRect());
+        copy.doClick(0);
+      });
+      window.await(() -> window.view.unavailableReason("proposal.accept") == null, "copy review");
+      window.choose("Accept changes", "proposal.accept");
+      window.await(
+          () ->
+              window
+                  .view
+                  .editorPanel()
+                  .openDesignText(Path.of("roads.ae"))
+                  .orElse("")
+                  .contains("road_type std_path_copy {"),
+          "the local type");
+      window.choose("Type", action("type"));
+      window.await(
+          () ->
+              find(
+                      window.view,
+                      JTextArea.class,
+                      area ->
+                          area.getText().startsWith("road_type std_path_copy") && area.isEditable())
+                  != null,
+          "an editable type");
+      window.choose("Kit", action("kit"));
+      namedButton(window, "Copy kit…");
+    }
+  }
+
+  @Test
+  void showsTheStopAndFramesTheOffendingCorner() throws Exception {
+    try (var window = new RoadWindow(temporary, Theme.DARK)) {
+      Files.writeString(
+          window.site.resolve("blocked.ae"),
+          """
+          road blocked {
+            line = [[2, -61, 5], [9, -61, 5], [9, -61, 12]]
+            width = 7
+            type = std_lane
+          }
+          """);
+      SwingUtilities.invokeAndWait(() -> window.view.editorPanel().open(Path.of("blocked.ae")));
+      window.await(
+          () -> window.view.editorPanel().openDesignText(Path.of("blocked.ae")).isPresent(),
+          "the checked design");
+      SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("blocked"));
+      window.choose("Inspector", "view.inspector");
+      window.choose("Solve", action("solve"));
+      window.await(() -> preview(window) != null, "solve preview");
+      SwingUtilities.invokeAndWait(() -> RoadWindow.key(preview(window), "ENTER"));
+      window.await(
+          () ->
+              find(
+                      window.view,
+                      JTextArea.class,
+                      area -> area.getText().contains("below min_radius 4"))
+                  != null,
+          "the radius refusal");
+      window.click(namedButton(window, "Show stop"));
+      window.await(
+          () ->
+              Math.abs(window.view.view3dPane().camera().x() - 9.5) < 0.01
+                  && Math.abs(window.view.view3dPane().camera().z() - 5.5) < 0.01,
+          "the corner in view");
+      assertFalse(Files.exists(window.site.resolve("data/solved/blocked.detail")));
+    }
+  }
+
+  private static AbstractButton namedButton(RoadWindow window, String text) throws Exception {
+    window.await(
+        () -> find(window.view, AbstractButton.class, b -> text.equals(b.getText())) != null, text);
+    return edt(() -> find(window.view, AbstractButton.class, b -> text.equals(b.getText())));
+  }
+
   static void draw(RoadWindow window, boolean keyboard) throws Exception {
+    draw(window, keyboard, "std_path");
+  }
+
+  static void draw(RoadWindow window, boolean keyboard, String type) throws Exception {
+    if (!keyboard) {
+      window.choose("Top", "scene.mode-plan");
+      SwingUtilities.invokeAndWait(() -> window.view.view3dPane().sliceView().setLayerY(-61));
+    }
     if (keyboard) window.choose("Road", action("road"));
     else window.press("road");
-    window.await(() -> window.view.toolsForTest().session().tool() != null, "Road tool");
+    window.await(
+        () ->
+            window.view.toolsForTest().session().tool() != null
+                && !window.view.toolsForTest().session().busy(),
+        "Road tool");
     for (int x : new int[] {2, 13}) {
       if (keyboard) {
         window.choose("Enter drawing coordinates", "tools.draw");
@@ -53,28 +197,43 @@ class RoadHostTest {
                   JTextField.class,
                   f -> f.getClass().getSimpleName().equals("ToolDrawingEditor"));
           field.setText(x + ", -61, 7");
-          RoadWindow.key(field, "ENTER");
+          field.postActionEvent();
         });
       } else {
         SwingUtilities.invokeAndWait(() -> {
           RoadWindow.layout(window.view);
+          RoadWindow.layout(window.view);
           var slice = window.view.view3dPane().sliceView();
+          slice.setLayerY(-61);
           var pixel = slice.placementPixel(x, -61, 7);
+          assertTrue(
+              slice.drawingBounds().contains((int) pixel[0], (int) pixel[1]),
+              "Outside the Top view");
+          var point =
+              SwingUtilities.convertPoint(slice, (int) pixel[0], (int) pixel[1], window.view);
+          var hit = SwingUtilities.getDeepestComponentAt(window.view, point.x, point.y);
+          assertTrue(hit == slice, "The clicked cell must be visible in Top");
           RoadWindow.clickAt(slice, (int) pixel[0], (int) pixel[1]);
         });
       }
     }
+    window.await(() -> window.view.toolsForTest().session().drawing().size() == 2, "both corners");
     if (keyboard) window.choose("Finish drawing", "tools.commit");
     else window.click(window.button("drawingFinish"));
     window.await(() -> window.view.toolsForTest().session().tool() == null, "finished drawing");
     window.await(() -> window.view.unavailableReason(action("solve")) == null, "selected road");
+    window.choose("Inspector", "view.inspector");
     window.await(() -> picker(window) != null, "type pictures");
     var tile =
-        edt(() ->
-            find(
-                picker(window),
-                JToggleButton.class,
-                button -> button.getAccessibleContext().getAccessibleName().contains("std_path")));
+        edt(() -> {
+          var picker = picker(window);
+          int index = 0;
+          for (var choice : picker.choices()) {
+            if (choice.name().equals(type)) return picker.tile(index);
+            index++;
+          }
+          throw new AssertionError("Missing " + type);
+        });
     if (keyboard) SwingUtilities.invokeAndWait(() -> RoadWindow.key(tile, "ENTER"));
     else window.click(tile);
     window.await(
@@ -84,7 +243,7 @@ class RoadHostTest {
                 .editorPanel()
                 .openDesignText(Path.of("roads.ae"))
                 .orElse("")
-                .contains("type = std_path"),
+                .contains("type = " + type),
         "type assignment");
   }
 
@@ -111,7 +270,12 @@ class RoadHostTest {
     assertFalse(Files.exists(detail));
     if (keyboard) window.choose("Accept changes", "proposal.accept");
     else window.click(window.button("reviewSolveAccept"));
-    window.await(() -> Files.exists(detail), "accepted detail");
+    window.await(
+        () ->
+            Files.exists(detail)
+                && Files.exists(window.site.resolve("data/solved/road_1.formation"))
+                && Files.exists(window.site.resolve("data/solved/road_1.solved")),
+        "accepted detail and companions");
     assertTrue(Files.exists(window.site.resolve("data/solved/road_1.formation")));
     assertTrue(Files.exists(window.site.resolve("data/solved/road_1.solved")));
   }

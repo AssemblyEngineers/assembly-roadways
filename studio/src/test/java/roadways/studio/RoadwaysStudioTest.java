@@ -129,7 +129,7 @@ class RoadwaysStudioTest {
               Optional.empty(),
               Workspace.SolveState.ABSENT,
               null);
-      var editor = new TypeEditor(context, road, () -> {});
+      var editor = new TypeEditor(context, road, List.of("market", "other"), () -> {});
       var fields = descendants(editor, JTextArea.class);
       assertFalse(fields.getFirst().isEditable());
       descendants(editor, AbstractButton.class).stream()

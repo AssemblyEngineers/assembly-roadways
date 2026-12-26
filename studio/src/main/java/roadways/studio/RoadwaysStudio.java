@@ -61,10 +61,10 @@ public final class RoadwaysStudio implements StudioModule {
     action(
         "type",
         "Type",
-        "Open the selected road's type or copy it from a locked library.",
+        "Choose a road type, open the current type or copy it from a locked library.",
         "layers",
         this::typeReason,
-        inspector::openType);
+        () -> inspector.openType(types.names()));
     action(
         "kit",
         "Kit",

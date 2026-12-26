@@ -77,6 +77,8 @@ final class RoadWindow implements AutoCloseable {
         });
     view.extensionSession().ready().get(60, TimeUnit.SECONDS);
     await(() -> view.extensionSession().loadedModules().size() == 3, "three modules");
+    SwingUtilities.invokeAndWait(() -> view.editorPanel().open(Path.of("roads.ae")));
+    await(() -> view.editorPanel().openDesignText(Path.of("roads.ae")).isPresent(), "design file");
   }
 
   static String action(String id) {
@@ -90,7 +92,7 @@ final class RoadWindow implements AutoCloseable {
   }
 
   void await(Callable<Boolean> condition, String description) throws Exception {
-    long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(45);
+    long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
     while (!edt(condition)) {
       if (System.nanoTime() >= until) {
         throw new AssertionError(
@@ -98,7 +100,21 @@ final class RoadWindow implements AutoCloseable {
                 + description
                 + ". "
                 + edt(() ->
-                    view.toolsForTest().session().message() + " " + view.statusBar().message()));
+                    view.toolsForTest().session().message()
+                        + " "
+                        + view.statusBar().message()
+                        + " "
+                        + view.unavailableReason(action("road"))
+                        + " "
+                        + view.unavailableReason("tools.scratch")
+                        + " "
+                        + view.toolsForTest().session().drawing()
+                        + " "
+                        + view.view3dPane().mode()
+                        + " "
+                        + view.unavailableReason("tools.commit")
+                        + " "
+                        + view.unavailableReason("proposal.accept")));
       }
       Thread.sleep(40);
     }
@@ -106,7 +122,10 @@ final class RoadWindow implements AutoCloseable {
 
   /// Trigger a real keyboard binding without a display or an operating-system input device.
   static void key(JComponent field, String stroke) {
-    var binding = field.getInputMap().get(KeyStroke.getKeyStroke(stroke));
+    var key = KeyStroke.getKeyStroke(stroke);
+    var binding = field.getInputMap().get(key);
+    if (binding == null)
+      binding = field.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).get(key);
     field
         .getActionMap()
         .get(binding)
@@ -160,10 +179,21 @@ final class RoadWindow implements AutoCloseable {
   }
 
   static void layout(Container root) {
+    invalidate(root);
+    arrange(root);
+  }
+
+  private static void invalidate(Container root) {
+    for (var child : root.getComponents()) {
+      if (child instanceof Container container) invalidate(container);
+    }
     root.invalidate();
+  }
+
+  private static void arrange(Container root) {
     root.doLayout();
     for (var child : root.getComponents()) {
-      if (child instanceof Container container) layout(container);
+      if (child instanceof Container container) arrange(container);
     }
   }
 
@@ -182,10 +212,31 @@ final class RoadWindow implements AutoCloseable {
     });
   }
 
+  /// Studio finishes checkpoint writes asynchronously after disposal.
+  private void awaitCheckpointWrites() throws InterruptedException {
+    var folder = site.resolveSibling("state");
+    long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
+    long previous = -1;
+    while (System.nanoTime() < until) {
+      long changed = folder.toFile().lastModified();
+      try (var paths = Files.walk(folder)) {
+        changed = paths.mapToLong(path -> path.toFile().lastModified()).max().orElse(0);
+      } catch (java.io.IOException | java.io.UncheckedIOException retry) {
+        previous = -1;
+        continue;
+      }
+      if (previous == changed) return;
+      previous = changed;
+      Thread.sleep(500);
+    }
+    throw new AssertionError("Checkpoint writes did not settle.");
+  }
+
   @Override
   public void close() {
     try {
       SwingUtilities.invokeAndWait(view::dispose);
+      awaitCheckpointWrites();
     } catch (InterruptedException failure) {
       Thread.currentThread().interrupt();
       throw new AssertionError(failure);
