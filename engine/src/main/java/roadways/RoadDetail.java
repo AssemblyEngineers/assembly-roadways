@@ -9,7 +9,7 @@ import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
 
-/// The checked AERD 1 payload, shared by the lowerer and authoring worker.
+/// The checked AERD 1 or 2 payload, shared by the lowerer and authoring worker.
 public final class RoadDetail {
   /// The three implicit solution members.
   public static final Name DETAIL = new Name("detail");
@@ -247,6 +247,7 @@ public final class RoadDetail {
 
   private final Name name;
   private final boolean removed;
+  final int version;
   private final byte[] roadDigest;
   private final byte[] typeDigest;
   private final byte[] kitDigest;
@@ -259,6 +260,7 @@ public final class RoadDetail {
   private final long maxCut;
   private final int clearance;
   final List<Station> stations = new ArrayList<Station>();
+  int[] cornerStations = new int[0];
   final List<Step> steps = new ArrayList<Step>();
   final List<Column> columns = new ArrayList<Column>();
   final List<Cell> cells = new ArrayList<Cell>();
@@ -267,7 +269,11 @@ public final class RoadDetail {
 
   /// Decode the header before any count or reference is used.
   private RoadDetail(RoadWire wire) throws LoweringRefusal {
-    if (wire.word() != 0x41455244 || wire.choice(1) != 1 || wire.word() != 1) {
+    if (wire.word() != 0x41455244) {
+      throw RoadWire.broken("AERD magic");
+    }
+    version = wire.choice(2);
+    if (version == 0 || wire.word() != 1) {
       throw RoadWire.broken("AERD version");
     }
     if (!wire.name().text().equals("road")) {
@@ -312,6 +318,7 @@ public final class RoadDetail {
         || !same(formationDigest, road.dataFileDigest(FORMATION))) {
       throw new LoweringRefusal("stale_solution");
     }
+    requireCornerCount(road);
     if (road.has(FOLLOWS) != (followsDigest != null)
         || followsDigest != null && !same(followsDigest, road.digestOf(FOLLOWS))) {
       throw new LoweringRefusal("stale_solution");
@@ -320,6 +327,14 @@ public final class RoadDetail {
         || maxFill != road.setting(new Name("max_fill")).integerOrDefault()
         || maxCut != road.setting(new Name("max_cut")).integerOrDefault()) {
       throw new LoweringRefusal("stale_solution");
+    }
+  }
+
+  private void requireCornerCount(Element road) throws LoweringRefusal {
+    if (version == 2
+        && !removed
+        && road.positions(new Name("line")).size() != cornerStations.length) {
+      throw RoadWire.broken("corner count");
     }
   }
 
@@ -414,6 +429,15 @@ public final class RoadDetail {
   /// The saved stations in file order.
   public List<Station> stations() {
     return stations;
+  }
+
+  /// The indices assigned to the written corners. Empty for version 1 or a removal.
+  public int[] cornerStations() {
+    int[] copy = new int[cornerStations.length];
+    for (int index = 0; index < copy.length; index++) {
+      copy[index] = cornerStations[index];
+    }
+    return copy;
   }
 
   /// The saved steps in file order.

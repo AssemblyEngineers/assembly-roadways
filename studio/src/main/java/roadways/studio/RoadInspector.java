@@ -146,6 +146,9 @@ final class RoadInspector extends JPanel {
       line(summary, "text-primary");
     } else {
       line("Length " + saved.length() + " blocks", "text-primary");
+      if (road.state() == SolveState.CURRENT && saved.measurements().isEmpty()) {
+        line("Solve again to see the tightest curve and steepest climb.", "text-secondary");
+      }
       saved
           .measurements()
           .ifPresent(measured ->

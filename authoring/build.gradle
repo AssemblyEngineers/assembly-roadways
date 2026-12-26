@@ -13,3 +13,10 @@ dependencies {
 }
 
 tasks.jar { archiveFileName = 'authoring.jar' }
+
+tasks.test {
+    inputs.dir(rootProject.file('docs/fixtures/v1')).withPropertyName('roadDetailsV1')
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(rootProject.file('docs/fixtures/v2/road')).withPropertyName('roadDetailsV2')
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+}
