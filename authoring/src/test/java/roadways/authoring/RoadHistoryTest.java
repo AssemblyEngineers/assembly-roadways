@@ -35,6 +35,7 @@ import org.assemblyengine.extension.api.space.Position;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import roadways.RoadDetail;
 import roadways.RoadForms;
 import roadways.authoring.RoadHistory.Survey;
 import urban_infrastructure.authoring.SolvedWriter;
@@ -170,6 +171,11 @@ final class RoadHistoryTest {
             writes,
             claims,
             List.of());
+    assertEquals(2, detail.get(4));
+    var removed = RoadDetail.read(detail);
+    assertTrue(removed.removed());
+    assertTrue(removed.stations().isEmpty());
+    assertEquals(0, removed.cornerStations().length);
     history.save(detail, Map.of()).forEach(file -> files.put(file.name().path(), file.data()));
     files.put("detail", detail);
     files.put("formation", pins);

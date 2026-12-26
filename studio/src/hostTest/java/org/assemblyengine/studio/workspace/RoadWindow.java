@@ -31,20 +31,17 @@ final class RoadWindow implements AutoCloseable {
   final List<String> modules = new ArrayList<>();
 
   RoadWindow(Path temporary, Theme theme) throws Exception {
+    this(temporary, theme, false);
+  }
+
+  RoadWindow(Path temporary, Theme theme, boolean reopen) throws Exception {
     site = temporary.resolve("site");
-    Path fixture = Path.of(System.getProperty("roadways.site"));
-    try (var files = Files.walk(fixture)) {
-      for (Path path : files.toList()) {
-        var target = site.resolve(fixture.relativize(path));
-        if (Files.isDirectory(path)) Files.createDirectories(target);
-        else Files.copy(path, target);
-      }
-    }
-    Files.delete(site.resolve("first.ae"));
-    Files.delete(site.resolve("second.ae"));
-    Files.writeString(site.resolve("roads.ae"), "# Roads\n");
+    if (!reopen) install(site);
     var model = DemoSite.openLocal(site);
-    var preferences = new StudioPreferences(temporary.resolve("state/preferences.properties"));
+    var preferences =
+        new StudioPreferences(
+            temporary.resolve(
+                reopen ? "reopened/preferences.properties" : "state/preferences.properties"));
     preferences.setSiteTrust(model.root(), true);
     preferences.setEnginePath(Path.of(System.getProperty("roadways.ae")));
     var prompts =
@@ -79,6 +76,20 @@ final class RoadWindow implements AutoCloseable {
     await(() -> view.extensionSession().loadedModules().size() == 3, "three modules");
     SwingUtilities.invokeAndWait(() -> view.editorPanel().open(Path.of("roads.ae")));
     await(() -> view.editorPanel().openDesignText(Path.of("roads.ae")).isPresent(), "design file");
+  }
+
+  private static void install(Path site) throws Exception {
+    Path fixture = Path.of(System.getProperty("roadways.site"));
+    try (var files = Files.walk(fixture)) {
+      for (Path path : files.toList()) {
+        var target = site.resolve(fixture.relativize(path));
+        if (Files.isDirectory(path)) Files.createDirectories(target);
+        else Files.copy(path, target);
+      }
+    }
+    Files.delete(site.resolve("first.ae"));
+    Files.delete(site.resolve("second.ae"));
+    Files.writeString(site.resolve("roads.ae"), "# Roads\n");
   }
 
   static String action(String id) {
@@ -214,7 +225,7 @@ final class RoadWindow implements AutoCloseable {
 
   /// Studio finishes checkpoint writes asynchronously after disposal.
   private void awaitCheckpointWrites() throws InterruptedException {
-    var folder = site.resolveSibling("state");
+    var folder = site.getParent();
     long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
     long previous = -1;
     while (System.nanoTime() < until) {
