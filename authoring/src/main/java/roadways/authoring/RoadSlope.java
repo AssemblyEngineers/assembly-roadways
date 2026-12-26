@@ -3,7 +3,6 @@ package roadways.authoring;
 import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.List;
-import java.util.function.BiPredicate;
 import java.util.function.Function;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
@@ -30,34 +29,27 @@ final class RoadSlope {
   private record Step(Position at, int distance) {}
 
   private final Function<Position, BlockState> finished;
-  private final BiPredicate<Position, BlockState> canFormSource;
 
-  private RoadSlope(
-      Function<Position, BlockState> finished, BiPredicate<Position, BlockState> canFormSource) {
+  private RoadSlope(Function<Position, BlockState> finished) {
     this.finished = finished;
-    this.canFormSource = canFormSource;
   }
 
   /// An unknown cell might shorten the lane route. Only a known alternative strictly shorter than
   /// that best possible route can establish that the water stays out of the lane.
   static boolean diverted(
-      Position from,
-      BlockState water,
-      Position lane,
-      Function<Position, BlockState> finished,
-      BiPredicate<Position, BlockState> canFormSource) {
-    var slope = new RoadSlope(finished, canFormSource);
+      Position from, BlockState water, Position lane, Function<Position, BlockState> finished) {
+    var slope = new RoadSlope(finished);
     int shortest = slope.distance(from, lane, true);
     if (shortest == 0) {
       return false;
     }
     for (var direction : SIDES) {
       var first = direction.next(from);
-      if (first.equals(lane) || !RoadWater.openFace(water, direction.face())) {
+      if (first.equals(lane)) {
         continue;
       }
       var state = finished.apply(first);
-      if (slope.open(first, state, true) && slope.distance(from, first, false) < shortest) {
+      if (open(water, state, direction.face()) && slope.distance(from, first, false) < shortest) {
         return true;
       }
     }
@@ -72,7 +64,8 @@ final class RoadSlope {
     queue.add(new Step(first, 0));
     while (!queue.isEmpty()) {
       var step = queue.remove();
-      if (drop(step.at(), possible)) {
+      var current = finished.apply(step.at());
+      if (drop(step.at(), current, possible)) {
         return step.distance();
       }
       if (step.distance() == LIMIT) {
@@ -80,11 +73,12 @@ final class RoadSlope {
       }
       for (var direction : SIDES) {
         var next = direction.next(step.at());
-        if (!visited.add(next)) {
+        if (visited.contains(next) || !RoadWater.openFace(current, direction.face())) {
           continue;
         }
         var state = finished.apply(next);
-        if (open(next, state, false) || possible && state == null) {
+        if (open(current, state, direction.face()) || possible && state == null) {
+          visited.add(next);
           queue.add(new Step(next, step.distance() + 1));
         }
       }
@@ -92,26 +86,31 @@ final class RoadSlope {
     return NO_DROP;
   }
 
-  /// A source cell cannot be another outlet. An ordinary stream can enter existing flowing water or
-  /// wash away a loose block. Only an actual source can enter a dry waterloggable first cell.
-  private boolean open(Position at, BlockState state, boolean first) {
-    if (state == null || "0".equals(RoadCheck.waterLevel(state))) {
+  /// A dry waterloggable cell might become a source only if a supplier actually reaches it. Never
+  /// use that possible conversion as proof that a competing outlet will take the stream.
+  private static boolean open(BlockState from, BlockState state, String face) {
+    if (state == null || !RoadWater.letsWaterIn(from, state, face)) {
       return false;
     }
-    return RoadCheck.waterLevel(state) != null
-        || RoadMaterials.washesAway(state)
-        || first && RoadWater.canReceive(state) && canFormSource.test(at, state);
+    var level = RoadCheck.waterLevel(state);
+    return level == null
+        ? !RoadWater.canReceive(state) && RoadMaterials.washesAway(state)
+        : !level.equals("0");
   }
 
-  private boolean drop(Position at, boolean possible) {
-    if (possible && finished.apply(at) == null) {
-      return true;
+  private boolean drop(Position at, BlockState current, boolean possible) {
+    if (current == null) {
+      return possible;
+    }
+    if (!RoadWater.openFromBelow(current)) {
+      return false;
     }
     var below = finished.apply(new Position(at.x(), at.y() - 1, at.z()));
     if (below == null) {
       return possible;
     }
     return RoadWater.openFromAbove(below)
-        && (RoadCheck.waterLevel(below) != null || RoadMaterials.washesAway(below));
+        && (RoadCheck.waterLevel(below) != null
+            || !RoadWater.canReceive(below) && RoadMaterials.washesAway(below));
   }
 }

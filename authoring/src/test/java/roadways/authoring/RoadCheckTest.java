@@ -736,6 +736,72 @@ class RoadCheckTest {
   }
 
   @Test
+  void aDryCompetingSlabCannotProveThatWaterWillStayOutOfTheLane() {
+    var at = withdrawal();
+    var source = new Position(7, 64, 6);
+    var slab = new Position(7, 64, 5);
+    var wetTop =
+        new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true", "type", "top"));
+    capture.put(source, wetTop);
+    capture.put(above(source, -1), block("dirt"));
+    capture.put(above(slab, -1), WATER);
+    capture.put(new Position(7, 64, 4), WALL);
+    for (int dx : List.of(-1, 1)) {
+      capture.put(new Position(7 + dx, 64, 5), WATER);
+      var outlet = new Position(7 + 2 * dx, 64, 5);
+      capture.put(outlet, new BlockState("minecraft:water", Map.of("level", "1")));
+      capture.put(above(outlet, -1), new BlockState("minecraft:water", Map.of("level", "8")));
+    }
+    // Opposite slab halves leave no shared opening on the north face.
+    capture.put(
+        slab,
+        new BlockState("minecraft:stone_slab", Map.of("waterlogged", "false", "type", "bottom")));
+    stopped("Water would flow", at, "kit");
+
+    // Even with a shared opening and a source below, a dry slab is only a possible outlet.
+    capture.put(
+        slab,
+        new BlockState("minecraft:stone_slab", Map.of("waterlogged", "false", "type", "top")));
+    stopped("Water would flow", at, "kit");
+
+    capture.put(slab, new BlockState("minecraft:water", Map.of("level", "1")));
+    passes();
+  }
+
+  @Test
+  void aDropNeedsAnOpeningOnBothVerticalFaces() {
+    var at = withdrawal();
+    var source = new Position(7, 64, 6);
+    var outlet = new Position(7, 64, 5);
+    capture.put(source, WATER);
+    capture.put(above(source, -1), WALL);
+    capture.put(outlet, new BlockState("minecraft:water", Map.of("level", "1")));
+    // Isolate the vertical faces by sealing the three horizontal exits from the outlet.
+    capture.put(new Position(6, 64, 5), WALL);
+    capture.put(new Position(8, 64, 5), WALL);
+    capture.put(new Position(7, 64, 4), WALL);
+    var below = above(outlet, -1);
+    capture.put(
+        below,
+        new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true", "type", "top")));
+    stopped("Water would flow", at, "kit");
+    capture.put(
+        below,
+        new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true", "type", "bottom")));
+    passes();
+
+    var dryBottom =
+        new BlockState("minecraft:stone_slab", Map.of("waterlogged", "false", "type", "bottom"));
+    capture.put(above(at, -1), WATER);
+    capture.put(new Position(7, 64, 8), WATER);
+    capture.put(new Position(7, 64, 9), new BlockState("minecraft:water", Map.of("level", "1")));
+    capture.put(new Position(7, 63, 9), WATER);
+    clears.clear();
+    parts.put(at, part(SpatialClass.BODY, "edge", dryBottom));
+    passes();
+  }
+
+  @Test
   void aSourceSearchesFourMoreStepsBeyondTheFirstOutlet() {
     var at = withdrawal();
     var source = new Position(7, 64, 6);

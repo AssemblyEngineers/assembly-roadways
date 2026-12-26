@@ -114,6 +114,10 @@ When opening a dry cell, the check looks four steps beyond the first outlet.
 Water can spread along tied routes. Keep a shorter drop open on the other
 side, or leave a solid bank. Capture the outlets too so the check can tell
 which route is shorter.
+The check may stop a safe change if the only competing outlet would have
+to fill a dry waterloggable block first. It needs an open route with both
+faces open at the drop. Keep a solid bank or give the stream a clear
+downhill outlet.
 
 If the Engine refuses the forms, check the named cause, the kit blocks and that the
 line fits inside the site at full width. If a block is missing from the capture,

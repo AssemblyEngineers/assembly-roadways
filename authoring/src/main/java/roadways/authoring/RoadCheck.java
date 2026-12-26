@@ -554,7 +554,7 @@ final class RoadCheck {
   /// apply to an opening in the dry bank and to a newly exposed face on the wet side.
   private Flow spreadIntoDry(Position at, Position from, BlockState water) {
     var flow = sideFlow(at, from, water);
-    if (flow.enters() && RoadSlope.diverted(from, water, at, this::finished, this::canFormSource)) {
+    if (flow.enters() && RoadSlope.diverted(from, water, at, this::finished)) {
       return new Flow(false, null);
     }
     return flow;
@@ -636,10 +636,6 @@ final class RoadCheck {
         "Water would form a source here between neighboring sources. "
             + "Use a full block or move the line away from the water.");
     return true;
-  }
-
-  private boolean canFormSource(Position at, BlockState state) {
-    return sourceFormation(at, state).enters();
   }
 
   /// Existing fluid can form a source on its own tick. A dry waterloggable block needs an actual

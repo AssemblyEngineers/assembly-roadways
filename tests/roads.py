@@ -546,6 +546,31 @@ road_type narrow {
         self.save(capture)
         self.assertIn("cut off flowing water", self.solve(stop=True))
 
+    def test_a_sealed_bottom_slab_cannot_divert_water_from_a_withdrawn_lane(self):
+        self.road([[12, 65, 20], [35, 65, 20]], 1, "narrow")
+        (self.site / "narrow.ae").write_text(
+            "road_type narrow { strips = [{ name = lane use = drive paint = asphalt }] }\n")
+        self.solve()
+        self.build(self.plan())
+        saved = self.payloads("lane")
+        self.road([], 1, "narrow", extra="remove = yes")
+        capture = self.capture()
+        for x in range(17, 24):
+            for z in (17, 18, 19):
+                put(capture, (x, 65, z), "dirt")
+        put(capture, (20, 65, 19), "polished_andesite_slab", type="top", waterlogged="true")
+        put(capture, (20, 65, 18), "polished_andesite_slab", type="bottom", waterlogged="false")
+        put(capture, (20, 64, 18), "water", level="0")
+        for x in (19, 21):
+            put(capture, (x, 65, 18), "water", level="0")
+        for x in (18, 22):
+            put(capture, (x, 65, 18), "water", level="1")
+            put(capture, (x, 64, 18), "water", level="8")
+        self.save(capture)
+        self.assertIn("Water would flow into this cell", self.solve(stop=True))
+        self.assertEqual(self.payloads("lane"), saved)
+
+
     def test_a_sponge_must_not_drain_the_water_beside_the_road(self):
         registry = terrain.registry()
         for name in ("sponge", "wet_sponge"):

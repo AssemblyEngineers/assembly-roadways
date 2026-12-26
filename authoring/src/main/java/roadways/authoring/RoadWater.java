@@ -58,9 +58,11 @@ final class RoadWater {
 
   /// Water can fall from any level. A waterlogged part can hold it back with a closed underside.
   static boolean feedsBelow(BlockState state) {
-    if (RoadCheck.waterLevel(state) == null) {
-      return false;
-    }
+    return RoadCheck.waterLevel(state) != null && openFromBelow(state);
+  }
+
+  /// A candidate for a new stream still needs a clear underside before water can fall through it.
+  static boolean openFromBelow(BlockState state) {
     var id = state.block();
     if (id.endsWith("_slab")) {
       return state.property("type", "bottom").equals("top");
