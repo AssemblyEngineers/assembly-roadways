@@ -125,7 +125,8 @@ writer from its keeper. Clearing a cell also needs the appropriate clearance or 
 Slot names are the edge and walk strips, including a median, in name order. Points are
 in increasing station order, with 0 north, 1 east, 2 south and 3 west. Include only
 the places that the road offers, omitting losses, crossing lanes, junction outlines
-and tapers too narrow for the slot. The station, column, step and slot lists are the drawing
+and tapers too narrow for the slot. AERD lists every eligible strip once, even
+when its point count is zero. The station, column, step and slot lists are the drawing
 data. Studio may draw the last accepted answer while it is stale. It reads the same
 validated records and derives no new geometry from the current design. On removal these
 four lists are empty. The cells and claims can still contain restorations and debts.
@@ -143,17 +144,44 @@ Use one AEUI spatial class per role, with the same class for the corresponding R
 role. Use surface for drive, edge for edge and walk, and body for railings. Give each
 part its kit role as tag. The host projection describes the blocks that stand, including
 the clears that `HostSlots.cleared` reports. Restorations belong only in AERD. Read back
-the host with `HostSlots.read` and compare its slots, points, lowered blocks and clears
-with the accepted answer. The Roadways lowerer emits the guarded AERD cells once.
+the host with `HostSlots.read` and compare its lowered blocks and clears with the
+accepted answer. Compare its slots and points with the representable subset below.
+The Roadways lowerer emits the guarded AERD cells once.
 
 Use a walked line with the design's corners and radii at a common base height. Write keys
-at stations with section heights relative to that base. With no slots, one empty key at
-0 and the individual cell list suffice. With slots, name the followed sections and use
+at stations with section heights relative to that base. With no projected slots, one
+empty key at 0 and the individual cell list suffice. With slots, name the followed sections and use
 their places from the Engine, saving the same points in both files. Include the cells a
 section supplies only in the sweep. Put the rest in the cell list. A projection must
 reproduce the actual blocks even at bends and losses. Reject a sweep that adds a block
 or puts it at another height. A removed road uses a host with no line or cells. The
 carried boxes, supports, braces and AEUI drawing are empty.
+
+### Slots with no places
+
+AEUI 4 requires an actual named section in at least one key for each slot. Urban
+Infrastructure's `Solved.readSection` marks names present, and `readSlots` calls
+`section` to check that mark. Its `readPoints` accepts a count of zero.
+
+* Where a real section survives, include the slot and its exact AERD points, even
+  when the point list is empty. A surviving section must lay only cells the road
+  builds. Never add a section or block solely to preserve a slot name.
+* Where no section can stand, keep the strip name and zero points in AERD and omit
+  the slot from AEUI 4. A fully lost strip has no section at any station. If valid
+  points remain but the projection cannot express them, stop with the strip and
+  station. Never silently discard a place.
+* Compare the host's ordered slot names and complete point lists with AERD after
+  excluding only zero-point strips with no real section. Check all host forms against
+  the winning cells, including the absence of any block on a lost strip. This covers
+  partial losses, a fully lost strip and a road with every column lost. A removed
+  road has neither slots nor a line.
+
+With this pin, a `fixtures` element naming an omitted slot stops and lists the
+available slots. An empty projected slot resolves by name but stops for lack of
+places. These are the `FixtureSpots.rows` and `FixtureSpots` place checks. A name
+that resolves to surviving left or right variants follows the normal side lookup.
+Publishing a zero-place slot without a real section requires a later host format
+or API change for ASS-455.
 
 The AEUI writer limits the file to 16 MiB, the line to 1,048,576 stations, offsets to
 4,096 blocks either way and tables to 65,536 entries. Use its coordinate and height limits.
@@ -174,16 +202,26 @@ The catalog is ASCII `AERG`, version byte 1, then the following fields in order.
 | --- | --- |
 | Anchor | Blob of the last accepted `detail` payload that wrote this catalog |
 | Ground | Digest of the complete AEGS bytes |
-| Members | List of element name, detail digest, road digest, type digest, removal flag and footprint, in name order |
+| Members | List of element name, detail digest, road digest, type's own digest, removal flag and footprint, in name order |
 | Survey | List of column, first bearing height and water flag, in x, z order |
 | Records | List of position, keeper name, optional last writer name, current target state, holding byte and transfer evidence |
 | End | CRC-32 |
 
 The member list covers each road with an accepted solution. A footprint is a list of
 positions of every place or clear in that member's accepted detail, in cell order.
-Exclude restorations. Store the exact road and type digests from that detail, including
-edits accepted with it. Replace the whole row only when that member solves. Check its
-footprint and digests against the actual target's accepted detail before updating it.
+Exclude restorations. Copy the road digest from the detail, including edits accepted
+with it. For the type's own digest, get the target's required type name with
+`problem.element().element(type)` and save `problem.named(typeName).digest()`.
+`Problem.named` allows this direct reference. Keep the named digest from
+`Element.digestOf(type)` in AERD and AEUI. The Engine's `Digests.own` hashes the
+members alone. `Digests.named` includes the data-file map even when it is empty,
+so these two digests differ for a type without files.
+
+Replace the whole row only when that member solves. Check the footprint, road
+digest and detail digest against the actual target's accepted detail before
+updating it. If the named type digest still matches the current type, also check
+the saved own digest against the named element's `digest()`. A changed named
+digest makes the old solution stale and the new row takes the new own digest.
 An empty footprint is evidence of an accepted withdrawal. A missing row is unknown.
 The anchor names one member
 and has that member's digest. The ground record is the complete output of
@@ -255,8 +293,12 @@ kept this evidence separately in `FoundGround`.
 ### A withdrawal before the keeper solves
 
 For each held cell, first use the current design to decide who can cover that elevation.
-The current target uses its newly calculated footprint. For another road, compare the
-accepted row's road and type digests with the peer's `digest()` and `digestOf(type)`.
+The current target uses its newly calculated footprint. For another road, compare
+the accepted row's road digest with the road peer's `digest()`. Read the type name
+with `peer.element(type)`. Find that name in `problem.peers(road_type)` and compare
+the row's type digest with that type peer's `digest()`. An absent type is a missing
+input. Never call `digestOf` on a peer. `Problem.peers` withholds file-dependent
+reads and `WorkerElement.digestOf` throws `IllegalStateException` there.
 For a removed road check its removal flag too. A missing or mismatched row cannot
 prove withdrawal. Keep the earlier target and request that road's solve. A matching
 row that excludes the cell proves the last accepted answer withdrew it. If the road
@@ -405,10 +447,14 @@ damaged catalog or ground file stops with the element and the file. For example,
 “The saved road for lane is damaged. Restore its matching solution and ground record.”
 For a missing store say “lane has a saved road but its ground record is missing.”
 For a missing solution say “The ground record for lane has no saved road.” A partial
-set names the missing member. Restore the matching set from a backup or version-control
-revision containing the accepted design, all solved files and both private store files.
-Private stores are excluded from plans. Keep a copy of the complete accepted set
-before applying a plan and restore it together after rolling that plan back.
+set names the missing member. Restore the set accepted for the latest applied plan
+from a backup or version-control revision containing the design, all solved files
+and both private store files. Private stores are excluded from plans. Keep a copy
+of the complete set before applying each plan. If only an older set is available,
+roll back every intervening applied plan before restoring it. An older set can
+match every digest yet omit later writes and their original ground. After rolling
+back a plan, put back the files from when that plan was made if any later solve
+changed them.
 Never use `openWithoutDigestCheck` or silently start over. A solver that receives a
 damaged payload refuses it before using any history. A lowerer reports stale input
 through the Engine's stale-solution path and refuses malformed bytes before making forms.

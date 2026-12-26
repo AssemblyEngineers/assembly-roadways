@@ -10,9 +10,11 @@ with the role `curb` and a drive strip named `lanes` with the role `paving` taki
 the remaining two blocks. Both roles supply stone. The site has x from 0 to 1,
 z from -1 to 1 and y from -1
 to 1. All six columns hold dirt at -1 and 0 and air at 1. Use the default settings
-and no plan to follow. The road, type and kit digest inputs are respectively 32
-copies of byte 01, 02 and 03. These stand in for the Engine's answers in a format
-test. Compute the other digests from the bytes in this fixture.
+and no plan to follow. The road, named type and kit digest inputs are respectively
+32 copies of byte 01, 02 and 03. The type's own digest in the catalog is 32 copies
+of byte 04. These stand in for the Engine's answers in a format test. Compute
+the other digests from the bytes in this fixture. A peer lookup must match 04
+and the AERD and AEUI input checks must match 02.
 
 | File | Expected result |
 | --- | --- |
@@ -36,6 +38,22 @@ For the ground, give `GroundHistory.open` the detail and the saved AEGS file at 
 stated bounds. Each deck position must return `minecraft:dirt` from `originalBlock`.
 To reproduce the file, begin with neither payload nor store. Write the six stone
 cells over the capture, finish and encode against the detail. Compare every byte.
+
+### Slot cases on paper
+
+Use the same two-station road and vary only the meeting. A fixture names `curb`
+exactly and there are no side variants.
+
+| Meeting | AERD `curb` | AEUI 4 and expected fixture result |
+| --- | --- | --- |
+| Both curb blocks survive | Stations 0 and 1 | One named section and two points. Both places are available. |
+| A crossing takes the curb at station 0 | Station 1 | An empty key at 0 and a named section at 1. Only station 1 has a place. |
+| Both curb blocks survive but neither offers a place | Empty | Keep the real section and a zero-point slot. The fixture finds the name and stops for lack of places. |
+| Another road wins both curb blocks | Empty | No curb section or slot. Only the four lane cells remain. The fixture stops for a missing slot. |
+| Another road wins every column | Empty | Keep the walked line with an empty key. No slot, sections or deck cells. The fixture stops for a missing slot. |
+
+In the last two cases an invented curb section would set a lost cell. Keeping
+the slot without its section causes the host reader to refuse the file.
 
 For a transfer, use the same capture dimensions. Start with this accepted pair,
 then show stone on the deck. Keep the history and replace the six targets with
