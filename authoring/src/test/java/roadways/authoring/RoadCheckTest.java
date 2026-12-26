@@ -5585,6 +5585,177 @@ class RoadCheckTest {
     stopped("built by lane", MIDDLE, "line");
   }
 
+  /// A departing street left either its paving over the lower half or two clears above the lane.
+  /// The lane still receives every held original, including the unchanged layer at its base.
+  private Position passingPlant(Name keeper, boolean bothCleared) {
+    var street = builtStreet();
+    removedPeers.add(street);
+    capture.put(MIDDLE, PAVING.content());
+    var low = bothCleared ? above(MIDDLE, 1) : MIDDLE;
+    var high = above(low, 1);
+    var bottom = new BlockState("minecraft:tall_grass", Map.of("half", "lower"));
+    var top = new BlockState("minecraft:tall_grass", Map.of("half", "upper"));
+    var lowerTarget = bothCleared ? AIR : PAVING.content();
+    var lowerGuard = bothCleared ? block("smooth_stone") : bottom;
+    witnesses.put(
+        low,
+        new RoadMeeting.Witness(
+            keeper, street, bottom, lowerTarget, lowerGuard, null, null, null, null, false));
+    witnesses.put(
+        high,
+        new RoadMeeting.Witness(
+            keeper, street, top, AIR, bothCleared ? AIR : top, null, null, null, null, false));
+    clears.add(new Form.Clear(new Box(high, high)));
+    guardedClears.put(high, AIR);
+    var held = new ArrayList<Formation.Claim>();
+    held.add(claim(low, bottom, Formation.Holding.HELD));
+    held.add(claim(high, top, Formation.Holding.HELD));
+    if (bothCleared) {
+      var dirt = block("dirt");
+      witnesses.put(
+          MIDDLE,
+          new RoadMeeting.Witness(
+              keeper, targetName, dirt, PAVING.content(), dirt, null, null, null, null, false));
+      held.add(claim(MIDDLE, dirt, Formation.Holding.HELD));
+      clears.add(new Form.Clear(new Box(low, low)));
+      guardedClears.put(low, AIR);
+    }
+    claims = held;
+    return high;
+  }
+
+  @Test
+  void theWinnerCanReceiveTheUpperClearBeforeTheKeeperDeparts() {
+    var high = passingPlant(new Name("street"), false);
+    passes();
+    builders.clear();
+    stopped("ground record belongs to street", high, "line");
+    builders.put(MIDDLE, new Builder(new Name("house"), false));
+    stopped("ground record belongs to street", high, "line");
+    builders.put(MIDDLE, new Builder(new Name("street"), false));
+    capture.put(MIDDLE, block("oak_planks"));
+    stopped("ground record belongs to street", high, "line");
+  }
+
+  @Test
+  void aWinnerThatRepaintedTheLowerHalfCanReceiveTheFirstKeepersClear() {
+    var street = new Name("street");
+    var high = passingPlant(street, false);
+    var bottom = witnesses.get(MIDDLE).original();
+    var prior = block("light_gray_concrete");
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            street, targetName, bottom, PAVING.content(), prior, null, null, null, null, false));
+    builders.put(MIDDLE, new Builder(targetName, false));
+    passes();
+
+    var other = new Name("other");
+    peer("other", 0, 0, 0, List.of(new Position(7, 64, 7), new Position(8, 64, 7)));
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            street, other, bottom, PAVING.content(), prior, null, null, null, null, false));
+    builders.put(MIDDLE, new Builder(other, false));
+    stopped("ground record belongs to street", high, "line");
+  }
+
+  @Test
+  void anAlreadyTransferredUpperClearStillNeedsItsLiveLowerPlacement() {
+    var high = passingPlant(targetName, false);
+    passes();
+    builders.clear();
+    stopped("indexed deck", high, "line");
+    builders.put(MIDDLE, new Builder(new Name("street"), false));
+    guardedClears.clear();
+    stopped("indexed deck", high, "line");
+    guardedClears.put(high, AIR);
+    own = Set.of(high);
+    stopped("indexed deck", high, "line");
+    own = Set.of();
+    capture.put(high, block("cave_air"));
+    stopped("indexed deck", high, "line");
+  }
+
+  @Test
+  void aDepartingClearRequiresAnExactDryPairAndTheSameWriter() {
+    var street = new Name("street");
+    var high = passingPlant(street, false);
+    var top = witnesses.get(high).original();
+    var different = new BlockState("minecraft:tall_grass", Map.of("half", "upper", "age", "1"));
+    var wet =
+        new BlockState("minecraft:tall_grass", Map.of("half", "upper", "waterlogged", "true"));
+    for (var original : List.of(different, wet)) {
+      witnesses.put(
+          high,
+          new RoadMeeting.Witness(
+              street, street, original, AIR, original, null, null, null, null, false));
+      claims =
+          List.of(
+              claim(MIDDLE, witnesses.get(MIDDLE).original(), Formation.Holding.HELD),
+              claim(high, original, Formation.Holding.HELD));
+      stopped("ground record belongs to street", high, "line");
+    }
+    claims =
+        List.of(
+            claim(MIDDLE, witnesses.get(MIDDLE).original(), Formation.Holding.HELD),
+            claim(high, top, Formation.Holding.HELD));
+    witnesses.put(
+        high,
+        new RoadMeeting.Witness(street, targetName, top, AIR, top, null, null, null, null, false));
+    stopped("ground record belongs to street", high, "line");
+  }
+
+  @Test
+  void theWinnerCannotTakeJustOneHalfOrLeaveAnUnclaimedClear() {
+    var high = passingPlant(new Name("street"), false);
+    var both = claims;
+    claims = List.of(both.getLast());
+    stopped("ground record belongs to street", high, "line");
+    claims = List.of(both.getFirst());
+    stopped("ground record belongs to street", high, "line");
+    claims = both;
+    witnesses.remove(MIDDLE);
+    stopped("ground record belongs to street", high, "line");
+  }
+
+  @Test
+  void theWinnerCanReceiveBothAirClearsAboveTheIndexedDeck() {
+    var high = passingPlant(new Name("street"), true);
+    var low = above(MIDDLE, 1);
+    passes();
+    builders.put(MIDDLE, new Builder(targetName, false));
+    passes();
+    builders.put(high, new Builder(new Name("street"), false));
+    stopped("ground record belongs to street", low, "line");
+    builders.remove(high);
+    guardedClears.put(low, block("smooth_stone"));
+    stopped("ground record belongs to street", low, "line");
+    guardedClears.put(low, AIR);
+    capture.put(low, block("smooth_stone"));
+    stopped("ground record belongs to street", low, "line");
+    capture.remove(low);
+    clears.removeFirst();
+    stopped("ground record belongs to street", low, "line");
+  }
+
+  @Test
+  void twoTransferredClearsNeedTheCurrentWinnersSolidBaseAndBothGuards() {
+    var high = passingPlant(targetName, true);
+    var low = above(MIDDLE, 1);
+    builders.put(MIDDLE, new Builder(targetName, false));
+    passes();
+    guardedClears.remove(high);
+    stopped("indexed deck", low, "line");
+    guardedClears.put(high, AIR);
+    builders.clear();
+    stopped("indexed deck", low, "line");
+    own = Set.of(MIDDLE);
+    passes();
+    witnesses.remove(MIDDLE);
+    stopped("indexed deck", low, "line");
+  }
+
   /// The lower paint is unchanged. Its builder must still be checked, although the upper layer is
   /// the only changed cell in this column.
   private Position raisedOverPlant() {

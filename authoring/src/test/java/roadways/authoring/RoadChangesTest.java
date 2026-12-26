@@ -136,6 +136,25 @@ final class RoadChangesTest {
   }
 
   @Test
+  void departingWalkCanPassItsGuardOnlyWithBothOriginalAirClears() {
+    var bottom = new Witness(KEEPER, WRITER, LOWER, AIR, STONE, null, null, null, null, false);
+    var top = upper(AIR);
+    assertFalse(RoadHandover.heldPair(bottom, top));
+    assertTrue(RoadHandover.heldPair(bottom, top, true));
+    assertFalse(RoadHandover.heldPair(bottom, upper(STONE), true));
+
+    var changed = new BlockState("minecraft:tall_grass", Map.of("half", "upper", "age", "1"));
+    var unmatched = new Witness(KEEPER, WRITER, changed, AIR, AIR, null, null, null, null, false);
+    assertFalse(RoadHandover.heldPair(bottom, unmatched, true));
+    var wet = new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true"));
+    var flooded = new Witness(KEEPER, WRITER, LOWER, AIR, wet, null, null, null, null, false);
+    assertFalse(RoadHandover.heldPair(flooded, top, true));
+    var indexed =
+        new Witness(KEEPER, WRITER, LOWER, AIR, STONE, null, null, null, null, false, WRITER);
+    assertFalse(RoadHandover.heldPair(indexed, top, true));
+  }
+
+  @Test
   void refusesMismatchedWetOrUnpairedGround() {
     var upper = upper(AIR);
     assertFalse(RoadHandover.pairedClear(upper, lower(UPPER), BASE));

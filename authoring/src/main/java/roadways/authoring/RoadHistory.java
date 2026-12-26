@@ -801,6 +801,8 @@ final class RoadHistory {
         var current = entry;
         if (handover != null && selection.contains(at)) {
           current = handover.evidence(at, entry, fresh.write(at), digest);
+        } else if (handover != null && !entry.keeper().equals(catalog.entries.get(at).keeper())) {
+          handover.preserveBuilder(at, entry);
         }
         catalog.change(road.name(), at, current, proposal.original(at));
       });

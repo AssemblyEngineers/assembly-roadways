@@ -120,7 +120,9 @@ again. Moving the mouth away restores the walk. Removing both roads returns
 the grass to its soil.
 
 If you withdraw the street first, the lane keeps the plant clear and takes over
-its ground record. Solve both roads before planning the withdrawal.
+its ground record. This includes both halves of tall grass cleared above the
+lane. After applying the opening, set `remove = yes` on the street and solve
+stale roads before planning the withdrawal.
 
 The same move works when tall grass grows on the soil at either mouth. The
 first road keeps both halves. A flat lane clears both positions. When the
@@ -149,12 +151,16 @@ restoration that a new road supersedes before apply. Changing the private store 
 leave the earlier solution current. Check that only one road writes each block and
 one road claims the original before planning.
 
-Two removal orders can still stop before a plan is ready. Keep a built road's
-name if it covers a two-block plant. Remove the road and restore the plant
-before building the replacement under a new name. If the winning road changed
-the paint and you accepted that change without applying it, set `remove = yes`
-on the former keeper, solve the winner, solve the former keeper, then solve
-the winner again. Check the plan before applying it.
+To rename a built lane, add the same lane under the new name and set
+`remove = yes` on the old one. Solve the new name first, then the old name,
+then the new name again. The new lane takes the original ground record and
+keeps the upper half of a two-block plant clear when its deck covers the lower
+half. The solver checks the saved pair and the builder index under the clear.
+
+If the winning road already has an accepted change of paint, you can set
+`remove = yes` on the former keeper before applying that change. Solve the
+former keeper first, then the winner. Keep both names through the handover.
+Review the plan, apply it and check the result before deleting the old name.
 
 The [road and type contract](docs/types.md) gives each member's units, limits and
 defaults, the settings for cut and fill, and examples of nine road types. It also

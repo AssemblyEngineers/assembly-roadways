@@ -244,6 +244,37 @@ final class RoadHistoryTest {
   }
 
   @Test
+  void keeperOnlyChangePreservesOnlyTheExactObservedBuilder() throws Exception {
+    loadSettledWithdrawal();
+    var bytes = files.get("ground.aeground");
+    var catalog = GroundCatalog.read(files.get("ground.aer"), bytes);
+    var ground = GroundFile.read(bytes, catalog.anchor);
+    var participants = new RoadHistory.Participants(WEST, false, List.of(), List.of(), List.of());
+    var handover =
+        new RoadHandover(
+            participants,
+            catalog,
+            ground,
+            open(),
+            new RoadMeetings(westDeck(), List.of()),
+            List.of(type()),
+            4,
+            Set.of());
+    var next = new GroundCatalog.Entry(MEETING, MEETING, STONE, 0);
+    handover.preserveBuilder(SECOND, next);
+    assertNull(catalog.observed.get(SECOND));
+    assertFalse(handover.verifies(SECOND, WEST, DIRT));
+    assertFalse(handover.verifies(SECOND, new Name("east"), STONE));
+    handover.preserveBuilder(SECOND, next);
+    assertNull(catalog.observed.get(SECOND));
+    assertTrue(handover.verifies(SECOND, WEST, STONE));
+    handover.preserveBuilder(SECOND, next);
+    assertEquals(WEST, catalog.observed.get(SECOND));
+    handover.preserveBuilder(SECOND, catalog.entries.get(SECOND));
+    assertNull(catalog.observed.get(SECOND));
+  }
+
+  @Test
   void aChangedUnappliedTargetPreservesTheOriginalBuildersTransfer() throws Exception {
     loadSettledWithdrawal();
     var handover = westHandover(open());

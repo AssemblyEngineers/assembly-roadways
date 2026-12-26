@@ -629,14 +629,13 @@ final class RoadChanges {
       if (!passing && !before.equals(AIR)) {
         continue;
       }
-      var below = new Position(at.x(), at.y() - 1, at.z());
       var above = new Position(at.x(), at.y() + 1, at.z());
       boolean pair = witness.original().property("half", "").equals("lower");
       var positions = pair ? List.of(at, above) : List.of(at);
       if (!problem.ownBlocks(positions).isEmpty()
           || !problem.builders(positions).isEmpty()
           || pair && !AIR.equals(history.captured(above))
-          || !handover.verifiedClear(at, before, history.captured(below))) {
+          || !handover.verifiedClear(at, before)) {
         throw missingBuilder(at, before);
       }
     }
