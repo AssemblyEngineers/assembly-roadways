@@ -49,7 +49,10 @@ final class RoadInspector extends JPanel {
     if (editor != null
         && (selected == null
             || !selected.text().equals(road.text())
+            || !selected.file().equals(road.file())
             || selected.type() == null
+            || selected.type().shipped() != road.type().shipped()
+            || !selected.type().file().equals(road.type().file())
             || !selected.type().text().equals(road.type().text()))) {
       editor = null;
     }
@@ -93,7 +96,10 @@ final class RoadInspector extends JPanel {
     setVisible(road != null);
     if (road != null) {
       surface();
-      if (editor != null) addRow(editor);
+      if (editor != null) {
+        editor.refreshTheme();
+        addRow(editor);
+      }
       outcome();
       if (notice != null) line(notice, "warning-text");
     }
@@ -143,7 +149,7 @@ final class RoadInspector extends JPanel {
           "warning-text");
     } else if (road.saved() != null) {
       saved(road.saved());
-    } else if (stops.isEmpty()) {
+    } else if (stops.isEmpty() && failure == null) {
       line(solves.standing(road).label(), "text-secondary");
     }
   }
