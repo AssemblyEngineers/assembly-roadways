@@ -90,6 +90,19 @@ final class RoadFilesTest {
   }
 
   @Test
+  void acceptsTheMeetingRevisionAndRefusesUnknownRevisions() throws IOException, LoweringRefusal {
+    ByteBuffer bytes = fixture("detail");
+    bytes.putInt(5, RoadDetail.REVISION);
+    checksum(bytes);
+    assertEquals(6, RoadDetail.read(bytes).columns().size());
+    for (int revision : List.of(0, RoadDetail.REVISION + 1)) {
+      bytes.putInt(5, revision);
+      checksum(bytes);
+      assertThrows(LoweringRefusal.class, () -> RoadDetail.read(bytes));
+    }
+  }
+
+  @Test
   void verifiesSettingsWithFullWidthLimits() throws IOException, LoweringRefusal {
     for (long limit : List.of(1L << 32, Long.MAX_VALUE)) {
       ByteBuffer bytes = fixture("detail");

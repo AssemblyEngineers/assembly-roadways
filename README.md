@@ -3,8 +3,9 @@
 Roadways is an Assembly Engine component for roads, streets, paths and the places where they meet.
 The Engine reads roads, junctions, interchanges, their types and the `roadways` settings.
 The library supplies six road types and the default plain kit. The road solver lays
-standing roads on their own or alongside other separate roads. It stops at a stretch
-that hangs or needs a meeting. The junction and interchange solvers are still to come.
+standing roads, including crossings, T intersections and ramps. It stops at a stretch
+that hangs or a meeting with insufficient clearance. The junction and interchange
+solvers are still to come.
 
 ## Roads and road types
 
@@ -35,8 +36,16 @@ To change the paving, give the road a kit that fills the type's roles. A type or
 edit makes the roads using it stale. A road may override its type's `min_radius` or
 `max_grade`.
 
-The [meeting rules](docs/types.md#where-roads-meet) describe how a later solver will
-choose a winner at shared columns. For now, keep the roads separate.
+The [meeting rules](docs/types.md#where-roads-meet) choose one winner at each shared
+column. Roads read their neighbors' designs, so they can solve in either order and in
+separate files. Keep ramps at the parent road's height until their decks part. If the
+solve reports a height conflict, move one line by the stated distance to join or to
+pass over the other road.
+
+Use fresh ground for new meetings. Handover of a built column to another road awaits
+ASS-449. A road that would take a neighbor's recorded ground stops with the keeper's
+name and the position. A road that loses a built column must keep its ground record
+until the handover is available. The solver stops before offering a restoration there.
 
 The [road and type contract](docs/types.md) gives each member's units, limits and
 defaults, the settings for cut and fill, and examples of nine road types. It also
@@ -306,7 +315,16 @@ for unchanged markers and no writes. A final stale solve has no work.
 Run `./gradlew --max-workers=4 roadTest` to solve a curving, climbing street with a
 fitted earthwork, replay the build, move its corner and check the second plan for
 writes. The same task checks vegetation and restoration, house stops, repeated
-payloads, separate roads, removal and bad inputs. It runs during `check`.
+payloads, removal and bad inputs. It checks the owner of every shared column against
+the saved details and walks the combined lanes on the planned blocks. Crossings, T
+intersections and a ramp run in one and two design files in both solve orders. Three
+roads run in all six orders. A road that loses its entire deck gives `AE5007` for
+setting no cells. A high pass without earthwork gives `AE4091` on the unsupported
+upper road. The task runs during `check`.
+
+Run `./gradlew --max-workers=4 :authoring:test` for the member-only meeting tests.
+They use 1,000 pairs of roads with varied widths, uses, ranks, slopes and directions.
+Each side solves independently and both must agree at every shared column.
 
 The helper `build_snapshot` in `tests/fixture.py` takes the runtime, private fixture site,
 original snapshot id and an unblocked, unstaged plan with writes. It returns the new

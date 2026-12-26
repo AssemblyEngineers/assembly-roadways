@@ -19,17 +19,22 @@ import roadways.authoring.GroundWire.Reader;
 import roadways.authoring.GroundWire.Writer;
 import roadways.authoring.RoadHistory.Survey;
 
-/// AERG 1 for independent roads. Every saved elevation belongs to one road. A future meeting may
-/// split the names or add transfer evidence, which requires a separate ownership decision.
+/// AERG 2 keeps station surveys separately from the footprint. Each saved elevation still has one
+/// keeper and one writer until the handover rules take effect.
 final class GroundCatalog {
   private static final int MAGIC = 0x41455247;
   static final int DORMANT = 4;
   private static final BlockState AIR = new BlockState("minecraft:air", Map.of());
 
-  /// The last accepted footprint, including vegetation clears without a saved original.
+  /// The footprint includes vegetation clears. Null stations mark a member carried over from v1.
   record Member(
-      byte[] detail, byte[] road, byte[] type, boolean removed, List<Position> footprint) {
-    static Member read(Reader in) {
+      byte[] detail,
+      byte[] road,
+      byte[] type,
+      boolean removed,
+      List<Position> footprint,
+      List<Position> stations) {
+    static Member read(Reader in, int version) {
       byte[] detail = in.digest();
       byte[] road = in.digest();
       byte[] type = in.digest();
@@ -42,7 +47,21 @@ final class GroundCatalog {
             "footprint order");
         footprint.add(at);
       }
-      return new Member(detail, road, type, removed, footprint);
+      List<Position> stations = version == 2 && in.flag() ? readStations(in) : null;
+      require(stations == null || removed == stations.isEmpty(), "member station count");
+      return new Member(detail, road, type, removed, footprint, stations);
+    }
+
+    private static List<Position> readStations(Reader in) {
+      var stations = new java.util.ArrayList<Position>();
+      for (int left = in.count(8); left > 0; left--) {
+        var at = in.column();
+        require(
+            stations.isEmpty() || GroundWire.ORDER.compare(stations.getLast(), at) < 0,
+            "member station order");
+        stations.add(at);
+      }
+      return List.copyOf(stations);
     }
 
     void write(Writer out) {
@@ -52,6 +71,11 @@ final class GroundCatalog {
       out.flag(removed);
       out.word(footprint.size());
       footprint.forEach(out::position);
+      out.flag(stations != null);
+      if (stations != null) {
+        out.word(stations.size());
+        stations.forEach(out::column);
+      }
     }
   }
 
@@ -90,7 +114,8 @@ final class GroundCatalog {
 
   static GroundCatalog read(ByteBuffer bytes, ByteBuffer ground) {
     var in = new Reader(bytes, MAGIC);
-    require(in.octet() == 1, "unsupported AERG version");
+    int version = in.octet();
+    require(version == 1 || version == 2, "unsupported AERG version");
     var catalog = new GroundCatalog();
     catalog.anchor = in.blob();
     require(
@@ -100,7 +125,7 @@ final class GroundCatalog {
     for (int left = in.count(103); left > 0; left--) {
       String name = in.name().text();
       require(previous.compareTo(name) < 0, "member order");
-      catalog.members.put(name, Member.read(in));
+      catalog.members.put(name, Member.read(in, version));
       previous = name;
     }
     catalog.readPositions(in);
@@ -126,7 +151,7 @@ final class GroundCatalog {
   }
 
   ByteBuffer encode(ByteBuffer ground) {
-    var out = new Writer(MAGIC, 1);
+    var out = new Writer(MAGIC, 2);
     out.blob(anchor);
     out.bytes(RoadFiles.digest(ground));
     out.word(members.size());
@@ -151,15 +176,13 @@ final class GroundCatalog {
   /// Cross-check the index in both directions before opening the accepted or proposed history.
   void verify(GroundFile ground) throws LoweringRefusal {
     var footprints = new TreeMap<Position, String>(GroundWire.ORDER);
-    var occupied = new TreeSet<Position>(GroundWire.ORDER);
     members.forEach((name, member) -> {
       for (var at : member.footprint) {
         require(!member.removed || !entries.containsKey(at), "removed road still holds " + at);
         require(footprints.put(at, name) == null, "overlapping footprints at " + at);
-        occupied.add(column(at));
       }
     });
-    require(occupied.containsAll(surveys.keySet()), "survey outside accepted footprints");
+    require(usedStations().containsAll(surveys.keySet()), "survey outside accepted stations");
     ground.forEach((at, write) -> {
       var entry = entries.get(at);
       require(
@@ -202,6 +225,15 @@ final class GroundCatalog {
             && member.footprint.equals(footprint(detail)),
         "member mismatch for " + name.text());
 
+    var stations = stationColumns(detail);
+    if (member.stations == null) {
+      var footprint = new TreeSet<Position>(GroundWire.ORDER);
+      member.footprint.forEach(at -> footprint.add(column(at)));
+      require(
+          footprint.containsAll(stations), "station outside legacy footprint for " + name.text());
+    } else {
+      require(member.stations.equals(stations), "station mismatch for " + name.text());
+    }
     for (var station : detail.stations()) {
       var survey = surveys.get(column(station.at()));
       require(
@@ -247,8 +279,29 @@ final class GroundCatalog {
         .toList();
   }
 
-  /// Replace only this road. The other stations have no readable peer payload, so keep their survey
-  /// rows through the accepted footprints, even when the peer's design has since moved.
+  /// Preserve the accepted station evidence even when a peer has moved or lost all its columns. A
+  /// legacy footprint can include more than the station columns, so keep its surveys until that
+  /// member solves again.
+  private Set<Position> usedStations() {
+    var used = new TreeSet<Position>(GroundWire.ORDER);
+    for (var member : members.values()) {
+      if (member.stations == null) {
+        member.footprint.forEach(at -> used.add(column(at)));
+      } else {
+        require(surveys.keySet().containsAll(member.stations), "missing station survey");
+        used.addAll(member.stations);
+      }
+    }
+    return used;
+  }
+
+  private static List<Position> stationColumns(RoadDetail detail) {
+    var stations = new TreeSet<Position>(GroundWire.ORDER);
+    detail.stations().forEach(station -> stations.add(column(station.at())));
+    return List.copyOf(stations);
+  }
+
+  /// Replace only this road, retaining every other member's accepted station list.
   void replace(ByteBuffer bytes, RoadDetail detail, byte[] type, Map<Position, Survey> stations) {
     anchor = bytes.asReadOnlyBuffer();
     var member =
@@ -257,15 +310,10 @@ final class GroundCatalog {
             detail.roadDigest(),
             type,
             detail.removed(),
-            footprint(detail));
+            footprint(detail),
+            stationColumns(detail));
     members.put(detail.name().text(), member);
 
-    var used = new TreeSet<Position>(GroundWire.ORDER);
-    members.forEach((name, other) -> {
-      if (!name.equals(detail.name().text())) {
-        other.footprint.forEach(at -> used.add(column(at)));
-      }
-    });
     var current = new TreeSet<Position>(GroundWire.ORDER);
     for (var station : detail.stations()) {
       Position at = station.at();
@@ -274,10 +322,9 @@ final class GroundCatalog {
       var prior = surveys.putIfAbsent(column(at), survey);
       require(prior == null || prior.equals(survey), "changed first survey at " + at);
       current.add(at);
-      used.add(column(at));
     }
     require(current.equals(stations.keySet()), "unexpected station survey");
-    surveys.keySet().retainAll(used);
+    surveys.keySet().retainAll(usedStations());
   }
 
   /// Replace the claims of this road, including dormant entries saved without a formation claim.

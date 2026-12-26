@@ -63,6 +63,62 @@ final class RoadSurfaceTest {
   }
 
   @Test
+  void aLostColumnLosesAllItsLayersAndAWeakerWalkLeavesTheMarkingAlone() {
+    var road = road(ROLES);
+    var type = painted(mark(DASH, new Rational(1, 2), 1, 0));
+    var bare = RoadDeck.lay(road, type);
+    var drive =
+        RoadMembers.element(
+            "lane",
+            Map.of("line", List.of(new Position(2, 64, -4), new Position(2, 64, 4)), "width", 1L));
+    var peer = RoadDeck.lay(drive, type(RoadMembers.remainder("lanes", 0)));
+    var joined = bare.meet(List.of(peer), 4);
+    var cells = RoadSurface.paint(road, type, joined);
+    assertEquals(3, bare.columns().size() - joined.ownedColumns().size());
+    assertTrue(cells.stream().noneMatch(c -> c.at().x() == 2));
+
+    var walk =
+        RoadDeck.lay(
+            drive, type(Map.of("strips", List.of(RoadMembers.remainder("path", 2)), "rank", -1L)));
+    var retained = bare.meet(List.of(walk), 4);
+    assertEquals(bare.columns(), retained.ownedColumns());
+    assertEquals(RoadSurface.paint(road, type, bare), RoadSurface.paint(road, type, retained));
+  }
+
+  @Test
+  void anOwnedCrossingUsesTheBasePaintAndKeepsTheMarkingPhase() {
+    var road = road(ROLES);
+    var band = strip(Map.of("name", BAND, "use", 0, "paint", BASE));
+    var type =
+        type(
+            Map.of(
+                "strips",
+                List.of(band),
+                "lines",
+                List.of(mark(DASH, new Rational(1, 2), 2, 1)),
+                "step",
+                STEP,
+                "railing",
+                RAIL,
+                "rank",
+                2L));
+    var bare = RoadDeck.lay(road, type);
+    var lane =
+        RoadMembers.element(
+            "lane",
+            Map.of("line", List.of(new Position(3, 65, -4), new Position(3, 65, 4)), "width", 1L));
+    var peer = RoadDeck.lay(lane, type(RoadMembers.remainder("lanes", 0)));
+    var joined = bare.meet(List.of(peer), 4);
+    assertEquals(bare.columns(), joined.ownedColumns());
+
+    var cells = RoadSurface.paint(road, type, joined);
+    var center = cells.stream().filter(c -> c.at().z() == 0 && !c.role().equals(STEP)).toList();
+    assertEquals(
+        List.of(DASH, DASH, BASE, BASE, DASH, BASE, DASH),
+        center.stream().map(Cell::role).toList());
+  }
+
+  @Test
   void halvesGoRightAndLargeFractionsAndPeriodsStayExact() {
     var road = road(ROLES);
     var type =

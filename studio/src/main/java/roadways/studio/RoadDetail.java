@@ -76,8 +76,9 @@ record RoadDetail(List<Station> stations, List<Integer> cornerStations) {
   private static int version(ByteBuffer data, String road) {
     if (data.getInt() != 0x41455244) throw damaged();
     int version = data.get();
+    int revision = data.getInt();
     if ((version != 1 && version != 2)
-        || data.getInt() != 1
+        || (revision != 1 && revision != 2)
         || !name(data).equals("road")
         || !name(data).equals(road)) throw damaged();
     return version;
