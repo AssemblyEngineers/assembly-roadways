@@ -100,7 +100,8 @@ record CrossSection(List<Strip> strips, List<Double> markings, long width) {
     for (var row : lines.items()) {
       var values = row.fields();
       String strip = values.get("on_strip").scalar();
-      String[] fraction = values.get("at").scalar().split("/");
+      String[] fraction = values.get("at").scalar().split("/", -1);
+      if (fraction.length > 2) throw new IllegalArgumentException("Invalid marking.");
       var numerator = new BigDecimal(fraction[0]);
       var denominator = fraction.length == 2 ? new BigDecimal(fraction[1]) : BigDecimal.ONE;
       if (numerator.signum() < 0

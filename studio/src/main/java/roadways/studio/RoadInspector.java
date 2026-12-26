@@ -4,6 +4,7 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.GraphicsEnvironment;
 import java.awt.geom.Path2D;
 import java.util.List;
 import javax.swing.JButton;
@@ -65,11 +66,16 @@ final class RoadInspector extends JPanel {
     if (editor != null) editor.updateTypes(null);
   }
 
-  /// A hidden dock or a held Inspector can still contain this section. Check its ancestors without
-  /// depending on the displayability of the enclosing window.
   boolean availableForEditing() {
-    if (getParent() == null) return false;
-    for (Component part = this; part != null; part = part.getParent()) {
+    return mounted(this, GraphicsEnvironment.isHeadless());
+  }
+
+  /// A closed desktop dock can retain an entirely visible subtree outside any showing window. The
+  /// off-screen host has no window, so use the visibility of its mounted ancestors there.
+  static boolean mounted(Component section, boolean offscreen) {
+    if (!offscreen && !section.isShowing()) return false;
+    if (section.getParent() == null) return false;
+    for (Component part = section; part != null; part = part.getParent()) {
       if (!part.isVisible()) return false;
     }
     return true;
@@ -108,20 +114,11 @@ final class RoadInspector extends JPanel {
   }
 
   private void surface() {
-    String name = Design.scalar(road.fields(), "type", "Choose a road type");
-    String width = Design.scalar(road.fields(), "width", "?");
-    line(name + " · " + width + " blocks wide", "text-primary");
-    road.section()
-        .ifPresentOrElse(
-            this::picture, () -> line("Check the road type and strip widths.", "warning-text"));
-    if (road.type() != null) {
-      line(
-          "Minimum radius "
-              + road.limit("min_radius", "0")
-              + " blocks\nMaximum grade "
-              + road.limit("max_grade", "1/6"),
-          "text-secondary");
-    }
+    var surface = road.surface();
+    line(surface.name() + " · " + surface.width() + " blocks wide", "text-primary");
+    surface.section().ifPresent(this::picture);
+    if (surface.warning() != null) line(surface.warning(), "warning-text");
+    if (surface.limits() != null) line(surface.limits(), "text-secondary");
   }
 
   private void picture(CrossSection section) {

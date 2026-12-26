@@ -17,6 +17,8 @@ import java.util.Map;
 import java.util.Optional;
 import javax.swing.AbstractButton;
 import javax.swing.JComboBox;
+import javax.swing.JPanel;
+import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
@@ -79,7 +81,7 @@ class RoadwaysStudioTest {
                     if (method.getName().equals("inspector")) {
                       var section = (Contributions.InspectorSection) args[0];
                       inspector = (RoadInspector) section.content().get();
-                      new javax.swing.JPanel().add(inspector);
+                      new JPanel().add(inspector);
                     }
                     return method.invoke(context, args);
                   });
@@ -192,9 +194,9 @@ class RoadwaysStudioTest {
                 "lane",
                 "roads.ae",
                 ROAD,
-                Design.blocks(ROAD).getFirst().fields(),
+                Design.blocks(ROAD).getFirst().fields().get("type"),
                 types.source("market"),
-                Optional.empty(),
+                null,
                 Workspace.SolveState.ABSENT,
                 null);
         var editor = new TypeEditor(context, road, types, () -> {});
@@ -251,6 +253,72 @@ class RoadwaysStudioTest {
                 });
     assertEquals(List.of("market", "shared"), RoadTypes.read(files).names());
     assertEquals(java.util.Set.of("", "district.ae", "district.ae/again.ae", library), listed);
+  }
+
+  @Test
+  void recoversAfterMalformedRoadAndTypeValuesWithoutReselecting() throws Exception {
+    String road = ROAD.replace("market", "local");
+    String type = TYPE.replace("market", "local");
+    onUi(() -> context.setDesignBuffer("roads.ae", road));
+    select(Workspace.SolveState.ABSENT);
+    for (String member : List.of("max_grade", "min_radius", "width", "type")) {
+      String malformed =
+          member.equals("width") || member.equals("type")
+              ? road.replaceFirst(member + " = [^\\n]+", member + " = []")
+              : road.replace("width = 3", "width = 3\n  " + member + " = []");
+      changeAndCheck("roads.ae", malformed, "Check", !member.equals("type"));
+      changeAndCheck("roads.ae", road, "Maximum grade 1/6", true);
+    }
+    for (String member : List.of("max_grade", "min_radius")) {
+      String malformed = type.replace("min_radius = 4", member + " = []");
+      changeAndCheck("local.ae", malformed, "Check minimum radius", true);
+      changeAndCheck("local.ae", type, "Minimum radius 4", true);
+    }
+    changeAndCheck("local.ae", type.replace("at = 1/2", "at = /"), "Check the road width", true);
+    changeAndCheck("local.ae", type, "Minimum radius 4", true);
+    onUi(() -> {
+      assertTrue(context.runAction("type").isEmpty());
+      assertTrue(context.runAction("solve").isEmpty());
+      assertTrue(context.actionFailures().isEmpty());
+    });
+  }
+
+  private void changeAndCheck(String file, String text, String expected, boolean canOpenType)
+      throws Exception {
+    onUi(() -> context.setDesignBuffer(file, text));
+    settle();
+    onUi(() -> {
+      assertTrue(
+          descendants(inspector, JTextArea.class).stream()
+              .anyMatch(area -> area.getText().contains(expected)));
+      assertEquals(canOpenType, context.actionUnavailableReason("type").isEmpty());
+      assertTrue(context.actionUnavailableReason("solve").isEmpty());
+      assertTrue(context.actionUnavailableReason("solve-stale").isEmpty());
+    });
+  }
+
+  @Test
+  void distinguishesInactiveAndDetachedInspectorPanes() throws Exception {
+    select(Workspace.SolveState.ABSENT);
+    onUi(() -> {
+      var tabs = new JTabbedPane();
+      var dock = new JPanel();
+      dock.add(inspector);
+      tabs.addTab("Inspector", dock);
+      tabs.addTab("Site", new JPanel());
+      assertTrue(RoadInspector.mounted(inspector, true));
+      tabs.setSelectedIndex(1);
+      assertFalse(RoadInspector.mounted(inspector, true));
+      assertTrue(
+          context.actionUnavailableReason("type").orElseThrow().contains("Open the Inspector"));
+      tabs.setSelectedIndex(0);
+      tabs.remove(dock);
+      assertTrue(dock.isVisible());
+      assertFalse(RoadInspector.mounted(inspector, false));
+      tabs.addTab("Inspector", dock);
+      tabs.setSelectedComponent(dock);
+      assertTrue(context.actionUnavailableReason("type").isEmpty());
+    });
   }
 
   @Test
@@ -354,9 +422,9 @@ class RoadwaysStudioTest {
               "lane",
               "roads.ae",
               ROAD,
-              Design.blocks(ROAD).getFirst().fields(),
+              Design.blocks(ROAD).getFirst().fields().get("type"),
               new RoadTypes.Source("library", TYPE, Design.blocks(TYPE).getFirst(), true),
-              Optional.empty(),
+              null,
               Workspace.SolveState.ABSENT,
               null);
       var editor = new TypeEditor(context, road, new RoadTypes(), () -> {});

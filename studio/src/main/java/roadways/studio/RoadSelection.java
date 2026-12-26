@@ -17,11 +17,16 @@ record RoadSelection(
     String name,
     String file,
     String text,
-    Map<String, Design.Value> fields,
+    Design.Value reference,
     RoadTypes.Source type,
-    Optional<CrossSection> section,
+    Surface surface,
     SolveState state,
     Saved saved) {
+  /// Only display-ready values cross to the Inspector. Keep a usable type reference when a
+  /// different field is malformed so that the builder can still open and repair the type.
+  record Surface(
+      String name, String width, Optional<CrossSection> section, String limits, String warning) {}
+
   record Stretch(int first, int last, Station start, int low, int high) {
     String description() {
       String range = first == last ? "Station " + first : "Stations " + first + " to " + last;
@@ -47,12 +52,9 @@ record RoadSelection(
     for (var block : Design.blocks(text)) {
       if (block.name().equals(element.id()) && block.kind().equals("road")) {
         var fields = block.fields();
-        var type = types.source(Design.scalar(fields, "type", ""));
-        long width = Long.parseLong(Design.scalar(fields, "width", "-1"));
-        var section =
-            type == null || width <= 0
-                ? Optional.<CrossSection>empty()
-                : CrossSection.of(type.block(), width);
+        var reference = fields.get("type");
+        var type = types.source(scalar(fields, "type", ""));
+        var surface = surface(fields, type);
         var state = element.solved().get("detail");
         Saved saved = null;
         try {
@@ -63,7 +65,7 @@ record RoadSelection(
           // Preflight checks the envelope. The road remains editable if its detail is damaged.
           state = SolveState.INVALID;
         }
-        return new RoadSelection(element.id(), file, text, fields, type, section, state, saved);
+        return new RoadSelection(element.id(), file, text, reference, type, surface, state, saved);
       }
     }
     return null;
@@ -116,8 +118,47 @@ record RoadSelection(
     return List.copyOf(result);
   }
 
-  String limit(String member, String fallback) {
-    String value = type == null ? fallback : Design.scalar(type.block().fields(), member, fallback);
-    return Design.scalar(fields, member, value);
+  /// A structured value in place of a scalar is common while editing a design. Use a repair prompt
+  /// in place of malformed names and dimensions.
+  private static String scalar(Map<String, Design.Value> fields, String key, String fallback) {
+    try {
+      return Design.scalar(fields, key, fallback);
+    } catch (IllegalArgumentException invalid) {
+      return fallback;
+    }
+  }
+
+  private static Surface surface(Map<String, Design.Value> fields, RoadTypes.Source type) {
+    String name = type == null ? scalar(fields, "type", "Choose a road type") : type.block().name();
+    String width = scalar(fields, "width", "?");
+    if (type == null) {
+      return new Surface(name, width, Optional.empty(), null, "Check the road type in the design.");
+    }
+    Optional<CrossSection> section;
+    try {
+      long blocks = Long.parseLong(width);
+      section = blocks > 0 ? CrossSection.of(type.block(), blocks) : Optional.empty();
+    } catch (NumberFormatException invalid) {
+      width = "?";
+      section = Optional.empty();
+    }
+
+    try {
+      var defaults = type.block().fields();
+      String radius =
+          Design.scalar(fields, "min_radius", Design.scalar(defaults, "min_radius", "0"));
+      String grade =
+          Design.scalar(fields, "max_grade", Design.scalar(defaults, "max_grade", "1/6"));
+      String limits = "Minimum radius " + radius + " blocks\nMaximum grade " + grade;
+      String warning = section.isEmpty() ? "Check the road width and type strips." : null;
+      return new Surface(name, width, section, limits, warning);
+    } catch (IllegalArgumentException invalid) {
+      return new Surface(
+          name,
+          width,
+          section,
+          null,
+          "Check minimum radius and maximum grade in the road and its type.");
+    }
   }
 }

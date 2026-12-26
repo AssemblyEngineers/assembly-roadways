@@ -189,7 +189,7 @@ final class TypeEditor extends JPanel {
 
   /// Guard the entire road file, including unsaved changes. Keep comments and strings untouched.
   private static ProposedEdits.Replace reassign(RoadSelection road, String name) {
-    var reference = road.fields().get("type");
+    var reference = road.reference();
     String old = road.text();
     String next = old.substring(0, reference.start()) + name + old.substring(reference.end());
     return new ProposedEdits.Replace(road.file(), old, next);
