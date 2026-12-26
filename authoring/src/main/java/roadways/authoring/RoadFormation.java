@@ -13,9 +13,14 @@ final class RoadFormation {
 
   static ByteBuffer write(
       List<? extends StandingColumn> columns, List<Formation.Claim> claims, int clearance) {
+    return write(new RoadPlacement(columns, java.util.Map.of()), claims, clearance);
+  }
+
+  /// Retain one pin per column, through the highest occupied fitting cell.
+  static ByteBuffer write(RoadPlacement placement, List<Formation.Claim> claims, int clearance) {
     var builder = Formation.builder();
-    for (var column : columns) {
-      var pin = RoadFiles.pin(column.at(), column.top(), clearance);
+    for (var column : placement.columns()) {
+      var pin = RoadFiles.pin(column.at(), placement.formationTop(column), clearance);
       builder.column(pin.x(), pin.z(), pin.topY(), pin.clearAbove());
     }
     for (var claim : claims) {

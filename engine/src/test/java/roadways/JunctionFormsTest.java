@@ -17,15 +17,18 @@ import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.zip.CRC32;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.Setting;
 import org.assemblyengine.extension.api.SpatialClass;
 import org.assemblyengine.extension.api.kit.Kit;
+import org.assemblyengine.extension.api.kit.KitPainter;
 import org.assemblyengine.extension.api.lowering.Firmness;
 import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
+import org.assemblyengine.extension.api.lowering.Part;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
 import org.junit.jupiter.api.Test;
@@ -33,7 +36,13 @@ import org.junit.jupiter.api.Test;
 /// Exercise the actual kind with only its declared inputs and its two implicit members.
 final class JunctionFormsTest {
   private static ByteBuffer fixture(String name) throws IOException {
-    String hex = Files.readString(Path.of("../docs/fixtures/v1/junction", name + ".hex"));
+    String hex =
+        Files.readString(
+            Path.of(
+                "../docs/fixtures",
+                name.contains("formation") ? "v1" : "v2",
+                "junction",
+                name + ".hex"));
     return ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s", "")));
   }
 
@@ -62,6 +71,8 @@ final class JunctionFormsTest {
     final Map<String, Long> settings = new HashMap<>();
     final Map<String, String> kit = new HashMap<>();
     Map<String, String> walkProperties = Map.of();
+    String facing = "west";
+    boolean hasPart = true;
     Name road = new Name("west");
     Name name = new Name("meeting");
     boolean removed;
@@ -91,13 +102,38 @@ final class JunctionFormsTest {
                 String role = ((Name) args[0]).text();
                 return switch (method.getName()) {
                   case "hasRole" -> kit.containsKey(role);
+                  case "hasPart" -> hasPart && role.equals("signal");
+                  case "part" -> model((KitPainter) args[1]);
                   case "role" ->
                       new BlockState(
                           "minecraft:" + kit.get(role),
-                          role.equals("walk") ? walkProperties : Map.of());
+                          switch (role) {
+                            case "walk" -> walkProperties;
+                            case "head" -> Map.of("facing", facing);
+                            default -> Map.of();
+                          });
                   default -> throw new AssertionError(method);
                 };
               });
+    }
+
+    /// Ask the painter once per occupied offset in the kit's position order.
+    private Map<Position, Part> model(KitPainter painter) {
+      var result = new TreeMap<Position, Part>();
+      for (int y = 0; y < 6; y++) {
+        int height = y;
+        if (y == 5) {
+          var name = new Name("head");
+          painter
+              .paint(name, kit().role(name))
+              .ifPresent(part -> result.put(new Position(0, 5, -1), part));
+        }
+        var name = new Name("post");
+        painter
+            .paint(name, kit().role(name))
+            .ifPresent(part -> result.put(new Position(0, height, 0), part));
+      }
+      return result;
     }
 
     private ByteBuffer fileDigest(String member) throws NoSuchAlgorithmException {
@@ -140,6 +176,78 @@ final class JunctionFormsTest {
 
     void stale() {
       assertEquals("stale_solution", assertThrows(LoweringRefusal.class, this::lower).getMessage());
+    }
+  }
+
+  private static Inputs signals() throws IOException {
+    var input = new Inputs(false);
+    input.files.put("solved", fixture("post"));
+    var formation = Files.readString(Path.of("../docs/fixtures/v2/junction/post.formation.hex"));
+    input.files.put(
+        "formation", ByteBuffer.wrap(HexFormat.of().parseHex(formation.replaceAll("\\s", ""))));
+    input.kit.put("head", "observer");
+    input.kit.put("post", "stone");
+    return input;
+  }
+
+  @Test
+  void oldPayloadsRemainReadableForHistoryButNeedAPlanRefresh()
+      throws IOException, LoweringRefusal {
+    var input = new Inputs(false);
+    var text = Files.readString(Path.of("../docs/fixtures/v1/junction/solved.hex"));
+    input.files.put("solved", ByteBuffer.wrap(HexFormat.of().parseHex(text.replaceAll("\\s", ""))));
+    var detail = JunctionDetail.read(input.files.get("solved"));
+    assertEquals(14, detail.cells().size());
+    assertEquals(12, detail.claims().size());
+    input.stale();
+  }
+
+  @Test
+  void lowersOnlyOccupiedCellsAndTurnsTheKitPaintWithoutSupplyingDefaults()
+      throws IOException, LoweringRefusal {
+    var input = signals();
+    var detail = JunctionDetail.read(input.files.get("solved"));
+    assertEquals(34, detail.cells().size());
+    assertEquals(34, detail.claims().size());
+    assertEquals(0, detail.columns().get(1).top());
+    assertEquals(6, detail.columns().get(1).formationTop());
+    assertEquals(7, detail.columns().get(13).formationTop());
+    var first = new Position(-2, 6, 0);
+    var second = new Position(2, 7, 0);
+    assertEquals(0, detail.part(first).turn());
+    assertEquals(2, detail.part(second).turn());
+    assertEquals(new Position(0, 5, -1), detail.part(second).offset());
+    var forms = input.lower();
+    assertEquals(34, forms.size());
+    var heads =
+        forms.stream()
+            .map(Form.GuardedSolid.class::cast)
+            .filter(solid -> solid.part().tag().equals("head"))
+            .toList();
+    assertEquals(List.of(first, second), heads.stream().map(solid -> solid.box().min()).toList());
+    assertEquals(Map.of("facing", "west"), heads.getFirst().part().content().properties());
+    assertEquals(Map.of("facing", "east"), heads.getLast().part().content().properties());
+    assertEquals(SpatialClass.EDGE, heads.getLast().part().role().spatialClass());
+    input.facing = "north";
+    assertThrows(LoweringRefusal.class, input::lower);
+    input.facing = "west";
+    input.hasPart = false;
+    assertThrows(LoweringRefusal.class, input::lower);
+  }
+
+  @Test
+  void rejectsInvalidSparseFittingMetadataWithAValidChecksum() throws IOException {
+    var bytes = fixture("post");
+    reject(fixture("post").putInt(3846, 13));
+    reject(fixture("post").putInt(3846, Integer.MAX_VALUE));
+    reject(fixture("post").putInt(3850, 0));
+    reject(fixture("post").putInt(3869, 0));
+    reject(fixture("post").put(3881, (byte) 4));
+    reject(fixture("post").putInt(3882, 1));
+    reject(fixture("post").putInt(175, 6));
+    for (int end = 3846; end < bytes.limit(); end++) {
+      var cut = bytes.duplicate().limit(end);
+      assertThrows(LoweringRefusal.class, () -> JunctionDetail.read(cut));
     }
   }
 
@@ -195,6 +303,7 @@ final class JunctionFormsTest {
     var extended = ByteBuffer.allocate(removed.limit() + 32);
     extended.put(removed.array(), 0, 538);
     extended.put(removed.array(), 506, 32);
+    extended.putInt(0);
     extended.putInt(453, 3);
     extended.putInt(538, 4);
     extended.put(550, (byte) 0);
@@ -292,8 +401,8 @@ final class JunctionFormsTest {
       reject(fixture("solved").putInt(offset, -1));
     }
     reject(fixture("solved").putInt(0, 0x41455244));
-    reject(fixture("solved").put(4, (byte) 2));
-    reject(fixture("solved").putInt(5, 2));
+    reject(fixture("solved").put(4, (byte) 1));
+    reject(fixture("solved").putInt(5, 1));
     reject(fixture("solved").put(26, (byte) 2));
     reject(fixture("solved").putLong(159, -1));
     reject(fixture("solved").putInt(175, 65));

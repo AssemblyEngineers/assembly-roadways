@@ -47,10 +47,33 @@ final class JunctionSurface {
     }
 
     var surface = new JunctionSurface(junction, limit);
+    surface.requireEntries(outline);
     for (var column : outline.columns()) {
       surface.paint(column);
     }
-    return new RoadPlacement(outline.columns(), surface.parts);
+    return new JunctionFittings(outline, surface.kit, limit, surface.parts).place();
+  }
+
+  /// Check even a mark that is hidden by the next one or skipped on every walk-only arm.
+  private void requireEntries(JunctionOutline outline) {
+    for (var mark : outline.style().marks()) {
+      limit.poll();
+      if (!kit.hasRole(mark.paint())) {
+        throw JunctionOutline.stop(
+            outline.name(),
+            outline.center(),
+            "The kit " + kit.name().text() + " lacks the role " + mark.paint().text() + ".");
+      }
+    }
+    for (var part : outline.style().parts()) {
+      limit.poll();
+      if (!kit.hasPart(part.part())) {
+        throw JunctionOutline.stop(
+            outline.name(),
+            outline.center(),
+            "The kit " + kit.name().text() + " lacks the part " + part.part().text() + ".");
+      }
+    }
   }
 
   private void paint(JunctionOutline.Column column) {
@@ -58,9 +81,14 @@ final class JunctionSurface {
     var strip = column.strip();
     var role = RoadForms.role(strip.use().ordinal());
     var layer = Part.of(role, strip.paint().text(), kit.role(strip.paint()));
-    for (long up = 0; up <= strip.up(); up++) {
+    for (long up = 0; up <= column.rise(); up++) {
       limit.poll();
-      parts.put(new Position(at.x(), at.y() + up, at.z()), layer);
+      var top = layer;
+      if (up == column.rise() && column.paint().isPresent()) {
+        var paint = column.paint().orElseThrow();
+        top = Part.of(role, paint.text(), kit.role(paint));
+      }
+      parts.put(new Position(at.x(), at.y() + up, at.z()), top);
     }
     if (column.step().isPresent()) {
       Name step = column.road().stepRole();

@@ -43,7 +43,12 @@ final class CheckedJunctions {
     readRoads(problem, site);
     var decks = List.copyOf(roads.values());
     for (var member : members) {
-      var spec = JunctionSpec.read(member, types, site);
+      var spec =
+          JunctionSpec.read(
+              member,
+              types,
+              site,
+              () -> problem.element().setting(new Name("drive_on")).choiceOrDefault());
       var outline =
           JunctionOutline.lay(
               spec.name(),
@@ -53,6 +58,7 @@ final class CheckedJunctions {
               decks,
               site,
               clearance,
+              spec.style(),
               cancelled);
       outlines.put(spec.name(), outline);
     }
@@ -146,6 +152,10 @@ final class CheckedJunctions {
 
   List<JunctionOutline> outlines() {
     return List.copyOf(outlines.values());
+  }
+
+  Iterable<RoadDeck> roads() {
+    return roads.values();
   }
 
   RoadDeck road(Name name) {

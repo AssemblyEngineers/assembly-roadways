@@ -2,6 +2,8 @@ package roadways;
 
 import java.util.ArrayList;
 import java.util.Map;
+import java.util.TreeMap;
+import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
@@ -13,6 +15,8 @@ import urban_infrastructure.Solved;
 /// Check the actual outline, every layer and the keeper's claims in the saved order.
 final class JunctionRecords {
   private static final BlockState AIR = new BlockState("minecraft:air", Map.of());
+  private final TreeMap<Position, Column> columns = new TreeMap<Position, Column>();
+  private final TreeMap<Position, Cell> extras = new TreeMap<Position, Cell>();
   private final RoadWire wire;
   private final JunctionDetail detail;
 
@@ -25,6 +29,9 @@ final class JunctionRecords {
     columns();
     cells();
     claims();
+    if (detail.version == 2) {
+      fittings();
+    }
   }
 
   /// Positions normally sort by layer. AERJ orders by column first, then by height.
@@ -60,7 +67,9 @@ final class JunctionRecords {
       if (water || at.y() - ground > detail.maxFill() || ground - at.y() > detail.maxCut()) {
         throw wire.invalid("standing survey");
       }
-      detail.columns.add(new Column(at, detail.roads().get(road), strip, use, top, ground, water));
+      var column = new Column(at, detail.roads().get(road), strip, use, top, ground, water);
+      detail.columns.add(column);
+      columns.put(at, column);
       center |= at.equals(detail.center());
       previous = at;
     }
@@ -88,6 +97,13 @@ final class JunctionRecords {
         if (keys.size() > 0) {
           detail.properties.put(at, keys);
         }
+        var base = columns.get(base(at));
+        if (base != null && at.y() > base.top() && detail.version == 2) {
+          extras.put(at, cell);
+          detail.cells.add(cell);
+          previous = at;
+          continue;
+        }
         if (index >= detail.columns.size()) {
           throw wire.invalid("extra placement");
         }
@@ -107,6 +123,59 @@ final class JunctionRecords {
     }
     if (index != detail.columns.size()) {
       throw wire.invalid("missing placement");
+    }
+  }
+
+  private Position base(Position at) {
+    return new Position(at.x(), detail.removed() ? 0 : detail.center().y(), at.z());
+  }
+
+  /// A sparse part may overhang the deck. Its instance has one occupied origin on a non-lane
+  /// column. Never interpret a gap as a placement or as a claim.
+  private void fittings() throws LoweringRefusal {
+    int count = wire.count(39, extras.size());
+    if (count != extras.size()) {
+      throw wire.invalid("fitting count");
+    }
+    Position previous = null;
+    for (int i = 0; i < count; i++) {
+      Position at = wire.position();
+      ordered(previous, at, "fitting order");
+      Cell cell = extras.get(at);
+      if (cell == null) {
+        throw wire.invalid("fitting placement");
+      }
+      var fitting =
+          new JunctionDetail.Fitting(
+              wire.name(), wire.position(), wire.choice(3), wire.position(), new Name(cell.role()));
+      if (!JunctionTurn.position(fitting).equals(at)) {
+        throw wire.invalid("fitting offset");
+      }
+      var column = columns.get(base(at));
+      if (column.use() == 0 && at.y() <= column.top() + detail.clearance()) {
+        throw wire.invalid("fitting in lane clearance");
+      }
+      column.formationTop = (int) at.y();
+      detail.fittings.put(at, fitting);
+      previous = at;
+    }
+    for (var fitting : detail.fittings.values()) {
+      checkOrigin(fitting);
+    }
+  }
+
+  private void checkOrigin(JunctionDetail.Fitting fitting) throws LoweringRefusal {
+    var origin = fitting.origin();
+    var root = detail.part(origin);
+    var column = columns.get(base(origin));
+    if (root == null
+        || column == null
+        || column.use() == 0
+        || origin.y() != column.top() + 1
+        || !root.origin().equals(origin)
+        || !root.name().equals(fitting.name())
+        || root.turn() != fitting.turn()) {
+      throw wire.invalid("fitting origin");
     }
   }
 

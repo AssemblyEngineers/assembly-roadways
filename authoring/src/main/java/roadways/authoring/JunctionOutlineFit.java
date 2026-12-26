@@ -20,6 +20,7 @@ final class JunctionOutlineFit {
       Comparator.comparing((Column column) -> column.strip().use())
           .thenComparing(Column::road, JunctionOutline.RANK);
 
+  private final JunctionStyle style;
   private final Name junction;
   private final JunctionOutlineMeeting meeting;
   private final Position center;
@@ -30,7 +31,13 @@ final class JunctionOutlineFit {
   private final Map<Position, Column> winners = new HashMap<>();
 
   JunctionOutlineFit(
-      Name junction, JunctionOutlineMeeting meeting, long radius, Box site, JunctionLimit limit) {
+      Name junction,
+      JunctionOutlineMeeting meeting,
+      long radius,
+      Box site,
+      JunctionLimit limit,
+      JunctionStyle style) {
+    this.style = style;
     this.limit = limit;
     this.junction = junction;
     this.meeting = meeting;
@@ -57,7 +64,8 @@ final class JunctionOutlineFit {
 
   /// The station edge and the gap directions must be recalculated whenever the core grows.
   JunctionOutline lay() {
-    long radius = meeting.initialRadius();
+    var extensions = new JunctionExtensions(style, meeting, limit);
+    long radius = extensions.initialRadius();
     JunctionCorner rounding = null;
     while (true) {
       limit.poll();
@@ -66,7 +74,7 @@ final class JunctionOutlineFit {
       for (var approach : meeting.approaches()) {
         var interval = interval(approach, radius);
         intervals.put(approach.road().deck(), interval);
-        arms.addAll(interval.arms());
+        arms.addAll(extensions.arms(interval, approach.road().travel()));
       }
       arms.sort(this::compare);
       // Establish that the arms fit before constructing a potentially large corner.
@@ -76,9 +84,9 @@ final class JunctionOutlineFit {
       long trial = radius;
       var changes =
           joinsFit(intervals) ? rounding.changes(arms, at -> fits(at, trial, intervals)) : null;
-      if (changes != null) {
-        var surface = surface(intervals, changes);
-        var outline = new JunctionOutline(junction, center, radius, arms, surface);
+      if (changes != null && extensions.extend(arms, intervals, decks)) {
+        var surface = surface(intervals, changes, arms);
+        var outline = new JunctionOutline(junction, center, radius, arms, surface, style);
         new JunctionOutlineConnection(junction, meeting, intervals, outline, limit).check();
         return outline;
       }
@@ -245,7 +253,7 @@ final class JunctionOutlineFit {
   /// Elect the ordinary winner at each included column, then overlay only the rounded changes. A
   /// full station band may reach beyond the circle.
   private Map<Position, Column> surface(
-      Map<RoadDeck, Interval> intervals, Map<Position, Column> changes) {
+      Map<RoadDeck, Interval> intervals, Map<Position, Column> changes, List<Arm> arms) {
     var surface = new LinkedHashMap<Position, Column>();
     for (var entry : decks.entrySet()) {
       limit.poll();
@@ -267,6 +275,7 @@ final class JunctionOutlineFit {
       }
     }
     surface.putAll(changes);
+    new JunctionMarks(style, meeting, limit).paint(arms, surface);
     checkSurface(surface);
     limit.layers(surface.values());
     return surface;
@@ -278,7 +287,7 @@ final class JunctionOutlineFit {
     for (var column : surface.values()) {
       limit.poll();
       Position at = column.at();
-      if (column.strip().up() > site.max().y() - at.y()) {
+      if (column.rise() > site.max().y() - at.y()) {
         throw fail(column.road(), at, "raises a strip outside the site");
       }
       if (column.strip().use() == RoadDeck.Use.DRIVE) {
@@ -292,11 +301,11 @@ final class JunctionOutlineFit {
 
   private void checkStep(Column column, Map<Position, Column> surface) {
     Position at = column.at();
-    long up = column.strip().up();
+    long up = column.rise();
     for (var side : JunctionOutline.sides(at)) {
       var other = surface.get(side);
       if (other != null && other.strip().use() == RoadDeck.Use.DRIVE) {
-        long rise = other.strip().up() - up;
+        long rise = other.rise() - up;
         if (rise > 1) {
           throw fail(column.road(), at, "makes a lane step of more than one block");
         }

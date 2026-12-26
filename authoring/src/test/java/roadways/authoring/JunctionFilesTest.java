@@ -53,7 +53,13 @@ final class JunctionFilesTest {
   }
 
   private static ByteBuffer fixture(String name) throws IOException {
-    String hex = Files.readString(Path.of("../docs/fixtures/v1/junction", name + ".hex"));
+    String hex =
+        Files.readString(
+            Path.of(
+                "../docs/fixtures",
+                name.contains("formation") && !name.startsWith("post") ? "v1" : "v2",
+                "junction",
+                name + ".hex"));
     return ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s", "")));
   }
 
@@ -209,6 +215,29 @@ final class JunctionFilesTest {
     assertEquals(6, verified.rows().getFirst().clearAbove());
     assertEquals(5, verified.rows().get(1).clearAbove());
     assertTrue(verified.openings().isEmpty());
+  }
+
+  @Test
+  void eachSparsePartCellContributesToItsPinAndHasAnOriginal() throws IOException, LoweringRefusal {
+    var detail = JunctionDetail.read(fixture("post"));
+    var formation = JunctionFiles.verify(detail, fixture("post.formation"));
+    assertEquals(15, formation.rows().size());
+    assertEquals(23, formation.claims().size());
+    assertEquals(11, formation.rows().get(1).clearAbove());
+    assertEquals(12, formation.rows().get(13).clearAbove());
+    assertEquals(0, detail.columns().get(13).top());
+    assertEquals(7, detail.columns().get(13).formationTop());
+    assertEquals(34, detail.claims().size());
+    assertNull(detail.part(new Position(2, 1, 0)));
+    assertEquals(
+        AIR,
+        detail.claims().stream()
+            .filter(claim -> claim.at().equals(new Position(2, 7, 0)))
+            .findFirst()
+            .orElseThrow()
+            .original());
+    assertTrue(
+        detail.claims().stream().noneMatch(claim -> claim.at().equals(new Position(2, 1, 0))));
   }
 
   @Test
