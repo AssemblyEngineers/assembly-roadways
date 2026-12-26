@@ -158,6 +158,7 @@ final class RoadCheck {
               check::restoration,
               check::matchesVegetation,
               check::walkingSurface);
+      election.fittings(junction);
       check.handover = new HandoverCheck(problem, election, meeting, check.cells, check::claimAt);
       var failure = election.check();
       if (failure == null) {

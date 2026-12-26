@@ -20,7 +20,7 @@ final class JunctionFiles {
 
     var rows = new ArrayList<Formation.Row>();
     for (var column : detail.columns()) {
-      rows.add(RoadFiles.pin(column.at(), column.top(), detail.clearance()));
+      rows.add(RoadFiles.pin(column.at(), column.formationTop(), detail.clearance()));
     }
     var decoded = decode(formation);
     RoadFiles.verifyFormation(rows, detail.claims(), decoded);

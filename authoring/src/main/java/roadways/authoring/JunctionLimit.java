@@ -37,15 +37,20 @@ record JunctionLimit(Name name, Position center, BooleanSupplier cancelled) {
       poll();
       var strip = column.strip();
       bytes += COLUMN + strip.name().text().length() - 1;
-      if (strip.up() >= Solved.MAX_BYTES / LAYER) {
+      if (column.rise() >= Solved.MAX_BYTES / LAYER) {
         require(Solved.MAX_BYTES + 1L);
       }
-      bytes += (strip.up() + 1) * (LAYER + strip.paint().text().length() - 1);
+      bytes += (column.rise() + 1) * (LAYER + strip.paint().text().length() - 1);
       if (column.step().isPresent()) {
         bytes += LAYER + column.road().stepRole().text().length() - 1;
       }
       require(bytes);
     }
+  }
+
+  /// Each additional occupied fitting needs its own placement and offset record.
+  void fittings(int count) {
+    require((long) count * (LAYER + 39));
   }
 
   private void require(long bytes) {
