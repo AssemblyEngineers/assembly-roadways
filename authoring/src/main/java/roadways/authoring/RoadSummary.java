@@ -26,12 +26,21 @@ final class RoadSummary {
             .append(grade(deck))
             .append(".")
             .append(" Fill ")
-            .append(ground.fill())
-            .append(" blocks.")
+            .append(blocks(ground.fill()))
+            .append(".")
             .append(" Cut ")
-            .append(ground.cut())
-            .append(" blocks.");
-    if (ground.fill() == 0 && ground.cut() == 0) {
+            .append(blocks(ground.cut()));
+    if (ground.cut() > 0) {
+      summary.append(", ");
+      if (ground.cut() == ground.replaced()) {
+        summary.append("all");
+      } else {
+        summary.append("including ").append(ground.replaced());
+      }
+      summary.append(" replaced by the deck");
+    }
+    summary.append(".");
+    if (ground.fill() == 0 && ground.cut() == ground.replaced()) {
       summary.append(" No earthwork needed.");
     } else {
       summary.append(" Needs an earthwork.");
@@ -57,6 +66,10 @@ final class RoadSummary {
           .append(". AEUI 4 cannot publish them until fixture sections are available.");
     }
     return summary.toString();
+  }
+
+  private static String blocks(long count) {
+    return count + (count == 1 ? " block" : " blocks");
   }
 
   private static String curve(RoadDeck deck) {

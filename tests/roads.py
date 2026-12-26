@@ -223,6 +223,41 @@ class Roads(unittest.TestCase):
         self.assertTrue(any(c["at"] == [12, 65, 17] and c["kind"] == "clear"
                             for c in planned_cells(self.plan())))
 
+    def test_flush_deck_replaces_topsoil_without_an_earthwork(self):
+        self.road([[12, 64, 20], [19, 64, 20]], 1, "std_path")
+        first = self.solve()
+        self.assertIn("Fill 0 blocks. Cut 8 blocks, all replaced by the deck. No earthwork needed.", first)
+        self.build(self.plan())
+        self.assertEqual(first, self.solve())
+
+    def test_deck_one_block_above_ground_already_has_support(self):
+        self.road([[12, 65, 20], [19, 65, 20]], 1, "std_path")
+        first = self.solve()
+        self.assertIn("Fill 0 blocks. Cut 0 blocks. No earthwork needed.", first)
+        self.build(self.plan())
+        self.assertEqual(first, self.solve())
+
+    def test_gap_below_deck_needs_fill(self):
+        self.road([[12, 66, 20], [19, 66, 20]], 1, "std_path")
+        first = self.solve()
+        self.assertIn("Fill 8 blocks. Cut 0 blocks. Needs an earthwork.", first)
+        event = run(self.ae, self.site, "plan", *self.inputs)[-1]
+        self.assertEqual([f["code"] for f in event["findings"]], ["AE4091"])
+
+    def test_raised_strip_and_step_replace_ground_through_their_top(self):
+        (self.site / "raised.ae").write_text(
+            "road_type raised { strips = [{ name = path use = walk up = 1 paint = surface }] }\n")
+        self.road([[12, 64, 20], [21, 65, 20]], 1, "raised")
+        capture = self.capture()
+        # The five low columns replace their surface, two raised blocks and one step.
+        for at in [(15, 65, 20), (16, 65, 20), (16, 66, 20)]:
+            put(capture, at, "stone")
+        self.save(capture)
+        first = self.solve()
+        self.assertIn("Fill 0 blocks. Cut 8 blocks, all replaced by the deck. No earthwork needed.", first)
+        self.build(self.plan())
+        self.assertEqual(first, self.solve())
+
     def test_a_path_on_rising_terrain_needs_a_fitted_cut(self):
         capture = self.capture()
         # From x 56 to x 28 the ground climbs eight blocks while the path rises three.
@@ -238,7 +273,9 @@ class Roads(unittest.TestCase):
         (self.site / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [16,48,26] max = [68,84,58] } }] "
             "cut_slope = 1 fill_slope = 1 replant = none fits = [lane] }\n")
-        self.stale(["lane", "grade"])
+        first = self.stale(["lane", "grade"])
+        self.assertIn("Fill 0 blocks. Cut 180 blocks, including 75 replaced by the deck. Needs an earthwork.",
+                      first["lane"])
         cells = {tuple(c["at"]): c for c in planned_cells(self.plan())}
         self.assertEqual(cells[28, 69, 42]["to"]["block"], "minecraft:bricks")
         for y in range(70, 74):
@@ -1046,7 +1083,8 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             "cut_slope = 1 fill_slope = 1 replant = none fits = [lane] }\n")
         first = self.stale(["lane", "grade"])
         self.assertIn("Length 89 blocks. Tightest curve 16 blocks. Steepest climb 3/49.", first["lane"])
-        self.assertIn("Fill 740 blocks. Cut 520 blocks. Needs an earthwork.", first["lane"])
+        self.assertIn("Fill 740 blocks. Cut 520 blocks, including 439 replaced by the deck. Needs an earthwork.",
+                      first["lane"])
         self.assertEqual(first["lane"].count("AEUI 4"), 1)
         for slot in ("curb_left", "curb_right", "walk_left", "walk_right"):
             self.assertEqual(first["lane"].count(slot), 1)
