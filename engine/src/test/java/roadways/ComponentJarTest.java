@@ -25,7 +25,7 @@ class ComponentJarTest {
   }
 
   @Test
-  void onlyTheEngineEntryIsOnTheOuterClasspath() throws IOException {
+  void onlyEngineClassesAreOnTheOuterClasspath() throws IOException {
     try (var jar = new JarFile(component.toFile())) {
       assertNotNull(jar.getJarEntry("component.json"));
       assertNotNull(jar.getJarEntry("META-INF/LICENSE"));
@@ -35,7 +35,13 @@ class ComponentJarTest {
               .filter(name -> name.endsWith(".class"))
               .toList();
 
-      assertEquals(List.of("roadways/Engine.class"), classes);
+      assertEquals(
+          List.of(
+              "roadways/Declarations.class",
+              "roadways/Engine.class",
+              "roadways/Road.class",
+              "roadways/RoadType.class"),
+          classes);
       assertEquals(List.of("roadways/authoring/Library.class"), classesIn(jar, "authoring"));
       assertEquals(List.of("roadways/studio/RoadwaysStudio.class"), classesIn(jar, "studio"));
     }

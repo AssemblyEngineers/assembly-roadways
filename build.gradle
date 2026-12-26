@@ -179,3 +179,4 @@ tasks.check { dependsOn 'verifyDescriptor' }
 
 apply from: 'gradle/fixture.gradle'
 apply from: 'gradle/terrain.gradle'
+apply from: 'gradle/type-examples.gradle'
