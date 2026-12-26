@@ -120,8 +120,8 @@ final class RoadHandover {
     }
   }
 
-  /// Reserve the actual layers of this road or junction, including rails and fittings. A peer
-  /// can keep its previous fittings until its own solve replaces them. Gaps remain unoccupied.
+  /// Reserve the actual layers of this road or junction, including rails and fittings. A peer can
+  /// keep its previous fittings until its own solve replaces them. Gaps remain unoccupied.
   private void retainUpperLayers(
       RoadMeetings meetings, Set<Position> relevant, Set<Position> placed) {
     for (var at : relevant) {
