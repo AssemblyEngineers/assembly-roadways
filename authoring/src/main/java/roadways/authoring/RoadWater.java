@@ -24,6 +24,11 @@ final class RoadWater {
     }
 
     var id = below.block();
+    if (id.equals("minecraft:bamboo")
+        || id.equals("minecraft:bamboo_sapling")
+        || id.equals("minecraft:cactus")) {
+      return true;
+    }
     return !RoadCheck.air(below)
         && !id.equals("minecraft:lava")
         && !VanillaTraits.foliage().contains(id)
@@ -33,40 +38,48 @@ final class RoadWater {
         && !id.equals("minecraft:rail");
   }
 
-  /// Each horizontal face has a lower and an upper half. Water needs a common opening on the two
-  /// sides. A stair can also close an entire face with its raised side.
+  /// The two blocks must share an open quarter of the face. Bits 0 and 1 are the lower pair, bits 2
+  /// and 3 the upper pair, both in increasing world coordinate order.
   static boolean letsWaterIn(BlockState target, BlockState source, String towardSource) {
-    return (openHalves(target, towardSource) & openHalves(source, opposite(towardSource))) != 0;
+    return (openQuarters(target, towardSource) & openQuarters(source, opposite(towardSource))) != 0;
   }
 
   static boolean openFace(BlockState state, String direction) {
-    return openHalves(state, direction) != 0;
+    return openQuarters(state, direction) != 0;
   }
 
-  private static int openHalves(BlockState state, String face) {
+  private static int openQuarters(BlockState state, String face) {
     var id = state.block();
+    if (VanillaTraits.leaves().contains(id) || id.equals("minecraft:mangrove_roots")) {
+      return 0;
+    }
+    if (id.endsWith("sculk_sensor") || id.equals("minecraft:sculk_shrieker")) {
+      return 12;
+    }
+    if (id.equals("minecraft:ladder")
+        || id.endsWith("_trapdoor") && state.property("open", "false").equals("true")) {
+      return face.equals(opposite(state.property("facing", "north"))) ? 0 : 15;
+    }
     if (id.endsWith("_slab")) {
       return switch (state.property("type", "bottom")) {
-        case "bottom" -> 2;
-        case "top" -> 1;
+        case "bottom" -> 12;
+        case "top" -> 3;
         default -> 0;
       };
     }
     if (id.endsWith("_stairs")) {
-      var facing = state.property("facing", "north");
-      var shape = state.property("shape", "straight");
-      if (shape.startsWith("outer_")) {
-        return 3;
-      }
-      if (face.equals(facing) || innerSide(shape, facing, face)) {
-        return 0;
-      }
-      return state.property("half", "bottom").equals("bottom") ? 2 : 1;
+      int open = 3 ^ edge(stepFootprint(state), face);
+      return state.property("half", "bottom").equals("bottom") ? open << 2 : open;
     }
-    return 3;
+    return 15;
   }
 
-  private static boolean innerSide(String shape, String facing, String face) {
+  /// A stair's step occupies a two-by-two plan grid, numbered northwest, northeast, southwest,
+  /// southeast. An inside turn adds a half to the straight step and an outside turn keeps only the
+  /// corner shared by the two halves.
+  private static int stepFootprint(BlockState state) {
+    var facing = state.property("facing", "north");
+    var shape = state.property("shape", "straight");
     var left =
         switch (facing) {
           case "north" -> "west";
@@ -74,8 +87,34 @@ final class RoadWater {
           case "south" -> "east";
           default -> "north";
         };
-    return shape.equals("inner_left") && face.equals(left)
-        || shape.equals("inner_right") && face.equals(opposite(left));
+    int straight = half(facing);
+    int side = half(shape.endsWith("_left") ? left : opposite(left));
+    return switch (shape) {
+      case "inner_left", "inner_right" -> straight | side;
+      case "outer_left", "outer_right" -> straight & side;
+      default -> straight;
+    };
+  }
+
+  private static int half(String direction) {
+    return switch (direction) {
+      case "north" -> 0b0011;
+      case "east" -> 0b1010;
+      case "south" -> 0b1100;
+      case "west" -> 0b0101;
+      default -> throw new IllegalArgumentException(direction);
+    };
+  }
+
+  /// Project the two quarters along a grid edge into the low two bits.
+  private static int edge(int grid, String direction) {
+    return switch (direction) {
+      case "north" -> grid & 3;
+      case "east" -> (grid >> 1 & 1) | (grid >> 2 & 2);
+      case "south" -> grid >> 2;
+      case "west" -> (grid & 1) | (grid >> 1 & 2);
+      default -> throw new IllegalArgumentException(direction);
+    };
   }
 
   private static String opposite(String direction) {

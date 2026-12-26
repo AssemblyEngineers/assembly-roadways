@@ -1,6 +1,7 @@
 package roadways.authoring;
 
 import earthworks.authoring.Line;
+import earthworks.authoring.VanillaTraits;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -15,6 +16,7 @@ import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.RecordValue;
 import org.assemblyengine.extension.api.SpatialClass;
+import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
 
 /// The drive columns a road asks for and the tops that the finished blocks actually give them. Keys
@@ -123,11 +125,7 @@ final class RoadLanes {
   private void takeSurface(Position at, LoweredCell cell) {
     var column = new Position(at.x(), 0, at.z());
     var lane = columns.get(column);
-    if (lane == null
-        || cell.part().isEmpty()
-        || RoadCheck.air(cell.state())
-        || RoadCheck.openWater(cell.state())
-        || cell.state().block().equals("minecraft:lava")) {
+    if (lane == null || cell.part().isEmpty() || !bearing(cell.state())) {
       return;
     }
 
@@ -138,6 +136,40 @@ final class RoadLanes {
         tops.put(column, at);
       }
     }
+  }
+
+  /// A paint tag cannot make a torch or a plant into a surface. The authoring API has no general
+  /// collision query. Reject known non-bearing materials and allow unfamiliar blocks and steps.
+  static boolean bearing(BlockState state) {
+    if (RoadCheck.air(state) || RoadCheck.openWater(state)) {
+      return false;
+    }
+    var id = state.block();
+    if (!id.startsWith("minecraft:")) {
+      return true;
+    }
+    return !VanillaTraits.foliage().contains(id)
+        && !id.endsWith("_torch")
+        && !id.endsWith("_rail")
+        && !id.endsWith("_button")
+        && !id.endsWith("_pressure_plate")
+        && switch (id) {
+          case "minecraft:lava",
+              "minecraft:torch",
+              "minecraft:rail",
+              "minecraft:vine",
+              "minecraft:fire",
+              "minecraft:soul_fire",
+              "minecraft:light",
+              "minecraft:structure_void",
+              "minecraft:powder_snow",
+              "minecraft:cobweb",
+              "minecraft:redstone_wire",
+              "minecraft:tripwire",
+              "minecraft:lever" ->
+              false;
+          default -> true;
+        };
   }
 
   Map<Position, Position> tops() {

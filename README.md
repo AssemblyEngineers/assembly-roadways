@@ -95,7 +95,7 @@ checks. A median can separate two continuous groups of lanes.
 
 | Check | Stop and what to do |
 | --- | --- |
-| Connected lanes | A gap or curb breaks the surface. Check the `drive` strips and the kit paint at that column. |
+| Connected lanes | A gap, curb or non-bearing block such as a torch breaks the surface. Check the `drive` strips and use paving or steps for their kit paint. |
 | Steps between neighboring lanes | A pair sharing a side differs by more than one block. Lengthen the climb or adjust the corner heights and strip raises. |
 | Clear height | A block stands within `clear_over_road` above a lane, including the last block of that height. Move the obstruction or adjust the line and strips. |
 | Ground and ownership | A change would take a block outside natural ground, vegetation or the road's own work. A foreign builder or a block holding data also stops the change. Move the line or narrow the road to leave that block in place. If the kit would place a block that can hold data, choose one without data. |

@@ -294,15 +294,24 @@ class Roads(unittest.TestCase):
         self.assertEqual(read(capture, (15, 65, 32))["block"], "minecraft:gray_concrete")
 
     def test_finished_lane_check_stops_before_replacing_any_file(self):
+        registry = terrain.registry()
+        registry["blocks"]["minecraft:torch"] = {
+            "mod": "minecraft", "traits": {"block_entity": False},
+            "states": {"default": {}, "properties": {}},
+        }
+        self.registry, self.snapshot = save_capture(self.site, registry, terrain.capture("level"))
         self.road([[12, 65, 12], [25, 65, 12]], extra='kit = "kits/local.aekit"')
         kit = self.site / "data/kits/local.aekit"
         kit.parent.mkdir(parents=True)
         kit.write_bytes((Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_bytes())
         self.solve()
         before = self.payloads("lane")
-        kit.write_text(kit.read_text().replace("minecraft:gray_concrete", "minecraft:water"))
-        self.assertIn("lane surface breaks", self.solve(stop=True))
-        self.assertEqual(self.payloads("lane"), before)
+        plain = kit.read_text()
+        for block in ("minecraft:water", "minecraft:torch"):
+            with self.subTest(block=block):
+                kit.write_text(plain.replace("minecraft:gray_concrete", block))
+                self.assertIn("lane surface breaks", self.solve(stop=True))
+                self.assertEqual(self.payloads("lane"), before)
 
     def test_sources_at_both_sides_of_a_lane(self):
         capture = self.capture()

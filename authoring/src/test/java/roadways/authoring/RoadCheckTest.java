@@ -77,6 +77,19 @@ class RoadCheckTest {
   }
 
   @Test
+  void aPaintTagCannotTurnATorchIntoALane() {
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "paving", block("torch")));
+    stopped("lane surface breaks", MIDDLE, "type");
+
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "step", block("stone_slab")));
+    passes();
+
+    parts.put(
+        MIDDLE, part(SpatialClass.SURFACE, "paving", new BlockState("custom:tiles", Map.of())));
+    passes();
+  }
+
+  @Test
   void missingCellBreaksOnlyTheSurface() {
     parts.remove(MIDDLE);
 
@@ -464,6 +477,127 @@ class RoadCheckTest {
 
     parts.put(north, part(SpatialClass.BODY, "edge", WALL));
     declared.put(north, WALL);
+    passes();
+  }
+
+  @Test
+  void closedRootsAndTheTopHalfOfAnOuterStairBlockTheSlab() {
+    placeSlabBetweenSources();
+    var north = new Position(2, 64, 6);
+    for (var id : List.of("mangrove_roots", "oak_leaves")) {
+      capture.put(north, new BlockState("minecraft:" + id, Map.of("waterlogged", "true")));
+      passes();
+    }
+    capture.put(
+        north,
+        new BlockState(
+            "minecraft:stone_stairs",
+            Map.of(
+                "waterlogged", "true", "facing", "south", "half", "top", "shape", "outer_left")));
+    passes();
+
+    capture.put(
+        north,
+        new BlockState(
+            "minecraft:stone_stairs",
+            Map.of(
+                "waterlogged",
+                "true",
+                "facing",
+                "south",
+                "half",
+                "bottom",
+                "shape",
+                "outer_left")));
+    stopped("form a source", MIDDLE, "kit");
+  }
+
+  @Test
+  void twoPartialStairFacesNeedACommonOpenQuarter() {
+    placeSlabBetweenSources();
+    var north = new Position(2, 64, 6);
+    var target =
+        new BlockState(
+            "minecraft:stone_stairs",
+            Map.of(
+                "waterlogged",
+                "false",
+                "facing",
+                "north",
+                "half",
+                "bottom",
+                "shape",
+                "outer_left"));
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "paving", target));
+    capture.put(
+        north,
+        new BlockState(
+            "minecraft:stone_stairs",
+            Map.of(
+                "waterlogged",
+                "true",
+                "facing",
+                "south",
+                "half",
+                "bottom",
+                "shape",
+                "outer_left")));
+    passes();
+
+    capture.put(
+        north,
+        new BlockState(
+            "minecraft:stone_stairs",
+            Map.of(
+                "waterlogged",
+                "true",
+                "facing",
+                "south",
+                "half",
+                "bottom",
+                "shape",
+                "outer_right")));
+    stopped("form a source", MIDDLE, "kit");
+  }
+
+  @Test
+  void verticalPanelsAndSensorsCanCloseTheWaterPassage() {
+    placeSlabBetweenSources();
+    var north = new Position(2, 64, 6);
+    capture.put(
+        north,
+        new BlockState("minecraft:ladder", Map.of("facing", "north", "waterlogged", "true")));
+    passes();
+
+    capture.put(
+        north,
+        new BlockState(
+            "minecraft:oak_trapdoor",
+            Map.of("facing", "north", "waterlogged", "true", "open", "true")));
+    passes();
+
+    capture.put(
+        north,
+        new BlockState(
+            "minecraft:oak_trapdoor",
+            Map.of("facing", "north", "waterlogged", "true", "open", "false")));
+    stopped("form a source", MIDDLE, "kit");
+
+    capture.put(north, new BlockState("minecraft:sculk_sensor", Map.of("waterlogged", "true")));
+    var top = new BlockState("minecraft:stone_slab", Map.of("type", "top", "waterlogged", "false"));
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "paving", top));
+    passes();
+  }
+
+  @Test
+  void solidPlantsSupportANewSourceButGrassDoesNot() {
+    placeSlabBetweenSources();
+    var below = above(MIDDLE, -1);
+    for (var id : List.of("bamboo", "bamboo_sapling", "cactus")) {
+      capture.put(below, block(id));
+      stopped("form a source", MIDDLE, "kit");
+    }
+    capture.put(below, block("grass"));
     passes();
   }
 
