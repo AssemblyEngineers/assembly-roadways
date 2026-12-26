@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import org.assemblyengine.authoring.api.LoweredCell;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.extension.api.Element;
@@ -52,10 +53,15 @@ final class RoadLanes {
   private final Map<Position, Position> tops = new LinkedHashMap<>();
   private final Set<Position> losses = new HashSet<>();
   private final long firstHeight;
+  private final List<Position> corners;
 
   /// Read the design directly. The solver's column list could omit the very gap we need to find.
   RoadLanes(Problem problem, Map<Position, LoweredCell> cells, boolean junction) {
     var road = problem.element();
+    corners =
+        junction || road.has(new Name("remove")) && road.choice(new Name("remove")) == 1
+            ? List.of()
+            : road.positions(new Name("line"));
     bands = RoadBand.read(problem, junction);
     var band = bands.get(road.name());
     if (band == null || band.invalid() != null) {
@@ -362,6 +368,45 @@ final class RoadLanes {
       var strip = entry.getValue();
       if (strip.walk() && !lost(column) && !tops.containsKey(column)) {
         return missingAt(column, strip);
+      }
+    }
+    return null;
+  }
+
+  /// Walk only through usable cells, by shared faces. The finished top can include a slab step.
+  Position walkGap(Map<Position, RoadCheck.WalkingSurface> open, BooleanSupplier cancelled) {
+    if (open.isEmpty()) {
+      return corners.getFirst();
+    }
+    for (var end : List.of(corners.getFirst(), corners.getLast())) {
+      var plan = new Position(end.x(), 0, end.z());
+      var strip = footprint.get(plan);
+      if (strip != null && strip.walk() && !open.containsKey(plan)) {
+        return end;
+      }
+    }
+    var queue = new ArrayDeque<Position>();
+    var visited = new HashSet<Position>();
+    var first = open.keySet().iterator().next();
+    queue.add(first);
+    visited.add(first);
+    while (!queue.isEmpty()) {
+      var at = queue.remove();
+      if (cancelled.getAsBoolean()) {
+        return open.get(at).at();
+      }
+      for (var next : neighbors(at)) {
+        var other = open.get(next);
+        if (other != null
+            && Math.abs(open.get(at).height() - other.height()) <= 32
+            && visited.add(next)) {
+          queue.add(next);
+        }
+      }
+    }
+    for (var entry : open.entrySet()) {
+      if (!visited.contains(entry.getKey())) {
+        return entry.getValue().at();
       }
     }
     return null;

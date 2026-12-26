@@ -1567,6 +1567,134 @@ class RoadCheckTest {
   }
 
   @Test
+  void aDiagonalWalkCannotPassBetweenTwoWallsByTouchingCorners() {
+    strips = List.of(strip("trail", 2, 0));
+    corners = List.of(new Position(8, 64, 8), new Position(16, 64, 16));
+    var line = Line.sharp(corners);
+    for (var size : List.of(3, 5)) {
+      width = size;
+      parts.clear();
+      var hanging = new LinkedHashMap<Position, Integer>();
+      for (var cell : line.cells(width)) {
+        var at = new Position(cell.at().x(), 64, cell.at().z());
+        hanging.put(at, 1);
+        parts.put(at, part(SpatialClass.EDGE, "paving", WALL));
+        if (Math.abs(cell.at().z() - cell.at().x()) >= width / 2) {
+          parts.put(above(at, 1), part(SpatialClass.BODY, "railing", WALL));
+        }
+      }
+      var stops = checkHanging(hanging);
+      if (width == 3) {
+        assertTrue(stops.getFirst().reason().contains("Widen the path"));
+      } else {
+        assertEquals(List.of(), stops);
+      }
+    }
+  }
+
+  @Test
+  void aHangingWalkNeedsFaceConnectedTravelBetweenTheWalls() {
+    width = 3;
+    strips = List.of(strip("trail", 2, 0));
+    parts.clear();
+    var hanging = new LinkedHashMap<Position, Integer>();
+    for (var at : cornersAlongLine()) {
+      for (int z = 6; z <= 8; z++) {
+        var base = new Position(at.x(), at.y(), z);
+        hanging.put(base, 1);
+        parts.put(base, part(SpatialClass.EDGE, "paving", WALL));
+        if (z != 7) {
+          parts.put(above(base, 1), part(SpatialClass.BODY, "railing", WALL));
+        }
+      }
+    }
+    assertEquals(List.of(), checkHanging(hanging));
+    parts.remove(above(new Position(1, 64, 6), 1));
+    parts.remove(above(new Position(3, 64, 8), 1));
+    parts.put(above(MIDDLE, 1), part(SpatialClass.EDGE, "step", WALL));
+    parts.put(above(MIDDLE, 2), part(SpatialClass.EDGE, "step", WALL));
+    assertTrue(checkHanging(hanging).getFirst().reason().contains("Widen the path"));
+  }
+
+  /// The two roads share the first column of the new road. Only the previous writer's installed
+  /// wall and its own supporting layer may pass to the winning strip.
+  @Test
+  void aRailHandoverUsesTheExposedWinningEdgeAndTheExactPriorBuilder() {
+    width = 3;
+    strips = List.of(strip("north", 1, 1), strip("lane", 0, 1), strip("south", 1, 1));
+    var columns = new ArrayList<RoadMeeting.Column>();
+    var peerColumns = new ArrayList<Position>();
+    var hanging = new LinkedHashMap<Position, Integer>();
+    for (var at : cornersAlongLine()) {
+      for (int z = 6; z <= 8; z++) {
+        var base = new Position(at.x(), at.y(), z);
+        columns.add(new RoadMeeting.Column(base, targetName));
+        hanging.put(base, 1);
+        if (z != 7) {
+          parts.put(base, part(SpatialClass.EDGE, "paving", WALL));
+        }
+        if (at.equals(START)) {
+          peerColumns.add(base);
+          peerColumns.add(new Position(0, at.y(), z));
+        }
+      }
+    }
+    reported = columns;
+    peer("west", 3, List.of(new Position(0, 64, 7), START), strips, peerColumns);
+    var base = new Position(1, 64, 6);
+    var rail = above(base, 1);
+    var west = new Name("west");
+    var old = block("stone_brick_wall");
+    parts.put(rail, part(SpatialClass.BODY, "railing", WALL));
+    capture.put(base, WALL);
+    capture.put(rail, old);
+    builders.put(base, new Builder(west, false));
+    builders.put(rail, new Builder(west, false));
+    witnesses.put(rail, held("west", "west", old, false));
+    witnesses.put(base, held("west", "west", WALL, false));
+    assertEquals(List.of(), checkHanging(hanging));
+
+    capture.put(rail, block("glass"));
+    assertTrue(checkHanging(hanging).getFirst().reason().contains("built by west"));
+    capture.put(rail, block("dirt"));
+    assertTrue(checkHanging(hanging).getFirst().reason().contains("built by west"));
+    capture.put(rail, old);
+    builders.remove(base);
+    assertTrue(checkHanging(hanging).getFirst().reason().contains("built by west"));
+    builders.put(base, new Builder(west, false));
+    witnesses.remove(base);
+    assertTrue(checkHanging(hanging).getFirst().reason().contains("built by west"));
+    witnesses.put(base, held("west", "west", WALL, false));
+    claims = List.of(claim(rail, block("dirt"), Formation.Holding.HELD));
+    assertTrue(checkHanging(hanging).getFirst().reason().contains("belongs to west"));
+    claims = List.of();
+    hanging.remove(base);
+    assertTrue(checkHanging(hanging).getFirst().reason().contains("exposed hanging edge"));
+    hanging.put(base, 1);
+    parts.put(rail, part(SpatialClass.BODY, "other", WALL));
+    assertTrue(checkHanging(hanging).getFirst().reason().contains("exposed hanging edge"));
+  }
+
+  private List<Stop> checkHanging(Map<Position, Integer> hanging) {
+    var forms = List.<Form>of(new Form.Cells(parts));
+    var meeting =
+        reported == null
+            ? null
+            : new RoadMeeting(
+                reported, peerDecks, peerSurfaces, guardedClears, witnesses, peerSteps);
+    return RoadCheck.check(
+            problem(forms),
+            forms,
+            declared,
+            new Formation.Decoded(rows, List.of(), claims),
+            meeting,
+            null,
+            hanging,
+            () -> false)
+        .stops();
+  }
+
+  @Test
   void aWalkAllowsOnlyTheCutReservedForItsFittedEarthwork() {
     strips = List.of(strip("trail", 2, 0));
     parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));

@@ -81,6 +81,7 @@ final class RoadBand {
   private Position disconnected;
   private List<Path.BandCell> full;
   private Set<Position> rim;
+  private final Map<Position, Set<Position>> outside = new LinkedHashMap<>();
 
   /// Read a band's members before enumerating its columns or selecting continuations.
   RoadBand(Element road, Element type) {
@@ -291,10 +292,39 @@ final class RoadBand {
       for (long offset : List.of(-width / 2, width / 2)) {
         for (var cell : line.path().cells(offset)) {
           rim.add(cell.at());
+          var at = cell.at();
+          long side = Long.signum(offset);
+          var neighbor =
+              switch (cell.facing()) {
+                case NORTH -> new Position(at.x() + side, 0, at.z());
+                case SOUTH -> new Position(at.x() - side, 0, at.z());
+                case EAST -> new Position(at.x(), 0, at.z() + side);
+                case WEST -> new Position(at.x(), 0, at.z() - side);
+                default -> throw new IllegalStateException("A road rim needs a horizontal face.");
+              };
+          outside.computeIfAbsent(at, _ -> new LinkedHashSet<>()).add(neighbor);
         }
       }
     }
     return rim.contains(plan);
+  }
+
+  /// The side away from the center of the actual offset, excluding the open end of a road.
+  Set<Position> outside(Position plan) {
+    if (!rim(plan)) {
+      return Set.of();
+    }
+    var faces = outside.get(plan);
+    var exposed = new LinkedHashSet<Position>();
+    for (var face : faces) {
+      if (rim.contains(face)) {
+        // The inner corner of a staggered offset turns through the adjoining rim cell.
+        exposed.addAll(outside.get(face));
+      } else {
+        exposed.add(face);
+      }
+    }
+    return exposed;
   }
 
   /// Keep the full band for notch tests even if this road narrows at its other end.

@@ -181,24 +181,13 @@ final class RoadCheck {
               check::walkingSurface);
       election.fittings(junction);
       check.handover = new HandoverCheck(problem, election, meeting, check.cells, check::claimAt);
-      var failure = election.check();
-      if (failure == null) {
-        failure = check.meetingFormation(junctions, election, formation, meeting);
-      }
-      if (failure == null) {
-        failure = check.handover.custody();
-      }
-      if (failure == null) {
-        failure = check.retirementClearance(election, meeting);
-      }
+      var failure = check.meetingFailure(junctions, election, formation, meeting, cancelled);
       if (failure != null) {
         return new Result(List.of(failure), false);
       }
     }
     if (junction == null) {
-      check.connected(lanes);
-      check.steps(lanes);
-      check.clearance(lanes.tops(), lanes, lanes.hasDrive() ? "lane" : "walk");
+      check.travel(lanes, election, cancelled);
     } else {
       check.clearance(election.travelTops(), lanes, "junction travel surface");
     }
@@ -215,6 +204,87 @@ final class RoadCheck {
       stop(gap, TYPE, "The lane surface breaks here. Check the drive strips and their kit paint.");
     } else {
       stop(gap, TYPE, "The walk surface breaks here. Use paving or steps for the walk strips.");
+    }
+  }
+
+  /// Establish the winning deck and its exposed rails before checking custody.
+  private Stop meetingFailure(
+      CheckedJunctions junctions,
+      MeetingCheck election,
+      Formation.Decoded formation,
+      RoadMeeting meeting,
+      BooleanSupplier cancelled) {
+    var failure = election.check();
+    if (failure == null && !junctions.target() && !hanging.isEmpty()) {
+      failure = rails(election, cancelled);
+    }
+    if (failure == null) {
+      failure = meetingFormation(junctions, election, formation, meeting);
+    }
+    if (failure == null) {
+      failure = handover.custody();
+    }
+    return failure == null ? retirementClearance(election, meeting) : failure;
+  }
+
+  /// Check the finished route after the election has assigned the lost columns.
+  private void travel(RoadLanes lanes, MeetingCheck election, BooleanSupplier cancelled) {
+    connected(lanes);
+    steps(lanes);
+    clearance(lanes.tops(), lanes, lanes.hasDrive() ? "lane" : "walk");
+    if (stops.isEmpty() && !lanes.hasDrive() && !hanging.isEmpty()) {
+      walk(lanes, election, cancelled);
+    }
+  }
+
+  /// Check every proposed body on a hanging deck, including the outer strips of a drive road. Only
+  /// verified rail positions can participate in an upper-layer handover.
+  private Stop rails(MeetingCheck election, BooleanSupplier cancelled) {
+    for (var entry : cells.entrySet()) {
+      var at = entry.getKey();
+      if (cancelled.getAsBoolean()) {
+        return election.stop(at, "The road solve was canceled.");
+      }
+      var part = entry.getValue().part().orElse(null);
+      if (part == null || part.role().spatialClass() != SpatialClass.BODY) {
+        continue;
+      }
+      if (!election.acceptRail(at, hanging)
+          || !railPaint(part.tag(), hanging.get(election.railBase(at)))) {
+        return election.stop(at, "A railing must stand directly above an exposed hanging edge.");
+      }
+    }
+    return null;
+  }
+
+  /// A railing leaves the deck intact underneath it, but the occupied column cannot carry a walk.
+  private void walk(RoadLanes lanes, MeetingCheck election, BooleanSupplier cancelled) {
+    var open = new LinkedHashMap<Position, WalkingSurface>();
+    for (var entry : lanes.footprint().entrySet()) {
+      var plan = entry.getKey();
+      if (cancelled.getAsBoolean()) {
+        stop(plan, LINE, "The road solve was canceled.");
+        return;
+      }
+      if (!entry.getValue().walk()) {
+        continue;
+      }
+      if (lanes.lost(plan)) {
+        var peer = election.peerWalk(plan);
+        if (peer != null) {
+          open.put(plan, new WalkingSurface(peer, 32 * (peer.y() + 1)));
+        }
+        continue;
+      }
+      var top = lanes.tops().get(plan);
+      var above = cells.get(new Position(top.x(), top.y() + 1, top.z()));
+      if (above == null || air(above.state())) {
+        open.put(plan, walkingSurface(top));
+      }
+    }
+    var gap = lanes.walkGap(open, cancelled);
+    if (gap != null) {
+      stop(gap, LINE, "The railings block the walk. Widen the path or adjust its line.");
     }
   }
 
@@ -464,11 +534,15 @@ final class RoadCheck {
     if (support == 0) {
       return false;
     }
+    return railPaint(cell.part().orElseThrow().tag(), support);
+  }
+
+  private boolean railPaint(String tag, int support) {
     var type = problem.named(problem.element().element(TYPE));
     var tunnel = new Name("tunnel_railings");
     var role = new Name("railing");
     return (support != 3 || type.has(tunnel) && type.choice(tunnel) == 1)
-        && cell.part().orElseThrow().tag().equals((type.has(role) ? type.name(role) : role).text());
+        && tag.equals((type.has(role) ? type.name(role) : role).text());
   }
 
   static long clearance(Problem problem) {

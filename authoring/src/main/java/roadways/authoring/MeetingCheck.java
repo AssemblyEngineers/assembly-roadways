@@ -75,6 +75,7 @@ final class MeetingCheck {
   private final Map<Position, List<Deck>> peers = new LinkedHashMap<>();
   private final Map<Position, List<Position>> writes = new LinkedHashMap<>();
   private final Map<Position, Deck> winners = new LinkedHashMap<>();
+  private final Map<Position, Position> rails = new LinkedHashMap<>();
   private final Map<Name, Map<Position, Deck>> approaches = new LinkedHashMap<>();
   private final Map<Position, List<Deck>> joins = new LinkedHashMap<>();
   private final Map<Name, Element> roadPeers = new LinkedHashMap<>();
@@ -636,12 +637,15 @@ final class MeetingCheck {
   /// Only the elected deck occupies its layers. A separate pass-over can cover another height in
   /// the same column. A moved or removed road may have no current column at a former meeting.
   boolean covers(Position at) {
-    if (localFittings.contains(at)) {
+    if (localFittings.contains(at) || rails.containsKey(at)) {
       return true;
     }
     var column = plan(at);
     var winner = winners.get(column);
     if (winner != null && at.y() >= winner.base().y() && at.y() <= top(column).y()) {
+      return true;
+    }
+    if (peerLayer(at, winner)) {
       return true;
     }
     var nearby = peers.getOrDefault(column, List.of());
@@ -668,6 +672,86 @@ final class MeetingCheck {
         && road.equals(winner.road())
         && at.y() >= winner.base().y()
         && at.y() <= top(column).y();
+  }
+
+  /// Only actual layers supplied by the elected peer can retain the keeper's original above its
+  /// strip. A peer's bare footprint alone proves nothing about the next cell.
+  private boolean peerLayer(Position at, Deck winner) {
+    if (winner == null || road.equals(winner.road()) || at.y() != winner.top().y() + 1) {
+      return false;
+    }
+    var states = evidence.surfaces().get(winner.road());
+    return states != null && states.containsKey(winner.top()) && states.containsKey(at);
+  }
+
+  /// A railing is an extra layer above a verified winning strip. Do not extend deck ownership to
+  /// other blocks above that strip or across a road that opens the side.
+  boolean acceptRail(Position at, Map<Position, Integer> hanging) {
+    var column = plan(at);
+    var winner = winners.get(column);
+    if (winner == null
+        || !road.equals(winner.road())
+        || winner.junction()
+        || winner.strip().drive()
+        || !hanging.containsKey(winner.base())) {
+      return false;
+    }
+    var top = clearanceTop(winner);
+    if (at.y() != top.y() + 1 || !exposed(winner)) {
+      return false;
+    }
+    for (long y = winner.base().y(); y <= top.y(); y++) {
+      var layer = cells.get(new Position(at.x(), y, at.z()));
+      if (!surface(layer, winner.strip(), false) || !RoadLanes.bearing(layer.state())) {
+        return false;
+      }
+    }
+    rails.put(at, winner.base());
+    return true;
+  }
+
+  Position railBase(Position at) {
+    return rails.get(at);
+  }
+
+  /// Look beyond the lateral face. Only the elected neighbor at the joining height can close it.
+  private boolean exposed(Deck deck) {
+    var band = lanes.band(road);
+    for (var outside : band.outside(plan(deck.base()))) {
+      if (lanes.footprint().containsKey(outside)) {
+        continue;
+      }
+      boolean open = true;
+      for (var peer : peers.getOrDefault(outside, List.of())) {
+        if (winsAmongPeers(peer, peers.get(outside))
+            && Math.abs(peer.base().y() - deck.base().y()) <= 1) {
+          open = false;
+          break;
+        }
+      }
+      if (open) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// A lost walk can only use the elected travel strip. A current peer's accepted block above its
+  /// known top is an obstruction, even if its material would bear a lower surface.
+  Position peerWalk(Position column) {
+    var winner = winners.get(column);
+    if (winner == null || !needsClearance(winner)) {
+      return null;
+    }
+    var top = winner.top();
+    var states = evidence.surfaces().get(winner.road());
+    if (states != null
+        && (states.get(top) == null
+            || !RoadLanes.bearing(states.get(top))
+            || states.containsKey(new Position(top.x(), top.y() + 1, top.z())))) {
+      return null;
+    }
+    return top;
   }
 
   /// Find the route whose headroom contains this layer, including a separate passing deck or a peer

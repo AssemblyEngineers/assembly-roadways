@@ -402,6 +402,9 @@ final class HandoverCheck {
       }
       return provesBuilder(at, before, witness, builder);
     }
+    if (meeting.railBase(at) != null) {
+      return replacesRail(at, before, witness, builder);
+    }
     return restores(at, cells.get(at))
         && (provesBuilder(at, before, witness, builder)
             || builder == null && priorClear(at, witness, before));
@@ -642,5 +645,54 @@ final class HandoverCheck {
 
   private Stop stop(Position at, String reason) {
     return meeting.stop(at, reason);
+  }
+
+  /// A foreign railing needs its own indexed predecessor and a matching handover of the deck below
+  /// it. The keeper retains the upper original while the winning road supplies new paint.
+  private boolean replacesRail(
+      Position at, BlockState before, RoadMeeting.Witness upper, Builder builder) {
+    if (builder == null || upper.retired() || !provesBuilder(at, before, upper, builder)) {
+      return false;
+    }
+    var name = builder.element();
+    if (!installedRail(upper, before, name)) {
+      return false;
+    }
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var lower = witnesses.get(below);
+    return !road.equals(name)
+        && meeting.joins(below, name)
+        && lower != null
+        && !lower.retired()
+        && name.equals(lower.writer())
+        && indexedBase(below, lower)
+        && name.equals(upper.writer())
+        && meeting.roadExists(upper.keeper())
+        && (road.equals(upper.keeper()) || claims.apply(at) == null);
+  }
+
+  /// A wall's arms can change on placement. Only the exact witnessed block with the same material
+  /// and unchanged non-connection properties can stand for its written state.
+  private static boolean installedRail(RoadMeeting.Witness upper, BlockState before, Name builder) {
+    if (before.equals(upper.target())
+        || before.equals(upper.applied())
+        || settled(upper, before, builder)) {
+      return true;
+    }
+    var target = upper.target();
+    return target != null
+        && before.equals(upper.witnessed())
+        && before.block().equals(target.block())
+        && before.block().startsWith("minecraft:")
+        && (before.block().endsWith("_wall") || before.block().endsWith("_fence"))
+        && fixedProperties(before).equals(fixedProperties(target));
+  }
+
+  private static Map<String, String> fixedProperties(BlockState state) {
+    var properties = new TreeMap<>(state.properties());
+    for (var side : List.of("north", "south", "east", "west", "up")) {
+      properties.remove(side);
+    }
+    return properties;
   }
 }
