@@ -1,11 +1,13 @@
 """Check the offline launcher and road selection without running a real Engine."""
 
 from collections import Counter
+from concurrent.futures import wait
 from contextlib import redirect_stderr
 from io import StringIO
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 from threading import Barrier
 from types import SimpleNamespace
@@ -14,7 +16,7 @@ from unittest.mock import patch
 
 from fixture import build_snapshot
 from fixture_java import CLEAR, OPTIONS, fixture_runtime
-from road_runner import run
+from road_runner import RoadRunner, run
 
 
 class Launcher(unittest.TestCase):
@@ -65,6 +67,69 @@ class Launcher(unittest.TestCase):
 
 
 class Selection(unittest.TestCase):
+    def test_stopping_drains_active_cases_without_starting_pending_ones(self):
+        for interrupt in (False, True):
+            with self.subTest(interrupt=interrupt):
+                started = []
+                cleaned = []
+                active = Barrier(3)
+                runner = RoadRunner(stream=StringIO())
+                runner.workers = 2
+
+                class Sample(unittest.TestCase):
+                    def setUp(self):
+                        started.append(self.id())
+                        self.addCleanup(cleaned.append, self.id())
+
+                    def test_stop(self):
+                        active.wait(timeout=5)
+
+                    def test_active(self):
+                        active.wait(timeout=5)
+
+                    def test_pending(self):
+                        self.fail("started after stop")
+
+                def stop_once(*args, **kwargs):
+                    if waiting.call_count == 1:
+                        active.wait(timeout=5)
+                        if interrupt:
+                            raise KeyboardInterrupt
+                        registered.call_args.args[0].stop()
+                    return wait(*args, **kwargs)
+
+                suite = unittest.TestSuite(Sample(name) for name in (
+                    "test_stop", "test_active", "test_pending"))
+                with patch("unittest.runner.registerResult") as registered, \
+                        patch("road_runner.wait", side_effect=stop_once) as waiting:
+                    if interrupt:
+                        with self.assertRaises(KeyboardInterrupt):
+                            runner.run(suite)
+                    else:
+                        result = runner.run(suite)
+                        self.assertTrue(result.shouldStop)
+                        self.assertEqual(result.testsRun, 2)
+                        self.assertTrue(result.wasSuccessful())
+                self.assertCountEqual(started, [Sample("test_stop").id(), Sample("test_active").id()])
+                self.assertCountEqual(cleaned, started)
+
+    @unittest.skipUnless(sys.version_info >= (3, 12), "unittest durations require Python 3.12")
+    def test_zero_durations_reports_every_case(self):
+        class Sample(unittest.TestCase):
+            def test_first(self):
+                pass
+
+            def test_second(self):
+                pass
+
+        output = StringIO()
+        with redirect_stderr(output), self.assertRaises(SystemExit) as exit_status:
+            run(["roads.py", "--workers", "2", "-v", "--durations", "0"], module=SimpleNamespace(Sample=Sample))
+        self.assertEqual(exit_status.exception.code, 0)
+        _, timings = output.getvalue().split("Slowest test durations")
+        self.assertIn("test_first", timings)
+        self.assertIn("test_second", timings)
+
     def test_discovery_and_name_filter(self):
         calls = []
 

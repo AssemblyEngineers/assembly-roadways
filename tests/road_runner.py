@@ -1,7 +1,7 @@
 """Run independent road cases with one result per case and one unittest summary."""
 
 from argparse import ArgumentParser
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from io import StringIO
 import unittest
 
@@ -19,7 +19,8 @@ class RoadRunner(unittest.TextTestRunner):
 
     def run(self, suite):
         selected = unittest.TestSuite(dict.fromkeys(cases(suite)))
-        if self.workers == 1 or self.failfast or self.buffer or self.tb_locals or getattr(self, "durations", None):
+        if (self.workers == 1 or self.failfast or self.buffer or self.tb_locals
+                or getattr(self, "durations", None) is not None):
             return super().run(selected)
 
         def run_case(test):
@@ -30,15 +31,25 @@ class RoadRunner(unittest.TextTestRunner):
             return result, output.getvalue()
 
         def parallel(result):
+            remaining = iter(selected)
+            active = set()
             with ThreadPoolExecutor(max_workers=self.workers) as pool:
-                jobs = [pool.submit(run_case, test) for test in selected]
-                for job in as_completed(jobs):
-                    case, progress = job.result()
-                    result.testsRun += case.testsRun
-                    for field in ("failures", "errors", "skipped", "expectedFailures", "unexpectedSuccesses"):
-                        getattr(result, field).extend(getattr(case, field))
-                    self.stream.write(progress)
-                    self.stream.flush()
+                while True:
+                    while len(active) < self.workers and not result.shouldStop:
+                        test = next(remaining, None)
+                        if test is None:
+                            break
+                        active.add(pool.submit(run_case, test))
+                    if not active:
+                        return
+                    done, active = wait(active, return_when=FIRST_COMPLETED)
+                    for job in done:
+                        case, progress = job.result()
+                        result.testsRun += case.testsRun
+                        for field in ("failures", "errors", "skipped", "expectedFailures", "unexpectedSuccesses"):
+                            getattr(result, field).extend(getattr(case, field))
+                        self.stream.write(progress)
+                        self.stream.flush()
 
         return super().run(parallel)
 
