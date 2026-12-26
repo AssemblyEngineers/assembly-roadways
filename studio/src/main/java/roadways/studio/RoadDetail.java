@@ -9,9 +9,9 @@ import java.util.List;
 import java.util.zip.CRC32;
 import org.assemblyengine.studio.api.Workspace;
 
-/// The saved station observations in AERD 1. The Engine validates the complete solution and reports
-/// its currency. The Inspector reads the checked station prefix, never a fresh walk.
-record RoadDetail(List<Station> stations) {
+/// The saved station observations in AERD 1 and 2. The Engine validates the complete solution and
+/// reports its currency. The Inspector reads the checked station prefix, never a fresh walk.
+record RoadDetail(List<Station> stations, List<Integer> cornerStations) {
   static final int MAX_FILE = 64 * 1024 * 1024;
   private static final int MAX_PAYLOAD = 16_777_216;
   private static final int MAX_STATIONS = 1_048_576;
@@ -51,11 +51,7 @@ record RoadDetail(List<Station> stations) {
 
   static RoadDetail read(ByteBuffer data, String road) {
     checkChecksum(data);
-    if (data.getInt() != 0x41455244
-        || data.get() != 1
-        || data.getInt() != 1
-        || !name(data).equals("road")
-        || !name(data).equals(road)) throw damaged();
+    int version = version(data, road);
     boolean removed = flag(data);
     checkSettings(data);
     if (flag(data)) data.position(data.position() + DIGEST);
@@ -72,8 +68,41 @@ record RoadDetail(List<Station> stations) {
       if (!stations.isEmpty()) checkStep(stations.getLast(), station);
       stations.add(station);
     }
+    var corners = version == 2 ? cornerStations(data, count) : List.<Integer>of();
     if (data.remaining() < 5 * Integer.BYTES) throw damaged();
-    return new RoadDetail(List.copyOf(stations));
+    return new RoadDetail(List.copyOf(stations), corners);
+  }
+
+  private static int version(ByteBuffer data, String road) {
+    if (data.getInt() != 0x41455244) throw damaged();
+    int version = data.get();
+    if ((version != 1 && version != 2)
+        || data.getInt() != 1
+        || !name(data).equals("road")
+        || !name(data).equals(road)) throw damaged();
+    return version;
+  }
+
+  /// The corner list covers both ends, in strictly increasing station order. Removal has no walk.
+  private static List<Integer> cornerStations(ByteBuffer data, int stations) {
+    if (data.remaining() < Integer.BYTES) throw damaged();
+    int count = data.getInt();
+    if (count < 0
+        || count > 1024
+        || count > stations
+        || count > data.remaining() / Integer.BYTES
+        || (stations > 0 && count < 2)) throw damaged();
+    var indices = new ArrayList<Integer>(count);
+    int previous = -1;
+    for (int index = 0; index < count; index++) {
+      int station = data.getInt();
+      if (station <= previous || station >= stations || (index == 0 && station != 0))
+        throw damaged();
+      indices.add(station);
+      previous = station;
+    }
+    if (previous != stations - 1) throw damaged();
+    return List.copyOf(indices);
   }
 
   private static void checkChecksum(ByteBuffer data) {

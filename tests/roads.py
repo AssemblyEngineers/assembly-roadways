@@ -190,6 +190,18 @@ class Roads(unittest.TestCase):
         self.solve()
         self.settled(["lane"])
 
+    def test_saves_the_exact_corner_stations_of_a_rounded_approach(self):
+        self.road([[14, 64, 50], [50, 66, 50], [80, 66, 71]], radius=[20])
+        self.assertIn("Steepest climb 2/37", self.solve())
+        detail = solved_payload(self.site, "lane", "detail")
+        self.assertEqual(detail[:9], b"AERD\x02\x00\x00\x00\x01")
+        # The lane header has no followed plan. Its 88 stations each take 18 bytes.
+        self.assertEqual(detail[237:241], (88).to_bytes(4))
+        start = 241 + 88 * 18
+        self.assertEqual(detail[start:start + 16],
+                         b"".join(value.to_bytes(4) for value in (3, 0, 37, 87)))
+        self.plan()
+
     def test_climbing_bend_and_fitted_earthwork(self):
         def street(middle):
             self.road([[16, 63, 20], middle, [72, 68, 53]], 13, "std_street", [16])
