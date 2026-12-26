@@ -1,0 +1,175 @@
+package roadways.studio;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.awt.Component;
+import java.awt.Container;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import javax.swing.AbstractButton;
+import javax.swing.JTextArea;
+import javax.swing.SwingUtilities;
+import org.assemblyengine.studio.api.Contributions;
+import org.assemblyengine.studio.api.ProposedEdits;
+import org.assemblyengine.studio.api.Workspace;
+import org.assemblyengine.studio.testkit.FakeStudioContext;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/// The actions and picture provider against the public Studio testkit.
+class RoadwaysStudioTest {
+  private static final String ROAD =
+      """
+      road lane {
+        line = [[0, 0, 0], [1, 0, 0]]
+        width = 3
+        type = market # market
+      }
+      """;
+  private static final String TYPE =
+      """
+      road_type market {
+        min_radius = 4
+        strips = [
+          { name = curb use = edge width = 1 paint = curb },
+          { name = lanes use = drive paint = paving }
+        ]
+        lines = [{ on_strip = lanes at = 1/2 paint = line }]
+      }
+      """;
+  private final FakeStudioContext context =
+      new FakeStudioContext(
+          "dark",
+          Map.of(
+              "roads.ae",
+              ROAD,
+              "ae.lock",
+              "{\"libraries\":{\"roadways\":\"sha256:" + "a".repeat(64) + "\"}}",
+              ".ae/libraries/" + "a".repeat(64) + "/roads.ae",
+              TYPE));
+  private final RoadwaysStudio module = new RoadwaysStudio();
+
+  @BeforeEach
+  void start() throws Exception {
+    onUi(() -> module.start(context));
+    settle();
+  }
+
+  @AfterEach
+  void close() throws Exception {
+    onUi(() -> {
+      module.close();
+      assertEquals(List.of(), context.outstandingRegistrations());
+      context.close();
+    });
+  }
+
+  private static void onUi(Runnable action) throws Exception {
+    SwingUtilities.invokeAndWait(action);
+  }
+
+  private void settle() throws Exception {
+    context.runBackgroundTasks();
+    onUi(() -> {});
+    context.runBackgroundTasks();
+    onUi(() -> {});
+  }
+
+  private void select(Workspace.SolveState state) throws Exception {
+    var element = new Workspace.Element("lane", Optional.of("roads.ae"), Map.of("detail", state));
+    onUi(() -> context.select(new Workspace.Selected(List.of(element))));
+    settle();
+  }
+
+  @Test
+  void offersTheCommandsAndRunsTheSelectedKitAndSolvers() throws Exception {
+    onUi(() -> {
+      assertEquals(
+          List.of("type", "kit", "solve", "solve-stale"),
+          context.actions().stream().map(Contributions.Action::id).toList());
+      assertTrue(context.actionUnavailableReason("solve").isPresent());
+      assertTrue(context.pictures("road", "type"));
+      assertEquals(4, context.picture("market").orElseThrow().strokes().size());
+      assertTrue(context.runAction("solve-stale").isEmpty());
+      assertEquals(1, context.outOfDateSolves());
+    });
+    onUi(() -> context.setDataFile("lane", "kit", "roadways:kits/plain.aekit"));
+    select(Workspace.SolveState.ABSENT);
+    onUi(() -> {
+      assertTrue(context.runAction("kit").isEmpty());
+      assertEquals(
+          List.of(new FakeStudioContext.KitAction("kit.open", "roadways:kits/plain.aekit")),
+          context.kitActionRuns());
+      assertTrue(context.runAction("type").isEmpty());
+      assertTrue(context.runAction("solve").isEmpty());
+      assertTrue(context.actionUnavailableReason("solve").isPresent());
+      assertTrue(context.actionFailures().isEmpty());
+    });
+  }
+
+  @Test
+  void copiesALockedTypeAndReassignsOnlyTheSelectedRoad() throws Exception {
+    select(Workspace.SolveState.ABSENT);
+    onUi(() -> {
+      var road =
+          new RoadSelection(
+              "lane",
+              "roads.ae",
+              ROAD,
+              Design.blocks(ROAD).getFirst().fields(),
+              new RoadTypes.Source("library", TYPE, Design.blocks(TYPE).getFirst(), true),
+              Optional.empty(),
+              Workspace.SolveState.ABSENT,
+              null);
+      var editor = new TypeEditor(context, road, () -> {});
+      var fields = descendants(editor, JTextArea.class);
+      assertFalse(fields.getFirst().isEditable());
+      descendants(editor, AbstractButton.class).stream()
+          .filter(b -> "Copy type".equals(b.getText()))
+          .findFirst()
+          .orElseThrow()
+          .doClick(0);
+      var change =
+          (ProposedEdits.Replace) context.proposedChanges().getFirst().changes().getFirst();
+      assertEquals(ROAD, change.expectedText());
+      assertTrue(change.text().contains("type = market_copy # market"));
+      assertTrue(change.text().contains("road_type market_copy {"));
+    });
+  }
+
+  @Test
+  void readsTheAcceptedStationsAndNeverMeasuresStaleCorners() throws Exception {
+    String hex = Files.readString(Path.of("../docs/fixtures/v1/detail.hex"));
+    byte[] detail = HexFormat.of().parseHex(hex.replaceAll("\\s+", ""));
+    var file = java.nio.ByteBuffer.allocate(13 + detail.length);
+    file.put("AEJOBDAT".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+    file.put((byte) 1).putInt(0).put(detail);
+    onUi(() -> context.setBinaryFile("data/solved/lane.detail", file.array()));
+    select(Workspace.SolveState.CURRENT);
+    var saved = RoadDetail.fromFile(file.array(), "lane");
+    assertEquals(List.of(0, 1), saved.stations().stream().map(s -> s.x()).toList());
+    assertEquals(0, saved.stations().getFirst().ground());
+    assertEquals(
+        new RoadMeasurements("none", "0/1"),
+        RoadMeasurements.of(Design.blocks(ROAD).getFirst().fields(), saved).orElseThrow());
+    select(Workspace.SolveState.STALE);
+    assertTrue(context.actionFailures().isEmpty());
+  }
+
+  private static <T> List<T> descendants(Container root, Class<T> kind) {
+    var found = new ArrayList<T>();
+    for (Component child : root.getComponents()) {
+      if (kind.isInstance(child)) found.add(kind.cast(child));
+      if (child instanceof Container nested) found.addAll(descendants(nested, kind));
+    }
+    return found;
+  }
+}

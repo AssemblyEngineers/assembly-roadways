@@ -73,7 +73,13 @@ class ComponentJarTest {
       for (String name : authoring) {
         assertTrue(name.matches("roadways/authoring/[^/]+\\.class"), name);
       }
-      assertEquals(List.of("roadways/studio/RoadwaysStudio.class"), classesIn(jar, "studio"));
+      assertTrue(authoring.contains("roadways/authoring/RoadTool.class"));
+      var studio = classesIn(jar, "studio");
+      assertTrue(studio.contains("roadways/studio/RoadwaysStudio.class"));
+      assertTrue(studio.contains("roadways/studio/RoadInspector.class"));
+      for (String name : studio) {
+        assertTrue(name.matches("roadways/studio/[^/]+\\.class"), name);
+      }
     }
   }
 
