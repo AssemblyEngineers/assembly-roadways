@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ae import accept, run, solved_payload
+from gate_roads import EXAMPLES, verify_roads
 from runtime import ROOT
 
 FILES = ROOT / "tests/gate_cases"
@@ -14,6 +15,8 @@ class Step:
     name: str
     designs: dict
     verify: object = None
+    solvers: tuple = ()
+    unchanged: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -24,6 +27,7 @@ class Case:
     steps: tuple
     settle_ticks: int = 20
     wrong: dict = None
+    site: Path = None
 
 
 def survey(session, capture):
@@ -59,7 +63,30 @@ CASES = {
         steps=(
             Step("build", {"first.ae": FILES / "first.ae",
                            "second.ae": FILES / "initial_second.ae"}, survey),
-            Step("move", {"first.ae": FILES / "moved.ae", "second.ae": FILES / "second.ae"}, moved),
+            Step("move", {"first.ae": FILES / "moved.ae", "second.ae": FILES / "second.ae"},
+                 moved, unchanged=("second",)),
+        ),
+    ),
+    "roads": Case(
+        world=FILES / "roads.json",
+        site=FILES / "roads.ae",
+        box={"cx": 0, "cz": 0, "count_x": 9, "count_z": 4},
+        cameras=[
+            "Street entrance at 49 64 13, facing east along the cut",
+            "Bend at 71 78 24, facing northeast and down",
+            "High end at 82 70 47, facing north down the climb",
+            "Old ground at 36 74 43, facing east toward the new embankment",
+            "Path and lane at 102 71 8, facing east and down",
+            "Freeway and ramp at 102 74 30, facing east and down",
+            "Avenue at 102 73 52, facing east along the median",
+        ],
+        wrong={(143, 65, 63): {"block": "minecraft:water", "properties": {"level": "0"}}},
+        steps=(
+            Step("build", {"street.ae": FILES / "street.ae", "examples.ae": FILES / "examples.ae",
+                           "grade.ae": FILES / "grade.ae"}, verify_roads,
+                 solvers=("hill", *EXAMPLES, "grade")),
+            Step("move", {"street.ae": FILES / "shifted.ae"}, verify_roads,
+                 solvers=("hill", *EXAMPLES, "grade"), unchanged=tuple(EXAMPLES)),
         ),
     )
 }
