@@ -1,0 +1,65 @@
+"""A case chooses the captured area, its ordered design changes and its own assertions."""
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from ae import accept, run, solved_payload
+from runtime import ROOT
+
+FILES = ROOT / "tests/gate_cases"
+
+
+@dataclass(frozen=True)
+class Step:
+    name: str
+    designs: dict
+    verify: object = None
+
+
+@dataclass(frozen=True)
+class Case:
+    seed: int
+    box: dict
+    cameras: list
+    steps: tuple
+    settle_ticks: int = 20
+    wrong: dict = None
+
+
+def survey(session, capture):
+    """Force individual solves on the post-apply capture and inspect the worker's answers."""
+    answers = {}
+    for name, neighbor in (("first", "second"), ("second", "first")):
+        result = run(session.ae, session.site, "solve", name, "--component", "roadways_fixture",
+                     "--solver", "survey", *session.inputs(capture))[-1]["result"]
+        accept(session.site, result, name, "survey")
+        payload = solved_payload(session.site, name, "survey")
+        if payload != b"\x01\x01" + neighbor.encode("ascii"):
+            raise ValueError(f"Unexpected ownership survey for {name}")
+        answers[name] = {"ownBlocks": True, "builders": neighbor, "survey": payload.hex()}
+    return answers
+
+
+def moved(session, capture):
+    """The first marker moves to the far side of the second."""
+    if capture.at((5, -60, 4))["block"] != "minecraft:stone":
+        raise ValueError("The moved marker is missing")
+    if capture.at((3, -60, 4))["block"] != "minecraft:air":
+        raise ValueError("The old marker is still standing")
+    return survey(session, capture)
+
+
+CASES = {
+    "markers": Case(
+        seed=0,
+        box={"cx": 0, "cz": 0, "count_x": 1, "count_z": 1},
+        cameras=["Above the pair at 4 -56 9, facing north and down",
+                 "Along the row at 9 -58 4, facing west and down"],
+        wrong={(15, -60, 15): {"block": "minecraft:water", "properties": {"level": "0"}}},
+        steps=(
+            Step("build", {"first.ae": ROOT / "fixture/first.ae",
+                           "second.ae": ROOT / "fixture/second.ae"}, survey),
+            Step("move", {"first.ae": FILES / "moved.ae", "second.ae": FILES / "second.ae"}, moved),
+        ),
+    )
+}
