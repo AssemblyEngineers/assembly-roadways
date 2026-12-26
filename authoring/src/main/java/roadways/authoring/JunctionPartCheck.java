@@ -146,16 +146,17 @@ final class JunctionPartCheck {
     forms.add(new Form.Stamp(new Anchor.At(origin), turn, model));
   }
 
-  /// Use the first nominal exterior offset. Among repeated walked offsets, choose the closest
+  /// Use the first occupied exterior offset. Among repeated walked offsets, choose the closest
   /// column to the selected station, with plan order breaking ties.
   private Position support(RoadDeck road, int station, boolean left, Name name) {
     var section = marks.section(road, station);
-    long offset = left ? section.first() - 1 : section.last() + 1;
+    long boundary = left ? section.first() : section.last();
     var center = road.stations().get(station);
     RoadDeck.Column best = null;
     for (var column : marks.station(road, station)) {
       limit.poll();
-      if (column.offset() == offset && closer(column, best, center)) {
+      long distance = left ? boundary - column.offset() : column.offset() - boundary;
+      if (distance > 0 && closer(column, best, center, left)) {
         best = column;
       }
     }
@@ -176,9 +177,13 @@ final class JunctionPartCheck {
     return base;
   }
 
-  private static boolean closer(RoadDeck.Column candidate, RoadDeck.Column best, Position center) {
+  private static boolean closer(
+      RoadDeck.Column candidate, RoadDeck.Column best, Position center, boolean left) {
     if (best == null) {
       return true;
+    }
+    if (candidate.offset() != best.offset()) {
+      return left ? candidate.offset() > best.offset() : candidate.offset() < best.offset();
     }
     long next = JunctionOutline.distance(candidate.at(), center);
     long previous = JunctionOutline.distance(best.at(), center);
