@@ -9,7 +9,7 @@ import tempfile
 from threading import Timer
 import unittest
 
-from ae import check_path, run, solve_stale, solved_payload
+from ae import ROAD_MEMBERS, check_path, run, solve_stale, solved_payload
 from capture import save_capture
 from fixture import build_snapshot
 from gate_diff import Capture
@@ -89,7 +89,7 @@ class Grid(unittest.TestCase):
         self.ae = self.runtime / "ae"
         self.design = self.site / "streets.ae"
 
-    def request(self, ground):
+    def request(self, ground, **settings):
         capture = terrain.capture("grid" if ground == "water" else ground)
         if ground == "water":
             def river(x, z):
@@ -112,10 +112,11 @@ class Grid(unittest.TestCase):
                          "main_type": "std_street", "main_width": 13, "main_every": 3,
                          "prefix": "township"},
         }
+        params["settings"].update(settings)
         return survey(self.ae, self.site, self.inputs, params)
 
-    def propose(self, ground):
-        result = self.request(ground)
+    def propose(self, ground, **settings):
+        result = self.request(ground, **settings)
         self.assertEqual(result["outcome"], "done", result)
         self.assertIsNone(result.get("refused"))
         self.assertIn("empty box", result["report"]["summary"])
@@ -190,6 +191,25 @@ class Grid(unittest.TestCase):
 
     def test_rolling(self):
         self.check_grid("rolling", 64)
+
+    def test_tenth_street_writes_all_solved_files_at_the_limit(self):
+        prefix = "a" * 240
+        name = prefix + "_x_10"
+        self.assertIn(f"road {name} ", self.propose("grid", prefix=prefix, spacing_z=11))
+        event = run(self.ae, self.site, "solve", name, "--component", "roadways",
+                    "--solver", "road", *self.inputs)[-1]
+        accept_offer(self.site, name, event["result"])
+        solved = self.site / "data/solved"
+        self.assertEqual(len((name + ".formation").encode()), 255)
+        for member in ROAD_MEMBERS:
+            self.assertTrue((solved / f"{name}.{member}").is_file())
+
+    def test_tenth_street_stops_an_overlong_prefix_before_an_edit(self):
+        result = self.request("grid", prefix="a" * 241, spacing_z=11)
+        self.assertEqual(result["outcome"], "stopped", result)
+        self.assertIn("Shorten the prefix", result["report"]["summary"])
+        self.assertIsNone(result.get("edit"))
+        self.assertFalse(self.design.exists())
 
     def test_steep_ground_stops_the_whole_offer(self):
         (self.site / "settings.ae").write_text("settings roadways { max_cut = 0 max_fill = 0 }\n")

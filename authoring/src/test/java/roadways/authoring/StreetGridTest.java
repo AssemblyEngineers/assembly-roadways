@@ -24,6 +24,8 @@ import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /// A survey only sees the snapshot, site settings and names. Each test starts with its own box.
 final class StreetGridTest implements SurveyProblem, Job {
@@ -181,6 +183,25 @@ final class StreetGridTest implements SurveyProblem, Job {
     limits.put("max_fill", -1L);
     stopped("max_fill");
     assertEquals(0, reads);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"9, 9, 241", "10, 9, 240", "9, 10, 240", "2, 100, 239"})
+  void fitsTheLongestSolvedFilenameInEitherDirection(int alongX, int alongZ, int length) {
+    resize(2L * (alongZ - 1), 10, 2L * (alongX - 1));
+    settings.put("prefix", new Name("a".repeat(length + 1)));
+    stopped("Shorten the prefix");
+    assertEquals(0, reads);
+
+    settings.put("prefix", new Name("a".repeat(length)));
+    var roads = propose().elements();
+    assertEquals(alongX + alongZ, roads.size());
+    assertEquals(
+        255,
+        roads.stream()
+            .mapToInt(road -> (road.name().text() + ".formation").length())
+            .max()
+            .orElseThrow());
   }
 
   @Test

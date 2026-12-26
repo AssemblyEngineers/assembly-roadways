@@ -302,6 +302,11 @@ type and width. Here streets 3 and 6 are main streets. The survey needs room for
 two full streets each way. It stops on overlapping parallel streets, a name already
 in use or a box outside the site.
 
+Keep each solved filename within 255 bytes. The longest ends in `.formation`, so
+the prefix can have up to 241 characters for at most nine streets in each direction.
+Allow one fewer character for each extra digit in the largest street number.
+For example, ten streets along x and six along z allow a 240-character prefix.
+
 On flat ground at y 64, the first proposed road reads as follows.
 
 ```ae

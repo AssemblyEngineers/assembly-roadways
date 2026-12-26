@@ -15,6 +15,7 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.RecordValue;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.RoadDetail;
 import urban_infrastructure.Solved;
 
 /// Proposes independent roads in the request's file. A common level keeps crossings flush even for
@@ -23,6 +24,9 @@ final class StreetGrid {
   private static final Name TYPE = new Name("type");
   private static final Name MAIN_TYPE = new Name("main_type");
   private static final Name PREFIX = new Name("prefix");
+
+  // Design names are ASCII. Reserve the dot and the longest implicit member, .formation.
+  private static final int MAX_STREET_NAME = 255 - 1 - RoadDetail.FORMATION.text().length();
 
   private record Surface(Name type, long width) {}
 
@@ -119,9 +123,9 @@ final class StreetGrid {
       }
 
       String name = prefix.text() + (alongX ? "_x_" : "_z_") + number;
-      if (name.length() > 255) {
+      if (name.length() > MAX_STREET_NAME) {
         throw new IllegalArgumentException(
-            "Shorten the prefix so each street name fits in 255 bytes.");
+            "Shorten the prefix so each solved filename fits in 255 bytes.");
       }
       streets.add(
           new GridStreet(new Name(name), surface.type(), surface.width(), box, alongX, center));
