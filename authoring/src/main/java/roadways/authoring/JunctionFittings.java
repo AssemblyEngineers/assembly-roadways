@@ -40,6 +40,33 @@ final class JunctionFittings {
     this.parts = parts;
   }
 
+  /// The current support and heading come from members alone. A peer cannot see the kit model.
+  record Request(Name name, Position origin, int turn) {
+    boolean matches(JunctionDetail.Fitting fitting) {
+      return name.equals(fitting.name())
+          && origin.equals(fitting.origin())
+          && turn == fitting.turn();
+    }
+  }
+
+  static List<Request> requests(JunctionOutline outline, JunctionLimit limit) {
+    var requests = new ArrayList<Request>();
+    for (var arm : outline.arms()) {
+      boolean nearRight = (arm.direction() < 0) == (outline.style().driveOn() == 0);
+      for (var fitting : outline.style().parts()) {
+        limit.poll();
+        limit.fittings(requests.size() + (fitting.side() == 2 ? 2 : 1));
+        if (fitting.side() != 1) {
+          requests.add(request(outline, limit, arm, fitting, nearRight));
+        }
+        if (fitting.side() != 0) {
+          requests.add(request(outline, limit, arm, fitting, !nearRight));
+        }
+      }
+    }
+    return requests;
+  }
+
   /// Order matters for diagnostics. Check and place each instance in arm and declaration order.
   RoadPlacement place() {
     if (outline.style().parts().isEmpty()) {
@@ -49,33 +76,34 @@ final class JunctionFittings {
       limit.poll();
       columns.put(column.at(), column);
     }
-    for (var arm : outline.arms()) {
-      boolean nearRight = (arm.direction() < 0) == (outline.style().driveOn() == 0);
-      for (var fitting : outline.style().parts()) {
-        limit.poll();
-        if (fitting.side() != 1) {
-          place(arm, fitting, nearRight);
-        }
-        if (fitting.side() != 0) {
-          place(arm, fitting, !nearRight);
-        }
-      }
+    for (var request : requests(outline, limit)) {
+      place(request);
     }
     return new RoadPlacement(outline.columns(), parts, fittings, peaks, stamps);
   }
 
-  private void place(Arm arm, JunctionStyle.Fitting fitting, boolean right) {
+  private static Request request(
+      JunctionOutline outline,
+      JunctionLimit limit,
+      Arm arm,
+      JunctionStyle.Fitting fitting,
+      boolean right) {
     int station = arm.station(fitting.back());
     var road = arm.road();
     var at = road.stations().get(station);
     var before = road.stations().get(arm.station(fitting.back() - 1));
-    var base = base(arm, station, right, fitting.part());
+    var base = base(outline, limit, arm, station, right, fitting.part());
     var origin = new Position(base.at().x(), base.top() + 1, base.at().z());
-    int turn = turn(before, at);
-    var model = models.computeIfAbsent(fitting.part(), this::model);
+    return new Request(fitting.part(), origin, turn(before, at));
+  }
+
+  private void place(Request request) {
+    var origin = request.origin();
+    int turn = request.turn();
+    var model = models.computeIfAbsent(request.name(), this::model);
     limit.fittings(fittings.size() + model.size());
     if (!model.containsKey(ZERO)) {
-      throw fail(fitting.part(), origin, "has no block at its origin");
+      throw fail(outline, request.name(), origin, "has no block at its origin");
     }
 
     for (var entry : model.entrySet()) {
@@ -83,7 +111,7 @@ final class JunctionFittings {
       var paint = entry.getValue();
       var cell =
           new JunctionDetail.Fitting(
-              fitting.part(), origin, turn, entry.getKey(), new Name(paint.tag()));
+              request.name(), origin, turn, entry.getKey(), new Name(paint.tag()));
       add(cell, paint);
     }
     stamps.add(new Form.Stamp(new Anchor.At(origin), turn, model));
@@ -100,13 +128,19 @@ final class JunctionFittings {
 
   /// Search the actual station band outward from the travel envelope. On a slant the nearest
   /// nominal offset may belong to a different station. A walk-only arm needs an exterior edge.
-  private Column base(Arm arm, int station, boolean right, Name part) {
+  private static Column base(
+      JunctionOutline outline,
+      JunctionLimit limit,
+      Arm arm,
+      int station,
+      boolean right,
+      Name part) {
     var road = arm.road();
     var center = road.stations().get(station);
     var use = road.strips().stream().anyMatch(s -> s.use() == Use.DRIVE) ? Use.DRIVE : Use.WALK;
     var section = JunctionOutlineRoad.Section.of(road.stripsAt(station), use);
     if (section.last() < section.first()) {
-      throw fail(part, center, "has no travel strip on road " + road.name().text());
+      throw fail(outline, part, center, "has no travel strip on road " + road.name().text());
     }
     var outer = section.strips().get(right ? section.last() : section.first());
     long boundary = right ? outer.offset() + outer.width() - 1 : outer.offset();
@@ -131,7 +165,7 @@ final class JunctionFittings {
       }
     }
     if (best == null) {
-      throw fail(part, center, "has no supporting column on road " + road.name().text());
+      throw fail(outline, part, center, "has no supporting column on road " + road.name().text());
     }
     return best;
   }
@@ -156,16 +190,17 @@ final class JunctionFittings {
     var base = new Position(at.x(), outline.center().y(), at.z());
     var column = columns.get(base);
     if (column == null) {
-      throw fail(fitting.name(), at, "extends outside the outline");
+      throw fail(outline, fitting.name(), at, "extends outside the outline");
     }
     if (at.y() <= column.top() || parts.putIfAbsent(at, paint) != null) {
-      throw fail(fitting.name(), at, "overlaps the finished surface or another part");
+      throw fail(outline, fitting.name(), at, "overlaps the finished surface or another part");
     }
     fittings.put(at, fitting);
     peaks.merge(base, at.y(), Math::max);
   }
 
-  private RoadDeck.Refusal fail(Name part, Position at, String reason) {
+  private static RoadDeck.Refusal fail(
+      JunctionOutline outline, Name part, Position at, String reason) {
     return JunctionOutline.stop(
         outline.name(),
         at,

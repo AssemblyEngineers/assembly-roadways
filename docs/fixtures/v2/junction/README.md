@@ -11,9 +11,11 @@ the same digest placeholders as the [version 1 fixtures](../../v1/junction/READM
 | [post](post.hex) | 4,470 | Two turned signals, CRC-32 `7fbceeaf` |
 | [post formation](post.formation.hex) | 841 | Fifteen pins and 23 claim runs |
 
-For the signals, extend the version 1 road from [-3, 0, 0] to [3, 0, 0].
-Keep the same strips, center and radius. Set `parts = [{ part = signal back = 1 }]`.
-Use right-hand traffic. Each approach reserves one additional station.
+The post file is a synthetic lowerer fixture. It exercises a turn and an
+overhang on the version 1 road extended from [-3, 0, 0] to [3, 0, 0].
+It deliberately uses the opposite turns from the solver's outward headings
+on this road and a west-facing unturned head. These are wire examples only.
+The solver takes the outward heading from each arm's preceding station.
 The kit part has a column of `post` stone, with a `head` observer facing west
 one column to its left at the top. The observer's resolved state includes
 `powered=false`. The two instances illustrate different base heights.

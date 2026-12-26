@@ -9,8 +9,9 @@ accepted files before using the store. A junction checks `solved` and
 
 ## Ground catalog, AERG 4
 
-Write revision 4 whenever the member list contains a junction, including
-one awaiting completion of its removal. Otherwise use the existing choice
+Write revision 4 for a catalog with one or more junctions and no fitting
+evidence, including one awaiting completion of its removal. For road-only
+catalogs use the existing choice
 between revisions 2 and 3. Read revisions 1 through 3 as road members.
 Revision 4 uses the complete revision 3 layout with one extra byte immediately
 after each member name and before its primary payload digest. Write 0 for
@@ -47,3 +48,39 @@ When the last participant leaves, the keeper alone restores or records
 the debt. AEGS remains unchanged.
 
 See the [junction ground fixture](fixtures/v1/junction-ground/README.md).
+
+
+## Ground catalog, AERG 5
+
+Use revision 5 when at least one active junction has accepted fitting
+cells. Keep the complete revision 4 layout. After the last
+position and before the checksum, write a nonempty list in ascending junction
+name order. Each entry holds the junction name and one blob containing its
+complete accepted AERJ, including at least one fitting. The member's primary
+digest must match these exact bytes. Read the entire payload and verify the member's kind, name, digest,
+footprint, survey and claims, including any supersession, as for the anchor.
+Reject an unknown name, duplicate, withdrawal, road, mismatched digest or
+broken payload. Keep the previous evidence across every other solve. Replace
+it on that junction's own solve and drop it on withdrawal or when the last
+fitting goes away. Write revision 4 when there is still a junction but the
+evidence list is empty.
+
+An earlier junction without an entry has no such position evidence unless
+it supplies the anchor. If a keeper needs to distinguish an old deck from
+a fitting and lacks evidence, solve the junction first. Its worker can read
+its own saved members. A road never reads another participant's kit. The named
+origin comes from the support and must be occupied in every valid model. The
+evidence proves only what that junction last proposed. Its current outline
+and actual support positions come from the design. Keep a prior fitting
+only where its part, origin and turn agree with a current request and the
+saved guard and writer agree with the catalog. The junction's own solve
+checks the current kit and every occupied offset. A gap has no placement.
+An earlier raised walk that is now flat needs its keeper's restoration.
+When a road restores the bottom of a removed fitting, its earlier change
+can strand an upper block until the junction restores that layer. Require
+the accepted fitting record, original air, the exact standing target and
+a positive builder answer for the junction. Its own guarded restoration
+must be in the same plan.
+
+Use the [version 5 fixture](fixtures/v5/junction-ground/README.md) for
+the additional list. The file limit still includes every copy and the checksum.

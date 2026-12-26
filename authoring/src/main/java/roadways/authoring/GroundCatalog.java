@@ -15,6 +15,7 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.JunctionDetail;
 import roadways.RoadDetail;
 import roadways.authoring.GroundWire.Reader;
 import roadways.authoring.GroundWire.Writer;
@@ -151,12 +152,13 @@ final class GroundCatalog {
   final Map<Position, Survey> surveys = new TreeMap<>(GroundWire.ORDER);
   final Map<Position, Entry> entries = new TreeMap<>(GroundWire.ORDER);
   final Map<Position, Name> observed = new TreeMap<>(GroundWire.ORDER);
+  private final Map<String, ByteBuffer> junctionEvidence = new TreeMap<>();
   private final Map<String, Map<Position, Prior>> pending = new TreeMap<>();
 
   static GroundCatalog read(ByteBuffer bytes, ByteBuffer ground) {
     var in = new Reader(bytes, MAGIC);
     int version = in.octet();
-    require(version >= 1 && version <= 4, "unsupported AERG version");
+    require(version >= 1 && version <= 5, "unsupported AERG version");
     var catalog = new GroundCatalog();
     catalog.anchor = in.blob();
     require(
@@ -173,9 +175,30 @@ final class GroundCatalog {
       previous = name;
     }
     catalog.readPositions(in, version);
+    if (version == 5) {
+      catalog.readEvidence(in);
+    }
     in.end();
     require(catalog.version() == Math.max(2, version), "inconsistent AERG version");
     return catalog;
+  }
+
+  /// A copied solution must be the exact accepted payload. Its digest is already bound to the
+  /// member's primary file, so a second copy cannot independently change the participant's history.
+  private void readEvidence(Reader in) {
+    String previous = "";
+    for (int left = in.count(6); left > 0; left--) {
+      String name = in.name().text();
+      var member = members.get(name);
+      require(
+          previous.compareTo(name) < 0 && member != null && member.junction() && !member.removed(),
+          "junction evidence member");
+      var bytes = in.blob();
+      require(Arrays.equals(member.detail(), RoadFiles.digest(bytes)), "junction evidence digest");
+      junctionEvidence.put(name, bytes);
+      previous = name;
+    }
+    require(!junctionEvidence.isEmpty(), "missing junction evidence");
   }
 
   private void readPending(Reader in, String name) {
@@ -258,10 +281,20 @@ final class GroundCatalog {
         }
       }
     });
+    if (version == 5) {
+      out.word(junctionEvidence.size());
+      junctionEvidence.forEach((name, evidence) -> {
+        out.token(name);
+        out.blob(evidence);
+      });
+    }
     return out.finish();
   }
 
   private int version() {
+    if (!junctionEvidence.isEmpty()) {
+      return 5;
+    }
     if (members.values().stream().anyMatch(Member::junction)) {
       return 4;
     }
@@ -322,6 +355,34 @@ final class GroundCatalog {
     pending.forEach(
         (name, rows) -> rows.forEach((at, prior) -> verifyPrior(name, at, prior, ground)));
     verifyDetail(detail, anchor, ground);
+    for (var evidence : junctionEvidence.entrySet()) {
+      var bytes = evidence.getValue();
+      var saved = SavedParticipant.of(JunctionDetail.read(bytes));
+      require(
+          saved.name().text().equals(evidence.getKey()) && !saved.removed() && saved.hasFittings(),
+          "junction evidence owner");
+      verifyDetail(saved, bytes, ground);
+    }
+  }
+
+  /// Only an exact accepted solution can distinguish a former fitting from a raised strip.
+  JunctionDetail previousJunction(Name name) {
+    var bytes = junctionEvidence.get(name.text());
+    var member = members.get(name.text());
+    if (bytes == null
+        && member != null
+        && member.junction()
+        && Arrays.equals(member.detail(), RoadFiles.digest(anchor))) {
+      bytes = anchor;
+    }
+    if (bytes == null) {
+      return null;
+    }
+    try {
+      return JunctionDetail.read(bytes);
+    } catch (LoweringRefusal damaged) {
+      throw new IllegalArgumentException("Damaged evidence for junction " + name.text(), damaged);
+    }
   }
 
   /// A prior record can explain only the named member's old claim or placement. The original must
@@ -486,6 +547,11 @@ final class GroundCatalog {
             stationColumns(detail),
             detail.junction());
     members.put(detail.name().text(), member);
+    if (detail.junction() && !detail.removed() && detail.hasFittings()) {
+      junctionEvidence.put(detail.name().text(), bytes.asReadOnlyBuffer());
+    } else {
+      junctionEvidence.remove(detail.name().text());
+    }
     pending.remove(detail.name().text());
 
     var current = new TreeSet<Position>(GroundWire.ORDER);

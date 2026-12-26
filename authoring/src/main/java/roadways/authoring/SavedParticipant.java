@@ -17,6 +17,7 @@ record SavedParticipant(
     byte[] own,
     byte[] namedType,
     boolean removed,
+    boolean hasFittings,
     List<RoadDetail.Cell> cells,
     List<RoadDetail.Claim> claims,
     List<Bearing> bearings) {
@@ -40,6 +41,7 @@ record SavedParticipant(
         detail.roadDigest(),
         detail.typeDigest(),
         detail.removed(),
+        false,
         detail.cells(),
         detail.claims(),
         detail.stations().stream()
@@ -54,6 +56,7 @@ record SavedParticipant(
         detail.junctionDigest(),
         detail.typeDigest(),
         detail.removed(),
+        detail.cells().stream().anyMatch(cell -> detail.part(cell.at()) != null),
         detail.cells(),
         detail.claims(),
         detail.columns().stream()

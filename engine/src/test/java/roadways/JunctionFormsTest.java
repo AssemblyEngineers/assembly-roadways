@@ -179,6 +179,8 @@ final class JunctionFormsTest {
     }
   }
 
+  /// Synthetic lowerer input. Its reversed turns and west-facing kit head exercise property binding
+  /// without claiming that the solver would choose those orientations.
   private static Inputs signals() throws IOException {
     var input = new Inputs(false);
     input.files.put("solved", fixture("post"));
