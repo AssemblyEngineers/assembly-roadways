@@ -268,7 +268,9 @@ Only the winning road supplies a span at a shared column. The railing goes one
 block above the highest layer of each outer offset, including a raised strip or
 step. A road with drive strips needs room outside them for both rails. For a
 walk-only road leave room between the rails for the path. At an approach or a
-shared side, leave the opening at the height where the other deck touches.
+shared side, open the railing where the other deck extends beyond the rim at
+the joining height. A road sharing only the inside of a rim leaves the rail
+above the exposed edge. The winner paints it once.
 
 ## Where roads meet
 

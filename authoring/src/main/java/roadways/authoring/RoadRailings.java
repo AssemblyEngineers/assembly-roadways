@@ -36,12 +36,17 @@ final class RoadRailings {
     var kit = problem.element().kitOrDefault(RoadSurface.KIT);
     boolean tunnels = type.has(TUNNEL) && type.choice(TUNNEL) == 1;
     var openings = openings(meetings);
+    var rims = deck.rims();
+    var footprint = new HashMap<Position, Long>();
+    for (var column : deck.columns()) {
+      footprint.put(GroundWire.column(column.at()), column.offset());
+    }
     for (var column : deck.ownedColumns()) {
       int support = ground.support(column.station());
       if (support == 0
           || support == 3 && !tunnels
-          || Math.abs(column.offset()) != deck.width() / 2
-          || joins(column, openings)) {
+          || !rims.contains(GroundWire.column(column.at()))
+          || !exposed(column, footprint, openings)) {
         continue;
       }
       requireRoom(deck, column);
@@ -92,20 +97,28 @@ final class RoadRailings {
     return index;
   }
 
-  private static boolean joins(Column column, Map<Position, List<Long>> openings) {
-    var plan = GroundWire.column(column.at());
-    if (touches(column, openings.get(plan))) {
-      return true;
-    }
-    for (var neighbor : RoadLanes.neighbors(plan)) {
-      if (touches(column, openings.get(neighbor))) {
-        return true;
+  /// A peer on the same column or farther inside leaves an exposed drop on the outside. A smaller
+  /// offset can win a cell of the outer walk at a corner. Where all four faces belong to this deck,
+  /// keep the inner strip clear of a railing.
+  private static boolean exposed(
+      Column column, Map<Position, Long> footprint, Map<Position, List<Long>> openings) {
+    var at = GroundWire.column(column.at());
+    boolean outside = false;
+    for (var neighbor : RoadLanes.neighbors(at)) {
+      if (footprint.containsKey(neighbor)) {
+        continue;
+      }
+      // At the end of a rim, a road can meet its end face without entering from the side.
+      var behind = new Position(2 * at.x() - neighbor.x(), 0, 2 * at.z() - neighbor.z());
+      if (column.offset() != 0 && footprint.getOrDefault(behind, 0L) == column.offset()) {
+        continue;
+      }
+      outside = true;
+      var heights = openings.get(neighbor);
+      if (heights != null && heights.stream().anyMatch(y -> Math.abs(y - column.at().y()) <= 1)) {
+        return false;
       }
     }
-    return false;
-  }
-
-  private static boolean touches(Column column, List<Long> heights) {
-    return heights != null && heights.stream().anyMatch(y -> Math.abs(y - column.at().y()) <= 1);
+    return outside || column.strip().use() != Use.DRIVE;
   }
 }

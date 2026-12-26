@@ -80,6 +80,7 @@ final class RoadBand {
   private Position invalid;
   private Position disconnected;
   private List<Path.BandCell> full;
+  private Set<Position> rim;
 
   /// Read a band's members before enumerating its columns or selecting continuations.
   RoadBand(Element road, Element type) {
@@ -280,6 +281,20 @@ final class RoadBand {
   /// A continuation can bridge a break in the overlap only at its own tapered stations.
   boolean tapersInto(Position column, Name partner) {
     return partner.equals(taperPartners.get(column));
+  }
+
+  /// Independently check the actual outside offsets of the written line. A hanging station is
+  /// always outside a taper, so it uses the full width.
+  boolean rim(Position plan) {
+    if (rim == null) {
+      rim = new HashSet<>();
+      for (long offset : List.of(-width / 2, width / 2)) {
+        for (var cell : line.path().cells(offset)) {
+          rim.add(cell.at());
+        }
+      }
+    }
+    return rim.contains(plan);
   }
 
   /// Keep the full band for notch tests even if this road narrows at its other end.
