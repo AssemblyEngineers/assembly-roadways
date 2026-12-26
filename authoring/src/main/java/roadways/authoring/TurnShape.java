@@ -102,7 +102,7 @@ final class TurnShape {
   /// Hold the first and last corners beyond the parent decks to their parents' heights. A direct
   /// turn across the traffic direction uses an ordinary junction on the second road.
   private TurnPath direct(List<TurnFit> previous, double extra, boolean compact) {
-    boolean junction = from.heading().cross(to.heading()) * drive < 0;
+    boolean junction = from.crossesTraffic(to);
     double distance = Math.max(4 * run + radius, 2 * run + 100);
     var source = from.heading();
     var target = to.heading();

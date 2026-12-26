@@ -71,10 +71,18 @@ Select the shared column nearest `at` for each pair of carriageways.
 For undivided roads the column must be at the given x and z. For divided
 roads the reference can lie in the median. Use the lower deck's height
 there. Check the two carriageways of each divided road for clearance
-at every shared column, including beyond the crossing. The approaches
+at every shared column, including beyond the crossing. A third road
+joining both of two decks two blocks apart would make a group too tall
+to join. Check for the intervening height at the shared column even
+when the clearance setting would allow the outer pair to pass.
+The approaches
 use the crossing stations and walk the actual road
 to the mouth. A chord over several stations gives the local direction
-without swinging between the two faces of a diagonal walk.
+without swinging between the two faces of a diagonal walk. Follow the
+ramp center from both mouths through the shared lead. Read the local
+parent offset at each column in the direction of traffic. This catches
+a bend that would take the ramp into an opposing lane. An ordinary
+crossroad meeting can cross those lanes to reach its chosen mouth.
 
 ## Fitting a quadrant
 

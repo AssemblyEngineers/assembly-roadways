@@ -34,6 +34,70 @@ final class InterchangeStopTest {
   private static final Element EXIT = pattern(List.of(direct().getFirst()));
 
   @Test
+  void aCurvedLoopCannotLeaveThroughTheOpposingLanes() {
+    checkWrongSide(true, true);
+  }
+
+  @Test
+  void aCurvedLoopCannotJoinThroughTheOpposingLanes() {
+    checkWrongSide(true, false);
+  }
+
+  @Test
+  void mirroredLoopsKeepTheirLeftHandTrafficSideAtBothMouths() {
+    checkWrongSide(false, true);
+    checkWrongSide(false, false);
+  }
+
+  private static void checkWrongSide(boolean right, boolean departure) {
+    var avenue = road("avenue", 9, List.of(new Position(0, 64, -400), new Position(0, 64, 400)));
+    int x = departure ? 1 : -1;
+    int z = right ? 1 : -1;
+    var highway =
+        road(
+            "highway",
+            13,
+            List.of(
+                new Position(-400 * x, 72, 0),
+                new Position(55 * x, 72, 0),
+                new Position(146 * x, 72, 338 * z)),
+            48L);
+    var roads = departure ? List.of(highway, avenue) : List.of(avenue, highway);
+    int depart = departure || right ? FORWARD : BACKWARD;
+    int arrive = !departure || right ? BACKWARD : FORWARD;
+    var moves = pattern(List.of(move("loop", FIRST, depart, arrive, 1, 0)));
+    var stop =
+        assertThrows(
+            Stop.class,
+            () ->
+                InterchangeGeometry.plan(roads, AT, moves, ramp(), WIDTH, right, CLEARANCE, SITE));
+    assertTrue(stop.getMessage().contains("wrong traffic side"), stop.getMessage());
+    assertTrue(stop.getMessage().contains("highway"));
+    assertTrue(stop.getMessage().contains(departure ? "departure" : "arrival"));
+  }
+
+  @Test
+  void aThirdParentCannotJoinTwoDecksTwoBlocksApart() {
+    var roads =
+        List.of(
+            road("east", 9, List.of(new Position(-400, 64, 3), new Position(400, 64, 3))),
+            road("south", 9, List.of(new Position(0, 65, -400), new Position(0, 65, 400))),
+            road("west", 9, List.of(new Position(400, 66, -3), new Position(-400, 66, -3))));
+    for (int clearance : List.of(0, 1)) {
+      var stop =
+          assertThrows(
+              Stop.class,
+              () ->
+                  InterchangeGeometry.plan(roads, AT, EXIT, ramp(), WIDTH, true, clearance, SITE));
+      assertTrue(stop.getMessage().contains("first_right"));
+      assertTrue(stop.getMessage().contains("east"));
+      assertTrue(stop.getMessage().contains("south"));
+      assertTrue(stop.getMessage().contains("west"));
+      assertTrue(stop.getMessage().contains("1 block"));
+    }
+  }
+
+  @Test
   void aMouthCannotRejoinACurvedParentAfterParting() {
     var highway =
         road(

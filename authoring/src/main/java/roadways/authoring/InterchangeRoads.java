@@ -192,12 +192,37 @@ final class InterchangeRoads {
 
   /// As for ordinary roads, a one-block step joins the decks. A passage needs the full space above
   /// the lower surface, including its step or raised strip.
-  private static void checkContact(
+  private void checkContact(
       TurnMove move, Column one, Column two, int clearance, RoadDeck a, RoadDeck b) {
-    long y = one.at().y();
-    long z = two.at().y();
-    if (y != z && Math.min(y, z) + 1 != Math.max(y, z)) {
-      TurnFit.clear(move, one, two, clearance, a.name(), b.name());
+    long low = Math.min(one.at().y(), two.at().y());
+    long high = Math.max(one.at().y(), two.at().y());
+    if (high - low <= 1) {
+      return;
+    }
+    if (high - low == 2 && roads.size() > 2) {
+      checkChain(move, one.at(), low, a, b);
+    }
+    TurnFit.clear(move, one, two, clearance, a.name(), b.name());
+  }
+
+  /// A two-block gap can pass at low clearance unless a third road joins both ends. Check only the
+  /// column already shared by the outer pair, using the indexed decks.
+  private void checkChain(TurnMove move, Position at, long low, RoadDeck a, RoadDeck b) {
+    var key = plan(at);
+    for (int i = 0; i < roads.size(); i++) {
+      var middle = footprints.get(i).get(key);
+      if (middle != null && middle.at().y() == low + 1) {
+        throw move.stop(
+            middle.at(),
+            "would join "
+                + a.name().text()
+                + ", "
+                + roads.get(i).name().text()
+                + " and "
+                + b.name().text()
+                + " across two blocks of height. The joined decks must fit in one block. "
+                + "Close the gap by 1 block or separate the roads.");
+      }
     }
   }
 

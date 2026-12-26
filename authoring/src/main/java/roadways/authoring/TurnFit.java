@@ -16,8 +16,47 @@ record TurnFit(TurnMove move, int source, int target, RoadDeck deck, int leave, 
     for (int i = 0; i < roads.roads().size(); i++) {
       fit.parent(i, roads, limits);
     }
+    var approaches = roads.approaches(fit.move);
+    var from = approaches.getFirst();
+    var to = approaches.getLast();
+    boolean junction = from.crossesTraffic(to);
+    if (!junction || fit.move.from() == 0) {
+      fit.checkSide(from, roads.footprint(fit.source));
+    }
+    if (!junction || fit.move.from() == 1) {
+      fit.checkSide(to, roads.footprint(fit.target));
+    }
     for (var other : previous) {
       fit.ramp(other, limits);
+    }
+  }
+
+  /// Follow the center of the fitted ramp from the mouth toward the free run. Each shared column
+  /// has a signed offset from the local parent walk, including on bends. A shoulder may overlap the
+  /// center of the parent while the ramp's own center stays on the traffic side.
+  private void checkSide(TurnApproach approach, Map<Position, Column> footprint) {
+    boolean departure = approach.end() < 0;
+    int start = departure ? 0 : deck.stations().size() - 1;
+    int finish = departure ? leave : join;
+    int step = -approach.end();
+    for (int i = start; i != finish + step; i += step) {
+      var at = deck.stations().get(i);
+      var peer = footprint.get(InterchangeRoads.plan(at));
+      if (peer == null || peer.at().y() != at.y()) {
+        continue;
+      }
+      long offset = peer.offset() * approach.trafficSide();
+      if (offset < 0) {
+        throw move.stop(
+            at,
+            "crosses to the wrong traffic side of "
+                + approach.road().name().text()
+                + " at the "
+                + (departure ? "departure" : "arrival")
+                + ". Move the center "
+                + (-offset)
+                + " blocks toward the traffic side to reach the centerline.");
+      }
     }
   }
 

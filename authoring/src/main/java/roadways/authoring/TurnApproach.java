@@ -10,6 +10,15 @@ record TurnApproach(
     TurnMove move, RoadDeck road, int index, int crossing, int travel, int end, int drive) {
   record Mouth(Position at, TurnPoint direction) {}
 
+  /// Only an ordinary crossroad meeting takes traffic across the other side of its parent.
+  boolean crossesTraffic(TurnApproach other) {
+    return move.form() == TurnMove.Form.DIRECT && heading().cross(other.heading()) * drive < 0;
+  }
+
+  int trafficSide() {
+    return drive * travel;
+  }
+
   TurnPoint origin() {
     return TurnPoint.of(road.stations().get(crossing));
   }
@@ -66,7 +75,7 @@ record TurnApproach(
   /// The band offset is signed in written order. Keep the nearest outer driving column, using a
   /// center lane for a one-lane road. A raised edge is never a traffic lane.
   private Column lane(int station) {
-    int side = drive * travel;
+    int side = trafficSide();
     Column best = null;
     for (var column : road.columns()) {
       int difference = Math.abs(column.station() - station);
