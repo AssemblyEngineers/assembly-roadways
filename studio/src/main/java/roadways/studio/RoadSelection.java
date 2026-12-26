@@ -1,6 +1,9 @@
 package roadways.studio;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -30,7 +33,11 @@ record RoadSelection(
     }
   }
 
-  record Saved(int length, List<Stretch> stretches, Optional<RoadMeasurements> measurements) {}
+  record Saved(
+      int length,
+      List<Stretch> stretches,
+      Optional<RoadMeasurements> measurements,
+      String fingerprint) {}
 
   /// Only a road block of the selected name in the selected file can supply this section.
   static RoadSelection read(SiteFiles files, Workspace.Element element, RoadTypes types)
@@ -61,12 +68,22 @@ record RoadSelection(
     var bytes = files.readBytes("data/solved/" + name + ".detail", RoadDetail.MAX_FILE);
     var detail = RoadDetail.fromFile(bytes, name);
     var stations = detail.stations();
-    if (stations.isEmpty()) return new Saved(0, List.of(), Optional.empty());
+    String fingerprint = fingerprint(bytes);
+    if (stations.isEmpty()) return new Saved(0, List.of(), Optional.empty(), fingerprint);
     var measurements =
         state == SolveState.CURRENT
             ? RoadMeasurements.of(fields, detail)
             : Optional.<RoadMeasurements>empty();
-    return new Saved(stations.size() - 1, stretches(stations), measurements);
+    return new Saved(stations.size() - 1, stretches(stations), measurements, fingerprint);
+  }
+
+  /// Bind an optional review summary to the entire solved envelope, including its context.
+  static String fingerprint(byte[] bytes) {
+    try {
+      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+    } catch (NoSuchAlgorithmException unavailable) {
+      throw new IllegalStateException(unavailable);
+    }
   }
 
   /// Merge consecutive stations only when the support and the named carrier agree.
