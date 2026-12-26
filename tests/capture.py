@@ -4,7 +4,7 @@ import hashlib
 import json
 from itertools import groupby
 
-from ae import plan as compile_plan
+from ae import run
 
 
 def canonical(value):
@@ -87,7 +87,12 @@ def replay_with_tick(site, snapshot_id, plan, ae=None):
             raise ValueError("Expected an unblocked plan of this capture")
         registry = manifest["files"]["registry.json"]
         inputs = ("--registry", registry, "--snapshot", snapshot_id)
-        if compile_plan(ae, site, inputs) != plan:
+        event = run(ae, site, "plan", *inputs)[-1]
+        if (event["event"] != "finished" or event["plan_id"] != plan.name
+                or site / event["path"] != plan):
+            raise ValueError("Expected an unblocked plan of this capture")
+        # A finished plan can carry warnings. Its stored blocking flag decides eligibility.
+        if json.loads((plan / "manifest.json").read_bytes())["blocking"]:
             raise ValueError("Expected an unblocked plan of this capture")
     chunks = {tuple(chunk["chunk"]): chunk for chunk in snapshot["chunks"]}
     if len(chunks) != len(snapshot["chunks"]):

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from capture import flat_ground, replay, save
+from capture import flat_ground, replay, replay_with_tick, save
 from runtime import (MODULES, PACK, PIN, infrastructure_version, sha, validate_pin,
                      validate_runtime, validate_sources)
 
@@ -143,6 +143,29 @@ class Replay(unittest.TestCase):
         original = json.loads((self.directory / (self.snapshot + ".json")).read_bytes())
         self.assertEqual(json.loads((self.directory / (cleared + ".json")).read_bytes())["chunks"],
                          original["chunks"])
+
+    def test_revalidation_rejects_a_different_or_blocked_plan(self):
+        data = json.loads((self.directory / (self.snapshot + ".json")).read_bytes())
+        data["tick"] = 800
+        newer = save(self.directory, data)
+        manifest = {"blocking": False, "info": {"snapshot": "sha256:" + self.snapshot},
+                    "files": {"registry.json": "sha256:" + "a" * 64}}
+        path = self.plan / "manifest.json"
+        path.write_text(json.dumps(manifest))
+        (self.plan / "cells/0.json").write_text(json.dumps([self.cell]))
+        event = {"event": "finished", "plan_id": self.plan.name, "path": self.plan.name}
+        with patch("capture.run", return_value=[{**event, "plan_id": "other"}]):
+            with self.assertRaisesRegex(ValueError, "plan of this capture"):
+                replay_with_tick(self.site, newer, self.plan, "ae")
+
+        def blocked(*args):
+            path.write_text(json.dumps({**manifest, "blocking": True}))
+            return [event]
+
+        with patch("capture.run", side_effect=blocked):
+            with self.assertRaisesRegex(ValueError, "plan of this capture"):
+                replay_with_tick(self.site, newer, self.plan, "ae")
+        self.assertEqual(len(list(self.directory.iterdir())), 2)
 
     def test_cut_without_destination_uses_air_before_dirt(self):
         cut = {"at": [0, -63, 0], "kind": "clear",

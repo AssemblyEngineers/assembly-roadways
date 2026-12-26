@@ -9,11 +9,12 @@ def forbidden = layout.buildDirectory.file('fixture-components/forbidden.jar')
 def python = ['python3', '-E', '-B']
 
 configurations {
-    fixtureComponents { transitive = false }
+    fixtureEarthworks { transitive = false }
+    fixtureInfrastructure { transitive = false }
 }
 dependencies {
-    fixtureComponents "org.assemblyengine:earthworks:${pin.earthworks}"
-    fixtureComponents infrastructure
+    fixtureEarthworks "org.assemblyengine:earthworks:${pin.earthworks}"
+    fixtureInfrastructure infrastructure
 }
 
 tasks.register('validateRuntimePin', Exec) {
@@ -31,11 +32,12 @@ tasks.register('fixtureSite', Exec) {
     group = 'verification'
     description = 'Install the pinned components and capture in build/fixture.'
     dependsOn 'validateRuntimePin', componentJar, ':markerEngine:markerJar'
-    inputs.files(configurations.fixtureComponents)
+    inputs.files(configurations.fixtureEarthworks, configurations.fixtureInfrastructure)
     commandLine python + ['tests/fixture.py', 'install', runtime, site.get().asFile]
     argumentProviders.add({
-        configurations.fixtureComponents.files.collect { it.absolutePath }.sort() +
-            [componentJar.get().asFile.absolutePath, marker.get().asFile.absolutePath]
+        [configurations.fixtureEarthworks.singleFile.absolutePath,
+         configurations.fixtureInfrastructure.singleFile.absolutePath,
+         componentJar.get().asFile.absolutePath, marker.get().asFile.absolutePath]
     } as CommandLineArgumentProvider)
 }
 

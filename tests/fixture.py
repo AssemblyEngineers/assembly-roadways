@@ -85,6 +85,7 @@ def verify(runtime, target, forbidden):
         shutil.copytree(target, site)
         registry, = (file.stem for file in (site / ".ae/registry").glob("*.json"))
         snapshot, = (file.stem for file in (site / ".ae/snapshots").glob("*.json"))
+        verify_partial_plan(runtime, site, registry, snapshot)
         inputs = ("--registry", registry, "--snapshot", snapshot)
         ae = runtime / "ae"
         pending = run(ae, site, "plan", *inputs, expect=1)[-1]
@@ -140,6 +141,41 @@ def verify(runtime, target, forbidden):
         if solve_stale(ae, site, inputs):
             raise AssertionError("The built markers did not settle")
         print("Two markers built, checked and solved again with their builders and own blocks")
+
+
+def verify_partial_plan(runtime, site, registry, snapshot):
+    """Reuse a plan that warns about the first marker and writes only the second."""
+    with tempfile.TemporaryDirectory() as folder:
+        copy = Path(folder).resolve() / "site"
+        shutil.copytree(site, copy)
+        captures = copy / ".ae/snapshots"
+        data = json.loads((captures / (snapshot + ".json")).read_bytes())
+        # Put stone at the first marker, 3 cells into row 4 on the first air layer.
+        runs = data["chunks"][0]["runs"]
+        offset = 4 * 16 + 3
+        runs[-2:] = [2, offset, 0, 1, 2, runs[-1] - offset - 1]
+        partial = save(captures, data)
+        inputs = ("--registry", registry, "--snapshot", partial)
+        ae = runtime / "ae"
+        for name, answer in solve_stale(ae, copy, inputs).items():
+            accept(copy, answer, name, "survey")
+        event = run(ae, copy, "plan", *inputs)[-1]
+        findings = [(f["name"], f["code"], f["cause"]) for f in event["findings"]]
+        if event["event"] != "finished" or findings != [("first", "AE5007", "nothing_written")]:
+            raise AssertionError(event)
+        built = copy / event["path"]
+        writes = [cell["owner"]["element"] for cell in planned_cells(built) if cell["kind"] == "write"]
+        if writes != ["second"]:
+            raise AssertionError(writes)
+
+        data["tick"] = 100
+        newer = save(captures, data)
+        later, receipt = build_snapshot(runtime, copy, newer, built)
+        verify_timing(copy, receipt, later, 100)
+        check = run(ae, copy, "check", receipt, "--snapshot", later)[-1]
+        if check["verdict"] != "landed":
+            raise AssertionError(check)
+        print("Reused a partial marker plan with AE5007 and checked the second marker")
 
 
 def verify_timing(site, receipt, later, tick):
