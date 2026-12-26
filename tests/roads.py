@@ -416,6 +416,74 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.road([[12, 65, 40], [68, 65, 40]], 1, "low", name="west")
         self.road([[40, height, 12], [40, height, 68]], 1, "high", name="north")
 
+    def approach(self, upper="asphalt"):
+        """A one-block rise with actual surface heights determined by the two kits."""
+        self.crossing(66)
+        path = self.site / "types.ae"
+        low, high = path.read_text().split("road_type high")
+        path.write_text(low.replace("paint = asphalt", "paint = step") + "road_type high"
+                        + high.replace("paint = asphalt", "paint = " + upper))
+        capture = self.capture()
+        for z in range(12, 69):
+            if z != 40:
+                put(capture, (40, 65, z), "dirt")
+        self.save(capture)
+
+    def test_a_half_block_at_the_mouth_counts_in_either_order(self):
+        for first, second in permutations(("west", "north")):
+            for upper in ("asphalt", "step"):
+                with self.subTest(first=first, upper=upper):
+                    self.setUp()
+                    self.approach(upper)
+                    self.solve(first)
+                    if upper == "asphalt":
+                        before = self.payloads(first)
+                        message = self.solve(second, stop=True)
+                        self.assertIn("one block" if second == "north" else "one step", message)
+                        self.assertEqual(self.payloads(first), before)
+                    else:
+                        self.solve(second)
+                        cells = {tuple(c["at"]): c["to"]["block"] for c in planned_cells(self.plan())
+                                 if "to" in c}
+                        for at in ((40, 65, 40), (40, 66, 39), (40, 66, 41)):
+                            self.assertEqual(cells[at], "minecraft:polished_andesite_slab")
+
+    def test_replacing_either_surface_rechecks_the_approach(self):
+        self.approach("step")
+        self.road([[40, 66, 12], [40, 66, 68]], 1, "high", name="north",
+                  extra='kit = "kits/local.aekit"')
+        kit = self.site / "data/kits/local.aekit"
+        kit.parent.mkdir(parents=True)
+        kit.write_bytes((Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_bytes())
+        self.solve("north")
+        self.solve("west")
+        self.plan()
+        saved = self.payloads("north")
+        kit.write_text(kit.read_text().replace("minecraft:polished_andesite_slab[type=bottom]",
+                                               "minecraft:polished_andesite"))
+        self.assertIn("one block", self.solve("north", stop=True))
+        self.assertEqual(saved, self.payloads("north"))
+
+        # The low road now also has a full-height surface. Its old slab must not
+        # veto the first solve after a type edit.
+        path = self.site / "types.ae"
+        path.write_text(path.read_text().replace("paint = step", "paint = asphalt", 1))
+        self.solve("north")
+        self.solve("west")
+        self.plan()
+
+    def test_a_lane_that_ends_at_the_first_sidewalk_needs_extending(self):
+        for name in ("north", "west"):
+            with self.subTest(name=name):
+                self.setUp()
+                self.road([[16, 65, 40], [64, 65, 40]], 13, "std_street", name="west")
+                self.road([[40, 65, 12], [40, 65, 34]], 7, "std_lane", name="north")
+                message = self.solve(name, stop=True)
+                self.assertIn("north", message)
+                self.assertIn("west", message)
+                self.assertIn("extend", message.lower())
+
+
     def test_pass_advice_includes_the_winning_raised_layer(self):
         (self.site / "limits.ae").write_text("settings roadways { max_fill = 8 }\n")
         self.crossing(68, 1)

@@ -1,10 +1,14 @@
 package roadways.authoring;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiPredicate;
+import java.util.function.Function;
 import org.assemblyengine.authoring.api.LoweredCell;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.Stop;
@@ -16,7 +20,7 @@ import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 
 /// Reconstruct the election from road members and the walked strips. A peer contributes its bare
-/// deck heights, never a saved decision. Only the target supplies actual lowered blocks.
+/// deck heights, never a saved decision. Accepted blocks can establish physical contact only.
 final class MeetingCheck {
   private static final Name LINE = new Name("line");
   private static final Name TYPE = new Name("type");
@@ -44,6 +48,7 @@ final class MeetingCheck {
   private final RoadMeeting evidence;
   private final Map<Position, LoweredCell> cells;
   private final BiPredicate<Position, LoweredCell> restoration;
+  private final Function<Position, RoadCheck.WalkingSurface> localSurface;
   private final Map<Position, RoadMeeting.Column> records = new LinkedHashMap<>();
   private final Map<Position, List<Deck>> peers = new LinkedHashMap<>();
   private final Map<Position, List<Position>> writes = new LinkedHashMap<>();
@@ -56,13 +61,15 @@ final class MeetingCheck {
       Map<Position, LoweredCell> cells,
       RoadLanes lanes,
       RoadMeeting evidence,
-      BiPredicate<Position, LoweredCell> restoration) {
+      BiPredicate<Position, LoweredCell> restoration,
+      Function<Position, RoadCheck.WalkingSurface> localSurface) {
     this.problem = problem;
     this.road = problem.element().name();
     this.cells = cells;
     this.lanes = lanes;
     this.evidence = evidence;
     this.restoration = restoration;
+    this.localSurface = localSurface;
   }
 
   /// A column table has exactly one entry per designed column, including every loss.
@@ -120,17 +127,13 @@ final class MeetingCheck {
   /// Match the supplied active decks to the peer members. A removed or unreadable peer has no place
   /// in this election. Neither a peer's kit nor any of its saved files is available here.
   private Stop readPeers() {
-    if (evidence.peers().isEmpty()) {
-      return null;
-    }
     var types = new LinkedHashMap<Name, Element>();
     for (var type : problem.peers(new Name("road_type"))) {
       types.put(type.name(), type);
     }
     for (var peer : problem.peers(new Name("road"))) {
-      var positions = evidence.peers().get(peer.name());
       var remove = new Name("remove");
-      if (positions == null || (peer.has(remove) && peer.choice(remove) == 1)) {
+      if (peer.has(remove) && peer.choice(remove) == 1) {
         continue;
       }
       var type = types.get(peer.element(TYPE));
@@ -138,7 +141,18 @@ final class MeetingCheck {
         continue;
       }
 
-      var footprint = RoadLanes.footprint(peer, type);
+      var footprint = RoadLanes.readableFootprint(peer, type, problem.bounds());
+      if (footprint.isEmpty()) {
+        continue;
+      }
+      var positions = evidence.peers().get(peer.name());
+      if (positions == null) {
+        return stop(
+            peer.positions(LINE).getFirst(),
+            "The road omits the deck of "
+                + peer.name().text()
+                + ". Check both lines and solve again.");
+      }
       var columns = new LinkedHashMap<Position, Deck>();
       long rank = rank(type);
       for (var at : positions) {
@@ -165,9 +179,7 @@ final class MeetingCheck {
       }
       approaches.put(peer.name(), columns);
       for (var entry : columns.entrySet()) {
-        if (records.containsKey(entry.getKey())) {
-          peers.computeIfAbsent(entry.getKey(), _ -> new ArrayList<>()).add(entry.getValue());
-        }
+        peers.computeIfAbsent(entry.getKey(), _ -> new ArrayList<>()).add(entry.getValue());
       }
     }
     return null;
@@ -295,8 +307,8 @@ final class MeetingCheck {
         && (!crossing || strip.paint().equals(part.tag()) || strip.step().equals(part.tag()));
   }
 
-  /// The lowered top includes the extra step on the low side of a rise. Only a peer's own solve
-  /// sees its actual blocks, so use the projected strip top for those columns.
+  /// The lowered top includes the extra step on the low side of a rise. Use a peer's design height
+  /// for the nominal clearance test, independently of any accepted surface evidence.
   private Position top(Position column) {
     var winner = winners.get(column);
     return winner.road().equals(road)
@@ -307,32 +319,231 @@ final class MeetingCheck {
   /// The winning top has to meet each peer's drive approaches within one step. Where the approach
   /// is itself shared, use its winner. An intervening median is never a lane.
   private Stop connections() {
+    var contacts = new LinkedHashMap<Name, Map<Position, Deck>>();
     for (var entry : joins.entrySet()) {
       var column = entry.getKey();
-      var surface = top(column);
+      var winner = winners.get(column);
+      if (winner.strip().drive()
+          && (lanes.lost(column) || !lanes.footprint().get(column).drive())) {
+        var failure = approachSteps(column, winner, road);
+        if (failure != null) {
+          return failure;
+        }
+      }
       for (var peer : entry.getValue()) {
-        if (!peer.strip().drive()) {
+        contacts.computeIfAbsent(peer.road(), _ -> new LinkedHashMap<>()).put(column, peer);
+        if (!winner.strip().drive()) {
           continue;
         }
-        var deck = approaches.get(peer.road());
-        for (var neighbor : RoadLanes.neighbors(column)) {
-          var approach = deck.get(neighbor);
-          if (approach == null || !approach.strip().drive()) {
-            continue;
-          }
-          var connected = joins.getOrDefault(neighbor, List.of()).contains(approach);
-          var top = connected ? top(neighbor) : approach.top();
-          if (Math.abs(top.y() - surface.y()) > 1) {
-            return stop(
-                surface,
-                "The lane of "
-                    + peer.road().text()
-                    + " cannot meet this surface in one step. Adjust the heights or strip raises.");
+        var failure = approachSteps(column, winner, peer.road());
+        if (failure != null) {
+          return failure;
+        }
+      }
+    }
+    return mouths(contacts);
+  }
+
+  /// A lane that ends on a sidewalk must reach another drive surface. Check each connected overlap
+  /// separately so a crossing elsewhere cannot excuse a short approach.
+  private Stop mouths(Map<Name, Map<Position, Deck>> contacts) {
+    if (lanes.footprint().values().stream().noneMatch(RoadLanes.Strip::drive)) {
+      return null;
+    }
+    for (var entry : contacts.entrySet()) {
+      var peer = entry.getKey();
+      if (approaches.get(peer).values().stream().noneMatch(deck -> deck.strip().drive())) {
+        continue;
+      }
+      var visited = new HashSet<Position>();
+      for (var column : entry.getValue().keySet()) {
+        if (visited.add(column)) {
+          var failure = mouth(column, entry.getValue(), visited);
+          if (failure != null) {
+            return failure;
           }
         }
       }
     }
     return null;
+  }
+
+  private Stop mouth(Position first, Map<Position, Deck> overlap, Set<Position> visited) {
+    var queue = new ArrayDeque<Position>();
+    queue.add(first);
+    Position shortEnd = null;
+    Name entering = null;
+    boolean connected = false;
+    while (!queue.isEmpty()) {
+      var column = queue.remove();
+      var peer = overlap.get(column);
+      boolean ownDrive = lanes.footprint().get(column).drive();
+      boolean peerDrive = peer.strip().drive();
+      if (ownDrive && peerDrive) {
+        connected = true;
+      } else if (ownDrive || peerDrive) {
+        shortEnd = column;
+        entering = ownDrive ? road : peer.road();
+        var other = ownDrive ? peer.road() : road;
+        connected |= touchesDrive(column, other);
+      }
+      for (var next : RoadLanes.neighbors(column)) {
+        if (overlap.containsKey(next) && visited.add(next)) {
+          queue.add(next);
+        }
+      }
+    }
+    if (connected || shortEnd == null) {
+      return null;
+    }
+    var other = entering.equals(road) ? overlap.get(shortEnd).road() : road;
+    return stop(
+        top(shortEnd),
+        "The lane of "
+            + entering.text()
+            + " ends short of the lanes of "
+            + other.text()
+            + ". Extend the lane"
+            + direction(shortEnd, entering, overlap)
+            + " until the drive surfaces meet.");
+  }
+
+  private boolean touchesDrive(Position column, Name other) {
+    var winner = winners.get(column);
+    for (var next : RoadLanes.neighbors(column)) {
+      var approach = approach(next, other);
+      if (approach != null
+          && approach.strip().drive()
+          && Math.abs(approach.base().y() - winner.base().y()) <= 1) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// A single incoming side fixes the direction of extension. A bend or a wide mouth may have
+  /// several possible approaches, in which case name the two roads without guessing a direction.
+  private String direction(Position column, Name entering, Map<Position, Deck> overlap) {
+    Position incoming = null;
+    for (var next : RoadLanes.neighbors(column)) {
+      if (!overlap.containsKey(next) && approach(next, entering) != null) {
+        if (incoming != null) {
+          return "";
+        }
+        incoming = next;
+      }
+    }
+    if (incoming == null) {
+      return "";
+    }
+    if (incoming.x() != column.x()) {
+      return incoming.x() < column.x() ? " east" : " west";
+    }
+    return incoming.z() < column.z() ? " south" : " north";
+  }
+
+  /// Follow the actual winner at each side of a meeting, including a peer's earlier loss. An
+  /// entering lane may end on the curb immediately beside the other road's drive strip.
+  private Stop approachSteps(Position column, Deck winner, Name entering) {
+    for (var neighbor : RoadLanes.neighbors(column)) {
+      var approach = approach(neighbor, entering);
+      if (approach == null || !approach.strip().drive()) {
+        continue;
+      }
+      var first = walkingSurface(winner);
+      var second = walkingSurface(approach);
+      if (first != null && second != null) {
+        if (Math.abs(first.height() - second.height()) <= 32) {
+          continue;
+        }
+      } else if (mayMeet(winner, first, approach, second)) {
+        continue;
+      }
+      var at = first == null ? winner.top() : first.at();
+      if (entering.equals(road)) {
+        return stop(
+            at,
+            "Neighboring lane columns step by more than one block. "
+                + "Adjust the heights or strip raises.");
+      }
+      return stop(
+          at,
+          "The lane of "
+              + entering.text()
+              + " cannot meet this surface in one step. Adjust the heights or strip raises.");
+    }
+    return null;
+  }
+
+  /// A missing kit cannot establish an extra layer. Defer a two-cell difference only where the
+  /// lower road actually rises beside that column and its step could occupy the intervening cell.
+  private boolean mayMeet(
+      Deck first, RoadCheck.WalkingSurface a, Deck second, RoadCheck.WalkingSurface b) {
+    long difference = first.top().y() - second.top().y();
+    if (Math.abs(difference) <= 1) {
+      return true;
+    }
+    if (Math.abs(difference) != 2 || (difference < 0 ? a : b) != null) {
+      return false;
+    }
+    var lower = difference < 0 ? first : second;
+    var deck = approaches.get(lower.road());
+    if (deck == null) {
+      return false;
+    }
+    for (var neighbor : RoadLanes.neighbors(plan(lower.base()))) {
+      var beside = deck.get(neighbor);
+      if (beside != null && beside.top().y() == lower.top().y() + 1) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private Deck approach(Position column, Name entering) {
+    if (entering.equals(road)) {
+      var strip = lanes.footprint().get(column);
+      return strip != null && strip.drive() ? winners.get(column) : null;
+    }
+    var deck = approaches.get(entering).get(column);
+    if (deck == null || !deck.strip().drive()) {
+      return null;
+    }
+    if (joins.getOrDefault(column, List.of()).contains(deck)) {
+      return winners.get(column);
+    }
+    var winner = deck;
+    for (var other : peers.getOrDefault(column, List.of())) {
+      if (Math.abs(other.base().y() - deck.base().y()) <= 1 && other.outranks(winner)) {
+        winner = other;
+      }
+    }
+    return winner;
+  }
+
+  /// The first road to solve cannot read the other kit. Until that road has current accepted
+  /// states, defer fractional comparisons. An extra bearing layer is the low side of a step.
+  private RoadCheck.WalkingSurface walkingSurface(Deck deck) {
+    var column = plan(deck.base());
+    if (deck.road().equals(road)) {
+      return localSurface.apply(lanes.tops().getOrDefault(column, deck.top()));
+    }
+    var states = evidence.surfaces().get(deck.road());
+    if (states == null) {
+      return null;
+    }
+    var at = deck.top();
+    var step = new Position(at.x(), at.y() + 1, at.z());
+    var extra = states.get(step);
+    if (extra != null && RoadLanes.bearing(extra)) {
+      return RoadCheck.walkingSurface(step, extra, states.get(at));
+    }
+    var state = states.get(at);
+    if (state == null || !RoadLanes.bearing(state)) {
+      return null;
+    }
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    return RoadCheck.walkingSurface(at, state, states.get(below));
   }
 
   private static Position plan(Position at) {

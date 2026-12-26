@@ -1,6 +1,7 @@
 package roadways.authoring;
 
 import earthworks.authoring.Line;
+import java.math.BigInteger;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -13,10 +14,14 @@ import org.assemblyengine.authoring.api.LoweredCell;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.RecordValue;
 import org.assemblyengine.extension.api.SpatialClass;
 import org.assemblyengine.extension.api.space.BlockState;
+import org.assemblyengine.extension.api.space.Box;
+import org.assemblyengine.extension.api.space.Path.BandCell;
 import org.assemblyengine.extension.api.space.Position;
+import urban_infrastructure.SteppedHeights;
 
 /// The drive columns a road asks for and the tops that the finished blocks actually give them. Keys
 /// are positions in plan, at y zero. A median separates two independent runs of lanes.
@@ -72,12 +77,144 @@ final class RoadLanes {
   /// Resolve every strip of a road, including its walk and edge columns, from its members.
   static Map<Position, Strip> footprint(Element road, Element type) {
     long width = road.integer(WIDTH);
+    return footprint(type, width, line(road, road.positions(new Name("line"))).cells(width));
+  }
+
+  private static Map<Position, Strip> footprint(Element type, long width, List<BandCell> cells) {
     var strips = strips(type, width);
     var band = new LinkedHashMap<Position, Strip>();
-    for (var cell : line(road, road.positions(new Name("line"))).cells(width)) {
+    for (var cell : cells) {
       band.put(cell.at(), strips.floorEntry(cell.across()).getValue());
     }
     return band;
+  }
+
+  /// Check a peer's members independently of whether it supplied geometric evidence. A malformed
+  /// strip layout or a path the Engine cannot walk belongs to the peer's own solve.
+  static Map<Position, Strip> readableFootprint(Element road, Element type, Box bounds) {
+    try {
+      var corners = road.positions(new Name("line"));
+      long width = road.integer(WIDTH);
+      if (corners.size() < 2 || width < 1 || width % 2 == 0 || !fitsStrips(type, width)) {
+        return Map.of();
+      }
+      if (width
+          > Math.max(bounds.max().x() - bounds.min().x(), bounds.max().z() - bounds.min().z())
+              + 1) {
+        return Map.of();
+      }
+      var line = line(road, corners);
+      var cells = line.cells(width);
+      if (!withinLimits(road, type, corners, line, cells)) {
+        return Map.of();
+      }
+      var band = footprint(type, width, cells);
+      for (var column : band.keySet()) {
+        if (column.x() < bounds.min().x()
+            || column.x() > bounds.max().x()
+            || column.z() < bounds.min().z()
+            || column.z() > bounds.max().z()) {
+          return Map.of();
+        }
+      }
+      return band;
+    } catch (IllegalArgumentException | IllegalStateException invalid) {
+      return Map.of();
+    }
+  }
+
+  /// Apply the published turn and grade limits to actual walked stations. A peer whose walk cannot
+  /// be stepped belongs to its own solve, even if every individual leg would fit.
+  private static boolean withinLimits(
+      Element road, Element type, List<Position> corners, Line line, List<BandCell> cells) {
+    long smallest = minimumRadius(road, type);
+    var steepest = maximumGrade(road, type);
+    if (smallest < 0 || steepest.numerator() < 0 || line.crossing().isPresent()) {
+      return false;
+    }
+    var walk = line.stations().stream().map(cell -> cell.at()).toList();
+    var radii = line.path().radii();
+    var stations = new int[corners.size()];
+    for (int i = 1; i < corners.size(); i++) {
+      var before = corners.get(i - 1);
+      var at = corners.get(i);
+      if (i + 1 < corners.size()
+          && radii.get(i) < smallest
+          && turns(before, at, corners.get(i + 1))) {
+        return false;
+      }
+      stations[i] =
+          i + 1 == corners.size()
+              ? walk.size() - 1
+              : SteppedHeights.cornerStation(walk, corners, radii, i, stations[i - 1]);
+      int run = stations[i] - stations[i - 1];
+      if (run <= 0 || tooSteep(before.y(), at.y(), run, steepest)) {
+        return false;
+      }
+    }
+    // A level road already satisfies every height constraint. Avoid building the nearest-station
+    // search and step graph for the common case of many level streets.
+    if (corners.stream().allMatch(at -> at.y() == corners.getFirst().y())) {
+      return true;
+    }
+    var deck = SteppedHeights.Deck.nearest(walk, cells);
+    return SteppedHeights.place(walk, corners, stations, List.of(deck), 1) != null;
+  }
+
+  private static long minimumRadius(Element road, Element type) {
+    var member = new Name("min_radius");
+    if (road.has(member)) {
+      return road.integer(member);
+    }
+    return type.has(member) ? type.integer(member) : 0;
+  }
+
+  private static Rational maximumGrade(Element road, Element type) {
+    var member = new Name("max_grade");
+    if (road.has(member)) {
+      return road.number(member);
+    }
+    return type.has(member) ? type.number(member) : new Rational(1, 6);
+  }
+
+  private static boolean turns(Position before, Position at, Position after) {
+    long dx = at.x() - before.x();
+    long dz = at.z() - before.z();
+    long nextX = after.x() - at.x();
+    long nextZ = after.z() - at.z();
+    return dx * nextZ != dz * nextX || dx * nextX + dz * nextZ <= 0;
+  }
+
+  private static boolean tooSteep(long from, long to, int run, Rational grade) {
+    var rise = BigInteger.valueOf(to).subtract(BigInteger.valueOf(from)).abs();
+    var measured = rise.multiply(BigInteger.valueOf(grade.denominator()));
+    var allowed = BigInteger.valueOf(grade.numerator()).multiply(BigInteger.valueOf(run));
+    return measured.compareTo(allowed) > 0;
+  }
+
+  private static boolean fitsStrips(Element type, long width) {
+    var names = new HashSet<Name>();
+    long remaining = width;
+    boolean remainder = false;
+    for (int i = 0; i < type.count(STRIPS); i++) {
+      var strip = type.record(STRIPS, i);
+      if (!names.add(strip.name(new Name("name"))) || strip.has(UP) && strip.integer(UP) < 0) {
+        return false;
+      }
+      if (!strip.has(WIDTH)) {
+        if (remainder) {
+          return false;
+        }
+        remainder = true;
+        continue;
+      }
+      long fixed = strip.integer(WIDTH);
+      if (fixed < 1 || fixed > remaining) {
+        return false;
+      }
+      remaining -= fixed;
+    }
+    return remainder ? remaining > 0 : remaining == 0;
   }
 
   Map<Position, Strip> footprint() {

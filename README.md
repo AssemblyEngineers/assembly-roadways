@@ -40,7 +40,15 @@ The [meeting rules](docs/types.md#where-roads-meet) choose one winner at each sh
 column. Roads read their neighbors' designs, so they can solve in either order and in
 separate files. Keep ramps at the parent road's height until their decks part. If the
 solve reports a height conflict, move one line by the stated distance to join or to
-pass over the other road.
+pass over the other road. At a T, extend the lane through the sidewalk and curb
+until the two driving surfaces meet. Roads can share the edge of a walk without
+joining their lanes.
+
+The first solve uses the written decks. When the other road solves, the check
+uses the accepted blocks of the first road and the newly lowered blocks of
+the second. It measures the real step, including thin surfaces. A difference
+of one block between the written heights can leave a step of a block and a
+half. If it does, adjust the heights or change the kit and solve again.
 
 Use fresh ground for new meetings. Handover of a built column to another road awaits
 ASS-449. A road that would take a neighbor's recorded ground stops with the keeper's

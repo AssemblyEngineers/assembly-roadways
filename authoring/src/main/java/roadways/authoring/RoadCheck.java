@@ -101,14 +101,20 @@ final class RoadCheck {
     var lanes = new RoadLanes(problem, check.cells);
     if (meeting != null) {
       var failure =
-          new MeetingCheck(problem, check.cells, lanes, meeting, check::yieldingRestoration)
+          new MeetingCheck(
+                  problem,
+                  check.cells,
+                  lanes,
+                  meeting,
+                  check::yieldingRestoration,
+                  check::walkingSurface)
               .check();
       if (failure != null) {
         return List.of(failure);
       }
     }
     check.connected(lanes);
-    check.steps(lanes.tops());
+    check.steps(lanes);
     check.clearance(lanes);
     check.changes(declaredWaterChanges);
     return List.copyOf(check.stops);
@@ -122,9 +128,12 @@ final class RoadCheck {
   }
 
   /// Compare both positive directions so every side-sharing pair is judged once.
-  private void steps(Map<Position, Position> tops) {
+  private void steps(RoadLanes lanes) {
     var surfaces = new LinkedHashMap<Position, WalkingSurface>();
-    for (var entry : tops.entrySet()) {
+    for (var entry : lanes.tops().entrySet()) {
+      if (lanes.lost(entry.getKey())) {
+        continue;
+      }
       var surface = walkingSurface(entry.getValue());
       if (surface == null) {
         return;
@@ -141,7 +150,7 @@ final class RoadCheck {
     }
   }
 
-  private record WalkingSurface(Position at, long height) {}
+  record WalkingSurface(Position at, long height) {}
 
   private boolean tooSteep(WalkingSurface surface, WalkingSurface other) {
     if (other == null || Math.abs(surface.height() - other.height()) <= 32) {
@@ -163,10 +172,11 @@ final class RoadCheck {
   /// Clearance still starts above the highest occupied lane cell.
   private WalkingSurface walkingSurface(Position top) {
     var cell = cells.get(top);
-    long height = cell == null ? 32 : (long) (2 * RoadMaterials.walkingHeight(cell.state()));
-    var surface = new WalkingSurface(top, top.y() * 32 + height);
-    if (height >= 16) {
-      return surface;
+    if (cell == null) {
+      return null;
+    }
+    if (RoadMaterials.walkingHeight(cell.state()) >= 8) {
+      return walkingSurface(top, cell.state(), null);
     }
     var below = new Position(top.x(), top.y() - 1, top.z());
     var state = finished(below);
@@ -174,11 +184,19 @@ final class RoadCheck {
       missingCapture(below);
       return null;
     }
-    if (!RoadLanes.bearing(state)) {
+    return walkingSurface(top, cell.state(), state);
+  }
+
+  /// The same physical comparison applies to this road's lowered cells and accepted peer layers.
+  static WalkingSurface walkingSurface(Position top, BlockState state, BlockState below) {
+    long height = (long) (2 * RoadMaterials.walkingHeight(state));
+    var surface = new WalkingSurface(top, top.y() * 32 + height);
+    if (height >= 16 || below == null || !RoadLanes.bearing(below)) {
       return surface;
     }
-    long lowerHeight = below.y() * 32 + (long) (2 * RoadMaterials.walkingHeight(state));
-    return lowerHeight > surface.height() ? new WalkingSurface(below, lowerHeight) : surface;
+    var lower = new Position(top.x(), top.y() - 1, top.z());
+    long lowerHeight = lower.y() * 32 + (long) (2 * RoadMaterials.walkingHeight(below));
+    return lowerHeight > surface.height() ? new WalkingSurface(lower, lowerHeight) : surface;
   }
 
   /// A clear wins over the capture. Where the road leaves a cell alone, what stands there stays.

@@ -9,6 +9,7 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -74,6 +75,9 @@ class RoadCheckTest {
   private final List<Element> peerRoads = new ArrayList<>();
   private final List<Element> peerTypes = new ArrayList<>();
   private final Map<Name, List<Position>> peerDecks = new LinkedHashMap<>();
+  private final Map<Name, Map<Position, BlockState>> peerSurfaces = new LinkedHashMap<>();
+  private final Set<Name> removedPeers = new HashSet<>();
+  private long peerMinRadius;
   private List<RoadMeeting.Column> reported;
   private long rank;
   private boolean marking;
@@ -1614,6 +1618,31 @@ class RoadCheckTest {
   }
 
   @Test
+  void aMissingPeerMayHaveAStepOnTheLowSideOfARise() {
+    var side = new Name("side");
+    var approach = new Position(2, 64, 6);
+    var deck = new ArrayList<Position>();
+    for (int z = 4; z <= 10; z++) {
+      deck.add(new Position(2, z < 7 ? 64 : 65, z));
+    }
+    peer("side", 0, 0, 0, deck);
+    report("road");
+    strips = List.of(strip("lane", 0, 0, 2));
+    for (var at : cornersAlongLine()) {
+      parts.put(above(at, 1), PAVING);
+      parts.put(above(at, 2), PAVING);
+    }
+    passes();
+
+    peerSurfaces.put(
+        side, Map.of(approach, PAVING.content(), above(approach, 1), PAVING.content()));
+    passes();
+    peerSurfaces.put(
+        side, Map.of(approach, PAVING.content(), above(approach, 1), block("stone_slab")));
+    stopped("cannot meet this surface", above(MIDDLE, 2), "line");
+  }
+
+  @Test
   void aLostLaneStillComparesItsApproachHeightWithTheWinner() {
     crossing("avenue", 0, 0, 1, 65);
     report("avenue");
@@ -1688,6 +1717,191 @@ class RoadCheckTest {
   }
 
   @Test
+  void anOmittedReadablePeerCannotDisappearFromTheElection() {
+    crossing("avenue", 0, 2, 0, 64);
+    report("road");
+    peerDecks.clear();
+    stopped("omits the deck of avenue", across(64).getFirst(), "line");
+
+    removedPeers.add(new Name("avenue"));
+    passes();
+    removedPeers.clear();
+    peerTypes.clear();
+    passes();
+    peer("bad", 0, 0, 0, List.of(MIDDLE, MIDDLE));
+    peerDecks.clear();
+    passes();
+  }
+
+  @Test
+  void aPeerWithAnImpossibleGradeOrTurnDoesNotJoin() {
+    report("road");
+    peer("steep", 0, 0, 0, List.of(new Position(2, 64, 6), new Position(2, 65, 8)));
+    peerMinRadius = 2;
+    var bend = List.of(new Position(2, 64, 5), new Position(2, 64, 7), new Position(4, 64, 7));
+    peer("sharp", 0, bend, 1, List.of(strip("lane", 0, 0)), bend);
+    peerDecks.clear();
+    passes();
+
+    peerMinRadius = 0;
+    stopped("omits the deck of sharp", bend.getFirst(), "line");
+  }
+
+  @Test
+  void aShortTStopsAtTheWalkUntilTheEnteringLaneReachesTheDrive() {
+    width = 7;
+    strips = List.of(strip("walk", 2, 2), strip("curb", 1, 1), strip("lane", 0, 0));
+    var side = new Name("side");
+    var target = new Name("road");
+    var mouth = new Position(2, 64, 4);
+    var columns = new ArrayList<RoadMeeting.Column>();
+    for (var at : cornersAlongLine()) {
+      for (int z = 4; z <= 10; z++) {
+        var cell = new Position(at.x(), 64, z);
+        columns.add(new RoadMeeting.Column(cell, cell.equals(mouth) ? side : target));
+        if (z < 7 && !cell.equals(mouth)) {
+          parts.put(cell, part(SpatialClass.EDGE, "paving", WALL));
+        } else if (z >= 7) {
+          parts.put(cell, PAVING);
+        }
+      }
+    }
+    reported = columns;
+    peer("side", 0, 0, 0, List.of(new Position(2, 64, 2), new Position(2, 64, 3), mouth));
+    stopped("Extend the lane south", mouth, "line");
+
+    peerRoads.clear();
+    peerTypes.clear();
+    var extended = new ArrayList<>(peerDecks.get(side));
+    for (int z = 5; z <= 6; z++) {
+      var cell = new Position(2, 64, z);
+      extended.add(cell);
+      parts.remove(cell);
+      columns.replaceAll(
+          record -> record.at().equals(cell) ? new RoadMeeting.Column(cell, side) : record);
+    }
+    peer("side", 0, 0, 0, extended);
+    passes();
+
+    peerRoads.clear();
+    peerTypes.clear();
+    var raised = extended.stream().map(at -> above(at, 1)).toList();
+    peer("side", 0, 0, 0, raised);
+    var end = raised.getLast();
+    var slab = block("stone_slab");
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "paving", slab));
+    peerSurfaces.put(side, Map.of(end, PAVING.content()));
+    stopped("step by more than one", end, "line");
+    peerSurfaces.put(side, Map.of(end, slab));
+    passes();
+  }
+
+  @Test
+  void theEnteringRoadAlsoStopsAtAShortT() {
+    var line = corners;
+    var band =
+        Line.sharp(line).cells(7).stream()
+            .map(cell -> new Position(cell.at().x(), 64, cell.at().z()))
+            .toList();
+    peer(
+        "street",
+        2,
+        line,
+        7,
+        List.of(strip("walk", 2, 2), strip("curb", 1, 1), strip("lane", 0, 0)),
+        band);
+    var end = new Position(2, 64, 4);
+    corners = List.of(new Position(2, 64, 2), end);
+    parts.clear();
+    var columns = new ArrayList<RoadMeeting.Column>();
+    for (int z = 2; z <= 4; z++) {
+      var cell = new Position(2, 64, z);
+      parts.put(cell, PAVING);
+      columns.add(new RoadMeeting.Column(cell, new Name("road")));
+    }
+    reported = columns;
+    stopped("Extend the lane south", end, "line");
+  }
+
+  @Test
+  void aSharedWalkBetweenParallelRoadsDoesNotRequireALaneConnection() {
+    width = 3;
+    rank = 1;
+    strips = List.of(strip("lane", 0, 2), strip("walk", 2, 1));
+    var line = List.of(new Position(1, 64, 9), new Position(3, 64, 9));
+    var band =
+        Line.sharp(line).cells(3).stream()
+            .map(cell -> new Position(cell.at().x(), 64, cell.at().z()))
+            .toList();
+    peer("street", 0, line, 3, List.of(strip("walk", 2, 1), strip("lane", 0, 2)), band);
+    var columns = new ArrayList<RoadMeeting.Column>();
+    for (var at : cornersAlongLine()) {
+      for (int z = 6; z <= 8; z++) {
+        var cell = new Position(at.x(), 64, z);
+        columns.add(new RoadMeeting.Column(cell, new Name("road")));
+        parts.put(cell, z == 8 ? part(SpatialClass.EDGE, "paving", WALL) : PAVING);
+      }
+    }
+    reported = columns;
+    passes();
+  }
+
+  @Test
+  void acceptedPeerPaintCanMakeTheApproachTooSteepInEitherSolveOrder() {
+    var slab = block("stone_slab");
+    var side = new Name("side");
+    var high = across(65);
+    rank = 1;
+    crossing("side", 0, 0, 0, 65);
+    report("road");
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "step", slab));
+    passes();
+
+    peerSurfaces.put(
+        side, Map.of(high.getFirst(), PAVING.content(), high.getLast(), PAVING.content()));
+    stopped("cannot meet this surface", MIDDLE, "line");
+    peerSurfaces.put(side, Map.of(high.getFirst(), slab, high.getLast(), slab));
+    passes();
+    peerSurfaces.clear();
+    passes();
+
+    rank = 0;
+    peerRoads.clear();
+    peerTypes.clear();
+    crossing("side", 0, 1, 0, 64);
+    corners = List.of(above(START, 1), above(END, 1));
+    parts.clear();
+    parts.put(corners.getFirst(), PAVING);
+    parts.put(corners.getLast(), PAVING);
+    reported =
+        List.of(
+            new RoadMeeting.Column(corners.getFirst(), new Name("road")),
+            new RoadMeeting.Column(above(MIDDLE, 1), side),
+            new RoadMeeting.Column(corners.getLast(), new Name("road")));
+    passes();
+    peerSurfaces.put(side, Map.of(MIDDLE, slab));
+    stopped("step by more than one", MIDDLE, "line");
+    parts.replaceAll((_, _) -> part(SpatialClass.SURFACE, "paving", slab));
+    passes();
+  }
+
+  @Test
+  void anApproachPreviouslyLostToAnotherRoadUsesItsWritersAcceptedLayer() {
+    rank = 1;
+    crossing("side", 0, 0, 0, 65);
+    var north = across(65).getFirst();
+    peer("third", 0, 2, 0, List.of(new Position(1, 65, 6), north, new Position(3, 65, 6)));
+    report("road");
+    var slab = block("stone_slab");
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "step", slab));
+    peerSurfaces.put(new Name("side"), Map.of(north, slab));
+    peerSurfaces.put(new Name("third"), Map.of(north, PAVING.content()));
+    stopped("cannot meet this surface", MIDDLE, "line");
+    peerSurfaces.put(new Name("third"), Map.of(north, slab));
+    passes();
+  }
+
+  @Test
   void aMissingPeerApproachCannotHideABrokenConnection() {
     crossing("side", 0, 0, 0, 64);
     report("road");
@@ -1740,19 +1954,38 @@ class RoadCheckTest {
   }
 
   private void peer(String name, int use, long rank, long raise, List<Position> positions) {
+    peer(
+        name,
+        rank,
+        List.of(positions.getFirst(), positions.getLast()),
+        1,
+        List.of(strip("strip", use, 0, raise)),
+        positions);
+  }
+
+  private void peer(
+      String name,
+      long rank,
+      List<Position> line,
+      long width,
+      List<RecordValue> strips,
+      List<Position> positions) {
     var id = new Name(name);
     var type = new Name(name + "_type");
     peerDecks.put(id, positions);
     peerRoads.add(
         view(
             Element.class,
-            (_, method, _) ->
+            (_, method, args) ->
                 switch (method.getName()) {
                   case "name" -> id;
                   case "element" -> type;
-                  case "positions" -> List.of(positions.getFirst(), positions.getLast());
-                  case "integer" -> 1L;
-                  case "has" -> false;
+                  case "positions" -> line;
+                  case "integer" -> args[0].equals(new Name("min_radius")) ? peerMinRadius : width;
+                  case "has" ->
+                      args[0].equals(new Name("min_radius")) && peerMinRadius > 0
+                          || args[0].equals(new Name("remove")) && removedPeers.contains(id);
+                  case "choice" -> removedPeers.contains(id) ? 1 : 0;
                   default -> throw new AssertionError(method);
                 }));
     peerTypes.add(
@@ -1763,8 +1996,8 @@ class RoadCheckTest {
                   case "name" -> type;
                   case "has" -> args[0].equals(new Name("rank"));
                   case "integer" -> rank;
-                  case "count" -> 1;
-                  case "record" -> strip("strip", use, 0, raise);
+                  case "count" -> strips.size();
+                  case "record" -> strips.get((int) args[1]);
                   default -> throw new AssertionError(method);
                 }));
   }
@@ -2040,7 +2273,7 @@ class RoadCheckTest {
                 forms,
                 declared,
                 new Formation.Decoded(rows, List.of(), claims),
-                new RoadMeeting(reported, peerDecks))
+                new RoadMeeting(reported, peerDecks, peerSurfaces))
             : rows.isEmpty() && claims.isEmpty()
                 ? RoadCheck.check(problem(forms), forms, declared)
                 : RoadCheck.check(
