@@ -182,6 +182,15 @@ walk or edge beyond the lanes on its side at that station. If the side is
 empty, or a mark finds no selected lanes anywhere in its band, change `back`
 to reach a different station.
 
+For a roundabout, use `std_roundabout` at a meeting of two or more roads with
+drive strips. Its planted island has radius 8. A flush curb, five blocks of
+circulating roadway, another curb and a two-block sidewalk surround it. Each
+mouth has a raised splitter. Each approach gets a crosswalk and a sign post
+on the arriving side. If the mouths need more space, copy the type under a
+new name and set `ring.radius` to the least fitting radius in the solve report.
+See the [ring and island examples](docs/types.md#junction-type-examples) for
+a square with five streets and a fountain.
+
 With just one road, `std_crosswalk` puts one shared band across the middle
 of the block. The solver counts stations along the walked line, including bends.
 For example, try this on the street `west` alone before adding `lane` and `market`.
@@ -639,14 +648,21 @@ pins, claims and the change of owner on a built crossing. It moves a road and
 checks the new outline and restored sidewalk in an offline capture. The task runs
 during `check`.
 
-Run `./gradlew --max-workers=4 markedJunctionTest` to solve the three library
-types at a crossing, a T and a slanted crossing for both traffic sides. The
+Run `./gradlew --max-workers=4 markedJunctionTest` to solve the three marked
+crossing types at a crossing, a T and a slanted crossing for both traffic sides. The
 task checks painted offsets, the turned parts and their clearance. It builds
 representative examples in private captures, then checks the plans for
 confirmations only. It also exercises a shared crossing on a straight, a slant
 and a bend, a raised crossing, a custom type and refusals for missing or unsafe
 parts. The three PDFs in `build/junctions` show the 18 layouts from the saved
 solutions. The task runs during `check`.
+
+Run `./gradlew --max-workers=4 roundaboutTest` to solve and build a three-arm
+lane, the four-arm library roundabout, a five-arm fountain square and a larger
+ring with an avenue. The task checks the island layers, curbs, walks, splitters,
+lane connections, markings and parts. It retries a small ring at the reported
+radius and one block below. The vector plans in `build/roundabouts` show the
+solved columns and placed parts. The task runs during `check`.
 
 Run `./gradlew --max-workers=4 gridTest` to survey and build a six by six street
 grid on level and rolling terrain. It checks all 36 crossings in each offline
