@@ -1518,6 +1518,55 @@ class RoadCheckTest {
   }
 
   @Test
+  void anUnexpectedBodyCannotHideAnObstructionAboveAWalk() {
+    strips = List.of(strip("trail", 2, 0));
+    parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
+    var at = above(MIDDLE, 1);
+    parts.put(at, part(SpatialClass.BODY, "railing", WALL));
+    stopped("blocks the walk", at, "type");
+  }
+
+  @Test
+  void aWalkRailingCannotHideAHigherObstructionOrCoverItsInterior() {
+    width = 3;
+    strips = List.of(strip("trail", 2, 0));
+    parts.clear();
+    for (var at : cornersAlongLine()) {
+      for (int z = 6; z <= 8; z++) {
+        parts.put(new Position(at.x(), at.y(), z), part(SpatialClass.EDGE, "paving", WALL));
+      }
+    }
+    var edge = new Position(MIDDLE.x(), MIDDLE.y(), 6);
+    var rail = part(SpatialClass.BODY, "railing", WALL);
+    parts.put(above(edge, 1), rail);
+    var obstruction = above(edge, 2);
+    capture.put(obstruction, WALL);
+    checkHangingWalk(edge, obstruction);
+
+    capture.remove(obstruction);
+    parts.remove(above(edge, 1));
+    parts.put(above(MIDDLE, 1), rail);
+    checkHangingWalk(MIDDLE, above(MIDDLE, 1));
+  }
+
+  private void checkHangingWalk(Position base, Position obstruction) {
+    var forms = List.<Form>of(new Form.Cells(parts));
+    var result =
+        RoadCheck.check(
+            problem(forms),
+            forms,
+            Map.of(),
+            new Formation.Decoded(List.of(), List.of()),
+            null,
+            null,
+            Map.of(base, 1),
+            () -> false);
+    var stop = result.stops().getFirst();
+    assertTrue(stop.reason().contains("blocks the walk"), stop.reason());
+    assertEquals(new Box(obstruction, obstruction), stop.box());
+  }
+
+  @Test
   void aWalkAllowsOnlyTheCutReservedForItsFittedEarthwork() {
     strips = List.of(strip("trail", 2, 0));
     parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
