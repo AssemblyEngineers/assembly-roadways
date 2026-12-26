@@ -27,8 +27,11 @@ final class RoadStrips {
   /// Count the fixed widths first. Subtracting from the width of the road avoids overflow even for
   /// a strip that asks for the largest integer.
   static List<Strip> read(Element road, Element type, Position start) {
-    long width = road.integer(WIDTH);
-    var subject = new StopSubject(road.name(), WIDTH);
+    return read(road.name(), road.integer(WIDTH), type, start);
+  }
+
+  static List<Strip> read(Name road, long width, Element type, Position start) {
+    var subject = new StopSubject(road, WIDTH);
     if (width < 1 || width % 2 == 0 || width / 2 > RoadLine.MAX_RADIUS) {
       throw new Refusal(
           subject,
