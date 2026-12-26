@@ -311,7 +311,17 @@ final class HandoverCheck {
         && before.block().equals("minecraft:air")
         && before.properties().isEmpty()
         && before.equals(upper.target())
-        && (before.equals(upper.witnessed()) || upper.original().equals(upper.witnessed()));
+        && clearGuard(upper);
+  }
+
+  /// After apply, the keeper's guard can still describe the raised layer it just cleared.
+  private boolean clearGuard(RoadMeeting.Witness upper) {
+    var guard = upper.witnessed();
+    return guard.equals(upper.target())
+        || guard.equals(upper.original())
+        || upper.writer().equals(upper.keeper())
+            && RoadLanes.bearing(guard)
+            && RoadCheck.waterLevel(guard) == null;
   }
 
   private boolean heldByKeeper(Position at, RoadMeeting.Witness witness) {

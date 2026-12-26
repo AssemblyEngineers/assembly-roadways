@@ -1019,7 +1019,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
     def test_move_mouth_in_cut(self):
         self.move_mouth(63)
 
-    def build_planted_walk(self, moving=False, pair=False):
+    def build_planted_walk(self, moving=False, pair=False, applied=True):
         registry = terrain.registry()
         registry["blocks"]["minecraft:grass"] = registry["blocks"]["minecraft:air"]
         capture = self.capture()
@@ -1035,15 +1035,16 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             self.road([[40, 64, 12], [40, 64, 40]])
             names.insert(0, "lane")
         self.stale(names)
-        self.build(self.plan())
-        self.stale(names)
-        self.settled(names)
-        self.assertEqual(read(self.capture(), (46, 65, 35))["block"], "minecraft:smooth_stone")
+        if applied:
+            self.build(self.plan())
+            self.stale(names)
+            self.settled(names)
+            self.assertEqual(read(self.capture(), (46, 65, 35))["block"], "minecraft:smooth_stone")
         self.road([[46, 64, 12], [46, 64, 40]])
         return capture
 
-    def join_planted_walk(self, order=None, moving=False, pair=False):
-        original = self.build_planted_walk(moving, pair)
+    def join_planted_walk(self, order=None, moving=False, pair=False, applied=True, settle=True):
+        original = self.build_planted_walk(moving, pair, applied)
         at = (46, 65, 35)
         names = ["lane", "west"]
         if order:
@@ -1052,18 +1053,22 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         else:
             self.stale(names)
         cells, claims = handover(self.payloads("west")[0])
-        self.assertEqual(cells[at], (1, ("minecraft:smooth_stone", {}), ("minecraft:air", {})))
+        other, foreign = handover(self.payloads("lane")[0])
+        if not applied:
+            cells, other = other, cells
+        before = read(self.capture(), at)
+        self.assertEqual(cells[at], (1, (before["block"], before["properties"]), ("minecraft:air", {})))
         plant = read(original, at)
         self.assertEqual(claims[at], (0, (plant["block"], plant["properties"])))
-        other, foreign = handover(self.payloads("lane")[0])
         self.assertNotIn(at, other)
         self.assertNotIn(at, foreign)
         path = self.plan()
         self.assertEqual(sum(tuple(cell["at"]) == at for cell in planned_cells(path)), 1)
         self.build(path)
         self.assertEqual(read(self.capture(), at)["block"], "minecraft:air")
-        self.stale(names)
-        self.settled(names)
+        if settle:
+            self.stale(names)
+            self.settled(names)
         self.road([[40, 64, 12], [40, 64, 40]])
         self.stale(names)
         self.build(self.plan())
@@ -1086,6 +1091,12 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
 
     def test_move_lane_over_tall_grass_under_a_walk(self):
         self.join_planted_walk(moving=True, pair=True)
+
+    def test_move_lane_away_immediately_after_build(self):
+        self.join_planted_walk(settle=False)
+
+    def test_lane_joins_an_unbuilt_raised_walk_over_tall_grass(self):
+        self.join_planted_walk(pair=True, applied=False)
 
     def test_a_player_block_over_the_lane_stops_the_plant_clear(self):
         self.build_planted_walk()
@@ -1204,17 +1215,24 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             "{ name = path use = walk width = 1 up = 1 paint = sidewalk }] }\n")
         self.return_shared_plant("border", [])
 
-    def return_shared_plant(self, kind, warnings):
+    def test_unbuilt_plant_clear_lane_first(self):
+        self.return_shared_plant("std_lane", [], ["lane", "west"])
+
+    def test_unbuilt_plant_clear_keeper_first(self):
+        self.return_shared_plant("std_lane", [], ["west", "lane"])
+
+    def return_shared_plant(self, kind, warnings, unbuilt_order=None):
         capture = self.capture()
         put(capture, (40, 65, 37), "tall_grass", half="lower")
         put(capture, (40, 66, 37), "tall_grass", half="upper")
         self.save(capture)
         self.road([[16, 65, 40], [64, 65, 40]], 7, kind, name="west")
         self.solve("west")
-        self.build(self.plan())
+        if not unbuilt_order:
+            self.build(self.plan())
         self.road([[40, 65, 12], [40, 65, 40]])
-        self.solve()
-        self.solve("west")
+        for name in unbuilt_order or ["lane", "west"]:
+            self.solve(name)
         self.build(self.plan(warnings))
         self.assertEqual(read(self.capture(), (40, 66, 37))["block"], "minecraft:air")
         self.road([], name="west", extra="remove = yes")

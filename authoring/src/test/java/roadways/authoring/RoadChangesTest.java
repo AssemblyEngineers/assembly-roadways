@@ -58,6 +58,19 @@ final class RoadChangesTest {
   }
 
   @Test
+  void aKeeperCanRaiseItsClearedWalkBeforeTheAirGuardIsRecorded() {
+    var grass = new BlockState("minecraft:grass", Map.of());
+    var clear = new Witness(KEEPER, KEEPER, grass, AIR, STONE, null, null, null, null, false);
+    assertTrue(RoadHandover.pairedClear(clear, lower(STONE), BASE));
+    assertFalse(RoadHandover.pairedClear(clear, lower(STONE), null));
+    var wet = new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true"));
+    var flooded = new Witness(KEEPER, KEEPER, grass, AIR, wet, null, null, null, null, false);
+    assertFalse(RoadHandover.pairedClear(flooded, lower(STONE), BASE));
+    var foreign = new Witness(KEEPER, WRITER, grass, AIR, STONE, null, null, null, null, false);
+    assertFalse(RoadHandover.pairedClear(foreign, lower(STONE), BASE));
+  }
+
+  @Test
   void onlyDrySinglePlantsOrMatchingPairsCanStayUnderClearance() {
     var base = lower(STONE);
     assertTrue(RoadHandover.clearancePlant(new BlockState("minecraft:grass", Map.of()), base));

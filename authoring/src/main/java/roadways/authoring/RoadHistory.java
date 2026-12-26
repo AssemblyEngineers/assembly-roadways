@@ -362,7 +362,7 @@ final class RoadHistory {
 
   /// Use the same meeting decisions as the deck, including the other roads at a withdrawn column.
   RoadHandover meetings(RoadMeetings meetings, List<Element> types, int clearance) {
-    handover = new RoadHandover(participants, catalog, ground, full, meetings, types, clearance);
+    handover = new RoadHandover(participants, catalog, ground, this, meetings, types, clearance);
     return handover;
   }
 

@@ -46,18 +46,18 @@ final class RoadHandover {
       Participants participants,
       GroundCatalog catalog,
       GroundFile ground,
-      GroundHistory full,
+      RoadHistory history,
       RoadMeetings meetings,
       List<Element> types,
       int clearance) {
     this.catalog = catalog;
     this.ground = ground;
-    this.full = full;
+    full = history.full();
     road = participants.target();
     subject = new Name(participants.junction() ? "at" : "line");
     var relevant = relevantPositions(meetings);
     coverage = meetings.coverage(relevant, clearance, clearances);
-    retainPlantClears(relevant);
+    retainPlantClears(relevant, history);
     active.addAll(meetings.activeJunctions());
     if (meetings.deck() != null) {
       active.add(road);
@@ -119,18 +119,29 @@ final class RoadHandover {
   }
 
   /// An upper half held clear belongs to the continuing lower placement, even before apply.
-  private void retainPlantClears(Set<Position> relevant) {
+  private void retainPlantClears(Set<Position> relevant, RoadHistory history) {
     for (var at : relevant) {
       var entry = catalog.entries.get(at);
-      if (clearances.containsKey(at)
-          || entry.holding() != 0
-          || !entry.target().block().equals("minecraft:air")
-          || !ground.original(at).property("half", "").equals("upper")) {
+      var original = ground.original(at);
+      if (entry.holding() != 0 || !original.property("half", "").equals("upper")) {
         continue;
       }
-      var below = new Position(at.x(), at.y() - 1, at.z());
+      var below = below(at);
       var winner = coverage.get(below);
-      if (winner != null) {
+      if (winner == null) {
+        continue;
+      }
+      // A proposed raise over a standing pair has yet to displace the plant. The winning
+      // lower placement must clear the matching top in the same guarded edit.
+      var guard = ground.write(at).witness();
+      boolean standingPair =
+          guard.equals(original)
+              && original.equals(history.captured(at))
+              && ground.write(below).witness().equals(ground.original(below))
+              && plantPair(original, ground.original(below))
+              && ground.original(below).equals(history.captured(below));
+      boolean clear = entry.target().block().equals("minecraft:air");
+      if (standingPair || clear && (!clearances.containsKey(at) || guard.equals(entry.target()))) {
         coverage.putIfAbsent(at, winner);
       }
     }
@@ -374,8 +385,8 @@ final class RoadHandover {
         && base.predecessor().equals(lower.target());
   }
 
-  /// A held clear has no debt, transfer or observed builder. Its prior guard may show the original
-  /// plant on the first solve or the same clear on a later solve.
+  /// A held clear has no debt, transfer or observed builder. A keeper can also have just cleared
+  /// its own raised layer. The next solve can see air before a second solve records that guard.
   private static boolean heldClear(RoadMeeting.Witness upper) {
     return upper != null
         && !upper.retired()
@@ -385,7 +396,11 @@ final class RoadHandover {
         && upper.applied() == null
         && upper.target().block().equals("minecraft:air")
         && upper.target().properties().isEmpty()
-        && (upper.target().equals(upper.witnessed()) || upper.original().equals(upper.witnessed()));
+        && (upper.target().equals(upper.witnessed())
+            || upper.original().equals(upper.witnessed())
+            || upper.writer().equals(upper.keeper())
+                && RoadMaterials.bearsLane(upper.witnessed())
+                && RoadCheck.waterLevel(upper.witnessed()) == null);
   }
 
   private static boolean plantPair(BlockState upper, BlockState lower) {
