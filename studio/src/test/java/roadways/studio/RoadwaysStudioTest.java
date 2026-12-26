@@ -451,6 +451,25 @@ class RoadwaysStudioTest {
   }
 
   @Test
+  void readsBothSolverRevisionsAndRefusesUnknownOnes() throws Exception {
+    String hex = Files.readString(Path.of("../docs/fixtures/v2/road/detail.hex"));
+    byte[] bytes = HexFormat.of().parseHex(hex.replaceAll("\\s+", ""));
+    var data = java.nio.ByteBuffer.wrap(bytes);
+    for (int revision : List.of(1, 2, 0, 3)) {
+      data.putInt(5, revision);
+      var checksum = new java.util.zip.CRC32();
+      checksum.update(bytes, 0, bytes.length - 4);
+      data.putInt(bytes.length - 4, (int) checksum.getValue());
+      if (revision == 1 || revision == 2) {
+        assertEquals(List.of(0, 1), RoadDetail.read(data.duplicate(), "lane").cornerStations());
+      } else {
+        org.junit.jupiter.api.Assertions.assertThrows(
+            IllegalArgumentException.class, () -> RoadDetail.read(data.duplicate(), "lane"));
+      }
+    }
+  }
+
+  @Test
   void readsVersionTwoIndicesAndChecksThemBeforeMeasuring() throws Exception {
     String hex = Files.readString(Path.of("../docs/fixtures/v2/road/detail.hex"));
     byte[] bytes = HexFormat.of().parseHex(hex.replaceAll("\\s+", ""));

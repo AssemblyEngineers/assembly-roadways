@@ -15,8 +15,8 @@ import org.assemblyengine.extension.api.space.Position;
 import urban_infrastructure.Solved;
 import urban_infrastructure.SteppedHeights;
 
-/// One road before meetings, terrain and structures. Stations follow travel order. Columns are
-/// unique in plan and follow the walked band's order, z then x, regardless of their height.
+/// One road before terrain and structures. Stations follow travel order. Columns are unique in plan
+/// and follow the walked band's order, z then x, regardless of their height.
 public final class RoadDeck {
   /// The uses of a strip, in the order declared by road_type.
   public enum Use {
@@ -32,7 +32,12 @@ public final class RoadDeck {
   /// The block at deck height, its nearest station and its walked offset. A step is the extra block
   /// above the strip's paint at the low side of a rise or fall.
   public record Column(
-      Position at, int station, long offset, Strip strip, Optional<Position> step) {}
+      Position at, int station, long offset, Strip strip, Optional<Position> step) {
+    /// Highest occupied layer, including the step when present.
+    public long top() {
+      return step.map(Position::y).orElse(at.y() + strip.up());
+    }
+  }
 
   /// A stop with the member and place that prevented the deck from being laid.
   public static final class Refusal extends RuntimeException {
@@ -71,6 +76,8 @@ public final class RoadDeck {
   private final List<Integer> cornerStations;
   private final List<Position> stations;
   private final List<Column> columns;
+  private final Map<Position, RoadMeetings.Decision> meetings;
+  private final List<Column> owned;
 
   private RoadDeck(Element road, Element type, RoadLine line, List<Strip> strips) {
     name = road.name();
@@ -97,6 +104,24 @@ public final class RoadDeck {
     var deck = new SteppedHeights.Deck(plan, nearest, width);
     stations = line.place(deck, width);
     columns = columns(line, band, nearest);
+    meetings = Map.of();
+    owned = columns;
+  }
+
+  private RoadDeck(RoadDeck bare, Map<Position, RoadMeetings.Decision> meetings) {
+    name = bare.name;
+    typeName = bare.typeName;
+    width = bare.width;
+    rank = bare.rank;
+    stepRole = bare.stepRole;
+    strips = bare.strips;
+    corners = bare.corners;
+    radii = bare.radii;
+    cornerStations = bare.cornerStations;
+    stations = bare.stations;
+    columns = bare.columns;
+    this.meetings = meetings;
+    owned = meetings.isEmpty() ? columns : columns.stream().filter(this::owns).toList();
   }
 
   /// Lays a road or a peer using only its members and the named type's members. The caller handles
@@ -157,6 +182,37 @@ public final class RoadDeck {
   /// The deck in plan order, including the outer strips and their steps.
   public List<Column> columns() {
     return columns;
+  }
+
+  /// Settle this road against the other roads' bare decks. All original columns remain available,
+  /// including losses. Only the returned deck carries the decisions.
+  ///
+  /// @throws Refusal if the heights conflict at a shared column
+  public RoadDeck meet(List<RoadDeck> peers, int clearance) {
+    var decisions = RoadMeetings.settle(this, peers, clearance);
+    return new RoadDeck(this, decisions);
+  }
+
+  /// The road that builds this column at its joining height.
+  public Name winner(Column column) {
+    var decision = meetings.get(column.at());
+    return decision == null ? name : decision.winner();
+  }
+
+  /// Whether this road supplies the deck, any raised layers and the pin.
+  public boolean owns(Column column) {
+    return winner(column).equals(name);
+  }
+
+  /// Whether a peer's drive strip meets this column and interrupts its marking.
+  public boolean crossed(Column column) {
+    var decision = meetings.get(column.at());
+    return decision != null && decision.crossed();
+  }
+
+  /// The columns this road builds, in the same plan order as the full deck.
+  public List<Column> ownedColumns() {
+    return owned;
   }
 
   /// Check the written corners, the complete deck, raised paint and steps against the site's

@@ -10,7 +10,7 @@ protections, queries and declared reads separately.
 | `detail` | AERD 1 and 2 | Roadways lowerer, solver and Studio |
 | `solved` | AEUI 4 | Urban Infrastructure's `HostSlots` and Roadways |
 | `formation` | AEFM 1, 2 or 3 | Earthworks |
-| `data/stores/roadways/ground.aer` | AERG 1 | Roadways solver |
+| `data/stores/roadways/ground.aer` | AERG 1 or 2 | Roadways solver |
 | `data/stores/roadways/ground.aeground` | AEGS 4, 5 or 6 | Earthworks' `GroundHistory` |
 
 Use `Solution` with `detail` as its primary member and `solved` and `formation` in `others`.
@@ -46,9 +46,10 @@ bytes. The writer reads back its answer before proposing it.
 ## Road detail, AERD 1 and 2
 
 Read the fields below in order. The first four bytes are ASCII `AERD`, followed by version
-byte 1 or 2 and solver revision integer 1. New solves write version 2. Version 1 is
-readable for history and lowering. The versions differ only in the corner station list
-and the resulting checksum. Advance the revision when a solver changes its answer
+byte 1 or 2 and solver revision integer 1 or 2. New solves write version 2, revision 2.
+Version 2 adds the corner station list and its checksum coverage. Revision 2 settles
+meetings. Read revision 1 for history and drawings. A plan requires revision 2 and
+treats revision 1 as stale. Advance the revision when a solver changes its answer
 for identical inputs. A different wire layout needs a new format version and a fixture.
 
 | Field | Encoding and meaning |
@@ -121,7 +122,10 @@ each column comes from the cells.
 Include every deck column, including losses, once. Use 0 for drive, 1 for edge and 2 for
 walk. The winner is the road itself for a column it builds. A lost column names the road
 or junction that won. A road passing overhead has its own column at its own height.
-The winner follows from members and types, independent of the kit or the store. A solver
+The winner follows from members and types, independent of the kit or the store. A
+lost column keeps the road's own station, height, use and strip, even if the winner's
+deck height differs by one. Where a peer's drive strip crosses a winning column,
+suppress the marking but keep the strip's own paint. A solver
 uses `Problem.peers` for roads and types and, when available, junctions. Peer names and
 member digests are recorded by the Engine. A peer supplies no files.
 
@@ -219,20 +223,21 @@ Check all three solved members against the Engine's payload limits and the store
 the Engine's 64 MiB file and 256 MiB total limits. A size refusal names the limit and
 suggests splitting the road or site.
 
-## Ground, AERG 1
+## Ground, AERG 1 and 2
 
 One history covers the component. Its active cells have one keeper each. A keeper remembers
 what was there first. The road entitled to place the current block is its writer. The two
 names may differ. The keeper keeps the claim and the writer owns the guarded write. The
 history covers each affected elevation, including an upper sidewalk layer or a railing.
 
-The catalog is ASCII `AERG`, version byte 1, then the following fields in order.
+The catalog is ASCII `AERG`, version byte 2, then the following fields in order.
+Read version 1 with the same layout except for the station lists described below.
 
 | Field | Encoding |
 | --- | --- |
 | Anchor | Blob of the last accepted `detail` payload that wrote this catalog |
 | Ground | Digest of the complete AEGS bytes |
-| Members | List of element name, detail digest, road digest, type's own digest, removal flag and footprint, in name order |
+| Members | List of element name, detail digest, road digest, type's own digest, removal flag, footprint and station evidence, in name order |
 | Survey | List of column, first bearing height and water flag, in x, z order |
 | Records | List of position, keeper name, optional last writer name, current target state, holding byte and transfer evidence |
 | End | CRC-32 |
@@ -252,9 +257,21 @@ digest and detail digest against the actual target's accepted detail before
 updating it. If the named type digest still matches the current type, also check
 the saved own digest against the named element's `digest()`. A changed named
 digest makes the old solution stale and the new row takes the new own digest.
-An empty footprint is evidence of an accepted withdrawal. A missing row is unknown.
-The anchor names one member
-and has that member's digest. The ground record is the complete AEGS history bound
+An empty footprint can mean a withdrawal or a road that lost every column. Use the
+removal flag to distinguish them. A missing row is unknown.
+
+In version 2, after the footprint, write a flag for known stations. For 1, write a
+list of the member's distinct station columns, sorted by signed x then z. Include
+stations on losses. A removed member has an empty list. Match the list against the
+accepted detail whenever it is available. Version 1 had no station evidence. For
+a member carried forward from version 1, use 0 and omit the list until its next
+solve. Treat its accepted footprint columns as possible station columns. Preserve
+existing surveys in those columns until the member solves. Require every known
+station to have a survey and every survey to belong to a known or possible station.
+For a member with unknown stations, check that every station in its available detail
+is inside the footprint and has a survey.
+
+The anchor names one member and has that member's digest. The ground record is the complete AEGS history bound
 to the anchor. Earthworks 0.1.4 chooses AEGS 4 for ordinary writes, 5
 when exact witnesses are needed and 6 when applied states are needed. Its header binds
 the anchor digest and the site height interval. Its original runs and write footprint
@@ -272,8 +289,9 @@ The survey remembers the ground first seen under each occupied station. Keep the
 height and whether the station was over water while any participant uses that column.
 The height uses the same sentinel as AERD. A new column is surveyed from the capture
 with original blocks substituted for earlier writes. Keep one row per station column
-across roads, including a lost station. Drop a row when no station uses it. This
-preserves the first ground even where an earthwork has filled a gap below the deck.
+across roads, including a lost station. Drop a row when no station uses it or could use
+it during an upgrade. This preserves the first ground even where an earthwork has filled
+a gap below the deck.
 The AEGS write footprint alone cannot recover an unmodified bearing cell. The prototype
 kept this evidence separately in `FoundGround`.
 
@@ -633,6 +651,7 @@ damaged payload refuses it before using any history. A lowerer reports stale inp
 through the Engine's stale-solution path and refuses malformed bytes before making forms.
 
 The [version 1 fixtures](fixtures/v1/README.md) give the exact payloads and store bytes.
+The [version 2 catalog fixture](fixtures/v2/ground/README.md) shows the station evidence.
 Read the positive set, swap either companion with different bytes, truncate each file,
 flip a bit in each checksum and remove each member and store file in turn. For a
 structurally invalid file with a correct checksum, reverse two column records and

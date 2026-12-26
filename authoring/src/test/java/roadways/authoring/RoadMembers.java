@@ -44,7 +44,7 @@ final class RoadMembers {
     return view(RecordValue.class, "strip", fields);
   }
 
-  private static Element element(String name, Map<String, ?> members) {
+  static Element element(String name, Map<String, ?> members) {
     return view(Element.class, name, members);
   }
 
@@ -64,7 +64,8 @@ final class RoadMembers {
                 case "has" -> members.containsKey(key);
                 case "count" -> ((List<?>) value).size();
                 case "record" -> ((List<?>) value).get((int) args[1]);
-                case "positions", "integers", "integer", "choice", "number", "name" -> value;
+                case "positions", "integers", "integer", "choice", "number", "name", "element" ->
+                    value;
                 default -> throw new AssertionError("Unexpected member read " + method);
               };
             }));

@@ -40,7 +40,7 @@ import roadways.RoadForms;
 import roadways.authoring.RoadHistory.Survey;
 import urban_infrastructure.authoring.SolvedWriter;
 
-/// Version 1 fixtures through Earthworks' public history and the private store protocol.
+/// Version 1 and 2 fixtures through Earthworks' public history and the private store protocol.
 final class RoadHistoryTest {
   private static final BlockState DIRT = new BlockState("minecraft:dirt", Map.of());
   private static final BlockState STONE = new BlockState("minecraft:stone", Map.of());
@@ -74,7 +74,11 @@ final class RoadHistoryTest {
     var saved = history.save(fixture("detail"), Map.of(FIRST, DRY, SECOND, DRY));
     assertEquals(2, saved.size());
     for (StoreFile file : saved) {
-      assertEquals(fixture(file.name().path()), file.data());
+      var expected =
+          file.name().path().equals("ground.aer")
+              ? fixture("v2/ground", "ground.aer")
+              : fixture(file.name().path());
+      assertEquals(expected, file.data());
     }
 
     load();
@@ -90,6 +94,57 @@ final class RoadHistoryTest {
       assertEquals(Formation.Holding.GIVING_BACK, claim.holding());
       assertEquals(DIRT, claim.original());
     }
+  }
+
+  @Test
+  void upgradesACatalogWithoutInventingStationsForLegacyMembers() throws IOException {
+    load();
+    var ground = files.get("ground.aeground");
+    var legacy = GroundCatalog.read(files.get("ground.aer"), ground);
+    assertNull(legacy.members.get("lane").stations());
+    files.put("ground.aer", legacy.encode(ground));
+    var upgraded = GroundCatalog.read(files.get("ground.aer"), ground);
+    assertNull(upgraded.members.get("lane").stations());
+    assertEquals(legacy.surveys, upgraded.surveys);
+
+    var history = open();
+    var selected = history.select(CELLS);
+    CELLS.forEach(at -> selected.write(at, STONE));
+    selected.finish();
+    history.claims();
+    history
+        .save(fixture("detail"), Map.of(FIRST, DRY, SECOND, DRY))
+        .forEach(file -> files.put(file.name().path(), file.data()));
+    assertEquals(fixture("v2/ground", "ground.aer"), files.get("ground.aer"));
+    assertEquals(Optional.of(DRY), open().survey(FIRST));
+  }
+
+  @Test
+  void refusesMissingOrInconsistentStationEvidence() throws IOException {
+    load();
+    var ground = files.get("ground.aeground");
+    var catalog = GroundCatalog.read(fixture("v2/ground", "ground.aer"), ground);
+    var member = catalog.members.get("lane");
+    assertEquals(List.of(FIRST, SECOND), member.stations());
+
+    catalog.surveys.remove(FIRST);
+    files.put("ground.aer", catalog.encode(ground));
+    assertThrows(IllegalArgumentException.class, this::open);
+
+    catalog.surveys.put(FIRST, DRY);
+    var wrong = new Position(0, 0, 1);
+    catalog.surveys.put(wrong, DRY);
+    catalog.members.put(
+        "lane",
+        new GroundCatalog.Member(
+            member.detail(),
+            member.road(),
+            member.type(),
+            false,
+            CELLS,
+            List.of(FIRST, wrong, SECOND)));
+    files.put("ground.aer", catalog.encode(ground));
+    assertThrows(IllegalArgumentException.class, this::open);
   }
 
   @Test
@@ -239,7 +294,8 @@ final class RoadHistoryTest {
     var added = GroundFile.read(west.encode(catalog.anchor).data(), catalog.anchor);
     var merged = accepted.merge(Set.of(at), added).encode(catalog.anchor);
     var member =
-        new GroundCatalog.Member(new byte[32], new byte[32], new byte[32], false, List.of(at));
+        new GroundCatalog.Member(
+            new byte[32], new byte[32], new byte[32], false, List.of(at), null);
     catalog.members.put(other.text(), member);
     catalog.entries.put(at, new GroundCatalog.Entry(other, other, bricks, 0));
     catalog.surveys.put(at, new Survey(0, true));
@@ -322,7 +378,11 @@ final class RoadHistoryTest {
   }
 
   private static ByteBuffer fixture(String name) throws IOException {
-    var path = Path.of("..", "docs", "fixtures", "v1", name + ".hex");
+    return fixture("v1", name);
+  }
+
+  private static ByteBuffer fixture(String version, String name) throws IOException {
+    var path = Path.of("..", "docs", "fixtures", version, name + ".hex");
     return ByteBuffer.wrap(HexFormat.of().parseHex(Files.readString(path).replaceAll("\\s", "")));
   }
 

@@ -80,7 +80,7 @@ final class RoadGround {
   /// Count from the column the finished history will retain. A newly occupied elevation may record
   /// a new original in that column, even when the previous road had a different layer.
   void measure(RoadDeck deck) {
-    for (var column : deck.columns()) {
+    for (var column : deck.ownedColumns()) {
       Position at = column.at();
       Survey found = stations.get(at);
       if (found == null) {

@@ -1,5 +1,6 @@
 package roadways.authoring;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.StringJoiner;
 import org.assemblyengine.extension.api.Name;
@@ -36,10 +37,14 @@ final class RoadSummary {
       summary.append(" Needs an earthwork.");
     }
 
+    var surviving = new HashSet<Name>();
+    for (var column : deck.ownedColumns()) {
+      surviving.add(column.strip().name());
+    }
     if (!slots.isEmpty()) {
       var names = new StringJoiner(", ");
       for (var slot : slots) {
-        names.add(slot.text());
+        names.add(surviving.contains(slot) ? slot.text() : slot.text() + " (no " + slot.text() + " section survives)");
       }
       summary
           .append(" Empty fixture slots on ")

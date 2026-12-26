@@ -24,6 +24,7 @@ import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
+import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.RoadDetail;
 import roadways.RoadForms;
@@ -61,14 +62,15 @@ final class RoadSolver implements Solver {
 
   private Outcome propose(Problem problem, Job job) throws LoweringRefusal {
     Element road = problem.element();
-    Element type = problem.named(road.element(TYPE));
-    if (problem.peers(new Name("road_type")).stream()
-        .noneMatch(peer -> peer.name().equals(type.name()))) {
+    Name typeName = road.element(TYPE);
+    List<Element> types = problem.peers(new Name("road_type"));
+    if (types.stream().noneMatch(peer -> peer.name().equals(typeName))) {
       throw new RoadDeck.Refusal(
           new StopSubject(road.name(), TYPE),
           problem.bounds(),
-          type.name().text() + " must be a road_type.");
+          typeName.text() + " must be a road_type.");
     }
+    Element type = problem.named(typeName);
 
     int side = road.setting(new Name("drive_on")).choiceOrDefault();
     long fill = limit(problem, "max_fill");
@@ -82,7 +84,12 @@ final class RoadSolver implements Solver {
     }
     ByteBuffer settings = RoadFiles.settings(side, fill, cut, (int) clearance);
     boolean removed = road.has(REMOVE) && road.choice(REMOVE) == 1;
-    RoadDeck deck = removed ? null : deck(problem, type);
+    var meetings =
+        removed
+            ? null
+            : RoadMeetings.read(
+                problem, deck(road, type, problem.bounds()), types, (int) clearance);
+    RoadDeck deck = meetings == null ? null : meetings.deck();
     var history = RoadHistory.open(problem, type, NaturalGround.vegetation());
     var ground = new RoadGround(problem, history, fill, cut);
     ground.survey(deck, job);
@@ -151,10 +158,8 @@ final class RoadSolver implements Solver {
   }
 
   /// Check the site and the wire range before expanding the walked band or raised strips.
-  private static RoadDeck deck(Problem problem, Element type) {
-    Element road = problem.element();
+  static RoadDeck deck(Element road, Element type, Box bounds) {
     var width = new Name("width");
-    var bounds = problem.bounds();
     long span =
         Math.max(bounds.max().x() - bounds.min().x(), bounds.max().z() - bounds.min().z()) + 1;
     if (road.integer(width) > span) {
@@ -174,10 +179,11 @@ final class RoadSolver implements Solver {
 
     var deck = RoadDeck.lay(road, type);
     deck.requireWithin(bounds);
+    RoadSurface.validateMarks(type, deck);
     long cells = 0;
     for (var column : deck.columns()) {
       Position at = column.at();
-      long top = column.step().map(Position::y).orElse(at.y() + column.strip().up());
+      long top = column.top();
       if (at.y() <= bounds.min().y()
           || at.y() < Solved.MIN_HEIGHT
           || top > Solved.MAX_HEIGHT
@@ -218,9 +224,9 @@ final class RoadSolver implements Solver {
   private static ByteBuffer formation(RoadDeck deck, List<Formation.Claim> claims, int clear) {
     var builder = Formation.builder();
     if (deck != null) {
-      for (var column : deck.columns()) {
+      for (var column : deck.ownedColumns()) {
         Position at = column.at();
-        long top = column.step().map(Position::y).orElse(at.y() + column.strip().up());
+        long top = column.top();
         builder.column(
             Math.toIntExact(at.x()),
             Math.toIntExact(at.z()),

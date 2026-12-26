@@ -11,6 +11,9 @@ import org.assemblyengine.extension.api.space.Position;
 
 /// The checked AERD 1 or 2 payload, shared by the lowerer and authoring worker.
 public final class RoadDetail {
+  /// The current solver revision. Earlier details remain readable for ground history.
+  public static final int REVISION = 2;
+
   /// The three implicit solution members.
   public static final Name DETAIL = new Name("detail");
 
@@ -245,6 +248,7 @@ public final class RoadDetail {
     }
   }
 
+  private final int revision;
   private final Name name;
   private final boolean removed;
   final int version;
@@ -273,8 +277,12 @@ public final class RoadDetail {
       throw RoadWire.broken("AERD magic");
     }
     version = wire.choice(2);
-    if (version == 0 || wire.word() != 1) {
+    if (version == 0) {
       throw RoadWire.broken("AERD version");
+    }
+    revision = wire.word();
+    if (revision < 1 || revision > REVISION) {
+      throw RoadWire.broken("solver revision");
     }
     if (!wire.name().text().equals("road")) {
       throw RoadWire.broken("kind");
@@ -309,6 +317,9 @@ public final class RoadDetail {
   /// Compare the inputs available to the lowerer. The authoring worker also verifies the settings
   /// digest and the foreign clearance, which is tracked as a solver setting read.
   void requireCurrent(Element road) throws LoweringRefusal {
+    if (revision != REVISION) {
+      throw new LoweringRefusal("stale_solution");
+    }
     if (!name.equals(road.name())
         || removed != (road.has(REMOVE) && road.choice(REMOVE) == 1)
         || !same(roadDigest, road.digest())
@@ -319,6 +330,10 @@ public final class RoadDetail {
       throw new LoweringRefusal("stale_solution");
     }
     requireCornerCount(road);
+    requireSettings(road);
+  }
+
+  private void requireSettings(Element road) throws LoweringRefusal {
     if (road.has(FOLLOWS) != (followsDigest != null)
         || followsDigest != null && !same(followsDigest, road.digestOf(FOLLOWS))) {
       throw new LoweringRefusal("stale_solution");

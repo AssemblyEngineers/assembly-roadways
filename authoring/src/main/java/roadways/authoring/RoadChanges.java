@@ -5,6 +5,7 @@ import earthworks.authoring.NaturalGround;
 import earthworks.authoring.VanillaTraits;
 import earthworks.authoring.VegetationClearing;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -80,6 +81,9 @@ final class RoadChanges {
               guard.predecessor(),
               targets.get(at)));
     }
+    if (deck != null && !changes.restorations().isEmpty()) {
+      checkLosses(deck, changes.restorations());
+    }
     for (var restore : changes.restorations()) {
       var at = restore.cell();
       if (writes.put(at, new Write(2, "restore", restore.predecessor(), restore.original()))
@@ -89,12 +93,38 @@ final class RoadChanges {
     }
   }
 
+  /// A built loss needs a handover. Until that is available, a keeper cannot offer a restoration in
+  /// the same column as the winning road, even if the other solver has yet to run.
+  private void checkLosses(RoadDeck deck, List<GroundHistory.Restoration> restorations) {
+    var losses = new HashMap<Position, Name>();
+    for (var column : deck.columns()) {
+      if (!deck.owns(column)) {
+        losses.put(GroundWire.column(column.at()), deck.winner(column));
+      }
+    }
+    for (var restore : restorations) {
+      var at = restore.cell();
+      var winner = losses.get(GroundWire.column(at));
+      if (winner != null) {
+        throw stop(
+            at,
+            "Road "
+                + deck.name().text()
+                + " holds ground at "
+                + at
+                + " now won by "
+                + winner.text()
+                + ". This meeting needs a handover before restoring the ground.");
+      }
+    }
+  }
+
   /// A road must have room for all its layers and the space above them. A built obstruction in that
   /// space cannot be cut away by an earthwork. The road's own old layer can be retired.
   private void findRoom(RoadDeck deck, int clearance) {
-    for (var column : deck.columns()) {
+    for (var column : deck.ownedColumns()) {
       Position at = column.at();
-      long top = column.step().map(Position::y).orElse(at.y() + column.strip().up());
+      long top = column.top();
       long highest = Math.min(problem.bounds().max().y(), top + clearance);
       for (long y = at.y(); y <= highest; y++) {
         room.add(new Position(at.x(), y, at.z()));

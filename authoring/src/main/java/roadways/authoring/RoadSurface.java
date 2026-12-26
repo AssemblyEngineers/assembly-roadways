@@ -18,7 +18,7 @@ import roadways.authoring.RoadDeck.Column;
 import roadways.authoring.RoadDeck.Refusal;
 import roadways.authoring.RoadDeck.Strip;
 
-/// Resolves the road's kit against its type and paints a laid deck, before meetings and carriers.
+/// Resolves the road's kit against its type and paints the columns that survive meetings.
 public final class RoadSurface {
   /// The road's optional kit, including the registered default when omitted.
   public static final Member KIT = Member.optional(Member.kitFile(new Name("kit")));
@@ -47,7 +47,7 @@ public final class RoadSurface {
   private final RoadDeck deck;
   private final Kit kit;
   private final Position start;
-  private final Map<Long, List<Mark>> marks = new HashMap<>();
+  private Map<Long, List<Mark>> marks;
 
   private RoadSurface(Element road, RoadDeck deck) {
     this.deck = deck;
@@ -67,20 +67,39 @@ public final class RoadSurface {
 
   /// Resolve every role before laying the first column, including hidden and unused markings.
   private void resolve(Element type) {
-    var strips = new HashMap<Name, Strip>();
     for (Strip strip : deck.strips()) {
       require(strip.paint());
-      strips.put(strip.name(), strip);
     }
     require(deck.stepRole());
     require(type.has(RAILING) ? type.name(RAILING) : RAILING);
 
+    marks = readMarks(type, deck);
     if (type.has(LINES)) {
       for (int i = 0; i < type.count(LINES); i++) {
-        RecordValue row = type.record(LINES, i);
-        mark(type, i, row, strips.get(row.name(ON_STRIP)));
+        require(type.record(LINES, i).name(PAINT));
       }
     }
+  }
+
+  /// A peer's marking geometry can be checked without reading its kit or any other file.
+  static void validateMarks(Element type, RoadDeck deck) {
+    readMarks(type, deck);
+  }
+
+  private static Map<Long, List<Mark>> readMarks(Element type, RoadDeck deck) {
+    var marks = new HashMap<Long, List<Mark>>();
+    if (!type.has(LINES)) {
+      return marks;
+    }
+    var strips = new HashMap<Name, Strip>();
+    for (Strip strip : deck.strips()) {
+      strips.put(strip.name(), strip);
+    }
+    for (int i = 0; i < type.count(LINES); i++) {
+      RecordValue row = type.record(LINES, i);
+      mark(type, i, row, strips.get(row.name(ON_STRIP)), deck.corners().getFirst(), marks);
+    }
+    return marks;
   }
 
   private void require(Name role) {
@@ -93,30 +112,36 @@ public final class RoadSurface {
   }
 
   /// Store the markings by walked offset. Each offset belongs to exactly one strip.
-  private void mark(Element type, int index, RecordValue row, Strip strip) {
+  private static void mark(
+      Element type,
+      int index,
+      RecordValue row,
+      Strip strip,
+      Position start,
+      Map<Long, List<Mark>> marks) {
     if (strip == null) {
-      throw invalid(type, index, ON_STRIP, "Unknown strip " + row.name(ON_STRIP).text() + ".");
+      throw invalid(
+          type, start, index, ON_STRIP, "Unknown strip " + row.name(ON_STRIP).text() + ".");
     }
     Rational at = row.number(AT);
     if (at.numerator() < 0 || at.numerator() > at.denominator()) {
-      throw invalid(type, index, AT, "The fraction at must be between 0 and 1.");
+      throw invalid(type, start, index, AT, "The fraction at must be between 0 and 1.");
     }
     long on = row.has(ON) ? row.integer(ON) : 1;
     long off = row.has(OFF) ? row.integer(OFF) : 0;
     if (on < 1) {
-      throw invalid(type, index, ON, "The painted length on must be at least 1.");
+      throw invalid(type, start, index, ON, "The painted length on must be at least 1.");
     }
     if (off < 0) {
-      throw invalid(type, index, OFF, "The gap length off must be at least 0.");
+      throw invalid(type, start, index, OFF, "The gap length off must be at least 0.");
     }
 
     Name paint = row.name(PAINT);
-    require(paint);
     long offset = strip.offset() + across(at, strip.width());
     marks.computeIfAbsent(offset, _ -> new ArrayList<>()).add(new Mark(paint, on, off));
   }
 
-  private Refusal invalid(Element type, int row, Name field, String reason) {
+  private static Refusal invalid(Element type, Position start, int row, Name field, String reason) {
     return new Refusal(
         new StopSubject(type.name(), LINES, row, field),
         start,
@@ -135,7 +160,7 @@ public final class RoadSurface {
 
   private List<Cell> cells() {
     var cells = new ArrayList<Cell>();
-    for (Column column : deck.columns()) {
+    for (Column column : deck.ownedColumns()) {
       Position at = column.at();
       Strip strip = column.strip();
       for (long up = 0; up < strip.up(); up++) {
@@ -152,6 +177,9 @@ public final class RoadSurface {
   /// The last active marking wins. The pattern counts stations even where an offset is absent.
   private Name visible(Column column) {
     Name role = column.strip().paint();
+    if (deck.crossed(column)) {
+      return role;
+    }
     for (Mark mark : marks.getOrDefault(column.offset(), List.of())) {
       if (mark.covers(column.station())) {
         role = mark.paint();

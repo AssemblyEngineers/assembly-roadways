@@ -37,7 +37,9 @@ at stations 0 and 1. The other four blocks are explicit. Read the formation with
 For the ground, give `GroundHistory.open` the detail and the saved AEGS file at the
 stated bounds. Each deck position must return `minecraft:dirt` from `originalBlock`.
 To reproduce the file, begin with neither payload nor store. Write the six stone
-cells over the capture, finish and encode against the detail. Compare every byte.
+cells over the capture, finish and encode against the detail. Compare every byte
+of the AEGS file. The current writer saves the [version 2 catalog](../v2/ground/README.md)
+with the same anchor and history. Use the version 1 catalog to test reading and migration.
 
 ### Slot cases on paper
 
