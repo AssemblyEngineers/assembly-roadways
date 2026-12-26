@@ -1,0 +1,376 @@
+package roadways.authoring;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static roadways.authoring.InterchangeFixture.AT;
+import static roadways.authoring.InterchangeFixture.BACKWARD;
+import static roadways.authoring.InterchangeFixture.CLEARANCE;
+import static roadways.authoring.InterchangeFixture.DIRECT;
+import static roadways.authoring.InterchangeFixture.FIRST;
+import static roadways.authoring.InterchangeFixture.FORWARD;
+import static roadways.authoring.InterchangeFixture.LOOP;
+import static roadways.authoring.InterchangeFixture.MIN_RADIUS;
+import static roadways.authoring.InterchangeFixture.OVER;
+import static roadways.authoring.InterchangeFixture.SECOND;
+import static roadways.authoring.InterchangeFixture.SITE;
+import static roadways.authoring.InterchangeFixture.WIDTH;
+import static roadways.authoring.InterchangeFixture.clover;
+import static roadways.authoring.InterchangeFixture.crossing;
+import static roadways.authoring.InterchangeFixture.direct;
+import static roadways.authoring.InterchangeFixture.move;
+import static roadways.authoring.InterchangeFixture.pattern;
+import static roadways.authoring.InterchangeFixture.ramp;
+import static roadways.authoring.InterchangeFixture.road;
+import static roadways.authoring.InterchangeFixture.solve;
+import static roadways.authoring.InterchangeFixture.trumpet;
+import static roadways.authoring.InterchangeFixture.type;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
+import org.assemblyengine.extension.api.RecordValue;
+import org.assemblyengine.extension.api.space.Position;
+import org.junit.jupiter.api.Test;
+import roadways.authoring.InterchangeGeometry.Turn;
+import roadways.authoring.RoadDeck.Column;
+
+/// Re-lay the written ramps as ordinary roads. Use the independent road footprint and walk, with
+/// the actual steps and strips, to check the planner's answer.
+final class InterchangeGeometryTest {
+  @Test
+  void diamondAtRightAngles() {
+    check("diamond-90", crossing(false, false), pattern(direct()), true);
+  }
+
+  @Test
+  void diamondOnASlant() {
+    check("diamond-60", crossing(true, false), pattern(direct()), true);
+  }
+
+  @Test
+  void trumpetAtRightAngles() {
+    check("trumpet-90", crossing(false, true), trumpet(), true);
+  }
+
+  @Test
+  void trumpetOnASlant() {
+    check("trumpet-60", crossing(true, true), trumpet(), true);
+  }
+
+  @Test
+  void cloverAtRightAngles() {
+    check("clover-90", crossing(false, false), clover(), true);
+  }
+
+  @Test
+  void cloverOnASlant() {
+    check("clover-60", crossing(true, false), clover(), true);
+  }
+
+  @Test
+  void followsTheTrafficSideWithTheSameTurnNames() {
+    var roads = crossing(false, false);
+    var moves = pattern(List.of(direct().getFirst()));
+    var right = check("right", roads, moves, true).getFirst();
+    var left = check("left", roads, moves, false).getFirst();
+    assertTrue(right.corners().getFirst().z() > 0);
+    assertTrue(left.corners().getFirst().z() < 0);
+  }
+
+  @Test
+  void crossesOnARoundedParent() {
+    var bend =
+        road(
+            "curving",
+            13,
+            List.of(
+                new Position(-800, 72, -400), new Position(0, 72, 0), new Position(800, 72, -400)),
+            460L);
+    var cross = crossing(false, false).getLast();
+    var at = bend.stations().stream().filter(p -> p.x() == 0).findFirst().orElseThrow();
+    var roads = List.of(bend, cross);
+    var moves = pattern(direct());
+    var turns =
+        InterchangeGeometry.plan(
+            roads, new Position(0, 64, at.z()), moves, ramp(), WIDTH, true, CLEARANCE, SITE);
+    verify("bend", roads, moves, true, turns);
+    assertTrue(turns.getFirst().corners().getFirst().z() < at.z());
+  }
+
+  @Test
+  void followsTheWrittenDirectionsOfThePairedCarriageways() {
+    var roads =
+        List.of(
+            road("east", 9, List.of(new Position(-900, 72, 10), new Position(900, 72, 10))),
+            road("south", 9, List.of(new Position(-10, 64, -900), new Position(-10, 64, 900))),
+            road("west", 9, List.of(new Position(900, 72, -10), new Position(-900, 72, -10))),
+            road("north", 9, List.of(new Position(10, 64, 900), new Position(10, 64, -900))));
+    var moves = pattern(List.of(direct().getFirst(), direct().get(2)));
+    check("four", roads, moves, true);
+    check("divided_clover", roads, clover(), true);
+    check(
+        "three",
+        List.of(roads.getFirst(), crossing(false, false).getLast(), roads.get(2)),
+        moves,
+        true);
+  }
+
+  @Test
+  void namesAndOrderDoNotSelectTheGeometry() {
+    var roads = crossing(false, false);
+    var changed = new ArrayList<>(direct());
+    changed.set(0, move("renamed", FIRST, FORWARD, FORWARD, DIRECT, 0));
+    var original = solve(roads, pattern(direct()), true).getFirst();
+    var renamed = solve(roads, pattern(changed.reversed()), true).getLast();
+    assertEquals(original.corners(), renamed.corners());
+    assertEquals(original.radii(), renamed.radii());
+  }
+
+  @Test
+  void cannotUseASecondCircuitForMoreClimb() {
+    var moves = pattern(List.of(move("spiral", FIRST, FORWARD, BACKWARD, LOOP, 0)));
+    var roads = crossing(false, false);
+    var stop =
+        assertThrows(
+            InterchangeGeometry.Stop.class,
+            () ->
+                InterchangeGeometry.plan(
+                    roads,
+                    AT,
+                    moves,
+                    type(16, new Rational(1, 10000)),
+                    WIDTH,
+                    true,
+                    CLEARANCE,
+                    SITE));
+    assertTrue(stop.getMessage().contains("spiral"));
+    assertTrue(stop.getMessage().contains("max_grade"));
+    assertTrue(stop.getMessage().contains("stations"));
+  }
+
+  @Test
+  void twoFlyoversPassAtDistinctLevels() {
+    var pattern =
+        pattern(
+            List.of(
+                move("higher", SECOND, FORWARD, FORWARD, OVER, Long.MAX_VALUE),
+                move("lower", FIRST, FORWARD, BACKWARD, OVER, Long.MIN_VALUE)));
+    var turns = check("two_levels", crossing(false, false), pattern, true);
+    assertTrue(turns.getFirst().corners().get(3).y() > turns.getLast().corners().get(3).y());
+  }
+
+  @Test
+  void flyoversAtTheSameLevelSweepPastOneAnother() {
+    var pattern =
+        pattern(
+            List.of(
+                move("east", SECOND, FORWARD, FORWARD, OVER, 1),
+                move("north", FIRST, FORWARD, BACKWARD, OVER, 1),
+                move("west", SECOND, BACKWARD, BACKWARD, OVER, 1),
+                move("south", FIRST, BACKWARD, FORWARD, OVER, 1)));
+    check("sweep", crossing(false, false), pattern, true);
+    var all = new ArrayList<>(direct());
+    for (int i = 0; i < pattern.count(new Name("moves")); i++) {
+      all.add(pattern.record(new Name("moves"), i));
+    }
+    check("sweep_with_outer_arms", crossing(false, false), pattern(all), true);
+  }
+
+  @Test
+  void fourDirectTurnsAndFourFlyoversUseTheAvailableLevels() {
+    var moves = new ArrayList<>(direct());
+    moves.add(move("east_to_north", FIRST, FORWARD, BACKWARD, OVER, 1));
+    moves.add(move("west_to_south", FIRST, BACKWARD, FORWARD, OVER, 1));
+    moves.add(move("south_to_east", SECOND, FORWARD, FORWARD, OVER, 2));
+    moves.add(move("north_to_west", SECOND, BACKWARD, BACKWARD, OVER, 2));
+    check("two_layers", crossing(false, false), pattern(moves), true);
+  }
+
+  @Test
+  void mirroredLoopUsesTheOtherSideOfTheRoad() {
+    var pattern = pattern(List.of(move("north", FIRST, FORWARD, FORWARD, LOOP, 0)));
+    check("mirrored", crossing(false, false), pattern, false);
+  }
+
+  @Test
+  void aGentlerGradeCanNeedALongerSingleLoop() {
+    var roads = crossing(false, false);
+    var moves = pattern(List.of(move("long", FIRST, FORWARD, BACKWARD, LOOP, 0)));
+    var shortTurn = solve(roads, moves, true).getFirst();
+    var longer =
+        InterchangeGeometry.plan(
+                roads, AT, moves, type(16, new Rational(1, 100)), WIDTH, true, CLEARANCE, SITE)
+            .getFirst();
+    assertTrue(longer.corners().getFirst().x() > shortTurn.corners().getFirst().x());
+    assertTrue(longer.steepest().numerator() * 100 <= longer.steepest().denominator());
+  }
+
+  private static List<Turn> check(
+      String label, List<RoadDeck> roads, Element moves, boolean right) {
+    var turns = solve(roads, moves, right);
+    verify(label, roads, moves, right, turns);
+    return turns;
+  }
+
+  private static void verify(
+      String label, List<RoadDeck> roads, Element moves, boolean right, List<Turn> turns) {
+    assertEquals(moves.count(new Name("moves")), turns.size());
+    var decks = new ArrayList<>(roads);
+    var levels = new ArrayList<Long>();
+    for (int i = 0; i < turns.size(); i++) {
+      var move = moves.record(new Name("moves"), i);
+      var turn = turns.get(i);
+      assertEquals(move.name(new Name("name")), turn.name());
+      var deck =
+          RoadDeck.lay(
+              RoadMembers.element(
+                  turn.name().text(),
+                  Map.of("width", (long) WIDTH, "line", turn.corners(), "radius", turn.radii())),
+              ramp());
+      deck.requireWithin(SITE);
+      checkLimits(deck, turn, move);
+      checkMouth(roads, deck, move, right, true);
+      checkMouth(roads, deck, move, right, false);
+      decks.add(deck);
+      levels.add(move.integer(new Name("level")));
+    }
+    checkEveryPair(decks, roads.size(), levels);
+    if (label.startsWith("trumpet")) {
+      var loop = columns(decks.get(roads.size()));
+      var flyover = columns(decks.getLast());
+      assertTrue(
+          loop.keySet().stream().anyMatch(flyover::containsKey), "the flyover crosses the loop");
+    }
+    for (RoadDeck deck : decks) {
+      deck.meet(decks, CLEARANCE);
+    }
+    if (label.endsWith("-90") || label.endsWith("-60")) {
+      InterchangeDrawing.write(label, decks, roads.size());
+    }
+  }
+
+  private static void checkLimits(RoadDeck deck, Turn turn, RecordValue move) {
+    var visited = new HashSet<Position>();
+    for (Position station : deck.stations()) {
+      assertTrue(visited.add(plan(station)), "a second pass over " + station);
+    }
+    long tightest = Long.MAX_VALUE;
+    var steepest = new Rational(0, 1);
+    double rotation = 0;
+    var corners = deck.corners();
+    for (int i = 1; i < corners.size(); i++) {
+      var a = corners.get(i - 1);
+      var b = corners.get(i);
+      long rise = Math.abs(a.y() - b.y());
+      int run = deck.cornerStations().get(i) - deck.cornerStations().get(i - 1);
+      assertTrue(25 * rise <= 2 * run, turn.name() + " at corner " + i);
+      if (rise * steepest.denominator() > run * steepest.numerator()) {
+        long gcd =
+            java.math.BigInteger.valueOf(rise)
+                .gcd(java.math.BigInteger.valueOf(run))
+                .longValueExact();
+        steepest = new Rational(rise / gcd, run / gcd);
+      }
+      if (i == corners.size() - 1) {
+        continue;
+      }
+      var c = corners.get(i + 1);
+      long cross = (b.x() - a.x()) * (c.z() - b.z()) - (b.z() - a.z()) * (c.x() - b.x());
+      long dot = (b.x() - a.x()) * (c.x() - b.x()) + (b.z() - a.z()) * (c.z() - b.z());
+      rotation += Math.atan2(cross, dot);
+      if (cross != 0) {
+        assertTrue(deck.radii().get(i) >= MIN_RADIUS);
+        tightest = Math.min(tightest, deck.radii().get(i));
+      }
+    }
+    assertTrue(Math.abs(rotation) < 2 * Math.PI);
+    if (move.choice(new Name("form")) == LOOP) {
+      assertTrue(Math.abs(rotation) > Math.PI, "a loop must take the long way around");
+    }
+    assertEquals(steepest, turn.steepest());
+    assertEquals(tightest, turn.tightest());
+  }
+
+  /// A divided road's reverse carriageway is already written in travel order.
+  private static void checkMouth(
+      List<RoadDeck> roads, RoadDeck ramp, RecordValue move, boolean right, boolean start) {
+    int slot = move.choice(new Name(start ? "from" : "to"));
+    boolean backward = move.choice(new Name(start ? "depart" : "arrive")) == BACKWARD;
+    boolean divided = slot + 2 < roads.size();
+    var parent = roads.get(backward && divided ? slot + 2 : slot);
+    var mouth = start ? ramp.corners().getFirst() : ramp.corners().getLast();
+    var column = columns(parent).get(plan(mouth));
+    assertEquals(mouth, column.at());
+    assertEquals(RoadDeck.Use.DRIVE, column.strip().use());
+    if (parent.width() > 1) {
+      int side = (backward && !divided ? -1 : 1) * (right ? 1 : -1);
+      assertTrue(column.offset() * side > 0, parent.name() + " at " + mouth);
+    }
+    checkOverlap(parent, ramp, start);
+  }
+
+  /// Only the joining run can touch the parent without clearance, including its outermost cells.
+  private static void checkOverlap(RoadDeck parent, RoadDeck ramp, boolean start) {
+    var shared = columns(parent);
+    var contacts = new HashSet<Integer>();
+    for (var cell : ramp.columns()) {
+      var peer = shared.get(plan(cell.at()));
+      if (peer != null && cell.at().y() == peer.at().y()) {
+        contacts.add(cell.station());
+      }
+    }
+    int end = ramp.stations().size() - 1;
+    assertTrue(contacts.contains(start ? 0 : end));
+    int last = start ? java.util.Collections.max(contacts) : java.util.Collections.min(contacts);
+    for (var cell : ramp.columns()) {
+      if (start ? cell.station() <= last : cell.station() >= last) {
+        var peer = shared.get(plan(cell.at()));
+        if (peer != null) {
+          assertEquals(peer.at().y(), cell.at().y(), parent.name() + " at " + cell.at());
+        }
+      }
+    }
+  }
+
+  private static void checkEveryPair(List<RoadDeck> decks, int parents, List<Long> levels) {
+    var footprints = decks.stream().map(InterchangeGeometryTest::columns).toList();
+    for (int i = 0; i < decks.size(); i++) {
+      for (int j = i + 1; j < decks.size(); j++) {
+        boolean ramps = i >= parents;
+        for (var a : decks.get(i).columns()) {
+          var b = footprints.get(j).get(plan(a.at()));
+          if (b == null) {
+            continue;
+          }
+          var label = decks.get(i).name() + " and " + decks.get(j).name() + " at " + a.at();
+          if (a.at().y() == b.at().y()) {
+            assertTrue(!ramps, label);
+            continue;
+          }
+          var low = a.at().y() < b.at().y() ? a : b;
+          var high = a == low ? b : a;
+          assertTrue(high.at().y() - low.top() > CLEARANCE, label);
+          if (ramps) {
+            long first = levels.get(i - parents);
+            long second = levels.get(j - parents);
+            assertTrue(a == low ? first < second : second < first, label);
+          }
+        }
+      }
+    }
+  }
+
+  private static Map<Position, Column> columns(RoadDeck deck) {
+    return deck.columns().stream().collect(Collectors.toMap(c -> plan(c.at()), c -> c));
+  }
+
+  private static Position plan(Position at) {
+    return new Position(at.x(), 0, at.z());
+  }
+}

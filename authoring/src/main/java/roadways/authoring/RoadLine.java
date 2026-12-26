@@ -47,11 +47,25 @@ record RoadLine(
       grade = maximumGrade(road, start);
     }
     List<Long> radii = radii(road, minimum, corners);
-    Line line = lay(road.name(), corners, radii);
-    List<Position> walk = walk(road.name(), corners, radii, line);
-    List<Integer> stations = locate(road.name(), corners, radii, walk);
+    return draw(road.name(), corners, radii, grade);
+  }
 
-    var result = new RoadLine(road.name(), corners, radii, line, walk, stations);
+  /// Walk proposed corners with the same limits as a road using its type's defaults.
+  static RoadLine proposed(Name road, Element type, List<Position> corners, List<Long> inner) {
+    checkCorners(road, corners);
+    Position start = corners.getFirst();
+    long minimum = minimumRadius(type, start);
+    Rational grade = maximumGrade(type, start);
+    return draw(road, corners, radii(road, corners, inner, true, minimum), grade);
+  }
+
+  private static RoadLine draw(
+      Name road, List<Position> corners, List<Long> radii, Rational grade) {
+    Line line = lay(road, corners, radii);
+    List<Position> walk = walk(road, corners, radii, line);
+    List<Integer> stations = locate(road, corners, radii, walk);
+
+    var result = new RoadLine(road, corners, radii, line, walk, stations);
     result.checkGrades(grade);
     return result;
   }
@@ -106,7 +120,7 @@ record RoadLine(
   }
 
   /// Validate the type's limits even if the road supplies its own.
-  private static long minimumRadius(Element limits, Position start) {
+  static long minimumRadius(Element limits, Position start) {
     long minimum = limits.has(MIN_RADIUS) ? limits.integer(MIN_RADIUS) : 0;
     if (minimum < 0 || minimum > MAX_RADIUS) {
       throw new Refusal(
@@ -117,7 +131,7 @@ record RoadLine(
     return minimum;
   }
 
-  private static Rational maximumGrade(Element limits, Position start) {
+  static Rational maximumGrade(Element limits, Position start) {
     Rational grade = limits.has(MAX_GRADE) ? limits.number(MAX_GRADE) : new Rational(1, 6);
     if (grade.numerator() < 0) {
       throw new Refusal(
@@ -130,9 +144,14 @@ record RoadLine(
   private static List<Long> radii(Element road, long minimum, List<Position> corners) {
     boolean written = road.has(RADIUS);
     List<Long> inner = written ? road.integers(RADIUS) : List.of();
+    return radii(road.name(), corners, inner, written, minimum);
+  }
+
+  private static List<Long> radii(
+      Name road, List<Position> corners, List<Long> inner, boolean written, long minimum) {
     if (written && inner.size() != corners.size() - 2) {
       throw new Refusal(
-          new StopSubject(road.name(), RADIUS),
+          new StopSubject(road, RADIUS),
           corners.getFirst(),
           "The line needs one radius per inner corner, " + (corners.size() - 2) + " in all.");
     }
@@ -141,10 +160,7 @@ record RoadLine(
     radii.add(0L);
     for (int i = 1; i < corners.size() - 1; i++) {
       long radius = written ? inner.get(i - 1) : 0;
-      var subject =
-          written
-              ? new StopSubject(road.name(), RADIUS, i - 1)
-              : new StopSubject(road.name(), RADIUS);
+      var subject = written ? new StopSubject(road, RADIUS, i - 1) : new StopSubject(road, RADIUS);
       if (radius < 0 || radius > MAX_RADIUS) {
         throw new Refusal(
             subject,

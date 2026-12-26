@@ -1,0 +1,281 @@
+package roadways.authoring;
+
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static roadways.authoring.InterchangeFixture.AT;
+import static roadways.authoring.InterchangeFixture.BACKWARD;
+import static roadways.authoring.InterchangeFixture.CLEARANCE;
+import static roadways.authoring.InterchangeFixture.DIRECT;
+import static roadways.authoring.InterchangeFixture.FIRST;
+import static roadways.authoring.InterchangeFixture.FORWARD;
+import static roadways.authoring.InterchangeFixture.OVER;
+import static roadways.authoring.InterchangeFixture.SECOND;
+import static roadways.authoring.InterchangeFixture.SITE;
+import static roadways.authoring.InterchangeFixture.WIDTH;
+import static roadways.authoring.InterchangeFixture.crossing;
+import static roadways.authoring.InterchangeFixture.direct;
+import static roadways.authoring.InterchangeFixture.move;
+import static roadways.authoring.InterchangeFixture.pattern;
+import static roadways.authoring.InterchangeFixture.ramp;
+import static roadways.authoring.InterchangeFixture.road;
+import static roadways.authoring.InterchangeFixture.type;
+
+import java.util.List;
+import java.util.Map;
+import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
+import org.assemblyengine.extension.api.space.Position;
+import org.junit.jupiter.api.Test;
+import roadways.authoring.InterchangeGeometry.Stop;
+
+/// A rejected turn identifies the unavailable resource, even when the other turns would fit.
+final class InterchangeStopTest {
+  private static final Element EXIT = pattern(List.of(direct().getFirst()));
+
+  @Test
+  void shortApproachNamesTheShortfall() {
+    var roads =
+        List.of(
+            road("short", 13, List.of(new Position(-20, 72, 0), new Position(20, 72, 0))),
+            crossing(false, false).getLast());
+    check(roads, EXIT, ramp(), "first_right", "approach", "blocks");
+  }
+
+  @Test
+  void radiusCannotFitTheAvailableLegs() {
+    check(
+        crossing(false, false),
+        EXIT,
+        type(4000, new Rational(2, 25)),
+        "first_right",
+        "min_radius",
+        "blocks");
+  }
+
+  @Test
+  void zeroGradeCannotChangeDeckHeight() {
+    check(
+        crossing(false, false),
+        EXIT,
+        type(16, new Rational(0, 1)),
+        "first_right",
+        "max_grade",
+        "8 blocks");
+  }
+
+  @Test
+  void insufficientClearanceCountsTheEmptyBlocks() {
+    var roads =
+        List.of(
+            road("high", 13, List.of(new Position(-300, 67, 0), new Position(300, 67, 0))),
+            crossing(false, false).getLast());
+    check(roads, EXIT, ramp(), "first_right", "clear_over_road", "2 more blocks");
+  }
+
+  @Test
+  void crossingMustBeAtTheNamedHeight() {
+    var stop =
+        assertThrows(
+            Stop.class,
+            () ->
+                InterchangeGeometry.plan(
+                    crossing(false, false),
+                    new Position(0, 63, 0),
+                    EXIT,
+                    ramp(),
+                    WIDTH,
+                    true,
+                    CLEARANCE,
+                    SITE));
+    assertTrue(stop.getMessage().contains("at"));
+    assertTrue(stop.getMessage().contains("1 block"));
+  }
+
+  @Test
+  void duplicateDirectedTurnsCannotShareAPath() {
+    var moves =
+        pattern(List.of(direct().getFirst(), move("again", FIRST, FORWARD, FORWARD, OVER, 2)));
+    check(crossing(false, false), moves, ramp(), "again", "first_right", "directed");
+  }
+
+  @Test
+  void aRoadCannotTurnBackIntoItself() {
+    var move =
+        RoadMembers.strip(
+            Map.of(
+                "name",
+                new Name("back"),
+                "from",
+                FIRST,
+                "to",
+                FIRST,
+                "depart",
+                FORWARD,
+                "arrive",
+                BACKWARD,
+                "level",
+                0L,
+                "form",
+                DIRECT));
+    check(crossing(false, false), pattern(List.of(move)), ramp(), "back", "same road");
+  }
+
+  @Test
+  void aReverseCarriagewayMustRunTheOtherWay() {
+    var roads =
+        List.of(
+            crossing(false, false).getFirst(),
+            crossing(false, false).getLast(),
+            road("wrong", 9, List.of(new Position(-300, 72, -15), new Position(300, 72, -15))));
+    check(roads, EXIT, ramp(), "first_right", "wrong", "reverse");
+  }
+
+  @Test
+  void missingStemCannotCarryTheExit() {
+    check(crossing(false, true), EXIT, ramp(), "first_right", "approach", "blocks");
+  }
+
+  @Test
+  void aFlatSiteCannotContainAnOverpass() {
+    var moves = pattern(List.of(move("fly", SECOND, FORWARD, FORWARD, OVER, 1)));
+    var roof =
+        new org.assemblyengine.extension.api.space.Box(SITE.min(), new Position(1800, 73, 1800));
+    var stop =
+        assertThrows(
+            Stop.class,
+            () ->
+                InterchangeGeometry.plan(
+                    crossing(false, false), AT, moves, ramp(), WIDTH, true, CLEARANCE, roof));
+    assertTrue(stop.getMessage().contains("fly"));
+    assertTrue(stop.getMessage().contains("blocks"));
+  }
+
+  @Test
+  void overlappingParallelRoadsDoNotSelectACrossing() {
+    var roads =
+        List.of(
+            crossing(false, false).getFirst(),
+            road("parallel", 9, List.of(new Position(-400, 64, 0), new Position(400, 64, 0))));
+    check(roads, EXIT, ramp(), "first_right", "ambiguous crossing");
+  }
+
+  @Test
+  void noIntersectionBetweenNamedRoads() {
+    var roads =
+        List.of(
+            crossing(false, false).getFirst(),
+            road("far", 9, List.of(new Position(0, 64, 30), new Position(0, 64, 300))));
+    check(roads, EXIT, ramp(), "first_right", "far", "crossing");
+  }
+
+  @Test
+  void aRoadWithoutADriveStripCannotSupplyAMouth() {
+    var walk =
+        RoadDeck.lay(
+            RoadMembers.road(7, List.of(new Position(-400, 72, 0), new Position(400, 72, 0))),
+            RoadMembers.type(RoadMembers.remainder("walk", 2)));
+    check(
+        List.of(walk, crossing(false, false).getLast()),
+        EXIT,
+        ramp(),
+        "first_right",
+        "traffic side",
+        "drive strip");
+  }
+
+  @Test
+  void aTypeCannotAskForNegativeGrade() {
+    check(crossing(false, false), EXIT, type(16, new Rational(-1, 2)), "first_right", "max_grade");
+  }
+
+  @Test
+  void aTypeCannotAskForNegativeRadius() {
+    check(crossing(false, false), EXIT, type(-1, new Rational(1, 10)), "first_right", "min_radius");
+  }
+
+  @Test
+  void repeatedRoadNamesDoNotSupplySeparateCarriageways() {
+    var roads = crossing(false, false);
+    check(
+        List.of(roads.getFirst(), roads.getLast(), roads.getFirst()),
+        EXIT,
+        ramp(),
+        "first_right",
+        "highway",
+        "twice");
+  }
+
+  @Test
+  void cannotJoinAHigherTurnBelowALowerTurn() {
+    var pattern =
+        pattern(
+            List.of(
+                move("under", FIRST, FORWARD, BACKWARD, OVER, 2),
+                move("over", SECOND, FORWARD, FORWARD, OVER, 1)));
+    var moves = TurnMove.read(pattern, AT);
+    var below = road("under", 7, List.of(new Position(-100, 64, 0), new Position(100, 64, 0)));
+    var above = road("over", 7, List.of(new Position(0, 80, -100), new Position(0, 80, 100)));
+    var lower = new TurnFit(moves.getFirst(), 0, 1, below, 0, 0);
+    var higher = new TurnFit(moves.getLast(), 1, 0, above, 0, 0);
+    var limits = new TurnLimits(ramp(), WIDTH, CLEARANCE, SITE, moves.getFirst());
+    var stop = assertThrows(Stop.class, () -> lower.ramp(higher, limits));
+    assertTrue(stop.getMessage().contains("wrong height for level"));
+    assertTrue(stop.getMessage().contains("21 more blocks"));
+  }
+
+  @Test
+  void aMissingOrOffSiteCrossingNamesTheDistance() {
+    var stop =
+        assertThrows(
+            Stop.class,
+            () ->
+                InterchangeGeometry.plan(
+                    crossing(false, false),
+                    new Position(20, 64, 0),
+                    EXIT,
+                    ramp(),
+                    WIDTH,
+                    true,
+                    CLEARANCE,
+                    SITE));
+    assertTrue(stop.getMessage().contains("at on both decks"));
+    assertTrue(stop.getMessage().contains("16"));
+  }
+
+  @Test
+  void theWidthMustFitTheType() {
+    var stop =
+        assertThrows(
+            Stop.class,
+            () ->
+                InterchangeGeometry.plan(
+                    crossing(false, false), AT, EXIT, ramp(), 1, true, CLEARANCE, SITE));
+    assertTrue(stop.getMessage().contains("width"));
+    assertTrue(stop.getMessage().contains("first_right"));
+  }
+
+  @Test
+  void duplicateTurnNamesCannotGiveTwoRoadsOneLineKey() {
+    var moves =
+        pattern(
+            List.of(
+                direct().getFirst(), move("first_right", SECOND, FORWARD, BACKWARD, DIRECT, 0)));
+    check(crossing(false, false), moves, ramp(), "first_right", "duplicate name");
+  }
+
+  @Test
+  void aSingleRoadCannotSupplyBothMainRoads() {
+    check(List.of(crossing(false, false).getFirst()), EXIT, ramp(), "first_right", "two to four");
+  }
+
+  private static void check(List<RoadDeck> roads, Element moves, Element type, String... expected) {
+    var stop =
+        assertThrows(
+            Stop.class,
+            () -> InterchangeGeometry.plan(roads, AT, moves, type, WIDTH, true, CLEARANCE, SITE));
+    for (String part : expected) {
+      assertTrue(stop.getMessage().contains(part), stop.getMessage());
+    }
+  }
+}

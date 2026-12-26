@@ -1,0 +1,156 @@
+# Interchange geometry
+
+## Layout sketches
+
+Here x grows to the right and z grows down. The first road travels east, the
+second south. The diagrams show right-hand traffic. The small circles mark
+mouths on a parent. The raised first road passes over the second.
+
+```text
+Diamond                   Trumpet                   Clover
+                            o         o               .--.     |     .--.
+        o   o           .---|         |---.          /   /     |     \   \
+       /  |  \         /    |         |    \        o   /      |      \   o
+------o---+---o--     o-----+---------+-----o      ----o-------+-------o----
+------o---+---o--     ------+---------+------      ----o-------+-------o----
+       \  |  /              |        /              o   \      |      /   o
+        o   o               |     .-o                \   \     |     /   /
+                            |    /                    '--'     |     '--'
+                            |    \____/
+```
+
+For the diamond, put the mouths on the outside of the through road and
+stagger the meetings along the crossroad. A left turn at the crossroad
+reaches the mouth from its own traffic lane.
+
+For a loop, leave the first road after the crossing. A right-hand loop
+turns clockwise through the quadrant and joins the other road before the
+crossing. Keep the direct ramp outside the loop. At a trumpet, the stem
+ends at the crossing. Continue the loop across the through road to reach
+the stem. The flyover takes the opposite turn.
+
+```text
+Climb between decks, looking along the ramp
+
+   y 72    o----o----o
+                      \
+                       o
+                        \
+   y 64                  o----o----o
+           parent    free run   parent
+
+           First and last shared columns stay at the parent's height.
+           The o marks a written corner, even when the walk rounds it.
+```
+
+## Inputs and directions
+
+Call `InterchangeGeometry.plan` with the main roads' bare `RoadDeck`s in
+`roads` order, the crossing position, the interchange and ramp types,
+the resolved width, a right-hand traffic flag, `clear_over_road` and the
+site bounds. The caller supplies active roads and checks references. The
+planner reads the written geometry and type members. Each result carries
+the turn name, corners, inner radii, tightest turn and steepest grade.
+The order is the order of `moves`. A refusal gives the move and a position
+for the stop.
+
+| Roads | First forward | First backward | Second forward | Second backward |
+| --- | --- | --- | --- | --- |
+| east, avenue | east | east reversed | avenue | avenue reversed |
+| east, avenue, west | east | west | avenue | avenue reversed |
+| east, south, west, north | east | west | south | north |
+
+Both carriageways of a divided road are written in travel order. The
+reverse carriageway is the third entry for the first road and the fourth
+for the second. A backward turn on an undivided road reverses the travel
+direction. A backward turn on a divided road selects the reverse carriageway
+as written. The planner uses the signed drive offset in that direction,
+so changing `drive_on` changes the departure and arrival sides.
+
+Select the shared column nearest `at` for each pair of carriageways.
+For undivided roads the column must be at the given x and z. For divided
+roads the reference can lie in the median. Use the lower deck's height
+there. The approaches use the crossing stations and walk the actual road
+to the mouth. A chord over several stations gives the local direction
+without swinging between the two faces of a diagonal walk.
+
+## Fitting a quadrant
+
+Use the traffic directions at the crossing to find the angle of the turn.
+On a direct connection, the two leads leave the parent decks before the
+straight middle run. Stagger the mouths when another turn uses the opposite
+side of the same arm. On a direct turn across traffic, use an ordinary
+meeting on the second road.
+
+A loop starts after passing the crossing and usually finishes on the
+other road before its crossing. Offset the two travel tangents outside
+the parent bands. A circle touches both of these lines. Follow its long
+arc with a sequence of corners at the intersections of successive
+tangents. Round the inner corners more generously than the bends at
+the ends, allowing room for the approach legs. Test the shorter lead
+first. If the fitted deck cannot use it, try a longer approach. A grade
+shortfall can enlarge the circuit while keeping it to one turn. A terminal stem takes
+the exit tangent across the other parent before the ramp joins the stem.
+
+At a slant, two of the quadrants are wider. In a 120-degree quadrant the
+tangent distance from the intersection to the contact point is only
+about 0.58 times the circle radius. In a 60-degree quadrant it is about
+1.73 times the radius. The wider quadrant needs a larger circle to leave
+room for the same approach. The chord outside it has a second effect.
+A point a given distance out on each arm puts the chord only half that
+distance from the crossing in the wider quadrant. In the narrower
+quadrant it puts the chord about 0.87 times that distance away. Project
+the actual outer edge of the loop in that quadrant onto the bisector to
+size the direct connection.
+
+A flyover holds its crossing height between two corners. Its approaches
+carry the climb and descent. Where adjacent flyovers have the same
+level, stagger their mouths and sweep through different quadrants. Give
+lower turns their space before fitting the higher turns. Restore the
+order of `moves` in the output.
+
+## Checking a line
+
+A corner's radius is attached to the written corner. The road's rounded
+walk may cut it off. Lay the line level first to find the corner stations.
+Hold the end runs at the parents' heights. Each climbing run of length L
+can carry at most the whole part of L times `max_grade`, capped at L for
+one-block steps. Add the capacities of the separate runs. For example, at
+2 in 25, two runs of 12 stations each carry zero blocks, although one
+run of 24 stations could carry one. Measure the extra stations needed on
+a run before allowing the turn.
+
+The planned line goes through the ordinary road checks for radius, grade,
+station order, footprint, steps, returns and site bounds. Compare every
+shared column of each ramp with each parent and earlier ramp. Joining
+columns must agree in height at the mouth. At a crossing count the empty
+blocks above the lower column's highest layer, including any step. A higher
+`level` passes above a lower one. Two ramps at the same level need disjoint
+decks. A second circuit would bring the road back over itself.
+
+## Reproduce the drawings
+
+Run `InterchangeGeometryTest` and then `python3 tests/interchanges/draw.py`
+from the repository root. The six PDFs in `build/interchanges` show the
+tested station walks and heights. The tests re-lay each output with the
+ordinary road reader and compare all pairs of road and ramp decks. The
+drawing script uses those measured walks and the actual corner stations.
+
+The examples use width 7, minimum radius 16, grade 2 in 25 and four
+clear blocks. The first road is at 72 and the second at 64. Each station
+count below is the difference between the last and first station numbers.
+The 60-degree cases use the integer bearing 600 east and 1,039 south.
+
+| Example | Turns | Longest ramp, stations | Highest deck |
+| --- | --- | --- | --- |
+| Diamond, 90 degrees | 4 | 464 | 72 |
+| Diamond, 60 degrees | 4 | 384 | 72 |
+| Trumpet, 90 degrees | 4 | 1,036 | 78 |
+| Trumpet, 60 degrees | 4 | 1,068 | 78 |
+| Clover, 90 degrees | 8 | 668 | 72 |
+| Clover, 60 degrees | 8 | 1,056 | 72 |
+
+The 60-degree clover has loops of 230 and 233 stations in the narrow
+quadrants and 582 stations in each wider quadrant. Their direct
+connections run outside the loops. The longest direct connection
+therefore needs more space than a diamond with the same main roads.

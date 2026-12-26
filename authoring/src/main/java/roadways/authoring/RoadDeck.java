@@ -83,10 +83,10 @@ public final class RoadDeck {
   private final Map<Position, RoadMeetings.Decision> meetings;
   private final List<Column> owned;
 
-  private RoadDeck(Element road, Element type, RoadLine line, List<Strip> strips) {
-    name = road.name();
+  private RoadDeck(long width, Element type, RoadLine line, List<Strip> strips) {
+    name = line.road();
     typeName = type.name();
-    width = road.integer(WIDTH);
+    this.width = width;
     this.line = line;
     profiles = RoadTapers.Profiles.NONE;
     taper = type.has(TAPER) ? type.integer(TAPER) : 8;
@@ -151,7 +151,15 @@ public final class RoadDeck {
   public static RoadDeck lay(Element road, Element type) {
     RoadLine line = RoadLine.read(road, type);
     List<Strip> strips = RoadStrips.read(road, type, line.corners().getFirst());
-    return new RoadDeck(road, type, line, strips);
+    return new RoadDeck(road.integer(WIDTH), type, line, strips);
+  }
+
+  /// Fit an ordinary road from proposed members before any design edit exists.
+  static RoadDeck proposed(
+      Name name, long width, Element type, List<Position> corners, List<Long> radii) {
+    RoadLine line = RoadLine.proposed(name, type, corners, radii);
+    List<Strip> strips = RoadStrips.read(name, width, type, line.corners().getFirst());
+    return new RoadDeck(width, type, line, strips);
   }
 
   /// The road's name.

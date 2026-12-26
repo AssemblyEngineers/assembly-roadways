@@ -1,0 +1,127 @@
+package roadways.authoring;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
+import org.assemblyengine.extension.api.space.Box;
+import org.assemblyengine.extension.api.space.Position;
+import roadways.authoring.RoadDeck.Refusal;
+
+/// Fit interchange moves against the main roads' written decks. The input order is the order of
+/// roads, with reverse carriageways after the two mains. The output follows moves order.
+public final class InterchangeGeometry {
+  private InterchangeGeometry() {}
+
+  /// An ordinary road's written corners and inner radii. The two summary values come from the
+  /// fitted turns and station runs. A straight line has no tightest radius.
+  public record Turn(
+      Name name, List<Position> corners, List<Long> radii, long tightest, Rational steepest) {
+    public Turn {
+      corners = List.copyOf(corners);
+      radii = List.copyOf(radii);
+    }
+
+    static Turn of(RoadDeck deck) {
+      long tightest = Long.MAX_VALUE;
+      var steepest = new Rational(0, 1);
+      var corners = deck.corners();
+      var stations = deck.cornerStations();
+      for (int i = 1; i < corners.size(); i++) {
+        long rise = Math.abs(corners.get(i).y() - corners.get(i - 1).y());
+        long run = stations.get(i) - stations.get(i - 1);
+        if (rise * steepest.denominator() > run * steepest.numerator()) {
+          long divisor =
+              java.math.BigInteger.valueOf(rise)
+                  .gcd(java.math.BigInteger.valueOf(run))
+                  .longValueExact();
+          steepest = new Rational(rise / divisor, run / divisor);
+        }
+        if (i + 1 < corners.size() && RoadLine.turn(corners, i)) {
+          tightest = Math.min(tightest, deck.radii().get(i));
+        }
+      }
+      return new Turn(
+          deck.name(), corners, deck.radii().subList(1, corners.size() - 1), tightest, steepest);
+    }
+  }
+
+  /// A failed fit. The caller can put the stop on the named move and point to the obstruction.
+  public static final class Stop extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+    private final transient Name turn;
+    private final transient Position at;
+    private final long stations;
+
+    Stop(Name turn, Position at, String reason) {
+      this(turn, at, reason, 0);
+    }
+
+    Stop(Name turn, Position at, String reason, long stations) {
+      super("Turn " + turn.text() + " " + reason);
+      this.stations = stations;
+      this.turn = turn;
+      this.at = at;
+    }
+
+    long stations() {
+      return stations;
+    }
+
+    /// The move whose fit failed.
+    public Name turn() {
+      return turn;
+    }
+
+    /// A position on the obstructed approach or crossing.
+    public Position at() {
+      return at;
+    }
+  }
+
+  /// The caller resolves the named roads, pattern, type, settings and site bounds. Each road
+  /// supplies its full deck before meetings. No peer, follower, terrain or solution file is read.
+  ///
+  /// @throws Stop if the crossing, one of the moves or the combination of ramps cannot be laid
+  public static List<Turn> plan(
+      List<RoadDeck> roads,
+      Position at,
+      Element pattern,
+      Element ramp,
+      long width,
+      boolean driveOnRight,
+      int clearance,
+      Box site) {
+    var moves = TurnMove.read(pattern, at);
+    var first = moves.getFirst();
+    try {
+      var crossing = new InterchangeRoads(roads, first, driveOnRight ? 1 : -1, clearance);
+      var limits = new TurnLimits(ramp, width, clearance, site, first);
+      var shapes = new ArrayList<TurnShape>();
+      for (var move : moves) {
+        shapes.add(new TurnShape(move, crossing, limits, moves));
+      }
+      return fit(shapes, crossing, limits);
+    } catch (Refusal fault) {
+      throw first.stop(fault.getMessage());
+    }
+  }
+
+  /// Give loops the inside of each quadrant. Fit a lower flyover before a higher one, then restore
+  /// the type's order. A turn's name plays no part in its shape or priority.
+  private static List<Turn> fit(
+      List<TurnShape> shapes, InterchangeRoads crossing, TurnLimits limits) {
+    var fitted = new ArrayList<TurnFit>();
+    var order =
+        Comparator.comparingInt((TurnShape shape) -> shape.move().form().ordinal())
+            .thenComparingLong(shape -> shape.move().level())
+            .thenComparingInt(shape -> shape.move().direction());
+    for (var shape : shapes.stream().sorted(order).toList()) {
+      fitted.add(shape.fit(crossing, fitted));
+    }
+    fitted.sort(Comparator.comparingInt(fit -> fit.move().index()));
+    return fitted.stream().map(fit -> Turn.of(fit.deck())).toList();
+  }
+}
