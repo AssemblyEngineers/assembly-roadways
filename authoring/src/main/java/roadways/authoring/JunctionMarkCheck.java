@@ -117,7 +117,12 @@ final class JunctionMarkCheck {
   JunctionMarkCheck(JunctionOutline outline, JunctionLimit limit) {
     this.outline = outline;
     this.limit = limit;
+    if (outline.style().ring() != null) {
+      limit.columns(outline.columns().size());
+      limit.layers(outline.columns());
+    }
     for (var arm : outline.arms()) {
+      limit.poll();
       routes.computeIfAbsent(arm.road(), JunctionMarkCheck::route);
     }
     for (var column : outline.columns()) {
@@ -136,6 +141,9 @@ final class JunctionMarkCheck {
   /// Shared bands belong to the core. All other marks start from a fixed arm edge.
   Map<Position, Surface> check() {
     var style = outline.style();
+    if (style.ring() != null) {
+      new JunctionRingCheck(outline, limit, surfaces).check();
+    }
     if (!style.marks().isEmpty() || !style.parts().isEmpty()) {
       for (var arm : outline.arms()) {
         requireExtent(arm);
@@ -383,6 +391,13 @@ final class JunctionMarkCheck {
   /// A neighboring drive strip can add a step independently of the marked band.
   private void checkStep(Surface surface) {
     if (surface.source.strip().use() != Use.DRIVE) {
+      return;
+    }
+    var ring = outline.style().ring();
+    if (ring != null
+        && ring.distance(outline.center(), surface.source.at())
+            <= ring.laneRadius() * ring.laneRadius()) {
+      // A raised approach may meet a flush circulation lane. Never extend its step into the ring.
       return;
     }
     for (var side : JunctionOutline.sides(surface.source.at())) {

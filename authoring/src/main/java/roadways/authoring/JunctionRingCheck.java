@@ -1,0 +1,200 @@
+package roadways.authoring;
+
+import java.util.ArrayDeque;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.NavigableMap;
+import java.util.Set;
+import java.util.TreeMap;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.space.Position;
+import roadways.authoring.JunctionMarkCheck.Surface;
+import roadways.authoring.JunctionOutline.Column;
+import roadways.authoring.RoadDeck.Use;
+import urban_infrastructure.Solved;
+
+/// Read the declared bands independently of the outline painter. Every position in the disk has a
+/// prescribed use, even where a road originally crossed the center.
+final class JunctionRingCheck {
+  private record Band(Name name, Use use, Name paint, long rise) {
+    boolean matches(Column column, RoadDeck source) {
+      var strip = column.strip();
+      return source == column.road()
+          && strip.name().equals(name)
+          && strip.use() == use
+          && strip.paint().equals(paint)
+          && strip.up() == rise
+          && column.rise() == rise
+          && column.paint().isEmpty()
+          && column.original().isEmpty()
+          && column.step().isEmpty();
+    }
+  }
+
+  private final JunctionOutline outline;
+  private final JunctionLimit limit;
+  private final Map<Position, Surface> surfaces;
+  private final JunctionRing ring;
+  private final Position center;
+  private final NavigableMap<Long, Band> bands = new TreeMap<>();
+  private final Set<Position> lanes = new LinkedHashSet<>();
+  private final Band splitter;
+  private RoadDeck source;
+
+  JunctionRingCheck(JunctionOutline outline, JunctionLimit limit, Map<Position, Surface> surfaces) {
+    this.outline = outline;
+    this.limit = limit;
+    this.surfaces = surfaces;
+    ring = outline.style().ring();
+    center = outline.center();
+    splitter = new Band(new Name("ring_splitter"), Use.EDGE, ring.curb(), 1);
+  }
+
+  /// A disk contains the square of half its radius on each side. Use that lower bound before
+  /// scanning coordinates, even if an incomplete answer claims an enormous radius.
+  void check() {
+    limit.poll();
+    long outer = ring.outerRadius();
+    requireDimensions(outer);
+    for (var arm : outline.arms()) {
+      limit.poll();
+      if (source == null || JunctionOutline.RANK.compare(arm.road(), source) < 0) {
+        source = arm.road();
+      }
+    }
+    bands();
+    var mouths = new JunctionMouthCheck(outline, limit, surfaces);
+    mouths.read();
+    for (var surface : surfaces.values()) {
+      limit.poll();
+      checkColumn(surface, mouths, outer);
+    }
+    coverage(outer);
+    circulation();
+    mouths.connect(lanes);
+  }
+
+  private void requireDimensions(long outer) {
+    if (outer > Solved.MAX_COORDINATE
+        || outer * outer > surfaces.size()
+        || outline.radius() < outer
+        || outline.radius() > Solved.MAX_COORDINATE
+        || ring.radius() < 1
+        || ring.laneWidth() < 1
+        || ring.walk() < 0
+        || ring.splitter() < 0
+        || ring.island().isEmpty()
+        || ring.sidewalk().isPresent() != (ring.walk() > 0)) {
+      throw fail(center, "The ring dimensions or core do not fit the proposed columns.");
+    }
+  }
+
+  private void checkColumn(Surface surface, JunctionMouthCheck mouths, long outer) {
+    var at = surface.source.at();
+    if (at.y() != center.y()
+        || at.y() < Solved.MIN_HEIGHT
+        || surface.top() > Solved.MAX_HEIGHT
+        || Math.abs(at.x()) > Solved.MAX_COORDINATE
+        || Math.abs(at.z()) > Solved.MAX_COORDINATE) {
+      throw fail(at, "The ring must be level and within the saved coordinates.");
+    }
+    long distance = ring.distance(center, at);
+    if (distance <= outer * outer) {
+      band(surface.source, distance, mouths);
+    } else if (!mouths.roadColumn(surface.source)) {
+      exterior(surface.source);
+    }
+  }
+
+  /// Index each band by its inclusive outer boundary. The innermost strip can be just the center.
+  private void bands() {
+    long radius = ring.radius();
+    int index = 0;
+    for (var strip : ring.island()) {
+      limit.poll();
+      if (strip.up() < 0
+          || strip.width() < 0
+          || strip.width() > radius
+          || (strip.width() == 0) != (index == ring.island().size() - 1)) {
+        throw fail(center, "The island strips must leave the center to the last strip.");
+      }
+      put(radius, "ring_island_" + index, Use.EDGE, strip.paint(), strip.up());
+      radius -= strip.width();
+      index++;
+    }
+    put(ring.radius() + 1, "ring_inner", Use.EDGE, ring.curb(), 0);
+    put(ring.laneRadius(), "ring_drive", Use.DRIVE, ring.paint(), 0);
+    put(ring.laneRadius() + 1, "ring_outer", Use.EDGE, ring.curb(), 0);
+    if (ring.walk() > 0) {
+      put(ring.outerRadius(), "ring_walk", Use.WALK, ring.sidewalk().orElseThrow(), 1);
+    }
+  }
+
+  private void put(long radius, String name, Use use, Name paint, long rise) {
+    bands.put(radius * radius, new Band(new Name(name), use, paint, rise));
+  }
+
+  /// A mouth can replace the outer bands only. An original strip with a ring-like name is
+  /// identified by its assignment on the road and its actual position in that mouth.
+  private void band(Column column, long distance, JunctionMouthCheck mouths) {
+    var at = column.at();
+    var expected = bands.ceilingEntry(distance).getValue();
+    if (distance > ring.laneRadius() * ring.laneRadius()) {
+      if (mouths.splitter(at)) {
+        expected = splitter;
+      } else if (mouths.opening(column)) {
+        return;
+      }
+    }
+    if (!expected.matches(column, source)) {
+      throw fail(at, "The ring column differs from " + expected.name().text() + " in the design.");
+    }
+    if (expected.use() == Use.DRIVE) {
+      lanes.add(at);
+    }
+  }
+
+  /// A rounded exterior can borrow the ring's curb or walk. All other exterior columns must come
+  /// from a member's original or facing strip, even when it uses the same name.
+  private void exterior(Column column) {
+    long curb = ring.laneRadius() + 1;
+    if (bands.get(curb * curb).matches(column, source)
+        || ring.walk() > 0 && bands.lastEntry().getValue().matches(column, source)) {
+      return;
+    }
+    throw fail(column.at(), "The column outside the ring has no matching road or exterior strip.");
+  }
+
+  private void coverage(long outer) {
+    for (long z = -outer; z <= outer; z++) {
+      for (long x = -outer; x <= outer; x++) {
+        limit.poll();
+        var at = JunctionOutline.move(center, x, z);
+        if (ring.distance(center, at) <= outer * outer && !surfaces.containsKey(at)) {
+          throw fail(at, "The junction omits a ring column.");
+        }
+      }
+    }
+  }
+
+  /// Follow the lane annulus alone. A shortcut through a mouth or the island cannot repair it.
+  private void circulation() {
+    var pending = new ArrayDeque<Position>();
+    var reached = new LinkedHashSet<Position>();
+    pending.add(lanes.iterator().next());
+    while (!pending.isEmpty()) {
+      limit.poll();
+      var at = pending.removeFirst();
+      if (lanes.contains(at) && reached.add(at)) {
+        pending.addAll(JunctionOutline.sides(at));
+      }
+    }
+    if (reached.size() != lanes.size()) {
+      throw fail(center, "The circulating lanes do not form a single face-connected ring.");
+    }
+  }
+
+  private RoadDeck.Refusal fail(Position at, String reason) {
+    return JunctionOutline.stop(outline.name(), at, reason);
+  }
+}
