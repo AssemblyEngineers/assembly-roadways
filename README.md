@@ -150,14 +150,19 @@ The fill and cut counts estimate the change from the original bearing surface to
 one block below the deck in each column. They use the first survey at stations and the
 saved column runs elsewhere. Cut includes the blocks the deck replaces, up through any
 raised strip or step. The review shows how many of the cut blocks the deck replaces.
-A road flush with the ground can replace the topsoil without an earthwork. A road one
-block above the ground already rests on it.
+A road flush with the ground can replace the topsoil without an earthwork when the block
+below supports it. A road one block above solid ground already rests on it.
 
-The road needs an earthwork if there is a gap below the deck or ground above its highest
+The road needs an earthwork if the bearing surface lies below the pin or ground above its highest
 layer in any column. List the road in the earthwork's `fits` and solve it after accepting
 the road. Earthworks also grades the surroundings. Without that work, an unsupported deck
 can remain in the air with only warning `AE4091`. Plan against the same capture. After the
 build, solve again against the new capture and ownership index.
+
+The surface can hide a cavity under a thin roof. The review checks the pin in both the
+saved column and the current capture. If either shows missing support, it names the first
+place to check. Fill any gap below the deck or move the road. A surface grade can leave
+an underground cavity open.
 
 The solver clears trees and plants by Earthworks' rules. It records both halves of a
 two-block plant when the deck covers the lower half. Covering the upper half alone
