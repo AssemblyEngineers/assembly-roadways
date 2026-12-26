@@ -1,0 +1,24 @@
+# Roadways junction types, version 1.
+junction_type std_crossing {
+  corner = 4
+  marks = [
+    { name = crosswalk back = 1 deep = 3 on = 1 off = 1 paint = line }
+  ]
+}
+
+junction_type std_signals {
+  corner = 4
+  marks = [
+    { name = crosswalk back = 1 deep = 3 on = 1 off = 1 paint = line },
+    { name = stop back = 5 deep = 1 lanes = entering paint = line }
+  ]
+  parts = [
+    { part = signal back = 5 side = near }
+  ]
+}
+
+junction_type std_crosswalk {
+  marks = [
+    { name = crossing back = 1 deep = 3 on = 1 off = 1 paint = line }
+  ]
+}

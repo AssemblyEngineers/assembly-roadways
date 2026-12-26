@@ -2,10 +2,11 @@
 
 Roadways is an Assembly Engine component for roads, streets, paths and the places where they meet.
 The Engine reads roads, junctions, interchanges, their types and the `roadways` settings.
-The library supplies six road types and the default plain kit. The road solver lays
-standing roads, including crossings, T intersections and ramps. It stops at a stretch
-that hangs or a meeting with insufficient clearance. The junction solver lays
-unmarked meetings with rounded curbs and sidewalks. Interchange planning is
+The library supplies six road types, three junction types and the default plain kit.
+The road solver lays standing roads, including crossings, T intersections and ramps.
+It stops at a stretch that hangs or a meeting with insufficient clearance. The
+junction solver lays meetings with rounded curbs, crosswalks, stop lines and
+roadside parts. Interchange planning is
 still to come.
 
 ## Roads and road types
@@ -164,9 +165,44 @@ junction market {
 
 The roads leave the [outline](docs/types.md#finding-the-outline) to the junction.
 The junction continues each winning strip in its own kit. The drive surface opens
-the curb at the lane mouth. The curb and walk follow the rounded edge. Use a type
-with only `corner` for now. Keep the roads level through the meeting and leave
-enough room for every approach.
+the curb at the lane mouth. The curb and walk follow the rounded edge. Keep
+the roads level through the meeting and leave enough room for every approach.
+
+For a marked meeting, use a type from [junctions.ae](library/junctions.ae).
+`std_crossing` paints a three-station crosswalk on each arm and lowers the walks
+to the marked height. `std_signals` adds a stop line on the entering lanes and
+a signal at the first curb or edge on the arriving side. Both sit five stations
+back from the core edge. Set `drive_on = left` in `settings roadways` to move
+the stop lines and signals to the other side. The plain kit gives the signal a
+directional face and a cap one block to its right. Each part must fit the
+outline and leave the travel surface clear through `clear_over_road`.
+
+With just one road, `std_crosswalk` puts one shared band across the middle
+of the block. The solver counts stations along the walked line, including bends.
+For example, try this on the street `west` alone before adding `lane` and `market`.
+
+```ae
+junction school {
+  roads = [west]
+  at = [40, 65, 40]
+  type = std_crosswalk
+}
+```
+
+For a custom band and a pair of posts on each approach, change the type of
+`school` to `school_zone` and add this definition. The two painted columns
+alternate with a gap. The posts face arriving drivers on both sides.
+
+```ae
+junction_type school_zone {
+  marks = [
+    { name = band back = 1 deep = 2 on = 2 off = 1 paint = amber }
+  ]
+  parts = [
+    { part = sign_post back = 4 side = both }
+  ]
+}
+```
 
 Solve stale after adding the junction, changing its type or moving an approach.
 Review the junction's two implicit members, `solved` and `formation`, with the same
@@ -174,7 +210,7 @@ two shared store files as the roads. For a fitted cut or fill, include the junct
 and its roads in the earthwork's `fits`. The junction pins the columns inside its
 outline. On a built crossing, the original keeper still claims each block it held.
 The junction claims new ground, such as a rounded corner. See the
-[junction format](docs/formats.md#junction-solution-aerj-1) for the saved layers.
+[junction format](docs/formats.md#junction-solution-aerj-1-and-2) for the saved layers.
 
 ## Interchanges
 
@@ -597,6 +633,15 @@ crossing and a five-arm meeting. The task checks lane connectivity, rounded walk
 pins, claims and the change of owner on a built crossing. It moves a road and
 checks the new outline and restored sidewalk in an offline capture. The task runs
 during `check`.
+
+Run `./gradlew --max-workers=4 markedJunctionTest` to solve the three library
+types at a crossing, a T and a slanted crossing for both traffic sides. The
+task checks painted offsets, the turned parts and their clearance. It builds
+representative examples in private captures, then checks the plans for
+confirmations only. It also exercises a shared crossing on a straight, a slant
+and a bend, a raised crossing, a custom type and refusals for missing or unsafe
+parts. The three PDFs in `build/junctions` show the 18 layouts from the saved
+solutions. The task runs during `check`.
 
 Run `./gradlew --max-workers=4 gridTest` to survey and build a six by six street
 grid on level and rolling terrain. It checks all 36 crossings in each offline
