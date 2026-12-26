@@ -58,6 +58,7 @@ class ComponentJarTest {
       var authoring = classesIn(jar, "authoring");
       assertTrue(authoring.contains("roadways/authoring/Library.class"));
       assertTrue(authoring.contains("roadways/authoring/RoadDeck.class"));
+      assertTrue(authoring.contains("roadways/authoring/RoadSurface.class"));
       for (String name : authoring) {
         assertTrue(name.matches("roadways/authoring/[^/]+\\.class"), name);
       }

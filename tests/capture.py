@@ -5,6 +5,7 @@ import json
 from itertools import groupby
 
 from ae import run
+from proof import terrain
 
 
 def canonical(value):
@@ -24,17 +25,7 @@ def save_capture(site, registry, snapshot):
 
 
 def flat_ground(site):
-    def family(sturdy):
-        traits = {"block_entity": False}
-        if sturdy:
-            traits["sturdy"] = [{"faces": ["down", "up", "north", "south", "west", "east"],
-                                 "when": {}}]
-        return {"mod": "minecraft", "states": {"default": {}, "properties": {}},
-                "traits": traits}
-
     blocks = ["minecraft:stone", "minecraft:dirt", "minecraft:air"]
-    registry = {"game": "1.20.1", "mods": {"minecraft": "1.20.1"},
-                "blocks": {name: family(name != "minecraft:air") for name in blocks}}
     palette = [{"block": name, "properties": {}} for name in blocks]
     snapshot = {
         "dimension": "minecraft:overworld", "tick": 0, "min_y": -64, "height": 384,
@@ -42,7 +33,7 @@ def flat_ground(site):
         "chunks": [{"chunk": [0, 0], "status": "ok", "palette": palette,
                     "runs": [0, 256, 1, 3 * 256, 2, 380 * 256]}],
     }
-    return save_capture(site, registry, snapshot)
+    return save_capture(site, terrain.registry(), snapshot)
 
 
 def planned_cells(plan):

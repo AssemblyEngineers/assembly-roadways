@@ -18,9 +18,22 @@ STATES = {
         "waterlogged": ["false", "true"],
     },
     "tall_grass": {"half": ["lower", "upper"]},
+    "polished_andesite_slab": {
+        "type": ["bottom", "top", "double"],
+        "waterlogged": ["false", "true"],
+    },
+    "stone_brick_wall": {
+        "east": ["none", "low", "tall"],
+        "north": ["none", "low", "tall"],
+        "south": ["none", "low", "tall"],
+        "west": ["none", "low", "tall"],
+        "up": ["true", "false"],
+        "waterlogged": ["false", "true"],
+    },
 }
 SOLID = {"bedrock", "stone", "dirt", "grass_block", "oak_log", "bricks", "stone_bricks",
-         "smooth_stone", "gray_concrete", "oak_planks"}
+         "smooth_stone", "gray_concrete", "oak_planks", "polished_andesite",
+         "light_gray_concrete", "green_concrete", "white_concrete"}
 PALETTE = [
     ("air", {}), ("bedrock", {}), ("stone", {}), ("dirt", {}),
     ("grass_block", {"snowy": "false"}), ("water", {"level": "0"}),
