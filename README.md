@@ -50,6 +50,11 @@ the second. It measures the real step, including thin surfaces. A difference
 of one block between the written heights can leave a step of a block and a
 half. If it does, adjust the heights or change the kit and solve again.
 
+If a solve reports an omitted deck for a separate road, check that road too.
+A deck at the site's lowest height has no room for its pin. Leave at least
+one block below it. The current solver also stops at `follows` or `move`.
+Keep plan examples separate from the working site until followers can solve.
+
 A road can join a built street. The first road to cover a block keeps its original
 ground and publishes the claim in its formation. The winner supplies the paint and
 the guard. Only the keeper puts the ground back when the last road leaves. This applies

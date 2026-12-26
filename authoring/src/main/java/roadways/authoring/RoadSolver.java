@@ -161,7 +161,12 @@ final class RoadSolver implements Solver {
           peer.name(), peer.columns().stream().flatMap(column -> column.step().stream()).toList());
     }
     return new RoadMeeting(
-        columns, peers, history.surfaces(peers.keySet(), types), guardedClears(detail), handover.witnesses(), steps);
+        columns,
+        peers,
+        history.surfaces(peers.keySet(), types),
+        guardedClears(detail),
+        handover.witnesses(),
+        steps);
   }
 
   /// Lowering omits guards. Retain the exact predecessor of each clear in the saved detail so the
