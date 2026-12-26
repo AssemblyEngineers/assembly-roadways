@@ -160,6 +160,33 @@ def check_crossings(ae, site):
     return results
 
 
+def check_detachment(ae, site):
+    """Removing follows alone leaves the turn name and the written line intact."""
+    path = site / "ramp.ae"
+    design = """road valley_first_right {
+  line = [[0, -53, 7], [5, -53, 7], [7, -53, 12]]
+  radius = [2]
+  width = 7
+  type = example_std_ramp
+  follows = valley
+  move = first_right
+}
+"""
+    subjects = [("ramp.ae", "road", "valley_first_right")]
+    path.write_text(design, encoding="utf-8")
+    attached = inspect(ae, site, subjects)["valley_first_right"]
+    path.write_text(design.replace("  follows = valley\n", ""), encoding="utf-8")
+    detached = inspect(ae, site, subjects)["valley_first_right"]
+
+    values = {m["name"]: m["value"] for m in attached["members"]}
+    if values["follows"] != "valley" or values["move"] != "first_right":
+        raise AssertionError(values)
+    values["follows"] = None
+    if {m["name"]: m["value"] for m in detached["members"]} != values:
+        raise AssertionError(detached)
+    print("The ramp bound before and after deleting only follows in ae serve.")
+
+
 def check_requests(ae, site):
     """Bind both the request and the empty list left by the reviewed member edit."""
     requested = example("Ramp requests and names").replace(" = std_", " = example_std_")
@@ -241,6 +268,7 @@ def main():
         check_crossings(args.ae, site)
         plan(args, site, crossings_pending=True)
         check_requests(args.ae, site)
+        check_detachment(args.ae, site)
 
 
 if __name__ == "__main__":

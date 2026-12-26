@@ -83,10 +83,16 @@ in design x, y, z order.
 
 | File | Bytes | CRC-32 | Owner | Own digest byte | Pattern digest byte | Road type digest byte |
 | --- | --- | --- | --- | --- | --- | --- |
-| [Interchange](interchange.plan.hex) | 604 | `a98fbfa7` | `valley` | 01 | 02 | 03 |
-| [Route](route.plan.hex) | 209 | `533dbb24` | `ridge` | 06 | Absent | 07 |
+| [Interchange](interchange.plan.hex) | 660 | `803bda3e` | `valley` | 01 | 02 | 03 |
+| [Route](route.plan.hex) | 265 | `cf9f71b5` | `ridge` | 06 | Absent | 07 |
 
-Repeat each digest byte 32 times. Both plans use solver revision 1.
+Repeat each synthetic digest byte 32 times. Both plans use solver revision 1.
+After the own digest, read the SHA-256 digest of the 24 settings bytes
+followed by those bytes. Both use the default settings from the road
+fixture above, with right-hand traffic and four blocks of clearance.
+A change to traffic side or clearance invalidates the plan before line
+selection. A terrain observation that changed since a route solve also
+invalidates it, even with these bytes and all the input digests unchanged.
 
 The interchange uses `std_half_diamond` and `std_ramp`. Its main roads
 are `route_3` and `mill_road` in that order, with digest bytes 04 and 05.

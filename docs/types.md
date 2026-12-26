@@ -78,7 +78,7 @@ member and the offending corner, run, strip, marking or cell where applicable.
 | `bridge_type` | Bridge type | Structures | Element | - | Absent | One `bridge_type` for a proposed bridge. Required to propose one. |
 | `tunnel_type` | Tunnel type | Structures | Element | - | Absent | One `tunnel_type` for a proposed tunnel. Required to propose one. Its method controls how the tunnel is built. |
 | `follows` | Follow plan | Plan | Element | - | Absent | One `route` or `interchange` whose plan supplies the line. |
-| `move` | Turn | Plan | Name | - | Absent | One turn from the named interchange. Required with an interchange, omitted otherwise. |
+| `move` | Turn | Plan | Name | - | Absent | One turn from the named interchange. Required with an interchange, omitted with a route and ignored without `follows`. |
 | `remove` | Take out | Build | Choice | - | `no` | `yes` takes the road out of the world. `no` keeps it in the design. |
 | `solved` | Host solution | Solution | Solved data file | - | Absent | One file for the host's line, slots and cells, readable by Urban Infrastructure. |
 | `formation` | Formation | Solution | Solved data file | - | Absent | One Earthworks formation for the standing deck. |
@@ -159,8 +159,9 @@ carrier, whichever setting the road uses.
 
 The solver reads the type and any named plan through their element references. When a road
 follows a plan, the reviewed change copies its corners and radii into `line` and `radius`.
-The saved line is the one other roads read. To take control by hand, drop `follows` and its
-`move` if present. The corners and radii stay as written.
+The saved line is the one other roads read. To take control by hand, delete only
+`follows`. The corners and radii stay as written. A remaining `move` has no effect
+without `follows` and can be removed separately.
 
 To take out a built road, keep its members and set `remove = yes`. The road leaves every
 meeting. Solve, review and apply the removal. Check that the original ground is back

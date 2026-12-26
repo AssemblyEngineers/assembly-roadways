@@ -631,6 +631,7 @@ on identical inputs. A wire change needs a new version and fixtures.
 | --- | --- |
 | Owner | Kind name `interchange` or `route`, then element name |
 | Design | Owner's own digest after the proposed member edits |
+| Settings | SHA-256 digest of the 24 road settings bytes, followed by those bytes |
 | Pattern | Flag, then interchange type name and digest when present. Present exactly for an interchange. |
 | Road type | Name and digest of the type for new roads, from `ramp` on an interchange or `type` on a route |
 | Inputs | List of main road names and digests, in `roads` order for an interchange. For a route, any named road inputs in name order. |
@@ -641,10 +642,56 @@ on identical inputs. A wire change needs a new version and fixtures.
 A pattern, road type or input digest is `Element.digestOf` through the
 corresponding reference, using the index for an element list. Record the
 exact type inputs. A changed type or named road makes the plan stale.
-The Engine also tracks the site, settings and solve observations in its
-envelope. Compare the saved owner, input names and digests with the current
-design before using the lines. Reject a stale or absent plan. Never use a
-previous line to guess what the new plan will say.
+Use the [road settings encoding](#road-detail-aerd-1) for both kinds.
+Resolve `drive_on`, `max_fill` and `max_cut` from Roadways and read
+`clear_over_road` through `Problem.setting` in `urban_infrastructure`.
+Check the digest and compare the bytes with the current values. A change
+to traffic side or clearance can change the line even when the design and
+road digests match. Save the settings with the plan so a follower can
+check them directly.
+
+### When a follower may use a line
+
+Require a current plan in the exact capture used for the follower, including
+any staged design edits, solved files and store changes. Check the owner's
+kind, name, design digest, input names and digests, settings and payload
+integrity. The plan's lowerer can compare its declared input digests during
+planning. A follower can read its named plan and the plan's declared digests,
+but `Problem.named` does not extend to the plan's own references.
+
+The host must also validate the plan's solved envelope against that capture.
+Check the site constraints and replay the recorded observations, including
+settings, protections, terrain and ownership queries. For a route this
+includes the ground and any evidence used to recover the ground beneath its
+own road. A changed observation can invalidate the route with identical
+design, settings and file bytes. Require the plan's dependencies to be
+current too. A matching digest of `follows` binds the answer to the file
+the follower read. It cannot establish that the file still answers those
+inputs.
+
+The pinned Engine performs envelope checks for planning. In a solve,
+`Element.dataFile` unwraps a structurally valid file even when stale.
+`Problem` supplies no freshness verdict for a named plan. A standalone
+solve can start with a pending dependency, and the edited-design check
+tests the proposed target's solution. This leaves a host requirement for
+following roads. Before the worker uses a line, the host must enforce
+current dependencies or supply a verified verdict for the exact captured
+plan. Recheck the dependencies after edits and before acceptance. A missing,
+stale or unverified plan makes the road wait without interpreting a line
+or proposing edits. Refuse a damaged payload.
+
+For manual review, solve and accept the inputs and plan first. Run
+`ae plan` with the same registry and snapshot and check the plan element
+and its dependencies for pending or blocking findings. Keep the site,
+capture and store fixed through the follower solve. Reject the offer and
+repeat the checks on any change. `ae solve --stale` orders initially pending
+jobs and passes earlier proposals to later jobs. Later edits can invalidate
+an earlier answer. Check the resulting site again before using its roads.
+Manual ordering and inspection cannot supply the worker's missing freshness
+verdict or guarantee that a later job sees the same capture. Until the host
+provides that guarantee, a follower with unverified inputs must wait.
+
+### Line and proposal records
 
 | Record | Fields in order |
 | --- | --- |
@@ -729,9 +776,10 @@ history.
    steepest climb. Show a deleted or detached ramp when the review has that
    evidence.
 4. Solve the follower after its plan. Read the plan at the start, before
-   checking neighbors. Wait for a missing or stale plan. Stop with the
-   missing turn's name if the current plan dropped its line. If the line or
-   radii differ, put both `line` and `radius` in one reviewed member edit.
+   checking neighbors. Apply the [freshness check](#when-a-follower-may-use-a-line)
+   before selecting a line. Stop with the missing turn's name only if a
+   current plan dropped its line. If the line or radii differ, put both
+   `line` and `radius` in one reviewed member edit.
    Use `Problem.digestWith` for that exact edit and solve on those corners
    in the same pass. State which plan moved the road and how far. If the
    geometry already matches, including omitted all-sharp radii, propose no

@@ -1,5 +1,6 @@
 """Read both AERP 1 examples and compare every field to the published values."""
 
+from hashlib import sha256
 from io import BytesIO
 from struct import unpack
 from zlib import crc32
@@ -33,6 +34,9 @@ def check_plan(directory, kind, owner, digest, pattern, road_type, inputs, lines
     integer(1)
     name(kind)
     reference(owner, digest)
+    settings = bytes.fromhex("00000000 0000000000000006 0000000000000008 00000004")
+    expect(sha256(settings).digest())
+    expect(settings)
     expect(b"\x01" if pattern else b"\x00")
     if pattern:
         reference(*pattern)
