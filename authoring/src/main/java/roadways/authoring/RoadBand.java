@@ -5,8 +5,10 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
@@ -17,6 +19,9 @@ import urban_infrastructure.SteppedHeights;
 /// The checker's view of a road. Identify continuations from the written bands before deciding
 /// which roads have a buildable taper or which columns they win.
 final class RoadBand {
+  /// Each host cell costs at least 20 bytes of the 16 MiB payload.
+  static final long MAX_HOST_LAYERS = (16L << 20) / 20;
+
   private static final Name TYPE = new Name("type");
   private static final Name LINE = new Name("line");
   private static final Name WIDTH = new Name("width");
@@ -51,7 +56,7 @@ final class RoadBand {
     }
   }
 
-  private record Taper(End partner, int length, long[] joint) {}
+  private record Taper(End partner, int length, long[] joint, Set<Position> approach) {}
 
   private final Element road;
   private final Element type;
@@ -143,10 +148,18 @@ final class RoadBand {
         return null;
       }
       var candidate = new RoadBand(peer, type);
+      if (!fitsWalk(candidate.width, candidate.line.stations().size())) {
+        return null;
+      }
       return candidate.readable(problem) ? candidate : null;
     } catch (IllegalArgumentException | IllegalStateException unreadable) {
       return null;
     }
+  }
+
+  /// Bound the walk before expanding any offsets. Division avoids overflowing the product.
+  static boolean fitsWalk(long width, int stations) {
+    return stations <= MAX_HOST_LAYERS / width;
   }
 
   private boolean readable(Problem problem) {
@@ -191,7 +204,7 @@ final class RoadBand {
       return null;
     }
     var joint = strips.joint(partner.road.strips, end.first == partner.first);
-    return new Taper(partner, length, joint);
+    return new Taper(partner, length, joint, new LinkedHashSet<>());
   }
 
   long rank() {
@@ -208,6 +221,18 @@ final class RoadBand {
 
   boolean tapered() {
     return start != null || finish != null;
+  }
+
+  /// Include the first full station so a group that disappears immediately is still checked.
+  List<Set<Position>> approaches() {
+    var ends = new ArrayList<Set<Position>>();
+    if (start != null && start.partner.road.invalid() == null) {
+      ends.add(start.approach());
+    }
+    if (finish != null && finish.partner.road.invalid() == null) {
+      ends.add(finish.approach());
+    }
+    return ends;
   }
 
   /// A continuation can bridge a break in the overlap only at its own tapered stations.
@@ -247,11 +272,8 @@ final class RoadBand {
         sections[station] = section(station, walk.size() - 1 - station);
       }
       var section = sections[station];
-      if (start != null && station < start.length) {
-        taperPartners.put(cell.at(), start.partner.road.name);
-      } else if (finish != null && walk.size() - 1 - station < finish.length) {
-        taperPartners.put(cell.at(), finish.partner.road.name);
-      }
+      indexApproach(start, cell.at(), station);
+      indexApproach(finish, cell.at(), walk.size() - 1 - station);
       var strip = section.at(cell.across());
       if (Math.abs(cell.across()) <= section.half()) {
         kept.put(cell.at(), strip);
@@ -263,6 +285,17 @@ final class RoadBand {
       closeNotches(kept, outside);
     }
     return kept;
+  }
+
+  /// The full-width boundary station belongs to the approach but is protected from trimming.
+  private void indexApproach(Taper taper, Position at, int distance) {
+    if (taper == null || distance > taper.length()) {
+      return;
+    }
+    taper.approach().add(at);
+    if (distance < taper.length()) {
+      taperPartners.put(at, taper.partner().road.name);
+    }
   }
 
   private CheckedStrips.Section section(int station, int fromLast) {

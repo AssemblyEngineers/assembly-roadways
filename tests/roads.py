@@ -523,6 +523,14 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
                 self.solve("west")
                 self.assertIn(reason, self.solve("east", stop=True))
 
+    def test_oversized_distant_deck_stops_only_its_own_road(self):
+        (self.site / "limit.ae").write_text(
+            "road_type tall { strips = [{ name = run use = drive paint = asphalt up = 131 }] }\n")
+        self.road([[12, 65, 8], [40, 65, 8]], name="west")
+        self.road([[6, -15, 56], [88, -15, 56]], 79, "tall", name="east")
+        self.solve("west")
+        self.assertIn("exceeds 16 MiB. Split the road", self.solve("east", stop=True))
+
     def test_unusable_distant_decks_stop_only_their_own_road(self):
         for y, extra, limit, message in (
                 (-64, "", "", "pin below"),

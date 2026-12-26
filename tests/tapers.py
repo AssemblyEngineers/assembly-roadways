@@ -9,6 +9,25 @@ import roads
 
 
 class Tapers(roads.Roads):
+    def test_taper_cannot_seal_a_turn_lane_between_a_median_and_a_walk(self):
+        (self.site / "custom.ae").write_text("""
+road_type narrow { strips = [{ name = through use = drive paint = asphalt }] }
+road_type divided {
+  strips = [
+    { name = through use = drive paint = asphalt },
+    { name = divide use = edge width = 2 paint = planter up = 2 },
+    { name = turn use = drive width = 1 paint = asphalt },
+    { name = path use = walk width = 3 paint = sidewalk up = 2 }
+  ]
+}
+""")
+        self.road([[16, 65, 40], [40, 65, 40]], 3, "narrow", name="west")
+        self.road([[40, 65, 40], [60, 65, 40]], 11, "divided", name="middle")
+        self.road([[60, 65, 40], [84, 65, 40]], 3, "narrow", name="east")
+        message = self.solve("middle", stop=True)
+        self.assertIn("A drive strip ends inside the taper without an opening.", message)
+        self.assertIn("Open the median", message)
+
     def test_taper_street_to_lane(self):
         design = {
             "west": ([[16, 65, 40], [40, 65, 40]], 13, "std_street"),

@@ -4,6 +4,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -535,7 +536,72 @@ final class MeetingCheck {
         }
       }
     }
-    return mouths(contacts);
+    var failure = mouths(contacts);
+    if (failure != null) {
+      return failure;
+    }
+    for (var zone : lanes.band(road).approaches()) {
+      var sealed = sealedDrive(zone);
+      if (sealed != null) {
+        return stop(
+            sealed,
+            "A drive strip ends inside the taper without an opening. "
+                + "Open the median or adjust the strips so the lane can reach another drive surface.");
+      }
+    }
+    return null;
+  }
+
+  /// A median can separate continuous carriageways, but a drive that closes against it must have a
+  /// way out on this approach. Check each connected run independently at each end.
+  private Position sealedDrive(Set<Position> zone) {
+    var remaining = new LinkedHashSet<Position>();
+    for (var column : zone) {
+      var strip = lanes.footprint().get(column);
+      if (strip != null && strip.drive()) {
+        remaining.add(column);
+      }
+    }
+
+    while (!remaining.isEmpty()) {
+      var start = remaining.iterator().next();
+      var queue = new ArrayDeque<Position>();
+      remaining.remove(start);
+      queue.add(start);
+      boolean open = false;
+      while (!queue.isEmpty()) {
+        var column = queue.remove();
+        open |= driveOpening(column);
+        for (var next : RoadLanes.neighbors(column)) {
+          if (remaining.remove(next)) {
+            queue.add(next);
+          }
+        }
+      }
+      if (!open) {
+        return top(start);
+      }
+    }
+    return null;
+  }
+
+  /// A shared drive, or an adjoining approach at a walkable height, provides an opening. A crossing
+  /// can open a lane through a strip that was an edge before the election.
+  private boolean driveOpening(Position column) {
+    for (var peer : joins.getOrDefault(column, List.of())) {
+      if (peer.strip().drive()) {
+        return true;
+      }
+    }
+    var surface = winners.get(column);
+    for (var next : RoadLanes.neighbors(column)) {
+      for (var peer : peers.getOrDefault(next, List.of())) {
+        if (peer.strip().drive() && meets(surface, approach(next, peer.road()))) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /// A lane that ends on a sidewalk must reach another drive surface. Check each connected overlap

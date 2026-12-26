@@ -387,6 +387,12 @@ right. A boundary belongs to the strip on its right. Omit zero-width strips.
 Markings use the current strip width and first offset, with the pattern still
 counting from the road's first station.
 
+A drive strip that narrows away still needs a route to the continuing lanes
+or another drive opening. A raised median and a sidewalk can enclose a strip
+before it reaches either end. Open the median earlier or change the widths so
+that the strip connects. Separate carriageways that continue through the taper
+can stay divided.
+
 A 13-wide `std_street` meeting a 7-wide `std_lane` has widths 0, 1, 5, 1, 0
 at the joint. The sidewalks close and the curbs continue. A 21-wide
 `std_avenue` meeting a 13-wide `std_street` has widths 2, 5, 0, 4, 2.

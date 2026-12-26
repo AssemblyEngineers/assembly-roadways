@@ -1669,6 +1669,129 @@ class RoadCheckTest {
   }
 
   @Test
+  void aDriveSealedBehindARaisedMedianAndSidewalkStopsAtTheIsolatedGroup() {
+    sealedDrive(true);
+    stopped(
+        "A drive strip ends inside the taper without an opening", new Position(44, 65, 42), "line");
+  }
+
+  @Test
+  void anUntaperedFarEndCannotExcuseASealedApproach() {
+    sealedDrive(false);
+    stopped(
+        "A drive strip ends inside the taper without an opening", new Position(44, 65, 42), "line");
+    openSideRoad(46, "turn");
+    passes();
+  }
+
+  @Test
+  void theIsolatedDriveCanTurnOffAtAnOpeningOnEachApproach() {
+    sealedDrive(true);
+    openSideRoad(46, "west_turn");
+    stopped(
+        "A drive strip ends inside the taper without an opening", new Position(52, 65, 42), "line");
+    openSideRoad(54, "east_turn");
+    passes();
+  }
+
+  /// Each row is a cross section of the middle road. The narrow drive first appears at station
+  /// four, beyond the raised median. It has no contact with the three-wide approaches.
+  private void sealedDrive(boolean bothEnds) {
+    bounds = new Box(BOUNDS.min(), new Position(95, 319, 95));
+    corners = List.of(new Position(40, 65, 40), new Position(60, 65, 40));
+    width = 11;
+    rank = 1;
+    strips =
+        List.of(
+            strip("main", 0, 5),
+            strip("median", 1, 2, 2),
+            strip("turn", 0, 1),
+            strip("walk", 2, 3, 2));
+    var lane = List.of(strip("drive", 0, 0));
+    peer("west", 3, List.of(new Position(16, 65, 40), corners.getFirst()), lane, approachDeck(16));
+    if (bothEnds) {
+      peer("east", 3, List.of(corners.getLast(), new Position(84, 65, 40)), lane, approachDeck(60));
+    }
+    parts.clear();
+    reported = new ArrayList<>();
+    var sections =
+        List.of(
+            "ddd", "ddddw", "ddddw", "ddddmww", "ddddmrw", "dddddmrww", "dddddmrww", "dddddmmrwww");
+    for (int x = 40; x <= 60; x++) {
+      int distance = bothEnds ? Math.min(x - 40, 60 - x) : x - 40;
+      var row = sections.get(Math.min(distance, 7));
+      for (int i = 0; i < row.length(); i++) {
+        var cell = new Position(x, 65, 40 + i - row.length() / 2);
+        reported.add(new RoadMeeting.Column(cell, targetName));
+        boolean raised = row.charAt(i) == 'm' || row.charAt(i) == 'w';
+        var part = raised ? part(SpatialClass.EDGE, "paving", WALL) : PAVING;
+        parts.put(cell, part);
+        if (raised) {
+          parts.put(above(cell, 1), part);
+          parts.put(above(cell, 2), part);
+        }
+      }
+    }
+  }
+
+  private static List<Position> approachDeck(int first) {
+    var result = new ArrayList<Position>();
+    for (int x = first; x <= first + 24; x++) {
+      for (int z = 39; z <= 41; z++) {
+        result.add(new Position(x, 65, z));
+      }
+    }
+    return result;
+  }
+
+  /// A crossing takes the sidewalk but leaves the middle road's higher-ranked drive intact.
+  private void openSideRoad(int x, String name) {
+    var deck = new ArrayList<Position>();
+    for (int z = 42; z <= 48; z++) {
+      deck.add(new Position(x, 65, z));
+    }
+    peer(name, 0, 0, 0, deck);
+    parts.keySet().removeIf(at -> at.x() == x && at.z() > 42);
+    reported.replaceAll(column ->
+        column.at().x() == x && column.at().z() > 42
+            ? new RoadMeeting.Column(column.at(), new Name(name))
+            : column);
+  }
+
+  @Test
+  void theWalkBudgetIncludesBothEndsBeforeExpandingTheBand() {
+    assertTrue(RoadBand.fitsWalk(31, 27_060));
+    assertTrue(!RoadBand.fitsWalk(31, 27_061));
+    assertTrue(!RoadBand.fitsWalk(Long.MAX_VALUE, 2));
+  }
+
+  @Test
+  void aPeerAtTheHostLimitParticipatesButAnExtraRaisedStripExcludesIt() {
+    bounds = new Box(BOUNDS.min(), new Position(255, 319, 127));
+    var line = List.of(new Position(6, -15, 56), new Position(210, -15, 56));
+    report("road");
+    peer("east", 31, line, List.of(strip("lane", 0, 0, 131)), List.of());
+    peerDecks.clear();
+    stopped("omits the deck of east", line.getFirst(), "line");
+
+    peerRoads.clear();
+    peerTypes.clear();
+    peer("east", 31, line, List.of(strip("lane", 0, 30, 131), strip("walk", 2, 1, 132)), List.of());
+    peerDecks.clear();
+    passes();
+  }
+
+  @Test
+  void aDistantPeerWith865524LayersCannotStopAnUnrelatedRoad() {
+    bounds = new Box(BOUNDS.min(), new Position(127, 319, 127));
+    var line = List.of(new Position(6, -15, 56), new Position(88, -15, 56));
+    peer("east", 79, line, List.of(strip("lane", 0, 0, 131)), List.of());
+    peerDecks.clear();
+    report("road");
+    passes();
+  }
+
+  @Test
   void aPeerCanHaveMoreThan4096OffsetsOnEitherSide() {
     bounds = new Box(BOUNDS.min(), new Position(8194, 319, 31));
     var line = List.of(new Position(4097, 64, 17), new Position(4097, 64, 18));

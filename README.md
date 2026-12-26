@@ -60,8 +60,13 @@ To change width, continue one road from the other's endpoint along the same
 line in plan. The wider road narrows over its type's `taper` length, eight
 station steps by default. A street's sidewalks close into a lane and an
 avenue's median closes into a street. A short turn lane can narrow at both
-ends. See [Changing width](docs/types.md#changing-width) for the station
-and strip rules.
+ends. If a drive strip disappears, give it room to join a continuing lane
+before a median or sidewalk closes it off. See [Changing width](docs/types.md#changing-width)
+for the station and strip rules.
+
+The file that describes a road to its carriers has a 16 MiB limit. A very
+long or wide road, or one with tall raised strips, can exceed it. Split
+the road into shorter roads that share an end and a direction.
 
 A road can join a built street. The first road to cover a block keeps its original
 ground and publishes the claim in its formation. The winner supplies the paint and

@@ -166,11 +166,16 @@ final class RoadLanes {
   private static boolean raisedLanesFit(
       Map<Position, Strip> band, Box bounds, long[] heights, int[] nearest) {
     var drive = new LinkedHashMap<Position, Long>();
+    long remaining = RoadBand.MAX_HOST_LAYERS;
     int index = 0;
     for (var entry : band.entrySet()) {
       long base = heights[nearest == null ? 0 : nearest[index]];
       index++;
       var strip = entry.getValue();
+      if (strip.raise() >= remaining) {
+        return false;
+      }
+      remaining -= strip.raise() + 1;
       if (base <= bounds.min().y()
           || base > bounds.max().y()
           || strip.raise() > bounds.max().y() - base) {
