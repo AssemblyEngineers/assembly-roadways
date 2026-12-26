@@ -143,7 +143,8 @@ final class RoadCheck {
       var junctions = new CheckedJunctions(problem, junction != null, cancelled);
       if (junction != null) {
         var failed =
-            JunctionCheck.verify(problem, junction, formation, meeting, junctions, check.cells);
+            JunctionCheck.verify(
+                problem, junction, formation, meeting, junctions, check.cells, cancelled);
         if (failed != null) {
           return new Result(List.of(failed), false);
         }

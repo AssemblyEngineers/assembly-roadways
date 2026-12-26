@@ -296,6 +296,7 @@ final class JunctionCheckTest {
             switch (method) {
               case "name" -> MEETING;
               case "has" -> false;
+              case "setting" -> view(Setting.class, (read, _) -> 0);
               case "element" -> args.length == 1 ? TYPE : WEST;
               case "count" -> 1;
               case "integers" -> List.of(0L, 0L, 0L);
@@ -303,12 +304,14 @@ final class JunctionCheckTest {
                   view(
                       Kit.class,
                       (read, role) ->
-                          switch (((Name) role[0]).text()) {
-                            case "walk" -> block("bricks");
-                            case "curb" -> block("smooth_stone");
-                            case "paving" -> STONE;
-                            default -> throw new AssertionError(read);
-                          });
+                          read.equals("hasRole")
+                              ? true
+                              : switch (((Name) role[0]).text()) {
+                                case "walk" -> block("bricks");
+                                case "curb" -> block("smooth_stone");
+                                case "paving" -> STONE;
+                                default -> throw new AssertionError(read);
+                              });
               default -> throw new AssertionError(method);
             });
   }
@@ -326,7 +329,7 @@ final class JunctionCheckTest {
             });
   }
 
-  /// Only unguarded one-cell forms can reach the lowerer.
+  /// Lower the unguarded writes and the independent reference deck.
   private Lowered lower(List<?> forms) {
     var cells = new LinkedHashMap<Position, LoweredCell>();
     for (var form : forms) {
@@ -336,6 +339,11 @@ final class JunctionCheckTest {
           var material = at.equals(wrongBlock) ? AIR : solid.part().content();
           cells.put(at, new LoweredCell(material, Optional.of(solid.part())));
         }
+        case Form.Cells expected ->
+            expected
+                .parts()
+                .forEach((at, part) ->
+                    cells.put(at, new LoweredCell(part.content(), Optional.of(part))));
         case Form.Clear clear ->
             cells.put(clear.box().min(), new LoweredCell(AIR, Optional.empty()));
         default -> throw new AssertionError(form);

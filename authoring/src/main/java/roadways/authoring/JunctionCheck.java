@@ -2,23 +2,28 @@ package roadways.authoring;
 
 import earthworks.authoring.Formation;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
+import org.assemblyengine.authoring.api.Lowered;
 import org.assemblyengine.authoring.api.LoweredCell;
+import org.assemblyengine.authoring.api.LoweringRefused;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.Stop;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.kit.Kit;
 import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
+import org.assemblyengine.extension.api.lowering.Part;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.JunctionDetail;
 import roadways.JunctionForms;
 import roadways.RoadForms;
+import roadways.authoring.JunctionMarkCheck.Surface;
 
 /// Independently check the actual proposed junction, including any retained ground on withdrawal.
 final class JunctionCheck {
@@ -27,13 +32,20 @@ final class JunctionCheck {
   private final JunctionDetail detail;
   private final RoadMeeting meeting;
   private final Map<Position, LoweredCell> cells;
-  private final Map<Position, JunctionOutline.Column> columns = new HashMap<>();
+  private final JunctionLimit limit;
+  private Map<Position, Surface> columns = Map.of();
+  private Map<Position, LoweredCell> expected = Map.of();
+  private JunctionPartCheck parts;
 
-  private JunctionCheck(
+  JunctionCheck(
       Problem problem,
       JunctionDetail detail,
       RoadMeeting meeting,
-      Map<Position, LoweredCell> cells) {
+      Map<Position, LoweredCell> cells,
+      BooleanSupplier cancelled) {
+    limit =
+        new JunctionLimit(
+            detail.name(), detail.removed() ? problem.bounds().min() : detail.center(), cancelled);
     this.problem = problem;
     this.detail = detail;
     this.meeting = meeting;
@@ -90,16 +102,38 @@ final class JunctionCheck {
       RoadMeeting meeting,
       CheckedJunctions junctions,
       Map<Position, LoweredCell> cells) {
-    var check = new JunctionCheck(problem, detail, meeting, cells);
-    var failure = check.outline(junctions.outline(problem.element().name()));
-    if (failure != null) {
-      return failure;
-    }
-    failure = check.formation(formation);
-    return failure == null ? check.material() : failure;
+    return verify(problem, detail, formation, meeting, junctions, cells, () -> false);
   }
 
-  private Stop outline(JunctionOutline outline) {
+  /// Check the design, its promised clearance and every lowered placement with the same
+  /// cancellation signal as the capture and handover checks.
+  static Stop verify(
+      Problem problem,
+      JunctionDetail detail,
+      Formation.Decoded formation,
+      RoadMeeting meeting,
+      CheckedJunctions junctions,
+      Map<Position, LoweredCell> cells,
+      BooleanSupplier cancelled) {
+    var check = new JunctionCheck(problem, detail, meeting, cells, cancelled);
+    return check.verify(junctions.outline(problem.element().name()), junctions.roads(), formation);
+  }
+
+  Stop verify(JunctionOutline outline, Iterable<RoadDeck> roads, Formation.Decoded formation) {
+    try {
+      var failure = outline(outline, roads);
+      if (failure == null) {
+        failure = formation(formation);
+      }
+      return failure == null ? material() : failure;
+    } catch (RoadDeck.Refusal refusal) {
+      return refusal.stop();
+    } catch (ArithmeticException overflow) {
+      return stop("A junction part or mark exceeds the coordinate range.");
+    }
+  }
+
+  private Stop outline(JunctionOutline outline, Iterable<RoadDeck> roads) {
     var name = problem.element().name();
     if (!name.equals(detail.name())
         || detail.removed() != (outline == null)
@@ -109,20 +143,76 @@ final class JunctionCheck {
     if (outline != null) {
       if (!outline.center().equals(detail.center())
           || outline.radius() != detail.radius()
+          || outline.style().driveOn() != detail.driveOn()
           || !detail.roads().equals(JunctionSpec.roads(problem.element()))) {
-        return stop("The saved junction does not match its roads, center or radius.");
+        return stop("The saved junction does not match its roads, center, radius or traffic side.");
       }
-      for (var column : outline.columns()) {
-        columns.put(column.at(), column);
+      var failure = design(outline, roads);
+      if (failure != null) {
+        return failure;
       }
     }
-
     return columns(outline, name);
+  }
+
+  /// Resolve the expected blocks separately from the ordered guarded writes. A stamp makes the
+  /// Engine rotate explicit properties as well as offsets and fill the registry defaults.
+  private Stop design(JunctionOutline outline, Iterable<RoadDeck> roads) {
+    var marks = new JunctionMarkCheck(outline, limit);
+    columns = marks.check();
+    var kit = problem.element().kitOrDefault(RoadSurface.KIT);
+    var forms = new ArrayList<Form>();
+    for (var mark : outline.style().marks()) {
+      limit.poll();
+      if (!kit.hasRole(mark.paint())) {
+        return stop("The junction kit lacks mark role " + mark.paint().text() + ".");
+      }
+    }
+    var layers = layers(kit);
+    forms.add(new Form.Cells(layers));
+    parts =
+        new JunctionPartCheck(
+            outline,
+            marks,
+            limit,
+            kit,
+            problem.bounds(),
+            detail.clearance(),
+            columns,
+            cells,
+            forms);
+    parts.check(roads);
+    limit.poll();
+    var lowered = problem.lower(forms);
+    if (lowered instanceof LoweringRefused refused) {
+      return stop("The junction kit cannot lower the expected placements: " + refused.causes());
+    }
+    expected = ((Lowered) lowered).cells();
+    return null;
+  }
+
+  private Map<Position, Part> layers(Kit kit) {
+    var result = new LinkedHashMap<Position, Part>();
+    for (var surface : columns.values()) {
+      var at = surface.source.at();
+      var role = RoadForms.role(surface.source.strip().use().ordinal());
+      for (long y = at.y(); y <= surface.top(); y++) {
+        limit.poll();
+        var paint = surface.paintAt(y);
+        if (!kit.hasRole(paint)) {
+          throw JunctionOutline.stop(
+              detail.name(), at, "The junction kit lacks role " + paint.text() + ".");
+        }
+        result.put(new Position(at.x(), y, at.z()), Part.of(role, paint.text(), kit.role(paint)));
+      }
+    }
+    return result;
   }
 
   private Stop columns(JunctionOutline outline, Name name) {
     var reported = new HashSet<Position>();
     for (var record : meeting.columns()) {
+      limit.poll();
       var at = record.at();
       if (!name.equals(record.winner()) || !columns.containsKey(at) || !reported.add(at)) {
         return stop(problem, at, "The junction has a duplicate, extra or wrongly owned column.");
@@ -130,6 +220,7 @@ final class JunctionCheck {
     }
     var saved = new HashSet<Position>();
     for (var column : detail.columns()) {
+      limit.poll();
       var at = column.at();
       var expected = columns.get(at);
       if (expected == null || !saved.add(at) || !matches(column, expected)) {
@@ -146,17 +237,20 @@ final class JunctionCheck {
     return null;
   }
 
-  private static boolean matches(JunctionDetail.Column saved, JunctionOutline.Column expected) {
-    return saved.road().equals(expected.road().name())
-        && saved.strip().equals(expected.strip().name())
-        && saved.use() == expected.strip().use().ordinal()
-        && saved.top() == expected.top();
+  private static boolean matches(JunctionDetail.Column saved, Surface expected) {
+    var source = expected.source;
+    return saved.road().equals(source.road().name())
+        && saved.strip().equals(source.strip().name())
+        && saved.use() == source.strip().use().ordinal()
+        && saved.top() == expected.top()
+        && saved.formationTop() == expected.formationTop;
   }
 
   private Stop formation(Formation.Decoded formation) {
     var rows = new ArrayList<Formation.Row>();
     for (var column : detail.columns()) {
-      rows.add(RoadFiles.pin(column.at(), column.top(), detail.clearance()));
+      limit.poll();
+      rows.add(RoadFiles.pin(column.at(), column.formationTop(), detail.clearance()));
     }
     try {
       RoadFiles.verifyFormation(rows, detail.claims(), formation);
@@ -173,14 +267,17 @@ final class JunctionCheck {
     if (cells.size() != detail.cells().size()) {
       return stop("The lowered junction has missing or extra writes.");
     }
+    int placements = 0;
     for (var write : detail.cells()) {
+      limit.poll();
       var at = write.at();
       var cell = cells.get(at);
       if (cell == null || !write.target().equals(cell.state())) {
         return stop(problem, at, "The lowered junction does not match its saved material.");
       }
       if (write.action() == 0) {
-        var failure = placement(at, cell);
+        placements++;
+        var failure = placement(at, cell, write.role());
         if (failure != null) {
           return failure;
         }
@@ -189,26 +286,30 @@ final class JunctionCheck {
         return stop(problem, at, "The junction clear has no matching guard.");
       }
     }
-    return null;
+    return placements == expected.size()
+        ? null
+        : stop("The junction omits a surface or part layer.");
   }
 
-  private Stop placement(Position at, LoweredCell cell) {
-    var column = columns.get(new Position(at.x(), detail.center().y(), at.z()));
+  private Stop placement(Position at, LoweredCell cell, String paint) {
+    var intended = expected.get(at);
     var part = cell.part().orElse(null);
-    if (column == null || at.y() < column.at().y() || at.y() > column.top() || part == null) {
-      return stop(problem, at, "The junction has an extra or missing surface layer.");
+    var reference = intended == null ? null : intended.part().orElse(null);
+    if (reference == null || part == null || !parts.matches(at, detail.part(at))) {
+      return stop(
+          problem, at, "The junction has an extra, missing or mismatched surface or part layer.");
     }
-    var paint =
-        column.step().filter(at::equals).isPresent()
-            ? column.road().stepRole()
-            : column.strip().paint();
-    var use = column.strip().use();
-    if (!part.role().equals(RoadForms.role(use.ordinal()))
-        || !part.tag().equals(paint.text())
+    if (!part.role().equals(reference.role())
+        || !part.tag().equals(reference.tag())
+        || !part.tag().equals(paint)
+        || part.payload().isPresent()
         || RoadCheck.air(cell.state())
         || RoadCheck.openWater(cell.state())
         || cell.state().block().equals("minecraft:lava")) {
       return stop(problem, at, "The junction has the wrong paint or role at this layer.");
+    }
+    if (!intended.state().equals(cell.state())) {
+      return stop(problem, at, "The lowered junction block differs from the kit or its turn.");
     }
     return null;
   }
