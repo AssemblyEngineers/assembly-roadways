@@ -34,6 +34,20 @@ final class JunctionWriter {
       Map<Position, Write> cells,
       List<Formation.Claim> claims)
       throws LoweringRefusal {
+    return write(junction, outline, settings, formation, surveys, cells, claims, Map.of());
+  }
+
+  /// Save only occupied fitting positions, with their unturned kit offsets.
+  static ByteBuffer write(
+      Element junction,
+      JunctionOutline outline,
+      ByteBuffer settings,
+      ByteBuffer formation,
+      Map<Position, Survey> surveys,
+      Map<Position, Write> cells,
+      List<Formation.Claim> claims,
+      Map<Position, JunctionDetail.Fitting> fittings)
+      throws LoweringRefusal {
     var writer = new JunctionWriter();
     try {
       writer.header(junction, outline == null, settings, formation);
@@ -42,6 +56,7 @@ final class JunctionWriter {
       sorted.putAll(cells);
       writer.wire.cells(sorted);
       writer.wire.claims(claims);
+      writer.fittings(fittings);
 
       var result = writer.wire.finish();
       var saved = JunctionDetail.read(result);
@@ -53,6 +68,21 @@ final class JunctionWriter {
     }
   }
 
+  private void fittings(Map<Position, JunctionDetail.Fitting> records) throws IOException {
+    var ordered = new TreeMap<Position, JunctionDetail.Fitting>(RoadSolver.ORDER);
+    ordered.putAll(records);
+    wire.out.writeInt(ordered.size());
+    for (var entry : ordered.entrySet()) {
+      var fitting = entry.getValue();
+      wire.position(entry.getKey());
+      wire.token(fitting.name().text());
+      wire.position(fitting.origin());
+      wire.out.writeByte(fitting.turn());
+      wire.position(fitting.offset());
+      wire.checkSize();
+    }
+  }
+
   /// Read only the junction's own kit and the named digests declared through its two references.
   private void header(Element junction, boolean removed, ByteBuffer settings, ByteBuffer formation)
       throws IOException {
@@ -60,8 +90,8 @@ final class JunctionWriter {
       throw new IllegalArgumentException("Expected 24 bytes of junction settings.");
     }
     wire.out.writeInt(0x4145524a);
-    wire.out.writeByte(1);
-    wire.out.writeInt(1);
+    wire.out.writeByte(2);
+    wire.out.writeInt(2);
     wire.token("junction");
     wire.token(junction.name().text());
     wire.out.writeBoolean(removed);
