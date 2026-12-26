@@ -173,7 +173,7 @@ final class RoadTaperTest {
 
   @Test
   void slantsAndClimbsHaveNoEdgeNotchesOrIsolatedLanes() {
-    for (int dz : List.of(-24, -17, -11, -6, -1, 0, 1, 6, 11, 17, 24)) {
+    for (int dz = -24; dz <= 24; dz++) {
       for (boolean reverse : List.of(false, true)) {
         var low = new Position(-24, 62, -dz);
         var high = new Position(24, 66, dz);
@@ -185,6 +185,15 @@ final class RoadTaperTest {
         checkSurface(avenue.meet(List.of(next), 4), next.meet(List.of(avenue), 4));
       }
     }
+  }
+
+  @Test
+  void shortSlantsCannotLeaveAnIsland() {
+    var street = deck("street", STREET, 13, new Position(-3, 64, 1), JOINT, false);
+    var lane = deck("lane", LANE, 7, JOINT, new Position(3, 64, -1), false);
+    var reason = assertThrows(Refusal.class, () -> street.meet(List.of(lane), 4));
+    assertTrue(reason.getMessage().contains("disconnected edge"));
+    assertTrue(reason.getMessage().contains("Lengthen the taper"));
   }
 
   private static Position point(int x) {
@@ -244,6 +253,16 @@ final class RoadTaperTest {
         }
       }
     }
+    var all = new HashSet<>(cells.keySet());
+    var pending = new ArrayDeque<Position>();
+    pending.add(all.iterator().next());
+    while (!pending.isEmpty()) {
+      Position at = pending.removeFirst();
+      if (all.remove(at)) {
+        pending.addAll(sides(at));
+      }
+    }
+    assertTrue(all.isEmpty(), "Island " + all);
     var queue = new ArrayDeque<Position>();
     queue.add(lanes.iterator().next());
     var seen = new HashSet<Position>();

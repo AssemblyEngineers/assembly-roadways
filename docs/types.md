@@ -349,6 +349,19 @@ A restored column keeps its station and height. Use the outermost surviving stri
 and its outermost offset on that side at that station. This rule never adds a
 column outside the full band.
 
+A notch outside both original bands needs a trim. In the wider band's original
+order (z then x), take each retained taper column outside the chosen narrower
+bands. Queue its uncovered neighbors in order -x, +x, -z, +z. Take gaps from
+the front of the queue. If a gap has at least three covered sides, trim one
+of those bordering taper columns outside the narrower bands. Choose the greatest
+absolute original offset, then smaller z and x. If none qualifies, leave the gap
+alone. Queue each trimmed position at the back and continue until the queue is
+empty. Do not fill again.
+
+Walk the remaining coverage by shared sides from the wider road's first corner.
+If any retained column of that road is unreachable, stop at the first such column
+in band order. Lengthen the taper or the road, or reduce the width change.
+
 ### Strips through a taper
 
 Read the narrower strips in the wider road's direction. Reverse their order

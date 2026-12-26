@@ -524,15 +524,18 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
                 self.assertIn(reason, self.solve("east", stop=True))
 
     def test_unusable_distant_decks_stop_only_their_own_road(self):
-        for y, extra, kind, message in (
-                (-64, "", "std_lane", "pin below"),
-                (65, "move = first_right", "std_lane", "followed road"),
-                (65, "", "invalid", "taper must be at least")):
+        for y, extra, limit, message in (
+                (-64, "", "", "pin below"),
+                (65, "move = first_right", "", "followed road"),
+                (65, "", "taper = 0", "taper must be at least"),
+                (65, "min_radius = 0", "min_radius = -1", "min_radius must be between"),
+                (65, "max_grade = 1/8", "max_grade = -1", "max_grade must be at least")):
             with self.subTest(message=message):
                 self.setUp()
-                if kind == "invalid":
+                kind = "invalid" if limit else "std_lane"
+                if limit:
                     (self.site / "broken.ae").write_text(
-                        "road_type invalid { taper = 0 strips = "
+                        f"road_type invalid {{ {limit} strips = "
                         "[{ name = run use = drive paint = asphalt }] }\n")
                 self.road([[12, 65, 20], [40, 65, 20]], name="west")
                 self.road([[12, y, 44], [40, y, 44]], name="east", kind=kind, extra=extra)

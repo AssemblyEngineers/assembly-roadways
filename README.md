@@ -95,6 +95,13 @@ restoration that a new road supersedes before apply. Changing the private store 
 leave the earlier solution current. Check that only one road writes each block and
 one road claims the original before planning.
 
+Two removal orders can still stop before a plan is ready. Keep a built road's
+name if it covers a two-block plant. Remove the road and restore the plant
+before building the replacement under a new name. If the winning road changed
+the paint and you accepted that change without applying it, set `remove = yes`
+on the former keeper, solve the winner, solve the former keeper, then solve
+the winner again. Check the plan before applying it.
+
 The [road and type contract](docs/types.md) gives each member's units, limits and
 defaults, the settings for cut and fill, and examples of nine road types. It also
 explains how to follow a plan and how to take a built road out before deleting it.

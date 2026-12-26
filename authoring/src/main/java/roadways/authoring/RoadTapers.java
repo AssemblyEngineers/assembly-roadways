@@ -2,6 +2,7 @@ package roadways.authoring;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -107,6 +108,7 @@ final class RoadTapers {
       }
     }
     fillNotches(kept, clipped, start, finish);
+    trimNotches(deck, kept, start, finish, lengths);
     var columns = new ArrayList<Column>(kept.size());
     for (Column column : deck.columns()) {
       Column retained = kept.get(plan(column));
@@ -231,6 +233,86 @@ final class RoadTapers {
             pending.addLast(beside);
           }
         }
+      }
+    }
+  }
+
+  /// A notch beyond the original bands cannot be filled. Trim the outermost taper column on its
+  /// rim, and check any new gap before moving on.
+  private static void trimNotches(
+      RoadDeck deck, Map<Position, Column> kept, End start, End finish, Lengths lengths) {
+    var covered = new HashSet<>(kept.keySet());
+    var fixed = new HashSet<Position>();
+    include(fixed, start);
+    include(fixed, finish);
+    covered.addAll(fixed);
+    int span = deck.stations().size() - 1;
+    var candidates = new HashMap<Position, Column>();
+    var pending = new ArrayDeque<Position>();
+    for (Column column : deck.columns()) {
+      Position at = plan(column);
+      if (kept.containsKey(at)
+          && !fixed.contains(at)
+          && (column.station() < lengths.start || span - column.station() < lengths.finish)) {
+        candidates.put(at, column);
+        for (Position side : sides(at)) {
+          if (!covered.contains(side)) {
+            pending.addLast(side);
+          }
+        }
+      }
+    }
+
+    var order =
+        Comparator.comparingLong((Column c) -> -Math.abs(c.offset()))
+            .thenComparingLong(c -> c.at().z())
+            .thenComparingLong(c -> c.at().x());
+    while (!pending.isEmpty()) {
+      Position gap = pending.removeFirst();
+      var sides = sides(gap);
+      if (sides.stream().filter(covered::contains).count() < 3) {
+        continue;
+      }
+      var trim = sides.stream().map(candidates::get).filter(c -> c != null).min(order);
+      if (trim.isPresent()) {
+        Position at = plan(trim.orElseThrow());
+        covered.remove(at);
+        kept.remove(at);
+        candidates.remove(at);
+        pending.addLast(at);
+      }
+    }
+    requireConnected(deck, kept, covered);
+  }
+
+  /// The stepped center walk is always retained. Any remaining component is an island.
+  private static void requireConnected(
+      RoadDeck deck, Map<Position, Column> kept, Set<Position> uncovered) {
+    Position first = deck.corners().getFirst();
+    var pending = new ArrayDeque<Position>();
+    pending.add(new Position(first.x(), 0, first.z()));
+    while (!pending.isEmpty()) {
+      Position at = pending.removeFirst();
+      if (uncovered.remove(at)) {
+        pending.addAll(sides(at));
+      }
+    }
+    for (Column column : deck.columns()) {
+      Position at = plan(column);
+      if (uncovered.contains(at) && kept.containsKey(at)) {
+        throw new Refusal(
+            new StopSubject(deck.name(), LINE),
+            column.at(),
+            "The taper on "
+                + deck.name().text()
+                + " leaves a disconnected edge at ("
+                + column.at().x()
+                + ", "
+                + column.at().y()
+                + ", "
+                + column.at().z()
+                + ")"
+                + ". Lengthen the taper or the road, or reduce the width change.");
       }
     }
   }

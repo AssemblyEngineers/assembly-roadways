@@ -83,6 +83,9 @@ class RoadCheckTest {
   private final Map<Position, BlockState> guardedClears = new LinkedHashMap<>();
   private final Set<Name> removedPeers = new HashSet<>();
   private long peerMinRadius;
+  private boolean peerOverrides;
+  private Long typeRadius;
+  private Rational typeGrade;
   private final Map<Name, Name> peerPlans = new LinkedHashMap<>();
   private final Map<Name, Long> peerTapers = new LinkedHashMap<>();
   private List<RecordValue> peerMarks = List.of();
@@ -1574,6 +1577,105 @@ class RoadCheckTest {
     parts.put(turn, PAVING);
 
     passes();
+  }
+
+  @Test
+  void shortTapersWithAnIsolatedSidewalkStopAndCastNoPeerVote() {
+    bounds = new Box(BOUNDS.min(), new Position(95, 319, 95));
+    var joint = new Position(40, 65, 40);
+    var street = List.of(new Position(37, 65, 41), joint);
+    var lane = List.of(joint, new Position(43, 65, 39));
+    width = 13;
+    corners = street;
+    peer("lane", 7, lane, strips, List.of());
+    reported = List.of();
+    stopped("disconnected column", new Position(35, 65, 35), "line");
+
+    peerRoads.clear();
+    peerTypes.clear();
+    peerDecks.clear();
+    peer("street", 13, street, strips, List.of());
+    width = 7;
+    corners = lane;
+    var bands = RoadBand.read(problem(List.of()));
+    assertEquals(new Position(35, 65, 35), bands.get(new Name("street")).invalid());
+  }
+
+  @Test
+  void everySlantKeepsConnectedEdgesWithoutTrimmableNotches() {
+    bounds = new Box(BOUNDS.min(), new Position(95, 319, 95));
+    for (int slope = -24; slope <= 24; slope++) {
+      verifySlant(21, 13, slope);
+      verifySlant(13, 7, slope);
+    }
+  }
+
+  /// Inspect the final union independently of the order of the checker's fill and trim passes.
+  private void verifySlant(int wide, int narrow, int slope) {
+    peerRoads.clear();
+    peerTypes.clear();
+    peerDecks.clear();
+    width = wide;
+    var joint = new Position(48, 65, 48);
+    corners = List.of(new Position(24, 65, 48 - slope), joint);
+    var continuation = List.of(joint, new Position(72, 65, 48 + slope));
+    peer("next", narrow, continuation, strips, List.of());
+    var band = RoadBand.read(problem(List.of())).get(targetName);
+    var kept = band.footprint().keySet();
+    var label = wide + " to " + narrow + " at " + slope;
+    assertEquals(null, band.invalid(), label);
+    var other = new HashSet<Position>();
+    for (var cell : Line.sharp(continuation).cells(narrow)) {
+      other.add(cell.at());
+    }
+    var covered = new HashSet<>(other);
+    covered.addAll(kept);
+    var line = Line.sharp(corners);
+    var walk = line.stations().stream().map(cell -> cell.at()).toList();
+    var original = line.cells(wide);
+    var stations =
+        SteppedHeights.stationsOf(walk, original.stream().map(cell -> cell.at()).toList());
+    for (int i = 0; i < original.size(); i++) {
+      var at = original.get(i).at();
+      if (stations[i] < walk.size() - 8) {
+        assertTrue(kept.contains(at), label + " full station " + at);
+      } else if (kept.contains(at) && !other.contains(at)) {
+        for (var side : RoadLanes.neighbors(at)) {
+          if (!covered.contains(side)) {
+            long touching = RoadLanes.neighbors(side).stream().filter(covered::contains).count();
+            assertTrue(touching < 3, label + " notch at " + side);
+          }
+        }
+      }
+    }
+  }
+
+  @Test
+  void aRoadOverrideCannotRescueAnInvalidPeerType() {
+    var line = List.of(new Position(7, 64, 7), new Position(8, 64, 7));
+    peer("other", 0, 0, 0, line);
+    peerDecks.clear();
+    report("road");
+    peerOverrides = true;
+    typeRadius = -1L;
+    passes();
+    typeRadius = 33_554_433L;
+    passes();
+    typeRadius = 0L;
+    typeGrade = new Rational(-1, 6);
+    passes();
+    typeGrade = new Rational(1, 6);
+    stopped("omits the deck of other", line.getFirst(), "line");
+  }
+
+  @Test
+  void aPeerCanHaveMoreThan4096OffsetsOnEitherSide() {
+    bounds = new Box(BOUNDS.min(), new Position(8194, 319, 31));
+    var line = List.of(new Position(4097, 64, 17), new Position(4097, 64, 18));
+    peer("wide", 8195, line, strips, List.of());
+    // Exercise member validation without walking the large exterior of this band's footprint.
+    var band = new RoadBand(peerRoads.getFirst(), peerTypes.getFirst());
+    assertEquals(null, band.invalid());
   }
 
   @Test
@@ -3417,8 +3519,10 @@ class RoadCheckTest {
                   case "element" -> type;
                   case "positions" -> line;
                   case "integer" -> args[0].equals(new Name("min_radius")) ? peerMinRadius : width;
+                  case "number" -> new Rational(1, 6);
                   case "has" ->
-                      args[0].equals(new Name("min_radius")) && peerMinRadius > 0
+                      args[0].equals(new Name("min_radius")) && (peerMinRadius > 0 || peerOverrides)
+                          || args[0].equals(new Name("max_grade")) && peerOverrides
                           || args[0].equals(new Name("remove")) && removedPeers.contains(id)
                           || args[0].equals(peerPlans.get(id));
                   case "choice" -> removedPeers.contains(id) ? 1 : 0;
@@ -3433,8 +3537,16 @@ class RoadCheckTest {
                   case "has" ->
                       args[0].equals(new Name("rank"))
                           || args[0].equals(new Name("lines")) && !peerMarks.isEmpty()
-                          || args[0].equals(new Name("taper")) && peerTapers.containsKey(id);
-                  case "integer" -> args[0].equals(new Name("taper")) ? peerTapers.get(id) : rank;
+                          || args[0].equals(new Name("taper")) && peerTapers.containsKey(id)
+                          || args[0].equals(new Name("min_radius")) && typeRadius != null
+                          || args[0].equals(new Name("max_grade")) && typeGrade != null;
+                  case "integer" -> {
+                    if (args[0].equals(new Name("min_radius"))) {
+                      yield typeRadius;
+                    }
+                    yield args[0].equals(new Name("taper")) ? peerTapers.get(id) : rank;
+                  }
+                  case "number" -> typeGrade;
                   case "count" ->
                       args[0].equals(new Name("lines")) ? peerMarks.size() : strips.size();
                   case "record" ->

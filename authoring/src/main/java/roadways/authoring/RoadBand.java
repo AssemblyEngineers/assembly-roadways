@@ -67,9 +67,11 @@ final class RoadBand {
   private Taper start;
   private Taper finish;
   private Position invalid;
+  private Position disconnected;
   private List<Path.BandCell> full;
 
-  private RoadBand(Element road, Element type) {
+  /// Read a band's members before enumerating its columns or selecting continuations.
+  RoadBand(Element road, Element type) {
     this.road = road;
     this.type = type;
     name = road.name();
@@ -77,7 +79,7 @@ final class RoadBand {
     var rankMember = new Name("rank");
     rank = type.has(rankMember) ? type.integer(rankMember) : 0;
     requested = type.has(TAPER) ? type.integer(TAPER) : 8;
-    if (width <= 0 || width % 2 == 0 || width / 2 > 4096 || requested < 1) {
+    if (width <= 0 || width % 2 == 0 || requested < 1) {
       throw new IllegalArgumentException("Invalid road width or taper");
     }
     strips = CheckedStrips.read(type, width);
@@ -197,7 +199,11 @@ final class RoadBand {
   }
 
   Position invalid() {
-    return invalid;
+    return invalid == null ? disconnected : invalid;
+  }
+
+  Position disconnected() {
+    return disconnected;
   }
 
   boolean tapered() {
@@ -253,7 +259,7 @@ final class RoadBand {
         outside.put(cell.at(), strip);
       }
     }
-    if (!outside.isEmpty()) {
+    if (tapered()) {
       closeNotches(kept, outside);
     }
     return kept;
@@ -272,15 +278,17 @@ final class RoadBand {
   /// Restoring a cell can expose another three-sided hole. Revisit only its discarded neighbors.
   private void closeNotches(
       Map<Position, RoadLanes.Strip> kept, Map<Position, RoadLanes.Strip> outside) {
-    var covered = new HashSet<>(kept.keySet());
+    var protectedCells = new HashSet<Position>();
     for (var taper : new Taper[] {start, finish}) {
       if (taper != null) {
         for (var cell : taper.partner.road.full()) {
-          covered.add(cell.at());
+          protectedCells.add(cell.at());
         }
       }
     }
 
+    var covered = new HashSet<>(protectedCells);
+    covered.addAll(kept.keySet());
     var pending = new ArrayDeque<>(outside.keySet());
     while (!pending.isEmpty()) {
       var at = pending.remove();
@@ -298,6 +306,84 @@ final class RoadBand {
             pending.add(neighbor);
           }
         }
+      }
+    }
+    trim(kept, covered, protectedCells);
+    checkConnection(kept, covered);
+  }
+
+  /// Scan the original band in plan order. Protect all continuation cells and full-width stations.
+  private void trim(
+      Map<Position, RoadLanes.Strip> kept,
+      HashSet<Position> covered,
+      HashSet<Position> protectedCells) {
+    var offsets = new LinkedHashMap<Position, Long>();
+    var gaps = new ArrayDeque<Position>();
+    for (var cell : full()) {
+      var at = cell.at();
+      if (!kept.containsKey(at) || protectedCells.contains(at) || !taperPartners.containsKey(at)) {
+        continue;
+      }
+      offsets.put(at, Math.abs(cell.across()));
+      for (var side : RoadLanes.neighbors(at)) {
+        if (!covered.contains(side)) {
+          gaps.add(side);
+        }
+      }
+    }
+
+    while (!gaps.isEmpty()) {
+      var sides = RoadLanes.neighbors(gaps.remove());
+      if (sides.stream().filter(covered::contains).count() < 3) {
+        continue;
+      }
+      var remove = outermost(sides, offsets);
+      if (remove != null) {
+        offsets.remove(remove);
+        covered.remove(remove);
+        kept.remove(remove);
+        gaps.add(remove);
+      }
+    }
+  }
+
+  /// Even a restored column keeps its original offset for this comparison. Plan positions have y
+  /// zero.
+  private static Position outermost(List<Position> sides, Map<Position, Long> offsets) {
+    Position selected = null;
+    long largest = -1;
+    for (var side : sides) {
+      long offset = offsets.getOrDefault(side, -1L);
+      if (offset > largest
+          || offset == largest && selected != null && side.compareTo(selected) < 0) {
+        selected = side;
+        largest = offset;
+      }
+    }
+    return selected;
+  }
+
+  /// A disconnected remainder of the wider deck is a stop even when it carries only a sidewalk.
+  private void checkConnection(Map<Position, RoadLanes.Strip> kept, HashSet<Position> covered) {
+    var origin = new Position(first.at.x(), 0, first.at.z());
+    var reached = new HashSet<Position>();
+    var queue = new ArrayDeque<Position>();
+    if (covered.contains(origin)) {
+      reached.add(origin);
+      queue.add(origin);
+    }
+    while (!queue.isEmpty()) {
+      for (var next : RoadLanes.neighbors(queue.remove())) {
+        if (covered.contains(next) && reached.add(next)) {
+          queue.add(next);
+        }
+      }
+    }
+    for (var cell : full()) {
+      var at = cell.at();
+      if (kept.containsKey(at) && !reached.contains(at)) {
+        disconnected = new Position(at.x(), first.at.y(), at.z());
+        return;
       }
     }
   }

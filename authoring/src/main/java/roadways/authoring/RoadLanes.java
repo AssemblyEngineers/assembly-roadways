@@ -108,11 +108,11 @@ final class RoadLanes {
       List<BandCell> cells,
       Map<Position, Strip> band,
       Box bounds) {
-    long smallest = minimumRadius(road, type);
-    var steepest = maximumGrade(road, type);
-    if (smallest < 0 || smallest > 33_554_432 || steepest.numerator() < 0) {
+    if (!validLimits(type) || !validLimits(road)) {
       return false;
     }
+    long smallest = minimumRadius(road, type);
+    var steepest = maximumGrade(road, type);
     var walk = line.stations().stream().map(cell -> cell.at()).toList();
     var radii = line.path().radii();
     var stations = new int[corners.size()];
@@ -189,6 +189,19 @@ final class RoadLanes {
       drive.put(entry.getKey(), top);
     }
     return true;
+  }
+
+  /// A road override cannot make an invalid type readable.
+  private static boolean validLimits(Element element) {
+    var radius = new Name("min_radius");
+    var grade = new Name("max_grade");
+    if (element.has(radius)) {
+      long minimum = element.integer(radius);
+      if (minimum < 0 || minimum > 33_554_432) {
+        return false;
+      }
+    }
+    return !element.has(grade) || element.number(grade).numerator() >= 0;
   }
 
   private static long minimumRadius(Element road, Element type) {

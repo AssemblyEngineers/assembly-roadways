@@ -58,6 +58,23 @@ class Tapers(roads.Roads):
             "west": ([[16, 65, 26], [40, 65, 40]], 7, "std_lane"),
             "east": ([[40, 65, 40], [64, 65, 54]], 13, "std_street"),
         }
+        self.check_edges(design)
+
+    def test_taper_trims_an_exterior_notch(self):
+        design = {
+            "west": ([[16, 65, 35], [40, 65, 40]], 21, "std_avenue"),
+            "east": ([[40, 65, 40], [64, 65, 45]], 13, "std_street"),
+        }
+        self.check_edges(design)
+
+    def test_taper_refuses_an_isolated_sidewalk(self):
+        self.road([[37, 65, 41], [40, 65, 40]], 13, "std_street", name="west")
+        self.road([[40, 65, 40], [43, 65, 39]], name="east")
+        message = self.solve("west", stop=True)
+        self.assertIn("disconnected edge at (", message)
+        self.assertIn("Lengthen the taper", message)
+
+    def check_edges(self, design):
         _, blocks = self.meeting(design, ["east", "west"], False)
         footprint = {(x, z) for x, _, z in blocks}
 

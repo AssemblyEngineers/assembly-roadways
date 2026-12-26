@@ -99,6 +99,13 @@ final class RoadCheck {
     var check = new RoadCheck(problem, (Lowered) result, formation);
     var lanes = new RoadLanes(problem, check.cells);
     var band = lanes.band(problem.element().name());
+    if (band != null && band.disconnected() != null) {
+      check.stop(
+          band.disconnected(),
+          LINE,
+          "The taper leaves a disconnected column here. Lengthen the road or adjust the line and width.");
+      return List.copyOf(check.stops);
+    }
     if (band != null && band.invalid() != null) {
       check.stop(
           band.invalid(),
