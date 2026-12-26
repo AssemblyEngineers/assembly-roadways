@@ -2853,7 +2853,8 @@ class RoadCheckTest {
                 forms,
                 declared,
                 new Formation.Decoded(rows, List.of(), claims),
-                new RoadMeeting(reported, peerDecks, peerSurfaces, guardedClears, witnesses, peerSteps))
+                new RoadMeeting(
+                    reported, peerDecks, peerSurfaces, guardedClears, witnesses, peerSteps))
             : rows.isEmpty() && claims.isEmpty()
                 ? RoadCheck.check(problem(forms), forms, declared)
                 : RoadCheck.check(

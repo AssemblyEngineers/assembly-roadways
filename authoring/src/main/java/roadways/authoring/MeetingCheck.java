@@ -314,8 +314,8 @@ final class MeetingCheck {
     if (!winner.road().equals(road)) {
       for (var at : writes.getOrDefault(column, List.of())) {
         var cell = cells.get(at);
-        if (covers(at) || !(restoration.test(at, cell)
-            || vegetationClear(column, at, cell, winner, clear))) {
+        if (covers(at)
+            || !(restoration.test(at, cell) || vegetationClear(column, at, cell, winner, clear))) {
           return stop(
               at,
               "The road writes a column owned by "

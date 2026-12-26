@@ -99,7 +99,15 @@ final class RoadCheck {
     var check = new RoadCheck(problem, (Lowered) result, formation);
     var lanes = new RoadLanes(problem, check.cells);
     if (meeting != null) {
-      var election = new MeetingCheck(problem, check.cells, lanes, meeting, check::restoration, check::matchesVegetation, check::walkingSurface);
+      var election =
+          new MeetingCheck(
+              problem,
+              check.cells,
+              lanes,
+              meeting,
+              check::restoration,
+              check::matchesVegetation,
+              check::walkingSurface);
       check.handover = new HandoverCheck(problem, election, meeting, check.cells, check::claimAt);
       var failure = election.check();
       if (failure == null) {

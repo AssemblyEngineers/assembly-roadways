@@ -9,8 +9,8 @@ import org.assemblyengine.extension.api.space.Position;
 /// The target's finished column records and the bare deck positions of participating peers.
 /// Positions are at deck height before any strip raises. Peer entries carry no ownership decisions.
 /// Surfaces contain accepted non-air layers by writer and exact position for matching designs.
-/// Guarded clears contain the exact predecessor of each finished clear, by position.
-/// Witnesses describe earlier handovers.
+/// Guarded clears contain the exact predecessor of each finished clear, by position. Witnesses
+/// describe earlier handovers.
 record RoadMeeting(
     List<Column> columns,
     Map<Name, List<Position>> peers,
