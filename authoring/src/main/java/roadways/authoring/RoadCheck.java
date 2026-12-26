@@ -402,7 +402,7 @@ final class RoadCheck {
 
     long clear = clearance(problem);
     for (var entry : tops.entrySet()) {
-      if (lanes.lost(entry.getKey()) || lanes.railed(entry.getKey())) {
+      if (lanes.lost(entry.getKey())) {
         continue;
       }
       var top = entry.getValue();
@@ -413,7 +413,7 @@ final class RoadCheck {
         if (state == null) {
           return;
         }
-        if (air(state)) {
+        if (air(state) || railing(lanes, entry.getKey(), top, at, cell)) {
           continue;
         }
         if (cell == null && tunnelCut(top, at, state)) {
@@ -441,6 +441,33 @@ final class RoadCheck {
     }
   }
 
+  /// Only the declared railing above a hanging walk rim can occupy the first clear block. Continue
+  /// checking every other elevation even in a column with a railing.
+  private boolean railing(
+      RoadLanes lanes, Position plan, Position top, Position at, LoweredCell cell) {
+    if (at.y() != top.y() + 1
+        || hanging.isEmpty()
+        || lanes.hasDrive()
+        || cell == null
+        || cell.part().isEmpty()
+        || cell.part().orElseThrow().role().spatialClass() != SpatialClass.BODY) {
+      return false;
+    }
+    var band = lanes.band(problem.element().name());
+    if (band == null || !band.rim(plan)) {
+      return false;
+    }
+    int support = hangingSupport(top);
+    if (support == 0) {
+      return false;
+    }
+    var type = problem.named(problem.element().element(TYPE));
+    var tunnel = new Name("tunnel_railings");
+    var role = new Name("railing");
+    return (support != 3 || type.has(tunnel) && type.choice(tunnel) == 1)
+        && cell.part().orElseThrow().tag().equals((type.has(role) ? type.name(role) : role).text());
+  }
+
   static long clearance(Problem problem) {
     return problem
         .setting(new Name("urban_infrastructure"), new Name("clear_over_road"))
@@ -452,21 +479,29 @@ final class RoadCheck {
     if (hanging.isEmpty() || !dryGround(state)) {
       return false;
     }
-    var base = top;
-    while (!hanging.containsKey(base)) {
-      var layer = cells.get(base);
-      if (layer == null
-          || layer.part().isEmpty()
-          || layer.part().orElseThrow().role().spatialClass() == SpatialClass.EARTH) {
-        return false;
-      }
-      base = new Position(base.x(), base.y() - 1, base.z());
-    }
     var one = List.of(at);
-    return hanging.get(base) == 3
+    return hangingSupport(top) == 3
         && !problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z())
         && !problem.builders(one).containsKey(at)
         && !problem.ownBlocks(one).contains(at);
+  }
+
+  /// Trace the actual surface layers down to a winning hanging base. A gap, restoration or body
+  /// layer is not part of a strip and cannot justify a clearance exception.
+  private int hangingSupport(Position top) {
+    var base = top;
+    while (!hanging.containsKey(base)) {
+      var layer = cells.get(base);
+      if (layer == null || layer.part().isEmpty()) {
+        return 0;
+      }
+      var spatial = layer.part().orElseThrow().role().spatialClass();
+      if (spatial != SpatialClass.EDGE && spatial != SpatialClass.SURFACE) {
+        return 0;
+      }
+      base = new Position(base.x(), base.y() - 1, base.z());
+    }
+    return hanging.get(base);
   }
 
   /// A fitted earthwork solves after its road. Only a pin covering this block can ask for a cut.
