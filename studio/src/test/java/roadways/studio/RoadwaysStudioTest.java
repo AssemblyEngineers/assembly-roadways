@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
 import java.awt.Container;
+import java.io.IOException;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -14,11 +16,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import javax.swing.AbstractButton;
+import javax.swing.JComboBox;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import org.assemblyengine.studio.api.Contributions;
 import org.assemblyengine.studio.api.ProposedEdits;
+import org.assemblyengine.studio.api.SiteFiles;
+import org.assemblyengine.studio.api.StudioContext;
 import org.assemblyengine.studio.api.Workspace;
 import org.assemblyengine.studio.testkit.FakeStudioContext;
 import org.junit.jupiter.api.AfterEach;
@@ -52,15 +57,33 @@ class RoadwaysStudioTest {
           Map.of(
               "roads.ae",
               ROAD,
+              "local.ae",
+              TYPE.replace("market", "local"),
               "ae.lock",
               "{\"libraries\":{\"roadways\":\"sha256:" + "a".repeat(64) + "\"}}",
               ".ae/libraries/" + "a".repeat(64) + "/roads.ae",
               TYPE));
   private final RoadwaysStudio module = new RoadwaysStudio();
+  private RoadInspector inspector;
 
   @BeforeEach
   void start() throws Exception {
-    onUi(() -> module.start(context));
+    onUi(() -> {
+      // The testkit registers sections but does not mount them.
+      var studio =
+          (StudioContext)
+              Proxy.newProxyInstance(
+                  StudioContext.class.getClassLoader(),
+                  new Class<?>[] {StudioContext.class},
+                  (_, method, args) -> {
+                    if (method.getName().equals("inspector")) {
+                      var section = (Contributions.InspectorSection) args[0];
+                      inspector = (RoadInspector) section.content().get();
+                    }
+                    return method.invoke(context, args);
+                  });
+      module.start(studio);
+    });
     settle();
   }
 
@@ -196,6 +219,88 @@ class RoadwaysStudioTest {
   }
 
   @Test
+  void ignoresRepeatedAndOutOfDirectoryEntriesFromLinkedDirectories() throws Exception {
+    String hash = "b".repeat(64);
+    String library = ".ae/libraries/" + hash;
+    var listed = new java.util.HashSet<String>();
+    var files =
+        (SiteFiles)
+            Proxy.newProxyInstance(
+                SiteFiles.class.getClassLoader(),
+                new Class<?>[] {SiteFiles.class},
+                (_, method, arguments) -> {
+                  String path = (String) arguments[0];
+                  if (method.getName().equals("list")) {
+                    assertTrue(listed.add(path), "Repeated listing: " + path);
+                    if (path.isEmpty()) return List.of("district.ae", "district.ae");
+                    if (path.equals("district.ae"))
+                      return List.of("district.ae/again.ae", "district.ae/valid.ae");
+                    if (path.equals("district.ae/again.ae"))
+                      return List.of("district.ae/again.ae", "outside.ae");
+                    if (path.equals(library)) return List.of("a.ae", library + "/shared.ae");
+                    throw new AssertionError(path);
+                  }
+                  if (path.equals("ae.lock"))
+                    return "{\"libraries\":{\"shared\":\"sha256:" + hash + "\"}}";
+                  if (path.equals("district.ae/valid.ae")) return TYPE;
+                  if (path.equals(library + "/shared.ae")) return TYPE.replace("market", "shared");
+                  if (path.equals("district.ae") || path.equals("district.ae/again.ae"))
+                    throw new IOException(path);
+                  throw new AssertionError(path);
+                });
+    assertEquals(List.of("market", "shared"), RoadTypes.read(files).names());
+    assertEquals(java.util.Set.of("", "district.ae", "district.ae/again.ae", library), listed);
+  }
+
+  @Test
+  void refreshesTheOpenChooserAndRejectsRemovedTypes() throws Exception {
+    select(Workspace.SolveState.ABSENT);
+    onUi(() -> {
+      assertTrue(context.runAction("type").isEmpty());
+      var choices = descendants(inspector, JComboBox.class).getFirst();
+      var use =
+          descendants(inspector, AbstractButton.class).stream()
+              .filter(button -> "Use type".equals(button.getText()))
+              .findFirst()
+              .orElseThrow();
+      choices.setSelectedItem("local");
+      assertTrue(use.isEnabled());
+      context.setDesignBuffer(
+          "local.ae", TYPE.replace("market", "other") + TYPE.replace("market", "local"));
+      assertFalse(use.isEnabled());
+      use.doClick(0);
+      assertTrue(context.proposedChanges().isEmpty());
+    });
+    settle();
+    onUi(() -> {
+      var choices = descendants(inspector, JComboBox.class).getFirst();
+      assertEquals("local", choices.getSelectedItem());
+      assertEquals(3, choices.getItemCount());
+      context.setDesignBuffer("local.ae", TYPE.replace("market", "other"));
+    });
+    settle();
+    onUi(() -> {
+      var choices = descendants(inspector, JComboBox.class).getFirst();
+      var use =
+          descendants(inspector, AbstractButton.class).stream()
+              .filter(button -> "Use type".equals(button.getText()))
+              .findFirst()
+              .orElseThrow();
+      assertEquals(2, choices.getItemCount());
+      assertEquals("market", choices.getSelectedItem());
+      assertFalse(use.isEnabled());
+      choices.setSelectedItem("local");
+      use.doClick(0);
+      assertTrue(context.proposedChanges().isEmpty());
+      choices.setSelectedItem("other");
+      use.doClick(0);
+      var change =
+          (ProposedEdits.Replace) context.proposedChanges().getFirst().changes().getFirst();
+      assertTrue(change.text().contains("type = other # market"));
+    });
+  }
+
+  @Test
   void copiesALockedTypeAndReassignsOnlyTheSelectedRoad() throws Exception {
     select(Workspace.SolveState.ABSENT);
     onUi(() -> {
@@ -226,15 +331,43 @@ class RoadwaysStudioTest {
   }
 
   @Test
-  void readsTheAcceptedStationsAndNeverMeasuresStaleCorners() throws Exception {
+  void keepsTheRoadEditableWhenTheEnvelopeContainsADamagedDetail() throws Exception {
+    byte[] file = solvedFile();
+    file[file.length - 1] ^= 1;
+    onUi(() -> context.setBinaryFile("data/solved/lane.detail", file));
+    for (var state : List.of(Workspace.SolveState.CURRENT, Workspace.SolveState.STALE)) {
+      select(state);
+      onUi(() -> {
+        assertTrue(context.actionUnavailableReason("type").isEmpty());
+        assertTrue(context.actionUnavailableReason("solve").isEmpty());
+        var lines =
+            descendants(inspector, JTextArea.class).stream().map(JTextArea::getText).toList();
+        assertTrue(lines.stream().anyMatch(text -> text.contains("damaged or unreadable")));
+        assertFalse(
+            lines.stream()
+                .anyMatch(text -> text.contains("Length") || text.contains("Steepest climb")));
+      });
+    }
+  }
+
+  private static byte[] solvedFile() throws IOException {
     String hex = Files.readString(Path.of("../docs/fixtures/v1/detail.hex"));
     byte[] detail = HexFormat.of().parseHex(hex.replaceAll("\\s+", ""));
-    var file = java.nio.ByteBuffer.allocate(13 + detail.length);
+    byte[] context =
+        "{\"bounds\":[[0,0,0],[1,1,1]],\"groups\":[],\"member\":\"detail\",\"protections\":[]}"
+            .getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+    var file = java.nio.ByteBuffer.allocate(13 + context.length + detail.length);
     file.put("AEJOBDAT".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
-    file.put((byte) 1).putInt(0).put(detail);
-    onUi(() -> context.setBinaryFile("data/solved/lane.detail", file.array()));
+    file.put((byte) 1).putInt(context.length).put(context).put(detail);
+    return file.array();
+  }
+
+  @Test
+  void readsTheAcceptedStationsAndNeverMeasuresStaleCorners() throws Exception {
+    byte[] file = solvedFile();
+    onUi(() -> context.setBinaryFile("data/solved/lane.detail", file));
     select(Workspace.SolveState.CURRENT);
-    var saved = RoadDetail.fromFile(file.array(), "lane");
+    var saved = RoadDetail.fromFile(file, "lane");
     assertEquals(List.of(0, 1), saved.stations().stream().map(s -> s.x()).toList());
     assertEquals(0, saved.stations().getFirst().ground());
     assertEquals(
