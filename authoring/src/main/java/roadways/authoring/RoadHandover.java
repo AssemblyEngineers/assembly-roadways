@@ -174,9 +174,15 @@ final class RoadHandover {
     witnesses.forEach((at, witness) -> {
       if (road.equals(witness.keeper())
           && coverage.containsKey(below(at))
-          && !coverage.containsKey(at)
-          && clearancePlant(witness.original(), witnesses.get(below(at)))) {
-        targets.putIfAbsent(at, air);
+          && !coverage.containsKey(at)) {
+        if (clearancePlant(witness.original(), witnesses.get(below(at)))) {
+          targets.putIfAbsent(at, air);
+        }
+        var above = new Position(at.x(), at.y() + 1, at.z());
+        if (!coverage.containsKey(above) && heldPair(witness, witnesses.get(above))) {
+          targets.putIfAbsent(at, air);
+          targets.putIfAbsent(above, air);
+        }
       }
     });
   }
@@ -192,6 +198,21 @@ final class RoadHandover {
       return false;
     }
     return RoadMaterials.simplePlant(original) || plantPair(original, lower.original());
+  }
+
+  /// A raised walk can have covered the bottom of a plant standing entirely above the deck. Its
+  /// original top must still belong to the same accepted clear.
+  static boolean heldPair(RoadMeeting.Witness lower, RoadMeeting.Witness upper) {
+    return lower != null
+        && upper != null
+        && lower.writer() != null
+        && lower.writer().equals(upper.writer())
+        && lower.keeper().equals(upper.keeper())
+        && plantPair(upper.original(), lower.original())
+        && vacantClear(upper, false)
+        && (vacantClear(lower, false)
+            || RoadMaterials.bearsLane(lower.target())
+                && RoadCheck.waterLevel(lower.target()) == null);
   }
 
   /// A disjoint meeting need not settle on this road's solve. Include historical elevations in the
@@ -408,7 +429,14 @@ final class RoadHandover {
     }
     var upper = witnesses.get(at);
     var lower = witnesses.get(below);
-    return pairedClear(upper, lower, base) && verifies(below, builder, base.predecessor());
+    var above = witnesses.get(new Position(at.x(), at.y() + 1, at.z()));
+    boolean paired =
+        pairedClear(upper, lower, base)
+            || heldPair(upper, above)
+                && upper.writer().equals(upper.keeper())
+                && heldClear(upper, false)
+                && continuingBase(upper, lower, base);
+    return paired && verifies(below, builder, base.predecessor());
   }
 
   /// A paired clear belongs to the same accepted change, unless the keeper cleared the raised layer
@@ -416,11 +444,16 @@ final class RoadHandover {
   static boolean pairedClear(
       RoadMeeting.Witness upper, RoadMeeting.Witness lower, RoadWriter.Write base) {
     return heldClear(upper, false)
-        && lower != null
+        && continuingBase(upper, lower, base)
+        && (upper.writer().equals(lower.writer()) && plantPair(upper.original(), lower.original())
+            || upper.writer().equals(upper.keeper()) && clearancePlant(upper.original(), lower));
+  }
+
+  private static boolean continuingBase(
+      RoadMeeting.Witness upper, RoadMeeting.Witness lower, RoadWriter.Write base) {
+    return lower != null
         && !lower.retired()
         && upper.keeper().equals(lower.keeper())
-        && (upper.writer().equals(lower.writer()) && plantPair(upper.original(), lower.original())
-            || upper.writer().equals(upper.keeper()) && clearancePlant(upper.original(), lower))
         && base != null
         && base.action() == 0
         && RoadMaterials.bearsLane(base.target())
@@ -431,9 +464,11 @@ final class RoadHandover {
   /// A held clear has no debt, transfer or observed builder. A keeper can also have just cleared
   /// its own raised layer. The next solve can see air before a second solve records that guard.
   private static boolean heldClear(RoadMeeting.Witness upper, boolean departingWriter) {
-    return upper != null
-        && !upper.retired()
-        && upper.writer() != null
+    return upper != null && !upper.retired() && vacantClear(upper, departingWriter);
+  }
+
+  private static boolean vacantClear(RoadMeeting.Witness upper, boolean departingWriter) {
+    return upper.writer() != null
         && upper.observedBuilder() == null
         && upper.successor() == null
         && upper.applied() == null

@@ -1019,11 +1019,14 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
     def test_move_mouth_in_cut(self):
         self.move_mouth(63)
 
-    def build_planted_walk(self, moving=False, pair=False, applied=True, both=False):
+    def build_planted_walk(self, moving=False, pair=False, applied=True, both=False, above=False):
         registry = terrain.registry()
         registry["blocks"]["minecraft:grass"] = registry["blocks"]["minecraft:air"]
         capture = self.capture()
-        if pair:
+        if above:
+            put(capture, (46, 65, 35), "tall_grass", half="lower")
+            put(capture, (46, 66, 35), "tall_grass", half="upper")
+        elif pair:
             put(capture, (46, 64, 35), "tall_grass", half="lower")
             put(capture, (46, 65, 35), "tall_grass", half="upper")
         else:
@@ -1048,8 +1051,9 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.road([[46, 64, 12], [46, 64, 40]])
         return capture
 
-    def join_planted_walk(self, order=None, moving=False, pair=False, applied=True, settle=True, both=False):
-        original = self.build_planted_walk(moving, pair, applied, both)
+    def join_planted_walk(self, order=None, moving=False, pair=False, applied=True, settle=True,
+                          both=False, above=False):
+        original = self.build_planted_walk(moving, pair, applied, both, above)
         at = (46, 65, 35)
         names = ["lane", "west"]
         if order:
@@ -1067,6 +1071,8 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertEqual(claims[at], (0, (plant["block"], plant["properties"])))
         self.assertNotIn(at, other)
         self.assertNotIn(at, foreign)
+        if above:
+            self.check_plant_writer((46, 66, 35), ("minecraft:tall_grass", {"half": "upper"}))
         path = self.plan()
         self.assertEqual(sum(tuple(cell["at"]) == at for cell in planned_cells(path)), 1)
         self.build(path)
@@ -1080,15 +1086,25 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         if settle:
             self.stale(names)
             self.settled(names)
+        if above:
+            for name in order or names:
+                self.solve(name)
+                for y, half in ((65, "lower"), (66, "upper")):
+                    pos = (46, y, 35)
+                    self.check_plant_writer(pos, ("minecraft:tall_grass", {"half": half}))
+                    self.assertEqual(read(self.capture(), pos)["block"], "minecraft:air")
+            self.settled(names)
         self.road([[40, 64, 12], [40, 64, 40]])
         self.stale(names)
         self.build(self.plan())
         self.assertEqual(read(self.capture(), at)["block"], "minecraft:smooth_stone")
+        if above:
+            self.assertEqual(read(self.capture(), (46, 66, 35))["block"], "minecraft:air")
         self.road([], extra="remove = yes")
         self.road([], name="west", extra="remove = yes")
         self.stale(names)
         self.build(self.plan())
-        for y in range(63, 66):
+        for y in range(63, 67 if above else 66):
             self.assertEqual(read(self.capture(), (46, y, 35)), read(original, (46, y, 35)))
         if both:
             for x in range(17, 64, 2):
@@ -1107,6 +1123,15 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
 
     def test_move_lane_over_tall_grass_under_a_walk(self):
         self.join_planted_walk(moving=True, pair=True)
+
+    def test_pair_above_the_deck_street_first(self):
+        self.join_planted_walk(["west", "lane"], above=True)
+
+    def test_pair_above_the_deck_lane_first(self):
+        self.join_planted_walk(["lane", "west"], above=True)
+
+    def test_move_over_a_pair_above_the_deck(self):
+        self.join_planted_walk(moving=True, above=True)
 
     def check_repeated_plant_clear(self, order, pair):
         self.build_planted_walk(pair=pair)

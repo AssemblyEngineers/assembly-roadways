@@ -84,6 +84,24 @@ final class RoadChangesTest {
   }
 
   @Test
+  void originalPairAboveTheDeckNeedsBothMatchingDryHeldHalves() {
+    var bottom = new Witness(KEEPER, WRITER, LOWER, AIR, AIR, null, null, null, null, true);
+    assertTrue(RoadHandover.heldPair(bottom, upper(AIR)));
+    assertTrue(RoadHandover.heldPair(lower(LOWER), upper(UPPER)));
+    assertFalse(RoadHandover.heldPair(bottom, null));
+    assertFalse(RoadHandover.heldPair(null, upper(AIR)));
+    assertFalse(RoadHandover.heldPair(bottom, upper(STONE)));
+    var changed = new BlockState("minecraft:tall_grass", Map.of("half", "upper", "age", "1"));
+    var unmatched = new Witness(KEEPER, WRITER, changed, AIR, AIR, null, null, null, null, true);
+    assertFalse(RoadHandover.heldPair(bottom, unmatched));
+    var foreign = new Witness(KEEPER, KEEPER, UPPER, AIR, AIR, null, null, null, null, true);
+    assertFalse(RoadHandover.heldPair(bottom, foreign));
+    var wet = new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true"));
+    var flooded = new Witness(KEEPER, WRITER, LOWER, wet, LOWER, null, null, null, null, true);
+    assertFalse(RoadHandover.heldPair(flooded, upper(AIR)));
+  }
+
+  @Test
   void refusesMismatchedWetOrUnpairedGround() {
     var upper = upper(AIR);
     assertFalse(RoadHandover.pairedClear(upper, lower(UPPER), BASE));

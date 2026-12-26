@@ -413,6 +413,18 @@ final class RoadChanges {
     if (own.contains(below) == (builder != null)) {
       return false;
     }
+    var witness = handover.witnesses().get(at);
+    if (witness.original().property("half", "").equals("lower")) {
+      var above = new Position(at.x(), at.y() + 1, at.z());
+      var clear = writes.get(above);
+      if (clear == null
+          || clear.action() != 1
+          || !clear.predecessor().equals(AIR)
+          || own.contains(above)
+          || builders.containsKey(above)) {
+        return false;
+      }
+    }
     return handover.coversPlantClear(
         at, below, writes.get(below), builder == null ? name : builder.element());
   }

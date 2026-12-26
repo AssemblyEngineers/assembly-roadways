@@ -3589,6 +3589,37 @@ class RoadCheckTest {
   }
 
   @Test
+  void anIncomingLaneNeedsBothSavedHalvesAboveItsDeck() {
+    var street = builtStreet();
+    var lower = above(MIDDLE, 1);
+    var upper = above(MIDDLE, 2);
+    var bottom = new BlockState("minecraft:tall_grass", Map.of("half", "lower"));
+    var top = new BlockState("minecraft:tall_grass", Map.of("half", "upper"));
+    capture.put(lower, WALL);
+    builders.put(lower, new Builder(street, false));
+    witnesses.put(
+        lower,
+        new RoadMeeting.Witness(
+            street, street, bottom, WALL, bottom, null, null, null, null, true));
+    stopped("blocks the lane", lower, "type");
+    var mismatched = new BlockState("minecraft:large_fern", Map.of("half", "upper"));
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(
+            street, street, mismatched, AIR, mismatched, null, null, null, null, true));
+    stopped("blocks the lane", lower, "type");
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(street, street, top, AIR, top, null, null, null, null, true));
+    passes();
+    capture.put(upper, block("oak_planks"));
+    stopped("blocks the lane", upper, "type");
+    capture.remove(upper);
+    builders.remove(lower);
+    stopped("blocks the lane", lower, "type");
+  }
+
+  @Test
   void anIncomingLaneKeepsAnUpperPlantOwedOnlyOverItsCoveredLowerHalf() {
     var street = builtStreet();
     var upper = above(MIDDLE, 1);

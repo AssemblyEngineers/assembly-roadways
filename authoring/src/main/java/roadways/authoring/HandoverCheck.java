@@ -216,11 +216,23 @@ final class HandoverCheck {
   private boolean holdsClearance(
       Position at, RoadMeeting.Witness witness, Formation.Claim claim, LoweredCell cell) {
     var below = new Position(at.x(), at.y() - 1, at.z());
-    return claim.holding() == Formation.Holding.HELD
-        && cell.part().isEmpty()
-        && meeting.covers(below)
-        && clearancePlant(witness.original(), witnesses.get(below))
-        && meeting.guardedClear(at);
+    if (claim.holding() != Formation.Holding.HELD
+        || cell.part().isPresent()
+        || !meeting.guardedClear(at)) {
+      return false;
+    }
+    if (supportedPair(at, witness.original())) {
+      var other = otherHalf(at, witness.original());
+      var otherCell = cells.get(other);
+      var otherClaim = claims.apply(other);
+      return otherCell != null
+          && RoadCheck.air(otherCell.state())
+          && otherCell.part().isEmpty()
+          && otherClaim != null
+          && otherClaim.holding() == Formation.Holding.HELD
+          && meeting.guardedClear(other);
+    }
+    return meeting.covers(below) && clearancePlant(witness.original(), witnesses.get(below));
   }
 
   /// A departing keeper can pass a vacant single plant only with the still indexed deck below.
@@ -260,7 +272,51 @@ final class HandoverCheck {
   boolean keeperClearsPlant(Position at, BlockState original) {
     var below = new Position(at.x(), at.y() - 1, at.z());
     var lower = witnesses.get(below);
-    return solidPlacement(below) && clearancePlant(original, lower);
+    return solidPlacement(below) && clearancePlant(original, lower)
+        || supportedPair(at, original) && solidPlacement(pairBase(at, original));
+  }
+
+  /// The two original halves can both be above the new deck. Check their exact saved pair and its
+  /// supporting elevation separately from a clear of just the upper half.
+  private boolean supportedPair(Position at, BlockState original) {
+    String half = original.property("half", "");
+    if (!half.equals("lower") && !half.equals("upper")) {
+      return false;
+    }
+    var low = half.equals("lower") ? at : otherHalf(at, original);
+    var high = new Position(low.x(), low.y() + 1, low.z());
+    var lower = witnesses.get(low);
+    var upper = witnesses.get(high);
+    var base = pairBase(at, original);
+    return meeting.covers(base)
+        && !meeting.covers(low)
+        && !meeting.covers(high)
+        && witnesses.containsKey(base)
+        && !witnesses.get(base).retired()
+        && matchingClear(lower, upper);
+  }
+
+  private boolean matchingClear(RoadMeeting.Witness lower, RoadMeeting.Witness upper) {
+    return lower != null
+        && upper != null
+        && lower.writer() != null
+        && lower.writer().equals(upper.writer())
+        && lower.keeper().equals(upper.keeper())
+        && meeting.roadExists(upper.keeper())
+        && plantPair(upper.original(), lower.original())
+        && RoadCheck.air(upper.target())
+        && (RoadCheck.air(lower.target())
+            || RoadLanes.bearing(lower.target()) && RoadCheck.waterLevel(lower.target()) == null);
+  }
+
+  private static Position otherHalf(Position at, BlockState state) {
+    long step = state.property("half", "").equals("lower") ? 1 : -1;
+    return new Position(at.x(), at.y() + step, at.z());
+  }
+
+  private static Position pairBase(Position at, BlockState state) {
+    long drop = state.property("half", "").equals("lower") ? 1 : 2;
+    return new Position(at.x(), at.y() - drop, at.z());
   }
 
   /// Before the first build the keeper's own guard can still show the original plant.
@@ -351,7 +407,29 @@ final class HandoverCheck {
     boolean paired =
         upper.writer().equals(lower.writer()) && plantPair(upper.original(), lower.original());
     boolean held = upper.writer().equals(upper.keeper()) && clearancePlant(upper.original(), lower);
-    return (paired || held) && indexedBase(below, lower);
+    return (paired || held || coversLowerHalf(at, upper)) && indexedBase(below, lower);
+  }
+
+  /// A returning walk may cover the lower clear only while the upper remains held and empty.
+  private boolean coversLowerHalf(Position at, RoadMeeting.Witness lower) {
+    if (!lower.writer().equals(lower.keeper())
+        || !lower.original().property("half", "").equals("lower")) {
+      return false;
+    }
+    var above = otherHalf(at, lower.original());
+    var upper = witnesses.get(above);
+    var cell = cells.get(above);
+    var before = problem.world().blockState((int) above.x(), (int) above.y(), (int) above.z());
+    var positions = List.of(above);
+    return matchingClear(lower, upper)
+        && heldClear(upper, before, false)
+        && heldByKeeper(above, upper)
+        && cell != null
+        && cell.part().isEmpty()
+        && RoadCheck.air(cell.state())
+        && meeting.guardedClear(above)
+        && !problem.ownBlocks(positions).contains(above)
+        && !problem.builders(positions).containsKey(above);
   }
 
   private boolean heldClear(RoadMeeting.Witness upper, BlockState before, boolean passing) {
