@@ -133,6 +133,18 @@ class Roads(unittest.TestCase):
                 self.save(capture)
                 self.assertIn("over water at station 3", self.solve(stop=True))
 
+    def test_repeat_lowered_road_before_apply(self):
+        self.road([[12, 65, 20], [42, 65, 20]])
+        self.solve()
+        self.build(self.plan())
+        self.road([[12, 64, 20], [42, 64, 20]])
+        self.solve()
+        first = self.payloads("lane")
+        self.solve()
+        self.assertEqual(first, self.payloads("lane"))
+        self.assertTrue(any(c["at"] == [12, 65, 17] and c["kind"] == "clear"
+                            for c in planned_cells(self.plan())))
+
     def test_log_deck_beside_a_tree(self):
         kit = self.site / "data/kits/logs.aekit"
         kit.parent.mkdir(parents=True)
@@ -146,6 +158,10 @@ class Roads(unittest.TestCase):
         for z in (10, 13):
             self.road([[12, 65, z], [25, 65, z]], 3, "std_path", extra='kit = "kits/logs.aekit"')
             self.solve()
+            if z == 13:
+                first = self.payloads("lane")
+                self.solve()
+                self.assertEqual(first, self.payloads("lane"))
             self.build(self.plan())
         after = self.capture()
         self.assertEqual(read(after, (18, 65, 11))["block"], "minecraft:air")

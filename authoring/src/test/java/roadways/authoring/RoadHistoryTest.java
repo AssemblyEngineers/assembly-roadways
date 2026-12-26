@@ -124,6 +124,10 @@ final class RoadHistoryTest {
     load();
     CELLS.forEach(at -> capture.put(at, STONE));
     withdraw();
+    capture.put(FIRST, new BlockState("minecraft:oak_planks", Map.of()));
+    withdraw();
+    var dormant = GroundCatalog.read(files.get("ground.aer"), files.get("ground.aeground"));
+    assertEquals(4, dormant.entries.get(FIRST).holding());
     var grass = new BlockState("minecraft:grass_block", Map.of("snowy", "false"));
     capture.put(FIRST, grass);
     var history = open();

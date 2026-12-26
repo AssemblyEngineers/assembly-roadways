@@ -187,10 +187,26 @@ final class RoadHistory {
     return new BlockState(block, Map.of());
   }
 
-  /// Trees can extend beyond the new deck and reach the road's previous footprint.
-  List<Position> previousFootprint() {
+  /// A pending restoration may still show our old deck before its plan runs. Include these
+  /// positions when querying ownership, even though the new footprint has withdrawn them.
+  List<Position> previousPositions() {
+    var positions = new TreeSet<>(GroundWire.ORDER);
     var member = catalog.members.get(road.name().text());
-    return member == null ? List.of() : member.footprint();
+    if (member != null) {
+      positions.addAll(member.footprint());
+    }
+    positions.addAll(keptPositions());
+    return List.copyOf(positions);
+  }
+
+  private Set<Position> keptPositions() {
+    var kept = new TreeSet<>(GroundWire.ORDER);
+    catalog.entries.forEach((at, entry) -> {
+      if (entry.keeper().equals(road.name())) {
+        kept.add(at);
+      }
+    });
+    return kept;
   }
 
   GroundHistory full() {
@@ -223,11 +239,7 @@ final class RoadHistory {
       writes.add(at);
     }
     selection.addAll(writes);
-    catalog.entries.forEach((at, entry) -> {
-      if (entry.keeper().equals(road.name())) {
-        selection.add(at);
-      }
-    });
+    selection.addAll(keptPositions());
 
     var bytes =
         ground == null
@@ -286,13 +298,22 @@ final class RoadHistory {
     if (ground.original(at).equals(original)) {
       return;
     }
+    // A house can hide a pending restoration for one solve. In that case AERG marks it
+    // dormant, but AEGS still records the original as target and the old deck as witness.
+    var record = ground.write(at);
+    var saved = ground.original(at);
+    boolean pending =
+        (prior.holding() == 1 || prior.holding() == GroundCatalog.DORMANT)
+            && record.target().equals(saved)
+            && !record.witness().equals(saved)
+            && record.applied() == null;
     require(
-        prior.holding() == 1
+        pending
             && writes.contains(at)
             && full.cutAllows(original.block())
             && original.equals(captured(at))
             && full.originalBlock(at).equals(original.block())
-            && !ground.write(at).witness().equals(original),
+            && !record.witness().equals(original),
         "lost original at " + at);
   }
 

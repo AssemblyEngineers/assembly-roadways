@@ -23,7 +23,7 @@ import roadways.authoring.RoadHistory.Survey;
 /// split the names or add transfer evidence, which requires a separate ownership decision.
 final class GroundCatalog {
   private static final int MAGIC = 0x41455247;
-  private static final int DORMANT = 4;
+  static final int DORMANT = 4;
   private static final BlockState AIR = new BlockState("minecraft:air", Map.of());
 
   /// The last accepted footprint, including vegetation clears without a saved original.

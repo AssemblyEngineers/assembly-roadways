@@ -37,7 +37,7 @@ final class RoadChanges {
     this.history = history;
     this.host = host;
     full = history.full();
-    own = problem.ownBlocks(history.previousFootprint());
+    own = problem.ownBlocks(history.previousPositions());
   }
 
   /// Plan a single edit, then independently check the exact guard and permission at every cell.
