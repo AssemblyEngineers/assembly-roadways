@@ -228,18 +228,17 @@ the saved own digest against the named element's `digest()`. A changed named
 digest makes the old solution stale and the new row takes the new own digest.
 An empty footprint is evidence of an accepted withdrawal. A missing row is unknown.
 The anchor names one member
-and has that member's digest. The ground record is the complete output of
-`GroundHistory.encode(anchor)`. Earthworks 0.1.4 chooses AEGS 4 for ordinary writes, 5
+and has that member's digest. The ground record is the complete AEGS history bound
+to the anchor. Earthworks 0.1.4 chooses AEGS 4 for ordinary writes, 5
 when exact witnesses are needed and 6 when applied states are needed. Its header binds
 the anchor digest and the site height interval. Its original runs and write footprint
-are authoritative. A catalog record is an index of an active claim, not a second original.
+are authoritative. A catalog record indexes a saved write, including a waiting one.
 Holding 0 has a last writer and its latest accepted complete target. The last writer
 can have withdrawn. In that case keep its name and last target until the keeper settles
-the cell. Holding 1 or 3 has no writer and gives the restoration target or air. One
-record corresponds to one cell in
-the finished history's claims. Verify the matching positions, holdings and original
-states when projecting those claims into the relevant formation. Earthworks can retain
-waiting evidence without an active claim. Keep its bytes intact. The anchor is always
+the cell. Holding 1 or 3 has no writer and gives the restoration target or air.
+Holding 4 means dormant, with no current claim or writer. It retains the keeper and
+the saved target. This code belongs only to AERG. Never write it into a formation
+or AERD claim. The anchor is always
 the new target's detail, so a later solve can drop a retired member even if it wrote
 the previous anchor.
 
@@ -252,6 +251,54 @@ preserves the first ground even where an earthwork has filled a gap below the de
 The AEGS write footprint alone cannot recover an unmodified bearing cell. The prototype
 kept this evidence separately in `FoundGround`.
 
+### Selecting the history for a solve
+
+Use a checked AEGS 4 to 6 reader and writer in Roadways authoring for the subset and
+merge below. The format is the pinned Earthworks `IntactGround` wire layout. Use the
+public `GroundHistory.open` to validate the full accepted store against its anchor
+and bounds before selecting anything. The reader also checks lengths, palette
+references, run coverage, ordering, checksum and the exact set of saved positions
+against AERG. A missing or extra position stops the solve. Refuse an unknown version
+or a nonempty grading survey. GroundHistory for a dependent writes an empty survey.
+
+Index the actual saved write positions, including waiting entries. After the header,
+height interval, survey and state palette, each column has x, z, its original runs
+and a list of writes. Runs give length and palette index and cover the full height
+interval from the minimum Y. Each write has Y, then a target block token in version 4.
+In version 5 it has target and witnessed state indices instead. Version 6 adds an
+applied state index, with -1 for absence. Version 4 implies the original as witness
+and uses Earthworks' legacy target state, including source water. Keep the complete
+original, target, witness and optional applied state for every saved position.
+
+For a solve select the target's own writes and clears, including any cells it will
+take over, and the cells it keeps that have no continuing writer and are ready for
+restoration. Include its pending and dormant records unless a continuing writer
+needs the cell. Use the same withdrawal test below for every elevation. Preserve
+all other entries untouched, including the target's records held for another writer.
+Sort by x, z, y. A position belongs to one selection only. For a transfer, change
+the keeper independently of the original and the writer. A transfer alone needs
+no new write.
+
+For the selected positions, build a temporary AEGS with the same anchor and heights.
+On the first solve, use the absent pair directly. On later solves an empty selection
+has a valid empty history bound to the accepted anchor.
+Keep the full original runs of each selected column and only its selected writes.
+New cells have no old write. Omit empty columns. Rebuild the palette in first-use
+order, by column, original runs first and then target, witness and applied states
+in ascending Y for exact writes. Write the checksum last. Expose this temporary
+file only through the forwarding view below. It is never proposed separately.
+
+After `finish`, encode the selection against the new detail with `GroundHistory.encode`.
+Merge its saved positions with the untouched entries, replacing only the selection.
+For a shared column retain its old original runs and update only the elevations
+of selected writes from the new runs. Keep the original of every untouched write.
+Use the new runs for a new column. Join adjacent equal runs, drop empty columns,
+rebuild the palette and bind the result to the new detail. Use version 6 if any
+applied state is present, otherwise 5 if any witness differs from the original or
+a target cannot be represented by its legacy ID, otherwise 4. Reopen the merged
+bytes with `GroundHistory.open` against the new anchor before proposing them.
+With no other entries the result is the exact output of `GroundHistory.encode`.
+
 ### Opening and finishing a solve
 
 1. Read both store files from the captured store and validate the catalog, its anchor and
@@ -259,10 +306,12 @@ kept this evidence separately in `FoundGround`.
    entry, even on removal. A new road has no entry or solved members. If the component
    has never solved, both store files are absent. Do not infer an original from the
    current deck when evidence is missing.
-2. Open one `GroundHistory` for the component. Give it a forwarding view of `Problem`
+2. Open the accepted history with a forwarding view of `Problem`
    whose element exposes the verified anchor as its saved `detail` for `has` and
    `dataFile`. For the first solve both are absent. Delegate the target name, capture,
-   bounds, protections, settings, store and every other operation to the actual problem.
+   bounds, protections, settings and every other operation to the actual problem.
+   For the selected history only, substitute the temporary bytes for the ground
+   store lookup. The full store read and all other lookups use the real problem.
    This gives Earthworks the exact payload it bound, even when the current road did not
    write the last catalog. The view is private to history. Check the real target against
    its own digest before opening it. Never bypass the digest comparison.
@@ -274,25 +323,75 @@ kept this evidence separately in `FoundGround`.
    needs no replacement. Check the transfer evidence below when an earlier name has
    gone away. Use Earthworks' ordinary natural-ground and protection checks for new
    writes. A block holding data is refused.
-4. Feed the history all continuing writes, including previously accepted targets outside
-   this road. This keeps `finish` from restoring a cell merely because a different road
-   is solving. For a cell this road wins, use its new target. For a loss, retain the
+4. Open the selected history. Feed it only the actual writes of this road. For a
+   cell this road wins, use its new target. For a loss, retain the
    last target until the winner supplies its own. Never guess a peer's paint from its
-   members. A retained target is history input only. Do not emit its guard as a write.
+   members. Retain foreign entries by the merge alone. Never call `write` for
+   bookkeeping, emit a form for an untouched entry or use it as authority to change
+   a block. A protection that allows A can still exclude B. The Engine's
+   `Problem.protections()` returns the exclusions for this target only.
    When no participant covers an elevation, only the keeper omits it and emits the
    restoration. If a peer's changed height or kit could affect an upper layer, keep
    that layer until the peer has solved its actual footprint. If the winning road
    drops a layer it formerly wrote, and the keeper is another road, name that keeper
    for a final solve. The writer's new footprint excludes the layer. Every later job
    preserves this row until that writer solves again.
-5. Call `finish` once. Use the returned guards only for this road's cells and its
-   restorations. Preserve pending and owed originals. If an unrelated restoration would
-   change, stop and name its keeper for a fresh solve. This version needs a capture
-   covering all active history and the columns of new writes. The solver must report
-   missing capture or a size limit, never drop another road's history.
+5. Call `finish` once on the selected history. Check every final placement, clear
+   and restoration independently against the actual target's `Problem.bounds()`
+   and unmodified `Problem.protections()`. Open a fresh view of the full accepted
+   history for this check, with the real protections and capture. Use
+   `verifyPermission` and `requireGuard` on each actual target, including air,
+   and compare its predecessor with the guard or restoration returned by `finish`.
+   Refuse a mismatch, a foreign restoration or any protected change before proposing
+   bytes. Use the same check for a clear added after history processing.
+   Require a capture covering the history and columns of new writes. Report missing
+   capture or a size limit without dropping another road's history.
 6. Project the claims for this keeper, write AEFM and AEUI, then AERD. Update the
-   member row and the affected records. Encode the history against that exact AERD and
-   write the catalog with the new anchor and digest. Submit the whole answer together.
+   member row and the affected records. Encode and merge the history against that
+   exact AERD. Write the catalog with the new anchor and digest. Submit the whole
+   answer together.
+
+### Waiting cells and separate keepers
+
+For each selected write in the encoded AEGS, find the claim from
+`GroundHistory.addClaimsTo` by position. Use the claim's holding and original if
+present. Otherwise keep the existing keeper and mark the entry dormant. A new
+write has its first keeper. A keeper survives until its saved write disappears
+from the encoded history or an explicit handover succeeds. A claim disappearing
+alone never releases the keeper. Keep untouched entries and their claims as they
+were. Only the current keeper publishes its claims, including any that it retains
+under another writer. For those untouched entries use its previous accepted
+claims, checking their originals against the saved runs. A new keeper uses the
+transferred holding and original. A dormant entry publishes no claim.
+
+In Earthworks' `GroundHistoryExportTest`, a leaf that would decay is owed. Dirt
+fills the cell. The next solve leaves it alone and publishes no claim there.
+`SolveHistory.encodeProposal` puts the waiting record back into the encoded
+column. A retains that position as dormant. C replaces the anchor on another
+road and preserves A's entry. Later the capture shows air and a supporting log.
+A selects its own dormant entry. Earthworks returns the leaf restoration and
+the giving-back claim. A alone checks its permission and emits the guarded
+restoration. A later capture showing the restored leaf lets Earthworks drop
+the write and A drops the keeper. With a protection preventing the restoration,
+Earthworks can leave an owed leaf waiting without emitting any change. In that
+case retain its keeper and the returned holding.
+
+Suppose the same capture also makes B's separate owed leaf restorable. Stage
+the two solves by keeper name when choosing the order, and within each solve
+by cell order. A restores its leaf and preserves B's pending entry. B reads
+that staged store, restores its own leaf and preserves A's pending restoration.
+The reverse solve order has the same two guarded changes. An unrelated debt
+never stops a keeper's solve just because its own restoration is ready. If
+only A may enter a protected box over A's leaf, B never writes there. The
+keeper with an actual forbidden change stops at that position. A protected
+unchanged cell has no effect on a different road's permission.
+
+For a placement test, let A keep stone inside a box whose `allows` names only A.
+B places bricks outside it. B's selected history contains only the brick cell,
+even if both cells share a column. After the merge the stone entry, original and
+keeper are unchanged, and B's answer has no stone guard or form. If B instead
+tries to replace the stone, its actual protections include the box and the
+placement fails. A can still replace the stone through its own guarded solve.
 
 ### A withdrawal before the keeper solves
 
