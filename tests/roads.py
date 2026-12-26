@@ -572,13 +572,24 @@ class Roads(unittest.TestCase):
         self.assertTrue(all(row[3] == "east" for _, row in columns(self.payloads("west")[0])))
         self.assertEqual({c["owner"]["element"] for c in planned_cells(self.plan(["west"]))}, {"east"})
 
+    def test_height_conflict_below_zero(self):
+        self.road([[16, -58, 37], [64, -58, 37]], name="street")
+        self.road([[32, -55, 16], [32, -55, 64]], name="lane")
+        self.assertEqual(
+            "Roads street and lane are 3 blocks apart at (29, -58, 34). "
+            "Raise street or lower lane by 2 blocks to join. "
+            "To pass over, raise lane or lower street by 2 blocks.",
+            self.solve("street", stop=True))
+
     def test_height_conflict_and_high_pass(self):
         self.road([[16, 65, 40], [64, 65, 40]], name="west")
         self.road([[40, 68, 16], [40, 68, 64]], name="east")
-        for name in ("east", "west"):
-            message = self.solve(name, stop=True)
-            self.assertIn("3 blocks apart", message)
-            self.assertIn("Raise west or lower east by 2 blocks", message)
+        for name, y in (("east", 68), ("west", 65)):
+            self.assertEqual(
+                f"Roads west and east are 3 blocks apart at (37, {y}, 37). "
+                "Raise west or lower east by 2 blocks to join. "
+                "To pass over, raise east or lower west by 2 blocks.",
+                self.solve(name, stop=True))
 
         self.road([[40, 70, 16], [40, 70, 64]], name="east")
         self.solve("east")

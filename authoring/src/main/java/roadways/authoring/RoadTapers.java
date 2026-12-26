@@ -171,7 +171,7 @@ final class RoadTapers {
               + " needs a taper of at least "
               + change
               + " blocks at "
-              + other.point()
+              + Refusal.coordinates(other.point())
               + " to keep its edges connected to "
               + other.deck.name().text()
               + ". Increase taper or reduce the width change.");

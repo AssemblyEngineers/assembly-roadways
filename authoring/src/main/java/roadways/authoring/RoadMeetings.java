@@ -485,7 +485,7 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
             + " are "
             + gap
             + " blocks apart at "
-            + own.at()
+            + Refusal.coordinates(own.at())
             + ". Raise "
             + a
             + " or lower "
