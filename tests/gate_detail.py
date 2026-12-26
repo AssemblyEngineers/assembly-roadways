@@ -6,7 +6,7 @@ import struct
 from zlib import crc32
 
 # The handover candidate writes revision 3. Pin the integrated solver revision here.
-REVISION = 3
+REVISION = 4
 
 
 @dataclass(frozen=True)
