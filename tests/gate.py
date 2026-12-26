@@ -76,7 +76,7 @@ def run_gate(args):
         server = Sandbox()
         server.create(installed, mod, result["world"], run_id)
         mod.unlink()
-        result["components"] = prepare_site()
+        result["components"] = prepare_site(case)
         result["settings"] = server.start(case.box)
         session = Session(installed, server, case, result, lambda: save(path, result))
         session.exercise()

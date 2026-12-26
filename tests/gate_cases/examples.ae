@@ -1,0 +1,29 @@
+road path {
+  line = [[105, 65, 5], [131, 65, 5]]
+  width = 3
+  type = std_path
+}
+
+road lane {
+  line = [[105, 65, 12], [131, 65, 12]]
+  width = 7
+  type = std_lane
+}
+
+road freeway {
+  line = [[105, 65, 24], [131, 65, 24]]
+  width = 13
+  type = std_freeway
+}
+
+road ramp {
+  line = [[105, 65, 36], [131, 65, 36]]
+  width = 7
+  type = std_ramp
+}
+
+road avenue {
+  line = [[105, 65, 52], [131, 65, 52]]
+  width = 21
+  type = std_avenue
+}
