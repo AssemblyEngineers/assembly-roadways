@@ -714,8 +714,8 @@ block observed there before the solve. The earthwork still owes the initial
 terrain when the road leaves. The result records each keeper, the original
 state and the number of layers continuously occupied since the preceding solve.
 
-Each successful build requires a landed receipt, an exact whole-world comparison
-and a fresh set of solves with no further writes. Only `AE5007 nothing_written`
+Each successful build requires a landed receipt, an exact comparison of the full
+capture and a fresh set of solves with no further writes. Only `AE5007 nothing_written`
 for the named elements is allowed on the settled plan. The result records shared
 votes, actual plan writers, the keeper and writer of transferred cells, measured surfaces and
 the settled job IDs. Rollback checks each prior capture and the initial world.
