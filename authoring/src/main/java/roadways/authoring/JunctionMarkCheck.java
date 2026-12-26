@@ -254,13 +254,25 @@ final class JunctionMarkCheck {
   }
 
   private void band(RoadDeck road, int first, int direction, Mark mark, boolean fromLeft) {
+    boolean selected = false;
     for (int i = 0; i < mark.deep(); i++) {
       int at = first + i * direction;
       var section = section(road, at);
       for (var source : station(road, at)) {
         limit.poll();
-        paint(surfaces.get(source.at()), section, mark, fromLeft);
+        selected |= paint(surfaces.get(source.at()), section, mark, fromLeft);
       }
+    }
+    if (!selected) {
+      throw fail(
+          road.stations().get(first),
+          "Mark "
+              + mark.name().text()
+              + " has no selected travel column on "
+              + road.name().text()
+              + " at station "
+              + first
+              + ".");
     }
     if (mark.up() == 1) {
       lowSide(road, first - direction);
@@ -268,7 +280,8 @@ final class JunctionMarkCheck {
     }
   }
 
-  private static void paint(Surface surface, Section section, Mark mark, boolean fromLeft) {
+  /// Report selection before applying the pattern. A gap still counts as part of the band.
+  private static boolean paint(Surface surface, Section section, Mark mark, boolean fromLeft) {
     var strip = surface.source.strip();
     if (!mark.entering() && section.opens(strip)) {
       surface.rise = mark.up();
@@ -276,13 +289,17 @@ final class JunctionMarkCheck {
       surface.travel |= section.route() == Use.DRIVE && strip.use() == Use.EDGE;
     }
     if (strip.use() != section.route()) {
-      return;
+      return false;
     }
     long index = section.index(surface.source.offset(), fromLeft);
     long count = mark.entering() ? Math.max(1, section.width() / 2) : section.width();
-    if (index < count && index % (mark.on() + mark.off()) < mark.on()) {
+    if (index >= count) {
+      return false;
+    }
+    if (index % (mark.on() + mark.off()) < mark.on()) {
       surface.paint = mark.paint();
     }
+    return true;
   }
 
   private void lowSide(RoadDeck road, int at) {
