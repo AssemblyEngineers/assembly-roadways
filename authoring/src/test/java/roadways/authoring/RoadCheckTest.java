@@ -2484,7 +2484,12 @@ class RoadCheckTest {
     crossing("avenue", 0, 1, 0, 64);
     report("avenue");
     strips = List.of(strip("walk", 2, 0, 1));
-    parts.clear();
+    var walk = part(SpatialClass.EDGE, "paving", WALL);
+    for (var at : List.of(START, END)) {
+      parts.put(at, walk);
+      parts.put(above(at, 1), walk);
+    }
+    parts.remove(MIDDLE);
     var dirt = block("dirt");
     var earth = new Role(new RoleName("roadways:earth"), SpatialClass.EARTH, Scope.UNSCOPED);
     parts.put(upper, Part.earth(earth, "restore", dirt, Firmness.YIELDING));
@@ -2501,7 +2506,7 @@ class RoadCheckTest {
     passes();
     clearHeight = 4;
     claims = List.of(claim(upper, dirt, Formation.Holding.OWED));
-    parts.clear();
+    parts.remove(upper);
     clears.add(new Form.Clear(new Box(upper, upper)));
     passes();
   }
