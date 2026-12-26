@@ -2,7 +2,6 @@ package org.assemblyengine.studio.workspace;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Locale;
 import javax.imageio.ImageIO;
 import javax.swing.JTextArea;
 import org.assemblyengine.studio.theme.Theme;
@@ -20,7 +19,7 @@ class RoadScreenshotTest {
   @EnumSource(Theme.class)
   void showsTheToolbarAndInspector(Theme theme) throws Exception {
     try (var window = new RoadWindow(temporary, theme)) {
-      RoadHostTest.draw(window, true);
+      RoadHostTest.draw(window, true, "std_street");
       RoadHostTest.solve(window, true);
       window.choose("Inspector", "view.inspector");
       window.await(
@@ -48,7 +47,7 @@ class RoadScreenshotTest {
   private static void save(RoadWindow window, Theme theme, String subject) throws Exception {
     var directory = Path.of(System.getProperty("roadways.screenshots"));
     Files.createDirectories(directory);
-    var file = directory.resolve(subject + "-" + theme.name().toLowerCase(Locale.ROOT) + ".png");
+    var file = directory.resolve(subject + "-" + theme.id() + ".png");
     ImageIO.write(window.picture(), "png", file.toFile());
   }
 }
