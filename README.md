@@ -467,6 +467,39 @@ the slopes and water for route trials. It does not reproduce the finished world.
 | `ridge` | `ridge` | A found route crosses the real ridge within its limits. |
 | `water-ridge` | `water-ridge` | A second route deals with a ridge and water. |
 
+## Draw a road in Studio
+
+Use Road in the Roadways toolbar or command palette. Place corners in order or enter
+each point as x, y, z. Finish the drawing, then choose a road type and set the width
+in the Inspector. The new road starts with the lane preset in
+`authoring/src/main/java/roadways/authoring/RoadTool.java`. It uses a
+seven-block deck and four-block radii at inner corners.
+
+Type opens the current type in the Inspector. Its chooser lists the site and library road
+types. Save all design files before reviewing
+a type edit or copy. For a locked library type, enter a new
+name and review the copy and the change to this road together. Kit opens the road's
+kit in Studio, where a locked kit offers a local copy. Solve previews the command
+for the selected road. Review the proposed changes before accepting them. Solve stale
+asks Studio to solve every out-of-date element. Use Show stop to locate a refusal.
+
+The Inspector shows the strips from left to right, the effective limits and the
+accepted road's length and stretches. The last solve stays labeled when the road
+changes. Current results show the tightest curve and steepest climb.
+
+Run the headless checks with `./gradlew --max-workers=4 :studio:check`. To test the
+installed host, build `:installDist` in the Studio checkout at the revision in
+`gradle/engine-runtime.json`. With the pinned Engine runtime and dependencies above,
+run these checks from Roadways.
+
+```sh
+./gradlew --max-workers=4 -PstudioCheckout=../assembly-studio :studio:studioDiscoveryTest :studio:studioHostTest :studio:studioScreenshots
+```
+
+The tests open private copies of `fixtureSite` off screen. Inspect the three themes
+in `studio/build/screenshots`. The host tasks report a skip if the installed Studio
+jars are missing.
+
 ## Manual sandbox gate
 
 Run gates locally. CI runs the offline tests and leaves live gates to a manual run.
