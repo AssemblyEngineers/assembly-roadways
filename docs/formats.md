@@ -210,8 +210,9 @@ Infrastructure's `Solved.readSection` marks names present, and `readSlots` calls
   points remain but the projection cannot express them, stop with the strip and
   station. Never silently discard a place.
 * For each omitted slot, report the road, slot and reason in the solve summary
-  shown for review. For example, “Road lane keeps curb with no places. AEUI 4
-  cannot publish it because no curb section survives.” This notice lets slices
+  shown for review. For example, “Empty fixture slots on lane include curb
+  (no strip remains). Fixtures can't use these slots yet. Give the fixtures
+  their own path.” This notice lets slices
   1, 2 and 4 proceed even when the road loses every column.
 * Compare the host's ordered slot names and complete point lists with AERD after
   excluding only zero-point strips with no real section. Check all host forms against

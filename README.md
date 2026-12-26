@@ -178,9 +178,9 @@ to the road detail and its footprint. The withdrawn host stays empty and the cle
 create no claim. Solve again after the last build so the history can release the
 footprint and any settled restorations before deleting the road.
 
-Fixture places await ASS-455. The detail keeps each eligible edge and walk strip
-with no points. The host uses explicit cells and the review names each slot that
-the host cannot yet publish.
+The review names the empty fixture slots and marks strips that have lost every
+column. Fixtures can't use these slots yet. To place fixtures now, give them
+their own `path` in place of `carries` and `slot`. Road fixture places await ASS-455.
 
 ## Checks on a finished road
 
@@ -194,7 +194,7 @@ the affected place. A median can separate two continuous groups of lanes.
 | Connected lanes and walk surfaces | A gap, curb or non-bearing block such as a torch breaks the surface. Check the `drive` strips, or the `walk` strips on a road without drive, and use paving or steps for their kit paint. |
 | Steps between neighboring lanes | The walking surfaces of two lanes sharing a side differ by more than one block. The height includes layers such as slabs, carpet and snow. A wall or fence can rise a block and a half. Lengthen the climb or adjust the corner heights and strip raises. |
 | Clear height | A block stands within `clear_over_road` above a lane or a walk, including the last block of that height. Move the obstruction, adjust the line and strips or fit an earthwork to cut dry ground. |
-| Ground and ownership | A change would take a block outside natural ground, vegetation or the road's own work. A built road block needs a matching saved record and the Engine's builder answer or a verified unchanged handover. If the index cannot be read, restore the matching receipts and index, then solve again. A block holding data or a player's replacement stops the solve. Move the line or narrow the road to leave it in place. If the kit would place a block that can hold data, choose one without data. |
+| Ground and ownership | A change would take a block outside natural ground, vegetation or the road's own work. A built road block needs a matching saved record and the Engine's builder answer or a verified unchanged handover. If a road would take a block recorded by another road outside a handover, the stop names both roads and gives the block's (x, y, z) coordinates. If the index cannot be read, restore the matching receipts and index, then solve again. A block holding data or a player's replacement also stops the solve. Move the line or narrow the road to leave the block in place. If the kit would place a block that can hold data, choose one without data. |
 | Water | A change to water, its level or waterlogging lacks a matching declaration. A single open side or water above a clear can let water flow in. Two neighboring sources can also wet a dry slab over solid ground. A dry sponge beside, above or below water can drain it. Use a full block that leaves the water in place or move the line. If a declared change differs from the finished block, check the kit and saved ground record and solve again. |
 | Shared columns | The recorded owner differs from the winner by use, rank and name, or a losing road still writes the column. Check the lines, types and heights, then solve the roads again. |
 | Connected approaches | A gap, marking, curb or excessive step interrupts a meeting. Open the drive strips, check their paint and adjust the heights or raises. |
