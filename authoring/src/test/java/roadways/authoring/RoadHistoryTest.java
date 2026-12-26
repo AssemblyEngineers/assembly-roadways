@@ -1,5 +1,6 @@
 package roadways.authoring;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -7,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import earthworks.authoring.Formation;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
@@ -29,18 +29,26 @@ import org.assemblyengine.authoring.api.SnapshotWorld;
 import org.assemblyengine.authoring.api.StoreFile;
 import org.assemblyengine.authoring.api.StoreName;
 import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.ElementKind;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Registry;
 import org.assemblyengine.extension.api.Setting;
+import org.assemblyengine.extension.api.lowering.Form;
+import org.assemblyengine.extension.api.lowering.Lowerer;
+import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import roadways.Engine;
 import roadways.JunctionDetail;
 import roadways.RoadDetail;
 import roadways.RoadForms;
 import roadways.authoring.RoadHistory.Survey;
+import urban_infrastructure.Solved;
+import urban_infrastructure.StructureRoles;
 import urban_infrastructure.authoring.SolvedWriter;
 
 /// Accepted fixtures through Earthworks' public history and the private store protocol.
@@ -746,6 +754,146 @@ final class RoadHistoryTest {
   }
 
   @Test
+  void refusesAMovedRestorationEvenWithARepairedChecksum() throws Exception {
+    load();
+    CELLS.forEach(at -> capture.put(at, STONE));
+    withdraw();
+    var detail = files.get("detail");
+    var lowerer = roadLowerer();
+    var removed = element(true);
+    var accepted = RoadDetail.read(detail);
+    var forms = lowerer.lower(removed);
+    assertEquals(RoadForms.forms(accepted), forms);
+    assertEquals(CELLS.size(), forms.size());
+    assertEquals(CELLS.getFirst(), accepted.claims().getFirst().at());
+
+    // The first restore follows the lane header, four empty geometry lists and the cell count.
+    // Move its z from -1 to -2, keeping the cell order and all six claims intact.
+    int firstRestoreZ = 261;
+    assertEquals(-1, detail.getInt(firstRestoreZ));
+    for (int revision = 1; revision < RoadDetail.REVISION; revision++) {
+      var earlier = ByteBuffer.wrap(detail.array().clone());
+      earlier.putInt(5, revision);
+      repairChecksum(earlier);
+      assertEquals(forms, RoadForms.forms(RoadDetail.read(earlier)));
+      earlier.putInt(firstRestoreZ, -2);
+      repairChecksum(earlier);
+      assertThrows(LoweringRefusal.class, () -> RoadDetail.read(earlier));
+    }
+
+    detail.putInt(firstRestoreZ, -2);
+    repairChecksum(detail);
+    assertAll(
+        () -> assertThrows(LoweringRefusal.class, () -> RoadDetail.read(detail)),
+        () -> assertThrows(LoweringRefusal.class, () -> lowerer.lower(removed)));
+  }
+
+  /// Use the registered lowerer with the same detail, host and formation as the reader.
+  private static Lowerer roadLowerer() {
+    var kinds = new HashMap<Name, ElementKind>();
+    new Engine()
+        .register(
+            view(
+                Registry.class,
+                (method, args) -> {
+                  if (method.equals("elementKind")) {
+                    var kind = (ElementKind) args[0];
+                    kinds.put(kind.name(), kind);
+                  }
+                  return null;
+                }));
+    return kinds.get(new Name("road")).lowerer();
+  }
+
+  @Test
+  void rejectsRestorationsWithMissingOrInconsistentEvidence() {
+    var original = new BlockState("minecraft:grass_block", Map.of("snowy", "false"));
+    var changed = new BlockState("minecraft:grass_block", Map.of("snowy", "true"));
+    var returning = new Formation.Claim(0, 0, 0, 0, original, Formation.Holding.GIVING_BACK);
+    var owed = new Formation.Claim(0, 0, 0, 0, original, Formation.Holding.OWED);
+    var restore = new RoadWriter.Write(2, "restore", STONE, original);
+    var wrong = new RoadWriter.Write(2, "restore", STONE, changed);
+    var air = new RoadWriter.Write(2, "restore", STONE, AIR);
+    var invalidAir = new BlockState("minecraft:air", Map.of("snowy", "false"));
+
+    rejectWithdrawal(Map.of(FIRST, restore), List.of());
+    rejectWithdrawal(Map.of(new Position(0, 1, 0), restore), List.of(returning));
+    rejectWithdrawal(Map.of(FIRST, wrong), List.of(returning));
+    rejectWithdrawal(Map.of(FIRST, air), List.of(returning));
+    rejectWithdrawal(Map.of(FIRST, restore), List.of(owed));
+    rejectWithdrawal(
+        Map.of(FIRST, new RoadWriter.Write(2, "restore", STONE, invalidAir)), List.of(owed));
+  }
+
+  private void rejectWithdrawal(
+      Map<Position, RoadWriter.Write> writes, List<Formation.Claim> claims) {
+    var detail = writeWithdrawal(writes, claims);
+    assertThrows(LoweringRefusal.class, () -> RoadDetail.read(detail));
+  }
+
+  @Test
+  void lowersOwedAirAndVegetationClearsWhileOtherClaimsWait() throws LoweringRefusal {
+    var leaf = new BlockState("minecraft:oak_leaves", Map.of("distance", "7"));
+    var claims =
+        List.of(
+            new Formation.Claim(0, 0, 0, 0, leaf, Formation.Holding.OWED),
+            new Formation.Claim(0, 0, 1, 1, leaf, Formation.Holding.OWED),
+            new Formation.Claim(1, 0, 0, 0, DIRT, Formation.Holding.GIVING_BACK));
+    var writes = new TreeMap<Position, RoadWriter.Write>(GroundWire.ORDER);
+    writes.put(FIRST, new RoadWriter.Write(2, "restore", STONE, AIR));
+    writes.put(new Position(1, 1, 0), new RoadWriter.Write(1, "clear", leaf, AIR));
+    var detail = RoadDetail.read(writeWithdrawal(writes, claims));
+    RoadFiles.verify(detail, files.get("solved"), files.get("formation"));
+    assertEquals(3, detail.claims().size());
+    var forms = roadLowerer().lower(element(true));
+    assertEquals(RoadForms.forms(detail), forms);
+    assertEquals(2, forms.size());
+    assertEquals(List.of("minecraft:stone"), ((Form.Removal) forms.getFirst()).blocks());
+    assertEquals(List.of("minecraft:oak_leaves"), ((Form.Removal) forms.getLast()).blocks());
+  }
+
+  @Test
+  void aHandoverCanPlaceWithoutOwningTheClaim() throws Exception {
+    load();
+    var lane = RoadDetail.read(files.get("detail"));
+    var deck =
+        RoadDeck.lay(
+            RoadMembers.element("lane", Map.of("line", List.of(FIRST, SECOND), "width", 3L)),
+            RoadMembers.type(RoadMembers.strip("curb", 1, 1), RoadMembers.remainder("lanes", 0)));
+    var writes = new TreeMap<Position, RoadWriter.Write>(GroundWire.ORDER);
+    for (var cell : lane.cells()) {
+      var predecessor = cell.at().equals(FIRST) ? STONE : cell.predecessor();
+      writes.put(cell.at(), new RoadWriter.Write(0, cell.role(), predecessor, cell.target()));
+    }
+    var claims =
+        Formation.decode(files.get("formation")).claims().stream()
+            .filter(claim -> claim.x() != 0 || claim.z() != 0)
+            .toList();
+    var pins = RoadFormation.write(deck.ownedColumns(), claims, 4);
+    var inputs = RoadForms.inputs(element());
+    var host = Solved.read(files.get("solved"), StructureRoles.ALL, inputs, files.get("formation"));
+    var solved = SolvedWriter.write(1, inputs, pins, host.line(), host.cells());
+    var detail =
+        RoadDetail.read(
+            RoadWriter.write(
+                element(),
+                deck,
+                RoadFiles.settings(0, 6, 8, 4),
+                solved,
+                pins,
+                Map.of(FIRST, DRY, SECOND, DRY),
+                writes,
+                claims,
+                List.of(new Name("curb"))));
+    RoadFiles.verify(detail, solved, pins);
+    assertEquals(5, detail.claims().size());
+    assertEquals(6, RoadForms.forms(detail).size());
+    assertTrue(detail.claims().stream().noneMatch(claim -> claim.at().equals(FIRST)));
+    assertEquals(FIRST, detail.cells().get(1).at());
+    assertEquals(0, detail.cells().get(1).action());
+  }
+
+  @Test
   void pendingRestorationsSurviveUntilTheCaptureShowsTheRestoredGround() throws Exception {
     load();
     CELLS.forEach(at -> capture.put(at, STONE));
@@ -795,13 +943,19 @@ final class RoadHistoryTest {
             writes.put(
                 change.cell(),
                 new RoadWriter.Write(2, "restore", change.predecessor(), change.original())));
-    var claims = history.claims();
-    var formation = Formation.builder();
-    claims.forEach(claim ->
-        formation.giveBack(claim.x(), claim.z(), claim.fromY(), claim.toY(), claim.original()));
-    var bytes = new ByteArrayOutputStream();
-    formation.writeTo(bytes);
-    var pins = ByteBuffer.wrap(bytes.toByteArray());
+    var detail = writeWithdrawal(writes, history.claims());
+    assertEquals(2, detail.get(4));
+    var removed = RoadDetail.read(detail);
+    assertTrue(removed.removed());
+    assertTrue(removed.stations().isEmpty());
+    assertEquals(0, removed.cornerStations().length);
+    history.save(detail, Map.of()).forEach(file -> files.put(file.name().path(), file.data()));
+  }
+
+  /// Encode the three companion payloads with their ordinary input digests and checksums.
+  private ByteBuffer writeWithdrawal(
+      Map<Position, RoadWriter.Write> writes, List<Formation.Claim> claims) {
+    var pins = RoadFormation.write(List.of(), claims, 4);
     var host = SolvedWriter.write(1, RoadForms.inputs(element()), pins, null, List.of());
     var detail =
         RoadWriter.write(
@@ -814,15 +968,10 @@ final class RoadHistoryTest {
             writes,
             claims,
             List.of());
-    assertEquals(2, detail.get(4));
-    var removed = RoadDetail.read(detail);
-    assertTrue(removed.removed());
-    assertTrue(removed.stations().isEmpty());
-    assertEquals(0, removed.cornerStations().length);
-    history.save(detail, Map.of()).forEach(file -> files.put(file.name().path(), file.data()));
     files.put("detail", detail);
     files.put("formation", pins);
     files.put("solved", host);
+    return detail;
   }
 
   @Test
@@ -1090,12 +1239,29 @@ final class RoadHistoryTest {
   }
 
   private Element element() {
+    return element(false);
+  }
+
+  private Element element(boolean removed) {
     return view(
         Element.class,
         (method, args) ->
             switch (method) {
               case "name" -> road;
-              case "has" -> files.containsKey(((Name) args[0]).text());
+              case "has" ->
+                  files.containsKey(((Name) args[0]).text())
+                      || removed && args[0].equals(new Name("remove"));
+              case "choice" -> removed ? 1 : 0;
+              case "setting" ->
+                  view(
+                      Setting.class,
+                      (key, values) ->
+                          switch (((Name) args[0]).text()) {
+                            case "drive_on" -> 0;
+                            case "max_fill" -> 6L;
+                            case "max_cut" -> 8L;
+                            default -> throw new AssertionError(args[0]);
+                          });
               case "dataFile" -> files.get(((Name) args[0]).text()).duplicate();
               case "digest" -> digest((byte) 1);
               case "digestOf" -> {

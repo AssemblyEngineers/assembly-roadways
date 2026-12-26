@@ -157,8 +157,10 @@ road's lowered blocks.
 Cell actions are 0 place, 1 clear and 2 restore. Place uses the kit role, including markings,
 steps and railings. A railing occupies one layer above the finished strip and step.
 Its body role is distinct from the surface and edge roles. Clear uses `clear` and
-targets air. Restore uses `restore` and targets the original or air when Earthworks
-defers a restoration. Include the guarded write even
+targets air. Restore uses `restore` and requires a keeper claim at the same x, z and y.
+A giving-back claim restores the exact original state, including its properties.
+An owed claim restores `minecraft:air` with no properties. Either claim may remain
+without a write while the return is deferred. Include the guarded write even
 when the capture already holds its target. An omitted column contributes no deck writes.
 An old raised block above a lost column can still need a restoration. The solver checks
 the full set of writes against the same column decisions before returning it.
@@ -171,8 +173,10 @@ to the distance from this pin to the highest occupied deck layer, plus
 With a claim it writes version 3. Use `GroundHistory.addClaimsTo` on a temporary builder
 for the selected cells. Combine them with the keeper's retained claims from the catalog
 and ground record as described below. Retain the Earthworks holding and state,
-including properties. A held cell can have a different
-writer from its keeper. Clearing a cell also needs the appropriate clearance or opening.
+including properties. A claim at a placement or clear must be held. The keeper can hold
+the claim without a local write when another road places the block. The writer then
+publishes the placement without a claim. Vegetation clears can also lack a claim.
+Clearing a cell also needs the appropriate clearance or opening.
 
 Slot names are the edge and walk strips, including a median, in name order. Points are
 in increasing station order, with 0 north, 1 east, 2 south and 3 west. Include only

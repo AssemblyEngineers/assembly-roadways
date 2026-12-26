@@ -1,6 +1,7 @@
 package roadways;
 
 import java.util.ArrayList;
+import java.util.Map;
 import java.util.TreeMap;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
@@ -17,6 +18,7 @@ import urban_infrastructure.Solved;
 
 /// The ordered AERD records. Check references as they are read, before returning any forms.
 final class RoadRecords {
+  private static final BlockState AIR = new BlockState("minecraft:air", Map.of());
   private final RoadWire wire;
   private final RoadDetail road;
   private final TreeMap<Position, Column> columns = new TreeMap<Position, Column>();
@@ -242,9 +244,12 @@ final class RoadRecords {
     }
   }
 
+  /// Match the two ordered lists by full position. A keeper can defer a return or let another road
+  /// place a block, but each restoration needs its own claim.
   private void claims() throws LoweringRefusal {
     int count = wire.count(19, 0x7fffffff);
     Position previous = null;
+    int index = 0;
     for (int i = 0; i < count; i++) {
       Position at = wire.position();
       int holding = wire.choice(3);
@@ -252,15 +257,40 @@ final class RoadRecords {
       if (holding == 2 || previous != null && !before(previous, at)) {
         throw RoadWire.broken("claims");
       }
-      Cell cell = cells.get(at);
       if (road.removed() && holding == 0) {
         throw RoadWire.broken("removed road holding a cell");
       }
-      if (cell != null && (cell.action() == 2) == (holding == 0)) {
-        throw RoadWire.broken("claim holding");
+
+      var claim = new Claim(at, holding, original);
+      while (index < road.cells.size() && before(road.cells.get(index).at(), at)) {
+        checkUnclaimed(road.cells.get(index++));
       }
-      road.claims.add(new Claim(at, holding, original));
+      if (index < road.cells.size() && road.cells.get(index).at().equals(at)) {
+        checkClaim(claim, road.cells.get(index++));
+      }
+      road.claims.add(claim);
       previous = at;
+    }
+    while (index < road.cells.size()) {
+      checkUnclaimed(road.cells.get(index++));
+    }
+  }
+
+  private void checkUnclaimed(Cell cell) throws LoweringRefusal {
+    if (cell.action() == 2) {
+      throw RoadWire.broken("restoration without a keeper claim");
+    }
+  }
+
+  private void checkClaim(Claim claim, Cell cell) throws LoweringRefusal {
+    if ((cell.action() == 2) == (claim.holding() == 0)) {
+      throw RoadWire.broken("claim holding");
+    }
+    if (claim.holding() == 1 && !claim.original().equals(cell.target())) {
+      throw RoadWire.broken("restored original");
+    }
+    if (claim.holding() == 3 && !AIR.equals(cell.target())) {
+      throw RoadWire.broken("owed restoration");
     }
   }
 
