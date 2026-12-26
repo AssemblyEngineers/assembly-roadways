@@ -1,0 +1,151 @@
+package roadways.studio;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.zip.CRC32;
+import org.assemblyengine.studio.api.Workspace;
+
+/// The saved station observations in AERD 1. The Engine validates the complete solution and reports
+/// its currency. The Inspector reads the checked station prefix, never a fresh walk.
+record RoadDetail(List<Station> stations) {
+  static final int MAX_FILE = 64 * 1024 * 1024;
+  private static final int MAX_PAYLOAD = 16_777_216;
+  private static final int MAX_STATIONS = 1_048_576;
+  private static final int DIGEST = 32;
+  private static final byte[] ENVELOPE = "AEJOBDAT".getBytes(StandardCharsets.US_ASCII);
+
+  record Station(int x, int y, int z, int ground, int support, String carrier) {
+    Workspace.Point center() {
+      return new Workspace.Point(x + 0.5, y + 0.5, z + 0.5);
+    }
+
+    String reason() {
+      String reason =
+          switch (support) {
+            case 0 -> "Stands on ground within the fill and cut limits";
+            case 1 -> "Hangs over low ground";
+            case 2 -> "Hangs over water";
+            case 3 -> "Hangs through high ground";
+            default -> throw damaged();
+          };
+      return carrier.isEmpty() ? reason : reason + " with " + carrier;
+    }
+  }
+
+  /// Read an Engine envelope, whose context is private to the Engine.
+  static RoadDetail fromFile(byte[] file, String road) {
+    var data = ByteBuffer.wrap(file);
+    for (byte expected : ENVELOPE) {
+      if (data.get() != expected) throw damaged();
+    }
+    if (data.get() != 1) throw damaged();
+    int context = data.getInt();
+    if (context < 0 || context > data.remaining()) throw damaged();
+    data.position(data.position() + context);
+    return read(data.slice(), road);
+  }
+
+  static RoadDetail read(ByteBuffer data, String road) {
+    checkChecksum(data);
+    if (data.getInt() != 0x41455244
+        || data.get() != 1
+        || data.getInt() != 1
+        || !name(data).equals("road")
+        || !name(data).equals(road)) throw damaged();
+    boolean removed = flag(data);
+    checkSettings(data);
+    if (flag(data)) data.position(data.position() + DIGEST);
+    data.position(data.position() + 2 * DIGEST);
+    int count = data.getInt();
+    if (count > MAX_STATIONS
+        || count > data.remaining() / 18
+        || (removed ? count != 0 : count < 2)) {
+      throw damaged();
+    }
+    var stations = new ArrayList<Station>(count);
+    for (int index = 0; index < count; index++) {
+      var station = station(data);
+      if (!stations.isEmpty()) checkStep(stations.getLast(), station);
+      stations.add(station);
+    }
+    if (data.remaining() < 5 * Integer.BYTES) throw damaged();
+    return new RoadDetail(List.copyOf(stations));
+  }
+
+  private static void checkChecksum(ByteBuffer data) {
+    int end = data.remaining() - Integer.BYTES;
+    if (end < 0 || data.remaining() > MAX_PAYLOAD) throw damaged();
+    var checksum = new CRC32();
+    checksum.update(data.duplicate().limit(end));
+    if ((int) checksum.getValue() != data.getInt(end)) throw damaged();
+    data.limit(end);
+  }
+
+  /// The settings digest covers the exact 24 bytes that follow it.
+  private static void checkSettings(ByteBuffer data) {
+    data.position(data.position() + 3 * DIGEST);
+    var digest = new byte[DIGEST];
+    data.get(digest);
+    var bytes = new byte[24];
+    data.get(bytes);
+    try {
+      if (!MessageDigest.isEqual(digest, MessageDigest.getInstance("SHA-256").digest(bytes))) {
+        throw damaged();
+      }
+    } catch (NoSuchAlgorithmException unavailable) {
+      throw new IllegalStateException(unavailable);
+    }
+    var settings = ByteBuffer.wrap(bytes);
+    int side = settings.getInt();
+    if (side < 0 || side > 1 || settings.getLong() < 0 || settings.getLong() < 0) throw damaged();
+    int clearance = settings.getInt();
+    if (clearance < 0 || clearance > 64) throw damaged();
+  }
+
+  private static Station station(ByteBuffer data) {
+    int x = data.getInt();
+    int z = data.getInt();
+    int y = data.getInt();
+    int ground = data.getInt();
+    int support = data.get();
+    String carrier = flag(data) ? name(data) : "";
+    if (Math.abs((long) x) > 33_554_432
+        || Math.abs((long) z) > 33_554_432
+        || y < -2048
+        || y > 2047
+        || support < 0
+        || support > 3
+        || (support == 0 && (!carrier.isEmpty() || ground == Integer.MIN_VALUE))
+        || (ground != Integer.MIN_VALUE && (ground < -2048 || ground > 2047))) {
+      throw damaged();
+    }
+    return new Station(x, y, z, ground, support, carrier);
+  }
+
+  private static void checkStep(Station previous, Station current) {
+    int distance = Math.abs(current.x() - previous.x()) + Math.abs(current.z() - previous.z());
+    if (distance != 1 || Math.abs(current.y() - previous.y()) > 1) throw damaged();
+  }
+
+  private static boolean flag(ByteBuffer data) {
+    int value = data.get();
+    if (value != 0 && value != 1) throw damaged();
+    return value == 1;
+  }
+
+  private static String name(ByteBuffer data) {
+    byte[] bytes = new byte[Byte.toUnsignedInt(data.get())];
+    data.get(bytes);
+    String name = new String(bytes, StandardCharsets.US_ASCII);
+    if (!name.matches("[a-z][a-z0-9_]*")) throw damaged();
+    return name;
+  }
+
+  private static IllegalArgumentException damaged() {
+    return new IllegalArgumentException("The saved road detail is damaged or unsupported.");
+  }
+}
