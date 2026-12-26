@@ -7,6 +7,9 @@ import unittest
 from unittest.mock import Mock, patch
 
 from gate import down, finish
+from gate_cases import CASES
+from gate_engine import Session
+from gate_mod import build_mod
 from gate_diff import AIR, DIMENSION, HEIGHT, MIN_Y, Capture, compare, expected_writes
 from gate_sandbox import HOST, LABEL, NAME, PORTS, Sandbox, check_owner, local_socket
 
@@ -153,12 +156,75 @@ class CompletionTest(unittest.TestCase):
             sandbox.stop.assert_called_once_with()
             self.assertEqual("failed", json.loads(result.read_bytes())["status"])
 
-    def test_failed_rollback_cannot_pass_or_skip_cleanup(self):
+    def test_failed_rollback_keeps_sandbox_for_recovery(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "result.json"
             session = Mock()
             session.restore.side_effect = ValueError("Rollback left cells behind")
             with self.assertRaises(ValueError):
                 finish(session, path, {"status": "failed"}, completed=True)
-            session.server.stop.assert_called_once_with()
+            session.server.stop.assert_not_called()
             self.assertEqual("failed", json.loads(path.read_bytes())["status"])
+
+    def test_capture_failure_preserves_error_and_allows_cleanup(self):
+        with tempfile.TemporaryDirectory() as folder:
+            result = {"status": "failed", "failure": "TimeoutError", "steps": []}
+            server = Mock()
+            session = Session(Path("/runtime"), server, CASES["markers"], result, Mock())
+            session.site = Path(folder)
+            finish(session, session.site / "result.json", result, completed=False)
+            server.stop.assert_called_once_with()
+            self.assertEqual("TimeoutError", result["failure"])
+            self.assertEqual("failed", result["status"])
+
+    def test_no_start_with_receipts_refuses_cleanup(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            receipt = root / "site/receipts/r-000000000001/receipt.json"
+            receipt.parent.mkdir(parents=True)
+            receipt.write_text("{}")
+            result = root / "run/result.json"
+            result.parent.mkdir()
+            result.write_text(json.dumps({"status": "failed", "steps": []}))
+            sandbox = Mock()
+            with patch("gate.RUNS", root), patch("gate.PRIVATE", root), \
+                    patch("gate.reopen", return_value=(sandbox, "run")):
+                with self.assertRaisesRegex(ValueError, "initial capture"):
+                    down()
+            sandbox.stop.assert_not_called()
+
+    def test_source_mismatch_blocks_planning(self):
+        case = CASES["markers"]
+        result = {"world": json.loads(case.world.read_bytes()), "steps": []}
+        server = Mock()
+        server.target.return_value = ()
+        session = Session(Path("/runtime"), server, case, result, Mock())
+        session.finished = Mock(return_value={"path": "registry.json"})
+        session.capture = Mock(return_value=Capture("start", 0, {(0, 0): [AIR] * (256 * HEIGHT)}))
+        session.build = Mock()
+        with self.assertRaisesRegex(ValueError, "case source"):
+            session.exercise()
+        session.build.assert_not_called()
+        self.assertTrue(result["initial"]["differences"])
+
+    def test_stale_jar_is_excluded_from_the_private_build(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "source"
+            products = Path("engine/sync-mod-1.20.1/build/libs")
+            stale = source / products / "assembly-sync-mc1.20.1-old.jar"
+            stale.parent.mkdir(parents=True)
+            stale.write_bytes(b"stale")
+            target = Path(folder) / "built.jar"
+
+            def run(args, **options):
+                if args[0] != "tar":
+                    output = options["cwd"].parent / products
+                    output.mkdir(parents=True)
+                    (output / stale.name).write_bytes(b"new")
+
+            with patch("gate_mod.subprocess.check_output", side_effect=["pin", "", ""]), \
+                    patch("gate_mod.PIN", {"revision": "pin"}), \
+                    patch("gate_mod.subprocess.run", side_effect=run):
+                build_mod(source, target)
+            self.assertEqual(b"new", target.read_bytes())
+            self.assertEqual(b"stale", stale.read_bytes())

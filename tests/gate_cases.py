@@ -18,7 +18,7 @@ class Step:
 
 @dataclass(frozen=True)
 class Case:
-    seed: int
+    world: Path
     box: dict
     cameras: list
     steps: tuple
@@ -42,23 +42,23 @@ def survey(session, capture):
 
 def moved(session, capture):
     """The first marker moves to the far side of the second."""
-    if capture.at((5, -60, 4))["block"] != "minecraft:stone":
+    if capture.at((5, -59, 4))["block"] != "minecraft:stone":
         raise ValueError("The moved marker is missing")
-    if capture.at((3, -60, 4))["block"] != "minecraft:air":
+    if capture.at((3, -59, 4))["block"] != "minecraft:air":
         raise ValueError("The old marker is still standing")
     return survey(session, capture)
 
 
 CASES = {
     "markers": Case(
-        seed=0,
+        world=FILES / "markers.json",
         box={"cx": 0, "cz": 0, "count_x": 1, "count_z": 1},
         cameras=["Above the pair at 4 -56 9, facing north and down",
                  "Along the row at 9 -58 4, facing west and down"],
-        wrong={(15, -60, 15): {"block": "minecraft:water", "properties": {"level": "0"}}},
+        wrong={(15, -59, 15): {"block": "minecraft:water", "properties": {"level": "0"}}},
         steps=(
-            Step("build", {"first.ae": ROOT / "fixture/first.ae",
-                           "second.ae": ROOT / "fixture/second.ae"}, survey),
+            Step("build", {"first.ae": FILES / "first.ae",
+                           "second.ae": FILES / "initial_second.ae"}, survey),
             Step("move", {"first.ae": FILES / "moved.ae", "second.ae": FILES / "second.ae"}, moved),
         ),
     )

@@ -51,6 +51,23 @@ class Capture:
         return self.chunks[x // 16, z // 16][(y - MIN_Y) * 256 + z % 16 * 16 + x % 16]
 
 
+def source_capture(world, box):
+    """Expand the case's declared layers and the air above them across the capture."""
+    cells = []
+    for layer in world["layers"]:
+        height = layer["height"]
+        if type(height) is not int or not 0 < height <= HEIGHT - len(cells) // 256:
+            raise ValueError("Invalid terrain layer height")
+        state = {"block": layer["block"], "properties": layer["properties"]}
+        cells.extend([state] * (256 * height))
+    if not cells:
+        raise ValueError("The case has no terrain")
+    cells.extend([AIR] * (256 * HEIGHT - len(cells)))
+    chunks = {(x, z): cells for x in range(box["cx"], box["cx"] + box["count_x"])
+              for z in range(box["cz"], box["cz"] + box["count_z"])}
+    return Capture("source", 0, chunks)
+
+
 def expected_writes(before, plan):
     """Read the plan without saving a simulated snapshot or receipt into the live site."""
     writes = {}

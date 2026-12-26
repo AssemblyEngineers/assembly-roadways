@@ -84,7 +84,7 @@ class Sandbox:
         return {"gate": {"key": self.key, "port": SYNC, "sandbox": True,
                          "sites": [str(PRIVATE / "site")]}}
 
-    def create(self, runtime, mod, seed, run_id):
+    def create(self, runtime, mod, world, run_id):
         """Docker reserves the fixed name atomically. A collision leaves the other server alone."""
         for port in PORTS.values():
             with socket.socket() as probe:
@@ -104,7 +104,10 @@ class Sandbox:
                         ROOT / "tests/GateForward.java"], check=True, timeout=120)
         args = ["create", "--name", NAME, "--label", LABEL + "=" + self.token,
                 "--env-file", str(PRIVATE / "rcon.env")]
-        for key, value in {**SETTINGS, "SEED": str(seed)}.items():
+        generator = {"biome": world["biome"], "layers": [
+            {"height": layer["height"], "block": layer["block"]} for layer in world["layers"]]}
+        settings = {**SETTINGS, "SEED": str(world["seed"]), "GENERATOR_SETTINGS": json.dumps(generator)}
+        for key, value in settings.items():
             args.extend(["--env", f"{key}={value}"])
         for port, number in PORTS.items():
             args.extend(["--publish", f"{HOST}:{number}:{port}"])
