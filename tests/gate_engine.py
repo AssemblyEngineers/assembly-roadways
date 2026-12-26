@@ -7,7 +7,7 @@ import shutil
 import time
 from urllib.parse import unquote, urlsplit
 
-from ae import accept, run, solve_stale
+from ae import ROAD_MEMBERS, ROAD_STORE, accept, run, solve_stale
 from gate_diff import Capture, DIMENSION, compare, expected_writes, source_capture
 from gate_sandbox import PRIVATE
 from runtime import ROOT, sha
@@ -36,6 +36,13 @@ def accept_offer(site, name, offer):
     """Use the same closed-file and fingerprint checks as the offline tests."""
     changes = offer["edit"]["documentChanges"]
     design = Path(unquote(urlsplit(changes[0]["designUri"]).path)).name
+    if changes[-1]["kind"] == "solverStore":
+        if changes[-1]["directory"] == "data/stores/earthworks":
+            store = ("earthworks", (name + "/ground.aeground",))
+            accept(site, offer, name, "solved", design, store)
+        else:
+            accept(site, offer, name, ROAD_MEMBERS, design, ROAD_STORE)
+        return
     members = [Path(unquote(urlsplit(change["newUri"]).path)).suffix[1:] for change in changes]
     accept(site, offer, name, members, design)
 

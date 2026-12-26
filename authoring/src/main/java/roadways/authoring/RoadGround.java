@@ -1,0 +1,156 @@
+package roadways.authoring;
+
+import earthworks.authoring.NaturalGround;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import org.assemblyengine.authoring.api.Job;
+import org.assemblyengine.authoring.api.Problem;
+import org.assemblyengine.authoring.api.StopSubject;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.space.BlockState;
+import org.assemblyengine.extension.api.space.Box;
+import org.assemblyengine.extension.api.space.Position;
+import roadways.authoring.RoadDeck.Refusal;
+import roadways.authoring.RoadHistory.Survey;
+
+/// The height and water first found under each station, and the cut or fill to reach the pins.
+final class RoadGround {
+  private final Problem problem;
+  private final RoadHistory history;
+  private final NaturalGround natural;
+  private final Map<Position, Survey> stations = new LinkedHashMap<>();
+  private final long maxFill;
+  private final long maxCut;
+  private long fill;
+  private long cut;
+
+  RoadGround(Problem problem, RoadHistory history, long maxFill, long maxCut) {
+    this.problem = problem;
+    this.history = history;
+    this.maxFill = maxFill;
+    this.maxCut = maxCut;
+    natural = NaturalGround.read(problem);
+  }
+
+  Map<Position, Survey> stations() {
+    return stations;
+  }
+
+  long fill() {
+    return fill;
+  }
+
+  long cut() {
+    return cut;
+  }
+
+  /// A station keeps its original survey across a build, even where the earthwork has filled
+  /// beneath it. New stations look through the earlier road's writes to the original ground.
+  void survey(RoadDeck deck, Job job) {
+    if (deck == null) {
+      return;
+    }
+    List<Position> points = deck.stations();
+    int first = -1;
+    String reason = "";
+    for (int i = 0; i < points.size(); i++) {
+      if (job.cancelled()) {
+        throw new IllegalArgumentException("The road solve was canceled.");
+      }
+      Position at = points.get(i);
+      Survey found = history.survey(at).orElseGet(() -> ground(at, history.full()::originalBlock));
+      stations.put(at, found);
+      if (first < 0) {
+        reason = support(at, found);
+        if (!reason.isEmpty()) {
+          first = i;
+        }
+      } else if (!support(at, found).equals(reason)) {
+        throw hanging(points, first, i - 1, reason);
+      }
+      job.progress(i + 1L, points.size());
+    }
+    if (first >= 0) {
+      throw hanging(points, first, points.size() - 1, reason);
+    }
+  }
+
+  /// Count from the column the finished history will retain. A newly occupied elevation may record
+  /// a new original in that column, even when the previous road had a different layer.
+  void measure(RoadDeck deck) {
+    for (var column : deck.columns()) {
+      Position at = column.at();
+      Survey found = stations.get(at);
+      if (found == null) {
+        found = ground(at, history::firstBlock);
+      }
+      long bearing =
+          found.height() == Integer.MIN_VALUE ? problem.bounds().min().y() - 1 : found.height();
+      long difference = at.y() - 1 - bearing;
+      if (difference > 0) {
+        fill += difference;
+      } else {
+        cut -= difference;
+      }
+    }
+  }
+
+  private String support(Position at, Survey found) {
+    if (found.water()) {
+      return "over water";
+    }
+    if (found.height() == Integer.MIN_VALUE || at.y() - found.height() > maxFill) {
+      return "over low ground";
+    }
+    if (found.height() - at.y() > maxCut) {
+      return "through high ground";
+    }
+    return "";
+  }
+
+  private Refusal hanging(List<Position> points, int first, int last, String reason) {
+    Position min = points.get(first);
+    Position max = min;
+    for (int i = first + 1; i <= last; i++) {
+      Position at = points.get(i);
+      min =
+          new Position(
+              Math.min(min.x(), at.x()), Math.min(min.y(), at.y()), Math.min(min.z(), at.z()));
+      max =
+          new Position(
+              Math.max(max.x(), at.x()), Math.max(max.y(), at.y()), Math.max(max.z(), at.z()));
+    }
+    String stretch = first == last ? "station " + first : "stations " + first + " to " + last;
+    return new Refusal(
+        subject(),
+        new Box(min, max),
+        "Road "
+            + problem.element().name().text()
+            + " hangs "
+            + reason
+            + " at "
+            + stretch
+            + ". Change the line or its standing limits.");
+  }
+
+  /// Look past vegetation and built blocks. The road cannot use water as a bearing layer.
+  private Survey ground(Position at, Function<Position, String> originalBlock) {
+    boolean water = false;
+    for (long y = problem.bounds().max().y(); y >= problem.bounds().min().y(); y--) {
+      var cell = new Position(at.x(), y, at.z());
+      String original = originalBlock.apply(cell);
+      var kind = natural.kindOf(new BlockState(original, Map.of()));
+      if (kind == NaturalGround.Kind.ROCK || kind == NaturalGround.Kind.SOIL) {
+        return new Survey(Math.toIntExact(y), water);
+      }
+      water |= original.equals("minecraft:water");
+    }
+    return new Survey(Integer.MIN_VALUE, water);
+  }
+
+  private StopSubject subject() {
+    return new StopSubject(problem.element().name(), new Name("line"));
+  }
+}

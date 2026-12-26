@@ -1,0 +1,74 @@
+package roadways.authoring;
+
+import java.util.List;
+import org.assemblyengine.extension.api.Name;
+
+/// Measurements of the declared runs and the original ground beneath the standing deck.
+final class RoadSummary {
+  private RoadSummary() {}
+
+  static String of(Name name, RoadDeck deck, RoadGround ground, List<Name> slots) {
+    if (deck == null) {
+      return "Remove road " + name.text() + " and give back the ground it held.";
+    }
+    var summary =
+        new StringBuilder("Road ")
+            .append(name.text())
+            .append(". Length ")
+            .append(deck.stations().size() - 1)
+            .append(" blocks.")
+            .append(" Tightest curve ")
+            .append(curve(deck))
+            .append(".")
+            .append(" Steepest climb ")
+            .append(grade(deck))
+            .append(".")
+            .append(" Fill ")
+            .append(ground.fill())
+            .append(" blocks.")
+            .append(" Cut ")
+            .append(ground.cut())
+            .append(" blocks.");
+    if (ground.fill() == 0 && ground.cut() == 0) {
+      summary.append(" No earthwork needed.");
+    } else {
+      summary.append(" Needs an earthwork.");
+    }
+
+    for (var slot : slots) {
+      summary
+          .append(" Road ")
+          .append(name.text())
+          .append(" keeps ")
+          .append(slot.text())
+          .append(
+              " with no places. AEUI 4 cannot publish it until fixture sections are available.");
+    }
+    return summary.toString();
+  }
+
+  private static String curve(RoadDeck deck) {
+    long minimum = Long.MAX_VALUE;
+    for (int i = 1; i < deck.corners().size() - 1; i++) {
+      if (RoadLine.turn(deck.corners(), i)) {
+        minimum = Math.min(minimum, deck.radii().get(i));
+      }
+    }
+    return minimum == Long.MAX_VALUE ? "none" : minimum + " blocks";
+  }
+
+  /// Use the exact grade of each run before rounding its steps.
+  private static String grade(RoadDeck deck) {
+    long rise = 0;
+    long run = 1;
+    for (int i = 1; i < deck.corners().size(); i++) {
+      long nextRise = Math.abs(deck.corners().get(i).y() - deck.corners().get(i - 1).y());
+      long nextRun = deck.cornerStations().get(i) - deck.cornerStations().get(i - 1);
+      if (nextRise * run > rise * nextRun) {
+        rise = nextRise;
+        run = nextRun;
+      }
+    }
+    return rise + "/" + run;
+  }
+}

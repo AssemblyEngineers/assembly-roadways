@@ -78,7 +78,7 @@ class RoadDeclarationTest {
     var refusal =
         assertThrows(LoweringRefusal.class, () -> Road.declaration().lowerer().lower(null));
 
-    assertTrue(refusal.getMessage().contains("need a solution"));
+    assertEquals("missing_solution", refusal.getMessage());
   }
 
   @Test

@@ -12,6 +12,7 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Path;
 import org.assemblyengine.extension.api.space.Position;
+import urban_infrastructure.Solved;
 import urban_infrastructure.SteppedHeights;
 
 /// One road before meetings, terrain and structures. Stations follow travel order. Columns are
@@ -82,6 +83,14 @@ public final class RoadDeck {
     radii = line.radii();
     cornerStations = line.cornerStations();
 
+    // Each explicit host cell needs 20 bytes. Bound the offset walks before asking Path
+    // to allocate them, including when a design has the largest possible width.
+    if (width > Solved.MAX_BYTES / 20 / line.walk().size()) {
+      throw new Refusal(
+          new StopSubject(name, WIDTH),
+          corners.getFirst(),
+          "The width and length exceed the 16 MiB host limit. Split the road.");
+    }
     List<Path.BandCell> band = line.band(width);
     List<Position> plan = band.stream().map(Path.BandCell::at).toList();
     int[] nearest = SteppedHeights.stationsOf(line.walk(), plan);

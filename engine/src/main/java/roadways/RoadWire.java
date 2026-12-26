@@ -1,0 +1,203 @@
+package roadways;
+
+import java.nio.ByteBuffer;
+import java.util.TreeMap;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.lowering.LoweringRefusal;
+import org.assemblyengine.extension.api.space.BlockState;
+import org.assemblyengine.extension.api.space.Position;
+import urban_infrastructure.Solved;
+
+/// Checked, absolute reads of the Engine's position-zero payload. The lowerer can use neither
+/// ByteBuffer's typed reads nor java.util.zip.CRC32.
+final class RoadWire {
+  private final ByteBuffer bytes;
+  private final int end;
+  private int cursor;
+
+  RoadWire(ByteBuffer bytes) throws LoweringRefusal {
+    this.bytes = bytes;
+    end = bytes.remaining() - 4;
+    if (end < 5 || bytes.remaining() > Solved.MAX_BYTES || checksum() != wordAt(end)) {
+      throw broken("size or checksum");
+    }
+  }
+
+  /// CRC-32 over the header and body, ending just before the stored checksum.
+  private int checksum() {
+    int[] table = new int[256];
+    for (int index = 0; index < table.length; index++) {
+      int value = index;
+      for (int bit = 0; bit < 8; bit++) {
+        value = (value >>> 1) ^ (0xedb88320 & -(value & 1));
+      }
+      table[index] = value;
+    }
+
+    int crc = -1;
+    for (int index = 0; index < end; index++) {
+      crc = (crc >>> 8) ^ table[(crc ^ bytes.get(index)) & 255];
+    }
+    return ~crc;
+  }
+
+  static LoweringRefusal broken(String field) {
+    return new LoweringRefusal(
+        "Damaged road detail. Check the " + field + " and restore its matching files.");
+  }
+
+  private int wordAt(int offset) {
+    return (bytes.get(offset) << 24)
+        | ((bytes.get(offset + 1) & 255) << 16)
+        | ((bytes.get(offset + 2) & 255) << 8)
+        | (bytes.get(offset + 3) & 255);
+  }
+
+  private void require(int length) throws LoweringRefusal {
+    if (length > end - cursor) {
+      throw broken("length");
+    }
+  }
+
+  int word() throws LoweringRefusal {
+    require(4);
+    int value = wordAt(cursor);
+    cursor += 4;
+    return value;
+  }
+
+  long limit() throws LoweringRefusal {
+    long value = ((long) word() << 32) | (word() & 0xffffffffL);
+    if (value < 0) {
+      throw broken("ground limits");
+    }
+    return value;
+  }
+
+  int choice(int maximum) throws LoweringRefusal {
+    require(1);
+    int value = bytes.get(cursor++) & 255;
+    if (value > maximum) {
+      throw broken("code");
+    }
+    return value;
+  }
+
+  int count(int minimumBytes, int limit) throws LoweringRefusal {
+    int count = word();
+    if (count < 0 || count > limit || count > (end - cursor) / minimumBytes) {
+      throw broken("list length");
+    }
+    return count;
+  }
+
+  byte[] digest() throws LoweringRefusal {
+    require(32);
+    byte[] digest = new byte[32];
+    for (int i = 0; i < digest.length; i++) {
+      digest[i] = bytes.get(cursor++);
+    }
+    return digest;
+  }
+
+  /// A token's length byte gives its full extent even for the last item in a list.
+  private String token(boolean name) throws LoweringRefusal {
+    int length = choice(255);
+    if (length == 0) {
+      throw broken("empty token");
+    }
+    require(length);
+
+    String text = "";
+    for (int i = 0; i < length; i++) {
+      int value = bytes.get(cursor++);
+      boolean letter = value >= 'a' && value <= 'z';
+      boolean basic = letter || value == '_' || value >= '0' && value <= '9';
+      boolean extra = value == '.' || value == '/' || value == ':' || value == '-';
+      if (name ? !basic || i == 0 && !letter : !basic && !extra) {
+        throw broken("token");
+      }
+      text = text + (char) value;
+    }
+    return text;
+  }
+
+  Name name() throws LoweringRefusal {
+    return new Name(token(true));
+  }
+
+  String role() throws LoweringRefusal {
+    return token(false);
+  }
+
+  /// Compare the ASCII bytes directly. The lowerer cannot call String.compareTo.
+  private boolean before(int left, int right) {
+    int a = bytes.get(left) & 255;
+    int b = bytes.get(right) & 255;
+    for (int i = 1; i <= a && i <= b; i++) {
+      int first = bytes.get(left + i);
+      int second = bytes.get(right + i);
+      if (first != second) {
+        return first < second;
+      }
+    }
+    return a < b;
+  }
+
+  /// Read an ordered key and return its offset for comparison with the next key.
+  int ordered(int previous) throws LoweringRefusal {
+    if (previous >= 0 && !before(previous, cursor)) {
+      throw broken("name order");
+    }
+    return cursor;
+  }
+
+  BlockState state() throws LoweringRefusal {
+    String block = token(false);
+    int count = count(4, 64);
+    var properties = new TreeMap<String, String>();
+    int previous = -1;
+    for (int i = 0; i < count; i++) {
+      int offset = cursor;
+      String key = token(false);
+      if (previous >= 0 && !before(previous, offset)) {
+        throw broken("property order");
+      }
+      properties.put(key, token(false));
+      previous = offset;
+    }
+    return new BlockState(block, properties);
+  }
+
+  int height() throws LoweringRefusal {
+    int height = word();
+    if (height < Solved.MIN_HEIGHT || height > Solved.MAX_HEIGHT) {
+      throw broken("height");
+    }
+    return height;
+  }
+
+  private int coordinate() throws LoweringRefusal {
+    int value = word();
+    if (value < -Solved.MAX_COORDINATE || value > Solved.MAX_COORDINATE) {
+      throw broken("coordinate");
+    }
+    return value;
+  }
+
+  Position position() throws LoweringRefusal {
+    int x = coordinate();
+    int z = coordinate();
+    return new Position(x, height(), z);
+  }
+
+  Position column() throws LoweringRefusal {
+    return new Position(coordinate(), 0, coordinate());
+  }
+
+  void finish() throws LoweringRefusal {
+    if (cursor != end) {
+      throw broken("trailing bytes");
+    }
+  }
+}

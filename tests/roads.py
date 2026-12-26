@@ -1,0 +1,264 @@
+"""Use the installed Engine worker, real solves and receipts in private offline road sites."""
+
+import json
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import unittest
+
+from ae import ROAD_MEMBERS, ROAD_STORE, accept, run, solve_stale, solved_payload, validate_offer
+from capture import planned_cells, repack, save, save_capture
+from fixture import build_snapshot
+from gate_engine import accept_offer
+from proof import terrain
+
+
+def put(snapshot, at, block, **properties):
+    """Replace one synthetic block, preserving all the other captured states."""
+    x, y, z = at
+    chunk = next(c for c in snapshot["chunks"] if c["chunk"] == [x // 16, z // 16])
+    runs = chunk["runs"]
+    cells = [index for index, count in zip(runs[::2], runs[1::2], strict=True)
+             for _ in range(count)]
+    state = {"block": "minecraft:" + block, "properties": properties}
+    if state not in chunk["palette"]:
+        chunk["palette"].append(state)
+    cells[(y - snapshot["min_y"]) * 256 + (z % 16) * 16 + (x % 16)] = chunk["palette"].index(state)
+    repack(chunk, cells)
+
+
+def read(snapshot, at):
+    x, y, z = at
+    chunk = next(c for c in snapshot["chunks"] if c["chunk"] == [x // 16, z // 16])
+    offset = (y - snapshot["min_y"]) * 256 + (z % 16) * 16 + (x % 16)
+    runs = chunk["runs"]
+    for index, count in zip(runs[::2], runs[1::2], strict=True):
+        if offset < count:
+            return chunk["palette"][index]
+        offset -= count
+    raise AssertionError(at)
+
+
+class Roads(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="roadways-road-")
+        self.addCleanup(folder.cleanup)
+        self.site = Path(folder.name).resolve()
+        shutil.copytree(self.fixture, self.site, dirs_exist_ok=True)
+        for name in ("first.ae", "second.ae"):
+            (self.site / name).unlink()
+        (self.site / "site.ae").write_text(
+            'site roads { language = 1 uses = ["earthworks", "urban_infrastructure", "roadways"] '
+            'dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] max = [95, 120, 95] } }\n')
+        self.registry, self.snapshot = save_capture(self.site, terrain.registry(), terrain.capture("level"))
+        self.ae = self.runtime / "ae"
+
+    @property
+    def inputs(self):
+        return ("--registry", self.registry, "--snapshot", self.snapshot)
+
+    def capture(self):
+        return json.loads((self.site / ".ae/snapshots" / (self.snapshot + ".json")).read_bytes())
+
+    def save(self, capture):
+        self.snapshot = save(self.site / ".ae/snapshots", capture)
+
+    def road(self, line, width=7, kind="std_lane", radius=None, name="lane", extra=""):
+        bends = f"radius = {radius}" if radius else ""
+        (self.site / (name + ".ae")).write_text(
+            f"road {name} {{ line = {line} {bends} width = {width} type = {kind} {extra} }}\n")
+
+    def solve(self, name="lane", stop=False):
+        result = run(self.ae, self.site, "solve", name, "--component", "roadways",
+                     "--solver", "road", *self.inputs, expect=int(stop))[-1]["result"]
+        if stop:
+            self.assertEqual(result["outcome"], "stopped")
+            self.assertIsNone(result["edit"])
+            self.assertFalse(result["files"])
+        else:
+            accept(self.site, result, name, ROAD_MEMBERS, store=ROAD_STORE)
+        return result["report"]["summary"]
+
+    def stale(self, expected):
+        offers = solve_stale(self.ae, self.site, self.inputs)
+        self.assertEqual(list(offers), expected)
+        for name, offer in offers.items():
+            accept_offer(self.site, name, offer)
+        return {name: offer["report"]["summary"] for name, offer in offers.items()}
+
+    def plan(self, warnings=()):
+        event = run(self.ae, self.site, "plan", *self.inputs)[-1]
+        self.assertEqual(event["event"], "finished")
+        self.assertEqual(sorted(f["name"] for f in event["findings"]), sorted(warnings), event)
+        self.assertTrue(all(f["code"] == "AE5007" for f in event["findings"]), event)
+        path = self.site / event["path"]
+        self.assertFalse(json.loads((path / "manifest.json").read_bytes())["blocking"])
+        return path
+
+    def build(self, path):
+        self.snapshot, receipt = build_snapshot(self.runtime, self.site, self.snapshot, path)
+        check = run(self.ae, self.site, "check", receipt, "--snapshot", self.snapshot)[-1]
+        self.assertEqual(check["verdict"], "landed")
+
+    def settled(self, names):
+        path = self.plan(names)
+        self.assertFalse([cell for cell in planned_cells(path) if cell["kind"] != "confirm"])
+
+    def payloads(self, name):
+        road = [solved_payload(self.site, name, member) for member in ROAD_MEMBERS]
+        ground = self.site / "data/stores/roadways"
+        return road + [(ground / file).read_bytes() for file in ROAD_STORE[1]]
+
+    def test_climbing_bend_and_fitted_earthwork(self):
+        def street(middle):
+            self.road([[16, 63, 20], middle, [72, 68, 53]], 13, "std_street", [16])
+
+        street([55, 65, 20])
+        (self.site / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [5,48,5] max = [90,84,81] } }] "
+            "cut_slope = 1 fill_slope = 1 replant = none fits = [lane] }\n")
+        first = self.stale(["lane", "grade"])
+        self.assertIn("Length 89 blocks. Tightest curve 16 blocks. Steepest climb 3/49.", first["lane"])
+        self.assertIn("Fill 740 blocks. Cut 520 blocks. Needs an earthwork.", first["lane"])
+        self.assertIn("keeps curb_left with no places", first["lane"])
+        path = self.plan()
+        cells = planned_cells(path)
+        steps = [cell for cell in cells if cell.get("to", {}).get("block") == "minecraft:polished_andesite_slab"]
+        self.assertTrue(steps)
+        self.assertEqual(steps[0]["to"]["properties"], {"type": "bottom", "waterlogged": "false"})
+        self.build(path)
+        capture = self.capture()
+        for x, y, z in [(16, 63, 20), (72, 68, 53)]:
+            self.assertIn(read(capture, (x, y - 1, z))["block"], {"minecraft:dirt", "minecraft:grass_block"})
+            self.assertNotEqual(read(capture, (x, y, z))["block"], "minecraft:air")
+        again = self.stale(["lane", "grade"])
+        self.assertEqual(first["lane"], again["lane"])
+        self.assertEqual(first["grade"], again["grade"])
+        self.settled(["lane", "grade"])
+
+        street([44, 65, 40])
+        moved = self.stale(["lane", "grade"])
+        path = self.plan()
+        self.assertTrue(any(cell["kind"] == "clear" for cell in planned_cells(path)))
+        self.build(path)
+        self.assertEqual(self.stale(["lane", "grade"]), moved)
+        self.settled(["lane", "grade"])
+
+    def test_corner_move_restores_only_held_vegetation(self):
+        capture = self.capture()
+        for y in range(65, 69):
+            put(capture, (47, y, 32), "oak_log", axis="y")
+        for x in (46, 47, 48):
+            for z in (31, 32, 33):
+                put(capture, (x, 69, z), "oak_leaves", distance="1", persistent="false", waterlogged="false")
+        put(capture, (47, 65, 38), "tall_grass", half="lower")
+        put(capture, (47, 66, 38), "tall_grass", half="upper")
+        self.save(capture)
+
+        self.road([[16, 65, 16], [47, 65, 16], [47, 65, 54]], radius=[4])
+        self.assertIn("No earthwork needed.", self.solve())
+        path = self.plan()
+        clears = {tuple(c["at"]) for c in planned_cells(path) if c["kind"] == "clear"}
+        self.assertIn((47, 66, 38), clears)
+        self.assertIn((47, 69, 32), clears)
+        self.build(path)
+
+        self.road([[16, 65, 16], [60, 65, 16], [47, 65, 54]], radius=[4])
+        self.solve()
+        self.build(self.plan())
+        after = self.capture()
+        for at in [(47, 65, 32), (47, 65, 38), (47, 66, 38)]:
+            self.assertEqual(read(after, at), read(capture, at))
+        for at in [(47, 66, 32), (47, 69, 32), (47, 65, 24)]:
+            self.assertEqual(read(after, at)["block"], "minecraft:air")
+        self.solve()
+        self.settled(["lane"])
+
+    def test_house_before_and_after_a_solve(self):
+        self.road([[16, 65, 20], [30, 65, 20]])
+        original = self.snapshot
+        capture = self.capture()
+        put(capture, (20, 65, 20), "oak_planks")
+        self.save(capture)
+        self.assertIn("minecraft:oak_planks", self.solve(stop=True))
+        self.snapshot = original
+        self.solve()
+        self.save(capture)
+        event = run(self.ae, self.site, "plan", *self.inputs, expect=1)[-1]
+        self.assertEqual(event["event"], "refused")
+        self.assertTrue(any(f["name"] == "lane" for f in event["findings"]), event)
+        self.assertEqual(read(self.capture(), (20, 65, 20))["block"], "minecraft:oak_planks")
+
+    def test_disjoint_roads_repeat_and_remove(self):
+        self.road([[12, 65, 12], [25, 65, 12]])
+        self.road([[12, 65, 32], [25, 65, 32]], name="west")
+        self.stale(["lane", "west"])
+        before = self.payloads("west")
+        self.solve("west")
+        self.assertEqual(before, self.payloads("west"))
+        self.build(self.plan())
+        self.stale(["lane", "west"])
+        self.settled(["lane", "west"])
+
+        self.road([[12, 65, 12], [25, 65, 12]], extra="remove = yes")
+        self.stale(["lane", "west"])
+        self.build(self.plan(["west"]))
+        self.solve()
+        self.solve("west")
+        self.settled(["lane", "west"])
+        capture = self.capture()
+        self.assertEqual(read(capture, (15, 65, 12))["block"], "minecraft:air")
+        self.assertEqual(read(capture, (15, 65, 32))["block"], "minecraft:gray_concrete")
+
+    def test_stale_kit_and_rejected_store_offer(self):
+        self.road([[12, 65, 12], [25, 65, 12]], extra='kit = "kits/local.aekit"')
+        kit = self.site / "data/kits/local.aekit"
+        kit.parent.mkdir(parents=True)
+        kit.write_bytes((Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_bytes())
+        self.solve()
+        before = self.payloads("lane")
+        kit.write_text(kit.read_text().replace("minecraft:gray_concrete", "minecraft:bricks"))
+        event = run(self.ae, self.site, "plan", *self.inputs, expect=1)[-1]
+        self.assertEqual([(f["code"], f["cause"]) for f in event["findings"]], [("AE3005", "stale")])
+        result = run(self.ae, self.site, "solve", "lane", "--component", "roadways",
+                     "--solver", "road", *self.inputs)[-1]["result"]
+        moves = validate_offer(self.site, result, "lane", ROAD_MEMBERS, store=ROAD_STORE)
+        self.assertEqual(len(moves), 5)
+        self.assertEqual(self.payloads("lane"), before)
+        moves[-1][0].write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "Changed staged file"):
+            accept(self.site, result, "lane", ROAD_MEMBERS, store=ROAD_STORE)
+        self.assertEqual(self.payloads("lane"), before)
+        self.solve()
+        self.assertNotEqual(self.payloads("lane"), before)
+        self.assertTrue(any(cell["to"]["block"] == "minecraft:bricks" for cell in planned_cells(self.plan())))
+
+    def test_protection_and_upper_half(self):
+        self.road([[12, 65, 12], [25, 65, 12]])
+        guard = self.site / "guard.ae"
+        guard.write_text("protection well { box = { min = [15,65,12] max = [15,65,12] } }\n")
+        self.assertIn("protection", self.solve(stop=True))
+        guard.unlink()
+        capture = self.capture()
+        put(capture, (15, 65, 12), "tall_grass", half="lower")
+        put(capture, (15, 66, 12), "tall_grass", half="upper")
+        self.save(capture)
+        self.road([[12, 66, 12], [25, 66, 12]])
+        self.assertIn("only the top of minecraft:tall_grass", self.solve(stop=True))
+
+    def test_limits_and_missing_kit_role(self):
+        self.road([[12, 80, 12], [25, 80, 12]])
+        self.assertIn("over low ground at stations 0 to 13", self.solve(stop=True))
+        self.road([[12, 65, 12], [25, 65, 12]], width=9223372036854775807)
+        self.assertIn("width", self.solve(stop=True))
+        self.road([[12, 65, 12], [25, 65, 12]], extra='kit = "kits/short.aekit"')
+        kit = self.site / "data/kits/short.aekit"
+        kit.parent.mkdir(parents=True)
+        kit.write_text('kit short { version = 1 roles = { asphalt = "minecraft:bricks" } legend = { a = asphalt } }\n')
+        self.assertIn("lacks the role edge", self.solve(stop=True))
+
+
+if __name__ == "__main__":
+    Roads.runtime, Roads.fixture = (Path(arg).resolve() for arg in sys.argv[1:3])
+    unittest.main(argv=[sys.argv[0], *sys.argv[3:]])

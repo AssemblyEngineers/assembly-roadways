@@ -170,7 +170,7 @@ record RoadLine(
   }
 
   /// A straight grade change needs no radius, even when the type requires rounded turns.
-  private static boolean turn(List<Position> corners, int i) {
+  static boolean turn(List<Position> corners, int i) {
     Position a = corners.get(i - 1);
     Position b = corners.get(i);
     Position c = corners.get(i + 1);

@@ -854,6 +854,5 @@ Run `./gradlew --max-workers=4 typeExamples` with the pinned offline fixture.
 The Engine plans all nine road types and six junction types without findings.
 The check then adds `mill_lane` and `mill_crossing` and requests their Inspector
 members from `ae serve` without a world selection. This checks binding and
-declared reads. The combined plan currently reports `AE3003` for the unsolved
-road and its dependent junction. The road and junction solvers are needed to
-plan the crossing itself.
+declared reads. The combined plan reports `AE3005` for the unsolved road and
+`AE3003` for the dependent junction. Planning the crossing needs the junction solver.

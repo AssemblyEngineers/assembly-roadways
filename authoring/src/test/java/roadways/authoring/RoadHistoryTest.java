@@ -1,0 +1,386 @@
+package roadways.authoring;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import earthworks.authoring.Formation;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.lang.reflect.Proxy;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.BiFunction;
+import java.util.zip.CRC32;
+import org.assemblyengine.authoring.api.Problem;
+import org.assemblyengine.authoring.api.SnapshotWorld;
+import org.assemblyengine.authoring.api.StoreFile;
+import org.assemblyengine.authoring.api.StoreName;
+import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Setting;
+import org.assemblyengine.extension.api.space.BlockState;
+import org.assemblyengine.extension.api.space.Box;
+import org.assemblyengine.extension.api.space.Position;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import roadways.RoadForms;
+import roadways.authoring.RoadHistory.Survey;
+import urban_infrastructure.authoring.SolvedWriter;
+
+/// Version 1 fixtures through Earthworks' public history and the private store protocol.
+final class RoadHistoryTest {
+  private static final BlockState DIRT = new BlockState("minecraft:dirt", Map.of());
+  private static final BlockState STONE = new BlockState("minecraft:stone", Map.of());
+  private static final BlockState AIR = new BlockState("minecraft:air", Map.of());
+  private static final Position FIRST = new Position(0, 0, 0);
+  private static final Position SECOND = new Position(1, 0, 0);
+  private static final Survey DRY = new Survey(0, false);
+  private static final List<Position> CELLS =
+      List.of(
+          new Position(0, 0, -1),
+          FIRST,
+          new Position(0, 0, 1),
+          new Position(1, 0, -1),
+          SECOND,
+          new Position(1, 0, 1));
+
+  private final Map<String, ByteBuffer> files = new HashMap<>();
+  private final Map<Position, BlockState> capture = new HashMap<>();
+  private Name road = new Name("lane");
+  private List<Name> peers = List.of();
+  private byte namedType = 2;
+  private byte ownType = 4;
+
+  @Test
+  void reproducesBothStoresAndReopensThem() throws IOException {
+    var history = open();
+    var selected = history.select(CELLS);
+    CELLS.forEach(at -> selected.write(at, STONE));
+    assertTrue(selected.finish().restorations().isEmpty());
+    assertEquals(6, history.claims().size());
+    var saved = history.save(fixture("detail"), Map.of(FIRST, DRY, SECOND, DRY));
+    assertEquals(2, saved.size());
+    for (StoreFile file : saved) {
+      assertEquals(fixture(file.name().path()), file.data());
+    }
+
+    load();
+    CELLS.forEach(at -> capture.put(at, STONE));
+    var built = open();
+    assertEquals(Optional.of(DRY), built.survey(new Position(0, 1, 0)));
+    for (var at : CELLS) {
+      assertEquals(DIRT.block(), built.full().originalBlock(at));
+    }
+    var moved = built.select(List.of());
+    assertEquals(6, moved.finish().restorations().size());
+    for (var claim : built.claims()) {
+      assertEquals(Formation.Holding.GIVING_BACK, claim.holding());
+      assertEquals(DIRT, claim.original());
+    }
+  }
+
+  @Test
+  void anUnappliedSolveDoesNotRestoreOrClaimItsOriginalTwice() throws IOException {
+    load();
+    var history = open();
+    var selected = history.select(List.of());
+    assertTrue(selected.finish().restorations().isEmpty());
+    assertTrue(history.claims().isEmpty());
+    assertEquals(DIRT.block(), open().select(CELLS).originalBlock(FIRST));
+  }
+
+  @Test
+  void pendingRestorationsSurviveUntilTheCaptureShowsTheRestoredGround() throws Exception {
+    load();
+    CELLS.forEach(at -> capture.put(at, STONE));
+    withdraw();
+    assertTrue(open().survey(FIRST).isEmpty());
+    var pending = GroundCatalog.read(files.get("ground.aer"), files.get("ground.aeground"));
+    assertEquals(6, pending.entries.size());
+    assertEquals(1, pending.entries.get(FIRST).holding());
+    assertEquals(6, open().select(List.of()).finish().restorations().size());
+
+    capture.clear();
+    withdraw();
+    var released = GroundCatalog.read(files.get("ground.aer"), files.get("ground.aeground"));
+    assertTrue(released.entries.isEmpty());
+    assertTrue(open().select(List.of()).finish().restorations().isEmpty());
+  }
+
+  /// Use the actual detail and host writers, then stage the entire answer for the next solve.
+  private void withdraw() throws Exception {
+    var history = open();
+    var changes = history.select(List.of()).finish();
+    var writes = new TreeMap<Position, RoadWriter.Write>(GroundWire.ORDER);
+    changes
+        .restorations()
+        .forEach(change ->
+            writes.put(
+                change.cell(),
+                new RoadWriter.Write(2, "restore", change.predecessor(), change.original())));
+    var claims = history.claims();
+    var formation = Formation.builder();
+    claims.forEach(claim ->
+        formation.giveBack(claim.x(), claim.z(), claim.fromY(), claim.toY(), claim.original()));
+    var bytes = new ByteArrayOutputStream();
+    formation.writeTo(bytes);
+    var pins = ByteBuffer.wrap(bytes.toByteArray());
+    var host = SolvedWriter.write(1, RoadForms.inputs(element()), pins, null, List.of());
+    var detail =
+        RoadWriter.write(
+            element(),
+            null,
+            RoadFiles.settings(0, 6, 8, 4),
+            host,
+            pins,
+            Map.of(),
+            writes,
+            claims,
+            List.of());
+    history.save(detail, Map.of()).forEach(file -> files.put(file.name().path(), file.data()));
+    files.put("detail", detail);
+    files.put("formation", pins);
+    files.put("solved", host);
+  }
+
+  @Test
+  void aDifferentRoadCannotRetireOrTakeLane() throws IOException {
+    load();
+    road = new Name("west");
+    peers = List.of(new Name("lane"));
+    files.keySet().removeIf(name -> !name.startsWith("ground."));
+    CELLS.forEach(at -> capture.put(at, STONE));
+    var history = open();
+    assertEquals(DIRT.block(), history.full().originalBlock(FIRST));
+    assertThrows(IllegalArgumentException.class, () -> history.select(List.of(FIRST)));
+
+    var separate = new Position(5, 0, 0);
+    var selected = open().select(List.of(separate));
+    selected.write(separate, STONE);
+    assertTrue(selected.finish().restorations().isEmpty());
+    var ground = GroundFile.read(selected.encode(fixture("detail")).data(), fixture("detail"));
+    assertEquals(STONE, ground.write(separate).target());
+    assertNull(ground.write(FIRST));
+  }
+
+  @Test
+  void acceptsStaleNamedTypesButChecksTheMatchingOwnDigest() throws IOException {
+    load();
+    ownType = 9;
+    assertThrows(IllegalArgumentException.class, this::open);
+    namedType = 8;
+    assertEquals(Optional.of(DRY), open().survey(FIRST));
+  }
+
+  @Test
+  void refusesAnActiveRoadThatDisappearedFromTheDesign() throws IOException {
+    load();
+    road = new Name("west");
+    files.keySet().removeIf(name -> !name.startsWith("ground."));
+    var refusal = assertThrows(IllegalArgumentException.class, this::open);
+    assertTrue(refusal.getMessage().contains("lane is missing"));
+  }
+
+  @Test
+  void replacingTheAnchorPreservesAnUnrelatedRoadAndItsExactEvidence() throws IOException {
+    load();
+    var index = files.get("ground.aer");
+    var bytes = files.get("ground.aeground");
+    var catalog = GroundCatalog.read(index, bytes);
+    var accepted = GroundFile.read(bytes, catalog.anchor);
+    var other = new Name("west");
+    peers = List.of(other);
+    var at = new Position(5, 0, 0);
+    var bricks = new BlockState("minecraft:bricks", Map.of());
+    var original = new BlockState("minecraft:grass_block", Map.of("snowy", "false"));
+    capture.put(at, original);
+    var west = open().select(List.of(at));
+    west.write(at, bricks);
+    west.finish();
+    var added = GroundFile.read(west.encode(catalog.anchor).data(), catalog.anchor);
+    var merged = accepted.merge(Set.of(at), added).encode(catalog.anchor);
+    var member =
+        new GroundCatalog.Member(new byte[32], new byte[32], new byte[32], false, List.of(at));
+    catalog.members.put(other.text(), member);
+    catalog.entries.put(at, new GroundCatalog.Entry(other, other, bricks, 0));
+    catalog.surveys.put(at, new Survey(0, true));
+    files.put("ground.aer", catalog.encode(merged));
+    files.put("ground.aeground", merged);
+
+    capture.put(at, bricks);
+    CELLS.forEach(cell -> capture.put(cell, STONE));
+    var lane = open();
+    var selected = lane.select(CELLS);
+    CELLS.forEach(cell -> selected.write(cell, STONE));
+    assertTrue(selected.finish().restorations().isEmpty());
+    assertEquals(6, lane.claims().size());
+    lane.save(fixture("detail"), Map.of(FIRST, DRY, SECOND, DRY))
+        .forEach(file -> files.put(file.name().path(), file.data()));
+    var reopened = open();
+    assertEquals(Optional.of(new Survey(0, true)), reopened.survey(at));
+    assertEquals(original.block(), reopened.full().originalBlock(at));
+    var saved = GroundFile.read(files.get("ground.aeground"), catalog.anchor);
+    assertEquals(added.write(at), saved.write(at));
+    assertEquals(original, saved.original(at));
+    assertEquals(5, files.get("ground.aeground").get(4));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"detail", "solved", "formation", "ground.aer", "ground.aeground"})
+  void refusesEveryMissingTruncatedOrDamagedFile(String name) throws IOException {
+    load();
+    var good = files.remove(name);
+    assertThrows(IllegalArgumentException.class, this::open);
+    files.put(name, good.duplicate().limit(good.limit() - 1));
+    assertThrows(IllegalArgumentException.class, this::open);
+    good.put(good.limit() - 1, (byte) (good.get(good.limit() - 1) ^ 1));
+    files.put(name, good);
+    assertThrows(IllegalArgumentException.class, this::open);
+  }
+
+  @Test
+  void refusesSwappedCompanionsAndABrokenRecordIndex() throws IOException {
+    load();
+    files.put("solved", fixture("formation"));
+    files.put("formation", fixture("solved"));
+    assertThrows(IllegalArgumentException.class, this::open);
+
+    load();
+    var ground = files.get("ground.aeground");
+    var catalog = GroundCatalog.read(files.get("ground.aer"), ground);
+    catalog.entries.remove(FIRST);
+    files.put("ground.aer", catalog.encode(ground));
+    assertThrows(IllegalArgumentException.class, this::open);
+  }
+
+  @Test
+  void refusesReorderedColumnsEvenWithValidChecksumsAndBinding() throws IOException {
+    load();
+    var ground = files.get("ground.aeground");
+    var catalog = GroundCatalog.read(files.get("ground.aer"), ground);
+    // The first two AEGS 4 columns in the fixture start at 94 and 146, each 52 bytes.
+    int first = 94;
+    int length = 52;
+    var copy = ground.slice(first, length);
+    var saved = new byte[length];
+    copy.get(saved);
+    ground.put(first, ground.slice(first + length, length), 0, length);
+    ground.put(first + length, saved);
+    var crc = new CRC32();
+    crc.update(ground.duplicate().limit(ground.limit() - 4));
+    ground.putInt(ground.limit() - 4, (int) crc.getValue());
+    files.put("ground.aer", catalog.encode(ground));
+    assertTrue(
+        assertThrows(IllegalArgumentException.class, this::open)
+            .getMessage()
+            .contains("column order"));
+  }
+
+  private void load() throws IOException {
+    for (var name : List.of("detail", "solved", "formation", "ground.aer", "ground.aeground")) {
+      files.put(name, fixture(name));
+    }
+  }
+
+  private static ByteBuffer fixture(String name) throws IOException {
+    var path = Path.of("..", "docs", "fixtures", "v1", name + ".hex");
+    return ByteBuffer.wrap(HexFormat.of().parseHex(Files.readString(path).replaceAll("\\s", "")));
+  }
+
+  private RoadHistory open() {
+    var type =
+        view(
+            Element.class,
+            (method, args) ->
+                switch (method) {
+                  case "name" -> new Name("street");
+                  case "digest" -> digest(ownType);
+                  default -> throw new AssertionError(method);
+                });
+    var element = element();
+    var problem =
+        view(
+            Problem.class,
+            (method, args) ->
+                switch (method) {
+                  case "element" -> element;
+                  case "named" -> type;
+                  case "peers" ->
+                      peers.stream()
+                          .map(name -> view(Element.class, (key, values) -> name))
+                          .toList();
+                  case "bounds" -> new Box(new Position(0, -1, -1), new Position(6, 1, 1));
+                  case "protections" -> List.of();
+                  case "world" -> view(SnapshotWorld.class, this::world);
+                  case "setting" -> view(Setting.class, (key, values) -> false);
+                  case "defaultBlockState" ->
+                      Optional.of(new BlockState((String) args[0], Map.of()));
+                  case "storeFile" -> Optional.ofNullable(files.get(((StoreName) args[0]).path()));
+                  default -> throw new AssertionError(method);
+                });
+    return RoadHistory.open(problem, type, List.of());
+  }
+
+  private Element element() {
+    return view(
+        Element.class,
+        (method, args) ->
+            switch (method) {
+              case "name" -> road;
+              case "has" -> files.containsKey(((Name) args[0]).text());
+              case "dataFile" -> files.get(((Name) args[0]).text()).duplicate();
+              case "digest" -> digest((byte) 1);
+              case "digestOf" -> {
+                assertEquals(new Name("type"), args[0]);
+                yield digest(namedType);
+              }
+              case "dataFileDigest" -> {
+                String name = ((Name) args[0]).text();
+                yield name.equals("kit") ? digest((byte) 3)
+                    : ByteBuffer.wrap(RoadFiles.digest(files.get(name)));
+              }
+              case "element" -> {
+                assertEquals(new Name("type"), args[0]);
+                yield new Name("street");
+              }
+              default -> throw new AssertionError(method);
+            });
+  }
+
+  private Object world(String method, Object[] args) {
+    var at = new Position((int) args[0], (int) args[1], (int) args[2]);
+    var block = capture.getOrDefault(at, at.y() <= 0 ? DIRT : AIR);
+    return switch (method) {
+      case "blockState" -> block;
+      case "block" -> block.block();
+      case "hasBlockEntity" -> false;
+      default -> throw new AssertionError(method);
+    };
+  }
+
+  private static ByteBuffer digest(byte value) {
+    var bytes = new byte[32];
+    Arrays.fill(bytes, value);
+    return ByteBuffer.wrap(bytes);
+  }
+
+  private static <T> T view(Class<T> api, BiFunction<String, Object[], Object> read) {
+    return api.cast(
+        Proxy.newProxyInstance(
+            api.getClassLoader(),
+            new Class<?>[] {api},
+            (proxy, method, args) -> read.apply(method.getName(), args)));
+  }
+}

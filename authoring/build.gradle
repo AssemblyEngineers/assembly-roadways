@@ -5,6 +5,7 @@ dependencies {
     compileOnly(rootProject.infrastructure) { transitive = false }
     compileOnly(rootProject.infrastructureAuthoring) { transitive = false }
 
+    testImplementation project(':engine')
     testImplementation rootProject.extensionApi, rootProject.authoringApi
     testImplementation(rootProject.earthworksAuthoring) { transitive = false }
     testImplementation(rootProject.infrastructure) { transitive = false }

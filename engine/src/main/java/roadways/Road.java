@@ -144,7 +144,6 @@ final class Road implements Lowerer {
 
   @Override
   public List<Form> lower(Element road) throws LoweringRefusal {
-    throw new LoweringRefusal(
-        "Roads need a solution before planning. The road solver is not available yet.");
+    return RoadForms.lower(road);
   }
 }

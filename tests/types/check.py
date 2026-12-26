@@ -157,16 +157,17 @@ def plan(args, site, crossing_pending=False):
         check=False,
     )
     events = [json.loads(line) for line in result.stdout.splitlines()]
-    if result.returncode or not events or events[-1].get("event") != "finished":
+    expected = (1, "refused") if crossing_pending else (0, "finished")
+    if not events or (result.returncode, events[-1].get("event")) != expected:
         raise AssertionError(f"{result.stdout}\n{result.stderr}")
     findings = events[-1]["findings"]
     if crossing_pending:
-        expected = {("mill_lane", "AE3003", "refused"), ("mill_crossing", "AE3003", "dependency")}
+        expected = {("mill_lane", "AE3005", "absent"), ("mill_crossing", "AE3003", "dependency")}
         actual = {(f["name"], f["code"], f["cause"]) for f in findings}
         if (actual != expected or len(findings) != len(expected)
-                or not any("Roads need a solution" in f["message"] for f in findings)):
+                or events[-1].get("reason") != "needs_solve"):
             raise AssertionError(result.stdout)
-        print("The unsolved road refused lowering and its dependent junction stopped (AE3003).")
+        print("The road needs a solve (AE3005) and its junction waits for it (AE3003).")
         return
     if findings or any(e.get("event") == "finding" for e in events):
         raise AssertionError(result.stdout)

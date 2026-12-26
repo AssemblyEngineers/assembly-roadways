@@ -1,8 +1,9 @@
 # Roadways
 
 Roadways is an Assembly Engine component for roads, streets, paths and the places where they meet.
-The Engine reads road types, roads and the `roadways` settings. A site can plan with types alone.
-The road solver and plain kit are still to come. Planning a road stops until it can be solved.
+The Engine reads road types, roads and the `roadways` settings. The library supplies six
+road types and the default plain kit. The road solver lays standing roads on their own or
+alongside other separate roads. It stops at a stretch that hangs or needs a meeting.
 
 ## Roads and road types
 
@@ -33,13 +34,50 @@ To change the paving, give the road a kit that fills the type's roles. A type or
 edit makes the roads using it stale. A road may override its type's `min_radius` or
 `max_grade`.
 
-Roads that meet at the same height join on their own. Where they share a column, a
-lane wins over an edge, and an edge over a walk. Equal uses go by higher type
-`rank`, then by the first road name in alphabetical order.
+The [meeting rules](docs/types.md#where-roads-meet) describe how a later solver will
+choose a winner at shared columns. For now, keep the roads separate.
 
 The [road and type contract](docs/types.md) gives each member's units, limits and
 defaults, the settings for cut and fill, and examples of nine types. It also explains
 how to follow a plan and how to take a built road out before deleting it.
+
+## Solve a road
+
+Select the site's registry and capture. Use `ae solve --stale` for all pending elements,
+or solve one road by name.
+
+```sh
+"$AE_RUNTIME/ae" solve garden_walk --component roadways --solver road \
+  --registry "$REGISTRY_ID" --snapshot "$SNAPSHOT_ID"
+```
+
+Review and accept all five files together. The three solved members record the guarded
+deck, the Urban Infrastructure host and the Earthworks formation. Two private store files
+keep the original ground across roads. Keep them with the accepted solution when backing
+up the site. See [Saved roads and ground](docs/formats.md) for the formats and recovery.
+
+The review gives the walked length in blocks between stations, the smallest turn radius
+and the steepest absolute grade between corners. A station stands where the first bearing
+block is at most `max_fill` blocks below or `max_cut` blocks above the deck. Water or ground
+outside those limits stops the solve and names the stretch.
+
+The fill and cut counts estimate the change from the original bearing surface to the pin
+one block below the deck in each column. They use the first survey at stations and the
+saved column runs elsewhere. Earthworks also grades the surroundings. If the review says
+the road needs an earthwork, list the road in its `fits` and solve it after accepting the
+road. Without that work, a deck above ground can remain in the air with only warning
+`AE4091`. Plan against the same capture. After the build, solve again against the new
+capture and ownership index.
+
+The solver clears trees and plants by Earthworks' rules. It records both halves of a
+two-block plant when the deck covers the lower half. Covering the upper half alone
+stops the solve. When a road moves, the history restores the ground it covered,
+including a log under a deck block or a plant that can stand again. The other blocks
+of a felled tree stay gone. A house in the way stops the solve and names the block.
+
+Fixture places await ASS-455. The detail keeps each eligible edge and walk strip
+with no points. The host uses explicit cells and the review names each slot that
+the host cannot yet publish.
 
 ## Build and check
 
@@ -205,6 +243,11 @@ report `landed`. An individual `ae solve` then sees the other marker as its neig
 builder and its own stone through `ownBlocks`. The next plan gives two `AE5007` findings
 for unchanged markers and no writes. A final stale solve has no work.
 
+Run `./gradlew --max-workers=4 roadTest` to solve a curving, climbing street with a
+fitted earthwork, replay the build, move its corner and check the second plan for
+writes. The same task checks vegetation and restoration, house stops, repeated
+payloads, separate roads, removal and bad inputs. It runs during `check`.
+
 The helper `build_snapshot` in `tests/fixture.py` takes the runtime, private fixture site,
 original snapshot id and an unblocked, unstaged plan with writes. It returns the new
 snapshot id and the receipt id. The receipt finishes at the selected capture's tick and
@@ -262,7 +305,7 @@ To check the nine road types and six junction types in the [type contract](docs/
 `./gradlew --max-workers=4 typeExamples`. This check also runs during `build`.
 It plans the types and settings in a temporary fixture, then adds the sample road
 and midblock crossing and checks their Inspector members with `ae serve`. The
-combined plan must report `AE3003` for the unsolved road and its dependent junction.
+combined plan must report `AE3005` for the unsolved road and `AE3003` for its dependent junction.
 
 To select another installed site and its captures, set `SITE` to its absolute path.
 

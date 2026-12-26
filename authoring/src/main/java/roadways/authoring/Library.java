@@ -1,12 +1,16 @@
 package roadways.authoring;
 
+import java.util.List;
 import org.assemblyengine.authoring.api.Authoring;
 import org.assemblyengine.authoring.api.AuthoringRegistry;
+import org.assemblyengine.authoring.api.SolverDeclaration;
+import org.assemblyengine.extension.api.Name;
 
 /// The Roadways entry the isolated authoring worker loads.
 public final class Library implements Authoring {
   @Override
   public void register(AuthoringRegistry registry) {
-    // The empty component has no kinds to solve.
+    var kind = new Name("road");
+    registry.solver(new SolverDeclaration(kind, List.of(kind), new RoadSolver()));
   }
 }

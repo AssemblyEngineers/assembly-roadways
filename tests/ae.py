@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import struct
 import subprocess
+import tempfile
 from urllib.parse import unquote, urlsplit
 
 
@@ -38,8 +39,18 @@ def plan(ae, site, inputs):
     return site / event["path"]
 
 
-def accept(site, result, element, members, design=None):
+ROAD_MEMBERS = ("detail", "formation", "solved")
+ROAD_STORE = ("roadways", ("ground.aer", "ground.aeground"))
+
+
+def accept(site, result, element, members, design=None, store=None):
     """Accept a closed-file offer only after checking all of its paths and fingerprints."""
+    moves = validate_offer(site, result, element, members, design, store)
+    publish(site, moves)
+
+
+def validate_offer(site, result, element, members, design=None, store=None):
+    """Return the exact staged paths and destinations without changing the private site."""
     site = site.resolve(strict=True)
     if result["outcome"] != "done" or result["refused"] is not None:
         raise ValueError(f"Unsuccessful solve for {element}")
@@ -49,9 +60,13 @@ def accept(site, result, element, members, design=None):
         members = (members,)
     stage = site / ".ae/jobs" / result["job"]
     source = site / (design or element + ".ae")
+    if source.parent != site or source.suffix != ".ae":
+        raise ValueError(f"Unexpected design {source}")
     moves = []
     changes = result["edit"]["documentChanges"]
-    for index, (member, change) in enumerate(zip(members, changes, strict=True)):
+    if len(changes) != len(members) + int(store is not None):
+        raise ValueError("Unexpected solved file or store offer")
+    for index, (member, change) in enumerate(zip(members, changes[:len(members)], strict=True)):
         if change["kind"] != "solvedFile" or change["version"] is not None:
             raise ValueError("Expected a closed solved file")
         if not all(re.fullmatch("[a-z][a-z0-9_]*", name) for name in (element, member)):
@@ -68,9 +83,79 @@ def accept(site, result, element, members, design=None):
                 or previous != change["previousFingerprint"]):
             raise ValueError(f"Changed solve inputs or offer for {target}")
         moves.append((staged, target))
-    for staged, target in moves:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        staged.replace(target)
+    if store is not None:
+        moves.extend(store_moves(site, stage, changes[0], changes[-1], *store))
+    return moves
+
+
+def publish(site, moves):
+    """Keep the offer staged and restore earlier targets if an offline replacement fails."""
+    with tempfile.TemporaryDirectory(dir=site.resolve(strict=True) / ".ae") as folder:
+        copies = Path(folder)
+        for i, (staged, target) in enumerate(moves):
+            (copies / f"new{i}").write_bytes(staged.read_bytes())
+            if target.exists():
+                (copies / f"old{i}").write_bytes(target.read_bytes())
+        done = []
+        try:
+            for i, (_, target) in enumerate(moves):
+                target.parent.mkdir(parents=True, exist_ok=True)
+                (copies / f"new{i}").replace(target)
+                done.append((i, target))
+        except OSError:
+            for i, target in reversed(done):
+                previous = copies / f"old{i}"
+                if previous.exists():
+                    previous.replace(target)
+                else:
+                    target.unlink()
+            raise
+
+
+def store_moves(site, stage, primary, offer, component, expected):
+    """Pin the complete store and both the design and the primary solved file."""
+    directory = "data/stores/" + component
+    if (offer["kind"] != "solverStore" or offer["directory"] != directory
+            or not re.fullmatch("[a-z][a-z0-9_]*", component)
+            or any(offer[key] != primary[key] for key in ("designFingerprint", "solutionFingerprint"))):
+        raise ValueError("Unexpected solver store offer")
+    root = site / directory
+    if root != root.resolve() or store_digest(root) != offer["fingerprint"]:
+        raise ValueError(f"Changed solver store {root}")
+
+    moves = []
+    for change in offer["files"]:
+        name = change["path"]
+        if name not in expected or not re.fullmatch(r"(?:[a-z][a-z0-9_]*/)?[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)?", name):
+            raise ValueError(f"Unexpected store file {name}")
+        staged = stage / "store" / name
+        target = root / name
+        check_path(change["oldUri"], staged)
+        check_path(change["newUri"], target)
+        if fingerprint(staged.read_bytes()) != change["fingerprint"]:
+            raise ValueError(f"Changed staged file {staged}")
+        moves.append((staged, target))
+    if sorted(target.relative_to(root).as_posix() for _, target in moves) != sorted(expected):
+        raise ValueError("Incomplete or repeated solver store offer")
+    return moves
+
+
+def store_digest(root):
+    """The Engine hashes all directory markers and file fingerprints by their relative paths."""
+    entries = []
+    for child in sorted(root.glob("*")):
+        if child.is_symlink():
+            raise ValueError(f"Unexpected link in {root}")
+        if child.is_dir():
+            entries.append([child.name + "/", None])
+            files = sorted(child.iterdir())
+        else:
+            files = [child]
+        for file in files:
+            if file.is_symlink() or not file.is_file():
+                raise ValueError(f"Unexpected store path {file}")
+            entries.append([file.relative_to(root).as_posix(), fingerprint(file.read_bytes())])
+    return fingerprint(json.dumps(sorted(entries), separators=(",", ":"), ensure_ascii=False).encode())
 
 
 def check_path(uri, expected):

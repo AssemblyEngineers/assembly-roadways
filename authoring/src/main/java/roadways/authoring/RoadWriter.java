@@ -1,0 +1,217 @@
+package roadways.authoring;
+
+import earthworks.authoring.Formation;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.CRC32;
+import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.space.BlockState;
+import org.assemblyengine.extension.api.space.Position;
+import roadways.RoadForms;
+import roadways.authoring.RoadHistory.Survey;
+import urban_infrastructure.Solved;
+
+/// The one ordered encoding of a road's accepted answer. The writer uses the reader before
+/// proposing anything, including after a removal.
+final class RoadWriter {
+  /// The actual final write at one position, in the order of the detail's cell list.
+  record Write(int action, String role, BlockState predecessor, BlockState target) {}
+
+  private final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+  private final DataOutputStream out = new DataOutputStream(bytes);
+
+  /// All maps arrive in signed x, z, y order. The station survey is looked up in travel order.
+  static ByteBuffer write(
+      Element road,
+      RoadDeck deck,
+      ByteBuffer settings,
+      ByteBuffer solved,
+      ByteBuffer formation,
+      Map<Position, Survey> survey,
+      Map<Position, Write> cells,
+      List<Formation.Claim> claims,
+      List<Name> slots) {
+    var writer = new RoadWriter();
+    try {
+      writer.header(road, deck == null, settings, solved, formation);
+      writer.geometry(deck, survey);
+      writer.cells(cells);
+      writer.claims(claims);
+      writer.slots(slots);
+      return writer.finish();
+    } catch (IOException impossible) {
+      throw new UncheckedIOException(impossible);
+    }
+  }
+
+  private void header(
+      Element road, boolean removed, ByteBuffer settings, ByteBuffer solved, ByteBuffer formation)
+      throws IOException {
+    out.writeInt(0x41455244);
+    out.writeByte(1);
+    out.writeInt(1);
+    token("road");
+    token(road.name().text());
+    out.writeBoolean(removed);
+
+    var inputs = RoadForms.inputs(road);
+    digest(inputs.own());
+    digest(inputs.digest(0));
+    digest(inputs.digest(1));
+    out.write(RoadFiles.digest(settings));
+    out.write(settings.array(), settings.arrayOffset() + settings.position(), settings.remaining());
+    out.writeBoolean(inputs.size() == 3);
+    if (inputs.size() == 3) {
+      digest(inputs.digest(2));
+    }
+    out.write(RoadFiles.digest(solved));
+    out.write(RoadFiles.digest(formation));
+  }
+
+  private void digest(ByteBuffer source) throws IOException {
+    if (source.remaining() != 32) {
+      throw new IllegalArgumentException("Expected a 32-byte road input digest.");
+    }
+    byte[] digest = new byte[32];
+    source.duplicate().get(digest);
+    out.write(digest);
+  }
+
+  private void geometry(RoadDeck deck, Map<Position, Survey> survey) throws IOException {
+    if (deck == null) {
+      out.writeInt(0);
+      out.writeInt(0);
+      out.writeInt(0);
+      return;
+    }
+
+    out.writeInt(deck.stations().size());
+    for (Position at : deck.stations()) {
+      position(at);
+      out.writeInt(survey.get(at).height());
+      out.writeByte(0);
+      out.writeBoolean(false);
+    }
+    steps(deck);
+    columns(deck);
+  }
+
+  private void steps(RoadDeck deck) throws IOException {
+    var stations = deck.stations();
+    int count = 0;
+    for (int i = 1; i < stations.size(); i++) {
+      if (stations.get(i - 1).y() != stations.get(i).y()) {
+        count++;
+      }
+    }
+    out.writeInt(count);
+    for (int i = 1; i < stations.size(); i++) {
+      long before = stations.get(i - 1).y();
+      long after = stations.get(i).y();
+      if (before != after) {
+        out.writeInt(before < after ? i - 1 : i);
+        out.writeInt(before < after ? i : i - 1);
+        token(deck.stepRole().text());
+      }
+    }
+  }
+
+  private void columns(RoadDeck deck) throws IOException {
+    out.writeInt(deck.columns().size());
+    for (var column :
+        deck.columns().stream()
+            .sorted((a, b) -> RoadSolver.ORDER.compare(a.at(), b.at()))
+            .toList()) {
+      out.writeInt(Math.toIntExact(column.at().x()));
+      out.writeInt(Math.toIntExact(column.at().z()));
+      out.writeInt(column.station());
+      out.writeInt(Math.toIntExact(column.at().y()));
+      out.writeByte(column.strip().use().ordinal());
+      token(column.strip().name().text());
+      token(deck.name().text());
+      checkSize();
+    }
+  }
+
+  private void cells(Map<Position, Write> cells) throws IOException {
+    out.writeInt(cells.size());
+    for (var entry : cells.entrySet()) {
+      var write = entry.getValue();
+      position(entry.getKey());
+      out.writeByte(write.action());
+      token(write.role());
+      state(write.predecessor());
+      state(write.target());
+      checkSize();
+    }
+  }
+
+  private void claims(List<Formation.Claim> claims) throws IOException {
+    long count = 0;
+    for (var claim : claims) {
+      count += (long) claim.toY() - claim.fromY() + 1;
+    }
+    out.writeInt(Math.toIntExact(count));
+    for (var claim : claims) {
+      for (long y = claim.fromY(); y <= claim.toY(); y++) {
+        position(new Position(claim.x(), y, claim.z()));
+        out.writeByte(RoadFiles.holding(claim.holding()));
+        state(claim.original());
+        checkSize();
+      }
+    }
+  }
+
+  /// ASS-455 supplies fixture places. Preserve the eligible strips and report the omitted slots in
+  /// the review until the host can publish real sections.
+  private void slots(List<Name> slots) throws IOException {
+    out.writeInt(slots.size());
+    for (Name name : slots) {
+      token(name.text());
+      out.writeInt(0);
+    }
+  }
+
+  private void position(Position at) throws IOException {
+    out.writeInt(Math.toIntExact(at.x()));
+    out.writeInt(Math.toIntExact(at.z()));
+    out.writeInt(Math.toIntExact(at.y()));
+  }
+
+  private void state(BlockState state) throws IOException {
+    token(state.block());
+    out.writeInt(state.properties().size());
+    for (var property : state.properties().entrySet()) {
+      token(property.getKey());
+      token(property.getValue());
+    }
+  }
+
+  private void token(String text) throws IOException {
+    if (!text.matches("[a-z0-9_:./-]{1,255}")) {
+      throw new IllegalArgumentException("A road token must be 1 to 255 ASCII bytes. Got " + text);
+    }
+    out.writeByte(text.length());
+    out.writeBytes(text);
+  }
+
+  private void checkSize() {
+    if (bytes.size() > Solved.MAX_BYTES - 4) {
+      throw new IllegalArgumentException("Road detail exceeds 16 MiB. Split the road.");
+    }
+  }
+
+  private ByteBuffer finish() throws IOException {
+    checkSize();
+    var crc = new CRC32();
+    crc.update(bytes.toByteArray());
+    out.writeInt((int) crc.getValue());
+    return ByteBuffer.wrap(bytes.toByteArray());
+  }
+}

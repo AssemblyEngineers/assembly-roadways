@@ -53,7 +53,18 @@ class ComponentJarTest {
               "roadways/Junction.class",
               "roadways/JunctionType.class",
               "roadways/Road.class",
-              "roadways/RoadType.class"),
+              "roadways/RoadDetail$Cell.class",
+              "roadways/RoadDetail$Claim.class",
+              "roadways/RoadDetail$Column.class",
+              "roadways/RoadDetail$Point.class",
+              "roadways/RoadDetail$Slot.class",
+              "roadways/RoadDetail$Station.class",
+              "roadways/RoadDetail$Step.class",
+              "roadways/RoadDetail.class",
+              "roadways/RoadForms.class",
+              "roadways/RoadRecords.class",
+              "roadways/RoadType.class",
+              "roadways/RoadWire.class"),
           classes);
       var authoring = classesIn(jar, "authoring");
       assertTrue(authoring.contains("roadways/authoring/Library.class"));

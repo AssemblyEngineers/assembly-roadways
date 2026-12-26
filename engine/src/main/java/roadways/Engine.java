@@ -15,6 +15,7 @@ public final class Engine implements Component {
   @Override
   public void register(Registry registry) {
     registry.settings(settings());
+    RoadForms.register(registry);
     registry.elementKind(RoadType.declaration());
     registry.elementKind(Road.declaration());
     registry.elementKind(JunctionType.declaration());

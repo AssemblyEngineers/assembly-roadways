@@ -2,6 +2,7 @@ dependencies {
     compileOnly rootProject.extensionApi
     compileOnly(rootProject.infrastructure) { transitive = false }
     testImplementation rootProject.extensionApi
+    testImplementation(rootProject.infrastructure) { transitive = false }
 }
 
 tasks.test {

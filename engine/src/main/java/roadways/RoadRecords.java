@@ -1,0 +1,261 @@
+package roadways;
+
+import java.util.ArrayList;
+import java.util.TreeMap;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.lowering.LoweringRefusal;
+import org.assemblyengine.extension.api.space.BlockState;
+import org.assemblyengine.extension.api.space.Position;
+import roadways.RoadDetail.Cell;
+import roadways.RoadDetail.Claim;
+import roadways.RoadDetail.Column;
+import roadways.RoadDetail.Point;
+import roadways.RoadDetail.Slot;
+import roadways.RoadDetail.Station;
+import roadways.RoadDetail.Step;
+import urban_infrastructure.Solved;
+
+/// The ordered AERD records. Check references as they are read, before returning any forms.
+final class RoadRecords {
+  private final RoadWire wire;
+  private final RoadDetail road;
+  private final TreeMap<Position, Column> columns = new TreeMap<Position, Column>();
+  private final TreeMap<Position, Cell> cells = new TreeMap<Position, Cell>();
+  private final TreeMap<String, Name> strips = new TreeMap<String, Name>();
+
+  RoadRecords(RoadWire wire, RoadDetail road) {
+    this.wire = wire;
+    this.road = road;
+  }
+
+  void read() throws LoweringRefusal {
+    stations();
+    steps();
+    columns();
+    cells();
+    claims();
+    slots();
+  }
+
+  /// A station is one block away from its predecessor in plan. Slice 1 saves standing roads.
+  private void stations() throws LoweringRefusal {
+    int count = wire.count(18, Solved.MAX_STATIONS);
+    if (road.removed() ? count != 0 : count < 2) {
+      throw RoadWire.broken("station count");
+    }
+
+    Position previous = null;
+    for (int i = 0; i < count; i++) {
+      Position at = wire.position();
+      int ground = wire.word();
+      int support = wire.choice(3);
+      Name carrier = wire.choice(1) == 1 ? wire.name() : null;
+      if (ground < Solved.MIN_HEIGHT || ground > Solved.MAX_HEIGHT) {
+        throw RoadWire.broken("bearing height");
+      }
+      if (support != 0
+          || carrier != null
+          || at.y() - ground > road.maxFill()
+          || ground - at.y() > road.maxCut()) {
+        throw RoadWire.broken("standing station");
+      }
+      if (previous != null
+          && (StrictMath.abs(at.x() - previous.x()) + StrictMath.abs(at.z() - previous.z()) != 1
+              || StrictMath.abs(at.y() - previous.y()) > 1)) {
+        throw RoadWire.broken("station walk");
+      }
+      road.stations.add(new Station(at, ground, support, carrier));
+      previous = at;
+    }
+  }
+
+  /// The earlier end determines order, including on a descent.
+  private void steps() throws LoweringRefusal {
+    int count = wire.count(10, road.stations.size());
+    for (int i = 1; i < road.stations.size(); i++) {
+      long before = road.stations.get(i - 1).at().y();
+      long after = road.stations.get(i).at().y();
+      if (before == after) {
+        continue;
+      }
+      if (road.steps.size() == count) {
+        throw RoadWire.broken("missing step");
+      }
+      int lower = wire.word();
+      int higher = wire.word();
+      if (lower != (before < after ? i - 1 : i) || higher != (before < after ? i : i - 1)) {
+        throw RoadWire.broken("step stations");
+      }
+      road.steps.add(new Step(lower, higher, wire.role()));
+    }
+    if (road.steps.size() != count) {
+      throw RoadWire.broken("extra step");
+    }
+  }
+
+  private static boolean before(Position first, Position second) {
+    if (first.x() != second.x()) {
+      return first.x() < second.x();
+    }
+    if (first.z() != second.z()) {
+      return first.z() < second.z();
+    }
+    return first.y() < second.y();
+  }
+
+  private void columns() throws LoweringRefusal {
+    int count = wire.count(21, 0x7fffffff);
+    Position previous = null;
+    for (int i = 0; i < count; i++) {
+      Position plan = wire.column();
+      int station = wire.word();
+      int height = wire.height();
+      int use = wire.choice(2);
+      Name strip = wire.name();
+      Name winner = wire.name();
+      if (previous != null && !before(previous, plan)) {
+        throw RoadWire.broken("column order");
+      }
+      if (station < 0
+          || station >= road.stations.size()
+          || height != road.stations.get(station).at().y()) {
+        throw RoadWire.broken("column station");
+      }
+
+      var column =
+          new Column(new Position(plan.x(), height, plan.z()), station, use, strip, winner);
+      road.columns.add(column);
+      columns.put(plan, column);
+      if (use != 0) {
+        strips.put(strip.text(), strip);
+      }
+      previous = plan;
+    }
+
+    for (Station station : road.stations) {
+      if (!columns.containsKey(plan(station.at()))) {
+        throw RoadWire.broken("station without a column");
+      }
+    }
+  }
+
+  private static Position plan(Position at) {
+    return new Position(at.x(), 0, at.z());
+  }
+
+  private void cells() throws LoweringRefusal {
+    int count = wire.count(27, 0x7fffffff);
+    Position previous = null;
+    for (int i = 0; i < count; i++) {
+      Position at = wire.position();
+      if (previous != null && !before(previous, at)) {
+        throw RoadWire.broken("cell order");
+      }
+      int action = wire.choice(2);
+      String role = wire.role();
+      BlockState predecessor = wire.state();
+      BlockState target = wire.state();
+      var cell = new Cell(at, action, role, predecessor, target);
+      checkCell(cell);
+      cells.put(at, cell);
+      road.cells.add(cell);
+      previous = at;
+    }
+
+    for (Column column : road.columns) {
+      Cell base = cells.get(column.at());
+      if (column.winner().equals(road.name()) && (base == null || base.action() != 0)) {
+        throw RoadWire.broken("missing deck block");
+      }
+    }
+  }
+
+  private void checkCell(Cell cell) throws LoweringRefusal {
+    Position at = cell.at();
+    if (cell.action() == 2) {
+      if (!cell.role().equals("restore")) {
+        throw RoadWire.broken("restoration");
+      }
+      return;
+    }
+    if (road.removed()) {
+      throw RoadWire.broken("removed road's writes");
+    }
+    boolean air = cell.target().block().equals("minecraft:air");
+    if (cell.action() == 1) {
+      if (!air || !cell.role().equals("clear")) {
+        throw RoadWire.broken("clear");
+      }
+      return;
+    }
+
+    Column column = columns.get(plan(at));
+    if (air || column == null || !column.winner().equals(road.name()) || at.y() < column.at().y()) {
+      throw RoadWire.broken("placement");
+    }
+    if (at.y() > column.at().y()) {
+      Cell below = cells.get(new Position(at.x(), at.y() - 1, at.z()));
+      if (below == null || below.action() != 0) {
+        throw RoadWire.broken("gap in deck");
+      }
+    }
+  }
+
+  private void claims() throws LoweringRefusal {
+    int count = wire.count(19, 0x7fffffff);
+    Position previous = null;
+    for (int i = 0; i < count; i++) {
+      Position at = wire.position();
+      int holding = wire.choice(3);
+      BlockState original = wire.state();
+      if (holding == 2 || previous != null && !before(previous, at)) {
+        throw RoadWire.broken("claims");
+      }
+      Cell cell = cells.get(at);
+      if (cell != null && (cell.action() == 2) == (holding == 0)) {
+        throw RoadWire.broken("claim holding");
+      }
+      road.claims.add(new Claim(at, holding, original));
+      previous = at;
+    }
+  }
+
+  private void slots() throws LoweringRefusal {
+    int count = wire.count(6, Solved.MAX_ENTRIES);
+    if (count != strips.size()) {
+      throw RoadWire.broken("slot count");
+    }
+    int previous = -1;
+    for (int i = 0; i < count; i++) {
+      previous = wire.ordered(previous);
+      Name name = wire.name();
+      if (!strips.containsKey(name.text())) {
+        throw RoadWire.broken("slot strip");
+      }
+      road.slots.add(new Slot(name, points(name)));
+    }
+  }
+
+  private ArrayList<Point> points(Name name) throws LoweringRefusal {
+    int count = wire.count(17, road.stations.size());
+    var points = new ArrayList<Point>();
+    int previous = -1;
+    for (int i = 0; i < count; i++) {
+      int station = wire.word();
+      Position at = wire.position();
+      int facing = wire.choice(3);
+      Column column = columns.get(plan(at));
+      if (station <= previous
+          || station >= road.stations.size()
+          || column == null
+          || !column.strip().equals(name)
+          || !column.winner().equals(road.name())
+          || at.y() <= column.at().y()) {
+        throw RoadWire.broken("slot point");
+      }
+      points.add(new Point(station, at, facing));
+      previous = station;
+    }
+    return points;
+  }
+}

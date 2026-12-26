@@ -51,4 +51,10 @@ tasks.register('fixtureTests', Exec) {
     group = 'verification'
     commandLine python + ['-m', 'unittest', 'discover', '-s', 'tests']
 }
-tasks.check { dependsOn 'fixtureTests', 'fixtureTest' }
+tasks.register('roadTest', Exec) {
+    group = 'verification'
+    description = 'Solve, build, move and remove standing roads in private offline sites.'
+    dependsOn 'fixtureSite'
+    commandLine python + ['tests/roads.py', runtime, site.get().asFile]
+}
+tasks.check { dependsOn 'fixtureTests', 'fixtureTest', 'roadTest' }
