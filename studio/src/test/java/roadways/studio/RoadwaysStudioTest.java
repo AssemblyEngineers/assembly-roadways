@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Optional;
 import javax.swing.AbstractButton;
 import javax.swing.JTextArea;
+import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import org.assemblyengine.studio.api.Contributions;
 import org.assemblyengine.studio.api.ProposedEdits;
@@ -116,6 +117,85 @@ class RoadwaysStudioTest {
   }
 
   @Test
+  void discoversDesignsAndRejectsOccupiedCopyNamesAcrossKinds() throws Exception {
+    String library = ".ae/libraries/" + "b".repeat(64);
+    var files =
+        new FakeStudioContext(
+            "dark",
+            Map.of(
+                "ae.lock",
+                "{\"libraries\":{\"shared\":\"sha256:" + "b".repeat(64) + "\"}}",
+                "site.ae",
+                TYPE.replace("market", "reserved"),
+                "data/ignored.ae",
+                TYPE.replace("market", "data_file"),
+                ".hidden/ignored.ae",
+                TYPE.replace("market", "hidden"),
+                ".types.ae",
+                TYPE.replace("market", "dot_file"),
+                "district/site.ae",
+                TYPE.replace("market", "district_type"),
+                "district/data/.types.ae",
+                TYPE.replace("market", "nested_type"),
+                "folder.ae/more.ae",
+                "road market_copy_2 {}",
+                "local.ae",
+                TYPE.replace("market", "market_copy"),
+                library + "/site.ae",
+                TYPE + "\nbridge market_copy_3 {}"));
+    try {
+      var catalog = new java.util.concurrent.atomic.AtomicReference<RoadTypes>();
+      onUi(() -> {
+        var site = files.siteFiles();
+        files
+            .background()
+            .submit(
+                () -> RoadTypes.read(site),
+                catalog::set,
+                failure -> {
+                  throw new AssertionError(failure);
+                });
+      });
+      files.runBackgroundTasks();
+      var types = catalog.get();
+      assertEquals(
+          List.of("dot_file", "nested_type", "district_type", "market_copy", "market"),
+          types.names());
+      assertEquals("market_copy_4", types.copyName("market"));
+      onUi(() -> {
+        var road =
+            new RoadSelection(
+                "lane",
+                "roads.ae",
+                ROAD,
+                Design.blocks(ROAD).getFirst().fields(),
+                types.source("market"),
+                Optional.empty(),
+                Workspace.SolveState.ABSENT,
+                null);
+        var editor = new TypeEditor(context, road, types, () -> {});
+        var name = descendants(editor, JTextField.class).getFirst();
+        assertEquals("market_copy_4", name.getText());
+        var button =
+            descendants(editor, AbstractButton.class).stream()
+                .filter(b -> "Copy type".equals(b.getText()))
+                .findFirst()
+                .orElseThrow();
+        for (String occupied : List.of("market_copy", "market_copy_2", "market_copy_3")) {
+          name.setText(occupied);
+          button.doClick(0);
+          assertTrue(context.proposedChanges().isEmpty());
+        }
+        name.setText("market_copy_4");
+        button.doClick(0);
+        assertEquals(1, context.proposedChanges().size());
+      });
+    } finally {
+      onUi(files::close);
+    }
+  }
+
+  @Test
   void copiesALockedTypeAndReassignsOnlyTheSelectedRoad() throws Exception {
     select(Workspace.SolveState.ABSENT);
     onUi(() -> {
@@ -129,7 +209,7 @@ class RoadwaysStudioTest {
               Optional.empty(),
               Workspace.SolveState.ABSENT,
               null);
-      var editor = new TypeEditor(context, road, List.of("market", "other"), () -> {});
+      var editor = new TypeEditor(context, road, new RoadTypes(), () -> {});
       var fields = descendants(editor, JTextArea.class);
       assertFalse(fields.getFirst().isEditable());
       descendants(editor, AbstractButton.class).stream()

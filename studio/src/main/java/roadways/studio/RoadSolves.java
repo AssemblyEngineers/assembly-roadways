@@ -4,24 +4,30 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import javax.swing.SwingUtilities;
+import org.assemblyengine.studio.api.Background;
 import org.assemblyengine.studio.api.Contributions.SolveStanding;
 import org.assemblyengine.studio.api.Jobs;
 import org.assemblyengine.studio.api.Registration;
 import org.assemblyengine.studio.api.Workspace.SolveState;
 
 /// One road solve at a time. The host owns the preview and review. Keep its data handle alive
-/// through the decision and retain only a summary of an accepted result for the Inspector.
+/// through the decision. Studio reports whether each retained stop still applies.
 final class RoadSolves implements Registration {
+  private record Summary(String fingerprint, String text) {}
+
   private final Jobs jobs;
+  private final Background background;
+  private final Map<String, Summary> reports = new LinkedHashMap<>();
+  private Registration reading = () -> {};
   private final Runnable changed;
   private final Map<Jobs.OwnedJob, String> pending = new LinkedHashMap<>();
-  private final Map<String, String> summaries = new LinkedHashMap<>();
   private final Map<String, List<Jobs.Stop>> stops = new LinkedHashMap<>();
   private Jobs.OwnedJob active;
   private String target;
   private String failure;
 
-  RoadSolves(Jobs jobs, Runnable changed) {
+  RoadSolves(Jobs jobs, Background background, Runnable changed) {
+    this.background = background;
     this.jobs = jobs;
     this.changed = changed;
   }
@@ -36,7 +42,6 @@ final class RoadSolves implements Registration {
     target = name;
     active = job;
     failure = null;
-    stops.remove(name);
     pending.put(job, name);
     job.follow(update -> updated(job, update));
     updated(job, job.current());
@@ -63,17 +68,60 @@ final class RoadSolves implements Registration {
     }
     var data = job.proposedData();
     if (data.isPresent() && data.get().pending()) {
-      data.get()
-          .onDecision(decision -> {
-            if (decision.equals("accepted")) {
-              report.ifPresent(result -> summaries.put(name, result.summary()));
-            }
-            release(job);
-          });
+      var proposal = data.get();
+      var pendingReport = new PendingReport(name);
+      report.ifPresent(result -> readSummary(pendingReport, proposal, result.summary()));
+      proposal.onDecision(decision -> {
+        if (decision.equals("accepted")) pendingReport.accept();
+        release(job);
+      });
     } else {
       release(job);
     }
     changed.run();
+  }
+
+  /// The proposal is readable only while pending. Its text can be used only if the saved envelope
+  /// matches exactly, even after another command solves the same road.
+  private void readSummary(PendingReport report, Jobs.ProposedData data, String text) {
+    reading.close();
+    reading =
+        background.submit(
+            () -> RoadSelection.fingerprint(data.read(RoadDetail.MAX_FILE)),
+            fingerprint -> report.loaded(new Summary(fingerprint, text)),
+            failure -> {});
+  }
+
+  /// The decision and background read can arrive in either order on the event thread.
+  private final class PendingReport {
+    private final String name;
+    private Summary summary;
+    private boolean accepted;
+
+    PendingReport(String name) {
+      this.name = name;
+    }
+
+    void loaded(Summary summary) {
+      this.summary = summary;
+      if (accepted) publish();
+    }
+
+    void accept() {
+      accepted = true;
+      if (summary != null) publish();
+    }
+
+    private void publish() {
+      reports.put(name, summary);
+      changed.run();
+    }
+  }
+
+  String summary(RoadSelection road) {
+    var report = reports.get(road.name());
+    if (report == null || road.state() != SolveState.CURRENT || road.saved() == null) return null;
+    return report.fingerprint().equals(road.saved().fingerprint()) ? report.text() : null;
   }
 
   /// Leave the handle open while Studio delivers the terminal update or decision to listeners.
@@ -89,14 +137,6 @@ final class RoadSolves implements Registration {
   List<Jobs.Stop> stops(String name) {
     if (jobs.latestStop(name).orElse(null) != Jobs.StopAge.CURRENT) return List.of();
     return stops.getOrDefault(name, List.of());
-  }
-
-  String summary(RoadSelection road) {
-    if (road.state() != SolveState.CURRENT) {
-      if (road.state() != null) summaries.remove(road.name());
-      return null;
-    }
-    return summaries.get(road.name());
   }
 
   String failure(String name) {
@@ -116,7 +156,8 @@ final class RoadSolves implements Registration {
     active = null;
     pending.keySet().forEach(Jobs.OwnedJob::close);
     pending.clear();
-    summaries.clear();
+    reading.close();
+    reports.clear();
     stops.clear();
   }
 }
