@@ -983,6 +983,35 @@ class RoadCheckTest {
   }
 
   @Test
+  void aNewlyOpenedSourceStrengthensOnlyWeakerStreams() {
+    var at = withdrawal();
+    clears.clear();
+    capture.put(at, new BlockState("minecraft:mangrove_roots", Map.of("waterlogged", "true")));
+    var bottom =
+        new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true", "type", "bottom"));
+    var top = new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true", "type", "top"));
+    parts.put(at, part(SpatialClass.BODY, "edge", bottom));
+    var side = new Position(7, 64, 6);
+    capture.put(side, new BlockState("minecraft:water", Map.of("level", "7")));
+    stopped("strengthen flowing water", side, "kit");
+
+    capture.put(side, new BlockState("minecraft:water", Map.of("level", "1")));
+    passes();
+    capture.put(new Position(7, 64, 5), WATER);
+    capture.put(above(side, -1), WALL);
+    stopped("form a source", side, "kit");
+
+    capture.put(side, WATER);
+    var below = above(at, -1);
+    capture.put(below, new BlockState("minecraft:water", Map.of("level", "1")));
+    passes();
+    parts.put(at, part(SpatialClass.BODY, "edge", top));
+    stopped("strengthen flowing water", below, "kit");
+    capture.put(below, new BlockState("minecraft:water", Map.of("level", "8")));
+    passes();
+  }
+
+  @Test
   void aWetReplacementMayKeepAnAlreadyOpenFace() {
     var at = withdrawal();
     clears.clear();

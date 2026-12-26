@@ -368,16 +368,8 @@ final class RoadCheck {
   /// A waterlogged replacement can change the route out of the cell without changing its level.
   /// Check only newly joined openings, including the underside, against the finished world.
   private boolean leaks(Position at, BlockState before, BlockState after) {
-    if (RoadWater.feedsBelow(after) && !RoadWater.feedsBelow(before)) {
-      var below = new Position(at.x(), at.y() - 1, at.z());
-      var floor = finished(below);
-      if (floor == null) {
-        missingCapture(below);
-        return true;
-      }
-      if (waterLevel(floor) == null && RoadMaterials.washesAway(floor)) {
-        return flowing(below);
-      }
+    if (RoadWater.feedsBelow(after) && !RoadWater.feedsBelow(before) && leaksBelow(at)) {
+      return true;
     }
     for (var direction : DIRECTIONS) {
       if (!RoadWater.opensSide(before, after, direction.name())) {
@@ -389,17 +381,53 @@ final class RoadCheck {
         missingCapture(neighbor);
         return true;
       }
-      if (waterLevel(side) != null || !RoadWater.opensInto(before, after, direction.name(), side)) {
-        continue;
-      }
-      if (RoadMaterials.washesAway(side)) {
-        return flowing(neighbor);
-      }
-      if (RoadWater.canReceive(side) && sourceStop(neighbor, side)) {
+      if (RoadWater.opensInto(before, after, direction.name(), side) && leaksSide(neighbor, side)) {
         return true;
       }
     }
     return false;
+  }
+
+  private boolean leaksBelow(Position at) {
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var floor = finished(below);
+    if (floor == null) {
+      missingCapture(below);
+      return true;
+    }
+    if (waterLevel(floor) != null) {
+      return strengthensFlow(below, floor, 1);
+    }
+    return RoadMaterials.washesAway(floor) && flowing(below);
+  }
+
+  private boolean leaksSide(Position at, BlockState side) {
+    if (waterLevel(side) != null) {
+      return strengthensFlow(at, side, 2);
+    }
+    if (RoadMaterials.washesAway(side)) {
+      return flowing(at);
+    }
+    return RoadWater.canReceive(side) && sourceStop(at, side);
+  }
+
+  /// A source sends level one sideways and falling water down. An existing source or fall cannot
+  /// grow stronger. A level-one neighbor can still become a source if another open side feeds it.
+  private boolean strengthensFlow(Position at, BlockState state, int firstWeakerLevel) {
+    var level = waterLevel(state);
+    if (level.equals("1") && firstWeakerLevel == 2) {
+      return sourceStop(at, state);
+    }
+    int existingLevel = Integer.parseInt(level);
+    if (existingLevel < firstWeakerLevel || existingLevel >= 8) {
+      return false;
+    }
+    stop(
+        at,
+        KIT,
+        "The road would strengthen flowing water here. Keep the water enclosed or "
+            + "move the road away from the stream.");
+    return true;
   }
 
   /// A newly placed dry sponge absorbs adjacent water directly, including water held in a block. An

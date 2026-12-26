@@ -106,7 +106,8 @@ the known shapes of vanilla blocks. For a custom block with no shape information
 it assumes a full block. Check narrow or irregular shapes in game before using
 them as paving. Replacing a waterlogged block can open a path for water even
 when the new block holds the same amount. Check the sides and underside of the
-replacement. Beside a falling stream, water can continue down past an opening
+replacement. If water would strengthen a stream beside the road or under it,
+keep the source enclosed. Beside a falling stream, water can continue down past an opening
 but spill into it at the foot of the fall.
 
 If the Engine refuses the forms, check the named cause, the kit blocks and that the
