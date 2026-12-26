@@ -444,7 +444,7 @@ carry it in version 1.
 | Member | Label | Group | Type | Unit | Default | Range and meaning |
 | --- | --- | --- | --- | --- | --- | --- |
 | `corner` | Curb radius | Corners | Integer | Blocks | 0 | 0 to 33,554,432. Radius of the curb between neighboring arms. Zero keeps the corner sharp. |
-| `marks` | Marks | Arms | Records | - | Empty | Paint across each arm in list order. |
+| `marks` | Marks | Arms | Records | - | Empty | Paint in list order. A midblock crossing shares one transverse mark between its approaches. |
 | `parts` | Parts | Arms | Records | - | Empty | Stand kit parts on each arm in list order. |
 | `ring` | Ring | Center | Records | - | Empty | Zero or one ring around an island. |
 | `island` | Island | Center | Records | - | Empty | Strips from the edge of the island inward. Required with a ring. |
@@ -460,8 +460,8 @@ because parts have no block entity data.
 | Field | Label | Group | Type | Unit | Default | Range and meaning |
 | --- | --- | --- | --- | --- | --- | --- |
 | `name` | Mark name | Marks | Name | - | Required | Unique within the type. |
-| `back` | Setback | Marks | Integer | Stations | Required | At least 1. First station back from the edge of the meeting. |
-| `deep` | Depth | Marks | Integer | Stations | Required | At least 1. Length along the arm away from the meeting. |
+| `back` | Setback | Marks | Integer | Stations | Required | At least 1. First station back from the meeting edge. For a shared mark, reserve this distance on both approaches. |
+| `deep` | Depth | Marks | Integer | Stations | Required | At least 1. Length along the road, centered for a shared mark. |
 | `lanes` | Lanes | Marks | Choice | - | `all` | `all` crosses the full roadway. `entering` covers only arriving lanes. |
 | `on` | Painted width | Marks | Integer | Blocks | 1 | At least 1. Consecutive painted columns across the selected lanes. |
 | `off` | Gap width | Marks | Integer | Blocks | 0 | At least 0. Gap between painted runs. Zero gives a solid line. |
@@ -635,7 +635,7 @@ junction plaza {
 ```
 
 For a raised crossing, give a level stretch of `std_street` a junction with one road
-and `type = raised_crossing`. Its two arms get a three-station crossing each, with
+and `type = raised_crossing`. Both approaches share one three-station crossing with
 one extra block under the paint and a step on each low side.
 
 ## Finding the outline
@@ -646,6 +646,12 @@ heights and nearest stations by the road rules above. Work in plan with column
 centers at integer coordinates. Use squared distances for comparisons and include
 equality at an outer boundary. Use exact comparisons, including for ties. No kit,
 saved file, terrain, solve order or order of `roads` enters the outline.
+
+Each road's travel surface consists of its `drive` strips, or its `walk` strips
+when it has no drive. A road with neither cannot supply an arm. On each side,
+the exterior begins beyond the outermost travel strip. The envelope spans the
+full interval between those two outside edges, including any internal strips.
+Use the resolved strips at each station, including any taper.
 
 ### Find the meeting
 
@@ -665,7 +671,7 @@ saved file, terrain, solve order or order of `roads` enters the outline.
 3. Start the core radius at the largest of the following, rounded up to a whole
    block. Use half the widest road's width rounded down, the distance from the
    center to the farthest meeting column or included station, and `corner` plus
-   the greatest width of the strips outside the driving surface on either side
+   the greatest width of the strips outside the travel envelope on either side
    of any named road. For a ring include its full outer radius. Use a circle
    around the center, or the square for a square ring.
 
@@ -675,7 +681,8 @@ For each road, take the contiguous interval of stations inside the core that
 contains its anchor. The interval must contain all its included stations.
 Every continuation of this interval is an arm. A road ending in the core gives
 one arm, a through road gives two. An end with no continuation gives no arm
-on that side. Each named road must have an arm. On a single road require two.
+on that side. Each named road must have an arm. On a single road require two
+and use the midblock rule below. A ring requires more than one road.
 Stop if the same road returns into the core on a separate interval.
 
 The last station inside on each arm is its edge. Count outwards along the walk
@@ -688,50 +695,92 @@ the mouths. Never snap an arm to a compass direction.
 The core owns the full deck columns assigned to the included intervals, even
 where the outer strip extends past the circle. A ring also owns every column
 inside its outer boundary. The junction extends along each arm for the greatest
-of `back + deep - 1` for its marks and `back` for its parts, or zero for empty
-lists. Include every strip of every station through that distance. For a raised
-crossing include the two adjacent low stations for steps, extending the arm by
+of `back + deep - 1` for its arm marks and `back` for its parts, or zero for empty
+lists. Skip `entering` marks on walk-only arms when counting this distance.
+Include every strip of every station through that distance. For a raised arm
+mark include the two adjacent low stations for steps, extending the arm by
 one more station if necessary. Count these extensions from the same edge.
 The edge stays fixed when the extensions are added.
 
+### One crossing on one road
+
+On a single road each `lanes = all` mark is shared. For a center station s and
+depth d, start at s minus the integer part of (d minus 1) divided by 2. Take d
+consecutive stations in written line order. An even depth takes its extra station
+after s. Apply the pattern once, counting from the first offset in written strip
+order. At a bend use the same station numbers and walked offsets as on a straight.
+
+For each shared mark reserve `back` stations on each approach beyond the nearest
+end of its band. Include the entire band and both reserves in the core, enlarging
+the radius until the interval covers them. The first reserved station is the low
+step for a raised band. A shared mark needs no further extension. The two edges
+of the resulting core still start the independent counts for `entering` marks and
+parts. Require enough road on both sides for the core, steps and extensions.
+
+On `mill_lane`, the selected station is 7. With `std_crosswalk`, the crossing
+spans x = 6, 7, 8 at y = -61. Its five lane offsets give paint at z = 5, 7, 9
+on each of those three stations. The one-station reserves are x = 5 and 9.
+There is no second band on either approach.
+
+For `raised_crossing` on a straight 13-wide `std_street` from [0, 64, 7] to
+[15, 64, 7] at [7, 64, 7], the band again spans x = 6, 7, 8. Its two-station
+reserves are x = 4, 5 and x = 9, 10. The lanes at z = 4 through 10 rise to
+y = 65, with paint at z = 4, 5, 7, 8, 10. Put the low-side steps at x = 5
+and 9. The crossing meets the sidewalks at y = 65.
+
 ### Round the corners
 
-Use the drive columns of the named roads, each as a closed unit square. Use the
-union of these squares as the roadway. For a ring add its lane band, stopping
-the arms at the inner curb. Preserve the inner curb and island. Round only the
-spaces between neighboring arms, including the pair across north. A single road
-keeps its own edges. Keep the road's ordinary join rule for the surfaces where
-the bands already overlap.
+Use every column of the travel envelope as a closed unit square. Take their
+union for the rounding boundary. For a ring add its lane band, stopping the
+arms at the inner curb. Preserve the inner curb and island. Require drive
+strips on every ring approach. A single road keeps its own edges.
+
+Use the ordinary join rule where decks overlap. The envelope is a boundary
+for rounding only. Inside it retain the resulting strips, including medians
+and their raised layers, except where an all-lane crossing opens them.
 
 Assign a gap by the direction from the center to the point in question. Use the
 two consecutive arm vectors on either side of that direction in clockwise order.
 An exact tie with an arm vector belongs to the gap immediately clockwise of it.
-For a positive `corner`, roll a disk of that radius through each gap, with its
-interior clear of the roadway. Keep every point the disk's interior can cover
-on that side of the roadway. The remaining gap is the rounded addition to the
-roadway. Equivalently, a point in the gap goes to the roadway if there is no
-disk center at least `corner` from the roadway and strictly less than `corner`
-from the point. This gives the tangent arc between straight edges and works
-with unequal widths and bends. Test column centers. Zero adds no columns.
+Consider only the exterior space between those two arms, including the pair
+across north. For a positive `corner`, roll a disk of that radius through the
+gap with its interior clear of the envelope. Keep every point the disk's
+interior can cover. Add a column to the travel surface if its center is outside
+the envelope in that gap and no disk center at least `corner` from the envelope
+lies strictly less than `corner` from the column center. This gives the tangent
+arc between straight edges and works with unequal widths and bends. Zero adds
+no columns.
 
-Continue the outside edge and walk strips around the new boundary. In each
-gap use the side of the nearer bordering arm, measured to its drive squares.
-Break equal distances by the ordinary road rank and name, then arm order.
-Read the strips from the outside of the last drive strip toward the verge.
+Continue the exterior strips around the new boundary. In each gap use the
+nearer bordering arm, measured to its travel envelope squares. Break equal
+distances by the ordinary road rank and name, then arm order. Give an added
+travel column the use, paint and rise of that arm's outermost travel strip
+on the side facing the gap.
+Read the strips from the outside of that travel strip toward the verge.
 Give them successive bands of their resolved widths, measured outward from
 the rounded roadway, with the outer boundary included. Use the ring's curb
 and sidewalk at the outer ring boundary. Include the added roadway and its
-edge and walk columns in the outline. Leave other ground alone.
+exterior columns in the outline. Leave other ground alone.
+
+For example, run a 21-wide `std_avenue` east along z = 100 through a 13-wide
+`std_street` at x = 100 with `corner = 4`. The avenue's travel envelope spans z = 92 through
+108. Its two seven-column carriageways flank the median at z = 99, 100, 101.
+A disk of radius 4 cannot fit between those carriageways. The three median
+columns are inside the envelope, so rounding leaves their raised planter
+intact on the approaches, for example at x = 110. At x = 100 the crossing
+street's drive strip wins the ordinary join and opens the median there.
 
 Use the smallest core radius at which the joins, rounded corners and their
 outer strips finish inside the core and the arm extensions fit separately.
 To test this, look at the columns where two arms share a deck, or where rounding
-changes the roadway or its outer strips. Include the entire side-connected
+changes the travel surface or its outer strips. Include the entire side-connected
 change touching the meeting. Every such column must be in the core, and every
 named road column it touches must belong to the included intervals. Outside
-the core the extensions must have disjoint columns and a full lane connection
-to their original roads. If a change reaches an edge or extensions overlap,
-increase the radius by one and repeat. Stop if the site or an arm ends before
+the core the extensions must have disjoint columns and a full travel connection
+to their original roads. Require side-connected travel columns from each arm
+through the meeting to every other arm, using walks for a walk-only approach.
+If a change reaches an edge or extensions overlap, increase the radius by one
+and repeat. Stop if the site or an arm ends before
 a fit. For a ring, separate the mouths at the ring itself by increasing
 `radius` in the design if necessary. A larger core alone cannot fix a narrow ring.
 
@@ -744,20 +793,31 @@ drive columns in this order. The half on the near side enters, the other half
 leaves. Skip an unpaired middle column for `entering`. A single drive column
 serves both directions.
 
-Lay the road and corner surfaces first. Apply marks in list order on each arm,
-starting at station `back` and ending at `back + deep - 1`. Count selected
+Lay the road and corner surfaces first. Apply marks in list order. For an arm
+mark, start at station `back` and end at `back + deep - 1`. Count selected
 drive offsets from the near side, starting at zero. Paint when the remainder
 after division by `on + off` is less than `on`. Repeat the same pattern at
 every station. Later paint wins. An all-lane mark opens the curb and median
 between the walks across its full depth. Bring the walks down to the marked
 height there. For `up = 1`, raise the whole crossing including the gaps and
 place the road's step role at each low side. A stop line on entering lanes
-leaves the walks and median intact.
+leaves the walks and median intact. For a raised arm mark, count the low
+stations immediately before and after its band, including the edge at 0 if
+the band starts at 1.
+
+On a walk-only arm skip `entering` marks. Apply an `all` mark across walk
+offsets in the same order and pattern, keeping the surface a walk. Preserve
+the edges and use the same rise and low-side steps for a raised mark. On a
+three-wide `std_path` the offsets -1, 0, 1 are all walk. With `on = 1` and
+`off = 1` the two outside offsets get paint and the middle stays walk.
 
 Place parts after the marks, in arm order and then list order, near before far.
 Use the first walk or edge column outward from the outermost lane on that side
-at the given station. If several columns have the same offset, take the one
-nearest the station, then smaller z and x. Put the origin one block above the
+at the given station. On a walk-only arm use the first exterior edge beyond
+the walk on that side. If there is no such edge, stop with the part and arm.
+An unbordered `std_path` has no place to stand a part outside its walk.
+If several columns have the same offset, take the one nearest the station,
+then smaller z and x. Put the origin one block above the
 finished surface. Turn the kit's forward direction to face the arriving driver,
 using the nearest cardinal direction to the outward vector from the preceding
 station to this station. Check all occupied cells against the site, other

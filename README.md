@@ -258,9 +258,11 @@ compile the design and confirm that the Engine loads the component.
 "$AE_RUNTIME/ae" plan --registry "$REGISTRY_ID" --snapshot "$SNAPSHOT_ID"
 ```
 
-To plan all nine examples in the [type contract](docs/types.md), run
+To check the nine road types and six junction types in the [type contract](docs/types.md), run
 `./gradlew --max-workers=4 typeExamples`. This check also runs during `build`.
-It plans a temporary copy of the fixture with just the types and settings.
+It plans the types and settings in a temporary fixture, then adds the sample road
+and midblock crossing and checks their Inspector members with `ae serve`. The
+combined plan must report `AE3003` for the unsolved road and its dependent junction.
 
 To select another installed site and its captures, set `SITE` to its absolute path.
 
