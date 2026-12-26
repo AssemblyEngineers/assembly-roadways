@@ -634,6 +634,9 @@ outer boundary of each band. The island ends at `radius`. From there add one blo
 of inner curb, `lanes * width` blocks of roadway, one block of outer curb and
 `walk` blocks of sidewalk. A right-hand site circulates counterclockwise looking
 down with north at the top. A left-hand site circulates clockwise.
+The roadway and both curbs are flush with the deck. The sidewalk and
+splitters rise one block, using their roles at both heights. A square
+uses the larger absolute displacement for the core as well as the bands.
 
 Open the outer curb and walk at each mouth across its arriving and leaving lanes.
 Center a splitter on the road's zero offset, with an even width taking the extra
@@ -641,7 +644,9 @@ column on the arriving side. It runs from the outer curb to the outside edge of
 the sidewalk, including both. Leave a lane on each side. The inner curb and the
 ring itself stay continuous. If mouths cannot fit separately or the ring fails
 to connect the lanes, stop and report the least radius that fits the roads with
-the other settings fixed. If none fits, name the obstruction.
+the other settings fixed. Try successive larger radii through the first
+fit. A later radius can change the stations at a mouth. If none fits,
+name the obstruction.
 
 ### Island strips
 

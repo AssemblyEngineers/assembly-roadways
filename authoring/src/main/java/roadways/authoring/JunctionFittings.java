@@ -41,7 +41,7 @@ final class JunctionFittings {
   }
 
   /// The current support and heading come from members alone. A peer cannot see the kit model.
-  record Request(Name name, Position origin, int turn) {
+  record Request(Name name, Position origin, int turn, boolean island) {
     boolean matches(JunctionDetail.Fitting fitting) {
       return name.equals(fitting.name())
           && origin.equals(fitting.origin())
@@ -51,6 +51,11 @@ final class JunctionFittings {
 
   static List<Request> requests(JunctionOutline outline, JunctionLimit limit) {
     var requests = new ArrayList<Request>();
+    var ring = outline.style().ring();
+    if (ring != null && ring.centerPart().isPresent()) {
+      limit.fittings(1);
+      requests.add(center(outline, limit, ring.centerPart().orElseThrow()));
+    }
     for (var arm : outline.arms()) {
       boolean nearRight = (arm.direction() < 0) == (outline.style().driveOn() == 0);
       for (var fitting : outline.style().parts()) {
@@ -67,9 +72,21 @@ final class JunctionFittings {
     return requests;
   }
 
+  /// The center part faces forward and stands on the finished height of the innermost strip.
+  private static Request center(JunctionOutline outline, JunctionLimit limit, Name part) {
+    var center = outline.center();
+    for (var column : outline.columns()) {
+      limit.poll();
+      if (column.at().equals(center)) {
+        return new Request(part, new Position(center.x(), column.top() + 1, center.z()), 0, true);
+      }
+    }
+    throw fail(outline, part, center, "has no supporting column on the island");
+  }
+
   /// Order matters for diagnostics. Check and place each instance in arm and declaration order.
   RoadPlacement place() {
-    if (outline.style().parts().isEmpty()) {
+    if (!outline.style().hasParts()) {
       return new RoadPlacement(outline.columns(), parts);
     }
     for (var column : outline.columns()) {
@@ -94,7 +111,7 @@ final class JunctionFittings {
     var before = road.stations().get(arm.station(fitting.back() - 1));
     var base = base(outline, limit, arm, station, right, fitting.part());
     var origin = new Position(base.at().x(), base.top() + 1, base.at().z());
-    return new Request(fitting.part(), origin, turn(before, at));
+    return new Request(fitting.part(), origin, turn(before, at), false);
   }
 
   private void place(Request request) {
@@ -112,6 +129,11 @@ final class JunctionFittings {
       var cell =
           new JunctionDetail.Fitting(
               request.name(), origin, turn, entry.getKey(), new Name(paint.tag()));
+      var ring = outline.style().ring();
+      if (request.island()
+          && ring.distance(outline.center(), cell.at()) > ring.innerRadius() * ring.innerRadius()) {
+        throw fail(outline, request.name(), cell.at(), "extends beyond the innermost island strip");
+      }
       add(cell, paint);
     }
     stamps.add(new Form.Stamp(new Anchor.At(origin), turn, model));

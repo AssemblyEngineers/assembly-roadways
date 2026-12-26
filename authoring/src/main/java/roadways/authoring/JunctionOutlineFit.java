@@ -29,6 +29,7 @@ final class JunctionOutlineFit {
   private final Map<Position, List<Column>> decks = new LinkedHashMap<>();
   private final long corner;
   private final Map<Position, Column> winners = new HashMap<>();
+  private JunctionRingLayout layout;
 
   JunctionOutlineFit(
       Name junction,
@@ -64,9 +65,68 @@ final class JunctionOutlineFit {
 
   /// The station edge and the gap directions must be recalculated whenever the core grows.
   JunctionOutline lay() {
+    var ring = style.ring();
+    if (ring == null) {
+      return fit(0);
+    }
+    if (!ring.square() && ring.laneWidth() == 1) {
+      // Each axial tip has no lane neighbor when the circular band is one block wide.
+      throw JunctionOutline.stop(
+          junction, center, "A one-block round lane cannot connect by faces at any radius.");
+    }
+    checkSplitter(ring);
+    String failure = null;
+    for (long trial = ring.radius(); ; trial++) {
+      limit.poll();
+      try {
+        var candidate = ring.withRadius(trial);
+        layout = new JunctionRingLayout(candidate, meeting, style.driveOn(), site, limit);
+        var outline = fit(candidate.outerRadius());
+        if (trial == ring.radius()) {
+          return outline;
+        }
+      } catch (JunctionRingLayout.NoFit blocked) {
+        if (failure == null) {
+          failure = blocked.getMessage();
+        }
+        continue;
+      }
+      throw JunctionOutline.stop(
+          junction, center, failure + " The least fitting ring radius is " + trial + " blocks.");
+    }
+  }
+
+  /// Even allowing either arm direction, there must be a drive offset beyond the splitter. Use the
+  /// actual walked bands so a tapered section cannot hide a wider approach.
+  private void checkSplitter(JunctionRing ring) {
+    if (ring.splitter() == 0) {
+      return;
+    }
+    for (var approach : meeting.approaches()) {
+      var road = approach.road().deck();
+      long first = 0;
+      long last = 0;
+      for (var column : road.columns()) {
+        limit.poll();
+        if (column.strip().use() == RoadDeck.Use.DRIVE) {
+          first = Math.min(first, column.offset());
+          last = Math.max(last, column.offset());
+        }
+      }
+      long shortSide = (ring.splitter() - 1) / 2;
+      if (-first <= shortSide
+          || last <= shortSide
+          || Math.max(-first, last) <= ring.splitter() / 2) {
+        throw fail(road, center, "has no room for lanes beside the splitter");
+      }
+    }
+  }
+
+  private JunctionOutline fit(long outerRadius) {
     var extensions = new JunctionExtensions(style, meeting, limit);
-    long radius = extensions.initialRadius();
+    long radius = Math.max(outerRadius, extensions.initialRadius());
     JunctionCorner rounding = null;
+    int armCount = 0;
     while (true) {
       limit.poll();
       var intervals = new LinkedHashMap<RoadDeck, Interval>();
@@ -78,13 +138,17 @@ final class JunctionOutlineFit {
       }
       arms.sort(this::compare);
       // Establish that the arms fit before constructing a potentially large corner.
-      if (rounding == null) {
-        rounding = new JunctionCorner(meeting, corner, winners, limit);
+      if (rounding == null || layout != null && arms.size() != armCount) {
+        if (layout != null) {
+          layout.open(arms);
+          armCount = arms.size();
+        }
+        rounding = new JunctionCorner(meeting, corner, winners, limit, layout);
       }
       long trial = radius;
       var changes =
           joinsFit(intervals) ? rounding.changes(arms, at -> fits(at, trial, intervals)) : null;
-      if (changes != null && extensions.extend(arms, intervals, decks)) {
+      if (changes != null && coversRing(intervals) && extensions.extend(arms, intervals, decks)) {
         var surface = surface(intervals, changes, arms);
         if (surface == null) {
           radius++;
@@ -96,6 +160,26 @@ final class JunctionOutlineFit {
       }
       radius++;
     }
+  }
+
+  /// On a slant a station just outside the core can still own a column inside the ring.
+  private boolean coversRing(Map<RoadDeck, Interval> intervals) {
+    if (layout != null) {
+      for (var at : layout.bands().keySet()) {
+        limit.poll();
+        if (!included(at, intervals)) {
+          return false;
+        }
+        if (layout.hasSplitter() && layout.mouth(at) != null) {
+          for (var side : JunctionOutline.sides(at)) {
+            if (!included(side, intervals)) {
+              return false;
+            }
+          }
+        }
+      }
+    }
+    return true;
   }
 
   /// An interval may have one continuation at a road end. A second visit to the core would give the
@@ -160,7 +244,9 @@ final class JunctionOutlineFit {
   }
 
   private boolean inside(Position at, long radius) {
-    return JunctionOutline.distance(center, at) <= radius * radius;
+    var ring = style.ring();
+    long distance = ring == null ? JunctionOutline.distance(center, at) : ring.distance(center, at);
+    return distance <= radius * radius;
   }
 
   record Interval(RoadDeck road, int first, int last) {
@@ -211,6 +297,9 @@ final class JunctionOutlineFit {
   private boolean joinsFit(Map<RoadDeck, Interval> intervals) {
     for (var at : meeting.contact()) {
       limit.poll();
+      if (layout != null && layout.bands().containsKey(at)) {
+        continue;
+      }
       if (decks.getOrDefault(at, List.of()).size() > 1 && !free(at, intervals)) {
         return false;
       }
@@ -259,6 +348,11 @@ final class JunctionOutlineFit {
   private Map<Position, Column> surface(
       Map<RoadDeck, Interval> intervals, Map<Position, Column> changes, List<Arm> arms) {
     var surface = new LinkedHashMap<Position, Column>();
+    if (layout != null) {
+      surface.putAll(layout.bands());
+    }
+    surface.putAll(changes);
+    limit.columns(surface.size());
     for (var entry : decks.entrySet()) {
       limit.poll();
       var candidates = entry.getValue();
@@ -273,16 +367,18 @@ final class JunctionOutlineFit {
           throw fail(column.road(), column.at(), "crosses the outline again beyond an arm");
         }
       }
-      if (!changes.containsKey(entry.getKey())) {
-        limit.columns(surface.size() + changes.size() + 1);
+      if (!surface.containsKey(entry.getKey())) {
+        limit.columns(surface.size() + 1);
         surface.put(entry.getKey(), candidates.stream().min(WINNER).orElseThrow());
       }
     }
-    surface.putAll(changes);
     if (!new JunctionMarks(style, meeting, limit).paint(arms, surface)) {
       return null;
     }
     checkSurface(surface);
+    if (layout != null) {
+      layout.check(arms, surface);
+    }
     limit.layers(surface.values());
     return surface;
   }
@@ -297,6 +393,9 @@ final class JunctionOutlineFit {
         throw fail(column.road(), at, "raises a strip outside the site");
       }
       checkStep(column, surface);
+      if (layout != null && layout.lane(at) && surface.get(at).top() != center.y()) {
+        throw new JunctionRingLayout.NoFit("The circulating lane at " + at + " would step.");
+      }
       if (surface.get(at).top() > site.max().y()) {
         throw fail(column.road(), at, "raises a step outside the site");
       }

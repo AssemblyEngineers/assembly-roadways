@@ -54,19 +54,6 @@ record JunctionSpec(Name name, Position at, List<Name> roads, long corner, Junct
           "Write exactly three coordinates in at, in x, y, z order.");
     }
     var at = new Position(coordinates.get(0), coordinates.get(1), coordinates.get(2));
-    for (String field : List.of("ring", "island")) {
-      Name member = new Name(field);
-      if (type.has(member) && type.count(member) != 0) {
-        throw new Refusal(
-            new StopSubject(type.name(), member),
-            at,
-            "Junction "
-                + junction.name().text()
-                + " cannot use "
-                + field
-                + " until ring junctions are supported.");
-      }
-    }
     long corner = type.has(CORNER) ? type.integer(CORNER) : 0;
     if (corner < 0 || corner > RoadLine.MAX_RADIUS) {
       throw new Refusal(

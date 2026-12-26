@@ -190,7 +190,16 @@ final class JunctionOutline {
     }
 
     var named = members(junction, at, roads, active);
-    var meeting = JunctionOutlineMeeting.find(junction, at, named, corner, limit);
+    var ring = style.ring();
+    if (ring != null
+        && (named.size() < 2
+            || named.stream().anyMatch(road -> road.travel() != RoadDeck.Use.DRIVE))) {
+      throw new Refusal(
+          new StopSubject(junction, MEMBERS),
+          at,
+          "A ring needs more than one road and drive strips on every arm.");
+    }
+    var meeting = JunctionOutlineMeeting.find(junction, at, named, corner, limit, ring);
     var outline = new JunctionOutlineFit(junction, meeting, corner, site, limit, style).lay();
     outline.checkNeighbors(active, roads, clearance, limit);
     return outline;

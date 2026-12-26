@@ -155,7 +155,7 @@ final class RoadHandover {
       return;
     }
     for (var outline : meetings.junctions().values()) {
-      if (!outline.name().equals(road) && !outline.style().parts().isEmpty()) {
+      if (!outline.name().equals(road) && outline.style().hasParts()) {
         var limit = new JunctionLimit(outline.name(), outline.center(), cancelled);
         var affected = new TreeSet<Position>(GroundWire.ORDER);
         for (var at : relevant) {

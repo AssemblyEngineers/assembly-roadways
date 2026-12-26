@@ -61,8 +61,7 @@ final class JunctionOutlineConnection {
       var first = travel.iterator().next();
       var connected = reach(first);
       if (connected.isEmpty()) {
-        throw JunctionOutline.stop(
-            junction, first, "The travel surface at " + first + " cannot reach any arm.");
+        throw failure(first, "The travel surface at " + first + " cannot reach any arm.");
       }
       for (var arm : connected) {
         connections.computeIfAbsent(arm, _ -> new HashSet<>()).addAll(connected);
@@ -72,8 +71,7 @@ final class JunctionOutlineConnection {
       var connected = connections.getOrDefault(arm, Set.of());
       for (var other : outline.arms()) {
         if (!connected.contains(other)) {
-          throw JunctionOutline.stop(
-              junction,
+          throw failure(
               arm.exit(),
               "Road "
                   + arm.road().name().text()
@@ -120,8 +118,7 @@ final class JunctionOutlineConnection {
         }
       }
       if (expected && !open) {
-        throw JunctionOutline.stop(
-            junction,
+        throw failure(
             at,
             "The travel surface on road "
                 + arm.road().name().text()
@@ -130,6 +127,13 @@ final class JunctionOutlineConnection {
                 + ".");
       }
     }
+  }
+
+  private RoadDeck.Refusal failure(Position at, String reason) {
+    if (outline.style().ring() != null) {
+      throw new JunctionRingLayout.NoFit(reason);
+    }
+    return JunctionOutline.stop(junction, at, reason);
   }
 
   private Set<Arm> reach(Position first) {
