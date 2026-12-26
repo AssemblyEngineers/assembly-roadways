@@ -1,5 +1,6 @@
 package roadways.authoring;
 
+import earthworks.authoring.Formation;
 import earthworks.authoring.NaturalGround;
 import earthworks.authoring.VanillaTraits;
 import java.util.ArrayList;
@@ -8,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
+import org.assemblyengine.authoring.api.Builder;
 import org.assemblyengine.authoring.api.Lowered;
 import org.assemblyengine.authoring.api.LoweredCell;
 import org.assemblyengine.authoring.api.LoweringRefused;
@@ -29,22 +31,41 @@ final class RoadCheck {
   private final Problem problem;
   private final Map<Position, LoweredCell> cells;
   private final List<Stop> stops = new ArrayList<>();
+  private final NaturalGround natural;
+  private final List<Name> fitted;
+  private final Map<Position, Formation.Row> pins = new LinkedHashMap<>();
 
-  private RoadCheck(Problem problem, Lowered lowered) {
+  private RoadCheck(Problem problem, Lowered lowered, List<Formation.Row> rows) {
     this.problem = problem;
     cells = lowered.cells();
+    natural = NaturalGround.read(problem);
+    fitted = problem.namedBy(new Name("fits"));
+    for (var row : rows) {
+      pins.put(new Position(row.x(), 0, row.z()), row);
+    }
+  }
+
+  /// Check a road that asks for no fitted cuts.
+  static List<Stop> check(
+      Problem problem,
+      List<Form> forms,
+      Map<Position, BlockState> previousTargets,
+      Map<Position, BlockState> declaredWaterChanges) {
+    return check(problem, forms, previousTargets, declaredWaterChanges, List.of());
   }
 
   /// Lower the complete road, including clears and restorations, in lowerer order. Give the
   /// equivalent unguarded forms since Problem.lower reads no ground. Previous targets are only this
   /// road's verified, accepted writes. A water declaration gives the exact intended final state at
   /// a cell with an explicit water change. Ordinary roads have no such declarations. Return the
-  /// first stop for each failed row, or an empty list when the road passes.
+  /// first stop for each failed row, or an empty list when the road passes. Only rows decoded from
+  /// the finished formation can reserve clearance for a fitted earthwork to cut.
   static List<Stop> check(
       Problem problem,
       List<Form> forms,
       Map<Position, BlockState> previousTargets,
-      Map<Position, BlockState> declaredWaterChanges) {
+      Map<Position, BlockState> declaredWaterChanges,
+      List<Formation.Row> rows) {
     var result = problem.lower(forms);
     if (result instanceof LoweringRefused refused) {
       var road = problem.element();
@@ -56,7 +77,7 @@ final class RoadCheck {
       return List.of(new Stop(reason, new Box(first, first), new StopSubject(road.name(), LINE)));
     }
 
-    var check = new RoadCheck(problem, (Lowered) result);
+    var check = new RoadCheck(problem, (Lowered) result, rows);
     var lanes = new RoadLanes(problem, check.cells);
     check.connected(lanes);
     check.steps(lanes.tops());
@@ -115,7 +136,7 @@ final class RoadCheck {
         if (state == null) {
           return;
         }
-        if (!air(state)) {
+        if (!air(state) && (cell != null || !fittedCut(at, state))) {
           stop(
               at,
               TYPE,
@@ -126,6 +147,35 @@ final class RoadCheck {
         }
       }
     }
+  }
+
+  /// A fitted earthwork solves after its road. Only a pin covering this block can ask for a cut.
+  /// The earthwork checks its own areas when it solves.
+  private boolean fittedCut(Position at, BlockState state) {
+    if (fitted.isEmpty() || !dryGround(state)) {
+      return false;
+    }
+    var pin = pins.get(new Position(at.x(), 0, at.z()));
+    if (pin == null || at.y() <= pin.topY() || at.y() - pin.topY() > pin.clearAbove()) {
+      return false;
+    }
+    if (problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z())) {
+      return false;
+    }
+
+    var position = List.of(at);
+    var builder = problem.builders(position).get(at);
+    return builder == null ? !problem.ownBlocks(position).contains(at) : fits(builder);
+  }
+
+  private boolean fits(Builder builder) {
+    return builder != null && builder.followsTarget() && fitted.contains(builder.element());
+  }
+
+  private boolean dryGround(BlockState state) {
+    var kind = natural.kindOf(state);
+    return (kind == NaturalGround.Kind.SOIL || kind == NaturalGround.Kind.ROCK)
+        && waterLevel(state) == null;
   }
 
   /// Compare exact states first. Asking about changed cells only avoids claiming an adopted block.
@@ -160,7 +210,8 @@ final class RoadCheck {
     water(changed, declaredWaterChanges);
   }
 
-  /// An indexed foreign builder takes precedence over both the natural block list and old records.
+  /// An indexed foreign builder takes precedence over old records. A fitted earthwork can yield its
+  /// soil or rock to the road that it follows.
   private void ownership(Map<Position, BlockState> changed, Map<Position, BlockState> previous) {
     if (changed.isEmpty()) {
       return;
@@ -169,16 +220,16 @@ final class RoadCheck {
     var positions = List.copyOf(changed.keySet());
     var builders = problem.builders(positions);
     var own = problem.ownBlocks(positions);
-    var natural = NaturalGround.read(problem);
     for (var entry : changed.entrySet()) {
       var at = entry.getKey();
       var before = entry.getValue();
-      if (builders.containsKey(at)) {
+      var builder = builders.get(at);
+      if (builder != null && !(fits(builder) && dryGround(before))) {
         stop(
             at,
             LINE,
             "The road would change a block built by "
-                + builders.get(at).element().text()
+                + builder.element().text()
                 + ". Move the line or narrow the road to leave it in place.");
         return;
       }
