@@ -497,6 +497,7 @@ from a private archive of the pinned commit. Ignored jars in the source checkout
 ```sh
 engine=/absolute/path/to/assembly-engine
 python3 -B tests/gate.py run --engine "$engine" --case markers
+python3 -B tests/gate.py run --engine "$engine" --case roads --leave-up
 ```
 
 The gate rebuilds `fixtureSite` and uses a private copy with a fresh registry, snapshots
@@ -507,21 +508,46 @@ The server uses the pinned image in `tests/gate_sandbox.py` and publishes only
 `127.0.0.1:25610` for the game and `127.0.0.1:25611` for sync. A name, port or sandbox
 directory collision stops the run. Only Engine apply and rollback edit blocks.
 
-The first plan places two stones. Each survey must then report its own stone through
-`ownBlocks` and its neighbor through `Problem.builders`. The next plan clears the first
+Run one case at a time. The marker case's first plan places two stones. Each survey must
+then report its own stone through `ownBlocks` and its neighbor through `Problem.builders`.
+The next plan clears the first
 stone and places it on the other side of the second. After each apply and rollback the
 gate waits for game ticks and compares every cell of the captured chunk, including
 water and waterlogged blocks. It rolls back the receipts in reverse order and checks the
 whole area against the start.
 
+The [roads case](tests/gate_cases/roads.json) starts on flat ground at y = 64. It
+captures 36 chunks, x = 0 through 143 and z = 0 through 63. The first plan builds a
+13-wide `std_street` around a radius 12 bend, a fitting earthwork and five straight
+examples. The second moves the street 46 blocks east. Each solve runs twice on the
+same capture and design before the gate accepts the second offer. It checks the
+offers' fingerprints and compares the staged files byte for byte, including the stores.
+
+After each apply the gate checks the receipt, the full capture and the water diff. It
+measures the street's lane continuity, slab steps, cut and fill, and checks the five
+level surfaces. On the move it compares every height of the old street columns with
+the initial capture. It solves twice again against the built world and requires
+a plan with no writes. The formations and host projections must stay stable across
+the first apply. The moved street can retire restored ground claims on the second.
+The only allowed findings are `AE5007 nothing_written` for the five unchanged examples
+on the move and all seven elements on the settled plans.
+
 Each run prints the path to `build/gate/runs/<id>/result.json`. The file records pins,
 component digests, plans, receipts, snapshot IDs, surveys, cell differences and water
 changes. Add `--wrong` to expect water in a dry corner outside the plan. This run must
-fail with a difference at `[15, -59, 15]` and still restore the world.
+fail with a difference at `[15, -59, 15]` for markers or `[143, 65, 63]` for roads
+and still restore the world. The road result also records both job IDs and file hashes
+for each repeated solve, the measured surfaces and the settled plans.
 
 Add `--leave-up` to visit the final build in spectator mode. The command prints the
 address and camera positions. The result stays `rollback_pending` until you finish
 from the same checkout with the same runtime.
+
+For the road walk, start at the low end near `52 61 13` and follow the white line
+east and around the bend to `82 67 43`. Look at the slab transitions, the sidewalk
+and the earthwork where the street leaves the cut. Visit the five level strips to
+the east, from the brick path in the north to the avenue with its green median in
+the south.
 
 ```sh
 python3 -B tests/gate.py down
