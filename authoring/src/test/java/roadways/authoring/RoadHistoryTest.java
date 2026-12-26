@@ -24,6 +24,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BiFunction;
 import java.util.zip.CRC32;
+import org.assemblyengine.authoring.api.Job;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.SnapshotWorld;
 import org.assemblyengine.authoring.api.StoreFile;
@@ -873,6 +874,9 @@ final class RoadHistoryTest {
     var inputs = RoadForms.inputs(element());
     var host = Solved.read(files.get("solved"), StructureRoles.ALL, inputs, files.get("formation"));
     var solved = SolvedWriter.write(1, inputs, pins, host.line(), host.cells());
+    var ground = open().peerGround();
+    var job = view(Job.class, (method, args) -> method.equals("cancelled") ? false : null);
+    ground.survey(deck, job);
     var detail =
         RoadDetail.read(
             RoadWriter.write(
@@ -881,7 +885,7 @@ final class RoadHistoryTest {
                 RoadFiles.settings(0, 6, 8, 4),
                 solved,
                 pins,
-                Map.of(FIRST, DRY, SECOND, DRY),
+                ground,
                 writes,
                 claims,
                 List.of(new Name("curb"))));
@@ -1213,7 +1217,10 @@ final class RoadHistoryTest {
                   case "bounds" -> bounds;
                   case "protections" -> List.of();
                   case "world" -> view(SnapshotWorld.class, this::world);
-                  case "setting" -> view(Setting.class, (key, values) -> false);
+                  case "setting" ->
+                      view(
+                          Setting.class,
+                          (key, values) -> key.equals("integerOrDefault") ? 4L : false);
                   case "defaultBlockState" ->
                       Optional.of(new BlockState((String) args[0], Map.of()));
                   case "storeFile" -> Optional.ofNullable(files.get(((StoreName) args[0]).path()));
