@@ -1,6 +1,7 @@
 package roadways.authoring;
 
 import earthworks.authoring.Formation;
+import earthworks.authoring.VanillaTraits;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -111,6 +112,31 @@ final class HandoverCheck {
     return replacesLowerHalf(new Position(at.x(), at.y() - 1, at.z()), original);
   }
 
+  /// A keeper owes the upper half while this road's solid deck occupies the matching lower half.
+  /// The lower ground record can predate the captured deck, so use its verified original.
+  boolean owedUpperHalf(Position at, BlockState upper) {
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var placement = cells.get(below);
+    var lower = witnesses.get(below);
+    return lower != null
+        && !lower.retired()
+        && meeting.roadExists(lower.keeper())
+        && plantPair(upper, lower.original())
+        && meeting.writesDeck(below)
+        && placement != null
+        && placement.part().isPresent()
+        && RoadLanes.bearing(placement.state());
+  }
+
+  private static boolean plantPair(BlockState upper, BlockState lower) {
+    return VanillaTraits.foliage().contains(upper.block())
+        && RoadCheck.waterLevel(upper) == null
+        && "upper".equals(upper.properties().get("half"))
+        && lower.block().equals(upper.block())
+        && "lower".equals(lower.properties().get("half"))
+        && RoadCheck.waterLevel(lower) == null;
+  }
+
   /// The lower block must still be part of this road's winning deck. Its ground record can belong
   /// to a different keeper when the lower block passed between roads.
   private boolean replacesLowerHalf(Position below, BlockState upper) {
@@ -213,15 +239,31 @@ final class HandoverCheck {
     }
     return restores(at, cells.get(at))
         && (provesBuilder(at, before, witness, builder)
-            || builder == null && priorClear(witness, before));
+            || builder == null && priorClear(at, witness, before));
   }
 
   /// An indexed clear can leave no builder on air. Only its keeper may restore the original over
   /// the exact cleared state. A pending debt may have no current writer.
-  private boolean priorClear(RoadMeeting.Witness witness, BlockState before) {
+  private boolean priorClear(Position at, RoadMeeting.Witness witness, BlockState before) {
     return RoadCheck.air(before)
         && before.equals(witness.target())
-        && (witness.writer() == null || road.equals(witness.writer()));
+        && (witness.writer() == null || road.equals(witness.writer()) || pairedClear(at, witness));
+  }
+
+  /// The last writer cleared the upper half when it covered the lower one. Only the keeper
+  /// returning both originals together can use that writer's clear without a live air builder.
+  private boolean pairedClear(Position at, RoadMeeting.Witness upper) {
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var lower = witnesses.get(below);
+    var restoration = cells.get(below);
+    return meeting.roadExists(upper.writer())
+        && lower != null
+        && upper.writer().equals(lower.writer())
+        && plantPair(upper.original(), lower.original())
+        && cells.get(at).state().equals(upper.original())
+        && restoration != null
+        && restoration.state().equals(lower.original())
+        && restores(below, restoration);
   }
 
   /// Another keeper can take back its old railing after this road solves. The actual owner must

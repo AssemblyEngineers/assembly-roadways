@@ -925,23 +925,29 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.build(path)
         self.assertEqual(read(self.capture(), (40, 65, 34))["block"], "minecraft:gray_concrete")
 
+    def test_shared_plant_clear_returns_to_first_keeper(self):
+        self.return_shared_plant("std_lane", ["west"])
+
     def test_raised_rail_and_plant_are_returned_by_the_first_keeper(self):
         (self.site / "border.ae").write_text(
             "road_type border { strips = ["
             "{ name = rail use = edge width = 1 up = 1 paint = railing }, "
             "{ name = lane use = drive paint = asphalt }, "
             "{ name = path use = walk width = 1 up = 1 paint = sidewalk }] }\n")
+        self.return_shared_plant("border", [])
+
+    def return_shared_plant(self, kind, warnings):
         capture = self.capture()
         put(capture, (40, 65, 37), "tall_grass", half="lower")
         put(capture, (40, 66, 37), "tall_grass", half="upper")
         self.save(capture)
-        self.road([[16, 65, 40], [64, 65, 40]], 7, "border", name="west")
+        self.road([[16, 65, 40], [64, 65, 40]], 7, kind, name="west")
         self.solve("west")
         self.build(self.plan())
         self.road([[40, 65, 12], [40, 65, 40]])
         self.solve()
         self.solve("west")
-        self.build(self.plan())
+        self.build(self.plan(warnings))
         self.assertEqual(read(self.capture(), (40, 66, 37))["block"], "minecraft:air")
         self.road([], name="west", extra="remove = yes")
         self.road([], extra="remove = yes")

@@ -2479,6 +2479,69 @@ class RoadCheckTest {
   }
 
   @Test
+  void aKeeperCanLeaveAnAlreadyCutOriginalOpenAfterApply() {
+    var upper = above(MIDDLE, 1);
+    var road = new Name("road");
+    var original = new BlockState("minecraft:grass_block", Map.of("snowy", "false"));
+    crossing("avenue", 0, 1, 0, 64);
+    report("avenue");
+    parts.remove(MIDDLE);
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(
+            road, road, original, WALL, original, WALL, null, null, null, true));
+    stopped("blocks the lane", upper, "type");
+
+    fitted = List.of(new Name("grading"));
+    passes();
+    capture.put(upper, WALL);
+    stopped("blocks the lane", upper, "type");
+    capture.remove(upper);
+
+    report("road");
+    rank = 2;
+    parts.put(MIDDLE, PAVING);
+    stopped("blocks the lane", upper, "type");
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    passes();
+    rows = List.of(new Formation.Row(2, 7, 63, 1, 0));
+    stopped("blocks the lane", upper, "type");
+  }
+
+  @Test
+  void anIncomingLaneKeepsAnUpperPlantOwedOnlyOverItsCoveredLowerHalf() {
+    var street = builtStreet();
+    var upper = above(MIDDLE, 1);
+    var plant = new BlockState("minecraft:tall_grass", Map.of("half", "upper"));
+    var lower = new BlockState("minecraft:tall_grass", Map.of("half", "lower"));
+    capture.put(upper, WALL);
+    builders.put(upper, new Builder(street, false));
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(street, street, plant, WALL, plant, WALL, null, null, null, true));
+    stopped("blocks the lane", upper, "type");
+
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(street, street, lower, WALL, lower, WALL, null, null, null, false));
+    passes();
+    builders.put(upper, new Builder(new Name("house"), false));
+    stopped("blocks the lane", upper, "type");
+    builders.remove(upper);
+    stopped("blocks the lane", upper, "type");
+    capture.remove(upper);
+    passes();
+
+    witnesses.put(MIDDLE, held("street", "street", WALL, false));
+    stopped("blocks the lane", upper, "type");
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(street, street, lower, WALL, lower, WALL, null, null, null, false));
+    parts.remove(MIDDLE);
+    stopped("gap or the wrong surface", MIDDLE, "line");
+  }
+
+  @Test
   void theKeeperChecksTheWinningLaneEvenWhenItsOwnStripIsASidewalk() {
     var upper = above(MIDDLE, 1);
     crossing("avenue", 0, 1, 0, 64);
@@ -2670,6 +2733,59 @@ class RoadCheckTest {
     parts.clear();
     clears.add(new Form.Clear(new Box(MIDDLE, MIDDLE)));
     passes();
+  }
+
+  @Test
+  void aDepartingKeeperRestoresBothHalvesOverTheLastWritersClear() {
+    remove = true;
+    corners = List.of();
+    reported = List.of();
+    parts.clear();
+    crossing("lane", 0, 1, 0, 64);
+    var lane = new Name("lane");
+    removedPeers.add(lane);
+    var road = new Name("road");
+    var upper = above(MIDDLE, 1);
+    var top = new BlockState("minecraft:tall_grass", Map.of("half", "upper"));
+    var bottom = new BlockState("minecraft:tall_grass", Map.of("half", "lower"));
+    var earth = new Role(new RoleName("roadways:earth"), SpatialClass.EARTH, Scope.UNSCOPED);
+    parts.put(MIDDLE, Part.earth(earth, "restore", bottom, Firmness.YIELDING));
+    parts.put(upper, Part.earth(earth, "restore", top, Firmness.YIELDING));
+    claims =
+        List.of(
+            claim(MIDDLE, bottom, Formation.Holding.GIVING_BACK),
+            claim(upper, top, Formation.Holding.GIVING_BACK));
+    capture.put(MIDDLE, WALL);
+    builders.put(MIDDLE, new Builder(lane, false));
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(road, lane, bottom, WALL, bottom, WALL, null, null, null, true));
+    witnesses.put(
+        upper, new RoadMeeting.Witness(road, lane, top, AIR, top, AIR, null, null, null, true));
+    passes();
+
+    capture.put(upper, block("cave_air"));
+    stopped("Cannot verify", upper, "line");
+    capture.remove(upper);
+    builders.put(upper, new Builder(new Name("house"), false));
+    stopped("built by house", upper, "line");
+    builders.remove(upper);
+    var restoration = parts.remove(MIDDLE);
+    stopped("Cannot verify", upper, "line");
+    parts.put(MIDDLE, restoration);
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(road, road, bottom, WALL, bottom, WALL, null, null, null, true));
+    own = Set.of(MIDDLE);
+    builders.remove(MIDDLE);
+    stopped("Cannot verify", upper, "line");
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(road, lane, bottom, WALL, bottom, WALL, null, null, null, true));
+    own = Set.of();
+    builders.put(MIDDLE, new Builder(lane, false));
+    peerRoads.clear();
+    stopped("built by lane", MIDDLE, "line");
   }
 
   @Test

@@ -388,7 +388,7 @@ final class RoadChanges {
     if (handover.transferred(at, before)) {
       return;
     }
-    if (clearedByKeeper(write, witness)) {
+    if (clearedByKeeper(at, write, witness)) {
       return;
     }
     if (!full.fillAllows(before.block()) || witness != null && !witness.original().equals(before)) {
@@ -404,15 +404,35 @@ final class RoadChanges {
 
   /// Air carries no build record after a clear. Only its keeper can return the exact original over
   /// that saved clear. A continuing owed clear already matches the target above.
-  private boolean clearedByKeeper(Write write, RoadMeeting.Witness witness) {
+  private boolean clearedByKeeper(Position at, Write write, RoadMeeting.Witness witness) {
     return witness != null
         && witness.keeper().equals(problem.element().name())
-        && (witness.writer() == null || witness.writer().equals(problem.element().name()))
         && witness.retired()
         && write.action() == 2
         && write.predecessor().equals(AIR)
         && witness.target().equals(AIR)
-        && write.target().equals(witness.original());
+        && write.target().equals(witness.original())
+        && (witness.writer() == null
+            || witness.writer().equals(problem.element().name())
+            || clearedTogether(at, witness));
+  }
+
+  /// A different road can have kept the top half clear while it laid the lower half. Require the
+  /// same keeper and last writer at both elevations and the simultaneous paired restoration.
+  private boolean clearedTogether(Position at, RoadMeeting.Witness upper) {
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var lower = handover.witnesses().get(below);
+    var restore = writes.get(below);
+    return lower != null
+        && lower.retired()
+        && upper.keeper().equals(lower.keeper())
+        && upper.writer().equals(lower.writer())
+        && upper.original().block().equals(lower.original().block())
+        && upper.original().property("half", "").equals("upper")
+        && lower.original().property("half", "").equals("lower")
+        && restore != null
+        && restore.action() == 2
+        && restore.target().equals(lower.original());
   }
 
   private Refusal stop(Position at, String reason) {

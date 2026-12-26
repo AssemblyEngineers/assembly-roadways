@@ -254,24 +254,23 @@ final class RoadCheck {
   /// independently checks its exact row before allowing this original to return.
   private boolean keeperLeavesRoom(Position at, BlockState original, Position base, boolean local) {
     var cell = cells.get(at);
+    boolean cut = dryGround(original) && !fitted.isEmpty() && (!local || pinsClearance(at, base));
     if (cell == null) {
       var claim = claimAt(at);
       var before = observe(at);
       return before != null
           && air(before)
-          && (air(original) || claim != null && claim.holding() == Formation.Holding.OWED);
+          && (air(original) || cut || claim != null && claim.holding() == Formation.Holding.OWED);
     }
-    return air(cell.state())
-        || yieldingRestoration(at, cell)
-            && dryGround(original)
-            && !fitted.isEmpty()
-            && (!local || pinsClearance(at, base));
+    return air(cell.state()) || cut && yieldingRestoration(at, cell);
   }
 
   /// Check the captured obstruction as well as the original. A fit must cut through the latter,
   /// even if the keeper has already cleared the old block.
   private boolean foreignLeavesRoom(Position at, BlockState original, Position base) {
-    if (!air(original) && (fitted.isEmpty() || !dryGround(original) || !pinsClearance(at, base))) {
+    if (!air(original)
+        && !handover.owedUpperHalf(at, original)
+        && (fitted.isEmpty() || !dryGround(original) || !pinsClearance(at, base))) {
       return false;
     }
     var before = observe(at);
