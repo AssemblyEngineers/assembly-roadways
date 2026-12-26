@@ -591,6 +591,9 @@ final class MeetingCheck {
       return null;
     }
     var other = entering.equals(road) ? overlap.get(shortEnd).road() : road;
+    if (throughTaper(shortEnd, entering, other)) {
+      return null;
+    }
     return stop(
         top(shortEnd),
         "The lane of "
@@ -600,6 +603,51 @@ final class MeetingCheck {
             + ". Extend the lane"
             + direction(shortEnd, entering, overlap)
             + " until the drive surfaces meet.");
+  }
+
+  /// A jagged end can split the shared columns even while the wider drive continues along a column
+  /// of its own. Follow only the entering lane's selected taper to a real drive contact.
+  private boolean throughTaper(Position first, Name entering, Name other) {
+    var band = lanes.band(entering);
+    if (!band.tapersInto(first, other)) {
+      return false;
+    }
+    var queue = new ArrayDeque<Position>();
+    var visited = new HashSet<Position>();
+    visited.add(first);
+    queue.add(first);
+    while (!queue.isEmpty()) {
+      var at = queue.remove();
+      var surface = approach(at, entering);
+      for (var next : RoadLanes.neighbors(at)) {
+        var across = approach(next, other);
+        if (across != null && meets(surface, across)) {
+          return true;
+        }
+        if (!band.tapersInto(next, other) || visited.contains(next)) {
+          continue;
+        }
+        var along = approach(next, entering);
+        if (along != null && meets(surface, along)) {
+          visited.add(next);
+          queue.add(next);
+        }
+      }
+    }
+    return false;
+  }
+
+  /// Use known walking heights and the same low-side step allowance as ordinary approaches.
+  private boolean meets(Deck a, Deck b) {
+    if (Math.abs(a.base().y() - b.base().y()) > 1) {
+      return false;
+    }
+    var first = walkingSurface(a);
+    var second = walkingSurface(b);
+    if (first == null || second == null) {
+      return mayMeet(a, first, b, second);
+    }
+    return Math.abs(first.height() - second.height()) <= 32;
   }
 
   private boolean touchesDrive(Position column, Name other) {

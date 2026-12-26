@@ -40,6 +40,7 @@ import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import org.junit.jupiter.api.Test;
+import urban_infrastructure.SteppedHeights;
 
 /// Hand-built roads with one deliberate fault at a time. The fixture only lowers individual cells
 /// and clears. It supplies no solver decisions for the checker to trust.
@@ -64,6 +65,8 @@ class RoadCheckTest {
   private Set<Position> own = Set.of();
   private List<RecordValue> strips = List.of(strip("lane", 0, 0));
   private List<Position> corners = List.of(START, END);
+  private Box bounds = BOUNDS;
+  private Name targetName = new Name("road");
   private int width = 1;
   private boolean remove;
   private Position missing;
@@ -1571,6 +1574,111 @@ class RoadCheckTest {
     parts.put(turn, PAVING);
 
     passes();
+  }
+
+  @Test
+  void aDiagonalAvenueClimbContinuesIntoAStreetAcrossAStaggeredJoint() {
+    bounds = new Box(BOUNDS.min(), new Position(95, 319, 95));
+    targetName = new Name("east");
+    width = 13;
+    rank = 2;
+    marking = true;
+    dashed = true;
+    strips =
+        List.of(
+            strip("left", 2, 2, 1),
+            strip("curb", 1, 1),
+            strip("lane", 0, 0),
+            strip("edge", 1, 1),
+            strip("right", 2, 2, 1));
+    var joint = new Position(40, 65, 40);
+    corners = List.of(joint, new Position(64, 67, 64));
+    var west = List.of(new Position(16, 63, 16), joint);
+    var avenue =
+        List.of(
+            strip("left", 2, 2, 1),
+            strip("west", 0, 7),
+            strip("median", 1, 3, 1),
+            strip("east", 0, 0),
+            strip("right", 2, 2, 1));
+    var westernDeck = new ArrayList<Position>();
+    peer("west", 3, west, 21, avenue, westernDeck);
+    var westDrives = avenueDeck(west, westernDeck);
+
+    parts.clear();
+    reported = new ArrayList<>();
+    for (var cell : diagonal(corners, 13)) {
+      var at = cell.at();
+      boolean drive = Math.abs(cell.offset()) <= 3;
+      boolean lost = westDrives.contains(at) || !drive && westernDeck.contains(at);
+      reported.add(new RoadMeeting.Column(at, lost ? new Name("west") : targetName));
+      if (!lost) {
+        var part = drive ? PAVING : part(SpatialClass.EDGE, "paving", WALL);
+        if (cell.offset() == 0 && cell.station() % 6 < 3) {
+          part = part(SpatialClass.SURFACE, "stripe", WALL);
+        }
+        parts.put(at, part);
+        if (Math.abs(cell.offset()) >= 5) {
+          parts.put(above(at, 1), part);
+        }
+      }
+    }
+    // The middle cell belongs to west alone. Every move to the street shares a face.
+    var path =
+        List.of(new Position(36, 65, 44), new Position(36, 65, 43), new Position(37, 65, 43));
+    assertTrue(westDrives.containsAll(path));
+    assertTrue(reported.stream().noneMatch(column -> column.at().equals(path.get(1))));
+    assertEquals(PAVING, parts.get(new Position(38, 65, 43)));
+    passes();
+  }
+
+  /// Supply the avenue's tapered deck and the drive columns it can carry to the joint.
+  private static Set<Position> avenueDeck(List<Position> west, List<Position> westernDeck) {
+    var westDrives = new HashSet<Position>();
+    // Half-width and half-open drive intervals from the joint to the full avenue.
+    int[][] sections = {
+      {6, -4, 1, 1, 5}, {7, -4, 1, 1, 6}, {7, -5, 1, 1, 6},
+      {8, -5, 0, 1, 7}, {8, -6, 0, 2, 7}, {9, -6, 0, 2, 8},
+      {9, -7, 0, 2, 8}, {10, -7, -1, 2, 9}, {10, -8, -1, 2, 9}
+    };
+    for (var cell : diagonal(west, 21)) {
+      var section = sections[Math.min(8, 48 - cell.station())];
+      long offset = cell.offset();
+      if (Math.abs(offset) <= section[0]) {
+        westernDeck.add(cell.at());
+        if (offset >= section[1] && offset < section[2]
+            || offset >= section[3] && offset < section[4]) {
+          westDrives.add(cell.at());
+        }
+      }
+    }
+    // The two three-sided notches take the outer sidewalk paint.
+    westernDeck.add(new Position(44, 65, 30));
+    westernDeck.add(new Position(34, 65, 45));
+
+    return westDrives;
+  }
+
+  private record DiagonalCell(Position at, int station, long offset) {}
+
+  /// The two straight legs use the public walk and full-width placed heights.
+  private static List<DiagonalCell> diagonal(List<Position> corners, int width) {
+    var line = Line.sharp(corners);
+    var walk = line.stations().stream().map(cell -> cell.at()).toList();
+    var cells = line.cells(width);
+    var nearest = SteppedHeights.stationsOf(walk, cells.stream().map(cell -> cell.at()).toList());
+    var deck = SteppedHeights.Deck.nearest(walk, cells);
+    var heights = SteppedHeights.place(walk, corners, new int[] {0, 48}, List.of(deck), 1);
+    var result = new ArrayList<DiagonalCell>();
+    for (int i = 0; i < cells.size(); i++) {
+      var cell = cells.get(i);
+      result.add(
+          new DiagonalCell(
+              new Position(cell.at().x(), heights[nearest[i]], cell.at().z()),
+              nearest[i],
+              cell.across()));
+    }
+    return result;
   }
 
   @Test
@@ -3609,7 +3717,7 @@ class RoadCheckTest {
     var stop = stops.getFirst();
     assertTrue(stop.reason().contains(reason), stop.reason());
     assertEquals(new Box(at, at), stop.box());
-    assertEquals(Optional.of(new StopSubject(new Name("road"), new Name(member))), stop.subject());
+    assertEquals(Optional.of(new StopSubject(targetName, new Name(member))), stop.subject());
   }
 
   private List<Stop> check() {
@@ -3643,7 +3751,7 @@ class RoadCheckTest {
         (_, method, args) ->
             switch (method.getName()) {
               case "element" -> road();
-              case "bounds" -> BOUNDS;
+              case "bounds" -> bounds;
               case "named" -> type();
               case "peers" -> args[0].equals(new Name("road")) ? peerRoads : peerTypes;
               case "setting" -> setting(((Name) args[1]).text());
@@ -3691,7 +3799,7 @@ class RoadCheckTest {
         Element.class,
         (_, method, args) ->
             switch (method.getName()) {
-              case "name" -> new Name("road");
+              case "name" -> targetName;
               case "element" -> new Name("custom");
               case "positions" -> corners;
               case "integer" -> (long) width;

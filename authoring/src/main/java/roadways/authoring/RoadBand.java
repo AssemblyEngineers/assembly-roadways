@@ -61,6 +61,7 @@ final class RoadBand {
   private final long requested;
   private final CheckedStrips strips;
   private final Line line;
+  private final Map<Position, Name> taperPartners = new LinkedHashMap<>();
   private final End first;
   private final End last;
   private Taper start;
@@ -203,6 +204,11 @@ final class RoadBand {
     return start != null || finish != null;
   }
 
+  /// A continuation can bridge a break in the overlap only at its own tapered stations.
+  boolean tapersInto(Position column, Name partner) {
+    return partner.equals(taperPartners.get(column));
+  }
+
   /// Keep the full band for notch tests even if this road narrows at its other end.
   private List<Path.BandCell> full() {
     if (full == null) {
@@ -235,6 +241,11 @@ final class RoadBand {
         sections[station] = section(station, walk.size() - 1 - station);
       }
       var section = sections[station];
+      if (start != null && station < start.length) {
+        taperPartners.put(cell.at(), start.partner.road.name);
+      } else if (finish != null && walk.size() - 1 - station < finish.length) {
+        taperPartners.put(cell.at(), finish.partner.road.name);
+      }
       var strip = section.at(cell.across());
       if (Math.abs(cell.across()) <= section.half()) {
         kept.put(cell.at(), strip);
