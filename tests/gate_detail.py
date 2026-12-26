@@ -5,8 +5,8 @@ import re
 import struct
 from zlib import crc32
 
-# The handover candidate writes revision 3. Pin the integrated solver revision here.
-REVISION = 4
+# Do not accept a saved road from before the taper solve.
+REVISION = 5
 
 
 @dataclass(frozen=True)
