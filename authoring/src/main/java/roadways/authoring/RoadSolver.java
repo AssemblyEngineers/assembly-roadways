@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
@@ -117,7 +118,8 @@ final class RoadSolver implements Solver {
             problem,
             RoadForms.forms(accepted).stream().map(RoadSolver::unguarded).toList(),
             Map.of(),
-            verified);
+            verified,
+            meeting(accepted, meetings));
     if (!stops.isEmpty()) {
       return new Stopped(stops.getFirst().reason(), stops);
     }
@@ -137,6 +139,23 @@ final class RoadSolver implements Solver {
         List.of(
             new SolvedMember(RoadDetail.SOLVED, solved),
             new SolvedMember(RoadDetail.FORMATION, formation)));
+  }
+
+  /// Check every saved decision against the other roads' member-only deck heights. A withdrawal
+  /// checks its restorations without entering the election.
+  private static RoadMeeting meeting(RoadDetail detail, RoadMeetings meetings) {
+    if (meetings == null) {
+      return null;
+    }
+    var columns =
+        detail.columns().stream()
+            .map(column -> new RoadMeeting.Column(column.at(), column.winner()))
+            .toList();
+    var peers = new LinkedHashMap<Name, List<Position>>();
+    for (var peer : meetings.others()) {
+      peers.put(peer.name(), peer.columns().stream().map(RoadDeck.Column::at).toList());
+    }
+    return new RoadMeeting(columns, peers);
   }
 
   /// Problem.lower evaluates the shapes and parts without consulting the capture. Preserve the

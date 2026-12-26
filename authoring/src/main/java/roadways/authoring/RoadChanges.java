@@ -50,7 +50,7 @@ final class RoadChanges {
 
     while (true) {
       clearVegetation();
-      record();
+      record(deck);
       if (!expandRoom()) {
         verify();
         return writes;
@@ -63,7 +63,7 @@ final class RoadChanges {
 
   /// Every attempt finishes its own selection. A larger clearance needs a new one so Earthworks can
   /// account for the additional removals when it decides restorations.
-  private void record() {
+  private void record(RoadDeck deck) {
     GroundHistory selected = history.select(List.copyOf(targets.keySet()));
     for (Position at : clears) {
       selected.noteRemoval(at);

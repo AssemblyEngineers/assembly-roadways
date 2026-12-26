@@ -29,10 +29,22 @@ final class RoadLanes {
   private static final Name UP = new Name("up");
   private static final Name RADIUS = new Name("radius");
 
-  private record Lane(int group, long raise, Set<String> paints) {}
+  /// Strip data comes from the design. A drive group can contain adjacent strips of different
+  /// paint.
+  record Strip(int use, int group, long raise, String paint, String step, Set<String> markings) {
+    boolean drive() {
+      return use == 0;
+    }
 
-  private final Map<Position, Lane> columns = new LinkedHashMap<>();
+    boolean accepts(String tag) {
+      return paint.equals(tag) || step.equals(tag) || markings.contains(tag);
+    }
+  }
+
+  private final Map<Position, Strip> columns = new LinkedHashMap<>();
+  private final Map<Position, Strip> footprint;
   private final Map<Position, Position> tops = new LinkedHashMap<>();
+  private final Set<Position> losses = new HashSet<>();
   private final long firstHeight;
 
   /// Read the design directly. The solver's column list could omit the very gap we need to find.
@@ -41,29 +53,52 @@ final class RoadLanes {
     var remove = new Name("remove");
     if (road.has(remove) && road.choice(remove) == 1) {
       firstHeight = 0;
+      footprint = Map.of();
       return;
     }
 
     var corners = road.positions(new Name("line"));
     firstHeight = corners.getFirst().y();
     var type = problem.named(road.element(new Name("type")));
-    long width = road.integer(WIDTH);
-    var strips = strips(type, width);
-    if (strips.values().stream().allMatch(lane -> lane == null)) {
-      return;
-    }
-
-    for (var cell : line(road, corners).cells(width)) {
-      var lane = strips.floorEntry(cell.across()).getValue();
-      if (lane != null) {
-        columns.put(cell.at(), lane);
+    footprint = footprint(road, type);
+    for (var entry : footprint.entrySet()) {
+      if (entry.getValue().drive()) {
+        columns.put(entry.getKey(), entry.getValue());
       }
     }
     cells.forEach(this::takeSurface);
   }
 
+  /// Resolve every strip of a road, including its walk and edge columns, from its members.
+  static Map<Position, Strip> footprint(Element road, Element type) {
+    long width = road.integer(WIDTH);
+    var strips = strips(type, width);
+    var band = new LinkedHashMap<Position, Strip>();
+    for (var cell : line(road, road.positions(new Name("line"))).cells(width)) {
+      band.put(cell.at(), strips.floorEntry(cell.across()).getValue());
+    }
+    return band;
+  }
+
+  Map<Position, Strip> footprint() {
+    return footprint;
+  }
+
+  /// A peer's projected surface connects the target's approaches. Its blocks are checked by that
+  /// peer, so this road only tests its own lowered cells for clearance.
+  void join(Position column, Position peerTop) {
+    if (columns.containsKey(column)) {
+      tops.put(column, peerTop);
+      losses.add(column);
+    }
+  }
+
+  boolean lost(Position column) {
+    return losses.contains(column);
+  }
+
   /// Index strip starts by offset. Adjacent drive strips share a group, even with different paint.
-  private static TreeMap<Long, Lane> strips(Element type, long width) {
+  private static TreeMap<Long, Strip> strips(Element type, long width) {
     int count = type.count(STRIPS);
     long remainder = width;
     for (int i = 0; i < count; i++) {
@@ -73,15 +108,14 @@ final class RoadLanes {
       }
     }
 
-    var starts = new TreeMap<Long, Lane>();
+    var starts = new TreeMap<Long, Strip>();
     long offset = -(width / 2);
     int group = 0;
     for (int i = 0; i < count; i++) {
       var strip = type.record(STRIPS, i);
-      if (strip.choice(new Name("use")) == 0) {
-        starts.put(offset, lane(type, strip, group));
-      } else {
-        starts.put(offset, null);
+      var use = strip.choice(new Name("use"));
+      starts.put(offset, strip(type, strip, group, use));
+      if (use != 0) {
         group++;
       }
       offset += strip.has(WIDTH) ? strip.integer(WIDTH) : remainder;
@@ -90,21 +124,26 @@ final class RoadLanes {
   }
 
   /// A marking can replace the top paint, as can a step on the low side of a rise.
-  private static Lane lane(Element type, RecordValue strip, int group) {
-    var paints = new HashSet<String>();
-    paints.add(strip.name(PAINT).text());
-    paints.add(type.has(STEP) ? type.name(STEP).text() : STEP.text());
+  private static Strip strip(Element type, RecordValue strip, int group, int use) {
+    var markings = new HashSet<String>();
+    var step = type.has(STEP) ? type.name(STEP).text() : STEP.text();
 
     if (type.has(LINES)) {
       var name = strip.name(new Name("name"));
       for (int i = 0; i < type.count(LINES); i++) {
         var marking = type.record(LINES, i);
         if (marking.name(new Name("on_strip")).equals(name)) {
-          paints.add(marking.name(PAINT).text());
+          markings.add(marking.name(PAINT).text());
         }
       }
     }
-    return new Lane(group, strip.has(UP) ? strip.integer(UP) : 0, paints);
+    return new Strip(
+        use,
+        group,
+        strip.has(UP) ? strip.integer(UP) : 0,
+        strip.name(PAINT).text(),
+        step,
+        markings);
   }
 
   /// The design lists only inner radii. Earthworks includes a zero at each end.
@@ -129,7 +168,7 @@ final class RoadLanes {
     }
 
     var part = cell.part().orElseThrow();
-    if (part.role().spatialClass() == SpatialClass.SURFACE && lane.paints().contains(part.tag())) {
+    if (part.role().spatialClass() == SpatialClass.SURFACE && lane.accepts(part.tag())) {
       var top = tops.get(column);
       if (top == null || at.y() > top.y()) {
         tops.put(column, at);
@@ -183,7 +222,7 @@ final class RoadLanes {
 
   /// Locate a missing column at a neighboring surface's height, or at the first corner's height
   /// when the entire lane is missing.
-  private Position missingAt(Position column, Lane lane) {
+  private Position missingAt(Position column, Strip lane) {
     long height = firstHeight + lane.raise();
     for (var next : neighbors(column)) {
       if (tops.containsKey(next)) {
@@ -194,7 +233,7 @@ final class RoadLanes {
     return new Position(column.x(), height, column.z());
   }
 
-  private static List<Position> neighbors(Position at) {
+  static List<Position> neighbors(Position at) {
     return List.of(
         new Position(at.x() - 1, 0, at.z()),
         new Position(at.x() + 1, 0, at.z()),

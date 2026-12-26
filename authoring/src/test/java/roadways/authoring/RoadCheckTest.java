@@ -4,9 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import earthworks.authoring.Formation;
+import earthworks.authoring.Line;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -69,6 +71,12 @@ class RoadCheckTest {
   private LoweredCell middleAfterLowering;
   private LoweringRefused refusal;
   private int lowerCalls;
+  private final List<Element> peerRoads = new ArrayList<>();
+  private final List<Element> peerTypes = new ArrayList<>();
+  private final Map<Name, List<Position>> peerDecks = new LinkedHashMap<>();
+  private List<RoadMeeting.Column> reported;
+  private long rank;
+  private boolean marking;
 
   RoadCheckTest() {
     parts.put(START, PAVING);
@@ -1126,6 +1134,240 @@ class RoadCheckTest {
   }
 
   @Test
+  void aPeerCanCarryTheLaneAcrossAnOmittedColumn() {
+    crossing("avenue", 0, 0, 0, 64);
+    report("avenue");
+    parts.remove(MIDDLE);
+    passes();
+  }
+
+  @Test
+  void aLossCannotBeHiddenByAnotherPlacementOrClear() {
+    crossing("avenue", 0, 0, 0, 64);
+    report("avenue");
+    stopped("writes a column owned by avenue", MIDDLE, "line");
+
+    parts.remove(MIDDLE);
+    clears.add(new Form.Clear(new Box(MIDDLE, MIDDLE)));
+    stopped("writes a column owned by avenue", MIDDLE, "line");
+  }
+
+  @Test
+  void theStrongestUseBeatsRankAndNameAtTheMouth() {
+    crossing("avenue", 1, Long.MAX_VALUE, 1, 64);
+    report("road");
+    passes();
+
+    report("avenue");
+    stopped("owner should be road", MIDDLE, "line");
+  }
+
+  @Test
+  void aRaisedWalkYieldsToAnEnteringLane() {
+    strips = List.of(strip("walk", 2, 0, 1));
+    var walk = part(SpatialClass.EDGE, "paving", WALL);
+    for (var at : List.of(START, END)) {
+      parts.put(at, walk);
+      parts.put(above(at, 1), walk);
+    }
+    parts.remove(MIDDLE);
+    crossing("side", 0, -100, 0, 64);
+    report("side");
+    passes();
+
+    var curb = above(MIDDLE, 1);
+    parts.put(curb, walk);
+    stopped("writes a column owned by side", curb, "line");
+  }
+
+  @Test
+  void rankAndNameSettleThreeRoadsInEitherOrder() {
+    crossing("avenue", 0, 2, 0, 64);
+    crossing("boulevard", 0, 5, 0, 64);
+    rank = 5;
+    report("boulevard");
+    parts.remove(MIDDLE);
+    passes();
+
+    Collections.reverse(peerRoads);
+    passes();
+
+    report("avenue");
+    stopped("owner should be boulevard", MIDDLE, "line");
+  }
+
+  @Test
+  void aWinnerMustSupplyItsSurfaceAndLeaveTheLaneOpen() {
+    crossing("side", 0, 0, 0, 64);
+    report("road");
+    parts.remove(MIDDLE);
+    stopped("gap or the wrong surface", MIDDLE, "line");
+
+    parts.put(MIDDLE, part(SpatialClass.EDGE, "paving", WALL));
+    stopped("gap or the wrong surface", MIDDLE, "line");
+
+    parts.put(MIDDLE, PAVING);
+    var planter = above(MIDDLE, 1);
+    parts.put(planter, part(SpatialClass.BODY, "planter", WALL));
+    stopped("blocks the lane", planter, "type");
+  }
+
+  @Test
+  void aLineMarkStopsOnACrossingButAWinningStepCanStand() {
+    marking = true;
+    crossing("side", 0, 0, 0, 64);
+    report("road");
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "stripe", WALL));
+    stopped("gap or the wrong surface", MIDDLE, "line");
+
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "step", block("stone_slab")));
+    passes();
+  }
+
+  @Test
+  void aRaisedWinnerMustMeetThePeerApproachesInOneStep() {
+    crossing("side", 0, 0, 0, 64);
+    report("road");
+    strips = List.of(strip("lane", 0, 0, 2));
+    for (var at : cornersAlongLine()) {
+      parts.put(above(at, 1), PAVING);
+      parts.put(above(at, 2), PAVING);
+    }
+    stopped("cannot meet this surface", above(MIDDLE, 2), "line");
+
+    strips = List.of(strip("lane", 0, 0, 1));
+    for (var at : cornersAlongLine()) {
+      parts.remove(above(at, 2));
+    }
+    passes();
+  }
+
+  @Test
+  void aLostLaneStillComparesItsApproachHeightWithTheWinner() {
+    crossing("avenue", 0, 0, 1, 65);
+    report("avenue");
+    parts.remove(MIDDLE);
+    stopped("step by more than one", above(MIDDLE, 2), "line");
+  }
+
+  @Test
+  void aPassOverKeepsSeparateOwnersAndAThreeBlockGapStops() {
+    crossing("avenue", 0, 0, 0, 69);
+    report("road");
+    passes();
+
+    peerDecks.put(new Name("avenue"), across(67));
+    stopped("at least 2 blocks farther", MIDDLE, "line");
+  }
+
+  @Test
+  void aTAndASlantedApproachCanJoinTheWinningLane() {
+    peer("side", 0, 0, 0, List.of(new Position(2, 64, 6), MIDDLE));
+    report("road");
+    passes();
+
+    var diagonal = Line.sharp(List.of(new Position(1, 64, 6), new Position(3, 64, 8)));
+    var positions =
+        diagonal.stations().stream()
+            .map(cell -> new Position(cell.at().x(), 64, cell.at().z()))
+            .toList();
+    peer("slant", 0, 0, 0, positions);
+    passes();
+  }
+
+  @Test
+  void aMissingPeerApproachCannotHideABrokenConnection() {
+    crossing("side", 0, 0, 0, 64);
+    report("road");
+    peerDecks.put(new Name("side"), List.of(MIDDLE, new Position(2, 64, 8)));
+    stopped("deck of side omits a column", new Position(2, 64, 6), "line");
+  }
+
+  @Test
+  void aRampCanShareTheLaneBeforeItsDeckParts() {
+    peer("ramp", 0, -1, 0, List.of(START, MIDDLE, END, new Position(4, 64, 7)));
+    report("road");
+    passes();
+  }
+
+  @Test
+  void aDuplicateOrMissingColumnIsNeverAnOwnershipDecision() {
+    report("road");
+    reported = List.of(reported.getFirst(), reported.getFirst(), reported.getLast());
+    stopped("extra or duplicate column", START, "line");
+
+    reported = List.of(reported.getFirst(), reported.getLast());
+    stopped("omits a column", MIDDLE, "line");
+  }
+
+  @Test
+  void aRemovedRoadOffersNoColumns() {
+    remove = true;
+    corners = List.of();
+    parts.clear();
+    reported = List.of();
+    passes();
+  }
+
+  private void report(String owner) {
+    var target = new Name("road");
+    reported =
+        List.of(
+            new RoadMeeting.Column(START, target),
+            new RoadMeeting.Column(MIDDLE, new Name(owner)),
+            new RoadMeeting.Column(END, target));
+  }
+
+  private static List<Position> across(int y) {
+    return List.of(new Position(2, y, 6), new Position(2, y, 7), new Position(2, y, 8));
+  }
+
+  /// The peer publishes only its line and type. The fixture supplies the bare deck separately.
+  private void crossing(String name, int use, long rank, long raise, int y) {
+    peer(name, use, rank, raise, across(y));
+  }
+
+  private void peer(String name, int use, long rank, long raise, List<Position> positions) {
+    var id = new Name(name);
+    var type = new Name(name + "_type");
+    peerDecks.put(id, positions);
+    peerRoads.add(
+        view(
+            Element.class,
+            (_, method, _) ->
+                switch (method.getName()) {
+                  case "name" -> id;
+                  case "element" -> type;
+                  case "positions" -> List.of(positions.getFirst(), positions.getLast());
+                  case "integer" -> 1L;
+                  case "has" -> false;
+                  default -> throw new AssertionError(method);
+                }));
+    peerTypes.add(
+        view(
+            Element.class,
+            (_, method, args) ->
+                switch (method.getName()) {
+                  case "name" -> type;
+                  case "has" -> args[0].equals(new Name("rank"));
+                  case "integer" -> rank;
+                  case "count" -> 1;
+                  case "record" -> strip("strip", use, 0, raise);
+                  default -> throw new AssertionError(method);
+                }));
+  }
+
+  private static RecordValue marking() {
+    return view(
+        RecordValue.class,
+        (_, method, args) ->
+            switch (method.getName()) {
+              case "name" -> new Name(args[0].equals(new Name("on_strip")) ? "lane" : "stripe");
+              default -> throw new AssertionError(method);
+            });
+  }
+
+  @Test
   void removalNeedsNoLaneButStillChecksTheRestoration() {
     remove = true;
     corners = List.of();
@@ -1377,10 +1619,20 @@ class RoadCheckTest {
     forms.addAll(clears);
     int before = lowerCalls;
     var stops =
-        rows.isEmpty() && claims.isEmpty()
-            ? RoadCheck.check(problem(forms), forms, declared)
-            : RoadCheck.check(
-                problem(forms), forms, declared, new Formation.Decoded(rows, List.of(), claims));
+        reported != null
+            ? RoadCheck.check(
+                problem(forms),
+                forms,
+                declared,
+                new Formation.Decoded(rows, List.of(), claims),
+                new RoadMeeting(reported, peerDecks))
+            : rows.isEmpty() && claims.isEmpty()
+                ? RoadCheck.check(problem(forms), forms, declared)
+                : RoadCheck.check(
+                    problem(forms),
+                    forms,
+                    declared,
+                    new Formation.Decoded(rows, List.of(), claims));
     assertEquals(before + 1, lowerCalls);
     return stops;
   }
@@ -1393,6 +1645,7 @@ class RoadCheckTest {
               case "element" -> road();
               case "bounds" -> BOUNDS;
               case "named" -> type();
+              case "peers" -> args[0].equals(new Name("road")) ? peerRoads : peerTypes;
               case "setting" -> setting(((Name) args[1]).text());
               case "world" -> world();
               case "builders" -> builders;
@@ -1453,20 +1706,29 @@ class RoadCheckTest {
         Element.class,
         (_, method, args) ->
             switch (method.getName()) {
-              case "has" -> false;
-              case "count" -> strips.size();
-              case "record" -> strips.get((int) args[1]);
+              case "has" ->
+                  args[0].equals(new Name("rank")) || marking && args[0].equals(new Name("lines"));
+              case "integer" -> rank;
+              case "count" -> args[0].equals(new Name("lines")) ? 1 : strips.size();
+              case "record" ->
+                  args[0].equals(new Name("lines")) ? marking() : strips.get((int) args[1]);
               default -> throw new AssertionError(method);
             });
   }
 
   private static RecordValue strip(String name, int use, long width) {
+    return strip(name, use, width, 0);
+  }
+
+  private static RecordValue strip(String name, int use, long width, long raise) {
     return view(
         RecordValue.class,
         (_, method, args) ->
             switch (method.getName()) {
-              case "has" -> args[0].equals(new Name("width")) && width > 0;
-              case "integer" -> width;
+              case "has" ->
+                  args[0].equals(new Name("width")) && width > 0
+                      || args[0].equals(new Name("up")) && raise > 0;
+              case "integer" -> args[0].equals(new Name("width")) ? width : raise;
               case "choice" -> use;
               case "name" -> new Name(args[0].equals(new Name("name")) ? name : "paving");
               default -> throw new AssertionError(method);
