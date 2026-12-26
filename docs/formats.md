@@ -49,12 +49,13 @@ bytes. The writer reads back its answer before proposing it.
 ## Road detail, AERD 1 and 2
 
 Read the fields below in order. The first four bytes are ASCII `AERD`, followed by version
-byte 1 or 2 and solver revision integer 1 through 5. New solves write version 2, revision 5.
+byte 1 or 2 and solver revision integer 1 through 6. New solves write version 2, revision 6.
 Version 2 adds the corner station list and its checksum coverage. Revision 2 settles
 meetings. Revision 3 requires room above the walks of roads with no drive strip.
 Revision 4 preserves the first keeper when roads exchange blocks.
 Revision 5 narrows wider approaches at a shared end.
-Read earlier revisions for history and drawings. A plan requires revision 5 and
+Revision 6 saves hanging stations, omits their pins and paints the required railings.
+Read earlier revisions for history and drawings. A plan requires revision 6 and
 treats older revisions as stale. Advance the revision when a solver changes its answer
 for identical inputs. A different wire layout needs a new format version and a fixture.
 
@@ -119,9 +120,19 @@ The [version 2 road fixture](fixtures/v2/road/README.md) gives the exact bytes.
 Station order is path order. The ground height is the highest original bearing block or
 `-2147483648` when none exists in the capture. Support 0 stands, 1 hangs over low ground,
 2 hangs over water and 3 hangs through high ground. Only hanging stations may name a
-carrier. A span is a maximal run with equal support and carrier. The station centers, ground
-heights and spans give Studio its profile. A step joins consecutive stations differing by
-one in height. Sort by the earlier station, recording the lower end first even on a descent.
+carrier. Revision 6 leaves the carrier absent for handwritten structures. Water takes
+precedence. With no water, a missing bearing or a rise greater than `max_fill` gives 1,
+and a cut greater than `max_cut` gives 3. A dry dip within the limits stands even for
+one station. A span is a maximal run with equal support and carrier. A standing station
+between runs keeps its pin even if one bridge reaches across both.
+
+After the guarded writes, emit a unit span box for each winning hanging column in
+column order, at its station's deck height. Label each box with the run's zero-based
+station numbers, for example `station 5` or `stations 31 to 33`. A losing column
+contributes no box. A station keeps its support even when every column loses.
+
+The station centers, ground heights and spans give Studio its profile. A step joins
+consecutive stations differing by one in height. Sort by the earlier station, recording the lower end first even on a descent.
 Use the resolved kit role placed there, `step` by default. The actual layer at
 each column comes from the cells.
 
@@ -142,8 +153,10 @@ These states do not change ownership, authorize a write or replace the current
 road's lowered blocks.
 
 Cell actions are 0 place, 1 clear and 2 restore. Place uses the kit role, including markings,
-steps and railings. Clear uses `clear` and targets air. Restore uses `restore` and targets
-the original or air when Earthworks defers a restoration. Include the guarded write even
+steps and railings. A railing occupies one layer above the finished strip and step.
+Its body role is distinct from the surface and edge roles. Clear uses `clear` and
+targets air. Restore uses `restore` and targets the original or air when Earthworks
+defers a restoration. Include the guarded write even
 when the capture already holds its target. An omitted column contributes no deck writes.
 An old raised block above a lost column can still need a restoration. The solver checks
 the full set of writes against the same column decisions before returning it.
@@ -152,8 +165,7 @@ Claims expand the formation's claim runs, with 0 held, 1 giving back and 3 owed.
 include the original states and only the cells this element keeps in trust. For each
 standing column the winner pins the cell immediately below the deck. Set `clearAbove`
 to the distance from this pin to the highest occupied deck layer, plus
-`clear_over_road`. No pin belongs under a
-hanging or lost column. Use `Formation.Builder` and its canonical version selection.
+`clear_over_road`. No pin belongs under a hanging or lost column. Use `Formation.Builder` and its canonical version selection.
 With a claim it writes version 3. Use `GroundHistory.addClaimsTo` on a temporary builder
 for the selected cells. Combine them with the keeper's retained claims from the catalog
 and ground record as described below. Retain the Earthworks holding and state,
@@ -188,7 +200,8 @@ part its kit role as tag. The host projection describes the blocks that stand, i
 the clears that `HostSlots.cleared` reports. Restorations belong only in AERD. Read back
 the host with `HostSlots.read` and compare its lowered blocks and clears with the
 accepted answer. Compare its slots and points with the representable subset below.
-The Roadways lowerer emits the guarded AERD cells once.
+The Roadways lowerer emits the guarded AERD cells once. It reads the body class of
+each railing from the bound AEUI cell, so a kit role can also appear on a strip.
 
 Use a walked line with the design's corners and radii at a common base height. Write keys
 at stations with section heights relative to that base. With no projected slots, one

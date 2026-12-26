@@ -75,7 +75,8 @@ final class RoadFiles {
     var rows = new ArrayList<Formation.Row>();
     int cell = 0;
     for (RoadDetail.Column column : detail.columns()) {
-      if (!column.winner().equals(detail.name())) {
+      if (!column.winner().equals(detail.name())
+          || detail.stations().get(column.station()).support() != 0) {
         continue;
       }
       Position at = column.at();

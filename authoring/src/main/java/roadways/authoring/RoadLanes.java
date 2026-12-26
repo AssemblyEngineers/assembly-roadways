@@ -51,6 +51,7 @@ final class RoadLanes {
   private final Map<Position, Strip> footprint;
   private final Map<Position, Position> tops = new LinkedHashMap<>();
   private final Set<Position> losses = new HashSet<>();
+  private final Set<Position> rails = new HashSet<>();
   private final long firstHeight;
 
   /// Read the design directly. The solver's column list could omit the very gap we need to find.
@@ -281,6 +282,10 @@ final class RoadLanes {
     losses.add(column);
   }
 
+  boolean railed(Position column) {
+    return rails.contains(column);
+  }
+
   boolean lost(Position column) {
     return losses.contains(column);
   }
@@ -308,6 +313,9 @@ final class RoadLanes {
     }
 
     var part = cell.part().orElse(null);
+    if (part != null && part.role().spatialClass() == SpatialClass.BODY && strip.walk()) {
+      rails.add(column);
+    }
     var expected = strip.drive() ? SpatialClass.SURFACE : SpatialClass.EDGE;
     if (part != null
         && part.role().spatialClass() == expected

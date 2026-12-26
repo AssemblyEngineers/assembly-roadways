@@ -10,7 +10,6 @@ import org.assemblyengine.authoring.api.Lowering;
 import org.assemblyengine.authoring.api.LoweringRefused;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.extension.api.Name;
-import org.assemblyengine.extension.api.SpatialClass;
 import org.assemblyengine.extension.api.lowering.Anchor;
 import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.Key;
@@ -27,8 +26,8 @@ import urban_infrastructure.SolvedLine;
 import urban_infrastructure.StructureRoles;
 import urban_infrastructure.authoring.SolvedWriter;
 
-/// The AEUI projection of the standing cells. Only AERD gives a restoration or a guarded write to
-/// the road itself.
+/// The AEUI projection of the road cells. Only AERD gives a restoration or a guarded write to the
+/// road itself.
 final class RoadHost {
   private final Problem problem;
   private final RoadDeck deck;
@@ -40,7 +39,7 @@ final class RoadHost {
   }
 
   /// Keep the exact parts for the host projection after the common placement has been checked.
-  RoadPlacement placement() {
+  RoadPlacement placement(RoadMeetings meetings, RoadGround ground) {
     if (deck == null) {
       return new RoadPlacement(List.of(), parts);
     }
@@ -56,6 +55,7 @@ final class RoadHost {
       }
     }
 
+    parts.putAll(RoadRailings.paint(problem, type, meetings, ground));
     return new RoadPlacement(deck.ownedColumns(), parts);
   }
 
@@ -97,9 +97,11 @@ final class RoadHost {
       } else if (write.action() == 0) {
         Part part = parts.get(at);
         var role =
-            part.role().spatialClass() == SpatialClass.SURFACE
-                ? StructureRoles.SURFACE
-                : StructureRoles.EDGE;
+            switch (part.role().spatialClass()) {
+              case SURFACE -> StructureRoles.SURFACE;
+              case BODY -> StructureRoles.BODY;
+              default -> StructureRoles.EDGE;
+            };
         cells.add(new SolvedCell(at, null, Part.of(role, part.tag(), write.target())));
       }
     }
@@ -144,7 +146,12 @@ final class RoadHost {
         var projected = new LinkedHashMap<Position, Part>();
         for (var entry : cells.parts().entrySet()) {
           Part part = entry.getValue();
-          int use = part.role().spatialClass() == SpatialClass.SURFACE ? 0 : 1;
+          int use =
+              switch (part.role().spatialClass()) {
+                case SURFACE -> 0;
+                case BODY -> 3;
+                default -> 1;
+              };
           projected.put(entry.getKey(), Part.of(RoadForms.role(use), part.tag(), part.content()));
         }
         result.add(new Form.Cells(projected));

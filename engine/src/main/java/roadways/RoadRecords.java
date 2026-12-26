@@ -40,7 +40,8 @@ final class RoadRecords {
     slots();
   }
 
-  /// A station is one block away from its predecessor in plan. Slice 1 saves standing roads.
+  /// A station is one block away from its predecessor in plan. Earlier revisions save only standing
+  /// roads.
   private void stations() throws LoweringRefusal {
     int count = wire.count(18, Solved.MAX_STATIONS);
     if (road.removed() ? count != 0 : count < 2) {
@@ -53,15 +54,7 @@ final class RoadRecords {
       int ground = wire.word();
       int support = wire.choice(3);
       Name carrier = wire.choice(1) == 1 ? wire.name() : null;
-      if (ground < Solved.MIN_HEIGHT || ground > Solved.MAX_HEIGHT) {
-        throw RoadWire.broken("bearing height");
-      }
-      if (support != 0
-          || carrier != null
-          || at.y() - ground > road.maxFill()
-          || ground - at.y() > road.maxCut()) {
-        throw RoadWire.broken("standing station");
-      }
+      checkSupport(at, ground, support, carrier);
       if (previous != null
           && (StrictMath.abs(at.x() - previous.x()) + StrictMath.abs(at.z() - previous.z()) != 1
               || StrictMath.abs(at.y() - previous.y()) > 1)) {
@@ -69,6 +62,28 @@ final class RoadRecords {
       }
       road.stations.add(new Station(at, ground, support, carrier));
       previous = at;
+    }
+  }
+
+  /// Water overrides both limits. The original water flag is also checked against the catalog by
+  /// the authoring worker. Older details can only describe standing stations.
+  private void checkSupport(Position at, int ground, int support, Name carrier)
+      throws LoweringRefusal {
+    boolean missing = ground == -2147483648;
+    if (!missing && (ground < Solved.MIN_HEIGHT || ground > Solved.MAX_HEIGHT)) {
+      throw RoadWire.broken("bearing height");
+    }
+    if (road.revision < 6 && support != 0 || support == 0 && carrier != null) {
+      throw RoadWire.broken("station support");
+    }
+    int dry = 0;
+    if (missing || at.y() - ground > road.maxFill()) {
+      dry = 1;
+    } else if (ground - at.y() > road.maxCut()) {
+      dry = 3;
+    }
+    if (support != 2 && support != dry) {
+      throw RoadWire.broken("station support");
     }
   }
 

@@ -44,6 +44,7 @@ final class RoadCheck {
   private boolean requiresCut;
   private final NaturalGround natural;
   private final List<Name> fitted;
+  private final Map<Position, Integer> hanging;
   private final Map<Position, Formation.Row> pins = new LinkedHashMap<>();
   private HandoverCheck handover;
   private final TreeMap<Position, Formation.Claim> claims =
@@ -53,7 +54,12 @@ final class RoadCheck {
               .thenComparingLong(Position::y));
 
   private RoadCheck(
-      Problem problem, Lowered lowered, Formation.Decoded formation, boolean junction) {
+      Problem problem,
+      Lowered lowered,
+      Formation.Decoded formation,
+      boolean junction,
+      Map<Position, Integer> hanging) {
+    this.hanging = hanging;
     this.problem = problem;
     location = junction ? new Name("at") : LINE;
     cells = lowered.cells();
@@ -116,12 +122,26 @@ final class RoadCheck {
       RoadMeeting meeting,
       JunctionDetail junction,
       BooleanSupplier cancelled) {
+    return check(
+        problem, forms, declaredWaterChanges, formation, meeting, junction, Map.of(), cancelled);
+  }
+
+  /// Only the winning deck bases of high-ground spans can rely on a tunnel for the cut above.
+  static Result check(
+      Problem problem,
+      List<Form> forms,
+      Map<Position, BlockState> declaredWaterChanges,
+      Formation.Decoded formation,
+      RoadMeeting meeting,
+      JunctionDetail junction,
+      Map<Position, Integer> hanging,
+      BooleanSupplier cancelled) {
     var result = problem.lower(forms);
     if (result instanceof LoweringRefused refused) {
       return refused(problem, refused, junction);
     }
 
-    var check = new RoadCheck(problem, (Lowered) result, formation, junction != null);
+    var check = new RoadCheck(problem, (Lowered) result, formation, junction != null, hanging);
     var lanes = new RoadLanes(problem, check.cells, junction != null);
     var band = lanes.band(problem.element().name());
     if (band != null && band.disconnected() != null) {
@@ -378,7 +398,7 @@ final class RoadCheck {
 
     long clear = clearance(problem);
     for (var entry : tops.entrySet()) {
-      if (lanes.lost(entry.getKey())) {
+      if (lanes.lost(entry.getKey()) || lanes.railed(entry.getKey())) {
         continue;
       }
       var top = entry.getValue();
@@ -390,6 +410,9 @@ final class RoadCheck {
           return;
         }
         if (air(state)) {
+          continue;
+        }
+        if (cell == null && tunnelCut(top, at, state)) {
           continue;
         }
         if (fittedCut(at, state, cell)) {
@@ -416,6 +439,28 @@ final class RoadCheck {
     return problem
         .setting(new Name("urban_infrastructure"), new Name("clear_over_road"))
         .integerOrDefault();
+  }
+
+  /// A tunnel can cut unclaimed dry ground. The carrier must still cover the base in the plan.
+  private boolean tunnelCut(Position top, Position at, BlockState state) {
+    if (hanging.isEmpty() || !dryGround(state)) {
+      return false;
+    }
+    var base = top;
+    while (!hanging.containsKey(base)) {
+      var layer = cells.get(base);
+      if (layer == null
+          || layer.part().isEmpty()
+          || layer.part().orElseThrow().role().spatialClass() == SpatialClass.EARTH) {
+        return false;
+      }
+      base = new Position(base.x(), base.y() - 1, base.z());
+    }
+    var one = List.of(at);
+    return hanging.get(base) == 3
+        && !problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z())
+        && !problem.builders(one).containsKey(at)
+        && !problem.ownBlocks(one).contains(at);
   }
 
   /// A fitted earthwork solves after its road. Only a pin covering this block can ask for a cut.
@@ -472,7 +517,7 @@ final class RoadCheck {
       return null;
     }
     if (!junctions.target()) {
-      var failure = election.roadPins(formation);
+      var failure = election.roadPins(formation, hanging.keySet());
       if (failure != null) {
         return failure;
       }
