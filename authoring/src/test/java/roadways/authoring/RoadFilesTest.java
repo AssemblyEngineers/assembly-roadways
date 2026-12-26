@@ -35,6 +35,7 @@ final class RoadFilesTest {
     RoadFiles.verify(detail, solved, fixture("formation"));
     assertEquals("lane", detail.name().text());
     assertEquals(2, detail.stations().size());
+    assertArrayEquals(new int[0], detail.cornerStations());
     assertEquals(6, detail.columns().size());
     assertEquals(6, detail.claims().size());
     assertEquals(1, detail.slots().size());
@@ -51,6 +52,41 @@ final class RoadFilesTest {
     var second = (Form.GuardedSolid) forms.get(1);
     assertEquals(SpatialClass.SURFACE, second.part().role().spatialClass());
     assertEquals("paving", second.part().tag());
+  }
+
+  private static ByteBuffer versionTwo() throws IOException {
+    String hex = Files.readString(Path.of("../docs/fixtures/v2/road/detail.hex"));
+    return ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s", "")));
+  }
+
+  @Test
+  void readsVersionTwoWithTheSameCompanionsAndForms() throws IOException, LoweringRefusal {
+    var detail = RoadDetail.read(versionTwo());
+    RoadFiles.verify(detail, fixture("solved"), fixture("formation"));
+    assertArrayEquals(new int[] {0, 1}, detail.cornerStations());
+    assertEquals(RoadForms.forms(RoadDetail.read(fixture("detail"))), RoadForms.forms(detail));
+    detail.cornerStations()[0] = 9;
+    assertArrayEquals(new int[] {0, 1}, detail.cornerStations());
+  }
+
+  @Test
+  void checksCornerCountsAndOffsetsEvenWithARepairedChecksum() throws IOException {
+    for (int count : List.of(-1, 0, 1, 3, 1025, Integer.MAX_VALUE)) {
+      var bytes = versionTwo();
+      bytes.putInt(277, count);
+      checksum(bytes);
+      assertThrows(LoweringRefusal.class, () -> RoadDetail.read(bytes));
+    }
+    for (int station : List.of(-1, 0, 2, Integer.MAX_VALUE)) {
+      var bytes = versionTwo();
+      bytes.putInt(285, station);
+      checksum(bytes);
+      assertThrows(LoweringRefusal.class, () -> RoadDetail.read(bytes));
+    }
+    var bytes = versionTwo();
+    bytes.putInt(281, 1);
+    checksum(bytes);
+    assertThrows(LoweringRefusal.class, () -> RoadDetail.read(bytes));
   }
 
   @Test

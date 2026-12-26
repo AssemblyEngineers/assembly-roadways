@@ -41,6 +41,58 @@ class RoadHostTest {
   }
 
   @Test
+  void reopensTheSavedBendWithoutTheLiveSolveReport() throws Exception {
+    String grade;
+    try (var window = new RoadWindow(temporary, Theme.DARK)) {
+      Files.writeString(
+          window.site.resolve("bend.ae"),
+          """
+          road road_1 {
+            line = [[3, -61, 3], [11, -60, 3], [11, -60, 12]]
+            radius = [4]
+            width = 7
+            type = std_lane
+          }
+          """);
+      selectBend(window);
+      solve(window, true);
+      window.await(
+          () ->
+              find(window.view, JTextArea.class, area -> area.getText().contains("Steepest climb"))
+                  != null,
+          "the accepted grade");
+      grade =
+          edt(() ->
+              find(window.view, JTextArea.class, area -> area.getText().contains("Steepest climb"))
+                  .getText()
+                  .split("Steepest climb ")[1]
+                  .split("\\.")[0]);
+    }
+    try (var window = new RoadWindow(temporary, Theme.DARK, true)) {
+      selectBend(window);
+      window.await(
+          () ->
+              find(
+                      window.view,
+                      JTextArea.class,
+                      area ->
+                          area.getText().contains("Tightest curve 4 blocks")
+                              && area.getText().contains("Steepest climb " + grade))
+                  != null,
+          "the reopened grade " + grade);
+    }
+  }
+
+  private static void selectBend(RoadWindow window) throws Exception {
+    SwingUtilities.invokeAndWait(() -> window.view.editorPanel().open(Path.of("bend.ae")));
+    window.await(
+        () -> window.view.editorPanel().openDesignText(Path.of("bend.ae")).isPresent(), "the bend");
+    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("road_1"));
+    window.choose("Inspector", "view.inspector");
+    window.await(() -> window.view.unavailableReason(action("solve")) == null, "the selected bend");
+  }
+
+  @Test
   void assignsARoadTypeFromTheFilteredList() throws Exception {
     try (var window = new RoadWindow(temporary, Theme.DARK)) {
       draw(window, true);

@@ -7,6 +7,8 @@ tasks.jar { archiveFileName = 'studio.jar' }
 
 tasks.test {
     systemProperty 'java.awt.headless', 'true'
+    inputs.dir(rootProject.file('docs/fixtures/v2/road')).withPropertyName('roadDetailsV2')
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootProject.file('docs/fixtures/v1')).withPropertyName('roadDetails')
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir('src/main/java').withPropertyName('studioSources')
