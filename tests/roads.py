@@ -273,6 +273,10 @@ class Roads(unittest.TestCase):
         self.assertIn("Needs a bridge", self.solve())
         self.road([[20, 72, 40], [65, 72, 40]], 1, "std_path")
         self.assertIn("no room for both railings and travel", self.solve(stop=True))
+        (self.site / "single.ae").write_text(
+            "road_type single { strips = [{ name = run use = drive paint = asphalt }] }\n")
+        self.road([[20, 72, 40], [65, 72, 40]], 1, "single")
+        self.assertIn("no room for both railings and travel", self.solve(stop=True))
 
     def test_tunnel_railings(self):
         for option in ("no", "yes"):
@@ -320,19 +324,106 @@ class Roads(unittest.TestCase):
         self.settled(["lane", "tube"])
 
     def test_railings_on_a_rising_slant(self):
-        self.road([[12, 72, 12], [48, 75, 36]])
+        line = [[12, 72, 12], [48, 75, 36]]
+        self.road(line)
+        self.solve()
+        self.check_lane_rails(98)
+        self.road(line, 13, "std_street")
         self.assertIn("Needs a bridge", self.solve())
         cells, _ = handover(self.payloads("lane")[0])
         rails = {at for at, (_, _, target) in cells.items()
                  if target[0] == "minecraft:stone_brick_wall"}
-        self.assertTrue({(14, 73, 10), (10, 73, 14), (50, 76, 34), (46, 76, 38)} <= rails)
-        self.assertEqual(len(rails), 98)
+        self.assertTrue({(15, 74, 7), (9, 74, 17), (51, 77, 31), (45, 77, 41)} <= rails)
+        self.assertEqual(len(rails), 122)
         self.assertGreater(len({y for _, y, _ in rails}), 2)
         self.assertTrue(any(cells[x, y - 1, z][2][0] == "minecraft:polished_andesite_slab"
                             for x, y, z in rails))
         for x, y, z in rails:
             self.assertIn((x, y - 1, z), cells)
             self.assertNotIn((x, y + 1, z), cells)
+
+    def check_lane_rails(self, count):
+        rails = self.rails_on(("lane",))
+        band = dict(columns(self.payloads("lane")[0]))
+        self.assertEqual(len(rails), count)
+        self.assertEqual({(x, z) for x, _, z in rails},
+                         {at for at, (_, _, use, _) in band.items() if use == 1})
+
+    def test_overlapping_hanging_lanes_keep_both_exterior_rails(self):
+        for offset in (0, 1):
+            with self.subTest(offset=offset):
+                self.setUp()
+                self.road([[12, 72, 40], [48, 72, 40]], name="east")
+                self.road([[12, 72, 40 + offset], [48, 72, 40 + offset]], name="west")
+                self.stale(["east", "west"])
+                rails = self.rails_on(("east", "west"))
+                self.assertEqual(rails, {(x, 73, z) for x in range(12, 49)
+                                         for z in (37, 43 + offset)})
+
+    def rails_on(self, names):
+        rails = set()
+        for name in names:
+            cells, claims = handover(self.payloads(name)[0])
+            for at, (action, _, target) in cells.items():
+                if action != 0 or target[0] != "minecraft:stone_brick_wall":
+                    continue
+                x, y, z = at
+                self.assertNotIn(at, rails)
+                self.assertEqual(cells[x, y - 1, z][0], 0)
+                self.assertEqual(claims[at][0], 0)
+                rails.add(at)
+        return rails
+
+    def test_diverging_lanes_keep_the_outer_rails(self):
+        self.road([[12, 72, 40], [74, 72, 40]], 13, "std_street", name="east")
+        self.road([[12, 72, 40], [32, 72, 40], [74, 72, 64]], 13, "std_street", radius=[12], name="west")
+        self.stale(["east", "west"])
+        rails = self.rails_on(("east", "west"))
+        self.assertTrue({(x, 74, 34) for x in range(12, 75)} <= rails)
+        self.assertTrue({(x, 74, 46) for x in range(12, 24)} <= rails)
+        self.assertTrue({(x, 74, 46) for x in range(60, 75)} <= rails)
+        self.assertNotIn((35, 74, 46), rails)
+
+    def test_hanging_bend_has_two_continuous_rims(self):
+        line = [[12, 72, 24], [52, 72, 24], [52, 72, 64]]
+        self.road(line, radius=[12])
+        self.solve()
+        self.check_lane_rails(154)
+        self.road(line, 13, "std_street", radius=[12])
+        self.solve()
+        rails = self.rails_on(("lane",))
+        for start, end in (((12, 74, 18), (58, 74, 64)), ((12, 74, 30), (46, 74, 64))):
+            walked = {start}
+            pending = [start]
+            while pending:
+                x, y, z = pending.pop()
+                for next_at in ((x + 1, y, z), (x - 1, y, z), (x, y, z + 1), (x, y, z - 1)):
+                    if next_at in rails and next_at not in walked:
+                        pending.append(next_at)
+                        walked.add(next_at)
+            self.assertIn(end, walked)
+            rails -= walked
+        self.assertFalse(rails)
+
+    def test_hanging_walk_checks_the_space_above_its_rail(self):
+        self.road([[12, 72, 40], [48, 72, 40]], 3, "std_path")
+        self.solve()
+        self.assertEqual(len(self.rails_on(("lane",))), 74)
+        capture = self.capture()
+        for y in (74, 75, 76):
+            put(capture, (24, y, 39), "stone")
+        self.save(capture)
+        self.assertIn("unsupported at Position[x=24, y=74, z=39]", self.solve(stop=True))
+
+    def test_lateral_tee_opens_only_the_touching_edge(self):
+        self.road([[12, 72, 40], [48, 72, 40]])
+        self.road([[30, 72, 44], [30, 72, 72]], name="south")
+        self.stale(["lane", "south"])
+        rails = self.rails_on(("lane", "south"))
+        self.assertEqual(rails,
+                         {(x, 73, 37) for x in range(12, 49)}
+                         | {(x, 73, 43) for x in range(12, 49) if not 27 <= x <= 33}
+                         | {(x, 73, z) for x in (27, 33) for z in range(44, 73)})
 
     def test_hanging_roads_open_the_seam(self):
         self.road([[12, 72, 40], [48, 72, 40]])
@@ -349,9 +440,9 @@ class Roads(unittest.TestCase):
         self.road([[40, 72, 12], [40, 72, 64]], 13, "std_street", name="east")
         self.stale(["east", "lane"])
         for name, expected in (("lane", {(x, 73, z) for x in range(12, 65)
-                                          if not 33 <= x <= 47 for z in (37, 43)}),
+                                          if not 34 <= x <= 46 for z in (37, 43)}),
                                ("east", {(x, 74, z) for z in range(12, 65)
-                                          if not 36 <= z <= 44 for x in (34, 46)})):
+                                          if not 37 <= z <= 43 for x in (34, 46)})):
             cells, _ = handover(self.payloads(name)[0])
             self.assertEqual({at for at, (_, _, target) in cells.items()
                               if target[0] == "minecraft:stone_brick_wall"}, expected)
