@@ -26,6 +26,7 @@ import org.assemblyengine.authoring.api.Stop;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.RecordValue;
 import org.assemblyengine.extension.api.Role;
 import org.assemblyengine.extension.api.RoleName;
@@ -76,8 +77,10 @@ class RoadCheckTest {
   private final List<Element> peerTypes = new ArrayList<>();
   private final Map<Name, List<Position>> peerDecks = new LinkedHashMap<>();
   private final Map<Name, Map<Position, BlockState>> peerSurfaces = new LinkedHashMap<>();
+  private final Map<Position, BlockState> guardedClears = new LinkedHashMap<>();
   private final Set<Name> removedPeers = new HashSet<>();
   private long peerMinRadius;
+  private List<RecordValue> peerMarks = List.of();
   private List<RoadMeeting.Column> reported;
   private long rank;
   private boolean marking;
@@ -1517,6 +1520,81 @@ class RoadCheckTest {
   }
 
   @Test
+  void lostColumnsAllowOnlyGuardedVegetationBeyondTheWinningDeck() {
+    crossing("avenue", 0, 1, 0, 64);
+    report("avenue");
+    parts.remove(MIDDLE);
+    var trunk = above(MIDDLE, -1);
+    var crown = above(MIDDLE, 6);
+    var log = block("oak_log");
+    var leaves = block("oak_leaves");
+    capture.put(trunk, log);
+    capture.put(crown, leaves);
+    clears.add(new Form.Clear(new Box(trunk, trunk)));
+    clears.add(new Form.Clear(new Box(crown, crown)));
+    guardedClears.put(trunk, log);
+    stopped("writes a column owned by avenue", crown, "line");
+
+    guardedClears.put(crown, leaves);
+    passes();
+    guardedClears.put(trunk, new BlockState("minecraft:oak_log", Map.of("axis", "x")));
+    stopped("writes a column owned by avenue", trunk, "line");
+    guardedClears.put(trunk, log);
+    builders.put(crown, new Builder(new Name("house"), false));
+    stopped("built by house", crown, "line");
+    builders.clear();
+    capture.put(crown, WALL);
+    guardedClears.put(crown, WALL);
+    stopped("writes a column owned by avenue", crown, "line");
+    var wet = new BlockState("minecraft:oak_leaves", Map.of("waterlogged", "true"));
+    capture.put(crown, wet);
+    guardedClears.put(crown, wet);
+    stopped("writes a column owned by avenue", crown, "line");
+    capture.put(crown, leaves);
+    guardedClears.put(crown, leaves);
+    clears.removeLast();
+    parts.put(crown, PAVING);
+    stopped("writes a column owned by avenue", crown, "line");
+  }
+
+  @Test
+  void aCrownClearReservesTheActualStepAndAllPassingDecks() {
+    crossing("avenue", 0, 1, 0, 64);
+    report("avenue");
+    parts.remove(MIDDLE);
+    var crown = above(MIDDLE, 5);
+    capture.put(crown, block("oak_leaves"));
+    guardedClears.put(crown, block("oak_leaves"));
+    clears.add(new Form.Clear(new Box(crown, crown)));
+    passes();
+
+    peerRoads.clear();
+    peerTypes.clear();
+    var rising = new ArrayList<Position>();
+    for (int z = 5; z <= 11; z++) {
+      rising.add(new Position(2, z < 8 ? 64 : 65, z));
+    }
+    peer("avenue", 0, 1, 0, rising);
+    stopped("writes a column owned by avenue", crown, "line");
+
+    var avenue = new Name("avenue");
+    peerSurfaces.put(avenue, Map.of(MIDDLE, PAVING.content()));
+    passes();
+    peerSurfaces.put(
+        avenue, Map.of(MIDDLE, PAVING.content(), above(MIDDLE, 1), block("stone_slab")));
+    stopped("writes a column owned by avenue", crown, "line");
+
+    var upper = above(MIDDLE, 6);
+    capture.put(upper, block("oak_log"));
+    guardedClears.put(upper, block("oak_log"));
+    clears.clear();
+    clears.add(new Form.Clear(new Box(upper, upper)));
+    passes();
+    crossing("upper", 0, 0, 0, 70);
+    stopped("writes a column owned by avenue", upper, "line");
+  }
+
+  @Test
   void theStrongestUseBeatsRankAndNameAtTheMouth() {
     crossing("avenue", 1, Long.MAX_VALUE, 1, 64);
     report("road");
@@ -1643,6 +1721,34 @@ class RoadCheckTest {
   }
 
   @Test
+  void theLowerRoadUsesItsOwnStepBeforeTheUpperRoadHasSolved() {
+    var side = new Name("side");
+    var center = new Position(2, 65, 7);
+    var approach = new Position(2, 64, 6);
+    peer("side", 0, 1, 1, List.of(above(START, 1), center, above(END, 1)));
+    corners = List.of(new Position(2, 64, 4), new Position(2, 65, 10));
+    parts.clear();
+    var columns = new ArrayList<RoadMeeting.Column>();
+    for (int z = 4; z <= 10; z++) {
+      var cell = new Position(2, z < 7 ? 64 : 65, z);
+      columns.add(new RoadMeeting.Column(cell, z == 7 ? side : new Name("road")));
+      if (z != 7) {
+        parts.put(cell, PAVING);
+      }
+    }
+    reported = columns;
+    var step = above(approach, 1);
+    parts.put(step, part(SpatialClass.SURFACE, "step", PAVING.content()));
+    passes();
+
+    var upper = above(center, 1);
+    peerSurfaces.put(side, Map.of(center, PAVING.content(), upper, PAVING.content()));
+    passes();
+    parts.put(step, part(SpatialClass.SURFACE, "step", block("stone_slab")));
+    stopped("step by more than one", upper, "line");
+  }
+
+  @Test
   void aLostLaneStillComparesItsApproachHeightWithTheWinner() {
     crossing("avenue", 0, 0, 1, 65);
     report("avenue");
@@ -1729,6 +1835,80 @@ class RoadCheckTest {
     peerTypes.clear();
     passes();
     peer("bad", 0, 0, 0, List.of(MIDDLE, MIDDLE));
+    peerDecks.clear();
+    passes();
+  }
+
+  @Test
+  void invalidPaintedLinesCannotMakeAValidRoadOmitAReadablePeer() {
+    report("road");
+    peer("east", 2, across(64), 1, List.of(strip("run", 0, 0)), across(64));
+    peerDecks.clear();
+    var half = new Rational(1, 2);
+    for (var invalid :
+        List.of(
+            peerMark("run", half, 0, 0),
+            peerMark("run", half, 1, -1),
+            peerMark("run", new Rational(-1, 2), 1, 0),
+            peerMark("run", new Rational(3, 2), 1, 0),
+            peerMark("unknown", half, 1, 0))) {
+      peerMarks = List.of(invalid);
+      passes();
+    }
+    peerMarks = List.of(peerMark("run", half, 1, 0));
+    stopped("omits the deck of east", across(64).getFirst(), "line");
+    peerTypes.clear();
+    passes();
+  }
+
+  @Test
+  void adjoiningDriveStripsCannotRaiseTwoBlocksButAMedianCanSeparateThem() {
+    report("road");
+    var line = across(64);
+    peer("east", 2, line, 3, List.of(strip("low", 0, 1), strip("high", 0, 2, 2)), line);
+    peerDecks.clear();
+    passes();
+
+    peerRoads.clear();
+    peerTypes.clear();
+    peer(
+        "east",
+        2,
+        line,
+        3,
+        List.of(strip("low", 0, 1), strip("median", 1, 1), strip("high", 0, 1, 2)),
+        line);
+    peerDecks.clear();
+    stopped("omits the deck of east", line.getFirst(), "line");
+  }
+
+  @Test
+  void aLevelReturnStillParticipatesButAConflictingHeightDoesNot() {
+    var line =
+        List.of(
+            new Position(2, 64, 4),
+            new Position(2, 64, 10),
+            new Position(8, 64, 10),
+            new Position(8, 64, 7),
+            new Position(1, 64, 7));
+    var band =
+        Line.sharp(line).cells(1).stream()
+            .map(cell -> new Position(cell.at().x(), 64, cell.at().z()))
+            .toList();
+    peer("east", 2, line, 1, List.of(strip("lane", 0, 0)), band);
+    report("road");
+    stopped("owner should be east", START, "line");
+
+    peerRoads.clear();
+    peerTypes.clear();
+    var rising =
+        List.of(
+            line.getFirst(),
+            line.get(1),
+            above(line.get(2), 1),
+            above(line.get(3), 1),
+            above(line.getLast(), 1));
+    peer("east", 2, rising, 1, List.of(strip("lane", 0, 0)), band);
     peerDecks.clear();
     passes();
   }
@@ -1994,12 +2174,31 @@ class RoadCheckTest {
             (_, method, args) ->
                 switch (method.getName()) {
                   case "name" -> type;
-                  case "has" -> args[0].equals(new Name("rank"));
+                  case "has" ->
+                      args[0].equals(new Name("rank"))
+                          || args[0].equals(new Name("lines")) && !peerMarks.isEmpty();
                   case "integer" -> rank;
-                  case "count" -> strips.size();
-                  case "record" -> strips.get((int) args[1]);
+                  case "count" ->
+                      args[0].equals(new Name("lines")) ? peerMarks.size() : strips.size();
+                  case "record" ->
+                      args[0].equals(new Name("lines"))
+                          ? peerMarks.get((int) args[1])
+                          : strips.get((int) args[1]);
                   default -> throw new AssertionError(method);
                 }));
+  }
+
+  private static RecordValue peerMark(String strip, Rational at, long on, long off) {
+    return view(
+        RecordValue.class,
+        (_, method, args) ->
+            switch (method.getName()) {
+              case "name" -> new Name(args[0].equals(new Name("on_strip")) ? strip : "line");
+              case "number" -> at;
+              case "has" -> true;
+              case "integer" -> args[0].equals(new Name("on")) ? on : off;
+              default -> throw new AssertionError(method);
+            });
   }
 
   private static RecordValue marking() {
@@ -2273,7 +2472,7 @@ class RoadCheckTest {
                 forms,
                 declared,
                 new Formation.Decoded(rows, List.of(), claims),
-                new RoadMeeting(reported, peerDecks, peerSurfaces))
+                new RoadMeeting(reported, peerDecks, peerSurfaces, guardedClears))
             : rows.isEmpty() && claims.isEmpty()
                 ? RoadCheck.check(problem(forms), forms, declared)
                 : RoadCheck.check(

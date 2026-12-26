@@ -25,6 +25,7 @@ import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
+import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.RoadDetail;
@@ -156,7 +157,22 @@ final class RoadSolver implements Solver {
     for (var peer : meetings.others()) {
       peers.put(peer.name(), peer.columns().stream().map(RoadDeck.Column::at).toList());
     }
-    return new RoadMeeting(columns, peers, history.surfaces(peers.keySet(), types));
+    return new RoadMeeting(
+        columns, peers, history.surfaces(peers.keySet(), types), guardedClears(detail));
+  }
+
+  /// Lowering omits guards. Retain the exact predecessor of each clear in the saved detail so the
+  /// independent check can verify vegetation above a neighboring road.
+  private static Map<Position, BlockState> guardedClears(RoadDetail detail) {
+    var clears = new LinkedHashMap<Position, BlockState>();
+    for (var cell : detail.cells()) {
+      if (cell.action() == 1
+          && cell.role().equals("clear")
+          && cell.target().block().equals("minecraft:air")) {
+        clears.put(cell.at(), cell.predecessor());
+      }
+    }
+    return clears;
   }
 
   /// Problem.lower evaluates the shapes and parts without consulting the capture. Preserve the

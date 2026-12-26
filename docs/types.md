@@ -295,10 +295,12 @@ for roads cannot propose another road. Check the final plan with all roads
 solved to see the combined surface.
 
 A winning road keeps each block of its deck and clears its own required space.
-When two roads need the same tree cleared, the first road by name clears the
-remaining blocks they both need removed. The same rule applies to a crown that
-reaches both roads while the trunk stands outside both. A road that covers the
-lower half of a plant keeps the original of both halves for restoration.
+When two roads need the same tree removed, each takes the parts above its own
+winning columns. The first road by name clears the remaining blocks they both
+need removed. A tree that only one road needs to clear can reach over a second
+road. The check requires the exact original vegetation above the second road's
+clear height. A road that covers the lower half of a plant keeps the original
+of both halves for restoration.
 
 The check can read the last accepted blocks of a peer through the ground catalog
 while the peer's road and type digests still match. These blocks give the actual

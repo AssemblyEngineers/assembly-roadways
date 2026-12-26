@@ -16,6 +16,7 @@ import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.SpatialClass;
+import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 
@@ -48,6 +49,7 @@ final class MeetingCheck {
   private final RoadMeeting evidence;
   private final Map<Position, LoweredCell> cells;
   private final BiPredicate<Position, LoweredCell> restoration;
+  private final BiPredicate<Position, BlockState> vegetation;
   private final Function<Position, RoadCheck.WalkingSurface> localSurface;
   private final Map<Position, RoadMeeting.Column> records = new LinkedHashMap<>();
   private final Map<Position, List<Deck>> peers = new LinkedHashMap<>();
@@ -62,6 +64,7 @@ final class MeetingCheck {
       RoadLanes lanes,
       RoadMeeting evidence,
       BiPredicate<Position, LoweredCell> restoration,
+      BiPredicate<Position, BlockState> vegetation,
       Function<Position, RoadCheck.WalkingSurface> localSurface) {
     this.problem = problem;
     this.road = problem.element().name();
@@ -69,6 +72,7 @@ final class MeetingCheck {
     this.lanes = lanes;
     this.evidence = evidence;
     this.restoration = restoration;
+    this.vegetation = vegetation;
     this.localSurface = localSurface;
   }
 
@@ -116,7 +120,7 @@ final class MeetingCheck {
     }
 
     for (var entry : winners.entrySet()) {
-      var failure = checkBlocks(entry.getKey(), entry.getValue());
+      var failure = checkBlocks(entry.getKey(), entry.getValue(), clear);
       if (failure != null) {
         return failure;
       }
@@ -136,7 +140,7 @@ final class MeetingCheck {
       if (peer.has(remove) && peer.choice(remove) == 1) {
         continue;
       }
-      var type = types.get(peer.element(TYPE));
+      var type = peerType(peer, types);
       if (type == null) {
         continue;
       }
@@ -187,6 +191,15 @@ final class MeetingCheck {
 
   private static long rank(Element type) {
     return type.has(RANK) ? type.integer(RANK) : 0;
+  }
+
+  /// A missing type reference belongs to the unreadable peer's own solve.
+  private static Element peerType(Element peer, Map<Name, Element> types) {
+    try {
+      return types.get(peer.element(TYPE));
+    } catch (IllegalArgumentException | IllegalStateException invalid) {
+      return null;
+    }
   }
 
   /// First judge the separation of the bare decks. Then compare only the elected surfaces. A raised
@@ -260,10 +273,12 @@ final class MeetingCheck {
 
   /// A winner must supply all the layers of its strip. The losing road can give back an old upper
   /// layer, but it cannot set or clear a cell of the winning deck.
-  private Stop checkBlocks(Position column, Deck winner) {
+  private Stop checkBlocks(Position column, Deck winner, long clear) {
     if (!winner.road().equals(road)) {
       for (var at : writes.getOrDefault(column, List.of())) {
-        if (at.y() <= winner.top().y() || !restoration.test(at, cells.get(at))) {
+        var cell = cells.get(at);
+        boolean restoring = at.y() > winner.top().y() && restoration.test(at, cell);
+        if (!restoring && !vegetationClear(column, at, cell, winner, clear)) {
           return stop(
               at,
               "The road writes a column owned by "
@@ -289,6 +304,44 @@ final class MeetingCheck {
       }
     }
     return null;
+  }
+
+  /// A tree can extend through this column from a different road's clearance. Only a guarded
+  /// removal outside the winner's full envelope and every separate pass-over can be shared.
+  private boolean vegetationClear(
+      Position column, Position at, LoweredCell cell, Deck winner, long clear) {
+    if (cell.part().isPresent()
+        || !RoadCheck.air(cell.state())
+        || reserved(winner, at.y(), clear)
+        || !vegetation.test(at, evidence.guardedClears().get(at))) {
+      return false;
+    }
+    var nearby = peers.getOrDefault(column, List.of());
+    for (var peer : nearby) {
+      if (!joins.getOrDefault(column, List.of()).contains(peer)
+          && winsAmongPeers(peer, nearby)
+          && reserved(peer, at.y(), clear)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Reserve an extra layer only for a confirmed step or a possible low side of a rise when the
+  /// first solve has no accepted blocks at this column.
+  private boolean reserved(Deck deck, long y, long clear) {
+    if (y < deck.base().y()) {
+      return false;
+    }
+    var top = deck.top();
+    var states = evidence.surfaces().get(deck.road());
+    var step = new Position(top.x(), top.y() + 1, top.z());
+    if (states != null && states.containsKey(new Position(top.x(), y, top.z()))) {
+      return true;
+    }
+    boolean extra =
+        states == null || !states.containsKey(top) ? couldStep(deck) : states.containsKey(step);
+    return y - top.y() <= clear + (extra ? 1 : 0);
   }
 
   private static boolean surface(LoweredCell cell, RoadLanes.Strip strip, boolean crossing) {
@@ -476,17 +529,23 @@ final class MeetingCheck {
   }
 
   /// A missing kit cannot establish an extra layer. Defer a two-cell difference only where the
-  /// lower road actually rises beside that column and its step could occupy the intervening cell.
+  /// lower road actually rises beside that column and its step could occupy the intervening cell. A
+  /// known low-side step is already part of the occupied height on a first solve.
   private boolean mayMeet(
       Deck first, RoadCheck.WalkingSurface a, Deck second, RoadCheck.WalkingSurface b) {
-    long difference = first.top().y() - second.top().y();
+    long firstY = a == null ? first.top().y() : a.at().y();
+    long secondY = b == null ? second.top().y() : b.at().y();
+    long difference = firstY - secondY;
     if (Math.abs(difference) <= 1) {
       return true;
     }
     if (Math.abs(difference) != 2 || (difference < 0 ? a : b) != null) {
       return false;
     }
-    var lower = difference < 0 ? first : second;
+    return couldStep(difference < 0 ? first : second);
+  }
+
+  private boolean couldStep(Deck lower) {
     var deck = approaches.get(lower.road());
     if (deck == null) {
       return false;

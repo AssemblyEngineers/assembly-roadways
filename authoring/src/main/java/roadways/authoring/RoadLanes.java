@@ -105,10 +105,10 @@ final class RoadLanes {
       }
       var line = line(road, corners);
       var cells = line.cells(width);
-      if (!withinLimits(road, type, corners, line, cells)) {
+      var band = footprint(type, width, cells);
+      if (!withinLimits(road, type, corners, line, cells, band, bounds)) {
         return Map.of();
       }
-      var band = footprint(type, width, cells);
       for (var column : band.keySet()) {
         if (column.x() < bounds.min().x()
             || column.x() > bounds.max().x()
@@ -126,10 +126,16 @@ final class RoadLanes {
   /// Apply the published turn and grade limits to actual walked stations. A peer whose walk cannot
   /// be stepped belongs to its own solve, even if every individual leg would fit.
   private static boolean withinLimits(
-      Element road, Element type, List<Position> corners, Line line, List<BandCell> cells) {
+      Element road,
+      Element type,
+      List<Position> corners,
+      Line line,
+      List<BandCell> cells,
+      Map<Position, Strip> band,
+      Box bounds) {
     long smallest = minimumRadius(road, type);
     var steepest = maximumGrade(road, type);
-    if (smallest < 0 || steepest.numerator() < 0 || line.crossing().isPresent()) {
+    if (smallest < 0 || smallest > 33_554_432 || steepest.numerator() < 0) {
       return false;
     }
     var walk = line.stations().stream().map(cell -> cell.at()).toList();
@@ -154,11 +160,60 @@ final class RoadLanes {
     }
     // A level road already satisfies every height constraint. Avoid building the nearest-station
     // search and step graph for the common case of many level streets.
-    if (corners.stream().allMatch(at -> at.y() == corners.getFirst().y())) {
-      return true;
+    long level = corners.getFirst().y();
+    if (corners.stream().allMatch(at -> at.y() == level)) {
+      return raisedLanesFit(band, bounds, new long[] {level}, null);
     }
     var deck = SteppedHeights.Deck.nearest(walk, cells);
-    return SteppedHeights.place(walk, corners, stations, List.of(deck), 1) != null;
+    var heights = SteppedHeights.place(walk, corners, stations, List.of(deck), 1);
+    if (heights == null || !consistentReturns(walk, heights)) {
+      return false;
+    }
+    var nearest = SteppedHeights.stationsOf(walk, new ArrayList<>(band.keySet()));
+    return raisedLanesFit(band, bounds, heights, nearest);
+  }
+
+  /// A road may cross itself in plan, including a return to the first cell. Repeated stations must
+  /// agree in elevation because the footprint carries only one deck in that column.
+  private static boolean consistentReturns(List<Position> walk, long[] heights) {
+    var seen = new LinkedHashMap<Position, Long>();
+    for (int i = 0; i < walk.size(); i++) {
+      var earlier = seen.putIfAbsent(walk.get(i), heights[i]);
+      if (earlier != null && earlier != heights[i]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// The station heights alone do not cover a rise between strips. Check the actual side-sharing
+  /// drive columns after applying each strip's raise. Walks and medians can separate lanes.
+  private static boolean raisedLanesFit(
+      Map<Position, Strip> band, Box bounds, long[] heights, int[] nearest) {
+    var drive = new LinkedHashMap<Position, Long>();
+    int index = 0;
+    for (var entry : band.entrySet()) {
+      long base = heights[nearest == null ? 0 : nearest[index]];
+      index++;
+      var strip = entry.getValue();
+      if (base < bounds.min().y()
+          || base > bounds.max().y()
+          || strip.raise() > bounds.max().y() - base) {
+        return false;
+      }
+      if (!strip.drive()) {
+        continue;
+      }
+      long top = base + strip.raise();
+      for (var neighbor : neighbors(entry.getKey())) {
+        var other = drive.get(neighbor);
+        if (other != null && Math.abs(other - top) > 1) {
+          return false;
+        }
+      }
+      drive.put(entry.getKey(), top);
+    }
+    return true;
   }
 
   private static long minimumRadius(Element road, Element type) {
@@ -198,7 +253,11 @@ final class RoadLanes {
     boolean remainder = false;
     for (int i = 0; i < type.count(STRIPS); i++) {
       var strip = type.record(STRIPS, i);
-      if (!names.add(strip.name(new Name("name"))) || strip.has(UP) && strip.integer(UP) < 0) {
+      int use = strip.choice(new Name("use"));
+      if (use < 0
+          || use > 2
+          || !names.add(strip.name(new Name("name")))
+          || strip.has(UP) && strip.integer(UP) < 0) {
         return false;
       }
       if (!strip.has(WIDTH)) {
@@ -214,7 +273,34 @@ final class RoadLanes {
       }
       remaining -= fixed;
     }
-    return remainder ? remaining > 0 : remaining == 0;
+    boolean filled = remainder ? remaining > 0 : remaining == 0;
+    return filled && validMarkings(type, names);
+  }
+
+  /// A malformed marking invalidates the peer even when its strip never reaches this road. Read
+  /// only the type's fields, including the optional on/off defaults, without consulting a kit.
+  private static boolean validMarkings(Element type, Set<Name> strips) {
+    var taper = new Name("taper");
+    if (type.has(taper) && type.integer(taper) < 1) {
+      return false;
+    }
+    if (!type.has(LINES)) {
+      return true;
+    }
+    var on = new Name("on");
+    var off = new Name("off");
+    for (int i = 0; i < type.count(LINES); i++) {
+      var marking = type.record(LINES, i);
+      var at = marking.number(new Name("at"));
+      if (!strips.contains(marking.name(new Name("on_strip")))
+          || at.numerator() < 0
+          || at.numerator() > at.denominator()
+          || marking.has(on) && marking.integer(on) < 1
+          || marking.has(off) && marking.integer(off) < 0) {
+        return false;
+      }
+    }
+    return true;
   }
 
   Map<Position, Strip> footprint() {

@@ -164,16 +164,36 @@ final class RoadChanges {
     byPeer.clear();
     if (meetings != null && !meetings.others().isEmpty() && !removals.isEmpty()) {
       var vegetation = removals.stream().map(VegetationClearing.Clear::cell).toList();
-      var rooms = meetings.vegetationRooms(vegetation, clearance, byPeer);
-      for (var peerRoom : rooms.values()) {
-        for (var clear : VegetationClearing.plan(problem, peerRoom, own::contains)) {
-          byPeer.add(clear.cell());
-        }
-      }
+      assignRemovals(meetings, vegetation, clearance);
     }
     for (var clear : removals) {
       if (room.contains(clear.cell()) || !byPeer.contains(clear.cell())) {
         clear(clear);
+      }
+    }
+  }
+
+  /// The winning room has priority. Outside it, a road that clears a tree keeps its own vertical
+  /// columns through the crown. Only a peer that actually needs a cell removed can take it. Equal
+  /// claims go to the earlier name, including where neither road covers the column.
+  private void assignRemovals(RoadMeetings meetings, List<Position> vegetation, int clearance) {
+    var rooms = meetings.vegetationRooms(vegetation, clearance);
+    Name name = meetings.deck().name();
+    var here = rooms.get(name);
+    for (var entry : rooms.entrySet()) {
+      var peer = entry.getValue();
+      if (entry.getKey().equals(name) || peer.triggers().isEmpty()) {
+        continue;
+      }
+      boolean earlier = entry.getKey().text().compareTo(name.text()) < 0;
+      byPeer.addAll(peer.triggers());
+      for (var clear : VegetationClearing.plan(problem, peer.triggers(), own::contains)) {
+        var at = clear.cell();
+        boolean ours = here != null && here.owns(at);
+        boolean theirs = peer.owns(at);
+        if (theirs != ours ? theirs : earlier) {
+          byPeer.add(at);
+        }
       }
     }
   }

@@ -107,6 +107,7 @@ final class RoadCheck {
                   lanes,
                   meeting,
                   check::yieldingRestoration,
+                  check::matchesVegetation,
                   check::walkingSurface)
               .check();
       if (failure != null) {
@@ -289,6 +290,15 @@ final class RoadCheck {
     var kind = natural.kindOf(state);
     return (kind == NaturalGround.Kind.SOIL || kind == NaturalGround.Kind.ROCK)
         && waterLevel(state) == null;
+  }
+
+  /// A guarded whole-tree clear can reach beyond the deck that prompted it. Match the original
+  /// state including properties. The normal data and ownership checks still run on the clear.
+  private boolean matchesVegetation(Position at, BlockState guard) {
+    return guard != null
+        && guard.equals(observe(at))
+        && natural.kindOf(guard) == NaturalGround.Kind.VEGETATION
+        && waterLevel(guard) == null;
   }
 
   /// Compare exact states first. Asking about changed cells only avoids claiming an adopted block.

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -65,11 +66,16 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
     return new RoadMeetings(bare.meet(others, clearance), List.copyOf(others));
   }
 
-  /// Reserve the winning rooms and find earlier roads whose rooms touch the same vegetation.
-  /// Restrict the election to the affected columns. A separate conflict elsewhere belongs to the
-  /// roads in that meeting.
-  Map<Name, List<Position>> vegetationRooms(
-      List<Position> vegetation, int clearance, Set<Position> reserved) {
+  /// A road's occupied columns and the vegetation touching its required clearance.
+  record VegetationRoom(Set<Position> columns, List<Position> triggers) {
+    boolean owns(Position at) {
+      return columns.contains(plan(at));
+    }
+  }
+
+  /// Find every winning room that might require the same removals as this road. Restrict the
+  /// election to the affected columns so a separate conflict elsewhere stays with its participants.
+  Map<Name, VegetationRoom> vegetationRooms(List<Position> vegetation, int clearance) {
     var affected = new HashMap<Position, List<Position>>();
     for (var at : vegetation) {
       affected.computeIfAbsent(plan(at), _ -> new ArrayList<>()).add(at);
@@ -86,11 +92,20 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
       }
     }
 
-    var rooms = new LinkedHashMap<Name, List<Position>>();
+    var rooms = new LinkedHashMap<Name, VegetationRoom>();
     nearby.forEach((key, candidates) -> {
       for (var candidate : candidates) {
-        if (candidate.deck != deck && wins(candidate, candidates)) {
-          reserve(candidate, affected.get(key), clearance, reserved, rooms);
+        if (wins(candidate, candidates)) {
+          var room =
+              rooms.computeIfAbsent(
+                  candidate.deck.name(),
+                  _ -> new VegetationRoom(new LinkedHashSet<>(), new ArrayList<>()));
+          room.columns().add(key);
+          for (var at : affected.get(key)) {
+            if (at.y() >= candidate.height() && at.y() <= candidate.column.top() + clearance) {
+              room.triggers().add(at);
+            }
+          }
         }
       }
     });
@@ -106,25 +121,6 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
       }
     }
     return true;
-  }
-
-  private void reserve(
-      Candidate candidate,
-      List<Position> vegetation,
-      int clearance,
-      Set<Position> reserved,
-      Map<Name, List<Position>> rooms) {
-    Name name = candidate.deck.name();
-    long top = candidate.column.top();
-    for (var at : vegetation) {
-      if (at.y() < candidate.height() || at.y() > top + clearance) {
-        continue;
-      }
-      reserved.add(at);
-      if (name.text().compareTo(deck.name().text()) < 0) {
-        rooms.computeIfAbsent(name, _ -> new ArrayList<>()).add(at);
-      }
-    }
   }
 
   /// Index the target once. Keep only peer columns at the same plan positions. Resolve each group

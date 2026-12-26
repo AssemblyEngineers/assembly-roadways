@@ -429,6 +429,53 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
                 put(capture, (40, 65, z), "dirt")
         self.save(capture)
 
+    def test_unreadable_peer_markings_and_raises_only_stop_that_peer(self):
+        for detail, reason in (
+                ("strips = [{ name = run use = drive paint = asphalt }] "
+                 "lines = [{ on_strip = run at = 1/2 paint = line on = 0 }]", "painted length"),
+                ("strips = [{ name = run use = drive paint = asphalt width = 1 }, "
+                 "{ name = upper use = drive up = 2 paint = asphalt }]", "lane step")):
+            with self.subTest(reason=reason):
+                self.setUp()
+                (self.site / "broken.ae").write_text(f"road_type invalid {{ {detail} }}\n")
+                self.road([[12, 65, 20], [40, 65, 20]], name="west")
+                self.road([[12, 65, 44], [40, 65, 44]], 3, "invalid", name="east")
+                self.solve("west")
+                self.assertIn(reason, self.solve("east", stop=True))
+
+    def test_a_level_return_can_win_a_crossing(self):
+        (self.site / "loop.ae").write_text(
+            "road_type circuit { rank = 10 strips = [{ name = run use = drive paint = asphalt }] }\n")
+        self.road([[20, 65, 30], [44, 65, 30], [44, 65, 54], [32, 65, 54], [32, 65, 18]],
+                  3, "circuit", name="east")
+        self.road([[25, 65, 12], [25, 65, 45]], 3, name="west")
+        self.solve("west")
+        self.solve("east")
+        cells = {tuple(c["at"]): c["owner"]["element"] for c in planned_cells(self.plan())}
+        self.assertEqual(cells[25, 65, 30], "east")
+
+    def test_a_known_full_step_can_reach_an_unknown_raised_lane(self):
+        for order in permutations(("west", "north")):
+            with self.subTest(order=order):
+                self.setUp()
+                (self.site / "types.ae").write_text("""
+road_type climb { step = asphalt strips = [{ name = run use = drive paint = asphalt }] }
+road_type raised { rank = 1 strips = [{ name = run use = drive paint = asphalt up = 1 }] }
+""")
+                self.road([[40, 65, 37], [40, 66, 43]], 1, "climb", name="north")
+                self.road([[20, 66, 40], [60, 66, 40]], 1, "raised", name="west")
+                capture = self.capture()
+                for x in range(20, 61):
+                    put(capture, (x, 65, 40), "dirt")
+                for z in range(41, 44):
+                    put(capture, (40, 65, z), "dirt")
+                self.save(capture)
+                for name in order:
+                    self.solve(name)
+                cells = {tuple(c["at"]): c["owner"]["element"] for c in planned_cells(self.plan())}
+                self.assertEqual(cells[40, 66, 39], "north")
+                self.assertEqual(cells[40, 67, 40], "west")
+
     def test_a_half_block_at_the_mouth_counts_in_either_order(self):
         for first, second in permutations(("west", "north")):
             for upper in ("asphalt", "step"):
@@ -496,14 +543,18 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.solve("west")
 
     def test_vegetation_at_a_meeting(self):
-        for x, z in ((40, 40), (41, 41)):
+        for x, z in ((40, 40), (41, 41), (40, 41)):
             for order in permutations(("west", "north")):
                 with self.subTest(trunk=(x, z), order=order):
                     self.setUp()
                     self.crossing()
                     capture = self.capture()
-                    tree = {(x, y, z) for y in range(65, 69)}
-                    crown = {(a, 69, b) for a in range(x - 1, x + 2) for b in range(z - 1, z + 2)}
+                    # Only north reaches the last tree. Its crown crosses west above clearance.
+                    height = 70 if (x, z) == (40, 41) else 69
+                    tree = {(x, y, z) for y in range(65, height)}
+                    crown = {(a, height, b) for a in range(x - 1, x + 2) for b in range(z - 1, z + 2)}
+                    if (x, z) == (40, 40):
+                        crown.add((40, 70, 40))
                     for at in tree:
                         put(capture, at, "oak_log", axis="y")
                     for at in crown:
@@ -520,7 +571,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
                     self.assertEqual(by_place[40, 65, 40]["owner"]["element"], "west")
                     self.assertEqual(by_place[40, 65, 52]["owner"]["element"], "north")
                     self.assertEqual(by_place[40, 66, 52]["kind"], "clear")
-                    for at in (tree | crown) - {(40, 65, 40)}:
+                    for at in (tree | crown) - {(40, 65, 40), (40, 65, 41)}:
                         self.assertEqual(by_place[at]["kind"], "clear", at)
                     self.build(path)
 
