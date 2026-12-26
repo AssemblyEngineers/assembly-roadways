@@ -90,11 +90,14 @@ final class RoadFilesTest {
   }
 
   @Test
-  void acceptsTheMeetingRevisionAndRefusesUnknownRevisions() throws IOException, LoweringRefusal {
+  void acceptsEarlierSolverRevisionsAndRefusesUnknownRevisions()
+      throws IOException, LoweringRefusal {
     ByteBuffer bytes = fixture("detail");
-    bytes.putInt(5, RoadDetail.REVISION);
-    checksum(bytes);
-    assertEquals(6, RoadDetail.read(bytes).columns().size());
+    for (int revision = 1; revision <= RoadDetail.REVISION; revision++) {
+      bytes.putInt(5, revision);
+      checksum(bytes);
+      assertEquals(6, RoadDetail.read(bytes).columns().size());
+    }
     for (int revision : List.of(0, RoadDetail.REVISION + 1)) {
       bytes.putInt(5, revision);
       checksum(bytes);

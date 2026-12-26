@@ -626,16 +626,16 @@ class RoadwaysStudioTest {
   }
 
   @Test
-  void readsBothSolverRevisionsAndRefusesUnknownOnes() throws Exception {
+  void readsEarlierSolverRevisionsAndRefusesUnknownOnes() throws Exception {
     String hex = Files.readString(Path.of("../docs/fixtures/v2/road/detail.hex"));
     byte[] bytes = HexFormat.of().parseHex(hex.replaceAll("\\s+", ""));
     var data = java.nio.ByteBuffer.wrap(bytes);
-    for (int revision : List.of(1, 2, 0, 3)) {
+    for (int revision = 0; revision <= 4; revision++) {
       data.putInt(5, revision);
       var checksum = new java.util.zip.CRC32();
       checksum.update(bytes, 0, bytes.length - 4);
       data.putInt(bytes.length - 4, (int) checksum.getValue());
-      if (revision == 1 || revision == 2) {
+      if (revision >= 1 && revision <= 3) {
         assertEquals(List.of(0, 1), RoadDetail.read(data.duplicate(), "lane").cornerStations());
       } else {
         org.junit.jupiter.api.Assertions.assertThrows(

@@ -78,7 +78,7 @@ record RoadDetail(List<Station> stations, List<Integer> cornerStations) {
     int version = data.get();
     int revision = data.getInt();
     if ((version != 1 && version != 2)
-        || (revision != 1 && revision != 2)
+        || (revision < 1 || revision > 3)
         || !name(data).equals("road")
         || !name(data).equals(road)) throw damaged();
     return version;

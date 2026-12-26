@@ -2411,7 +2411,8 @@ class RoadCheckTest {
 
     witnesses.put(
         MIDDLE,
-        new RoadMeeting.Witness(road, new Name("street"), original, AIR, original, AIR, null, null, null, true));
+        new RoadMeeting.Witness(
+            road, new Name("street"), original, AIR, original, AIR, null, null, null, true));
     stopped("Cannot verify", MIDDLE, "line");
     witnesses.put(
         MIDDLE,

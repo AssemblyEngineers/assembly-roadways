@@ -31,7 +31,7 @@ def read_columns(stream):
     def token():
         return stream.read(stream.read(1)[0]).decode("ascii")
 
-    if stream.read(5) != b"AERD\x02" or word() != 2 or token() != "road":
+    if stream.read(5) != b"AERD\x02" or word() != 3 or token() != "road":
         raise AssertionError("Expected a meeting detail")
     name = token()
     if stream.read(1) != b"\x00":
@@ -272,7 +272,7 @@ class Roads(unittest.TestCase):
         self.road([[14, 64, 50], [50, 66, 50], [80, 66, 71]], radius=[20])
         self.assertIn("Steepest climb 2/37", self.solve())
         detail = solved_payload(self.site, "lane", "detail")
-        self.assertEqual(detail[:9], b"AERD\x02\x00\x00\x00\x02")
+        self.assertEqual(detail[:9], b"AERD\x02\x00\x00\x00\x03")
         # The lane header has no followed plan. Its 88 stations each take 18 bytes.
         self.assertEqual(detail[237:241], (88).to_bytes(4))
         start = 241 + 88 * 18
