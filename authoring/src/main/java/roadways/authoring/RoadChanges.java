@@ -408,8 +408,7 @@ final class RoadChanges {
     if (leavesRootedPlant(clear, below, stems)) {
       return;
     }
-    if (half.equals("lower") && leavesStandingPair(at, above)
-        || half.equals("upper") && leavesStandingPair(below, at)) {
+    if (belongsToStandingPair(at, below, above, half)) {
       return;
     }
     clears.add(at);
@@ -484,6 +483,11 @@ final class RoadChanges {
         && !handover.witnesses().containsKey(upper)
         && RoadMaterials.plantSupport(ground, history.captured(soil))
         && RoadHandover.plantPair(history.captured(upper), history.captured(lower));
+  }
+
+  private boolean belongsToStandingPair(Position at, Position below, Position above, String half) {
+    return half.equals("lower") && leavesStandingPair(at, above)
+        || half.equals("upper") && leavesStandingPair(below, at);
   }
 
   /// The vegetation search can reach either half of a standing pair. The street that proposed the
