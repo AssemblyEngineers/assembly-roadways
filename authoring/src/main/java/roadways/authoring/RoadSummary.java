@@ -44,7 +44,10 @@ final class RoadSummary {
     if (!slots.isEmpty()) {
       var names = new StringJoiner(", ");
       for (var slot : slots) {
-        names.add(surviving.contains(slot) ? slot.text() : slot.text() + " (no " + slot.text() + " section survives)");
+        names.add(
+            surviving.contains(slot)
+                ? slot.text()
+                : slot.text() + " (no " + slot.text() + " section survives)");
       }
       summary
           .append(" Empty fixture slots on ")
