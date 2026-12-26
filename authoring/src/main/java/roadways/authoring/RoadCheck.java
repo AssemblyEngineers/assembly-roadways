@@ -75,6 +75,16 @@ final class RoadCheck {
       List<Form> forms,
       Map<Position, BlockState> declaredWaterChanges,
       Formation.Decoded formation) {
+    return check(problem, forms, declaredWaterChanges, formation, null);
+  }
+
+  /// With a finished column table, also check the ownership and connections of the joined roads.
+  static List<Stop> check(
+      Problem problem,
+      List<Form> forms,
+      Map<Position, BlockState> declaredWaterChanges,
+      Formation.Decoded formation,
+      RoadMeeting meeting) {
     var result = problem.lower(forms);
     if (result instanceof LoweringRefused refused) {
       var road = problem.element();
@@ -89,9 +99,17 @@ final class RoadCheck {
 
     var check = new RoadCheck(problem, (Lowered) result, formation);
     var lanes = new RoadLanes(problem, check.cells);
+    if (meeting != null) {
+      var failure =
+          new MeetingCheck(problem, check.cells, lanes, meeting, check::yieldingRestoration)
+              .check();
+      if (failure != null) {
+        return List.of(failure);
+      }
+    }
     check.connected(lanes);
     check.steps(lanes.tops());
-    check.clearance(lanes.tops());
+    check.clearance(lanes);
     check.changes(declaredWaterChanges);
     return List.copyOf(check.stops);
   }
@@ -137,7 +155,8 @@ final class RoadCheck {
   }
 
   /// A clear wins over the capture. Where the road leaves a cell alone, what stands there stays.
-  private void clearance(Map<Position, Position> tops) {
+  private void clearance(RoadLanes lanes) {
+    var tops = lanes.tops();
     if (tops.isEmpty()) {
       return;
     }
@@ -146,7 +165,11 @@ final class RoadCheck {
         problem
             .setting(new Name("urban_infrastructure"), new Name("clear_over_road"))
             .integerOrDefault();
-    for (var top : tops.values()) {
+    for (var entry : tops.entrySet()) {
+      if (lanes.lost(entry.getKey())) {
+        continue;
+      }
+      var top = entry.getValue();
       for (long rise = 1; rise <= clear; rise++) {
         var at = new Position(top.x(), top.y() + rise, top.z());
         var cell = cells.get(at);
