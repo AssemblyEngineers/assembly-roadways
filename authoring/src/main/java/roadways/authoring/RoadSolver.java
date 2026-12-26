@@ -7,7 +7,6 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeSet;
 import org.assemblyengine.authoring.api.Job;
 import org.assemblyengine.authoring.api.Outcome;
@@ -79,7 +78,8 @@ final class RoadSolver implements Solver {
 
     var host = new RoadHost(problem, deck);
     var placement = host.placement(meetings, ground);
-    var handover = history.meetings(meetings, types, clearance, placement.parts().keySet(), job::cancelled);
+    var handover =
+        history.meetings(meetings, types, clearance, placement.parts().keySet(), job::cancelled);
     var writes =
         new RoadChanges(problem, history, placement, handover, new Name("line"))
             .finish(meetings, clearance);
