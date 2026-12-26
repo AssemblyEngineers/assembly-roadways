@@ -126,6 +126,70 @@ and a ramp type. Its [plan](docs/formats.md#road-plans-aerp-1) supplies a line
 for each turn. Each ramp follows one line as an ordinary road. The interchange
 owns no blocks. The plan remembers its proposals so a deleted ramp stays deleted.
 
+## Survey a street grid
+
+Use the `street_grid` survey in an empty box. It proposes ordinary roads together in
+one review. It cannot move or remove an existing element. Give the design file as
+`path` in the `ae/job/start` request to `ae serve` with a registry and snapshot selected.
+For six streets each way, use these parameters.
+
+```json
+{
+  "component": "roadways",
+  "survey": "street_grid",
+  "path": "streets.ae",
+  "boxes": [{"min": [11, 50, 11], "max": [123, 80, 123]}],
+  "settings": {
+    "spacing_x": 20,
+    "spacing_z": 20,
+    "type": "std_lane",
+    "width": 7,
+    "main_type": "std_street",
+    "main_width": 13,
+    "main_every": 3,
+    "prefix": "township"
+  }
+}
+```
+
+Each street spans the box along x or z. The first street fits against the low edge.
+`spacing_x` separates the streets running along z and `spacing_z` separates those
+running along x. Both are center distances in blocks. Each width must be positive
+and odd. Count from one in each direction. Every `main_every`th street uses the main
+type and width. Here streets 3 and 6 are main streets. The survey needs room for
+two full streets each way. It stops on overlapping parallel streets, a name already
+in use or a box outside the site.
+
+On flat ground at y 64, the first proposed road reads as follows.
+
+```ae
+road township_x_1 {
+  line = [[11, 65, 14], [123, 65, 14]]
+  type = std_lane
+  width = 7
+}
+```
+
+The survey reads the ground beneath each street across its full width, counting a
+shared column once. It picks one level for all roads. The pin below the deck takes
+the lower median dry ground height, adjusted to fit the box and the site's
+`max_cut` and `max_fill` limits. This minimizes total vertical movement of the pins.
+The roads inherit their own type limits. A level line has grade zero and every
+crossing joins at the same height. If the dry ground cannot support one level,
+the survey stops and names the conflicting ground. It also stops on missing
+capture data or a grid without dry bearing ground.
+
+The review names streets over water or without bearing ground that need bridges.
+The standing road solver stops on such stretches. Check each street's type and
+width in the design and include a fitted earthwork wherever the road review
+calls for one. A request can propose up to 1,024 streets and read up to 1,048,576
+street columns counting overlaps, with a limit of 16,777,216 block reads.
+
+After accepting the proposal, edit each street independently. For example, bend
+`township_x_1` by inserting `[68, 65, 14]` before a new endpoint `[123, 65, 22]` and
+setting `radius = [6]`. Delete `township_z_6` and give `township_x_2` type
+`std_street` and width 13. Solve the remaining roads before building.
+
 ## Solve a road
 
 Select the site's registry and capture. Use `ae solve --stale` for all pending elements,
@@ -421,6 +485,11 @@ Run `./gradlew --max-workers=4 taperTest` to solve tapers with the installed wor
 The tests inspect the planned edges, sidewalks, median and markings, build a
 slanted climb in an offline capture and exercise the stops for a short or hanging
 taper. The task runs during `check`.
+
+Run `./gradlew --max-workers=4 gridTest` to survey and build a six by six street
+grid on level and rolling terrain. It checks all 36 crossings in each offline
+capture and the result of bending, deleting and restyling streets before building.
+The task runs during `check`.
 
 The helper `build_snapshot` in `tests/fixture.py` takes the runtime, private fixture site,
 original snapshot id and an unblocked, unstaged plan with writes. It returns the new
