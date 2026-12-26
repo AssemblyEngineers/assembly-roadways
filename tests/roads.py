@@ -1108,6 +1108,45 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
     def test_move_lane_over_tall_grass_under_a_walk(self):
         self.join_planted_walk(moving=True, pair=True)
 
+    def check_repeated_plant_clear(self, order, pair):
+        self.build_planted_walk(pair=pair)
+        names = ["lane", "west"]
+        at = (46, 65, 35)
+        self.stale(names)
+        self.build(self.plan())
+        original = ("minecraft:tall_grass", {"half": "upper"}) if pair else ("minecraft:grass", {})
+        for attempt in range(3):
+            if not order and attempt == 0:
+                self.stale(names)
+            else:
+                for name in order or names[::-1]:
+                    self.solve(name)
+                    self.check_plant_writer(at, original)
+            self.check_plant_writer(at, original)
+            self.settled(names)
+            self.assertEqual(read(self.capture(), at)["block"], "minecraft:air")
+
+    def check_plant_writer(self, at, original):
+        cells, claims = handover(self.payloads("west")[0])
+        self.assertEqual(cells[at][0], 1)
+        self.assertEqual(cells[at][2], ("minecraft:air", {}))
+        self.assertEqual(claims[at], (0, original))
+        other, foreign = handover(self.payloads("lane")[0])
+        self.assertNotIn(at, other)
+        self.assertNotIn(at, foreign)
+
+    def test_street_first_keeps_the_same_paired_clear(self):
+        self.check_repeated_plant_clear(["west", "lane"], pair=True)
+
+    def test_lane_first_keeps_the_same_paired_clear(self):
+        self.check_repeated_plant_clear(["lane", "west"], pair=True)
+
+    def test_stale_keeps_the_same_paired_clear(self):
+        self.check_repeated_plant_clear(None, pair=True)
+
+    def test_stale_keeps_the_same_single_plant_clear(self):
+        self.check_repeated_plant_clear(None, pair=False)
+
     def test_move_lane_away_immediately_after_build(self):
         self.join_planted_walk(settle=False)
 

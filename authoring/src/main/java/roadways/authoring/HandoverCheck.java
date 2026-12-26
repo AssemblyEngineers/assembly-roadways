@@ -218,7 +218,6 @@ final class HandoverCheck {
     var below = new Position(at.x(), at.y() - 1, at.z());
     return claim.holding() == Formation.Holding.HELD
         && cell.part().isEmpty()
-        && (meeting.clearanceBase(at) != null || RoadMaterials.simplePlant(witness.original()))
         && meeting.covers(below)
         && clearancePlant(witness.original(), witnesses.get(below))
         && meeting.guardedClear(at);

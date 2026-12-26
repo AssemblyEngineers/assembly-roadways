@@ -138,7 +138,8 @@ final class RoadHandover {
         }
         continue;
       }
-      if (original.property("half", "").equals("upper") && retainsPair(at, entry, history)) {
+      if (original.property("half", "").equals("upper")
+          && retainsPair(at, entry, winner, history)) {
         coverage.putIfAbsent(at, winner);
       }
     }
@@ -146,7 +147,7 @@ final class RoadHandover {
 
   /// A proposed raise over a standing pair has yet to displace the plant. The winning lower
   /// placement must clear the matching top in the same guarded edit.
-  private boolean retainsPair(Position at, Entry entry, RoadHistory history) {
+  private boolean retainsPair(Position at, Entry entry, Name winner, RoadHistory history) {
     var original = ground.original(at);
     var below = below(at);
     var guard = ground.write(at).witness();
@@ -157,7 +158,10 @@ final class RoadHandover {
             && plantPair(original, ground.original(below))
             && ground.original(below).equals(history.captured(below));
     boolean clear = entry.target().block().equals("minecraft:air");
-    return standingPair || clear && (!clearances.containsKey(at) || guard.equals(entry.target()));
+    // A repeated air guard is still the same clear. Its writer must not change just because
+    // a subsequent solve saw the result of applying it.
+    return standingPair
+        || clear && (winner.equals(entry.writer()) || removed.contains(entry.keeper()));
   }
 
   RoadMeetings.Clearance clearanceAt(Position at) {
@@ -169,8 +173,7 @@ final class RoadHandover {
   void keepClearance(Map<Position, BlockState> targets, BlockState air) {
     witnesses.forEach((at, witness) -> {
       if (road.equals(witness.keeper())
-          && (clearances.containsKey(at)
-              || RoadMaterials.simplePlant(witness.original()) && coverage.containsKey(below(at)))
+          && coverage.containsKey(below(at))
           && !coverage.containsKey(at)
           && clearancePlant(witness.original(), witnesses.get(below(at)))) {
         targets.putIfAbsent(at, air);
