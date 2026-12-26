@@ -564,9 +564,11 @@ class Roads(unittest.TestCase):
         line = [[12, 65, 20], [30, 65, 20]]
         self.road(line, name="west")
         self.road(line, name="east")
-        self.assertIn("no left section survives", self.solve("west"))
+        notice = ("Empty fixture slots on west include left (no strip remains), right (no strip remains). "
+                  "Fixtures can't use these slots yet. Give the fixtures their own path.")
+        self.assertIn(notice, self.solve("west"))
         self.solve("east")
-        self.assertIn("no right section survives", self.solve("west"))
+        self.assertIn(notice, self.solve("west"))
         self.assertTrue(all(row[3] == "east" for _, row in columns(self.payloads("west")[0])))
         self.assertEqual({c["owner"]["element"] for c in planned_cells(self.plan(["west"]))}, {"east"})
 
@@ -852,6 +854,20 @@ road_type raised { strips = [{ name = only use = edge paint = curb up = 1 }] }
         self.assertIn("west must be a road_type", self.solve("east", stop=True))
         self.assertTrue(all(row[3] == "west" for _, row in columns(self.payloads("west")[0])))
 
+    def test_road_names_the_builder_and_block_it_cannot_take(self):
+        site = self.site / "site.ae"
+        site.write_text(site.read_text().replace('"roadways"]', '"roadways", "roadways_fixture"]'))
+        (self.site / "post.ae").write_text("fixture_marker post { points = [[12, 65, 20], [13, 65, 20]] }\n")
+        result = run(self.ae, self.site, "solve", "post", "--component", "roadways_fixture",
+                     "--solver", "survey", *self.inputs)[-1]["result"]
+        accept(self.site, result, "post", "survey")
+        self.build(self.plan())
+
+        self.road([[12, 65, 20], [30, 65, 20]], 1, "std_path")
+        self.assertEqual(self.solve(stop=True),
+                         "Road lane would take minecraft:stone at (12, 65, 20), built by post. "
+                         "Check its ground record or move the road.")
+
     def test_a_new_lane_takes_a_built_street_column(self):
         self.road([[16, 65, 40], [64, 65, 40]], 13, "std_street", name="west")
         self.solve("west")
@@ -1124,9 +1140,8 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertIn("Length 89 blocks. Tightest curve 16 blocks. Steepest climb 3/49.", first["lane"])
         self.assertIn("Fill 740 blocks. Cut 520 blocks, including 439 replaced by the deck. Needs an earthwork.",
                       first["lane"])
-        self.assertEqual(first["lane"].count("AEUI 4"), 1)
-        for slot in ("curb_left", "curb_right", "walk_left", "walk_right"):
-            self.assertEqual(first["lane"].count(slot), 1)
+        self.assertIn("Empty fixture slots on lane include curb_left, curb_right, walk_left, walk_right. "
+                      "Fixtures can't use these slots yet. Give the fixtures their own path.", first["lane"])
         path = self.plan()
         cells = planned_cells(path)
         steps = [cell for cell in cells if cell.get("to", {}).get("block") == "minecraft:polished_andesite_slab"]

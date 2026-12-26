@@ -302,16 +302,22 @@ final class RoadHistory {
     require(selected == null, "history already selected");
     for (var at : positions) {
       var entry = catalog.entries.get(at);
-      require(
-          entry == null
-              || entry.keeper().equals(road.name())
-              || handover != null && handover.covered(at),
-          "road "
-              + road.name().text()
-              + " would take "
-              + at
-              + " from "
-              + (entry == null ? "" : entry.keeper().text()));
+      if (entry != null
+          && !entry.keeper().equals(road.name())
+          && (handover == null || !handover.covered(at))) {
+        throw new IllegalArgumentException(
+            "The block at ("
+                + at.x()
+                + ", "
+                + at.y()
+                + ", "
+                + at.z()
+                + ") is recorded by road "
+                + entry.keeper().text()
+                + ". Move or narrow road "
+                + road.name().text()
+                + " to leave the block in place.");
+      }
       writes.add(at);
     }
     selection.addAll(writes);
