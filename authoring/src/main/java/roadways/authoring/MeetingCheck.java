@@ -168,7 +168,11 @@ final class MeetingCheck {
   }
 
   /// Match the peer's bare heights to the independently walked band, then index its full deck.
-  private Stop indexPeer(Element peer, Element type, List<Position> positions, Map<Position, RoadLanes.Strip> footprint) {
+  private Stop indexPeer(
+      Element peer,
+      Element type,
+      List<Position> positions,
+      Map<Position, RoadLanes.Strip> footprint) {
     var columns = new LinkedHashMap<Position, Deck>();
     long rank = rank(type);
     for (var at : positions) {
