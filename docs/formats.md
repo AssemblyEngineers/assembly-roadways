@@ -1,0 +1,328 @@
+# Saved roads and ground
+
+A solve proposes three solved members and two private store files together. The Engine accepts
+all five or none. The members contain payloads inside the Engine's solved-file envelopes.
+All lengths and digests here refer to payloads. The Engine tracks the site, capture, settings,
+protections, queries and declared reads separately.
+
+| Location | Format | Reader |
+| --- | --- | --- |
+| `detail` | AERD 1 | Roadways lowerer, solver and Studio |
+| `solved` | AEUI 4 | Urban Infrastructure's `HostSlots` and Roadways |
+| `formation` | AEFM 1, 2 or 3 | Earthworks |
+| `data/stores/roadways/ground.aer` | AERG 1 | Roadways solver |
+| `data/stores/roadways/ground.aeground` | AEGS 4, 5 or 6 | Earthworks' `GroundHistory` |
+
+Use `Solution` with `detail` as its primary member and `solved` and `formation` in `others`.
+The two store names have no owner directory. An owned file can only be replaced by its own
+element, and an orphan directory prevents a solve (AE8028). A component-wide file lets a
+successor keep the original when an element goes away. Store files are upserts.
+
+## Encoding
+
+Integers are signed, four bytes, most significant byte first. Counts and lengths are
+nonnegative integers. A list is a count followed by its entries. A blob is a length followed
+by its exact bytes. A byte is unsigned. Flags are bytes of value 0 or 1. A digest is the
+32 raw bytes of SHA-256. A position is three integers in x, z, y order. Coordinates and
+heights are in blocks. A column is x, z. A station is an integer counting from 0 along
+the Engine's walked path, including both ends. A token is a byte length of 1 to 255 followed
+by ASCII letters a to z, digits or `_./:-`. A name is a token matching `[a-z][a-z0-9_]*`.
+An optional name is a flag followed by the name only when present.
+
+A state is a block ID token and a list of property name and value tokens in ascending name
+order. States used as evidence include every property from the selected registry. Lists of
+names use code point order unless otherwise stated. Cell lists use signed x, z, y order.
+Every file of our own ends in an integer holding the CRC-32 of all preceding bytes, including
+the magic and version. Check the size, magic, version and checksum before decoding. Check
+counts against the remaining bytes and field limits before allocating. Refuse unknown codes,
+duplicate keys, out-of-order entries, invalid references, arithmetic overflow and trailing
+bytes. The writer reads back its answer before proposing it.
+
+## Road detail, AERD 1
+
+Read the fields below in order. The first four bytes are ASCII `AERD`, followed by version
+byte 1 and solver revision integer 1. Advance the revision when a solver changes its answer
+for identical inputs. A different wire layout needs a new format version and a fixture.
+
+| Field | Encoding and meaning |
+| --- | --- |
+| Element | Kind name, element name, flag for removal |
+| Road | `Element.digest()`, or `Problem.digestWith` of the accepted edits when copying a followed line |
+| Type | `Element.digestOf(type)` |
+| Kit | `Element.dataFileDigest(kit)`, including the default kit |
+| Settings | Digest of the setting bytes below, then those bytes |
+| Follows | Flag, then `Element.digestOf(follows)` when present, including the plan files |
+| Host and formation | `solved` digest followed by `formation` digest |
+| Stations | List of station records |
+| Steps | List of step records |
+| Columns | List of column records |
+| Cells | List of cell records |
+| Claims | List of claim records |
+| Slots | List of slot records |
+| End | CRC-32 |
+
+The settings bytes are four integers in order. Use 0 for right-hand traffic and 1 for
+left-hand traffic, then `max_fill`, `max_cut` and Urban Infrastructure's `clear_over_road`.
+Resolve defaults before encoding. The lowerer compares the first three values with its own
+settings and the three input digests with the Engine's answers. The solver checks the settings
+digest against the bytes. It reads the other group's clearance through `Problem.setting`, so
+the Engine also tracks that read. The solver and lowerer compare each companion digest with
+`Element.dataFileDigest`. A type edit, a kit file edit at the same path or a new followed
+plan therefore invalidates the answer. A file move with identical bytes changes no digest.
+
+### Records
+
+| Record | Fields in order |
+| --- | --- |
+| Station | Center position at deck height, original ground height, support byte, optional carrier name |
+| Step | Lower station, higher station, step role token |
+| Column | Column, nearest station, deck height, use byte, strip name, winning element name |
+| Cell | Position, action byte, role token, predecessor state, target state |
+| Claim | Position, holding byte, original state |
+| Slot | Strip name, list of points, each a station, position and facing byte |
+
+Station order is path order. The ground height is the highest original bearing block or
+`-2147483648` when none exists in the capture. Support 0 stands, 1 hangs over low ground,
+2 hangs over water and 3 hangs through high ground. Only hanging stations may name a
+carrier. A span is a maximal run with equal support and carrier. The station centers, ground
+heights and spans give Studio its profile. A step joins consecutive stations differing by
+one in height. Sort by the earlier station, recording the lower end first even on a descent.
+Use the resolved kit role placed there, `step` by default. The actual layer at
+each column comes from the cells.
+
+Include every deck column, including losses, once. Use 0 for drive, 1 for edge and 2 for
+walk. The winner is the road itself for a column it builds. A lost column names the road
+or junction that won. A road passing overhead has its own column at its own height.
+The winner follows from members and types, independent of the kit or the store. A solver
+uses `Problem.peers` for roads and types and, when available, junctions. Peer names and
+member digests are recorded by the Engine. A peer supplies no files.
+
+Cell actions are 0 place, 1 clear and 2 restore. Place uses the kit role, including markings,
+steps and railings. Clear uses `clear` and targets air. Restore uses `restore` and targets
+the original or air when Earthworks defers a restoration. Include the guarded write even
+when the capture already holds its target. An omitted column contributes no deck writes.
+An old raised block above a lost column can still need a restoration. The solver checks
+the full set of writes against the same column decisions before returning it.
+
+Claims expand the formation's claim runs, with 0 held, 1 giving back and 3 owed. They
+include the original states and only the cells this element keeps in trust. For each
+standing column the winner pins the cell immediately below the deck. Set `clearAbove`
+to the distance from this pin to the highest occupied deck layer, plus
+`clear_over_road`. No pin belongs under a
+hanging or lost column. Use `Formation.Builder` and its canonical version selection.
+With a claim it writes version 3. Use `GroundHistory.addClaimsTo` on a temporary builder
+and select the claims belonging to this road before writing the formation. Retain the
+Earthworks holding and state, including properties. A held cell can have a different
+writer from its keeper. Clearing a cell also needs the appropriate clearance or opening.
+
+Slot names are the edge and walk strips, including a median, in name order. Points are
+in increasing station order, with 0 north, 1 east, 2 south and 3 west. Include only
+the places that the road offers, omitting losses, crossing lanes, junction outlines
+and tapers too narrow for the slot. The station, column, step and slot lists are the drawing
+data. Studio may draw the last accepted answer while it is stale. It reads the same
+validated records and derives no new geometry from the current design. On removal these
+four lists are empty. The cells and claims can still contain restorations and debts.
+
+### The host file
+
+`HostSlots.read` calls `Solved.open` with `StructureRoles.ALL`. It needs a complete AEUI
+file in the member named `solved`. An AERD prefix or suffix would fail its checks. Write
+AEUI with Urban Infrastructure's public `SolvedWriter.write` and `SolvedInputs`, kind
+`road`, the road digest and the inputs `type`, `kit` and, when present, `follows`, in
+that order, each at index 0. Pass the exact formation bytes. The host file binds the
+formation by length and CRC-32. AERD binds the two files by digest.
+
+Use one AEUI spatial class per role, with the same class for the corresponding Roadways
+role. Use surface for drive, edge for edge and walk, and body for railings. Give each
+part its kit role as tag. The host projection describes the blocks that stand, including
+the clears that `HostSlots.cleared` reports. Restorations belong only in AERD. Read back
+the host with `HostSlots.read` and compare its slots, points, lowered blocks and clears
+with the accepted answer. The Roadways lowerer emits the guarded AERD cells once.
+
+Use a walked line with the design's corners and radii at a common base height. Write keys
+at stations with section heights relative to that base. With no slots, one empty key at
+0 and the individual cell list suffice. With slots, name the followed sections and use
+their places from the Engine, saving the same points in both files. Include the cells a
+section supplies only in the sweep. Put the rest in the cell list. A projection must
+reproduce the actual blocks even at bends and losses. Reject a sweep that adds a block
+or puts it at another height. A removed road uses a host with no line or cells. The
+carried boxes, supports, braces and AEUI drawing are empty.
+
+The AEUI writer limits the file to 16 MiB, the line to 1,048,576 stations, offsets to
+4,096 blocks either way and tables to 65,536 entries. Use its coordinate and height limits.
+Check all three solved members against the Engine's payload limits and the store against
+the Engine's 64 MiB file and 256 MiB total limits. A size refusal names the limit and
+suggests splitting the road or site.
+
+## Ground, AERG 1
+
+One history covers the component. Its active cells have one keeper each. A keeper remembers
+what was there first. The road entitled to place the current block is its writer. The two
+names may differ. The keeper keeps the claim and the writer owns the guarded write. The
+history covers each affected elevation, including an upper sidewalk layer or a railing.
+
+The catalog is ASCII `AERG`, version byte 1, then the following fields in order.
+
+| Field | Encoding |
+| --- | --- |
+| Anchor | Blob of the last accepted `detail` payload that wrote this catalog |
+| Ground | Digest of the complete AEGS bytes |
+| Members | List of element name, detail digest and removal flag, in name order |
+| Survey | List of column, first bearing height and water flag, in x, z order |
+| Records | List of position, keeper name, optional writer name, current target state and holding byte |
+| End | CRC-32 |
+
+The member list covers each road with an accepted solution. The anchor names one member
+and has that member's digest. The ground record is the complete output of
+`GroundHistory.encode(anchor)`. Earthworks 0.1.4 chooses AEGS 4 for ordinary writes, 5
+when exact witnesses are needed and 6 when applied states are needed. Its header binds
+the anchor digest and the site height interval. Its original runs and write footprint
+are authoritative. A catalog record is an index of an active claim, not a second original.
+Holding 0 has a writer and its latest accepted complete target. Holding 1 or 3 has no
+writer and gives the restoration target or air. One record corresponds to one cell in
+the finished history's claims. Verify the matching positions, holdings and original
+states when projecting those claims into the relevant formation. Earthworks can retain
+waiting evidence without an active claim. Keep its bytes intact. The anchor is always
+the new target's detail, so a later solve can drop a retired member even if it wrote
+the previous anchor.
+
+The survey remembers the ground first seen under each occupied station. Keep the first
+height and whether the station was over water while any participant uses that column.
+The height uses the same sentinel as AERD. A new column is surveyed from the capture
+with original blocks substituted for earlier writes. Keep one row per station column
+across roads, including a lost station. Drop a row when no station uses it. This
+preserves the first ground even where an earthwork has filled a gap below the deck.
+The AEGS write footprint alone cannot recover an unmodified bearing cell. The prototype
+kept this evidence separately in `FoundGround`.
+
+### Opening and finishing a solve
+
+1. Read both store files from the captured store and validate the catalog, its anchor and
+   the ground digest. Check the target's own three members as a unit against its catalog
+   entry, even on removal. A new road has no entry or solved members. If the component
+   has never solved, both store files are absent. Do not infer an original from the
+   current deck when evidence is missing.
+2. Open one `GroundHistory` for the component. Give it a forwarding view of `Problem`
+   whose element exposes the verified anchor as its saved `detail` for `has` and
+   `dataFile`. For the first solve both are absent. Delegate the target name, capture,
+   bounds, protections, settings, store and every other operation to the actual problem.
+   This gives Earthworks the exact payload it bound, even when the current road did not
+   write the last catalog. The view is private to history. Check the real target against
+   its own digest before opening it. Never bypass the digest comparison.
+3. Work out the winner and its occupied elevations from the current design. Use the
+   original ground through the history. For every changed block query `ownBlocks` and
+   `builders`. A foreign built block can be replaced only with matching history and
+   a named road or junction in the meeting, verified against the captured state. A
+   missing builder answer grants no permission. An exact target already there needs
+   no replacement. Use Earthworks' ordinary natural-ground and protection checks for
+   new writes. A block holding data is refused.
+4. Feed the history all continuing writes, including previously accepted targets outside
+   this road. This keeps `finish` from restoring a cell merely because a different road
+   is solving. For a cell this road wins, use its new target. For a loss, retain the
+   last target until the winner supplies its own. Never guess a peer's paint from its
+   members. A retained target is history input only. Do not emit its guard as a write.
+   When no participant covers an elevation, only the keeper omits it and emits the
+   restoration. If a peer's changed height or kit could affect an upper layer, keep
+   that layer until the peer has solved its actual footprint. If the winning road
+   drops a layer it formerly wrote, and the keeper is another road, name that keeper
+   for a final solve. The keeper can then release the layer without guessing the kit.
+5. Call `finish` once. Use the returned guards only for this road's cells and its
+   restorations. Preserve pending and owed originals. If an unrelated restoration would
+   change, stop and name its keeper for a fresh solve. This version needs a capture
+   covering all active history and the columns of new writes. The solver must report
+   missing capture or a size limit, never drop another road's history.
+6. Project the claims for this keeper, write AEFM and AEUI, then AERD. Update the
+   member row and the affected records. Encode the history against that exact AERD and
+   write the catalog with the new anchor and digest. Submit the whole answer together.
+
+### Transfers and solve order
+
+The first writer to cover a new cell keeps its original. A loss, a move or a change of
+paint leaves custody with that road while the cell remains covered. The road that wins
+the cell updates the actual target in the common history. It writes no duplicate
+formation claim. When the keeper goes away, transfer the record to the winning road
+without changing the original. For each covered cell whose keeper has `remove = yes`,
+both the departing keeper and the winner choose the same successor from the current
+members and types. Whichever solves first updates the keeper in the catalog. The winner
+publishes the claim on its solve, and the departing road excludes it on its solve.
+Keep the departing element in the design during this exchange.
+
+For a rename, add the replacement under its new name and set `remove = yes` on the old
+one. For removal alone set the same flag. Solve the old name while it is still present,
+then solve the successor and any affected earthworks. The old name still answers ownership
+queries until the plan is applied. A new name has no `ownBlocks` evidence. Verify the
+successor's claim, apply the reviewed plan and check the result before deleting the old
+element. Keep the old name while any restoration or debt waits. Once the old name has
+no records and its removal has settled, a later solve can drop its removed member row.
+A missing active name stops the solve with the name and the instruction to restore the
+element and use removal first. A direct rename or deletion cannot establish that the old
+blocks are safe to replace.
+
+The order of the first solve matters for custody, never for which road wins. Before
+planning, require the accepted footprints, writer and keeper to agree for every affected
+cell. Each solver compares its own claims and writes with the catalog. A road cannot
+inspect another road's solution through peers. Where the winner has yet to supply
+its target, or the new keeper has yet to publish its claim,
+solve the named roads again in that order and inspect their resulting members before
+planning. The catalog is private to the solver. A plan does not establish this agreement
+by reading the store.
+
+`Problem.storeNames` and `storeFile` put the entire captured component store under
+the proposal's acceptance guard, even for one lookup or a miss. Accepting after another
+proposal has changed that store requires a new solve. In `ae solve --stale` each job sees
+the earlier jobs' staged files. The guard does not enter the saved solve's replay context.
+Changing just a store file does not make the earlier jobs stale, and the command is
+not a fixed-point iteration. The Engine's `WorkerProblem.captureStore`, `storeFor` and
+`context` and the `solver-private-store` conformance case `planning-isolation`
+establish this distinction. That case changes a store file and preserves the envelope,
+element digest, editor snapshot identity and plan.
+Run a second stale pass after member edits, including followed lines. Explicitly solve
+any named keeper or winner that still needs a handover, even if the stale pass is empty.
+Recheck after apply with a new capture and the ownership index.
+
+### Two and three roads on one cell
+
+The cell starts as dirt. A builds stone there, B beats A and lays brick, and C beats B
+and lays a slab. Each row shows the settled answer after the affected solves. `A holds`
+means A alone publishes the original dirt in its formation.
+
+| Change | Keeper | Writer | History target | Formation |
+| --- | --- | --- | --- | --- |
+| A builds | A | A | Stone | A holds |
+| B joins | A | B | Brick | A holds |
+| A moves aside, B stays | A | B | Brick | A holds |
+| B moves away | A | None | Dirt | A gives back |
+| Capture shows dirt | None | None | None | No claim |
+
+In the second case start again at the second row. The new winner has a guarded write
+over the previous block. A loss never emits a second write at that same position.
+
+| Change | Keeper | Writer | History target | Formation |
+| --- | --- | --- | --- | --- |
+| C joins | A | C | Slab | A holds |
+| A is removed | C | C | Slab | C holds after handover |
+| C is renamed D | D | D | Slab | D holds after handover |
+| D moves away, B stays | D | B | Brick | D holds |
+| B is removed | D | None | Dirt | D gives back |
+
+If the slab has a railing one cell higher, give that position its own record and
+restore its original when no one covers that elevation. A plant that cannot stand
+yet is owed. Earthworks keeps the original until a later solve can put it back.
+
+## Refusals and fixtures
+
+An ordinary input change makes a solution stale. A broken payload, mismatched companion,
+damaged catalog or ground file stops with the element and the file. For example, report
+“The saved road for lane is damaged. Restore its matching solution and ground record.”
+For a missing store say “lane has a saved road but its ground record is missing.”
+For a missing solution say “The ground record for lane has no saved road.” A partial
+set names the missing member. Restore the matching set from the last applied plan.
+Never use `openWithoutDigestCheck` or silently start over. A solver that receives a
+damaged payload refuses it before using any history. A lowerer reports stale input
+through the Engine's stale-solution path and refuses malformed bytes before making forms.
+
+The [version 1 fixtures](fixtures/v1/README.md) give the exact payloads and store bytes.
+Read the positive set, swap either companion with different bytes, truncate each file,
+flip a bit in each checksum and remove each member and store file in turn. For a
+structurally invalid file with a correct checksum, reverse two column records and
+recompute the CRC. Every damaged set must stop before a write.
