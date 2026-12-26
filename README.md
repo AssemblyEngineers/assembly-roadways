@@ -21,6 +21,15 @@ or `build`. The `assemble` task builds the component without a runtime. The buil
 Urban Infrastructure has no published packages yet. Stage both jars and their Maven metadata
 locally. The version identifies the source revision used for this build.
 
+The `urbanInfrastructure` pin selects both the version and the repository. A full commit
+uses the local staging folder and version `0.0.0-` followed by its first eight characters.
+Once a release is available, use its published version in the pin. Gradle then resolves
+both packages from GitHub Packages. The `apiRepository` override works in either mode.
+At that switch, check the release's Engine, installer, pack and Earthworks pins against
+ours. Ensure the shared workflow skips staging for a release and can read its packages.
+Update the provisioning instructions and `tests/runtime.py` to check the release's source
+tag or published runtime metadata. Keep checking the component manifest and API levels.
+
 ### Use GitHub Packages
 
 Set `githubPackagesUsername` and `githubPackagesPassword` in your user Gradle properties, or
@@ -139,10 +148,17 @@ and hashes, the Java executables and the vanilla pack against the installation r
 
 ## Offline checks
 
-Run `./gradlew --max-workers=4 fixtureSite` to install a fresh empty site in `build/fixture`.
+Run `./gradlew --max-workers=4 fixtureSite` to install a fresh site in `build/fixture`.
 It includes the three components, the vanilla physics pack, Urban Infrastructure's type
-library, a flat synthetic capture and the test-only marker component. The test copies
-this site and adds the marker designs in `fixture/`. All tests work on private copies.
+library, a flat synthetic capture and the test-only marker component. Installation plans
+the empty site first, then enables the marker component and adds `first.ae` and `second.ae`.
+The tests solve on private copies. For an empty design, copy just `site.ae`, `ae.lock` and
+the required `.ae` directories into a separate site.
+
+The registry and snapshot IDs are SHA-256 digests of their canonical JSON bytes.
+Use the filename stems from `.ae/registry/<id>.json` and `.ae/snapshots/<id>.json`
+as `--registry` and `--snapshot` respectively. Replay saves a new snapshot under its
+own digest and leaves the earlier capture available.
 
 `./gradlew --max-workers=4 check` runs the Python tests and the Engine checks. The loader
 must refuse a deliberately forbidden marker. The two markers solve with `ae solve --stale`,

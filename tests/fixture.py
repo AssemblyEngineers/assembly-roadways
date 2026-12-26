@@ -41,6 +41,10 @@ def install(runtime, target, earthworks, infrastructure, roadways, marker):
         empty = plan(runtime / "ae", site, ("--registry", registry, "--snapshot", snapshot))
         if planned_cells(empty):
             raise AssertionError("The empty fixture wrote cells")
+        design = site / "site.ae"
+        design.write_text(design.read_text().replace('"roadways"]', '"roadways", "roadways_fixture"]'))
+        for name in ("first.ae", "second.ae"):
+            shutil.copyfile(FIXTURE / name, site / name)
         (site / MARKER).touch()
         if (target.is_symlink() or (target / MARKER).is_symlink()
                 or (target.exists() and not (target / MARKER).is_file())):
@@ -79,11 +83,8 @@ def verify(runtime, target, forbidden):
     with tempfile.TemporaryDirectory() as folder:
         site = Path(folder).resolve() / "site"
         shutil.copytree(target, site)
-        design = site / "site.ae"
-        design.write_text(design.read_text().replace('"roadways"]', '"roadways", "roadways_fixture"]'))
-        for name in ("first.ae", "second.ae"):
-            shutil.copyfile(FIXTURE / name, site / name)
-        registry, snapshot = flat_ground(site)
+        registry, = (file.stem for file in (site / ".ae/registry").glob("*.json"))
+        snapshot, = (file.stem for file in (site / ".ae/snapshots").glob("*.json"))
         inputs = ("--registry", registry, "--snapshot", snapshot)
         ae = runtime / "ae"
         pending = run(ae, site, "plan", *inputs, expect=1)[-1]

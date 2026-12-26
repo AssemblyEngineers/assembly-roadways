@@ -20,10 +20,16 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def infrastructure_version(pin):
+    value = pin["urbanInfrastructure"]
+    return "0.0.0-" + value[:8] if re.fullmatch("[0-9a-f]{40}", value) else value
+
+
 def validate_pin(pin, compiled):
     fields = {
         "revision": "[0-9a-f]{40}", "studioInstaller": "[0-9a-f]{40}",
-        "urbanInfrastructure": "[0-9a-f]{40}", "vanillaSha256": "[0-9a-f]{64}",
+        "urbanInfrastructure": r"[0-9a-f]{40}|[0-9]+\.[0-9]+\.[0-9]+",
+        "vanillaSha256": "[0-9a-f]{64}",
         "earthworks": r"[0-9]+\.[0-9]+\.[0-9]+",
         "path": r"\.config/assembly-studio/runtimes/[0-9a-f]{40}",
     }
@@ -34,7 +40,7 @@ def validate_pin(pin, compiled):
             raise ValueError(f"Invalid runtime pin {key}")
     if Path(pin["path"]).name != pin["revision"]:
         raise ValueError("Runtime path and Engine revision disagree")
-    infrastructure = "0.0.0-" + pin["urbanInfrastructure"][:8]
+    infrastructure = infrastructure_version(pin)
     expected = [
         "org.assemblyengine:earthworks-authoring:" + pin["earthworks"],
         "org.assemblyengine:urban-infrastructure:" + infrastructure,
@@ -89,8 +95,7 @@ def validate_sources(engine, studio, infrastructure, pin=PIN):
 def validate_components(earthworks, infrastructure):
     """Check the actual component jars, including the API levels supplied by Infrastructure."""
     roadways = json.loads((ROOT / "component.json").read_bytes())
-    versions = [(earthworks, PIN["earthworks"]),
-                (infrastructure, "0.0.0-" + PIN["urbanInfrastructure"][:8])]
+    versions = [(earthworks, PIN["earthworks"]), (infrastructure, infrastructure_version(PIN))]
     for jar, version in versions:
         with ZipFile(jar) as archive:
             manifest = archive.read("META-INF/MANIFEST.MF").decode().splitlines()

@@ -3,9 +3,10 @@ plugins {
     id 'com.diffplug.spotless' version '8.12.0'
 }
 
+def pin = new groovy.json.JsonSlurper().parse(file('gradle/engine-runtime.json'))
+def stageInfrastructure = pin.urbanInfrastructure ==~ /[0-9a-f]{40}/
 def apiRepository = providers.gradleProperty('apiRepository')
-def infrastructureRepository = apiRepository.orElse(
-    providers.gradleProperty('urbanInfrastructureRepository'))
+def infrastructureRepository = providers.gradleProperty('urbanInfrastructureRepository')
 
 def localRepository = { property ->
     def directory = new File(property.get())
@@ -20,6 +21,9 @@ def packages = [
     'assembly-studio': ['studio-api', 'studio-testkit'],
     'assembly-earthworks': ['earthworks', 'earthworks-authoring']
 ]
+if (!stageInfrastructure) {
+    packages['assembly-urban-infrastructure'] = ['urban-infrastructure', 'urban-infrastructure-authoring']
+}
 
 allprojects {
     repositories {
@@ -34,20 +38,22 @@ allprojects {
                 filter { includeGroup('org.assemblyengine') }
             }
         } else {
-            if (!infrastructureRepository.isPresent()) {
+            if (stageInfrastructure && !infrastructureRepository.isPresent()) {
                 throw new GradleException(
                     'Set urbanInfrastructureRepository to the staged Maven repository. See README.md.')
             }
-            exclusiveContent {
-                forRepository {
-                    maven {
-                        name = 'localUrbanInfrastructure'
-                        url = localRepository(infrastructureRepository)
+            if (stageInfrastructure) {
+                exclusiveContent {
+                    forRepository {
+                        maven {
+                            name = 'localUrbanInfrastructure'
+                            url = localRepository(infrastructureRepository)
+                        }
                     }
-                }
-                filter {
-                    includeModule('org.assemblyengine', 'urban-infrastructure')
-                    includeModule('org.assemblyengine', 'urban-infrastructure-authoring')
+                    filter {
+                        includeModule('org.assemblyengine', 'urban-infrastructure')
+                        includeModule('org.assemblyengine', 'urban-infrastructure-authoring')
+                    }
                 }
             }
             packages.each { repository, modules ->
@@ -78,9 +84,8 @@ ext.extensionApi = 'org.assemblyengine:extension-api:0.5.25'
 ext.authoringApi = 'org.assemblyengine:authoring-api:0.2.10'
 ext.studioApi = 'org.assemblyengine:studio-api:2.1.0'
 ext.studioTestkit = 'org.assemblyengine:studio-testkit:2.1.0'
-def pin = new groovy.json.JsonSlurper().parse(file('gradle/engine-runtime.json'))
 ext.earthworksAuthoring = "org.assemblyengine:earthworks-authoring:${pin.earthworks}"
-ext.infrastructureVersion = "0.0.0-${pin.urbanInfrastructure.take(8)}"
+ext.infrastructureVersion = stageInfrastructure ? "0.0.0-${pin.urbanInfrastructure.take(8)}" : pin.urbanInfrastructure
 ext.infrastructure = "org.assemblyengine:urban-infrastructure:$infrastructureVersion"
 ext.infrastructureAuthoring = "org.assemblyengine:urban-infrastructure-authoring:$infrastructureVersion"
 

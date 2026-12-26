@@ -7,7 +7,8 @@ import unittest
 from unittest.mock import patch
 
 from capture import flat_ground, replay, save
-from runtime import MODULES, PACK, PIN, sha, validate_pin, validate_runtime, validate_sources
+from runtime import (MODULES, PACK, PIN, infrastructure_version, sha, validate_pin,
+                     validate_runtime, validate_sources)
 
 
 class Pins(unittest.TestCase):
@@ -37,10 +38,11 @@ class Pins(unittest.TestCase):
                 validate_runtime(root, pin)
 
     def test_mismatched_dependencies_and_revision_are_refused(self):
+        version = infrastructure_version(PIN)
         coordinates = [
             "org.assemblyengine:earthworks-authoring:" + PIN["earthworks"],
-            "org.assemblyengine:urban-infrastructure:0.0.0-" + PIN["urbanInfrastructure"][:8],
-            "org.assemblyengine:urban-infrastructure-authoring:0.0.0-" + PIN["urbanInfrastructure"][:8],
+            "org.assemblyengine:urban-infrastructure:" + version,
+            "org.assemblyengine:urban-infrastructure-authoring:" + version,
         ]
         validate_pin(PIN, coordinates)
         for key in ("revision", "earthworks", "urbanInfrastructure"):
@@ -48,6 +50,13 @@ class Pins(unittest.TestCase):
                 validate_pin({**PIN, key: "0" * 40}, coordinates)
         with self.assertRaises(ValueError):
             validate_pin(PIN, coordinates[:-1])
+
+    def test_commit_and_release_pins_select_distinct_version_rules(self):
+        commit = "a" * 40
+        self.assertEqual(infrastructure_version({"urbanInfrastructure": commit}), "0.0.0-aaaaaaaa")
+        # Exercise the version rule with an existing version string without resolving a package.
+        version = PIN["earthworks"]
+        self.assertEqual(infrastructure_version({"urbanInfrastructure": version}), version)
 
     def test_installer_and_upstream_must_agree_on_one_engine(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -108,3 +117,29 @@ class Replay(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "predecessor"):
             replay(self.site, self.snapshot, self.plan)
         self.assertEqual(len(list(self.directory.iterdir())), 1)
+
+    def test_first_use_precedes_air_and_last_use_disappears(self):
+        write = {**self.cell, "at": [0, -60, 0]}
+        page = self.plan / "cells/0.json"
+        page.write_text(json.dumps([write]))
+        later = replay(self.site, self.snapshot, self.plan)
+        chunk, = json.loads((self.directory / (later + ".json")).read_bytes())["chunks"]
+        self.assertEqual(chunk["palette"][2:], [write["to"], write["from"]])
+        self.assertEqual(chunk["runs"], [0, 256, 1, 768, 2, 1, 3, 380 * 256 - 1])
+
+        manifest = {"blocking": False, "info": {"snapshot": "sha256:" + later}}
+        (self.plan / "manifest.json").write_text(json.dumps(manifest))
+        page.write_text(json.dumps([{"at": write["at"], "kind": "clear", "from": write["to"]}]))
+        cleared = replay(self.site, later, self.plan)
+        original = json.loads((self.directory / (self.snapshot + ".json")).read_bytes())
+        self.assertEqual(json.loads((self.directory / (cleared + ".json")).read_bytes())["chunks"],
+                         original["chunks"])
+
+    def test_cut_without_destination_uses_air_before_dirt(self):
+        cut = {"at": [0, -63, 0], "kind": "clear",
+               "from": {"block": "minecraft:dirt", "properties": {}}}
+        (self.plan / "cells/0.json").write_text(json.dumps([cut]))
+        later = replay(self.site, self.snapshot, self.plan)
+        chunk, = json.loads((self.directory / (later + ".json")).read_bytes())["chunks"]
+        self.assertEqual(chunk["palette"][1:], [self.cell["from"], cut["from"]])
+        self.assertEqual(chunk["runs"], [0, 256, 1, 1, 2, 767, 1, 380 * 256])

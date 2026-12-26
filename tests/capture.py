@@ -48,6 +48,21 @@ def planned_cells(plan):
             for cell in json.loads(page.read_bytes())]
 
 
+def repack(chunk, values):
+    """Assign palette indices in the first-use order of the final y, z, x walk."""
+    old = chunk["palette"]
+    palette = []
+    indices = {}
+    runs = []
+    for index, group in groupby(values):
+        if index not in indices:
+            indices[index] = len(palette)
+            palette.append(old[index])
+        runs.extend((indices[index], sum(1 for _ in group)))
+    chunk["palette"] = palette
+    chunk["runs"] = runs
+
+
 def replay(site, snapshot_id, plan):
     """Check each predecessor before saving a later capture. Only touched chunks change."""
     directory = site / ".ae/snapshots"
@@ -80,14 +95,18 @@ def replay(site, snapshot_id, plan):
         palette = chunk["palette"]
         if palette[values[offset]] != cell["from"]:
             raise ValueError(f"Unexpected predecessor at {cell['at']}")
-        if cell["kind"] == "write":
-            if cell["to"] not in palette:
-                palette.append(cell["to"])
-            values[offset] = palette.index(cell["to"])
-        elif cell["kind"] != "confirm":
+        if cell["kind"] == "confirm":
+            continue
+        if cell["kind"] == "clear":
+            state = {"block": "minecraft:air", "properties": {}}
+        elif cell["kind"] == "write":
+            state = cell["to"]
+        else:
             raise ValueError(f"Unexpected plan cell: {cell}")
+        if state not in palette:
+            palette.append(state)
+        values[offset] = palette.index(state)
     for key, values in changed.items():
-        chunks[key]["runs"] = [item for i, group in groupby(values)
-                               for item in (i, sum(1 for _ in group))]
+        repack(chunks[key], values)
     snapshot["tick"] += 1
     return save(directory, snapshot)
