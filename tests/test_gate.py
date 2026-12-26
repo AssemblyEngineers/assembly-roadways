@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, call, patch
 
-from gate import down, finish
+from gate import down, finish, main
 from gate_cases import CASES
 from gate_engine import Session
 from gate_mod import build_mod
@@ -185,7 +185,35 @@ class OwnershipRecoveryTest(unittest.TestCase):
         self.info = {"Id": "a" * 64, "Name": "/" + NAME,
                      "Config": {"Labels": {LABEL: self.sandbox.token}}, "State": {"Running": False}}
 
-    def lose_create_reply(self):
+    def test_walk_needs_a_retained_gate_without_a_deliberate_failure(self):
+        for flags in ([], ["--leave-up", "--wrong"]):
+            args = ["gate.py", "run", "--engine", str(self.root), "--walk", *flags]
+            with self.subTest(flags=flags), patch("sys.argv", args), patch("sys.stderr"), \
+                    patch("gate.run_gate") as run_gate, self.assertRaises(SystemExit) as error:
+                main()
+            self.assertEqual(2, error.exception.code)
+            run_gate.assert_not_called()
+
+    def test_walking_visitors_use_adventure_without_changing_the_default(self):
+        self.lose_create_reply(walk=True)
+        self.assertEqual("adventure", self.sandbox.mode)
+        self.assertEqual("spectator", Sandbox().mode)
+
+    def test_read_back_the_visitor_mode_on_the_reserved_server(self):
+        self.sandbox.inspect = Mock()
+        self.sandbox.identity = self.info["Id"]
+        self.sandbox.mode = "adventure"
+        self.docker.return_value = "gamemode=adventure\nforce-gamemode=true"
+        self.assertEqual("adventure", self.sandbox.visitor_mode())
+        self.sandbox.inspect.assert_called_once_with()
+        self.assertEqual(("exec", self.info["Id"]), self.docker.call_args.args[:2])
+        for actual in ("gamemode=spectator\nforce-gamemode=true", "gamemode=adventure",
+                       "gamemode=adventure\nforce-gamemode=false"):
+            self.docker.return_value = actual
+            with self.assertRaisesRegex(ValueError, "visitor mode"):
+                self.sandbox.visitor_mode()
+
+    def lose_create_reply(self, walk=False):
         mod = self.root / "mod.jar"
         mod.write_bytes(b"fixture")
         world = json.loads(CASES["markers"].world.read_bytes())
@@ -193,6 +221,8 @@ class OwnershipRecoveryTest(unittest.TestCase):
         def lost(*args):
             self.assertEqual("create", args[0])
             self.assertIn(LABEL + "=" + self.sandbox.token, args)
+            self.assertIn("MODE=adventure" if walk else "MODE=spectator", args)
+            self.assertIn("FORCE_GAMEMODE=true", args)
             self.assertEqual([None, self.sandbox.token, self.run_id],
                              json.loads((self.private / "owner.json").read_bytes()))
             raise InterruptedError("Lost create reply")
@@ -200,7 +230,7 @@ class OwnershipRecoveryTest(unittest.TestCase):
         self.docker.side_effect = lost
         with patch("gate_sandbox.socket.socket"), patch("gate_sandbox.subprocess.run"), \
                 self.assertRaises(InterruptedError):
-            self.sandbox.create(self.root, mod, world, self.run_id)
+            self.sandbox.create(self.root, mod, world, self.run_id, walk=walk)
         self.docker.reset_mock(side_effect=True)
         self.docker.return_value = json.dumps([self.info])
 

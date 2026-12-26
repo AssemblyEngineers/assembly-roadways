@@ -74,10 +74,11 @@ def run_gate(args):
         subprocess.run([ROOT / "gradlew", "--max-workers=4", "fixtureSite"], cwd=ROOT,
                        check=True, timeout=3600)
         server = Sandbox()
-        server.create(installed, mod, result["world"], run_id)
+        server.create(installed, mod, result["world"], run_id, walk=args.walk)
         mod.unlink()
         result["components"] = prepare_site(case)
         result["settings"] = server.start(case.box)
+        result["visitor_mode"] = server.visitor_mode()
         session = Session(installed, server, case, result, lambda: save(path, result))
         session.exercise()
         if args.wrong:
@@ -86,7 +87,8 @@ def run_gate(args):
         if args.leave_up:
             result.update(status="rollback_pending", address=f"{HOST}:{GAME}", cameras=case.cameras)
             save(path, result)
-            print("Rollback pending. Visit", result["address"], *case.cameras, sep="\n")
+            print("Rollback pending. Visit in " + result["visitor_mode"] + " mode",
+                  result["address"], *case.cameras, sep="\n")
             print("Finish with python3 -B tests/gate.py down")
             return
     except BaseException as error:
@@ -150,9 +152,13 @@ def main():
     start.add_argument("--engine", type=Path, required=True, help="Clean source checkout of the pinned Engine")
     start.add_argument("--case", choices=CASES, default="markers")
     start.add_argument("--leave-up", action="store_true")
+    start.add_argument("--walk", action="store_true",
+                       help="Join a retained gate on foot in adventure mode")
     start.add_argument("--wrong", action="store_true", help="Expect water in a dry cell and fail")
     commands.add_parser("down")
     args = parser.parse_args()
+    if args.command == "run" and args.walk and (not args.leave_up or args.wrong):
+        parser.error("--walk requires --leave-up and a passing case without --wrong")
     RUNS.mkdir(parents=True, exist_ok=True)
     with (RUNS.parent / "active.lock").open("a") as lock:
         try:
