@@ -34,6 +34,43 @@ final class InterchangeStopTest {
   private static final Element EXIT = pattern(List.of(direct().getFirst()));
 
   @Test
+  void aShallowLoopCanRunOutOfApproach() {
+    shallowLoop(21, 7, "approach");
+  }
+
+  @Test
+  void aShallowLoopCanRunOutOfArrival() {
+    shallowLoop(7, 21, "arrival");
+  }
+
+  private static void shallowLoop(int first, int second, String end) {
+    var roads =
+        List.of(
+            road("highway", first, List.of(new Position(-400, 72, 0), new Position(400, 72, 0))),
+            road(
+                "avenue", second, List.of(new Position(394, 64, -69), new Position(-394, 64, 69))));
+    var moves = pattern(List.of(move("shallow", FIRST, FORWARD, BACKWARD, 1, 0)));
+    check(roads, moves, ramp(), "shallow", "needs 2 more blocks for the loop " + end);
+  }
+
+  @Test
+  void equalHeightLevelsNeedTwoBlocksEvenAtZeroClearance() {
+    var moves =
+        pattern(
+            List.of(
+                move("lower", FIRST, FORWARD, FORWARD, DIRECT, 0),
+                move("upper", FIRST, FORWARD, BACKWARD, DIRECT, 1)));
+    var stop =
+        assertThrows(
+            Stop.class,
+            () ->
+                InterchangeGeometry.plan(
+                    crossing(false, false), AT, moves, ramp(), WIDTH, true, 0, SITE));
+    assertTrue(stop.getMessage().contains("upper"));
+    assertTrue(stop.getMessage().contains("2 more blocks of height"), stop.getMessage());
+  }
+
+  @Test
   void aCurvedLoopCannotLeaveThroughTheOpposingLanes() {
     checkWrongSide(true, true);
   }

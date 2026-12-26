@@ -108,6 +108,30 @@ final class InterchangeFitTest {
   }
 
   @Test
+  void oneBlockOfHeightStillJoinsAtZeroClearance() {
+    var moves =
+        TurnMove.read(
+            pattern(
+                List.of(
+                    move("upper", SECOND, FORWARD, FORWARD, OVER, 1),
+                    move("lower", FIRST, FORWARD, 1, OVER, 0))),
+            AT);
+    var under = road("lower", 7, List.of(new Position(-100, 72, 0), new Position(100, 72, 0)));
+    var lower = new TurnFit(moves.getLast(), 0, 1, under, 0, 0);
+    var limits = new TurnLimits(ramp(), WIDTH, 0, SITE, moves.getFirst());
+    for (int y : List.of(72, 73, 74)) {
+      var above = road("upper", 7, List.of(new Position(0, y, -100), new Position(0, y, 100)));
+      var upper = new TurnFit(moves.getFirst(), 1, 0, above, 0, 0);
+      if (y == 74) {
+        upper.ramp(lower, limits);
+      } else {
+        var stop = assertThrows(Stop.class, () -> upper.ramp(lower, limits));
+        assertTrue(stop.getMessage().contains(y == 72 ? "2 more blocks" : "1 more block for"));
+      }
+    }
+  }
+
+  @Test
   void aHigherRampNeedsRoomAboveTheLowerOne() {
     var moves =
         TurnMove.read(

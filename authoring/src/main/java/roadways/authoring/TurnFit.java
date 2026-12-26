@@ -139,13 +139,18 @@ record TurnFit(TurnMove move, int source, int target, RoadDeck deck, int leave, 
     }
     if (!contacts.isEmpty()) {
       var again = contacts.getFirst();
-      throw move.stop(
+      throw new InterchangeGeometry.Stop(
+          move.name(),
           new Position(again.x(), mouth.y(), again.z()),
           "would rejoin "
               + parent.name().text()
               + " after the decks part. The second contact covers "
               + contacts.size()
-              + " shared blocks. Move the leads apart there.");
+              + (contacts.size() == 1 ? " shared block." : " shared blocks.")
+              + " Move the leads apart there.",
+          contacts.size() == 1
+              ? InterchangeGeometry.Stop.Advice.EXTEND
+              : InterchangeGeometry.Stop.Advice.STOP);
     }
   }
 
@@ -171,16 +176,16 @@ record TurnFit(TurnMove move, int source, int target, RoadDeck deck, int leave, 
       boolean above = move.level() > other.move.level();
       if (above ? column.at().y() <= peer.at().y() : column.at().y() >= peer.at().y()) {
         long missing =
-            limits.clearance()
-                + 1
-                + (above ? peer.top() - column.at().y() : column.top() - peer.at().y());
+            above
+                ? missingHeight(peer, column, limits.clearance())
+                : missingHeight(column, peer, limits.clearance());
         throw move.stop(
             column.at(),
             "has the wrong height for level relative to "
                 + other.move.name().text()
                 + ". The upper turn needs "
                 + missing
-                + " more blocks of height at "
+                + (missing == 1 ? " more block of height at " : " more blocks of height at ")
                 + column.at()
                 + ".");
       }
@@ -200,19 +205,26 @@ record TurnFit(TurnMove move, int source, int target, RoadDeck deck, int leave, 
     return Math.min(dx, dz) + 1;
   }
 
+  /// A passage needs both a two-block deck difference and the specified empty space above the lower
+  /// surface. Use the intended order even when the higher level is below.
+  private static long missingHeight(Column low, Column high, int clearance) {
+    return Math.max(
+        2 - (high.at().y() - low.at().y()), clearance + 1 - (high.at().y() - low.top()));
+  }
+
   /// Count empty blocks, excluding the lower road's highest occupied layer and the upper deck.
   static void clear(TurnMove move, Column a, Column b, int clearance, Name first, Name second) {
     var low = a.at().y() < b.at().y() ? a : b;
     var high = low == a ? b : a;
-    // Even with zero clear blocks the ordinary road solver joins a one-block difference.
-    long missing =
-        Math.max(2 - (high.at().y() - low.at().y()), clearance + 1 - (high.at().y() - low.top()));
+    long missing = missingHeight(low, high, clearance);
     if (missing > 0) {
       throw move.stop(
           high.at(),
           "needs "
               + missing
-              + " more blocks for clear_over_road "
+              + (missing == 1
+                  ? " more block for clear_over_road "
+                  : " more blocks for clear_over_road ")
               + clearance
               + " between "
               + first.text()

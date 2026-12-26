@@ -64,6 +64,34 @@ final class InterchangeGeometryTest {
   }
 
   @Test
+  void aFullWidthStemCanUseAShiftedFlyover() {
+    var roads =
+        List.of(
+            crossing(true, true).getFirst(),
+            road("stem", 13, List.of(new Position(-600, 64, -1039), AT)));
+    check("wide_stem", roads, trumpet(), true);
+  }
+
+  @Test
+  void aRotatedDiamondCanShiftAnIsolatedContact() {
+    var roads =
+        List.of(
+            road("highway", 13, List.of(new Position(-866, 72, -500), new Position(866, 72, 500))),
+            road("avenue", 9, List.of(new Position(0, 64, -1000), new Position(0, 64, 1000))));
+    check("rotated_diamond", roads, pattern(direct()), true);
+  }
+
+  @Test
+  void aRotatedCloverMeasuresOnlyTheCentralSweep() {
+    var roads =
+        List.of(
+            road(
+                "highway", 13, List.of(new Position(-1159, 72, -311), new Position(1159, 72, 311))),
+            road("avenue", 9, List.of(new Position(-311, 64, -1159), new Position(311, 64, 1159))));
+    check("rotated_clover", roads, clover(), true);
+  }
+
+  @Test
   void cloverAtRightAngles() {
     check("clover-90", crossing(false, false), clover(), true);
   }
@@ -350,6 +378,8 @@ final class InterchangeGeometryTest {
     long tightest = Long.MAX_VALUE;
     var steepest = new Rational(0, 1);
     double rotation = 0;
+    double sweep = 0;
+    boolean loop = move.choice(new Name("form")) == LOOP;
     var corners = deck.corners();
     for (int i = 1; i < corners.size(); i++) {
       var a = corners.get(i - 1);
@@ -370,15 +400,23 @@ final class InterchangeGeometryTest {
       var c = corners.get(i + 1);
       long cross = (b.x() - a.x()) * (c.z() - b.z()) - (b.z() - a.z()) * (c.x() - b.x());
       long dot = (b.x() - a.x()) * (c.x() - b.x()) + (b.z() - a.z()) * (c.z() - b.z());
-      rotation += Math.atan2(cross, dot);
+      double angle = Math.atan2(cross, dot);
+      rotation += angle;
+      // The loop's central tangents have a larger radius than the lead bends. A stem
+      // may have an extra bend on its approach to the terminal road.
+      if (loop && deck.radii().get(i) > MIN_RADIUS) {
+        assertTrue(sweep == 0 || Math.signum(sweep) == Math.signum(angle));
+        sweep += angle;
+      }
       if (cross != 0) {
         assertTrue(deck.radii().get(i) >= MIN_RADIUS);
         tightest = Math.min(tightest, deck.radii().get(i));
       }
     }
     assertTrue(Math.abs(rotation) < 2 * Math.PI);
-    if (move.choice(new Name("form")) == LOOP) {
-      assertTrue(Math.abs(rotation) > Math.PI, "a loop must take the long way around");
+    if (loop) {
+      assertTrue(Math.abs(sweep) > Math.PI, "a loop must take the long way around");
+      assertTrue(Math.abs(sweep) < 2 * Math.PI, "a loop must stop before a second circuit");
     }
     assertEquals(steepest, turn.steepest());
     assertEquals(tightest, turn.tightest());
