@@ -539,8 +539,13 @@ final class MeetingCheck {
     if (failure != null) {
       return failure;
     }
-    for (var zone : lanes.band(road).approaches()) {
-      var sealed = sealedDrive(zone);
+    var zones = lanes.band(road).approaches();
+    var partners = new HashSet<Name>();
+    for (var zone : zones) {
+      partners.add(zone.partner());
+    }
+    for (var zone : zones) {
+      var sealed = sealedDrive(zone, partners);
       if (sealed != null) {
         return stop(
             sealed,
@@ -553,57 +558,82 @@ final class MeetingCheck {
 
   /// Start at each designed drive in this approach, then follow actual winners. A road through a
   /// median can open a route, but neighboring sealed strips cannot supply one for each other.
-  private Position sealedDrive(Set<Position> zone) {
+  private Position sealedDrive(RoadBand.Approach zone, Set<Name> partners) {
     var visited = new HashSet<Position>();
-    for (var start : zone) {
+    for (var start : zone.local()) {
       var strip = lanes.footprint().get(start);
       if (strip == null || !strip.drive() || !visited.add(start)) {
         continue;
       }
-      if (!reachesExit(start, zone, visited)) {
+      if (!reachesExit(start, zone, visited, partners)) {
         return top(start);
       }
     }
     return null;
   }
 
-  /// Flood the entire component once, even after finding an exit. Only a drive beyond the target is
-  /// an exit. The far end of this same road cannot excuse an enclosed approach.
-  private boolean reachesExit(Position start, Set<Position> zone, Set<Position> visited) {
-    var queue = new ArrayDeque<Position>();
-    queue.add(start);
+  /// Flood each component once. A side road through the continuation's median must still reach a
+  /// designed lane of that continuation or leave both road footprints.
+  private boolean reachesExit(
+      Position start, RoadBand.Approach zone, Set<Position> visited, Set<Name> partners) {
+    var queue = new ArrayDeque<Deck>();
+    queue.add(winners.get(start));
+    var continuation = approaches.get(zone.partner());
     boolean open = false;
     while (!queue.isEmpty()) {
-      var surface = winners.get(queue.remove());
+      var surface = queue.remove();
       for (var next : RoadLanes.neighbors(plan(surface.base()))) {
         var neighbor = winners.get(next);
-        if (neighbor == null) {
-          open |= leavesRoad(surface, next);
+        if (neighbor != null) {
+          if (zone.local().contains(next)) {
+            follow(surface, neighbor, next, visited, queue);
+          }
           continue;
         }
-        if (zone.contains(next)
-            && neighbor.strip().drive()
-            && !visited.contains(next)
-            && meets(surface, neighbor)) {
-          visited.add(next);
-          queue.add(next);
+
+        var member = continuation.get(next);
+        if (member == null || Math.abs(member.base().y() - surface.base().y()) > 1) {
+          open |= leavesRoad(surface, next, partners);
+        } else if (zone.continuation().contains(next)) {
+          var actual = projected(next, member);
+          if (member.strip().drive()) {
+            open |= meets(surface, actual);
+          } else {
+            follow(surface, actual, next, visited, queue);
+          }
         }
       }
     }
     return open;
   }
 
+  /// Walk only an elected drive at a reachable height. A failed side can still be reached through
+  /// another neighbor, so mark the column only after its step passes.
+  private void follow(
+      Deck surface, Deck neighbor, Position next, Set<Position> visited, ArrayDeque<Deck> queue) {
+    if (neighbor.strip().drive() && !visited.contains(next) && meets(surface, neighbor)) {
+      visited.add(next);
+      queue.add(neighbor);
+    }
+  }
+
   /// A separate pass-over or a raised border cannot carry a drive out. Use the elected approach at
   /// the neighboring column and the same physical step test as at a shared surface.
-  private boolean leavesRoad(Deck surface, Position next) {
+  private boolean leavesRoad(Deck surface, Position next, Set<Name> partners) {
+    Deck side = null;
     for (var peer : peers.getOrDefault(next, List.of())) {
-      if (peer.strip().drive()
-          && Math.abs(surface.base().y() - peer.base().y()) <= 1
-          && meets(surface, approach(next, peer.road()))) {
-        return true;
+      if (Math.abs(surface.base().y() - peer.base().y()) > 1) {
+        continue;
+      }
+      // A side road drawn over the opposite continuation is still inside that continuation.
+      if (partners.contains(peer.road())) {
+        return false;
+      }
+      if (peer.strip().drive() && (side == null || peer.outranks(side))) {
+        side = peer;
       }
     }
-    return false;
+    return side != null && meets(surface, projected(next, side));
   }
 
   /// A lane that ends on a sidewalk must reach another drive surface. Check each connected overlap
@@ -825,6 +855,11 @@ final class MeetingCheck {
     if (deck == null || !deck.strip().drive()) {
       return null;
     }
+    return projected(column, deck);
+  }
+
+  /// Elect the surface at the member's elevation, including a drive that opens a median.
+  private Deck projected(Position column, Deck deck) {
     if (joins.getOrDefault(column, List.of()).contains(deck)) {
       return winners.get(column);
     }

@@ -1689,6 +1689,79 @@ class RoadCheckTest {
   }
 
   @Test
+  void anOverlayOnTheOppositeExitCannotOpenTheFirstEndOfAShortRoad() {
+    dividedRoad(true);
+    corners = List.of(corners.getFirst(), new Position(43, 65, 40));
+    peerRoads.removeLast();
+    peerTypes.removeLast();
+    var deck = new ArrayList<Position>();
+    for (int x = 43; x <= 67; x++) {
+      int half = x < 47 ? 6 : 7;
+      for (int z = 40 - half; z <= 40 + half; z++) {
+        deck.add(new Position(x, 65, z));
+      }
+    }
+    var outer =
+        List.of(
+            strip("left", 0, 2),
+            strip("west", 1, 3, 2),
+            strip("center", 0, 2),
+            strip("east", 1, 3, 2),
+            strip("right", 0, 5));
+    peer("east", 15, List.of(corners.getLast(), new Position(67, 65, 40)), outer, deck);
+    parts.keySet().removeIf(at -> at.x() > 43);
+    reported.removeIf(column -> column.at().x() > 43);
+
+    var sealed = new Position(40, 65, 39);
+    stopped("A drive strip ends inside the taper without an opening", sealed, "line");
+    peer("overlay", 0, 0, 0, List.of(new Position(44, 65, 39), new Position(45, 65, 39)));
+    stopped("A drive strip ends inside the taper without an opening", sealed, "line");
+  }
+
+  @Test
+  void extendingTheMiddleDriveIntoBothMediansStillLeavesItSealed() {
+    dividedRoad(true);
+    overlapDividedRoad(39, 61);
+    stopped(
+        "A drive strip ends inside the taper without an opening", new Position(40, 65, 39), "line");
+  }
+
+  @Test
+  void aCrossingThroughTheContinuationsMedianCanReachItsActualLanes() {
+    dividedRoad(true);
+    overlapDividedRoad(37, 63);
+    crossContinuation(37, "west_exit");
+    stopped(
+        "A drive strip ends inside the taper without an opening", new Position(52, 65, 39), "line");
+    crossContinuation(63, "east_exit");
+    passes();
+  }
+
+  /// The overlapping design has the same three drive strips and two raised medians.
+  private void overlapDividedRoad(int first, int last) {
+    var cells = new ArrayList<Position>();
+    for (int x = first; x <= last; x++) {
+      for (int z = 34; z <= 46; z++) {
+        cells.add(new Position(x, 65, z));
+      }
+    }
+    peer(
+        "overlap",
+        13,
+        List.of(new Position(first, 65, 40), new Position(last, 65, 40)),
+        strips,
+        cells);
+  }
+
+  private void crossContinuation(int x, String name) {
+    var cells = new ArrayList<Position>();
+    for (int z = 34; z <= 46; z++) {
+      cells.add(new Position(x, 65, z));
+    }
+    peer(name, 0, 0, 0, cells);
+  }
+
+  @Test
   void aPeerPavedInsideTheMedianCannotProvideAnExitForASealedDrive() {
     dividedRoad(true);
     openMedianRow(40, "inner");
@@ -1929,6 +2002,31 @@ class RoadCheckTest {
     var nearest = new int[] {0, 1};
     assertTrue(RoadLanes.raisedLanesFit(band, BOUNDS, new long[] {317, 318}, nearest));
     assertTrue(!RoadLanes.raisedLanesFit(band, BOUNDS, new long[] {318, 319}, nearest));
+  }
+
+  @Test
+  void theCenterlineLimitsAreCheckedBeforeWalkingPeerOffsets() {
+    var line = new ArrayList<Position>();
+    for (int x = 0; x < 1024; x++) {
+      line.add(new Position(x, 65, 0));
+    }
+    assertTrue(RoadBand.validCenterline(line));
+    line.add(new Position(1024, 65, 0));
+    assertTrue(!RoadBand.validCenterline(line));
+    assertTrue(!RoadBand.validCenterline(List.of(START)));
+    assertTrue(!RoadBand.validCenterline(List.of(START, above(START, 1))));
+    assertTrue(
+        RoadBand.validCenterline(
+            List.of(
+                new Position(-33_554_432, 65, 33_554_432),
+                new Position(-33_554_431, 65, 33_554_432))));
+    assertTrue(!RoadBand.validCenterline(List.of(START, new Position(Long.MAX_VALUE, 65, 0))));
+    assertTrue(!RoadBand.validCenterline(List.of(START, new Position(0, 65, -33_554_433))));
+    var origin = new Position(0, 65, 0);
+    var bend = new Position(250_000, 65, 750_000);
+    assertTrue(RoadBand.validCenterline(List.of(origin, bend, new Position(250_000, 65, 798_575))));
+    assertTrue(
+        !RoadBand.validCenterline(List.of(origin, bend, new Position(250_000, 65, 798_576))));
   }
 
   @Test

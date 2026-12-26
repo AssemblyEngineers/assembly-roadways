@@ -58,7 +58,10 @@ final class RoadBand {
 
   private record Taper(End partner, int length, long[] joint) {}
 
-  private record Approach(End local, End other, int length, Set<Position> columns) {}
+  /// Both halves of one selected taper, indexed by distance from the shared end.
+  record Approach(Name partner, Set<Position> local, Set<Position> continuation) {}
+
+  private record EndWindow(End local, End other, int length, Approach approach) {}
 
   private final Element road;
   private final Element type;
@@ -69,7 +72,7 @@ final class RoadBand {
   private final CheckedStrips strips;
   private final Line line;
   private final Map<Position, Name> taperPartners = new LinkedHashMap<>();
-  private final List<Approach> approachZones = new ArrayList<>();
+  private final List<EndWindow> approachZones = new ArrayList<>();
   private final End first;
   private final End last;
   private Taper start;
@@ -143,7 +146,7 @@ final class RoadBand {
         return null;
       }
       var type = types.get(peer.element(TYPE));
-      if (type == null || peer.positions(LINE).size() < 2) {
+      if (type == null || !validCenterline(peer.positions(LINE))) {
         return null;
       }
       var bounds = problem.bounds();
@@ -160,6 +163,33 @@ final class RoadBand {
     } catch (IllegalArgumentException | IllegalStateException unreadable) {
       return null;
     }
+  }
+
+  /// Apply the centerline limits before constructing a walked path. Check each coordinate before
+  /// taking differences, so even malformed long coordinates cannot overflow the sum.
+  static boolean validCenterline(List<Position> corners) {
+    if (corners.size() < 2 || corners.size() > 1024) {
+      return false;
+    }
+    long length = 0;
+    Position previous = null;
+    for (var at : corners) {
+      if (at.x() < -33_554_432
+          || at.x() > 33_554_432
+          || at.z() < -33_554_432
+          || at.z() > 33_554_432) {
+        return false;
+      }
+      if (previous != null) {
+        long leg = Math.abs(at.x() - previous.x()) + Math.abs(at.z() - previous.z());
+        length += leg;
+        if (leg == 0 || length >= 1_048_576) {
+          return false;
+        }
+      }
+      previous = at;
+    }
+    return true;
   }
 
   /// Bound the walk before expanding any offsets. Division avoids overflowing the product.
@@ -209,8 +239,12 @@ final class RoadBand {
       return null;
     }
     var joint = strips.joint(partner.road.strips, end.first == partner.first);
-    approachZones.add(new Approach(end, partner, length, new LinkedHashSet<>()));
-    partner.road.approachZones.add(new Approach(partner, end, length, new LinkedHashSet<>()));
+    var local = new LinkedHashSet<Position>();
+    var other = new LinkedHashSet<Position>();
+    approachZones.add(
+        new EndWindow(end, partner, length, new Approach(partner.road.name, local, other)));
+    partner.road.approachZones.add(
+        new EndWindow(partner, end, length, new Approach(name, other, local)));
     return new Taper(partner, length, joint);
   }
 
@@ -231,10 +265,10 @@ final class RoadBand {
   }
 
   /// Include the first full station so a group that disappears immediately is still checked.
-  List<Set<Position>> approaches() {
+  List<Approach> approaches() {
     return approachZones.stream()
         .filter(zone -> zone.other.road.invalid() == null)
-        .map(Approach::columns)
+        .map(EndWindow::approach)
         .toList();
   }
 
@@ -294,7 +328,7 @@ final class RoadBand {
     for (var zone : approachZones) {
       int distance = zone.local.first ? fromFirst : fromLast;
       if (distance <= zone.length) {
-        zone.columns.add(at);
+        zone.approach.local().add(at);
       }
     }
     if (start != null && fromFirst < start.length) {

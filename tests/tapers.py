@@ -61,6 +61,12 @@ road_type narrow {
         message = self.solve("middle", stop=True)
         self.assertIn("A drive strip ends inside the taper without an opening.", message)
 
+        # The lane now leaves the middle road, but stops inside both partners' medians.
+        (self.site / "inside.ae").unlink()
+        self.road([[39, 65, 40], [61, 65, 40]], 13, "narrow", name="overlap")
+        message = self.solve("middle", stop=True)
+        self.assertIn("A drive strip ends inside the taper without an opening.", message)
+
     def test_taper_street_to_lane(self):
         design = {
             "west": ([[16, 65, 40], [40, 65, 40]], 13, "std_street"),
