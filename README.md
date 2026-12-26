@@ -50,10 +50,11 @@ the second. It measures the real step, including thin surfaces. A difference
 of one block between the written heights can leave a step of a block and a
 half. If it does, adjust the heights or change the kit and solve again.
 
-If a solve reports an omitted deck for a separate road, check that road too.
-A deck at the site's lowest height has no room for its pin. Leave at least
-one block below it. The current solver also stops at `follows` or `move`.
-Keep plan examples separate from the working site until followers can solve.
+Each road reports its own missing type, invalid strips or unusable line.
+Leave at least one block below the lowest deck for its pin. For a road with
+`follows` or `move`, the solver reports that it needs a plan. An unrelated
+road can still solve. If the check reports a missing readable deck, solve the
+named road and check the lines and types before planning.
 
 To change width, continue one road from the other's endpoint along the same
 line in plan. The wider road narrows over its type's `taper` length, eight

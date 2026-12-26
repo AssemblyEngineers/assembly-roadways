@@ -31,7 +31,7 @@ def read_columns(stream):
     def token():
         return stream.read(stream.read(1)[0]).decode("ascii")
 
-    if stream.read(5) != b"AERD\x02" or word() != 4 or token() != "road":
+    if stream.read(5) != b"AERD\x02" or word() != 5 or token() != "road":
         raise AssertionError("Expected a meeting detail")
     name = token()
     if stream.read(1) != b"\x00":
@@ -315,7 +315,7 @@ class Roads(unittest.TestCase):
         self.road([[14, 64, 50], [50, 66, 50], [80, 66, 71]], radius=[20])
         self.assertIn("Steepest climb 2/37", self.solve())
         detail = solved_payload(self.site, "lane", "detail")
-        self.assertEqual(detail[:9], b"AERD\x02\x00\x00\x00\x04")
+        self.assertEqual(detail[:9], b"AERD\x02\x00\x00\x00\x05")
         # The lane header has no followed plan. Its 88 stations each take 18 bytes.
         self.assertEqual(detail[237:241], (88).to_bytes(4))
         start = 241 + 88 * 18
@@ -522,6 +522,23 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
                 self.road([[12, 65, 44], [40, 65, 44]], 3, "invalid", name="east")
                 self.solve("west")
                 self.assertIn(reason, self.solve("east", stop=True))
+
+    def test_unusable_distant_decks_stop_only_their_own_road(self):
+        for y, extra, kind, message in (
+                (-64, "", "std_lane", "pin below"),
+                (65, "move = first_right", "std_lane", "followed road"),
+                (65, "", "invalid", "taper must be at least")):
+            with self.subTest(message=message):
+                self.setUp()
+                if kind == "invalid":
+                    (self.site / "broken.ae").write_text(
+                        "road_type invalid { taper = 0 strips = "
+                        "[{ name = run use = drive paint = asphalt }] }\n")
+                self.road([[12, 65, 20], [40, 65, 20]], name="west")
+                self.road([[12, y, 44], [40, y, 44]], name="east", kind=kind, extra=extra)
+                self.solve("west")
+                self.assertTrue(all(row[3] == "west" for _, row in columns(self.payloads("west")[0])))
+                self.assertIn(message, self.solve("east", stop=True))
 
     def test_a_level_return_can_win_a_crossing(self):
         (self.site / "loop.ae").write_text(

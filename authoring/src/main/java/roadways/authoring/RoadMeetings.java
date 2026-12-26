@@ -94,7 +94,9 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
         }
       }
     }
-    return new RoadMeetings(target == null ? null : target.settled(settle(target, others, clearance)), List.copyOf(others));
+    return new RoadMeetings(
+        target == null ? null : target.settled(settle(target, others, clearance)),
+        List.copyOf(others));
   }
 
   /// A road can move away from a column it still keeps in trust. Elect the current winner there
