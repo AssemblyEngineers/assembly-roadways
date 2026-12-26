@@ -84,6 +84,7 @@ public final class RoadForms {
             road.dataFile(RoadDetail.FORMATION));
     if (host.revision() != 1
         || detail.removed() != (host.line() == null)
+        || detail.removed() && host.cells().size() != 0
         || host.line() != null && host.line().stations() != detail.stations().size()) {
       throw RoadWire.broken("host line");
     }

@@ -131,6 +131,10 @@ when its point count is zero. The station, column, step and slot lists are the d
 data. Studio may draw the last accepted answer while it is stale. It reads the same
 validated records and derives no new geometry from the current design. On removal these
 four lists are empty. The cells and claims can still contain restorations and debts.
+If withdrawing the deck would leave a plant unsupported, record the guarded clear
+in AERD alone. The removed host stays empty. Such clears have no claim or AEGS
+write, but count in the member's footprint until the next solve confirms their
+removal. Solve again after the last build before dropping the member.
 
 ### The host file
 

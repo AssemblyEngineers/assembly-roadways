@@ -119,6 +119,23 @@ final class RoadHistoryTest {
     assertTrue(open().select(List.of()).finish().restorations().isEmpty());
   }
 
+  @Test
+  void renewsReleasedGroundButKeepsPendingOriginals() throws Exception {
+    load();
+    CELLS.forEach(at -> capture.put(at, STONE));
+    withdraw();
+    var grass = new BlockState("minecraft:grass_block", Map.of("snowy", "false"));
+    capture.put(FIRST, grass);
+    var history = open();
+    var selected = history.select(CELLS);
+    CELLS.forEach(at -> selected.write(at, STONE));
+    selected.finish();
+
+    var claims = history.claims();
+    assertEquals(grass, claims.get(1).original());
+    assertEquals(DIRT, claims.get(4).original());
+  }
+
   /// Use the actual detail and host writers, then stage the entire answer for the next solve.
   private void withdraw() throws Exception {
     var history = open();

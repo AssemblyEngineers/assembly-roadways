@@ -60,7 +60,7 @@ final class RoadGround {
         throw new IllegalArgumentException("The road solve was canceled.");
       }
       Position at = points.get(i);
-      Survey found = history.survey(at).orElseGet(() -> ground(at, history.full()::originalBlock));
+      Survey found = history.survey(at).orElseGet(() -> ground(at, history::original));
       stations.put(at, found);
       if (first < 0) {
         reason = support(at, found);
@@ -136,16 +136,26 @@ final class RoadGround {
   }
 
   /// Look past vegetation and built blocks. The road cannot use water as a bearing layer.
-  private Survey ground(Position at, Function<Position, String> originalBlock) {
+  private Survey ground(Position at, Function<Position, BlockState> originalBlock) {
     boolean water = false;
     for (long y = problem.bounds().max().y(); y >= problem.bounds().min().y(); y--) {
       var cell = new Position(at.x(), y, at.z());
-      String original = originalBlock.apply(cell);
-      var kind = natural.kindOf(new BlockState(original, Map.of()));
+      BlockState original = originalBlock.apply(cell);
+      var kind = natural.kindOf(original);
+      water |=
+          switch (original.block()) {
+            case "minecraft:water",
+                "minecraft:bubble_column",
+                "minecraft:kelp",
+                "minecraft:kelp_plant",
+                "minecraft:seagrass",
+                "minecraft:tall_seagrass" ->
+                true;
+            default -> original.property("waterlogged", "false").equals("true");
+          };
       if (kind == NaturalGround.Kind.ROCK || kind == NaturalGround.Kind.SOIL) {
         return new Survey(Math.toIntExact(y), water);
       }
-      water |= original.equals("minecraft:water");
     }
     return new Survey(Integer.MIN_VALUE, water);
   }

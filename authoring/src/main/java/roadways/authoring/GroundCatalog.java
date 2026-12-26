@@ -42,7 +42,6 @@ final class GroundCatalog {
             "footprint order");
         footprint.add(at);
       }
-      require(!removed || footprint.isEmpty(), "removed road still has a footprint");
       return new Member(detail, road, type, removed, footprint);
     }
 
@@ -155,6 +154,7 @@ final class GroundCatalog {
     var occupied = new TreeSet<Position>(GroundWire.ORDER);
     members.forEach((name, member) -> {
       for (var at : member.footprint) {
+        require(!member.removed || !entries.containsKey(at), "removed road still holds " + at);
         require(footprints.put(at, name) == null, "overlapping footprints at " + at);
         occupied.add(column(at));
       }

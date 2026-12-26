@@ -20,13 +20,16 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BiFunction;
 import org.assemblyengine.authoring.api.Problem;
+import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.authoring.api.StoreFile;
 import org.assemblyengine.authoring.api.StoreName;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
+import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.RoadDetail;
+import roadways.authoring.RoadDeck.Refusal;
 
 /// The accepted component store and the one road's working view. The full history answers ground
 /// and guard queries. Only the selected history may retire cells or publish claims.
@@ -88,7 +91,7 @@ final class RoadHistory {
     checkPeers();
     full = history(catalog.anchor, bytes);
     if (ground != null) {
-      ground.forEach((at, write) -> requireCapture(at));
+      ground.forEach((at, write) -> captured(at));
     }
   }
 
@@ -138,7 +141,9 @@ final class RoadHistory {
             return false;
           }
           require(
-              row.getValue().removed() && !keepers.contains(name),
+              row.getValue().removed()
+                  && row.getValue().footprint().isEmpty()
+                  && !keepers.contains(name),
               "Road " + name + " is missing. Restore the element and use removal first.");
           return true;
         });
@@ -152,14 +157,40 @@ final class RoadHistory {
     return bytes;
   }
 
-  private void requireCapture(Position at) {
+  /// SnapshotWorld reports a missing cell by throwing on this read alone.
+  BlockState captured(Position at) {
     try {
-      problem
+      return problem
           .world()
           .blockState(Math.toIntExact(at.x()), Math.toIntExact(at.y()), Math.toIntExact(at.z()));
     } catch (IllegalStateException missing) {
-      throw new IllegalArgumentException("ground capture misses " + at, missing);
+      throw new Refusal(
+          new StopSubject(road.name(), new Name("line")),
+          at,
+          "The capture misses " + at + " for road " + road.name().text() + ".");
     }
+  }
+
+  /// Resolve the full state behind the public history's original ID. An old deck can have different
+  /// waterlogging from the block it covered, even with the very same ID.
+  BlockState original(Position at) {
+    BlockState current = captured(at);
+    String block = full.originalBlock(at);
+    var entry = catalog.entries.get(at);
+    if (entry != null && ground.original(at).block().equals(block)) {
+      return ground.original(at);
+    }
+    if (current.block().equals(block)) {
+      return current;
+    }
+    require(block.equals("minecraft:air"), "Missing original state at " + at);
+    return new BlockState(block, Map.of());
+  }
+
+  /// Trees can extend beyond the new deck and reach the road's previous footprint.
+  List<Position> previousFootprint() {
+    var member = catalog.members.get(road.name().text());
+    return member == null ? List.of() : member.footprint();
   }
 
   GroundHistory full() {
@@ -172,8 +203,8 @@ final class RoadHistory {
 
   /// The review reads the proposed column only after saving the finished history. This does not
   /// authorize writes or change the station survey.
-  String firstBlock(Position at) {
-    return proposal.original(at).block();
+  BlockState firstBlock(Position at) {
+    return proposal.original(at);
   }
 
   /// Include prior withdrawals and debts even when this road has moved away from the column.
@@ -206,6 +237,15 @@ final class RoadHistory {
     return selected;
   }
 
+  /// Discard a finished attempt before clearing additional stranded vegetation. Reopen the accepted
+  /// pair for the larger edit, without carrying forward any tentative writes.
+  void retrySelection() {
+    require(selected != null && temporary == null, "cannot retry a claimed selection");
+    selected = null;
+    selection.clear();
+    writes.clear();
+  }
+
   /// Read the public claim runs and check them against the temporary encoding. An encoded write
   /// without a claim must be an existing waiting original, never a new placement.
   List<Formation.Claim> claims() {
@@ -231,13 +271,29 @@ final class RoadHistory {
       var prior = catalog.entries.get(at);
       require(holdings.containsKey(at) || prior != null, "unclaimed new write at " + at);
       if (prior != null) {
-        require(proposed.original(at).equals(ground.original(at)), "lost original at " + at);
+        checkOriginal(at, prior, proposed.original(at));
       }
     });
     for (var at : writes) {
       require(Integer.valueOf(0).equals(holdings.get(at)), "missing held claim at " + at);
     }
     return claims;
+  }
+
+  /// A giving-back record can be released by Earthworks when the capture instead shows ordinary new
+  /// ground. Only an exact new original for a fresh write may replace it.
+  private void checkOriginal(Position at, GroundCatalog.Entry prior, BlockState original) {
+    if (ground.original(at).equals(original)) {
+      return;
+    }
+    require(
+        prior.holding() == 1
+            && writes.contains(at)
+            && full.cutAllows(original.block())
+            && original.equals(captured(at))
+            && full.originalBlock(at).equals(original.block())
+            && !ground.write(at).witness().equals(original),
+        "lost original at " + at);
   }
 
   private static List<Formation.Claim> decode(Formation.Builder builder) {

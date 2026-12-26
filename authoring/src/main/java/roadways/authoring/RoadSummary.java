@@ -1,6 +1,7 @@
 package roadways.authoring;
 
 import java.util.List;
+import java.util.StringJoiner;
 import org.assemblyengine.extension.api.Name;
 
 /// Measurements of the declared runs and the original ground beneath the standing deck.
@@ -35,14 +36,17 @@ final class RoadSummary {
       summary.append(" Needs an earthwork.");
     }
 
-    for (var slot : slots) {
+    if (!slots.isEmpty()) {
+      var names = new StringJoiner(", ");
+      for (var slot : slots) {
+        names.add(slot.text());
+      }
       summary
-          .append(" Road ")
+          .append(" Empty fixture slots on ")
           .append(name.text())
-          .append(" keeps ")
-          .append(slot.text())
-          .append(
-              " with no places. AEUI 4 cannot publish it until fixture sections are available.");
+          .append(" include ")
+          .append(names)
+          .append(". AEUI 4 cannot publish them until fixture sections are available.");
     }
     return summary.toString();
   }

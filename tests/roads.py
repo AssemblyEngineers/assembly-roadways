@@ -110,6 +110,70 @@ class Roads(unittest.TestCase):
         ground = self.site / "data/stores/roadways"
         return road + [(ground / file).read_bytes() for file in ROAD_STORE[1]]
 
+    def test_partial_capture(self):
+        capture = self.capture()
+        capture["box"].update(cx=0, count_x=1)
+        capture["chunks"] = [c for c in capture["chunks"] if c["chunk"][0] == 0]
+        self.save(capture)
+        for x in (15, 16):
+            with self.subTest(x=x):
+                self.road([[x, 65, 16], [x, 65, 39]])
+                self.assertIn("capture misses Position[x=16", self.solve(stop=True))
+
+    def test_water_at_a_new_station(self):
+        registry = terrain.registry()
+        registry["blocks"]["minecraft:seagrass"] = registry["blocks"]["minecraft:air"]
+        self.registry = save(self.site / ".ae/registry", registry)
+        self.road([[12, 66, 12], [25, 66, 12]])
+        for block, props in [("seagrass", {}), ("oak_leaves", {
+                "distance": "7", "persistent": "true", "waterlogged": "true"})]:
+            with self.subTest(block=block):
+                capture = self.capture()
+                put(capture, (15, 65, 12), block, **props)
+                self.save(capture)
+                self.assertIn("over water at station 3", self.solve(stop=True))
+
+    def test_log_deck_beside_a_tree(self):
+        kit = self.site / "data/kits/logs.aekit"
+        kit.parent.mkdir(parents=True)
+        kit.write_text((Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit")
+                       .read_text().replace("minecraft:bricks", "minecraft:oak_log[axis=y]"))
+        capture = self.capture()
+        for y in range(65, 69):
+            put(capture, (18, y, 12), "oak_log", axis="y")
+        put(capture, (18, 69, 12), "oak_leaves", distance="1", persistent="false", waterlogged="false")
+        self.save(capture)
+        for z in (10, 13):
+            self.road([[12, 65, z], [25, 65, z]], 3, "std_path", extra='kit = "kits/logs.aekit"')
+            self.solve()
+            self.build(self.plan())
+        after = self.capture()
+        self.assertEqual(read(after, (18, 65, 11))["block"], "minecraft:air")
+        self.assertEqual(read(after, (18, 66, 12))["block"], "minecraft:air")
+
+    def test_cover_stranded_by_restoration(self):
+        line = [[12, 65, 12], [25, 65, 12]]
+        self.road(line)
+        self.solve()
+        self.build(self.plan())
+        capture = self.capture()
+        put(capture, (15, 66, 12), "tall_grass", half="lower")
+        put(capture, (15, 67, 12), "tall_grass", half="upper")
+        self.save(capture)
+        self.road([[12, 65, 25], [25, 65, 25]])
+        self.solve()
+        moved = planned_cells(self.plan())
+        self.assertTrue(any(c["at"] == [15, 66, 12] and c["kind"] == "clear" for c in moved))
+
+        self.road(line, extra="remove = yes")
+        self.solve()
+        path = self.plan()
+        clears = {tuple(c["at"]) for c in planned_cells(path) if c["kind"] == "clear"}
+        self.assertTrue({(15, 66, 12), (15, 67, 12)} <= clears)
+        self.build(path)
+        self.solve()
+        self.settled(["lane"])
+
     def test_climbing_bend_and_fitted_earthwork(self):
         def street(middle):
             self.road([[16, 63, 20], middle, [72, 68, 53]], 13, "std_street", [16])
@@ -121,7 +185,9 @@ class Roads(unittest.TestCase):
         first = self.stale(["lane", "grade"])
         self.assertIn("Length 89 blocks. Tightest curve 16 blocks. Steepest climb 3/49.", first["lane"])
         self.assertIn("Fill 740 blocks. Cut 520 blocks. Needs an earthwork.", first["lane"])
-        self.assertIn("keeps curb_left with no places", first["lane"])
+        self.assertEqual(first["lane"].count("AEUI 4"), 1)
+        for slot in ("curb_left", "curb_right", "walk_left", "walk_right"):
+            self.assertEqual(first["lane"].count(slot), 1)
         path = self.plan()
         cells = planned_cells(path)
         steps = [cell for cell in cells if cell.get("to", {}).get("block") == "minecraft:polished_andesite_slab"]

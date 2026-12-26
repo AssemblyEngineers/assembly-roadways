@@ -107,7 +107,8 @@ final class RoadHost {
     for (var entry : writes.entrySet()) {
       Position at = entry.getKey();
       Write write = entry.getValue();
-      if (write.action() == 1) {
+      // A withdrawal publishes no host cells. A stranded plant is cleared only in AERD.
+      if (write.action() == 1 && deck != null) {
         clears.add(at);
         cells.add(new SolvedCell(at, write.predecessor(), null));
       } else if (write.action() == 0) {
@@ -122,6 +123,13 @@ final class RoadHost {
 
     ByteBuffer bytes =
         SolvedWriter.write(1, RoadForms.inputs(problem.element()), formation, line(), cells);
+    verifyProjection(bytes, writes, clears);
+    return bytes;
+  }
+
+  /// Compare every explicit cell and clear after the Engine resolves the projection.
+  private void verifyProjection(
+      ByteBuffer bytes, Map<Position, Write> writes, List<Position> clears) throws LoweringRefusal {
     var host = HostSlots.read(bytes.duplicate());
     var lowered = lower(project(host.forms()));
     if (!host.cleared().equals(clears)
@@ -142,7 +150,6 @@ final class RoadHost {
         throw new IllegalArgumentException("The host projection differs at " + at + ".");
       }
     }
-    return bytes;
   }
 
   /// HostSlots assigns Urban Infrastructure's roles. Problem.lower accepts only our own, so

@@ -53,6 +53,7 @@ final class RoadFiles {
         Solved.read(solved.duplicate(), StructureRoles.ALL, inputs, formation.duplicate());
     if (host.revision() != 1
         || detail.removed() != (host.line() == null)
+        || detail.removed() && !host.cells().isEmpty()
         || host.line() != null && host.line().stations() != detail.stations().size()) {
       throw new LoweringRefusal("The solved host does not match the road detail.");
     }

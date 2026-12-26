@@ -178,9 +178,6 @@ final class RoadRecords {
       }
       return;
     }
-    if (road.removed()) {
-      throw RoadWire.broken("removed road's writes");
-    }
     boolean air = cell.target().block().equals("minecraft:air");
     if (cell.action() == 1) {
       if (!air || !cell.role().equals("clear")) {
@@ -212,6 +209,9 @@ final class RoadRecords {
         throw RoadWire.broken("claims");
       }
       Cell cell = cells.get(at);
+      if (road.removed() && holding == 0) {
+        throw RoadWire.broken("removed road holding a cell");
+      }
       if (cell != null && (cell.action() == 2) == (holding == 0)) {
         throw RoadWire.broken("claim holding");
       }

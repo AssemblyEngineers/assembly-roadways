@@ -30,12 +30,14 @@ final class RoadChanges {
   private final Map<Position, BlockState> targets = new TreeMap<>(RoadSolver.ORDER);
   private final Set<Position> clears = new TreeSet<>(RoadSolver.ORDER);
   private final Set<Position> room = new TreeSet<>(RoadSolver.ORDER);
+  private final Set<Position> own;
 
   RoadChanges(Problem problem, RoadHistory history, RoadHost host) {
     this.problem = problem;
     this.history = history;
     this.host = host;
     full = history.full();
+    own = problem.ownBlocks(history.previousFootprint());
   }
 
   /// Plan a single edit, then independently check the exact guard and permission at every cell.
@@ -43,9 +45,24 @@ final class RoadChanges {
     targets.putAll(host.paint());
     if (deck != null) {
       findRoom(deck, clearance);
-      clearVegetation();
     }
 
+    while (true) {
+      clearVegetation();
+      record();
+      if (!expandRoom()) {
+        verify();
+        return writes;
+      }
+      history.retrySelection();
+      writes.clear();
+      clears.clear();
+    }
+  }
+
+  /// Every attempt finishes its own selection. A larger clearance needs a new one so Earthworks can
+  /// account for the additional removals when it decides restorations.
+  private void record() {
     GroundHistory selected = history.select(List.copyOf(targets.keySet()));
     for (Position at : clears) {
       selected.noteRemoval(at);
@@ -70,8 +87,6 @@ final class RoadChanges {
         throw stop(at, "The road would both write and restore " + at + ".");
       }
     }
-    verify();
-    return writes;
   }
 
   /// A road must have room for all its layers and the space above them. A built obstruction in that
@@ -85,9 +100,8 @@ final class RoadChanges {
         room.add(new Position(at.x(), y, at.z()));
       }
     }
-    var own = problem.ownBlocks(List.copyOf(room));
     for (Position at : room) {
-      BlockState current = captured(at);
+      BlockState current = history.captured(at);
       String original = full.originalBlock(at);
       if (!targets.containsKey(at) && !full.fillAllows(current.block()) && !own.contains(at)) {
         throw stop(
@@ -108,41 +122,51 @@ final class RoadChanges {
     }
   }
 
-  private BlockState captured(Position at) {
-    return problem
-        .world()
-        .blockState(Math.toIntExact(at.x()), Math.toIntExact(at.y()), Math.toIntExact(at.z()));
+  /// Earthworks follows connected logs beyond the new room. Its own-block predicate must also
+  /// recognize the road being withdrawn, even where that deck is outside the room.
+  private void clearVegetation() {
+    if (room.isEmpty()) {
+      return;
+    }
+    for (var clear : VegetationClearing.plan(problem, room, own::contains)) {
+      clear(clear);
+    }
   }
 
-  /// Ask Earthworks for whole trees and plants. Include unsupported foliage until the edit is
-  /// stable. The clearance may reach outside the deck, but each clear remains guarded.
-  private void clearVegetation() {
-    var own = problem.ownBlocks(List.copyOf(room));
-    while (true) {
-      var removed = VegetationClearing.plan(problem, room, own::contains);
-      var gone = new ArrayList<Position>();
-      for (var clear : removed) {
-        if (!targets.containsKey(clear.cell())) {
-          gone.add(clear.cell());
-        }
+  /// Include every restoration in the simultaneous edit, including on removal. Only the road's new
+  /// deck may wait for fill. A restoration must stand on the resulting ground.
+  private boolean expandRoom() {
+    var gone = new ArrayList<Position>();
+    var replacements = new TreeMap<Position, BlockState>(RoadSolver.ORDER);
+    writes.forEach((at, write) -> {
+      if (write.target().equals(AIR)) {
+        gone.add(at);
+      } else {
+        replacements.put(at, write.target());
       }
-      // A road above the ground can be waiting for an earthwork. Only blocks the road
-      // leaves standing need an extra vegetation clear or a stop here.
-      var stranded =
-          problem.stranded(gone, targets).stream().filter(at -> !targets.containsKey(at)).toList();
-      if (stranded.isEmpty()) {
-        for (var clear : removed) {
-          clear(clear);
-        }
-        return;
+    });
+
+    boolean expanded = false;
+    for (Position at : problem.stranded(gone, replacements)) {
+      if (targets.containsKey(at)) {
+        continue;
       }
-      for (Position at : stranded) {
-        String block = captured(at).block();
-        if (!VanillaTraits.foliage().contains(block) || !room.add(at)) {
-          throw stop(at, "The road would leave " + block + " unsupported at " + at + ".");
-        }
+      if (replacements.containsKey(at)) {
+        throw stop(
+            at,
+            "The restoration of "
+                + replacements.get(at).block()
+                + " would be unsupported at "
+                + at
+                + ".");
       }
+      String block = history.captured(at).block();
+      if (!VanillaTraits.foliage().contains(block) || !room.add(at)) {
+        throw stop(at, "The road would leave " + block + " unsupported at " + at + ".");
+      }
+      expanded = true;
     }
+    return expanded;
   }
 
   /// Covering the upper half cannot take the lower half of a plant out of a formation pin.
