@@ -177,23 +177,15 @@ final class MeetingCheck {
     return type.has(RANK) ? type.integer(RANK) : 0;
   }
 
-  /// Only candidates at the same height or one block apart join. A pass-over must leave room above
-  /// the lower strip's actual top, including its raise.
+  /// First judge the separation of the bare decks. Then compare only the elected surfaces. A raised
+  /// curb that lost to a lane contributes no height to a pass-over.
   private Stop elect(Position column, Deck target, long clear) {
     var winner = target;
     for (var peer : peers.getOrDefault(column, List.of())) {
       long difference = Math.abs(target.base().y() - peer.base().y());
       if (difference > 1) {
-        var lower = target.base().y() < peer.base().y() ? target : peer;
-        long needed = lower.strip().raise() + clear + 1 - difference;
-        if (needed > 0) {
-          return stop(
-              target.base(),
-              "The road is too close to "
-                  + peer.road().text()
-                  + ". Move it at least "
-                  + needed
-                  + " blocks farther away in height to pass over.");
+        if (difference <= clear) {
+          return tooClose(target, peer, clear + 1 - difference);
         }
         continue;
       }
@@ -211,7 +203,47 @@ final class MeetingCheck {
               + ".");
     }
     winners.put(column, winner);
+    return passOver(column, target, winner, clear);
+  }
+
+  /// The upper or lower road can itself be in a meeting. Take its winner before checking clearance.
+  /// Only this road's own lowered surface can supply an actual extra step.
+  private Stop passOver(Position column, Deck target, Deck winner, long clear) {
+    var nearby = peers.getOrDefault(column, List.of());
+    for (var peer : nearby) {
+      if (Math.abs(peer.base().y() - target.base().y()) <= 1 || !winsAmongPeers(peer, nearby)) {
+        continue;
+      }
+      var lower = winner.base().y() < peer.base().y() ? winner : peer;
+      var upper = lower == winner ? peer : winner;
+      var lowerTop = lower == winner ? top(column) : lower.top();
+      long needed = lowerTop.y() + clear + 1 - upper.base().y();
+      if (needed > 0) {
+        return tooClose(target, peer, needed);
+      }
+    }
     return null;
+  }
+
+  private static boolean winsAmongPeers(Deck candidate, List<Deck> nearby) {
+    for (var other : nearby) {
+      if (Math.abs(other.base().y() - candidate.base().y()) <= 1 && other.outranks(candidate)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private Stop tooClose(Deck target, Deck peer, long needed) {
+    var unit = needed == 1 ? " block" : " blocks";
+    return stop(
+        target.base(),
+        "The road is too close to "
+            + peer.road().text()
+            + ". Move it at least "
+            + needed
+            + unit
+            + " farther away in height to pass over.");
   }
 
   /// A winner must supply all the layers of its strip. The losing road can give back an old upper

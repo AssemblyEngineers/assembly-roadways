@@ -1622,6 +1622,47 @@ class RoadCheckTest {
   }
 
   @Test
+  void aRaisedCurbThatLosesToALaneDoesNotBlockTheRoadAbove() {
+    crossing("curb", 1, Long.MAX_VALUE, 1, 59);
+    crossing("low", 0, 0, 0, 59);
+    report("road");
+    passes();
+
+    Collections.reverse(peerRoads);
+    passes();
+  }
+
+  @Test
+  void onlyTheElectedLowerLayerNeedsRoomForItsRaise() {
+    crossing("low", 0, 0, 1, 59);
+    crossing("curb", 1, Long.MAX_VALUE, 0, 59);
+    report("road");
+    stopped("at least 1 block farther", MIDDLE, "line");
+  }
+
+  @Test
+  void theLosingCurbCanCheckTheSameMeetingFromBelow() {
+    strips = List.of(strip("curb", 1, 0, 1));
+    parts.clear();
+    peer("low", 0, 0, 0, cornersAlongLine());
+    peer("high", 0, 0, 0, List.of(above(START, 5), above(MIDDLE, 5), above(END, 5)));
+    reported =
+        cornersAlongLine().stream().map(at -> new RoadMeeting.Column(at, new Name("low"))).toList();
+    passes();
+  }
+
+  @Test
+  void aRealRaisedWinnerStillStopsForAnUpperCrossing() {
+    strips = List.of(strip("lane", 0, 0, 1));
+    for (var at : cornersAlongLine()) {
+      parts.put(above(at, 1), PAVING);
+    }
+    crossing("upper", 0, 0, 0, 69);
+    report("road");
+    stopped("at least 1 block farther", MIDDLE, "line");
+  }
+
+  @Test
   void aPassOverKeepsSeparateOwnersAndAThreeBlockGapStops() {
     crossing("avenue", 0, 0, 0, 69);
     report("road");

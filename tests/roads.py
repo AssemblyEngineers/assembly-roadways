@@ -408,6 +408,37 @@ class Roads(unittest.TestCase):
         self.assertEqual(cells[40, 65, 40], "west")
         self.assertEqual(cells[40, 70, 40], "east")
 
+    def test_only_the_winning_strip_reduces_clearance(self):
+        (self.site / "types.ae").write_text("""
+road_type strip { strips = [{ name = only use = drive paint = asphalt }] }
+road_type raised { strips = [{ name = only use = edge paint = curb up = 1 }] }
+""")
+        for name, y, kind in (("curb", 65, "raised"), ("crossing", 65, "strip"), ("upper", 70, "strip")):
+            self.road([[12, y, 40], [48, y, 40]], 1, kind, name=name)
+        for name in ("curb", "crossing", "upper"):
+            self.solve(name)
+        event = run(self.ae, self.site, "plan", *self.inputs)[-1]
+        self.assertEqual(event["event"], "finished")
+        self.assertCountEqual([(f["name"], f["code"], f["cause"]) for f in event["findings"]],
+                              [("curb", "AE5007", "sets_no_cells"),
+                               ("upper", "AE4091", "built_in_air")], event)
+        cells = {tuple(c["at"]): c["owner"]["element"] for c in planned_cells(self.site / event["path"])}
+        for x in range(12, 49):
+            self.assertEqual(cells[x, 65, 40], "crossing")
+            self.assertNotIn((x, 66, 40), cells)
+            self.assertEqual(cells[x, 70, 40], "upper")
+
+    def test_a_one_block_difference_joins(self):
+        self.road([[8, 65, 40], [72, 65, 40]], 13, "std_street", name="wide")
+        self.road([[40, 66, 8], [40, 66, 72]], 7, "std_lane", name="narrow")
+        self.solve("wide")
+        self.solve("narrow")
+        wide, narrow = (dict(columns(self.payloads(name)[0])) for name in ("wide", "narrow"))
+        shared = wide.keys() & narrow.keys()
+        self.assertEqual(len(shared), 91)
+        self.assertTrue(all(wide[at][3] == narrow[at][3] for at in shared))
+        self.plan()
+
     def test_unreadable_and_removed_roads_do_not_win(self):
         line = [[12, 65, 20], [30, 65, 20]]
         self.road(line, name="west")
