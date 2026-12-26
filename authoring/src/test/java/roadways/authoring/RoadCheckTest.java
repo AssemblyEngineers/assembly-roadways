@@ -4988,6 +4988,92 @@ class RoadCheckTest {
   }
 
   @Test
+  void anIncomingLaneCanLeaveBothStandingHalvesToTheStreet() {
+    standingPair();
+    passes();
+    var lower = above(MIDDLE, 1);
+    var bottom = witnesses.get(lower);
+    witnesses.put(
+        lower,
+        new RoadMeeting.Witness(
+            bottom.keeper(),
+            bottom.writer(),
+            bottom.original(),
+            AIR,
+            bottom.original(),
+            null,
+            null,
+            null,
+            null,
+            true));
+    passes();
+  }
+
+  @Test
+  void aStandingPairNeedsBothOriginalGuardsAndNoCompetingBuilder() {
+    standingPair();
+    var lower = above(MIDDLE, 1);
+    var upper = above(MIDDLE, 2);
+    var street = new Builder(witnesses.get(lower).keeper(), false);
+    builders.put(lower, street);
+    builders.put(upper, street);
+    stopped("blocks the lane", lower, "type");
+    builders.clear();
+    for (var at : List.of(lower, upper)) {
+      var saved = witnesses.remove(at);
+      stopped("blocks the lane", at.equals(lower) ? upper : lower, "type");
+      witnesses.put(at, saved);
+      builders.put(at, new Builder(new Name("house"), false));
+      stopped("blocks the lane", lower, "type");
+      builders.clear();
+      own = Set.of(at);
+      stopped("blocks the lane", lower, "type");
+      own = Set.of();
+      data = at;
+      stopped("blocks the lane", lower, "type");
+      data = null;
+      capture.put(at, block("oak_planks"));
+      stopped("blocks the lane", lower, "type");
+      capture.put(at, saved.original());
+    }
+    var top = witnesses.get(upper);
+    var different = new BlockState("minecraft:tall_grass", Map.of("half", "upper", "age", "1"));
+    capture.put(upper, different);
+    stopped("blocks the lane", lower, "type");
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(
+            top.keeper(), top.writer(), different, AIR, different, null, null, null, null, true));
+    stopped("blocks the lane", lower, "type");
+    capture.put(upper, top.original());
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(
+            top.keeper(), top.writer(), top.original(), AIR, AIR, null, null, null, null, true));
+    stopped("blocks the lane", lower, "type");
+  }
+
+  /// The street accepted its raised walk over this pair, but the capture still shows both halves.
+  private void standingPair() {
+    var street = builtStreet();
+    capture.put(MIDDLE, witnesses.get(MIDDLE).original());
+    builders.clear();
+    var lower = above(MIDDLE, 1);
+    var upper = above(MIDDLE, 2);
+    var bottom = new BlockState("minecraft:tall_grass", Map.of("half", "lower"));
+    var top = new BlockState("minecraft:tall_grass", Map.of("half", "upper"));
+    capture.put(lower, bottom);
+    capture.put(upper, top);
+    witnesses.put(
+        lower,
+        new RoadMeeting.Witness(
+            street, street, bottom, WALL, bottom, null, null, null, null, true));
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(street, street, top, AIR, top, null, null, null, null, true));
+  }
+
+  @Test
   void anIncomingLaneNeedsBothSavedHalvesAboveItsDeck() {
     var street = builtStreet();
     var lower = above(MIDDLE, 1);

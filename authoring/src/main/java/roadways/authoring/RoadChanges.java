@@ -408,6 +408,10 @@ final class RoadChanges {
     if (leavesRootedPlant(clear, below, stems)) {
       return;
     }
+    if (half.equals("lower") && leavesStandingPair(at, above)
+        || half.equals("upper") && leavesStandingPair(below, at)) {
+      return;
+    }
     clears.add(at);
     writes.put(at, new Write(1, "clear", clear.predecessor(), AIR));
   }
@@ -480,6 +484,18 @@ final class RoadChanges {
         && !handover.witnesses().containsKey(upper)
         && RoadMaterials.plantSupport(ground, history.captured(soil))
         && RoadHandover.plantPair(history.captured(upper), history.captured(lower));
+  }
+
+  /// The vegetation search can reach either half of a standing pair. The street that proposed the
+  /// raised walk keeps both clears when the lane now lays the deck immediately below them.
+  private boolean leavesStandingPair(Position lower, Position upper) {
+    var base = new Position(lower.x(), lower.y() - 1, lower.z());
+    if (!targets.containsKey(base) || !handover.leavesStandingPair(lower, upper, history)) {
+      return false;
+    }
+    byPeer.add(lower);
+    byPeer.add(upper);
+    return true;
   }
 
   /// The full accepted record, never a peer's footprint, authorizes the actual predecessor.

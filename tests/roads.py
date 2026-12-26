@@ -2617,6 +2617,109 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.build(self.plan())
         self.assertEqual(self.capture()["chunks"], original["chunks"])
 
+    def standing_street(self, moving=False):
+        """Accept the walk above a standing pair, optionally with a mouth eight blocks west."""
+        site = self.site / "site.ae"
+        site.write_text(site.read_text().replace("95, 120, 95", "159, 120, 159"))
+        capture = self.capture()
+        capture["chunks"] = [terrain.chunk(*chunk["chunk"], lambda x, z: (66, None))
+                             for chunk in capture["chunks"]]
+        put(capture, (74, 67, 137), "tall_grass", half="lower")
+        put(capture, (74, 68, 137), "tall_grass", half="upper")
+        self.save(capture)
+        self.road([[46, 66, 142], [86, 66, 142]], 13, "std_street", name="high_street")
+        if moving:
+            self.road([[66, 66, 120], [66, 66, 142]], name="pond_lane")
+            self.stale(["high_street", "pond_lane"])
+        else:
+            self.solve("high_street")
+        self.road([[74, 66, 120], [74, 66, 142]], name="pond_lane")
+        return capture
+
+    def join_standing_street(self, order, moving=False):
+        original = self.standing_street(moving)
+        names = ["high_street", "pond_lane"]
+        if order:
+            for name in order:
+                self.solve(name)
+        else:
+            self.stale(names)
+        street, claims = handover(self.payloads("high_street")[0])
+        lane, foreign = handover(self.payloads("pond_lane")[0])
+        base = (74, 66, 137)
+        soil = read(original, base)
+        self.assertEqual(claims[base], (0, (soil["block"], soil["properties"])))
+        self.assertNotIn(base, street)
+        self.assertNotIn(base, foreign)
+        self.assertEqual(lane[base], (0, (soil["block"], soil["properties"]),
+                                      ("minecraft:gray_concrete", {})))
+        for y, half in ((67, "lower"), (68, "upper")):
+            at = (74, y, 137)
+            plant = ("minecraft:tall_grass", {"half": half})
+            self.assertEqual(claims[at], (0, plant))
+            self.assertEqual(street[at], (1, plant, ("minecraft:air", {})))
+            self.assertNotIn(at, lane)
+            self.assertNotIn(at, foreign)
+        path = self.checked_plan()
+        writes = {tuple(cell["at"]): cell for cell in planned_cells(path) if cell["kind"] != "confirm"}
+        for y in (66, 67, 68):
+            at = (74, y, 137)
+            self.assertEqual(writes[at]["from"], read(original, at))
+            self.assertEqual(writes[at]["kind"], "write" if y == 66 else "clear")
+        self.build(path)
+        self.assertEqual(read(self.capture(), base)["block"], "minecraft:gray_concrete")
+        for y in (67, 68):
+            self.assertEqual(read(self.capture(), (74, y, 137))["block"], "minecraft:air")
+        self.stale(names)
+        self.settled(names)
+        self.road([[66, 66, 120], [66, 66, 142]], name="pond_lane")
+        self.stale(names)
+        self.build(self.checked_plan())
+        self.assertEqual(read(self.capture(), (74, 67, 137))["block"], "minecraft:smooth_stone")
+        for name in names:
+            self.road([], name=name, extra="remove = yes")
+        self.stale(names)
+        self.build(self.checked_plan())
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
+    def test_standing_street_first(self):
+        self.join_standing_street(["high_street", "pond_lane"])
+
+    def test_standing_lane_first(self):
+        self.join_standing_street(["pond_lane", "high_street"])
+
+    def test_standing_stale(self):
+        self.join_standing_street(None)
+
+    def test_standing_moved_street_first(self):
+        self.join_standing_street(["high_street", "pond_lane"], moving=True)
+
+    def test_standing_moved_lane_first(self):
+        self.join_standing_street(["pond_lane", "high_street"], moving=True)
+
+    def test_standing_moved_stale(self):
+        self.join_standing_street(None, moving=True)
+
+    def test_standing_changed_half_stops_the_join(self):
+        capture = self.standing_street()
+        put(capture, (74, 68, 137), "tall_grass", half="lower")
+        self.save(capture)
+        self.solve("pond_lane", stop=True)
+        self.solve("high_street", stop=True)
+
+    def test_standing_player_block_stops_the_join(self):
+        capture = self.standing_street()
+        put(capture, (74, 67, 137), "oak_planks")
+        self.save(capture)
+        self.solve("pond_lane", stop=True)
+        self.solve("high_street", stop=True)
+
+    def test_standing_missing_history_stops_the_join(self):
+        self.standing_street()
+        (self.site / "data/stores/roadways/ground.aeground").unlink()
+        self.assertIn("missing ground.aeground", self.solve("pond_lane", stop=True))
+        self.assertIn("missing ground.aeground", self.solve("high_street", stop=True))
+
     def check_repeated_plant_clear(self, order, pair):
         self.build_planted_walk(pair=pair)
         names = ["lane", "west"]

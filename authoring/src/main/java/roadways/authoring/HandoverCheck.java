@@ -671,13 +671,36 @@ final class HandoverCheck {
         || !meeting.roadExists(witness.keeper())
         || !before.equals(witness.original())
         || !before.equals(witness.witnessed())
-        || !RoadMaterials.simplePlant(before)
         || !keeperClearsPlant(at, before)) {
       return false;
     }
-    var positions = List.of(at);
-    return !problem.ownBlocks(positions).contains(at)
-        && !problem.builders(positions).containsKey(at)
+    if (RoadMaterials.simplePlant(before)) {
+      return unclaimedPlant(at);
+    }
+    if (!supportedPair(at, before) || !witness.keeper().equals(witness.writer())) {
+      return false;
+    }
+    return standingHalf(at) && standingHalf(otherHalf(at, before));
+  }
+
+  /// A still standing pair has two exact guards and no evidence of an intervening build. Check the
+  /// other half even when the obstruction that prompted the check was only one cell.
+  private boolean standingHalf(Position at) {
+    var witness = witnesses.get(at);
+    return witness.retired()
+        && witness.original().equals(witness.witnessed())
+        && witness.applied() == null
+        && witness.observedBuilder() == null
+        && witness.settled() == null
+        && witness.transferredFrom() == null
+        && witness.successor() == null
+        && witness.transferredState() == null
+        && meeting.guardedVegetation(at, witness.original())
+        && unclaimedPlant(at);
+  }
+
+  private boolean unclaimedPlant(Position at) {
+    return unclaimed(at)
         && !problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z());
   }
 
@@ -1025,6 +1048,7 @@ final class HandoverCheck {
         || witness.keeper().equals(road)
         || !meeting.roadExists(witness.keeper())
         || meeting.covers(at)
+        || standingHalf(witness, before)
         || RoadCheck.waterLevel(before) != null) {
       return false;
     }
@@ -1046,6 +1070,13 @@ final class HandoverCheck {
     return before.equals(witness.target())
         || before.equals(witness.witnessed())
         || before.equals(witness.applied());
+  }
+
+  /// A builder for the proposed walk cannot establish that the original plant was installed.
+  private static boolean standingHalf(RoadMeeting.Witness witness, BlockState before) {
+    return before.equals(witness.original())
+        && before.properties().containsKey("half")
+        && VanillaTraits.foliage().contains(before.block());
   }
 
   /// Neighbor updates can change a verified predecessor's properties. Only its live builder can

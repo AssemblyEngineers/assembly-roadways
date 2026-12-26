@@ -337,6 +337,32 @@ final class RoadHandover {
     return new Position(at.x(), at.y() - 1, at.z());
   }
 
+  private boolean inClearance(Position at, Name winner) {
+    var clearance = clearances.get(at);
+    return clearance != null && winner.equals(clearance.road());
+  }
+
+  /// Both standing halves must be in the winning road's room and held by the same other keeper. A
+  /// previously cleared layer or a changed guard cannot establish this unapplied handover.
+  boolean leavesStandingPair(Position low, Position high, RoadHistory history) {
+    var lower = witnesses.get(low);
+    var upper = witnesses.get(high);
+    return inClearance(low, road)
+        && inClearance(high, road)
+        && heldPair(lower, upper)
+        && lower.retired()
+        && upper.retired()
+        && !road.equals(lower.keeper())
+        && lower.keeper().equals(lower.writer())
+        && lower.original().equals(lower.witnessed())
+        && upper.original().equals(upper.witnessed())
+        && lower.original().equals(history.captured(low))
+        && upper.original().equals(history.captured(high))
+        && lower.applied() == null
+        && lower.observedBuilder() == null
+        && lower.successor() == null;
+  }
+
   /// Only dry, clearable plants may stay under a lane. A two-block plant needs the matching lower
   /// half under the continuing deck.
   static boolean clearancePlant(BlockState original, RoadMeeting.Witness lower) {
