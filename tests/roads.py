@@ -186,6 +186,49 @@ class Roads(unittest.TestCase):
         self.assertTrue(any(c["at"] == [12, 65, 17] and c["kind"] == "clear"
                             for c in planned_cells(self.plan())))
 
+    def test_a_path_on_rising_terrain_needs_a_fitted_cut(self):
+        capture = self.capture()
+        # From x 56 to x 28 the ground climbs eight blocks while the path rises three.
+        for index, chunk in enumerate(capture["chunks"]):
+            cx, cz = chunk["chunk"]
+            if 0 <= cx <= 4 and 1 <= cz <= 3:
+                capture["chunks"][index] = terrain.chunk(
+                    cx, cz, lambda x, z: (max(64, 65 + (56 - x) * 8 // 28), None))
+        self.save(capture)
+        self.road([[56, 66, 42], [28, 69, 42]], 3, "std_path")
+        self.assertIn("blocks the walk within clear_over_road", self.solve(stop=True))
+
+        (self.site / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [16,48,26] max = [68,84,58] } }] "
+            "cut_slope = 1 fill_slope = 1 replant = none fits = [lane] }\n")
+        self.stale(["lane", "grade"])
+        cells = {tuple(c["at"]): c for c in planned_cells(self.plan())}
+        self.assertEqual(cells[28, 69, 42]["to"]["block"], "minecraft:bricks")
+        for y in range(70, 74):
+            self.assertEqual(cells[28, y, 42]["kind"], "clear")
+
+    def test_a_custom_walk_checks_above_its_raised_marking_but_not_the_bank(self):
+        (self.site / "towpath.ae").write_text("""road_type towpath {
+  strips = [
+    { name = bank use = edge width = 1 up = 1 paint = planter },
+    { name = path use = walk up = 1 paint = surface }
+  ]
+  lines = [{ on_strip = path at = 1/2 paint = line }]
+}
+""")
+        self.road([[12, 65, 20], [35, 65, 20]], 3, "towpath")
+        capture = self.capture()
+        put(capture, (20, 67, 19), "stone")
+        put(capture, (20, 71, 21), "stone")
+        self.save(capture)
+        self.solve()
+        cells = {tuple(c["at"]): c for c in planned_cells(self.plan())}
+        self.assertEqual(cells[20, 66, 21]["to"]["block"], "minecraft:white_concrete")
+
+        put(capture, (20, 70, 21), "stone")
+        self.save(capture)
+        self.assertIn("blocks the walk within clear_over_road", self.solve(stop=True))
+
     def test_log_deck_beside_a_tree(self):
         kit = self.site / "data/kits/logs.aekit"
         kit.parent.mkdir(parents=True)
@@ -769,6 +812,13 @@ road_type raised { strips = [{ name = only use = edge paint = curb up = 1 }] }
                 kit.write_text(plain.replace("minecraft:gray_concrete", block))
                 self.assertIn("lane surface breaks", self.solve(stop=True))
                 self.assertEqual(self.payloads("lane"), before)
+
+        (self.site / "trail.ae").write_text(
+            "road_type trail { strips = [{ name = path use = walk paint = surface }] }\n")
+        self.road([[12, 64, 12], [25, 64, 12]], 3, "trail", extra='kit = "kits/local.aekit"')
+        kit.write_text(plain.replace("minecraft:bricks", "minecraft:torch"))
+        self.assertIn("walk surface breaks", self.solve(stop=True))
+        self.assertEqual(self.payloads("lane"), before)
 
     def test_height_of_the_finished_lane_includes_partial_blocks(self):
         self.road([[12, 65, 20], [35, 65, 20]], 3, "split")

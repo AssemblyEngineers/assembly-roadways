@@ -23,8 +23,8 @@ import org.assemblyengine.extension.api.space.Path.BandCell;
 import org.assemblyengine.extension.api.space.Position;
 import urban_infrastructure.SteppedHeights;
 
-/// The drive columns a road asks for and the tops that the finished blocks actually give them. Keys
-/// are positions in plan, at y zero. A median separates two independent runs of lanes.
+/// The drive columns a road asks for and the finished tops to check for clearance. With no drive
+/// strip, the walk strips supply those tops. Keys are positions in plan, at y zero.
 final class RoadLanes {
   private static final Name STRIPS = new Name("strips");
   private static final Name WIDTH = new Name("width");
@@ -39,6 +39,10 @@ final class RoadLanes {
   record Strip(int use, int group, long raise, String paint, String step, Set<String> markings) {
     boolean drive() {
       return use == 0;
+    }
+
+    boolean walk() {
+      return use == 2;
     }
 
     boolean accepts(String tag) {
@@ -307,13 +311,17 @@ final class RoadLanes {
     return footprint;
   }
 
+  boolean hasDrive() {
+    return !columns.isEmpty();
+  }
+
   /// A peer's projected surface connects the target's approaches. Its blocks are checked by that
   /// peer, so this road only tests its own lowered cells for clearance.
   void join(Position column, Position peerTop) {
     if (columns.containsKey(column)) {
       tops.put(column, peerTop);
-      losses.add(column);
     }
+    losses.add(column);
   }
 
   boolean lost(Position column) {
@@ -382,16 +390,21 @@ final class RoadLanes {
     return new Line(corners, radii);
   }
 
-  /// A curb, a clear or a restoration cannot fill a gap in the road's own surface.
+  /// Walks use the edge role, so the strip at this offset distinguishes a path from a border. A
+  /// clear, a restoration or a block of unrelated paint cannot supply the surface.
   private void takeSurface(Position at, LoweredCell cell) {
     var column = new Position(at.x(), 0, at.z());
-    var lane = columns.get(column);
-    if (lane == null || cell.part().isEmpty() || !bearing(cell.state())) {
+    var strip = footprint.get(column);
+    if (strip == null || !(hasDrive() ? strip.drive() : strip.walk())) {
       return;
     }
 
-    var part = cell.part().orElseThrow();
-    if (part.role().spatialClass() == SpatialClass.SURFACE && lane.accepts(part.tag())) {
+    var part = cell.part().orElse(null);
+    var expected = strip.drive() ? SpatialClass.SURFACE : SpatialClass.EDGE;
+    if (part != null
+        && part.role().spatialClass() == expected
+        && strip.accepts(part.tag())
+        && bearing(cell.state())) {
       var top = tops.get(column);
       if (top == null || at.y() > top.y()) {
         tops.put(column, at);
@@ -409,9 +422,13 @@ final class RoadLanes {
     return tops;
   }
 
-  /// Every expected column must be present. Walk the four sides of each surface, ignoring height
-  /// here so a steep step is reported by its own row.
+  /// Every expected column must be present. Walk the four sides of each drive surface, ignoring
+  /// height here so a steep step is reported by its own row.
   Position gap() {
+    if (!hasDrive()) {
+      return missingWalk();
+    }
+
     var visited = new HashSet<Position>();
     var groups = new HashSet<Integer>();
     for (var entry : columns.entrySet()) {
@@ -425,6 +442,18 @@ final class RoadLanes {
       }
       if (!visited.contains(column)) {
         return tops.get(column);
+      }
+    }
+    return null;
+  }
+
+  /// A winning walk needs a bearing top to measure clearance from. Separate walks need not connect.
+  private Position missingWalk() {
+    for (var entry : footprint.entrySet()) {
+      var column = entry.getKey();
+      var strip = entry.getValue();
+      if (strip.walk() && !lost(column) && !tops.containsKey(column)) {
+        return missingAt(column, strip);
       }
     }
     return null;
@@ -444,7 +473,7 @@ final class RoadLanes {
   }
 
   /// Locate a missing column at a neighboring surface's height, or at the first corner's height
-  /// when the entire lane is missing.
+  /// when the entire surface is missing.
   private Position missingAt(Position column, Strip lane) {
     long height = firstHeight + lane.raise();
     for (var next : neighbors(column)) {

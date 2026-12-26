@@ -113,18 +113,23 @@ the host cannot yet publish.
 Before proposing a solution the solver asks the Engine to lower the finished forms.
 The check reads the resulting blocks, including clears and restorations. A failed row
 stops the solve before it writes anything. Each stop names a road member and marks
-the affected place. A road without a `drive` strip still gets the ground and water
-checks. A median can separate two continuous groups of lanes.
+the affected place. A median can separate two continuous groups of lanes.
 
 | Check | Stop and what to do |
 | --- | --- |
-| Connected lanes | A gap, curb or non-bearing block such as a torch breaks the surface. Check the `drive` strips and use paving or steps for their kit paint. |
+| Connected lanes and walk surfaces | A gap, curb or non-bearing block such as a torch breaks the surface. Check the `drive` strips, or the `walk` strips on a road without drive, and use paving or steps for their kit paint. |
 | Steps between neighboring lanes | The walking surfaces of two lanes sharing a side differ by more than one block. The height includes layers such as slabs, carpet and snow. A wall or fence can rise a block and a half. Lengthen the climb or adjust the corner heights and strip raises. |
-| Clear height | A block stands within `clear_over_road` above a lane, including the last block of that height. Move the obstruction or adjust the line and strips. |
+| Clear height | A block stands within `clear_over_road` above a lane or a walk, including the last block of that height. Move the obstruction, adjust the line and strips or fit an earthwork to cut dry ground. |
 | Ground and ownership | A change would take a block outside natural ground, vegetation or the road's own work. A foreign builder or a block holding data also stops the change. Move the line or narrow the road to leave that block in place. If the kit would place a block that can hold data, choose one without data. |
 | Water | A change to water, its level or waterlogging lacks a matching declaration. A single open side or water above a clear can let water flow in. Two neighboring sources can also wet a dry slab over solid ground. A dry sponge beside, above or below water can drain it. Use a full block that leaves the water in place or move the line. If a declared change differs from the finished block, check the kit and saved ground record and solve again. |
 | Shared columns | The recorded owner differs from the winner by use, rank and name, or a losing road still writes the column. Check the lines, types and heights, then solve the roads again. |
 | Connected approaches | A gap, marking, curb or excessive step interrupts a meeting. Open the drive strips, check their paint and adjust the heights or raises. |
+
+The check measures clearance from the highest finished paving, marking or step in
+each `drive` column. On a road without a `drive` strip, it checks each `walk` column
+instead. Borders and medians marked `edge` can carry decoration. For example, with
+the default four clear blocks, a path step at y = 66 needs room from y = 67 through
+y = 70. A block at y = 70 stops the solve and marks that position.
 
 For each lane column, the check measures the highest walking surface. It uses
 the known shapes of vanilla blocks. For a custom block with no shape information
@@ -146,17 +151,17 @@ downhill outlet.
 
 If the Engine refuses the forms, check the named cause, the kit blocks and that the
 line fits inside the site at full width. If a block is missing from the capture,
-capture the whole road and the space it needs above the lanes, then solve again.
+capture the whole road and the space it needs above the lanes or walks, then solve again.
 Matching the paint on an existing block does not give a road permission to change
 that block on its next solve. Ownership comes from the Engine's build index.
 
 For a cut, the check reads the clearance reserved in the road's formation. A fitted
 earthwork can remove dry soil and rock there, including ground it previously placed.
-If a move returns soil above the new lanes, the earthwork may cut that soil only
+If a move returns soil above the new lanes or walks, the earthwork may cut that soil only
 where the yielding restoration matches the original in the giving-back claim.
 The road cannot read that earthwork's area. Make sure the area covers the cut and
 check the plan after solving the earthwork. Blocks the road places must leave the
-lanes clear.
+lanes or walks clear.
 
 ## Build and check
 

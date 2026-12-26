@@ -123,13 +123,22 @@ final class RoadCheck {
 
   private void connected(RoadLanes lanes) {
     var gap = lanes.gap();
-    if (gap != null) {
+    if (gap == null) {
+      return;
+    }
+    if (lanes.hasDrive()) {
       stop(gap, TYPE, "The lane surface breaks here. Check the drive strips and their kit paint.");
+    } else {
+      stop(gap, TYPE, "The walk surface breaks here. Use paving or steps for the walk strips.");
     }
   }
 
   /// Compare both positive directions so every side-sharing pair is judged once.
   private void steps(RoadLanes lanes) {
+    if (!lanes.hasDrive()) {
+      return;
+    }
+
     var surfaces = new LinkedHashMap<Position, WalkingSurface>();
     for (var entry : lanes.tops().entrySet()) {
       if (lanes.lost(entry.getKey())) {
@@ -207,6 +216,7 @@ final class RoadCheck {
       return;
     }
 
+    var surface = lanes.hasDrive() ? "lane" : "walk";
     long clear =
         problem
             .setting(new Name("urban_infrastructure"), new Name("clear_over_road"))
@@ -228,7 +238,9 @@ final class RoadCheck {
               at,
               TYPE,
               state.block()
-                  + " blocks the lane within clear_over_road. "
+                  + " blocks the "
+                  + surface
+                  + " within clear_over_road. "
                   + "Move the obstruction or adjust the line and strips to leave room.");
           return;
         }

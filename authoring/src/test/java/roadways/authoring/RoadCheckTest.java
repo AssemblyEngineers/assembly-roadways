@@ -1463,12 +1463,79 @@ class RoadCheckTest {
   void aWalkOnlyTypeStillChecksChanges() {
     strips = List.of(strip("trail", 2, 0));
     parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", block("stone_bricks")));
-    capture.put(above(MIDDLE, 1), WALL);
-
     passes();
 
     capture.put(START, WALL);
     stopped("outside its own work", START, "line");
+  }
+
+  @Test
+  void anUnwalkableLoweredCellCannotHideTheMissingWalkSurface() {
+    strips = List.of(strip("trail", 2, 0));
+    parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
+    var torch = part(SpatialClass.EDGE, "paving", block("torch"));
+    middleAfterLowering = new LoweredCell(torch.content(), Optional.of(torch));
+    capture.put(above(MIDDLE, 1), block("dirt"));
+    stopped("walk surface breaks", MIDDLE, "type");
+  }
+
+  @Test
+  void aWalkNeedsClearanceAboveTheLoweredStepIncludingTheLastBlock() {
+    strips = List.of(strip("trail", 2, 0));
+    parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
+    var step = part(SpatialClass.EDGE, "step", block("stone_slab"));
+    parts.put(above(MIDDLE, 1), step);
+    capture.put(above(MIDDLE, 6), WALL);
+    passes();
+
+    var last = above(MIDDLE, 5);
+    capture.put(last, block("dirt"));
+    stopped("blocks the walk", last, "type");
+
+    clears.add(new Form.Clear(new Box(last, last)));
+    passes();
+  }
+
+  @Test
+  void unrelatedPaintAboveAWalkCannotMoveTheClearanceUp() {
+    strips = List.of(strip("trail", 2, 0));
+    parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
+    var at = above(MIDDLE, 1);
+    parts.put(at, part(SpatialClass.EDGE, "planter", WALL));
+    stopped("blocks the walk", at, "type");
+  }
+
+  @Test
+  void aWalkAllowsOnlyTheCutReservedForItsFittedEarthwork() {
+    strips = List.of(strip("trail", 2, 0));
+    parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
+    var at = above(MIDDLE, 1);
+    capture.put(at, block("stone"));
+    fitted = List.of(new Name("grade"));
+    stopped("blocks the walk", at, "type");
+
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    passes();
+    builders.put(at, new Builder(new Name("house"), true));
+    stopped("blocks the walk", at, "type");
+  }
+
+  @Test
+  void aWalkBesideADriveAndAnEdgeAloneDoNotBecomeLanes() {
+    width = 3;
+    strips = List.of(strip("side", 2, 1), strip("lane", 0, 1), strip("bank", 1, 1));
+    var edge = part(SpatialClass.EDGE, "paving", WALL);
+    for (var at : cornersAlongLine()) {
+      parts.put(new Position(at.x(), 64, 6), edge);
+      parts.put(new Position(at.x(), 64, 8), edge);
+    }
+    capture.put(new Position(2, 65, 6), WALL);
+    capture.put(new Position(2, 65, 8), WALL);
+    passes();
+
+    strips = List.of(strip("bank", 1, 0));
+    parts.replaceAll((_, _) -> edge);
+    passes();
   }
 
   @Test
@@ -1615,6 +1682,7 @@ class RoadCheckTest {
     parts.remove(MIDDLE);
     crossing("side", 0, -100, 0, 64);
     report("side");
+    capture.put(above(MIDDLE, 2), WALL);
     passes();
 
     var curb = above(MIDDLE, 1);
