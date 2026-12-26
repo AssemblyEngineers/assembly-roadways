@@ -66,6 +66,8 @@ final class MeetingCheck {
   private final CheckedJunctions junctions;
   private final Map<Position, Deck> ownJunction = new LinkedHashMap<>();
   private final Set<Position> localFittings = new HashSet<>();
+  private final Set<Deck> opened = new HashSet<>();
+  private final Map<Position, Long> fittingPeaks = new LinkedHashMap<>();
   private final Set<Position> localSteps = new HashSet<>();
   private final Map<Position, LoweredCell> cells;
   private final BiPredicate<Position, LoweredCell> restoration;
@@ -141,6 +143,9 @@ final class MeetingCheck {
                 true,
                 travel);
         var plan = plan(column.at());
+        if (column.opened()) {
+          opened.add(deck);
+        }
         if (road.equals(outline.name())) {
           ownJunction.put(plan, deck);
         } else {
@@ -248,15 +253,26 @@ final class MeetingCheck {
     return null;
   }
 
-  /// The junction owns its travel surfaces even when the contributing roads use different modes.
-  Map<Position, Position> travelTops() {
+  /// In addition to ordinary travel, check every opened curb and walk, and every sparse fitting
+  /// column. An untouched verge has no independent headroom requirement.
+  Map<Position, Position> clearanceTops() {
     var tops = new LinkedHashMap<Position, Position>();
     winners.forEach((column, winner) -> {
-      if (winner.travel()) {
+      if (winner.travel() || opened.contains(winner) || fittingPeaks.containsKey(column)) {
         tops.put(column, winner.top());
       }
     });
     return tops;
+  }
+
+  long clearanceEnd(Position column, Position top) {
+    var winner = winners.get(column);
+    long room = opened.contains(winner) ? Math.max(1, clear) : winner.travel() ? clear : 0;
+    return Math.max(top.y() + room, fittingPeaks.getOrDefault(column, top.y()));
+  }
+
+  boolean fitting(Position at) {
+    return localFittings.contains(at);
   }
 
   /// The surface must end at the tapered band. Clears and restorations can still lie outside it.
@@ -624,6 +640,7 @@ final class MeetingCheck {
     for (var cell : detail.cells()) {
       if (detail.part(cell.at()) != null) {
         localFittings.add(cell.at());
+        fittingPeaks.merge(plan(cell.at()), cell.at().y(), Math::max);
       }
     }
   }
@@ -670,19 +687,29 @@ final class MeetingCheck {
   Position clearanceBase(Position at) {
     var column = plan(at);
     var winner = winners.get(column);
-    if (winner != null && needsClearance(winner) && aboveDeck(at, clearanceTop(winner))) {
+    if (winner != null && reserved(at, winner, clearanceTop(winner))) {
       return winner.base();
     }
     var nearby = peers.getOrDefault(column, List.of());
     for (var candidate : nearby) {
-      if (needsClearance(candidate)
-          && !joins.getOrDefault(column, List.of()).contains(candidate)
+      if (!joins.getOrDefault(column, List.of()).contains(candidate)
           && winsAmongPeers(candidate, nearby)
-          && aboveDeck(at, candidate.top())) {
+          && reserved(at, candidate, candidate.top())) {
         return candidate.base();
       }
     }
     return null;
+  }
+
+  private boolean reserved(Position at, Deck deck, Position top) {
+    if (deck.junction() && road.equals(deck.road())) {
+      return at.y() > top.y()
+          && at.y() <= clearanceEnd(plan(at), top)
+          && !localFittings.contains(at);
+    }
+    return (needsClearance(deck) || opened.contains(deck))
+        && at.y() > top.y()
+        && at.y() - top.y() <= (opened.contains(deck) ? Math.max(1, clear) : clear);
   }
 
   /// Where there is no drive strip, the walk itself is the route. A curb or a sidewalk beside a
@@ -705,10 +732,6 @@ final class MeetingCheck {
             && cell.part().orElseThrow().tag().equals(deck.strip().step())
         ? step
         : top;
-  }
-
-  private boolean aboveDeck(Position at, Position top) {
-    return at.y() > top.y() && at.y() - top.y() <= clear;
   }
 
   /// A continued plant clear needs the same captured vegetation and any explicit guard.

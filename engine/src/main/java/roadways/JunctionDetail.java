@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.TreeMap;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.kit.Kit;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
@@ -152,7 +153,6 @@ public final class JunctionDetail {
   final List<Column> columns = new ArrayList<Column>();
   final List<Cell> cells = new ArrayList<Cell>();
   final TreeMap<Position, List<String>> properties = new TreeMap<Position, List<String>>();
-  final TreeMap<Position, BlockState> turned = new TreeMap<Position, BlockState>();
   final TreeMap<Position, Fitting> fittings = new TreeMap<Position, Fitting>();
   final List<Claim> claims = new ArrayList<Claim>();
 
@@ -257,8 +257,12 @@ public final class JunctionDetail {
     if (at.size() != 3 || at.get(1) != center.y() || !within(at.get(0)) || !within(at.get(2))) {
       throw new LoweringRefusal("The saved junction does not match its meeting point.");
     }
-    var kit = junction.kitOrDefault(Junction.KIT);
-    new JunctionKit(this, kit).verify();
+    requireKit(junction.kitOrDefault(Junction.KIT));
+  }
+
+  /// Bind placements to this kit for this lowering only. The decoded detail carries no kit cache.
+  TreeMap<Position, BlockState> requireKit(Kit kit) throws LoweringRefusal {
+    var turned = new JunctionKit(this, kit).verify();
     for (Cell cell : cells) {
       if (cell.action() == 0 && part(cell.at()) == null) {
         var role = new Name(cell.role());
@@ -267,6 +271,7 @@ public final class JunctionDetail {
         }
       }
     }
+    return turned;
   }
 
   /// A saved state includes registry defaults. Compare every explicit kit property, even when the

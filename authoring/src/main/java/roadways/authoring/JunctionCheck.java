@@ -78,7 +78,14 @@ final class JunctionCheck {
       }
     }
     var kit = detail.removed() ? null : problem.element().kitOrDefault(RoadSurface.KIT);
-    for (var form : JunctionForms.forms(detail, kit)) {
+    List<Form> guarded;
+    try {
+      guarded = JunctionForms.forms(detail, kit);
+    } catch (LoweringRefusal refusal) {
+      return new RoadCheck.Result(
+          List.of(stop(problem, detail.center(), refusal.getMessage())), false);
+    }
+    for (var form : guarded) {
       forms.add(
           switch (form) {
             case Form.GuardedSolid solid -> new Form.Solid(solid.box(), solid.part());

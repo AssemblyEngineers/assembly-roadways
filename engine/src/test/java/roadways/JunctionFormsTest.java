@@ -205,6 +205,18 @@ final class JunctionFormsTest {
   }
 
   @Test
+  void turnsFreshlyDecodedFittingsAgainstEachSuppliedKit() throws IOException, LoweringRefusal {
+    var detail = JunctionDetail.read(fixture("post"));
+    var input = signals();
+    var first = JunctionForms.forms(detail, input.kit());
+    assertEquals(input.lower(), first);
+    input.facing = "north";
+    assertThrows(LoweringRefusal.class, () -> JunctionForms.forms(detail, input.kit()));
+    input.facing = "west";
+    assertEquals(first, JunctionForms.forms(detail, input.kit()));
+  }
+
+  @Test
   void lowersOnlyOccupiedCellsAndTurnsTheKitPaintWithoutSupplyingDefaults()
       throws IOException, LoweringRefusal {
     var input = signals();

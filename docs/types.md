@@ -943,6 +943,10 @@ leaves the walks and median intact. For a raised arm mark, count the low
 stations immediately before and after its band, including the edge at 0 if
 the band starts at 1.
 
+Check the space above every opened walk and curb, including any block a
+keeper would restore. Leave at least one air block there, or the full
+`clear_over_road` height if greater.
+
 Where a later mark changes the rise, take the steps from the finished
 travel heights. A flat mark covering an earlier raised band removes the
 two steps. A flat mark between raised stations adds a low step there.

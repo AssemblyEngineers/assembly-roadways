@@ -118,7 +118,7 @@ final class JunctionDesignCheckTest {
   private static Column surface(Column column) {
     var at = column.at();
     if (Math.abs(at.z()) == 2) {
-      return column;
+      return at.x() == 0 && at.z() == 2 ? column.marked(1, Optional.empty()) : column;
     }
     if (at.x() == 0) {
       return column.marked(1, at.z() == 0 ? Optional.empty() : Optional.of(new Name("stripe")));

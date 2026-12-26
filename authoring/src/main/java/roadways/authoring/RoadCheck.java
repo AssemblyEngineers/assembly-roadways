@@ -178,9 +178,10 @@ final class RoadCheck {
     if (junction == null) {
       check.connected(lanes);
       check.steps(lanes);
-      check.clearance(lanes.tops(), lanes, lanes.hasDrive() ? "lane" : "walk");
+      check.clearance(lanes.tops(), lanes, lanes.hasDrive() ? "lane" : "walk", null, cancelled);
     } else {
-      check.clearance(election.travelTops(), lanes, "junction travel surface");
+      check.clearance(
+          election.clearanceTops(), lanes, "junction travel surface", election, cancelled);
     }
     check.changes(declaredWaterChanges, junction);
     return new Result(List.copyOf(check.stops), check.requiresCut);
@@ -325,6 +326,8 @@ final class RoadCheck {
       }
       return new Stop(
           original.block()
+              + " at "
+              + RoadDeck.Refusal.coordinates(at)
               + " blocks the lane within clear_over_road when the ground comes back. "
               + "Fit an earthwork to the roads or adjust their heights.",
           new Box(at, at),
@@ -375,7 +378,12 @@ final class RoadCheck {
   }
 
   /// A clear wins over the capture. Where the road leaves a cell alone, what stands there stays.
-  private void clearance(Map<Position, Position> tops, RoadLanes lanes, String surface) {
+  private void clearance(
+      Map<Position, Position> tops,
+      RoadLanes lanes,
+      String surface,
+      MeetingCheck junction,
+      BooleanSupplier cancelled) {
     if (tops.isEmpty()) {
       return;
     }
@@ -386,24 +394,33 @@ final class RoadCheck {
         continue;
       }
       var top = entry.getValue();
-      for (long rise = 1; rise <= clear; rise++) {
-        var at = new Position(top.x(), top.y() + rise, top.z());
+      long end = junction == null ? top.y() + clear : junction.clearanceEnd(entry.getKey(), top);
+      for (long y = top.y() + 1; y <= end; y++) {
+        var at = new Position(top.x(), y, top.z());
+        if (cancelled.getAsBoolean()) {
+          stop(at, location, "The road clearance check was canceled.");
+          return;
+        }
+        if (junction != null && junction.fitting(at)) {
+          continue;
+        }
         var cell = cells.get(at);
         var state = cell == null ? captured(at) : cell.state();
         if (state == null) {
           return;
         }
-        if (air(state)) {
+        if (leavesAir(at, state, cell)) {
           continue;
         }
-        if (fittedCut(at, state, cell)) {
-          requiresCut = true;
-          continue;
-        }
-        if (cell == null
-            && handover != null
-            && (handover.retiring(at, state) || handover.standingPlant(at, state))) {
-          continue;
+        if (junction != null && y - top.y() > clear) {
+          stop(
+              at,
+              location,
+              state.block()
+                  + " occupies the required air gap at "
+                  + RoadDeck.Refusal.coordinates(at)
+                  + ". Clear the space or fit an earthwork.");
+          return;
         }
         stop(
             at,
@@ -416,6 +433,21 @@ final class RoadCheck {
         return;
       }
     }
+  }
+
+  /// A foreign keeper's retirement is admissible only after its original has passed
+  /// retirementClearance. A fitted cut must cover this exact elevation in the decoded pin.
+  private boolean leavesAir(Position at, BlockState state, LoweredCell cell) {
+    if (air(state)) {
+      return true;
+    }
+    if (fittedCut(at, state, cell)) {
+      requiresCut = true;
+      return true;
+    }
+    return cell == null
+        && handover != null
+        && (handover.retiring(at, state) || handover.standingPlant(at, state));
   }
 
   static long clearance(Problem problem) {

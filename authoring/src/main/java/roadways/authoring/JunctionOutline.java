@@ -60,7 +60,8 @@ final class JunctionOutline {
       Optional<RoadDeck.Column> original,
       Optional<Position> step,
       long rise,
-      Optional<Name> paint)
+      Optional<Name> paint,
+      boolean opened)
       implements StandingColumn {
     Column(
         Position at,
@@ -70,11 +71,21 @@ final class JunctionOutline {
         Strip strip,
         Optional<RoadDeck.Column> original,
         Optional<Position> step) {
-      this(at, road, station, offset, strip, original, step, strip.up(), Optional.empty());
+      this(at, road, station, offset, strip, original, step, strip.up(), Optional.empty(), false);
     }
 
     Column marked(long height, Optional<Name> role) {
-      return new Column(at, road, station, offset, strip, original, Optional.empty(), height, role);
+      return new Column(
+          at,
+          road,
+          station,
+          offset,
+          strip,
+          original,
+          Optional.empty(),
+          height,
+          role,
+          strip.use() != RoadDeck.Use.DRIVE);
     }
 
     /// Keep the source as evidence. Its old step may depend on a strip that a mark will open.
@@ -91,7 +102,7 @@ final class JunctionOutline {
 
     Column withStep(Position position) {
       return new Column(
-          at, road, station, offset, strip, original, Optional.of(position), rise, paint);
+          at, road, station, offset, strip, original, Optional.of(position), rise, paint, opened);
     }
 
     @Override

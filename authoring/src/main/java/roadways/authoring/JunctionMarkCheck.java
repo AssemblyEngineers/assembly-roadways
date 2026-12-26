@@ -53,6 +53,7 @@ final class JunctionMarkCheck {
       var at = source.at();
       var expectedStep = step ? Optional.of(new Position(at.x(), top(), at.z())) : Optional.empty();
       return source.rise() == rise
+          && source.opened() == (crossing && source.strip().use() != Use.DRIVE)
           && source.paint().equals(Optional.ofNullable(paint))
           && source.step().equals(expectedStep);
     }
@@ -353,7 +354,9 @@ final class JunctionMarkCheck {
         }
         for (var side : JunctionOutline.sides(plan)) {
           var inside = surfaces.get(side);
-          if (inside != null && inside.source.road() == road) {
+          if (inside != null
+              && inside.source.original().isPresent()
+              && inside.source.road() == road) {
             checkApproach(inside, outside);
           }
         }

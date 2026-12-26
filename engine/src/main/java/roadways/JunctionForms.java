@@ -2,11 +2,14 @@ package roadways;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TreeMap;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.kit.Kit;
 import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
+import org.assemblyengine.extension.api.space.BlockState;
+import org.assemblyengine.extension.api.space.Position;
 
 /// Lower the junction's own guarded edits. The formation supplies the earthwork's pins.
 public final class JunctionForms {
@@ -28,12 +31,17 @@ public final class JunctionForms {
 
   /// Inspect the saved guarded layers directly, including their complete registry states.
   public static List<Form> forms(JunctionDetail detail) {
-    return forms(detail, null);
+    return placements(detail, null, null);
   }
 
   /// Use the kit for every placement and leave registry defaults to the Engine. A saved extra
   /// property cannot change the kit's choice. Clears and restorations keep their exact states.
-  public static List<Form> forms(JunctionDetail detail, Kit kit) {
+  public static List<Form> forms(JunctionDetail detail, Kit kit) throws LoweringRefusal {
+    return kit == null ? forms(detail) : placements(detail, kit, detail.requireKit(kit));
+  }
+
+  private static List<Form> placements(
+      JunctionDetail detail, Kit kit, TreeMap<Position, BlockState> turned) {
     var result = new ArrayList<Form>();
     int index = 0;
     for (var cell : detail.cells()) {
@@ -52,7 +60,7 @@ public final class JunctionForms {
         var target =
             detail.part(cell.at()) == null
                 ? kit.role(new Name(cell.role()))
-                : detail.turned.get(cell.at());
+                : turned.get(cell.at());
         placement =
             new RoadDetail.Cell(cell.at(), cell.action(), cell.role(), cell.predecessor(), target);
       }

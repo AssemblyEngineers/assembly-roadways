@@ -22,6 +22,7 @@ final class JunctionKit implements KitPainter {
   private final TreeMap<Position, TreeMap<Position, Cell>> instances =
       new TreeMap<Position, TreeMap<Position, Cell>>();
   private final TreeMap<String, Form.Stamp> models = new TreeMap<String, Form.Stamp>();
+  private final TreeMap<Position, BlockState> placements = new TreeMap<Position, BlockState>();
 
   JunctionKit(JunctionDetail detail, Kit kit) {
     this.detail = detail;
@@ -34,9 +35,9 @@ final class JunctionKit implements KitPainter {
   }
 
   /// Group by origin and compare every instance against the same original model.
-  void verify() throws LoweringRefusal {
+  TreeMap<Position, BlockState> verify() throws LoweringRefusal {
     if (detail.fittings.size() == 0) {
-      return;
+      return placements;
     }
     for (Cell cell : detail.cells) {
       var fitting = detail.part(cell.at());
@@ -52,6 +53,7 @@ final class JunctionKit implements KitPainter {
     for (var entry : instances.entrySet()) {
       check(detail.part(entry.getKey()), entry.getValue());
     }
+    return placements;
   }
 
   private void check(JunctionDetail.Fitting root, TreeMap<Position, Cell> cells)
@@ -78,7 +80,7 @@ final class JunctionKit implements KitPainter {
       if (!detail.matches(cell, turned)) {
         throw new LoweringRefusal("The saved fitting does not match the turned kit block.");
       }
-      detail.turned.put(cell.at(), turned);
+      placements.put(cell.at(), turned);
     }
     if (!model.equals(stamp(actual))) {
       throw new LoweringRefusal("The saved fitting does not match its kit part.");

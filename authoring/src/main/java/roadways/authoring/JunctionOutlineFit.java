@@ -302,9 +302,10 @@ final class JunctionOutlineFit {
     long up = column.rise();
     for (var side : JunctionOutline.sides(at)) {
       var other = surface.get(side);
-      if (other == null) {
+      if (other == null && column.original().isPresent()) {
         approachStep(column, side, surface);
-      } else if (column.strip().use() == RoadDeck.Use.DRIVE
+      } else if (other != null
+          && column.strip().use() == RoadDeck.Use.DRIVE
           && other.strip().use() == RoadDeck.Use.DRIVE) {
         long rise = other.rise() - up;
         if (rise > 1) {

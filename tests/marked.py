@@ -318,6 +318,31 @@ junction_type raised_crossing {
                 self.assertEqual(answer.columns[x, 65, z].top, 65)
         self.land(["lane"])
 
+    def test_marked_opening_rejects_stone_in_capture_or_returned_by_keeper(self):
+        for built in (False, True):
+            with self.subTest(built=built):
+                self.setUp()
+                self.road([[16, 65, 48], [80, 65, 48]], 13, "std_street")
+                capture = self.capture()
+                for x in range(47, 50):
+                    for z in (42, 43):
+                        roads.put(capture, (x, 65, z), "dirt")
+                        roads.put(capture, (x, 66, z), "stone")
+                self.save(capture)
+                signs = "parts = [{ part = sign_post back = 5 side = near }]"
+                if built:
+                    self.stale(["lane"])
+                    self.build(self.plan())
+                    self.stale(["lane"])
+                    self.junction(["lane"], BASE, corner=4, design=signs)
+                    self.stale(["lane", "meeting"])
+                    self.land(["lane"], warnings=["lane"])
+                mark = "marks = [{ name = crossing back = 1 deep = 3 on = 1 off = 1 paint = line }]"
+                self.junction(["lane"], BASE, corner=4, design=signs + " " + mark)
+                if built:
+                    self.assertIn("minecraft:stone", self.solve("lane", stop=True))
+                self.assertIn("minecraft:stone", self.solve_junction(stop=True))
+
     def test_marked_opening_built_walks_beside_existing_signs(self):
         """The roads keep the originals. An active sign must not hold the old walks in place."""
         for mode, count in (("cross", 48), ("mid", 12)):
@@ -508,6 +533,13 @@ part feet {
         kit.write_text(KIT.read_text() + feet.replace(
             "{ at = [0, 0, 1] role = curb }",
             "{ at = [0, 1, 0] role = curb }, { at = [0, 1, 1] role = curb }"))
+        capture = self.capture()
+        blocked = self.capture()
+        roads.put(blocked, (57, 65, 45), "dirt")
+        roads.put(blocked, (57, 66, 45), "stone")
+        self.save(blocked)
+        self.assertIn("minecraft:stone", self.solve_junction(stop=True))
+        self.save(capture)
         self.stale(["lane", "meeting"])
         answer = self.answer()
         self.assertEqual(answer.clearance, 0)
