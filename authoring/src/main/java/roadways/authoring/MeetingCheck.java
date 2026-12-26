@@ -585,16 +585,15 @@ final class MeetingCheck {
     return null;
   }
 
-  /// A shared drive, or an adjoining approach at a walkable height, provides an opening. A crossing
-  /// can open a lane through a strip that was an edge before the election.
+  /// A real exit needs a path off this drive. A third road drawn entirely over its asphalt cannot
+  /// supply an opening. An elected drive through a former median can join another lane.
   private boolean driveOpening(Position column) {
-    for (var peer : joins.getOrDefault(column, List.of())) {
-      if (peer.strip().drive()) {
-        return true;
-      }
-    }
     var surface = winners.get(column);
     for (var next : RoadLanes.neighbors(column)) {
+      var own = lanes.footprint().get(next);
+      if (own != null && own.drive()) {
+        continue;
+      }
       for (var peer : peers.getOrDefault(next, List.of())) {
         if (peer.strip().drive() && meets(surface, approach(next, peer.road()))) {
           return true;

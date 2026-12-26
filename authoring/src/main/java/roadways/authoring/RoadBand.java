@@ -56,7 +56,9 @@ final class RoadBand {
     }
   }
 
-  private record Taper(End partner, int length, long[] joint, Set<Position> approach) {}
+  private record Taper(End partner, int length, long[] joint) {}
+
+  private record Approach(End local, End other, int length, Set<Position> columns) {}
 
   private final Element road;
   private final Element type;
@@ -67,6 +69,7 @@ final class RoadBand {
   private final CheckedStrips strips;
   private final Line line;
   private final Map<Position, Name> taperPartners = new LinkedHashMap<>();
+  private final List<Approach> approachZones = new ArrayList<>();
   private final End first;
   private final End last;
   private Taper start;
@@ -123,6 +126,8 @@ final class RoadBand {
       road.resolve(
           road.first.narrower(ends.get(road.first.at())),
           road.last.narrower(ends.get(road.last.at())));
+    }
+    for (var road : roads.values()) {
       if (!road.name.equals(target.name()) && road.tapered() && !road.readable(problem)) {
         road.invalid = road.start == null ? road.last.at() : road.first.at();
       }
@@ -204,7 +209,9 @@ final class RoadBand {
       return null;
     }
     var joint = strips.joint(partner.road.strips, end.first == partner.first);
-    return new Taper(partner, length, joint, new LinkedHashSet<>());
+    approachZones.add(new Approach(end, partner, length, new LinkedHashSet<>()));
+    partner.road.approachZones.add(new Approach(partner, end, length, new LinkedHashSet<>()));
+    return new Taper(partner, length, joint);
   }
 
   long rank() {
@@ -225,14 +232,10 @@ final class RoadBand {
 
   /// Include the first full station so a group that disappears immediately is still checked.
   List<Set<Position>> approaches() {
-    var ends = new ArrayList<Set<Position>>();
-    if (start != null && start.partner.road.invalid() == null) {
-      ends.add(start.approach());
-    }
-    if (finish != null && finish.partner.road.invalid() == null) {
-      ends.add(finish.approach());
-    }
-    return ends;
+    return approachZones.stream()
+        .filter(zone -> zone.other.road.invalid() == null)
+        .map(Approach::columns)
+        .toList();
   }
 
   /// A continuation can bridge a break in the overlap only at its own tapered stations.
@@ -253,7 +256,7 @@ final class RoadBand {
   Map<Position, RoadLanes.Strip> footprint() {
     var band = full();
     var kept = new LinkedHashMap<Position, RoadLanes.Strip>();
-    if (!tapered() && !strips.hasMarkings()) {
+    if (approachZones.isEmpty() && !strips.hasMarkings()) {
       var section = section(0, 0);
       for (var cell : band) {
         kept.put(cell.at(), section.at(cell.across()));
@@ -272,8 +275,7 @@ final class RoadBand {
         sections[station] = section(station, walk.size() - 1 - station);
       }
       var section = sections[station];
-      indexApproach(start, cell.at(), station);
-      indexApproach(finish, cell.at(), walk.size() - 1 - station);
+      indexApproach(cell.at(), station, walk.size() - 1 - station);
       var strip = section.at(cell.across());
       if (Math.abs(cell.across()) <= section.half()) {
         kept.put(cell.at(), strip);
@@ -288,13 +290,17 @@ final class RoadBand {
   }
 
   /// The full-width boundary station belongs to the approach but is protected from trimming.
-  private void indexApproach(Taper taper, Position at, int distance) {
-    if (taper == null || distance > taper.length()) {
-      return;
+  private void indexApproach(Position at, int fromFirst, int fromLast) {
+    for (var zone : approachZones) {
+      int distance = zone.local.first ? fromFirst : fromLast;
+      if (distance <= zone.length) {
+        zone.columns.add(at);
+      }
     }
-    taper.approach().add(at);
-    if (distance < taper.length()) {
-      taperPartners.put(at, taper.partner().road.name);
+    if (start != null && fromFirst < start.length) {
+      taperPartners.put(at, start.partner.road.name);
+    } else if (finish != null && fromLast < finish.length) {
+      taperPartners.put(at, finish.partner.road.name);
     }
   }
 

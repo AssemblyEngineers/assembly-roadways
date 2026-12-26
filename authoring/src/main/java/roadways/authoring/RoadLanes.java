@@ -161,39 +161,63 @@ final class RoadLanes {
     return true;
   }
 
-  /// The station heights alone do not cover a rise between strips. Check the actual side-sharing
-  /// drive columns after applying each strip's raise. Walks and medians can separate lanes.
-  private static boolean raisedLanesFit(
+  /// Count the walk and all raised layers before checking the one extra step a low column needs.
+  static boolean raisedLanesFit(
       Map<Position, Strip> band, Box bounds, long[] heights, int[] nearest) {
-    var drive = new LinkedHashMap<Position, Long>();
+    var bases = new LinkedHashMap<Position, Long>();
     long remaining = RoadBand.MAX_HOST_LAYERS;
     int index = 0;
     for (var entry : band.entrySet()) {
       long base = heights[nearest == null ? 0 : nearest[index]];
       index++;
       var strip = entry.getValue();
-      if (strip.raise() >= remaining) {
-        return false;
-      }
-      remaining -= strip.raise() + 1;
-      if (base <= bounds.min().y()
+      if (strip.raise() >= remaining
+          || base <= bounds.min().y()
           || base > bounds.max().y()
           || strip.raise() > bounds.max().y() - base) {
         return false;
       }
-      if (!strip.drive()) {
-        continue;
+      remaining -= strip.raise() + 1;
+      bases.put(entry.getKey(), base);
+    }
+
+    for (var entry : bases.entrySet()) {
+      var column = entry.getKey();
+      int step = stepLayers(column, band, bases);
+      if (step < 0
+          || step > remaining
+          || entry.getValue() + band.get(column).raise() + step > bounds.max().y()) {
+        return false;
       }
-      long top = base + strip.raise();
-      for (var neighbor : neighbors(entry.getKey())) {
-        var other = drive.get(neighbor);
-        if (other != null && Math.abs(other - top) > 1) {
-          return false;
-        }
-      }
-      drive.put(entry.getKey(), top);
+      remaining -= step;
     }
     return true;
+  }
+
+  /// A rise on any face takes one extra layer on the low side. Only a pair of drives compares
+  /// raised surfaces. An unwalkable drive pair invalidates the deck.
+  private static int stepLayers(
+      Position column, Map<Position, Strip> band, Map<Position, Long> bases) {
+    var strip = band.get(column);
+    long base = bases.get(column);
+    int step = 0;
+    for (var side : neighbors(column)) {
+      var other = band.get(side);
+      if (other == null) {
+        continue;
+      }
+      long rise = bases.get(side) - base;
+      if (strip.drive() && other.drive()) {
+        rise += other.raise() - strip.raise();
+        if (Math.abs(rise) > 1) {
+          return -1;
+        }
+      }
+      if (rise > 0) {
+        step = 1;
+      }
+    }
+    return step;
   }
 
   /// A road override cannot make an invalid type readable.

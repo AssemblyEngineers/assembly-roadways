@@ -1669,6 +1669,114 @@ class RoadCheckTest {
   }
 
   @Test
+  void theNarrowerRoadCannotEndItsMiddleDriveAgainstBothMedians() {
+    dividedRoad(true);
+    var enclosed = new Position(40, 65, 39);
+    stopped("A drive strip ends inside the taper without an opening", enclosed, "line");
+
+    // A second name over the same strip creates no physical exit.
+    var overlay = new ArrayList<Position>();
+    for (int x = 42; x <= 46; x++) {
+      overlay.add(new Position(x, 65, 39));
+    }
+    peer("overlay", 0, 0, 0, overlay);
+    stopped("A drive strip ends inside the taper without an opening", enclosed, "line");
+    openMedian(43, "west_exit");
+    stopped(
+        "A drive strip ends inside the taper without an opening", new Position(52, 65, 39), "line");
+    openMedian(57, "east_exit");
+    passes();
+  }
+
+  @Test
+  void bothCarriagewaysOfADividedRoadCanContinueSeparately() {
+    dividedRoad(false);
+    passes();
+  }
+
+  /// The wider approaches lose one column on each side. Their three-wide medians stay in place.
+  private void dividedRoad(boolean enclosed) {
+    bounds = new Box(BOUNDS.min(), new Position(95, 319, 95));
+    targetName = new Name("middle");
+    corners = List.of(new Position(40, 65, 40), new Position(60, 65, 40));
+    width = 13;
+    rank = 1;
+    var outside =
+        List.of(
+            painted("left", 0, 5, 0, "asphalt"),
+            painted("median", 1, 3, 2, "planter"),
+            painted("right", 0, 7, 0, "asphalt"));
+    strips =
+        enclosed
+            ? List.of(
+                painted("left", 0, 2, 0, "asphalt"),
+                painted("west", 1, 3, 2, "planter"),
+                painted("center", 0, 1, 0, "asphalt"),
+                painted("east", 1, 3, 2, "planter"),
+                painted("right", 0, 4, 0, "asphalt"))
+            : List.of(
+                painted("left", 0, 4, 0, "asphalt"),
+                painted("median", 1, 3, 2, "planter"),
+                painted("right", 0, 6, 0, "asphalt"));
+    peer(
+        "west",
+        15,
+        List.of(new Position(16, 65, 40), corners.getFirst()),
+        outside,
+        dividedDeck(16));
+    peer(
+        "east", 15, List.of(corners.getLast(), new Position(84, 65, 40)), outside, dividedDeck(60));
+
+    parts.clear();
+    reported = new ArrayList<>();
+    var asphalt = part(SpatialClass.SURFACE, "asphalt", WALL);
+    var planter = part(SpatialClass.EDGE, "planter", WALL);
+    var medians = enclosed ? Set.of(-4, -3, -2, 0, 1, 2) : Set.of(-2, -1, 0);
+    for (int x = 40; x <= 60; x++) {
+      for (int offset = -6; offset <= 6; offset++) {
+        var cell = new Position(x, 65, 40 + offset);
+        boolean median = medians.contains(offset);
+        boolean lost = median && (x == 40 || x == 60) && (offset < -2 || offset > 0);
+        reported.add(
+            new RoadMeeting.Column(cell, lost ? new Name(x == 40 ? "west" : "east") : targetName));
+        if (!lost) {
+          parts.put(cell, median ? planter : asphalt);
+          if (median) {
+            parts.put(above(cell, 1), planter);
+            parts.put(above(cell, 2), planter);
+          }
+        }
+      }
+    }
+  }
+
+  private static List<Position> dividedDeck(int first) {
+    var cells = new ArrayList<Position>();
+    for (int x = first; x <= first + 24; x++) {
+      int distance = first == 16 ? 40 - x : x - 60;
+      int half = distance < 4 ? 6 : 7;
+      for (int z = 40 - half; z <= 40 + half; z++) {
+        cells.add(new Position(x, 65, z));
+      }
+    }
+    return cells;
+  }
+
+  private void openMedian(int x, String name) {
+    peer(name, 0, 0, 0, List.of(new Position(x, 65, 34), new Position(x, 65, 46)));
+    var deck = new ArrayList<Position>();
+    for (int z = 34; z <= 46; z++) {
+      deck.add(new Position(x, 65, z));
+    }
+    peerDecks.put(new Name(name), deck);
+    parts.keySet().removeIf(at -> at.x() == x && at.z() >= 36 && at.z() <= 42 && at.z() != 39);
+    reported.replaceAll(column ->
+        column.at().x() == x && !parts.containsKey(column.at())
+            ? new RoadMeeting.Column(column.at(), new Name(name))
+            : column);
+  }
+
+  @Test
   void aDriveSealedBehindARaisedMedianAndSidewalkStopsAtTheIsolatedGroup() {
     sealedDrive(true);
     stopped(
@@ -1756,6 +1864,49 @@ class RoadCheckTest {
         column.at().x() == x && column.at().z() > 42
             ? new RoadMeeting.Column(column.at(), new Name(name))
             : column);
+  }
+
+  @Test
+  void aRampWithSixtyFiveStepsExceedsTheHostBudget() {
+    bounds = new Box(BOUNDS.min(), new Position(127, 319, 127));
+    var line = List.of(new Position(3, -30, 56), new Position(91, -29, 56));
+    report("road");
+    peer("ramp", 65, line, List.of(strip("lane", 0, 0, 144)), List.of());
+    peerDecks.clear();
+    passes();
+
+    peerRoads.clear();
+    peerTypes.clear();
+    peer("ramp", 65, line, List.of(strip("lane", 0, 63, 144), strip("edge", 1, 2, 144)), List.of());
+    peerDecks.clear();
+    passes();
+  }
+
+  @Test
+  void twoTallerNeighborsNeedOneStepAtTheExactHostLimit() {
+    bounds = new Box(BOUNDS.min(), new Position(255, 319, 127));
+    var line = List.of(new Position(6, -15, 56), new Position(210, -15, 56));
+    report("road");
+    peer(
+        "east",
+        31,
+        line,
+        List.of(strip("left", 0, 15, 131), strip("low", 0, 1, 130), strip("right", 0, 15, 131)),
+        List.of());
+    peerDecks.clear();
+    stopped("omits the deck of east", line.getFirst(), "line");
+  }
+
+  @Test
+  void aLowEdgeStepNeedsSpaceAboveItsRaisedPaint() {
+    var low = new Position(0, 0, 0);
+    var high = new Position(1, 0, 0);
+    var band = new LinkedHashMap<Position, RoadLanes.Strip>();
+    band.put(low, new RoadLanes.Strip(1, 0, 1, "curb", "step", null));
+    band.put(high, new RoadLanes.Strip(0, 1, 0, "lane", "step", null));
+    var nearest = new int[] {0, 1};
+    assertTrue(RoadLanes.raisedLanesFit(band, BOUNDS, new long[] {317, 318}, nearest));
+    assertTrue(!RoadLanes.raisedLanesFit(band, BOUNDS, new long[] {318, 319}, nearest));
   }
 
   @Test

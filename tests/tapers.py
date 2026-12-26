@@ -28,6 +28,32 @@ road_type divided {
         self.assertIn("A drive strip ends inside the taper without an opening.", message)
         self.assertIn("Open the median", message)
 
+    def test_taper_cannot_box_in_a_drive_on_the_narrow_road(self):
+        (self.site / "custom.ae").write_text("""
+road_type wide {
+  strips = [
+    { name = left use = drive width = 5 paint = asphalt },
+    { name = median use = edge width = 3 paint = planter up = 2 },
+    { name = right use = drive paint = asphalt }
+  ]
+}
+road_type narrow {
+  strips = [
+    { name = left use = drive width = 2 paint = asphalt },
+    { name = first use = edge width = 3 paint = planter up = 2 },
+    { name = center use = drive width = 1 paint = asphalt },
+    { name = second use = edge width = 3 paint = planter up = 2 },
+    { name = right use = drive paint = asphalt }
+  ]
+}
+""")
+        self.road([[16, 65, 40], [40, 65, 40]], 15, "wide", name="west")
+        self.road([[40, 65, 40], [60, 65, 40]], 13, "narrow", name="middle")
+        self.road([[60, 65, 40], [84, 65, 40]], 15, "wide", name="east")
+        message = self.solve("middle", stop=True)
+        self.assertIn("A drive strip ends inside the taper without an opening.", message)
+        self.assertIn("Open the median", message)
+
     def test_taper_street_to_lane(self):
         design = {
             "west": ([[16, 65, 40], [40, 65, 40]], 13, "std_street"),
