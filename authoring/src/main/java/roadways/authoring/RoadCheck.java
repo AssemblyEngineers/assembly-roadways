@@ -1,0 +1,279 @@
+package roadways.authoring;
+
+import earthworks.authoring.NaturalGround;
+import earthworks.authoring.VanillaTraits;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.TreeMap;
+import org.assemblyengine.authoring.api.Lowered;
+import org.assemblyengine.authoring.api.LoweredCell;
+import org.assemblyengine.authoring.api.LoweringRefused;
+import org.assemblyengine.authoring.api.Problem;
+import org.assemblyengine.authoring.api.Stop;
+import org.assemblyengine.authoring.api.StopSubject;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.lowering.Form;
+import org.assemblyengine.extension.api.space.BlockState;
+import org.assemblyengine.extension.api.space.Box;
+import org.assemblyengine.extension.api.space.Position;
+
+/// Checks a road's finished blocks against the design and the captured world before any proposal.
+final class RoadCheck {
+  private static final Name LINE = new Name("line");
+  private static final Name TYPE = new Name("type");
+  private static final Name KIT = new Name("kit");
+
+  private final Problem problem;
+  private final Map<Position, LoweredCell> cells;
+  private final List<Stop> stops = new ArrayList<>();
+
+  private RoadCheck(Problem problem, Lowered lowered) {
+    this.problem = problem;
+    cells = lowered.cells();
+  }
+
+  /// Lower the complete road, including clears and restorations, in lowerer order. Give the
+  /// equivalent unguarded forms since Problem.lower reads no ground. Previous targets are only this
+  /// road's verified, accepted writes. A water declaration gives the exact intended final state at
+  /// a cell with an explicit water change. Ordinary roads have no such declarations. Return the
+  /// first stop for each failed row, or an empty list when the road passes.
+  static List<Stop> check(
+      Problem problem,
+      List<Form> forms,
+      Map<Position, BlockState> previousTargets,
+      Map<Position, BlockState> declaredWaterChanges) {
+    var result = problem.lower(forms);
+    if (result instanceof LoweringRefused refused) {
+      var road = problem.element();
+      var first = road.positions(LINE).getFirst();
+      var reason =
+          "The road cannot be lowered ("
+              + String.join(", ", refused.causes())
+              + "). Check the kit blocks and keep the line and its full width inside the site.";
+      return List.of(new Stop(reason, new Box(first, first), new StopSubject(road.name(), LINE)));
+    }
+
+    var check = new RoadCheck(problem, (Lowered) result);
+    var lanes = new RoadLanes(problem, check.cells);
+    check.connected(lanes);
+    check.steps(lanes.tops());
+    check.clearance(lanes.tops());
+    check.changes(previousTargets, declaredWaterChanges);
+    return List.copyOf(check.stops);
+  }
+
+  private void connected(RoadLanes lanes) {
+    var gap = lanes.gap();
+    if (gap != null) {
+      stop(gap, TYPE, "The lane surface breaks here. Check the drive strips and their kit paint.");
+    }
+  }
+
+  /// Compare both positive directions so every side-sharing pair is judged once.
+  private void steps(Map<Position, Position> tops) {
+    for (var at : tops.values()) {
+      var east = tops.get(new Position(at.x() + 1, 0, at.z()));
+      var south = tops.get(new Position(at.x(), 0, at.z() + 1));
+      if (tooSteep(at, east) || tooSteep(at, south)) {
+        return;
+      }
+    }
+  }
+
+  private boolean tooSteep(Position at, Position other) {
+    if (other == null || Math.abs(at.y() - other.y()) <= 1) {
+      return false;
+    }
+
+    var higher = at.y() > other.y() ? at : other;
+    stop(
+        higher,
+        LINE,
+        "Neighboring lane columns step by more than one block. "
+            + "Lengthen the climb or adjust the corner heights and strip raises.");
+    return true;
+  }
+
+  /// A clear wins over the capture. Where the road leaves a cell alone, what stands there stays.
+  private void clearance(Map<Position, Position> tops) {
+    if (tops.isEmpty()) {
+      return;
+    }
+
+    long clear =
+        problem
+            .setting(new Name("urban_infrastructure"), new Name("clear_over_road"))
+            .integerOrDefault();
+    for (var top : tops.values()) {
+      for (long rise = 1; rise <= clear; rise++) {
+        var at = new Position(top.x(), top.y() + rise, top.z());
+        var cell = cells.get(at);
+        var state = cell == null ? captured(at) : cell.state();
+        if (state == null) {
+          return;
+        }
+        if (!air(state)) {
+          stop(
+              at,
+              TYPE,
+              state.block()
+                  + " blocks the lane within clear_over_road. "
+                  + "Move the obstruction or adjust the line and strips to leave room.");
+          return;
+        }
+      }
+    }
+  }
+
+  /// Compare exact states first. Asking about changed cells only avoids claiming an adopted block.
+  private void changes(
+      Map<Position, BlockState> previousTargets, Map<Position, BlockState> declaredWaterChanges) {
+    var changed = new LinkedHashMap<Position, BlockState>();
+    for (var entry : cells.entrySet()) {
+      var at = entry.getKey();
+      var before = captured(at);
+      if (before == null) {
+        return;
+      }
+      var cell = entry.getValue();
+      if (problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z())) {
+        stop(at, LINE, "A block holding data is in the road. Move the line away from it.");
+        return;
+      }
+      if (VanillaTraits.blockEntities().contains(cell.state().block())
+          || cell.part().flatMap(part -> part.payload()).isPresent()) {
+        stop(
+            at,
+            KIT,
+            "The road would place a block that can hold data. Choose a kit block without data.");
+        return;
+      }
+      if (!before.equals(cell.state())) {
+        changed.put(at, before);
+      }
+    }
+
+    ownership(changed, previousTargets);
+    water(changed, declaredWaterChanges);
+  }
+
+  /// An indexed foreign builder takes precedence over both the natural block list and old records.
+  private void ownership(Map<Position, BlockState> changed, Map<Position, BlockState> previous) {
+    if (changed.isEmpty()) {
+      return;
+    }
+
+    var positions = List.copyOf(changed.keySet());
+    var builders = problem.builders(positions);
+    var own = problem.ownBlocks(positions);
+    var natural = NaturalGround.read(problem);
+    for (var entry : changed.entrySet()) {
+      var at = entry.getKey();
+      var before = entry.getValue();
+      if (builders.containsKey(at)) {
+        stop(
+            at,
+            LINE,
+            "The road would change a block built by "
+                + builders.get(at).element().text()
+                + ". Move the line or narrow the road to leave it in place.");
+        return;
+      }
+      if (!own.contains(at)
+          && !before.equals(previous.get(at))
+          && !air(before)
+          && !openWater(before)
+          && natural.kindOf(before) == NaturalGround.Kind.NONE) {
+        stop(
+            at,
+            LINE,
+            "The road would change "
+                + before.block()
+                + " outside its own work. "
+                + "Move the line or narrow the road to leave the block in place.");
+        return;
+      }
+    }
+  }
+
+  /// Only an explicit change at this position to this exact state can move water. A source in a
+  /// waterlogged block or water plant counts as a source, and flowing water keeps its level.
+  private void water(Map<Position, BlockState> changed, Map<Position, BlockState> declared) {
+    for (var entry : changed.entrySet()) {
+      var at = entry.getKey();
+      var after = cells.get(at).state();
+      if (!Objects.equals(waterLevel(entry.getValue()), waterLevel(after))
+          && !after.equals(declared.get(at))) {
+        stop(
+            at,
+            KIT,
+            "The road would change water here without a matching declaration. "
+                + "Move the line out of the water or choose dry kit blocks.");
+        return;
+      }
+    }
+
+    for (var entry : new TreeMap<>(declared).entrySet()) {
+      var at = entry.getKey();
+      var cell = cells.get(at);
+      if (cell == null || !cell.state().equals(entry.getValue())) {
+        stop(
+            at,
+            KIT,
+            "The finished blocks differ from the declared water change. "
+                + "Check the kit and the saved ground record, then solve again.");
+        return;
+      }
+    }
+  }
+
+  private static String waterLevel(BlockState state) {
+    if (state.block().equals("minecraft:water")) {
+      return state.property("level", "0");
+    }
+    return openWater(state) || state.property("waterlogged", "false").equals("true") ? "0" : null;
+  }
+
+  static boolean openWater(BlockState state) {
+    return switch (state.block()) {
+      case "minecraft:water",
+          "minecraft:bubble_column",
+          "minecraft:kelp",
+          "minecraft:kelp_plant",
+          "minecraft:seagrass",
+          "minecraft:tall_seagrass" ->
+          true;
+      default -> false;
+    };
+  }
+
+  static boolean air(BlockState state) {
+    return switch (state.block()) {
+      case "minecraft:air", "minecraft:cave_air", "minecraft:void_air" -> true;
+      default -> false;
+    };
+  }
+
+  /// Unknown cells cannot establish either a safe replacement or clear space.
+  private BlockState captured(Position at) {
+    try {
+      return problem
+          .world()
+          .blockState(Math.toIntExact(at.x()), Math.toIntExact(at.y()), Math.toIntExact(at.z()));
+    } catch (IllegalStateException | ArithmeticException missing) {
+      stop(
+          at,
+          LINE,
+          "The capture is missing a block needed to check the road. "
+              + "Capture the full road and its clear height, then solve again.");
+      return null;
+    }
+  }
+
+  private void stop(Position at, Name member, String reason) {
+    stops.add(new Stop(reason, new Box(at, at), new StopSubject(problem.element().name(), member)));
+  }
+}

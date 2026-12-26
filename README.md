@@ -85,6 +85,26 @@ Fixture places await ASS-455. The detail keeps each eligible edge and walk strip
 with no points. The host uses explicit cells and the review names each slot that
 the host cannot yet publish.
 
+## Checks on a finished road
+
+Before proposing a solution the solver asks the Engine to lower the finished forms.
+The check reads the resulting blocks, including clears and restorations. A failed row
+stops the solve before it writes anything. Each stop names a road member and marks
+the affected place. A road without a `drive` strip still gets the ground and water
+checks. A median can separate two continuous groups of lanes.
+
+| Check | Stop and what to do |
+| --- | --- |
+| Connected lanes | A gap or curb breaks the surface. Check the `drive` strips and the kit paint at that column. |
+| Steps between neighboring lanes | A pair sharing a side differs by more than one block. Lengthen the climb or adjust the corner heights and strip raises. |
+| Clear height | A block stands within `clear_over_road` above a lane, including the last block of that height. Move the obstruction or adjust the line and strips. |
+| Ground and ownership | A change would take a block outside natural ground, vegetation or the road's own work. A foreign builder or a block holding data also stops the change. Move the line or narrow the road to leave that block in place. If the kit would place a block that can hold data, choose one without data. |
+| Water | A change to water, its level or waterlogging lacks a matching declaration. Move the line out of the water or choose dry kit blocks. If a declared change differs from the finished block, check the kit and saved ground record and solve again. |
+
+If the Engine refuses the forms, check the named cause, the kit blocks and that the
+line fits inside the site at full width. If a block is missing from the capture,
+capture the whole road and the space it needs above the lanes, then solve again.
+
 ## Build and check
 
 Use Git, a Java 25 JDK, Python 3.10 or newer as `python3` and the included Gradle 9.8.1 wrapper.
