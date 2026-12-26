@@ -343,7 +343,13 @@ final class RoadHistoryTest {
     CELLS.forEach(at -> capture.put(at, STONE));
     var history = open();
     assertEquals(DIRT.block(), history.full().originalBlock(FIRST));
-    assertThrows(IllegalArgumentException.class, () -> history.select(List.of(FIRST)));
+    var refused =
+        assertThrows(
+            IllegalArgumentException.class, () -> history.select(List.of(CELLS.getFirst())));
+    assertEquals(
+        "The block at (0, 0, -1) is recorded by road lane. "
+            + "Move or narrow road west to leave the block in place.",
+        refused.getMessage());
 
     var separate = new Position(5, 0, 0);
     var selected = open().select(List.of(separate));

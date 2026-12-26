@@ -322,11 +322,17 @@ final class RoadChanges {
         }
         throw stop(
             at,
-            "The road would take "
+            "Road "
+                + problem.element().name().text()
+                + " would take "
                 + write.predecessor().block()
-                + " at "
-                + at
-                + ", built by "
+                + " at ("
+                + at.x()
+                + ", "
+                + at.y()
+                + ", "
+                + at.z()
+                + "), built by "
                 + builder.element().text()
                 + ". Check its ground record or move the road.");
       }
