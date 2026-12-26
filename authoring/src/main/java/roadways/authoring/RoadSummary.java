@@ -40,11 +40,21 @@ final class RoadSummary {
       summary.append(" replaced by the deck");
     }
     summary.append(".");
-    if (ground.fill() == 0 && ground.cut() == ground.replaced()) {
-      summary.append(" No earthwork needed.");
-    } else {
+    var unsupported = ground.unsupportedPin();
+    if (ground.fill() > 0 || ground.cut() > ground.replaced()) {
       summary.append(" Needs an earthwork.");
+    } else if (unsupported.isEmpty()) {
+      summary.append(" No earthwork needed.");
     }
+    unsupported.ifPresent(pin ->
+        summary
+            .append(" Check support below the deck at (")
+            .append(pin.x())
+            .append(", ")
+            .append(pin.y())
+            .append(", ")
+            .append(pin.z())
+            .append("). Fill any gap there or move the road."));
 
     var surviving = new HashSet<Name>();
     for (var column : deck.ownedColumns()) {
