@@ -174,13 +174,19 @@ class Junctions(roads.Roads):
                 claims[at] = name, holding, original
 
         connected(lanes, 1)
+        # The adjoining road can leave the junction at a different deck height.
+        by_plan = {(x, z): name for (x, _, z), name in owners.items()}
+        self.assertEqual(len(by_plan), len(owners))
         for at, name in owners.items():
             self.assertEqual(writes[at][:2], (name, 0))
+        for (x, y, z), column in answer.columns.items():
+            for height in range(y + 1, column.top + 1):
+                self.assertEqual(writes[x, height, z][:2], (junction, 0))
         for at, (name, action, _) in writes.items():
             if action == 0:
                 self.assertEqual(claims[at][1], 0, at)
-                x, y, z = at
-                self.assertEqual(owners[x, answer.center[1], z], name)
+                x, _, z = at
+                self.assertEqual(by_plan[x, z], name)
         seen = set()
         for cell in planned_cells(path):
             at = tuple(cell["at"])

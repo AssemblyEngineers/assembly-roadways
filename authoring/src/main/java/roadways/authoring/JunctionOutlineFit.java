@@ -290,9 +290,7 @@ final class JunctionOutlineFit {
       if (column.rise() > site.max().y() - at.y()) {
         throw fail(column.road(), at, "raises a strip outside the site");
       }
-      if (column.strip().use() == RoadDeck.Use.DRIVE) {
-        checkStep(column, surface);
-      }
+      checkStep(column, surface);
       if (surface.get(at).top() > site.max().y()) {
         throw fail(column.road(), at, "raises a step outside the site");
       }
@@ -304,7 +302,10 @@ final class JunctionOutlineFit {
     long up = column.rise();
     for (var side : JunctionOutline.sides(at)) {
       var other = surface.get(side);
-      if (other != null && other.strip().use() == RoadDeck.Use.DRIVE) {
+      if (other == null) {
+        approachStep(column, side, surface);
+      } else if (column.strip().use() == RoadDeck.Use.DRIVE
+          && other.strip().use() == RoadDeck.Use.DRIVE) {
         long rise = other.rise() - up;
         if (rise > 1) {
           throw fail(column.road(), at, "makes a lane step of more than one block");
@@ -312,6 +313,33 @@ final class JunctionOutlineFit {
         if (rise == 1) {
           surface.put(at, column.withStep(new Position(at.x(), at.y() + up + 1, at.z())));
         }
+      }
+    }
+  }
+
+  /// A slant can put the first outside face several stations past the arm edge. Use the actual
+  /// neighbor on this road, comparing finished rises only between drive strips.
+  private void approachStep(Column column, Position side, Map<Position, Column> surface) {
+    for (var outside : decks.getOrDefault(side, List.of())) {
+      limit.poll();
+      if (outside.road() != column.road()) {
+        continue;
+      }
+      long delta = outside.at().y() - column.at().y();
+      if (column.strip().use() == RoadDeck.Use.DRIVE
+          && outside.strip().use() == RoadDeck.Use.DRIVE) {
+        delta += outside.rise() - column.rise();
+      }
+      if (Math.abs(delta) > 1) {
+        throw fail(
+            column.road(), column.at(), "makes a step of more than one block at the approach");
+      }
+      if (delta == -1 && outside.original().orElseThrow().step().isEmpty()) {
+        throw fail(column.road(), outside.at(), "needs a low step outside the junction");
+      }
+      if (delta == 1) {
+        var at = column.at();
+        surface.put(at, column.withStep(new Position(at.x(), at.y() + column.rise() + 1, at.z())));
       }
     }
   }
