@@ -103,7 +103,7 @@ final class RoadSolver implements Solver {
             RoadForms.forms(accepted).stream().map(RoadSolver::unguarded).toList(),
             history.previousTargets(),
             Map.of(),
-            verified.rows());
+            verified);
     if (!stops.isEmpty()) {
       return new Stopped(stops.getFirst().reason(), stops);
     }

@@ -107,6 +107,8 @@ capture the whole road and the space it needs above the lanes, then solve again.
 
 For a cut, the check reads the clearance reserved in the road's formation. A fitted
 earthwork can remove dry soil and rock there, including ground it previously placed.
+If a move returns soil above the new lanes, the earthwork may cut that soil only
+where the yielding restoration matches the original in the giving-back claim.
 The road cannot read that earthwork's area. Make sure the area covers the cut and
 check the plan after solving the earthwork. Blocks the road places must leave the
 lanes clear.
