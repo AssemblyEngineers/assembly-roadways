@@ -1,0 +1,155 @@
+package roadways;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import org.assemblyengine.extension.api.Member;
+import org.assemblyengine.extension.api.MemberPresentation.ChoiceValue;
+import org.assemblyengine.extension.api.MemberPresentation.Declaration;
+import org.assemblyengine.extension.api.MemberPresentation.IntegerValue;
+import org.assemblyengine.extension.api.MemberPresentation.Kind;
+import org.assemblyengine.extension.api.MemberPresentation.NumberValue;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
+import org.assemblyengine.extension.api.lowering.LoweringRefusal;
+import org.assemblyengine.extension.api.read.Read;
+import org.junit.jupiter.api.Test;
+
+/// Holds the declarations to the road contract before solvers start reading their members.
+class RoadDeclarationTest {
+  @Test
+  void roadHasTheHostLineAndOnlyExplicitStructureReads() {
+    var road = Road.declaration();
+
+    assertFalse(road.dataOnly());
+    assertEquals(
+        List.of(
+            "line",
+            "radius",
+            "width",
+            "type",
+            "kit",
+            "min_radius",
+            "max_grade",
+            "structures",
+            "bridge_type",
+            "tunnel_type",
+            "follows",
+            "move",
+            "remove",
+            "solved",
+            "formation",
+            "detail"),
+        road.members().stream().map(m -> m.name().text()).toList());
+    assertEquals(new Member(new Name("line"), Member.Type.POSITIONS), road.members().getFirst());
+    assertEquals(Member.optional(new Name("radius"), Member.Type.INTEGERS), road.members().get(1));
+    assertEquals(new Member(new Name("width"), Member.Type.INTEGER), road.members().get(2));
+    assertEquals(
+        List.of(
+            new Read.OfDigest(new Name("type")),
+            new Read.OfDigest(new Name("bridge_type")),
+            new Read.OfDigest(new Name("tunnel_type")),
+            new Read.OfDigest(new Name("follows"))),
+        road.reads());
+    for (String name : List.of("bridge_type", "tunnel_type", "follows")) {
+      var reference = member(road.presentation(), name);
+      assertEquals(Member.optional(new Name(name), Member.Type.ELEMENT), reference.member());
+      assertTrue(reference.facts().defaultValue().isEmpty());
+    }
+    for (String name : List.of("solved", "formation", "detail")) {
+      assertEquals(
+          Member.solvedDataFile(new Name(name)), member(road.presentation(), name).member());
+    }
+    assertEquals(
+        Member.optional(Member.kitFile(new Name("kit"))),
+        member(road.presentation(), "kit").member());
+    assertTrue(member(road.presentation(), "min_radius").facts().defaultValue().isEmpty());
+    assertTrue(member(road.presentation(), "max_grade").facts().defaultValue().isEmpty());
+  }
+
+  @Test
+  void anUnsolvedRoadCannotSilentlyProduceAnEmptyPlan() {
+    var refusal =
+        assertThrows(LoweringRefusal.class, () -> Road.declaration().lowerer().lower(null));
+
+    assertTrue(refusal.getMessage().contains("need a solution"));
+  }
+
+  @Test
+  void stripNamesAreLocalAndMarkingsReferToThem() {
+    var type = RoadType.declaration();
+    var strips = member(type.presentation(), "strips");
+    var lines = member(type.presentation(), "lines");
+
+    assertTrue(type.dataOnly());
+    assertEquals(Member.Presence.REQUIRED, strips.member().presence());
+    assertEquals(Member.Presence.OPTIONAL, lines.member().presence());
+    assertEquals(
+        Member.definesName(new Name("name"), new Name("strip")),
+        strips.member().fields().getFirst());
+    assertEquals(
+        Member.refersToName(new Name("on_strip"), new Name("strip")),
+        lines.member().fields().getFirst());
+    assertEquals(
+        Member.openName(new Name("paint"), new Name("role")), strips.member().fields().getLast());
+    assertEquals(List.of("drive", "edge", "walk"), strips.member().fields().get(1).choices());
+    assertEquals(new NumberValue(new Rational(1, 6)), defaultOf(type.presentation(), "max_grade"));
+    assertEquals(new IntegerValue(0), defaultOf(type.presentation(), "min_radius"));
+    assertEquals(new ChoiceValue("no"), defaultOf(type.presentation(), "tunnel_railings"));
+    assertEquals(new IntegerValue(1), lines.fields().get(3).facts().defaultValue().orElseThrow());
+    assertEquals(new IntegerValue(0), lines.fields().get(4).facts().defaultValue().orElseThrow());
+  }
+
+  @Test
+  void siteDefaultsMatchTheGroundAndTrafficRules() {
+    var settings = Engine.settings();
+
+    assertEquals(new Name("roadways"), settings.group());
+    assertEquals(new ChoiceValue("right"), defaultOf(settings.presentation(), "drive_on"));
+    assertEquals(new IntegerValue(6), defaultOf(settings.presentation(), "max_fill"));
+    assertEquals(new IntegerValue(8), defaultOf(settings.presentation(), "max_cut"));
+  }
+
+  @Test
+  void everyInspectorEntryHasALabelAndGroupAndEveryMeasurementHasAUnit() {
+    for (Kind kind :
+        List.of(
+            Road.declaration().presentation(),
+            RoadType.declaration().presentation(),
+            Engine.settings().presentation())) {
+      for (Declaration declaration : kind.members()) {
+        checkPresentation(kind, declaration);
+        for (Declaration field : declaration.fields()) {
+          checkPresentation(kind, field);
+        }
+      }
+    }
+  }
+
+  /// Record fields have their own labels and units within the enclosing kind's groups.
+  private static void checkPresentation(Kind kind, Declaration declaration) {
+    var facts = declaration.facts();
+    var name = declaration.member().name().text();
+    assertFalse(facts.label().orElseThrow().isBlank(), name);
+    assertTrue(
+        kind.groups().stream().anyMatch(g -> g.id().equals(facts.group().orElseThrow())), name);
+    var type = declaration.member().type();
+    boolean measured =
+        type == Member.Type.INTEGER || type == Member.Type.INTEGERS || type == Member.Type.NUMBER;
+    assertEquals(measured && !name.equals("rank"), facts.unit().isPresent(), name);
+  }
+
+  private static Declaration member(Kind kind, String name) {
+    return kind.members().stream()
+        .filter(d -> d.member().name().text().equals(name))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private static Object defaultOf(Kind kind, String name) {
+    return member(kind, name).facts().defaultValue().orElseThrow();
+  }
+}
