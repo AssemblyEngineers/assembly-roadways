@@ -330,9 +330,7 @@ final class RoadHandover {
             && plantPair(original, ground.original(below));
     // A repeated air guard is still the same clear. Its writer must not change just because
     // a subsequent solve saw the result of applying it.
-    return standingPair
-        || raising
-        || clear && (winner.equals(entry.writer()) || passing(entry));
+    return standingPair || raising || clear && (winner.equals(entry.writer()) || passing(entry));
   }
 
   RoadMeetings.Clearance clearanceAt(Position at) {

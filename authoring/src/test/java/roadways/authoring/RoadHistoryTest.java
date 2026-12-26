@@ -259,7 +259,8 @@ final class RoadHistoryTest {
             new RoadMeetings(westDeck(), List.of()),
             List.of(type()),
             4,
-            Set.of());
+            Set.of(),
+            () -> false);
     var next = new GroundCatalog.Entry(MEETING, MEETING, STONE, 0);
     handover.preserveBuilder(SECOND, next);
     assertNull(catalog.observed.get(SECOND));
