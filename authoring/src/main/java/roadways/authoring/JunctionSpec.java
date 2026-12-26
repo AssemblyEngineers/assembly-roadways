@@ -2,6 +2,7 @@ package roadways.authoring;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.IntSupplier;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
@@ -9,8 +10,8 @@ import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.authoring.RoadDeck.Refusal;
 
-/// The member-only inputs to the unmarked outline. These reads work on a peer without its files.
-record JunctionSpec(Name name, Position at, List<Name> roads, long corner) {
+/// The member-only inputs to the outline. These reads work on a peer without its files.
+record JunctionSpec(Name name, Position at, List<Name> roads, long corner, JunctionStyle style) {
   private static final Name AT = new Name("at");
   private static final Name ROADS = new Name("roads");
   private static final Name TYPE = new Name("type");
@@ -43,7 +44,7 @@ record JunctionSpec(Name name, Position at, List<Name> roads, long corner) {
 
   /// Resolve the type by kind before reading its members. Leave the meeting and all arm geometry to
   /// the common outline calculation.
-  static JunctionSpec read(Element junction, List<Element> types, Box bounds) {
+  static JunctionSpec read(Element junction, List<Element> types, Box bounds, IntSupplier driveOn) {
     var type = type(junction, types, bounds);
     var coordinates = junction.integers(AT);
     if (coordinates.size() != 3) {
@@ -53,7 +54,7 @@ record JunctionSpec(Name name, Position at, List<Name> roads, long corner) {
           "Write exactly three coordinates in at, in x, y, z order.");
     }
     var at = new Position(coordinates.get(0), coordinates.get(1), coordinates.get(2));
-    for (String field : List.of("marks", "parts", "ring", "island")) {
+    for (String field : List.of("ring", "island")) {
       Name member = new Name(field);
       if (type.has(member) && type.count(member) != 0) {
         throw new Refusal(
@@ -61,9 +62,9 @@ record JunctionSpec(Name name, Position at, List<Name> roads, long corner) {
             at,
             "Junction "
                 + junction.name().text()
-                + " needs an unmarked type without "
+                + " cannot use "
                 + field
-                + " in this version.");
+                + " until ring junctions are supported.");
       }
     }
     long corner = type.has(CORNER) ? type.integer(CORNER) : 0;
@@ -73,6 +74,7 @@ record JunctionSpec(Name name, Position at, List<Name> roads, long corner) {
           at,
           "Set corner from 0 to " + RoadLine.MAX_RADIUS + " blocks.");
     }
-    return new JunctionSpec(junction.name(), at, roads(junction), corner);
+    var style = JunctionStyle.read(type, at, bounds, driveOn);
+    return new JunctionSpec(junction.name(), at, roads(junction), corner, style);
   }
 }

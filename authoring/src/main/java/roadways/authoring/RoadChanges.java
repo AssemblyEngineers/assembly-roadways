@@ -126,7 +126,7 @@ final class RoadChanges {
   private void findRoom(int clearance) {
     for (var column : placement.columns()) {
       Position at = column.at();
-      long top = column.top();
+      long top = placement.formationTop(column);
       long highest = Math.min(problem.bounds().max().y(), top + clearance);
       for (long y = at.y(); y <= highest; y++) {
         room.add(new Position(at.x(), y, at.z()));

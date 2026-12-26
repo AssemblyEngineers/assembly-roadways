@@ -152,7 +152,12 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
     var specs = new ArrayList<JunctionSpec>();
     for (var peer : junctions) {
       if (!JunctionSpec.removed(peer)) {
-        specs.add(JunctionSpec.read(peer, typesOfJunctions, problem.bounds()));
+        specs.add(
+            JunctionSpec.read(
+                peer,
+                typesOfJunctions,
+                problem.bounds(),
+                () -> problem.element().setting(new Name("drive_on")).choiceOrDefault()));
       }
     }
     return join(bare, others, clearance, specs, problem.bounds(), cancelled);
@@ -212,6 +217,7 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
               active,
               site,
               clearance,
+              spec.style(),
               cancelled);
       result.put(spec.name(), outline);
     }

@@ -38,7 +38,9 @@ public final class JunctionForms {
     int index = 0;
     for (var cell : detail.cells()) {
       int use = 0;
-      if (cell.action() == 0) {
+      if (detail.part(cell.at()) != null) {
+        use = 1;
+      } else if (cell.action() == 0) {
         var column = detail.columns().get(index);
         use = column.use();
         if (cell.at().y() == column.top()) {
@@ -47,7 +49,10 @@ public final class JunctionForms {
       }
       var placement = cell;
       if (kit != null && cell.action() == 0) {
-        var target = kit.role(new Name(cell.role()));
+        var target =
+            detail.part(cell.at()) == null
+                ? kit.role(new Name(cell.role()))
+                : detail.turned.get(cell.at());
         placement =
             new RoadDetail.Cell(cell.at(), cell.action(), cell.role(), cell.predecessor(), target);
       }

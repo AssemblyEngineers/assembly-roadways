@@ -27,7 +27,19 @@ final class JunctionOutline {
   private static final Name MEMBERS = new Name("roads");
 
   /// Edge is the last station inside the core. Positive direction follows the written line.
-  record Arm(RoadDeck road, int edge, int direction) {
+  record Arm(RoadDeck road, int edge, int direction, int extent) {
+    Arm(RoadDeck road, int edge, int direction) {
+      this(road, edge, direction, 0);
+    }
+
+    int last() {
+      return station(extent);
+    }
+
+    Position exit() {
+      return road.stations().get(station(extent + 1));
+    }
+
     int station(int back) {
       return Math.addExact(edge, Math.multiplyExact(direction, back));
     }
@@ -46,8 +58,25 @@ final class JunctionOutline {
       long offset,
       Strip strip,
       Optional<RoadDeck.Column> original,
-      Optional<Position> step)
+      Optional<Position> step,
+      long rise,
+      Optional<Name> paint)
       implements StandingColumn {
+    Column(
+        Position at,
+        RoadDeck road,
+        int station,
+        long offset,
+        Strip strip,
+        Optional<RoadDeck.Column> original,
+        Optional<Position> step) {
+      this(at, road, station, offset, strip, original, step, strip.up(), Optional.empty());
+    }
+
+    Column marked(long height, Optional<Name> role) {
+      return new Column(at, road, station, offset, strip, original, Optional.empty(), height, role);
+    }
+
     static Column from(RoadDeck road, RoadDeck.Column column) {
       return new Column(
           column.at(),
@@ -60,15 +89,17 @@ final class JunctionOutline {
     }
 
     Column withStep(Position position) {
-      return new Column(at, road, station, offset, strip, original, Optional.of(position));
+      return new Column(
+          at, road, station, offset, strip, original, Optional.of(position), rise, paint);
     }
 
     @Override
     public long top() {
-      return step.map(Position::y).orElseGet(() -> Math.addExact(at.y(), strip.up()));
+      return step.map(Position::y).orElseGet(() -> Math.addExact(at.y(), rise));
     }
   }
 
+  private final JunctionStyle style;
   private final Name name;
   private final Position center;
   private final long radius;
@@ -78,6 +109,17 @@ final class JunctionOutline {
 
   JunctionOutline(
       Name name, Position center, long radius, List<Arm> arms, Map<Position, Column> surface) {
+    this(name, center, radius, arms, surface, JunctionStyle.EMPTY);
+  }
+
+  JunctionOutline(
+      Name name,
+      Position center,
+      long radius,
+      List<Arm> arms,
+      Map<Position, Column> surface,
+      JunctionStyle style) {
+    this.style = style;
     this.name = name;
     this.center = center;
     this.radius = radius;
@@ -108,6 +150,21 @@ final class JunctionOutline {
       Box site,
       int clearance,
       BooleanSupplier cancelled) {
+    return lay(
+        junction, at, roads, corner, active, site, clearance, JunctionStyle.EMPTY, cancelled);
+  }
+
+  /// Fit the core and its extensions using the same member values on every participant.
+  static JunctionOutline lay(
+      Name junction,
+      Position at,
+      List<Name> roads,
+      long corner,
+      List<RoadDeck> active,
+      Box site,
+      int clearance,
+      JunctionStyle style,
+      BooleanSupplier cancelled) {
     var limit = new JunctionLimit(junction, at, cancelled);
     limit.poll();
     if (!inside(site, at) || !inRange(at.x()) || !inRange(at.z())) {
@@ -122,7 +179,7 @@ final class JunctionOutline {
 
     var named = members(junction, at, roads, active);
     var meeting = JunctionOutlineMeeting.find(junction, at, named, corner, limit);
-    var outline = new JunctionOutlineFit(junction, meeting, corner, site, limit).lay();
+    var outline = new JunctionOutlineFit(junction, meeting, corner, site, limit, style).lay();
     outline.checkNeighbors(active, roads, clearance, limit);
     return outline;
   }
@@ -184,6 +241,10 @@ final class JunctionOutline {
 
   static List<Position> sides(Position at) {
     return List.of(move(at, 0, -1), move(at, -1, 0), move(at, 1, 0), move(at, 0, 1));
+  }
+
+  JunctionStyle style() {
+    return style;
   }
 
   Name name() {

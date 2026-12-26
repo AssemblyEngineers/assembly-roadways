@@ -1,0 +1,160 @@
+package roadways.authoring;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.assemblyengine.extension.api.space.Position;
+import roadways.authoring.JunctionOutline.Arm;
+import roadways.authoring.JunctionOutline.Column;
+import roadways.authoring.JunctionStyle.Mark;
+import roadways.authoring.RoadDeck.Strip;
+import roadways.authoring.RoadDeck.Use;
+
+/// Paint transverse patterns on the resolved station bands, after rounding and before steps. Only
+/// the original band carries a walked offset for a mark.
+final class JunctionMarks {
+  private final JunctionStyle style;
+  private final JunctionOutlineMeeting meeting;
+  private final JunctionLimit limit;
+  private final Map<RoadDeck, Map<Integer, List<Column>>> bands = new HashMap<>();
+
+  JunctionMarks(JunctionStyle style, JunctionOutlineMeeting meeting, JunctionLimit limit) {
+    this.style = style;
+    this.meeting = meeting;
+    this.limit = limit;
+  }
+
+  /// On one road a shared mark counts once from the written left, even for left-hand traffic.
+  void paint(List<Arm> arms, Map<Position, Column> surface) {
+    if (style.marks().isEmpty()) {
+      return;
+    }
+    for (var column : surface.values()) {
+      limit.poll();
+      if (column.original().isPresent()) {
+        bands
+            .computeIfAbsent(column.road(), _ -> new HashMap<>())
+            .computeIfAbsent(column.station(), _ -> new ArrayList<>())
+            .add(column);
+      }
+    }
+    for (var mark : style.marks()) {
+      limit.poll();
+      if (!mark.entering() && meeting.approaches().size() == 1) {
+        var approach = meeting.approaches().getFirst();
+        int first = JunctionExtensions.start(approach.anchor(), mark);
+        apply(surface, approach.road().deck(), mark, first, 1, false);
+      } else {
+        for (var arm : arms) {
+          if (!mark.entering() || drive(arm.road())) {
+            boolean fromRight = (arm.direction() < 0) == (style.driveOn() == 0);
+            apply(surface, arm.road(), mark, arm.station(mark.back()), arm.direction(), fromRight);
+          }
+        }
+      }
+    }
+  }
+
+  private static boolean drive(RoadDeck road) {
+    return road.strips().stream().anyMatch(strip -> strip.use() == Use.DRIVE);
+  }
+
+  /// A raised band needs a low step on each side, including the core edge at setback one.
+  private void apply(
+      Map<Position, Column> surface,
+      RoadDeck road,
+      Mark mark,
+      int first,
+      int direction,
+      boolean fromRight) {
+    Use travel = drive(road) ? Use.DRIVE : Use.WALK;
+    for (int i = 0; i < mark.deep(); i++) {
+      limit.poll();
+      int station = first + i * direction;
+      var section = new Section(road.stripsAt(station), travel, fromRight);
+      for (var source : band(road, station)) {
+        limit.poll();
+        var column = surface.get(source.at());
+        var result = section.paint(column, mark);
+        surface.put(result.at(), result);
+      }
+    }
+    if (mark.up() == 1) {
+      step(surface, road, travel, first - direction);
+      step(surface, road, travel, first + mark.deep() * direction);
+    }
+  }
+
+  private List<Column> band(RoadDeck road, int station) {
+    return bands.getOrDefault(road, Map.of()).getOrDefault(station, List.of());
+  }
+
+  private void step(Map<Position, Column> surface, RoadDeck road, Use travel, int station) {
+    for (var source : band(road, station)) {
+      limit.poll();
+      var column = surface.get(source.at());
+      if (column.strip().use() == travel && column.rise() == 0) {
+        var at = column.at();
+        surface.put(at, column.withStep(new Position(at.x(), at.y() + 1, at.z())));
+      }
+    }
+  }
+
+  /// Count just travel offsets. A median does not move the stripe phase or the dividing line.
+  private record Section(List<Strip> strips, Use travel, boolean fromRight, long width) {
+    Section(List<Strip> strips, Use travel, boolean fromRight) {
+      this(
+          strips,
+          travel,
+          fromRight,
+          strips.stream().filter(strip -> strip.use() == travel).mapToLong(Strip::width).sum());
+    }
+
+    Column paint(Column column, Mark mark) {
+      if (column.strip().use() != travel) {
+        return travel == Use.DRIVE && !mark.entering() && insideCrossing(column.offset())
+            ? column.marked(mark.up(), Optional.empty())
+            : column;
+      }
+      long index = index(column.offset());
+      if (mark.entering() && width > 1 && index >= width / 2) {
+        return column;
+      }
+      var paint =
+          index % (mark.on() + mark.off()) < mark.on() ? Optional.of(mark.paint()) : column.paint();
+      if (mark.entering()) {
+        return column.marked(column.rise(), paint);
+      }
+      return column.marked(mark.up(), paint);
+    }
+
+    /// Stop opening the exterior at the last walk on each side. A verge beyond it keeps its rise.
+    private boolean insideCrossing(long offset) {
+      long first = Long.MAX_VALUE;
+      long last = Long.MIN_VALUE;
+      for (var strip : strips) {
+        if (strip.use() != Use.EDGE) {
+          first = Math.min(first, strip.offset());
+          last = Math.max(last, strip.offset() + strip.width() - 1);
+        }
+      }
+      return offset >= first && offset <= last;
+    }
+
+    private long index(long offset) {
+      long before = 0;
+      for (var strip : strips) {
+        if (strip.use() == travel) {
+          if (offset < strip.offset() + strip.width()) {
+            long index = before + offset - strip.offset();
+            return fromRight ? width - index - 1 : index;
+          }
+          before += strip.width();
+        }
+      }
+      throw new IllegalArgumentException("Missing travel offset " + offset + ".");
+    }
+  }
+}
