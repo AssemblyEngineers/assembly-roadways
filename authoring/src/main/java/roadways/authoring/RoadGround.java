@@ -4,6 +4,7 @@ import earthworks.authoring.NaturalGround;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import org.assemblyengine.authoring.api.Job;
 import org.assemblyengine.authoring.api.Problem;
@@ -26,6 +27,7 @@ final class RoadGround {
   private long fill;
   private long cut;
   private long replaced;
+  private Position unsupportedPin;
 
   RoadGround(Problem problem, RoadHistory history, long maxFill, long maxCut) {
     this.problem = problem;
@@ -49,6 +51,10 @@ final class RoadGround {
 
   long replaced() {
     return replaced;
+  }
+
+  Optional<Position> unsupportedPin() {
+    return Optional.ofNullable(unsupportedPin);
   }
 
   /// A station keeps its original survey across a build, even where the earthwork has filled
@@ -100,7 +106,18 @@ final class RoadGround {
         cut += bearing - pin;
         // The road itself takes the ground through its highest layer, including a step or raise.
         replaced += Math.min(bearing, column.top()) - pin;
+        checkSupport(new Position(at.x(), pin, at.z()));
       }
+    }
+  }
+
+  /// A surface can hide a cavity. Keep the first gap recorded in the original column and also check
+  /// the capture in case the road lost support after its first survey.
+  private void checkSupport(Position pin) {
+    if (unsupportedPin == null
+        && (!RoadLanes.bearing(history.firstBlock(pin))
+            || !RoadLanes.bearing(history.captured(pin)))) {
+      unsupportedPin = pin;
     }
   }
 

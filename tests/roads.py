@@ -230,6 +230,35 @@ class Roads(unittest.TestCase):
         self.build(self.plan())
         self.assertEqual(first, self.solve())
 
+    def test_flush_deck_over_a_cavity_needs_a_support_check(self):
+        for length in (1, 8):
+            with self.subTest(length=length):
+                self.setUp()
+                self.road([[12, 64, 20], [19, 64, 20]], 1, "std_path")
+                capture = self.capture()
+                for x in range(12, 12 + length):
+                    put(capture, (x, 63, 20), "air")
+                self.save(capture)
+                first = self.solve()
+                self.assertIn("Fill 0 blocks. Cut 8 blocks, all replaced by the deck.", first)
+                self.assertIn("Check support below the deck at (12, 63, 20). Fill any gap there or move the road.",
+                              first)
+                self.assertNotIn("No earthwork needed.", first)
+                self.build(self.plan())
+                self.assertEqual(first, self.solve())
+
+    def test_lost_support_under_a_built_road_is_visible_on_the_next_solve(self):
+        self.road([[12, 64, 20], [19, 64, 20]], 3, "std_path")
+        self.assertIn("No earthwork needed.", self.solve())
+        self.build(self.plan())
+        capture = self.capture()
+        put(capture, (14, 63, 19), "air")
+        self.save(capture)
+        summary = self.solve()
+        self.assertIn("Check support below the deck at (14, 63, 19).", summary)
+        self.assertNotIn("No earthwork needed.", summary)
+        self.assertEqual(summary, self.solve())
+
     def test_deck_one_block_above_ground_already_has_support(self):
         self.road([[12, 65, 20], [19, 65, 20]], 1, "std_path")
         first = self.solve()
