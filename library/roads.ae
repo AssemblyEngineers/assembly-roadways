@@ -1,0 +1,70 @@
+# Roadways road types, version 1.
+road_type std_path {
+  max_grade = 1/3
+  strips = [
+    { name = path use = walk paint = surface }
+  ]
+}
+
+road_type std_lane {
+  min_radius = 4
+  strips = [
+    { name = left use = edge width = 1 paint = edge },
+    { name = lanes use = drive paint = asphalt },
+    { name = right use = edge width = 1 paint = edge }
+  ]
+}
+
+road_type std_street {
+  rank = 2
+  min_radius = 6
+  max_grade = 1/8
+  strips = [
+    { name = walk_left use = walk width = 2 up = 1 paint = sidewalk },
+    { name = curb_left use = edge width = 1 paint = curb },
+    { name = lanes use = drive paint = asphalt },
+    { name = curb_right use = edge width = 1 paint = curb },
+    { name = walk_right use = walk width = 2 up = 1 paint = sidewalk }
+  ]
+  lines = [
+    { on_strip = lanes at = 1/2 paint = line on = 3 off = 3 }
+  ]
+}
+
+road_type std_avenue {
+  rank = 3
+  min_radius = 12
+  max_grade = 1/10
+  strips = [
+    { name = walk_left use = walk width = 2 up = 1 paint = sidewalk },
+    { name = west use = drive width = 7 paint = asphalt },
+    { name = median use = edge width = 3 up = 1 paint = planter },
+    { name = east use = drive paint = asphalt },
+    { name = walk_right use = walk width = 2 up = 1 paint = sidewalk }
+  ]
+}
+
+road_type std_freeway {
+  rank = 4
+  min_radius = 48
+  max_grade = 1/16
+  strips = [
+    { name = shoulder_left use = edge width = 1 paint = edge },
+    { name = lanes use = drive paint = asphalt },
+    { name = shoulder_right use = edge width = 1 paint = edge }
+  ]
+  lines = [
+    { on_strip = lanes at = 1/2 paint = line on = 4 off = 6 }
+  ]
+}
+
+road_type std_ramp {
+  rank = 3
+  min_radius = 16
+  max_grade = 2/25
+  strips = [
+    { name = left use = edge width = 1 paint = edge },
+    { name = lanes use = drive paint = asphalt },
+    { name = right use = edge width = 1 paint = edge }
+  ]
+}

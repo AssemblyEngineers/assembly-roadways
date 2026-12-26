@@ -26,6 +26,16 @@ class ComponentJarTest {
   }
 
   @Test
+  void libraryIsAvailableToTheHostAlongsideTheNestedJars() throws IOException {
+    try (var jar = new JarFile(component.toFile())) {
+      String root = "META-INF/assembly/library/";
+      assertNotNull(jar.getJarEntry(root + "library.json"));
+      assertNotNull(jar.getJarEntry(root + "roads.ae"));
+      assertNotNull(jar.getJarEntry(root + "data/kits/plain.aekit"));
+    }
+  }
+
+  @Test
   void onlyEngineClassesAreOnTheOuterClasspath() throws IOException {
     try (var jar = new JarFile(component.toFile())) {
       assertNotNull(jar.getJarEntry("component.json"));

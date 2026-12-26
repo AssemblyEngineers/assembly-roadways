@@ -134,6 +134,7 @@ def studioJar = project(':studio').tasks.named('jar', Jar).flatMap { it.archiveF
 def componentContents = engine.copySpec {
     from engine.sourceSets.main.output
     from rootProject.file('component.json')
+    from(rootProject.file('library')) { into 'META-INF/assembly/library' }
     from(authoringJar) { into 'META-INF/assembly' }
     from(studioJar) { into 'META-INF/assembly' }
 }

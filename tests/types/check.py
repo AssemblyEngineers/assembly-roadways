@@ -12,6 +12,22 @@ from threading import Timer
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def check_library(site):
+    """Check the installed library against the sources and the published type examples."""
+    lock = json.loads((site / "ae.lock").read_text(encoding="utf-8"))
+    digest = lock["libraries"]["roadways"].removeprefix("sha256:")
+    installed = site / ".ae/libraries" / digest
+    sources = ROOT / "library"
+    for path in ("library.json", "roads.ae", "data/kits/plain.aekit"):
+        if (installed / path).read_bytes() != (sources / path).read_bytes():
+            raise AssertionError(f"The locked Roadways library differs at {path}")
+
+    definitions = (installed / "roads.ae").read_text(encoding="utf-8")
+    published = example("Type examples").split("road_type towpath", 1)[0]
+    if definitions != "# Roadways road types, version 1.\n" + published.rstrip() + "\n":
+        raise AssertionError("The installed road types differ from docs/types.md")
+
+
 def example(heading):
     page = (ROOT / "docs/types.md").read_text(encoding="utf-8")
     section = page.split(f"## {heading}\n", 1)[1]
@@ -180,6 +196,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="roadways-types-") as directory:
         site = Path(directory)
         prepare(args.site, site)
+        check_library(site)
         plan(args, site)
         crossing(site)
         inspect(args.ae, site)

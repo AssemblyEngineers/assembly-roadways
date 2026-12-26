@@ -186,8 +186,8 @@ and hashes, the Java executables and the vanilla pack against the installation r
 ## Offline checks
 
 Run `./gradlew --max-workers=4 fixtureSite` to install a fresh site in `build/fixture`.
-It includes the three components, the vanilla physics pack, Urban Infrastructure's type
-library, a flat synthetic capture and the test-only marker component. Installation plans
+It includes the three components, the vanilla physics pack, the Urban Infrastructure and
+Roadways libraries, a flat synthetic capture and the test-only marker component. Installation plans
 the empty site first, then enables the marker component and adds `first.ae` and `second.ae`.
 The tests solve on private copies. For an empty design, copy just `site.ae`, `ae.lock` and
 the required `.ae` directories into a separate site.
@@ -270,6 +270,35 @@ To select another installed site and its captures, set `SITE` to its absolute pa
 python3 tests/types/check.py --ae "$AE_RUNTIME/ae" --site "$SITE" \
   --registry "$REGISTRY_ID" --snapshot "$SNAPSHOT_ID"
 ```
+
+## Copy a road type
+
+Installing Roadways locks its version 1 library. A road can name any of the six types
+in [roads.ae](library/roads.ae). Leave `kit` out to use
+[`roadways:kits/plain.aekit`](library/data/kits/plain.aekit). A kit must supply every
+role the type uses, including its step and railing, even on a level road.
+
+To make a street with a solid line, copy just the `road_type std_street` block into
+`market.ae` in your site. Rename it `road_type market` and change `off = 3` to
+`off = 0` in its `lines` record. Point the road at your copy.
+
+```ae
+road market_street {
+  line = [[8, 64, 16], [72, 64, 16]]
+  width = 13
+  type = market
+}
+```
+
+The [type examples](docs/types.md#type-examples) give widths, minimum radii and maximum
+grades. The freeway's radius of 48 and grade of 1/16 and the ramp's grade of 2/25 come
+from Fynn's Fabricator criteria. The other numbers are starting points. Tune the strips,
+markings and limits in your copy. A road's width must be odd and leave at least one block
+for a strip that omits its width.
+
+To change the blocks, copy the plain kit to `data/kits/market.aekit`, edit its roles
+and add `kit = "kits/market.aekit"` to the road. Use block IDs distinct from the
+site's natural ground so Earthworks can tell built blocks from terrain.
 
 ## Proof terrain
 

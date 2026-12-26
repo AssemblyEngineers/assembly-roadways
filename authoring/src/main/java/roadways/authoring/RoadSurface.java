@@ -1,0 +1,166 @@
+package roadways.authoring;
+
+import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.assemblyengine.authoring.api.StopSubject;
+import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.Member;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
+import org.assemblyengine.extension.api.RecordValue;
+import org.assemblyengine.extension.api.kit.Kit;
+import org.assemblyengine.extension.api.space.BlockState;
+import org.assemblyengine.extension.api.space.Position;
+import roadways.authoring.RoadDeck.Column;
+import roadways.authoring.RoadDeck.Refusal;
+import roadways.authoring.RoadDeck.Strip;
+
+/// Resolves the road's kit against its type and paints a laid deck, before meetings and carriers.
+public final class RoadSurface {
+  /// The road's optional kit, including the registered default when omitted.
+  public static final Member KIT = Member.optional(Member.kitFile(new Name("kit")));
+
+  private static final Name LINES = new Name("lines");
+  private static final Name ON_STRIP = new Name("on_strip");
+  private static final Name AT = new Name("at");
+  private static final Name PAINT = new Name("paint");
+  private static final Name ON = new Name("on");
+  private static final Name OFF = new Name("off");
+  private static final Name RAILING = new Name("railing");
+
+  /// One block of a strip, marking or step, in the state the kit gives it.
+  public record Cell(Position at, Name role, BlockState block) {}
+
+  private record Mark(Name paint, long on, long off) {
+    /// A period longer than the station index is still in its first run or gap.
+    boolean covers(int station) {
+      if (station < on) {
+        return true;
+      }
+      return off <= station - on && station % (on + off) < on;
+    }
+  }
+
+  private final RoadDeck deck;
+  private final Kit kit;
+  private final Position start;
+  private final Map<Long, List<Mark>> marks = new HashMap<>();
+
+  private RoadSurface(Element road, RoadDeck deck) {
+    this.deck = deck;
+    kit = road.kitOrDefault(KIT);
+    start = deck.corners().getFirst();
+  }
+
+  /// Paint in deck order, bottom up within each column. Check the deck against the site before
+  /// expanding its raised strips. A carrier can place railings once it knows the hanging spans.
+  ///
+  /// @throws Refusal for an invalid marking or any missing role, even one this line does not draw
+  public static List<Cell> paint(Element road, Element type, RoadDeck deck) {
+    var surface = new RoadSurface(road, deck);
+    surface.resolve(type);
+    return surface.cells();
+  }
+
+  /// Resolve every role before laying the first column, including hidden and unused markings.
+  private void resolve(Element type) {
+    var strips = new HashMap<Name, Strip>();
+    for (Strip strip : deck.strips()) {
+      require(strip.paint());
+      strips.put(strip.name(), strip);
+    }
+    require(deck.stepRole());
+    require(type.has(RAILING) ? type.name(RAILING) : RAILING);
+
+    if (type.has(LINES)) {
+      for (int i = 0; i < type.count(LINES); i++) {
+        RecordValue row = type.record(LINES, i);
+        mark(type, i, row, strips.get(row.name(ON_STRIP)));
+      }
+    }
+  }
+
+  private void require(Name role) {
+    if (!kit.hasRole(role)) {
+      throw new Refusal(
+          new StopSubject(deck.name(), KIT.name()),
+          start,
+          "The kit " + kit.name().text() + " lacks the role " + role.text() + ".");
+    }
+  }
+
+  /// Store the markings by walked offset. Each offset belongs to exactly one strip.
+  private void mark(Element type, int index, RecordValue row, Strip strip) {
+    if (strip == null) {
+      throw invalid(type, index, ON_STRIP, "Unknown strip " + row.name(ON_STRIP).text() + ".");
+    }
+    Rational at = row.number(AT);
+    if (at.numerator() < 0 || at.numerator() > at.denominator()) {
+      throw invalid(type, index, AT, "The fraction at must be between 0 and 1.");
+    }
+    long on = row.has(ON) ? row.integer(ON) : 1;
+    long off = row.has(OFF) ? row.integer(OFF) : 0;
+    if (on < 1) {
+      throw invalid(type, index, ON, "The painted length on must be at least 1.");
+    }
+    if (off < 0) {
+      throw invalid(type, index, OFF, "The gap length off must be at least 0.");
+    }
+
+    Name paint = row.name(PAINT);
+    require(paint);
+    long offset = strip.offset() + across(at, strip.width());
+    marks.computeIfAbsent(offset, _ -> new ArrayList<>()).add(new Mark(paint, on, off));
+  }
+
+  private Refusal invalid(Element type, int row, Name field, String reason) {
+    return new Refusal(
+        new StopSubject(type.name(), LINES, row, field),
+        start,
+        "Marking " + (row + 1) + " in lines. " + reason);
+  }
+
+  /// Multiply before rounding, with halves going right. A fraction can use all 64 bits.
+  private static long across(Rational at, long width) {
+    var denominator = BigInteger.valueOf(at.denominator());
+    return BigInteger.valueOf(at.numerator())
+        .multiply(BigInteger.valueOf(width - 1))
+        .add(denominator.shiftRight(1))
+        .divide(denominator)
+        .longValueExact();
+  }
+
+  private List<Cell> cells() {
+    var cells = new ArrayList<Cell>();
+    for (Column column : deck.columns()) {
+      Position at = column.at();
+      Strip strip = column.strip();
+      for (long up = 0; up < strip.up(); up++) {
+        var place = new Position(at.x(), at.y() + up, at.z());
+        cells.add(cell(place, strip.paint()));
+      }
+      var top = new Position(at.x(), at.y() + strip.up(), at.z());
+      cells.add(cell(top, visible(column)));
+      column.step().ifPresent(step -> cells.add(cell(step, deck.stepRole())));
+    }
+    return List.copyOf(cells);
+  }
+
+  /// The last active marking wins. The pattern counts stations even where an offset is absent.
+  private Name visible(Column column) {
+    Name role = column.strip().paint();
+    for (Mark mark : marks.getOrDefault(column.offset(), List.of())) {
+      if (mark.covers(column.station())) {
+        role = mark.paint();
+      }
+    }
+    return role;
+  }
+
+  private Cell cell(Position at, Name role) {
+    return new Cell(at, role, kit.role(role));
+  }
+}

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import org.assemblyengine.extension.api.Member;
 import org.assemblyengine.extension.api.MemberPresentation.ChoiceValue;
+import org.assemblyengine.extension.api.MemberPresentation.DataFileValue;
 import org.assemblyengine.extension.api.MemberPresentation.Declaration;
 import org.assemblyengine.extension.api.MemberPresentation.IntegerValue;
 import org.assemblyengine.extension.api.MemberPresentation.Kind;
@@ -66,6 +67,8 @@ class RoadDeclarationTest {
     assertEquals(
         Member.optional(Member.kitFile(new Name("kit"))),
         member(road.presentation(), "kit").member());
+    assertEquals(
+        new DataFileValue("roadways:kits/plain.aekit"), defaultOf(road.presentation(), "kit"));
     assertTrue(member(road.presentation(), "min_radius").facts().defaultValue().isEmpty());
     assertTrue(member(road.presentation(), "max_grade").facts().defaultValue().isEmpty());
   }

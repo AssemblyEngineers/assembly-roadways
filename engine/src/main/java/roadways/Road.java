@@ -93,6 +93,7 @@ final class Road implements Lowerer {
                         Declarations.SURFACE,
                         "Kit",
                         "Blocks for the type's roles. Leave out for the plain kit.")
+                    .defaultDataFile("roadways:kits/plain.aekit")
                     .build()),
         Declarations.minimumRadius(false),
         Declarations.maximumGrade(false),
