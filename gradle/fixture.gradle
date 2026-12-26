@@ -90,7 +90,14 @@ tasks.register('markedJunctionTest', Exec) {
     commandLine python + ['tests/marked.py', runtime, site.get().asFile,
                           layout.buildDirectory.dir('junctions').get().asFile]
 }
+tasks.register('roundaboutTest', Exec) {
+    group = 'verification'
+    description = 'Build roundabouts in private offline sites and draw their solved decks.'
+    dependsOn 'fixtureSite'
+    commandLine python + ['tests/roundabouts.py', runtime, site.get().asFile,
+                          layout.buildDirectory.dir('roundabouts').get().asFile]
+}
 tasks.check {
     dependsOn 'fixtureTests', 'fixtureTest', 'roadTest', 'taperTest', 'gridTest', 'junctionTest',
-        'markedJunctionTest'
+        'markedJunctionTest', 'roundaboutTest'
 }
