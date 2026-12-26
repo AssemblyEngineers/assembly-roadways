@@ -1225,6 +1225,17 @@ class RoadCheckTest {
   }
 
   @Test
+  void aSharedClimbUsesTheExtraStepForClearanceAndRejectsNonBearingPaint() {
+    crossing("side", 0, 0, 0, 64);
+    report("road");
+    parts.put(above(MIDDLE, 1), part(SpatialClass.SURFACE, "step", block("stone_slab")));
+    passes();
+
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "paving", block("torch")));
+    stopped("gap or the wrong surface", MIDDLE, "line");
+  }
+
+  @Test
   void aRaisedWinnerMustMeetThePeerApproachesInOneStep() {
     crossing("side", 0, 0, 0, 64);
     report("road");
