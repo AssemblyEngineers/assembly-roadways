@@ -118,8 +118,9 @@ to the distance from this pin to the highest occupied deck layer, plus
 `clear_over_road`. No pin belongs under a
 hanging or lost column. Use `Formation.Builder` and its canonical version selection.
 With a claim it writes version 3. Use `GroundHistory.addClaimsTo` on a temporary builder
-and select the claims belonging to this road before writing the formation. Retain the
-Earthworks holding and state, including properties. A held cell can have a different
+for the selected cells. Combine them with the keeper's retained claims from the catalog
+and ground record as described below. Retain the Earthworks holding and state,
+including properties. A held cell can have a different
 writer from its keeper. Clearing a cell also needs the appropriate clearance or opening.
 
 Slot names are the edge and walk strips, including a median, in name order. Points are
@@ -346,10 +347,14 @@ With no other entries the result is the exact output of `GroundHistory.encode`.
    bytes. Use the same check for a clear added after history processing.
    Require a capture covering the history and columns of new writes. Report missing
    capture or a size limit without dropping another road's history.
-6. Project the claims for this keeper, write AEFM and AEUI, then AERD. Update the
-   member row and the affected records. Encode and merge the history against that
-   exact AERD. Write the catalog with the new anchor and digest. Submit the whole
-   answer together.
+6. Determine the resulting holdings and originals before writing the formation.
+   `GroundHistory.encode` can first produce a temporary footprint bound to the
+   accepted anchor, or to an empty buffer on the first solve. Use only its
+   validated write positions and original states at this stage. Build the claims,
+   write AEFM and AEUI, then AERD. Encode the same finished history against the
+   exact new AERD and merge it. Verify that the positions and originals agree with
+   the temporary footprint. Update the member row and affected records. Write the
+   catalog with the new anchor and digest. Submit the whole answer together.
 
 ### Waiting cells and separate keepers
 
@@ -358,11 +363,50 @@ For each selected write in the encoded AEGS, find the claim from
 present. Otherwise keep the existing keeper and mark the entry dormant. A new
 write has its first keeper. A keeper survives until its saved write disappears
 from the encoded history or an explicit handover succeeds. A claim disappearing
-alone never releases the keeper. Keep untouched entries and their claims as they
-were. Only the current keeper publishes its claims, including any that it retains
-under another writer. For those untouched entries use its previous accepted
-claims, checking their originals against the saved runs. A new keeper uses the
-transferred holding and original. A dormant entry publishes no claim.
+alone never releases the keeper.
+
+Rebuild the current keeper's claims from the resulting records, including cells
+outside its selection. For each position whose keeper is this road, take the
+current AERG holding and the original state at that Y in the corresponding AEGS
+run. Use the new holding and original for a selected position and the latest
+accepted pair for a retained position. Publish 0 as held, 1 as giving back and
+3 as owed. A dormant entry publishes no claim. A different writer publishes no
+claim for the keeper's cell. A previous claim is a consistency check only where
+the same holding still applies. It cannot supply a new holding or prevent one.
+Check the resulting claims against the rules for both AERD and AEFM.
+
+### A new writer before restoration
+
+A kept dirt under its stone deck. It moved and accepted a restoration to dirt,
+but the plan has not run. The cell still shows A's stone. AERG has keeper A and
+holding 1. AEGS has original dirt, target dirt and witnessed stone. B now wins
+the cell and selects it for a brick placement. Earthworks retains the pending
+record because the capture still shows the witness. B checks the guard against
+stone and records brick. The new entry has keeper A, writer B and holding 0,
+with dirt still original. B emits the placement and no claim for that cell.
+
+Solve A again before planning. B's footprint now covers the position, so A
+excludes it from the selection. A withdraws its old restoration and replaces
+the giving-back claim with a held dirt claim in both detail and formation.
+Only B writes the cell. If A solved first, explicitly solve A again after B.
+An accepted store change alone need not stale A's earlier restoration. Check
+that no competing write or old restoration remains before planning.
+
+For a dormant example, A kept an owed leaf which fill covered. The accepted
+record has holding 4 and no claim. The fill clears and B covers the empty cell
+before A restores the leaf. Earthworks reactivates the owed record over air,
+and B's placement yields holding 0 with the original leaf. On A's next solve
+the cell stays outside its selection. A publishes a held leaf claim from the
+new record, even though it had no previous claim. B alone places the block.
+If a new write would discard an original that still waits under fill, stop
+before accepting it and name the cell. Preserve the waiting record until the
+capture lets Earthworks account for the original.
+
+These cases follow Earthworks' `SolveHistory.judgePendingRestorations` and
+`GroundHistory.addClaimsTo`. An accepted restoration is a proposed change,
+so the current capture decides whether the old block still stands.
+
+### Dormant originals and restoration order
 
 In Earthworks' `GroundHistoryExportTest`, a leaf that would decay is owed. Dirt
 fills the cell. The next solve leaves it alone and publishes no claim there.
@@ -488,13 +532,14 @@ same exact state. Drop the evidence when the capture confirms restoration or a n
 positive ownership answer verifies the successor's own write. When a different
 target is proposed, keep the evidence for its predecessor until the new capture
 confirms the change. A failed or unapplied plan can leave that predecessor standing.
-If there
-is no verified transfer, keep the old name in the design until the block has a
+If there is no verified transfer, keep the old name in the design until the block has a
 verified new builder or has been restored.
 
 The order of the first solve matters for custody, never for which road wins. Before
 planning, require the accepted footprints, writer and keeper to agree for every affected
-cell. Each solver compares its own claims and writes with the catalog. A road cannot
+cell. Each solver checks its proposed claims and writes against the resulting catalog.
+An earlier accepted claim or restoration can be superseded by another road's solve.
+A road cannot
 inspect another road's solution through peers. Where the winner has yet to supply
 its target, or the new keeper has yet to publish its claim,
 solve the named roads again in that order and inspect their resulting members before
