@@ -23,7 +23,8 @@ record JunctionOutlineMeeting(
       Position at,
       List<JunctionOutlineRoad> roads,
       long corner,
-      JunctionLimit limit) {
+      JunctionLimit limit,
+      JunctionRing ring) {
     Set<Position> contact =
         roads.size() == 1
             ? single(junction, at, roads.getFirst())
@@ -45,12 +46,12 @@ record JunctionOutlineMeeting(
     long exterior = 0;
     for (Position cell : contact) {
       limit.poll();
-      farthest = Math.max(farthest, JunctionOutline.distance(center, cell));
+      farthest = Math.max(farthest, distance(center, cell, ring));
     }
     var approaches = new ArrayList<Approach>();
     for (var road : roads) {
       limit.poll();
-      var approach = anchor(road, center, contact);
+      var approach = anchor(road, center, contact, ring);
       approaches.add(approach);
       exterior = Math.max(exterior, road.exterior());
       farthest = Math.max(farthest, approach.farthest);
@@ -75,19 +76,23 @@ record JunctionOutlineMeeting(
     return Set.of(stations.get(nearest));
   }
 
-  private static Approach anchor(JunctionOutlineRoad road, Position center, Set<Position> contact) {
+  private static long distance(Position center, Position at, JunctionRing ring) {
+    return ring == null ? JunctionOutline.distance(center, at) : ring.distance(center, at);
+  }
+
+  private static Approach anchor(
+      JunctionOutlineRoad road, Position center, Set<Position> contact, JunctionRing ring) {
     int anchor = road.nearest(center);
     int first = anchor;
     int last = anchor;
     var stations = road.deck().stations();
-    long farthest = JunctionOutline.distance(center, stations.get(anchor));
+    long farthest = distance(center, stations.get(anchor), ring);
     for (var at : contact) {
       var column = road.columns().get(at);
       if (column != null) {
         first = Math.min(first, column.station());
         last = Math.max(last, column.station());
-        farthest =
-            Math.max(farthest, JunctionOutline.distance(center, stations.get(column.station())));
+        farthest = Math.max(farthest, distance(center, stations.get(column.station()), ring));
       }
     }
     return new Approach(road, anchor, first, last, farthest);

@@ -13,7 +13,7 @@ import org.assemblyengine.extension.api.space.Position;
 import urban_infrastructure.Solved;
 
 /// The member-only markings and fittings. Their dimensions are measured in the walked band.
-record JunctionStyle(List<Mark> marks, List<Fitting> parts, int driveOn) {
+record JunctionStyle(List<Mark> marks, List<Fitting> parts, int driveOn, JunctionRing ring) {
   static final JunctionStyle EMPTY = new JunctionStyle(List.of(), List.of(), 0);
   private static final Name MARKS = new Name("marks");
   private static final Name PARTS = new Name("parts");
@@ -28,6 +28,14 @@ record JunctionStyle(List<Mark> marks, List<Fitting> parts, int driveOn) {
 
   /// A kit part on the near side, far side or both sides of an approach.
   record Fitting(Name part, int back, int side) {}
+
+  JunctionStyle(List<Mark> marks, List<Fitting> parts, int driveOn) {
+    this(marks, parts, driveOn, null);
+  }
+
+  boolean hasParts() {
+    return !parts.isEmpty() || ring != null && ring.centerPart().isPresent();
+  }
 
   /// Validate all fields and sums before narrowing station counts or allocating a band.
   static JunctionStyle read(Element type, Position at, Box site, IntSupplier driveOn) {
@@ -56,7 +64,8 @@ record JunctionStyle(List<Mark> marks, List<Fitting> parts, int driveOn) {
         parts.add(new Fitting(name, (int) back, choice(row, "side")));
       }
     }
-    return new JunctionStyle(List.copyOf(marks), List.copyOf(parts), driveOn.getAsInt());
+    var ring = JunctionRing.read(type, at);
+    return new JunctionStyle(List.copyOf(marks), List.copyOf(parts), driveOn.getAsInt(), ring);
   }
 
   private static Mark mark(Element type, Position at, long span, RecordValue row) {
