@@ -107,13 +107,24 @@ final class JunctionMouth {
     }
   }
 
-  /// Start at the ring and follow the selected side outward to an actual outside drive column. A
-  /// splitter stops at the outside edge of the outer bands.
+  /// An uneven median can divide one traffic half into several carriageways. Each needs its own
+  /// connection to both ends. A divider must itself be one piece.
   private boolean reaches(Set<Position> side) {
-    var pending = new ArrayDeque<Position>();
     if (side.isEmpty()) {
       return false;
     }
+    while (!side.isEmpty()) {
+      if (!component(side) || side == splitter && !side.isEmpty()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Follow one connected portion to the circulation and the road beyond the cut. A splitter stops
+  /// at the outside edge of the outer bands.
+  private boolean component(Set<Position> side) {
+    var pending = new ArrayDeque<Position>();
     pending.add(side.iterator().next());
     boolean inner = false;
     boolean outer = false;
@@ -130,6 +141,6 @@ final class JunctionMouth {
         }
       }
     }
-    return inner && outer && side.isEmpty();
+    return inner && outer;
   }
 }

@@ -408,7 +408,8 @@ final class JunctionOutlineFit {
       }
       checkStep(column, surface);
       if (layout != null && layout.lane(at) && surface.get(at).top() != center.y()) {
-        throw new JunctionRingLayout.NoFit("The circulating lane at " + at + " would step.");
+        throw JunctionOutline.stop(
+            junction, at, "The circulating lane must stay flush at " + at + ".");
       }
       if (surface.get(at).top() > site.max().y()) {
         throw fail(column.road(), at, "raises a step outside the site");
@@ -430,7 +431,9 @@ final class JunctionOutlineFit {
         if (rise > 1) {
           throw fail(column.road(), at, "makes a lane step of more than one block");
         }
-        if (rise == 1) {
+        // A one-block rise on the approach is within the travel limit. The circulation stays
+        // level, including where it meets a raised approach.
+        if (rise == 1 && (layout == null || !layout.lane(at))) {
           surface.put(at, column.withStep(new Position(at.x(), at.y() + up + 1, at.z())));
         }
       }

@@ -307,8 +307,9 @@ final class JunctionMouthCheck {
       reach(far, lanes, false);
     }
 
-    /// A divider or an original travel side must form one component from the inner to the outer
-    /// limit. A rounded extension can reach the same exit through the circulation alone.
+    /// A divider must stay in one piece. A median can divide a travel side into several paths, each
+    /// of which must reach the circulation and the road. A rounded extension can reach the same
+    /// exit through the circulation alone.
     private void reach(Set<Position> cells, Set<Position> lanes, boolean split) {
       if (cells.isEmpty()) {
         throw fail(arm.outside(), "The ring mouth has no drive lane on one side.");
@@ -316,7 +317,7 @@ final class JunctionMouthCheck {
       boolean joined = false;
       while (!cells.isEmpty()) {
         boolean through = component(cells, lanes, split);
-        if (joined && through) {
+        if (split && joined) {
           throw disconnected(split);
         }
         joined |= through;
