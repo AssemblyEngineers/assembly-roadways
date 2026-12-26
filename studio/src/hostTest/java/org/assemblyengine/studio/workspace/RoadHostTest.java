@@ -18,6 +18,8 @@ import org.assemblyengine.studio.ui.kit.PicturePicker;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /// Draw against the synthetic ground, choose the surface, then pass through preview and review.
 @Timeout(180)
@@ -134,7 +136,7 @@ class RoadHostTest {
             type = std_lane
           }
           """);
-      selectBend(window);
+      selectRoad(window, Path.of("bend.ae"));
       solve(window, true);
       window.await(
           () ->
@@ -149,7 +151,7 @@ class RoadHostTest {
                   .split("\\.")[0]);
     }
     try (var window = new RoadWindow(temporary, Theme.DARK, true)) {
-      selectBend(window);
+      selectRoad(window, Path.of("bend.ae"));
       window.await(
           () ->
               find(
@@ -163,13 +165,37 @@ class RoadHostTest {
     }
   }
 
-  private static void selectBend(RoadWindow window) throws Exception {
-    SwingUtilities.invokeAndWait(() -> window.view.editorPanel().open(Path.of("bend.ae")));
-    window.await(
-        () -> window.view.editorPanel().openDesignText(Path.of("bend.ae")).isPresent(), "the bend");
+  private static void selectRoad(RoadWindow window, Path file) throws Exception {
+    SwingUtilities.invokeAndWait(() -> window.view.editorPanel().open(file));
+    window.await(() -> window.view.editorPanel().openDesignText(file).isPresent(), "the road file");
     SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("road_1"));
     window.choose("Inspector", "view.inspector");
-    window.await(() -> window.view.unavailableReason(action("solve")) == null, "the selected bend");
+    window.await(() -> window.view.unavailableReason(action("solve")) == null, "the selected road");
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "-60, Fill 0 blocks. Cut 0 blocks. No earthwork needed.",
+    "-59, Fill 12 blocks. Cut 0 blocks. Needs an earthwork."
+  })
+  void reportsSupportInTheInspector(int height, String expected) throws Exception {
+    try (var window = new RoadWindow(temporary, Theme.DARK)) {
+      var file = Path.of("path.ae");
+      Files.writeString(
+          window.site.resolve(file),
+          "road road_1 { line = [[2, %d, 7], [13, %d, 7]] width = 1 type = std_path }\n"
+              .formatted(height, height));
+      selectRoad(window, file);
+      solve(window, true);
+      window.await(
+          () ->
+              find(
+                      window.view.elementInspector(),
+                      JTextArea.class,
+                      area -> area.getText().contains(expected))
+                  != null,
+          expected);
+    }
   }
 
   @Test
@@ -180,9 +206,12 @@ class RoadHostTest {
       window.await(
           () ->
               find(
-                      window.view,
+                      window.view.elementInspector(),
                       JTextArea.class,
-                      area -> area.getText().contains("Cut 84 blocks. Needs an earthwork."))
+                      area ->
+                          area.getText()
+                              .contains(
+                                  "Fill 0 blocks. Cut 84 blocks, all replaced by the deck. No earthwork needed."))
                   != null,
           "the original accepted report");
       var legacy = Files.createDirectories(window.site.resolve(".ae/stores/roadways"));
