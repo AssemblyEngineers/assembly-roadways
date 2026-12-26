@@ -5,6 +5,7 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
@@ -35,13 +36,22 @@ record RoadLine(
   static RoadLine read(Element road, Element type) {
     List<Position> corners = List.copyOf(road.positions(LINE));
     checkCorners(road.name(), corners);
-    List<Long> radii = radii(road, type, corners);
+    Position start = corners.getFirst();
+    long minimum = minimumRadius(type, start);
+    Rational grade = maximumGrade(type, start);
+    if (road.has(MIN_RADIUS)) {
+      minimum = minimumRadius(road, start);
+    }
+    if (road.has(MAX_GRADE)) {
+      grade = maximumGrade(road, start);
+    }
+    List<Long> radii = radii(road, minimum, corners);
     Line line = lay(road.name(), corners, radii);
     List<Position> walk = walk(road.name(), corners, radii, line);
     List<Integer> stations = locate(road.name(), corners, radii, walk);
 
     var result = new RoadLine(road.name(), corners, radii, line, walk, stations);
-    result.checkGrades(road, type);
+    result.checkGrades(grade);
     return result;
   }
 
@@ -94,17 +104,29 @@ record RoadLine(
     return Math.abs(a.x() - b.x()) + Math.abs(a.z() - b.z());
   }
 
-  /// Expand the optional inner radii to the full list that a walked line takes.
-  private static List<Long> radii(Element road, Element type, List<Position> corners) {
-    Element limits = road.has(MIN_RADIUS) ? road : type;
+  /// Validate the type's limits even if the road supplies its own.
+  private static long minimumRadius(Element limits, Position start) {
     long minimum = limits.has(MIN_RADIUS) ? limits.integer(MIN_RADIUS) : 0;
     if (minimum < 0 || minimum > MAX_RADIUS) {
       throw new Refusal(
           new StopSubject(limits.name(), MIN_RADIUS),
-          corners.getFirst(),
+          start,
           "min_radius must be between 0 and " + MAX_RADIUS + ", got " + minimum + ".");
     }
+    return minimum;
+  }
 
+  private static Rational maximumGrade(Element limits, Position start) {
+    Rational grade = limits.has(MAX_GRADE) ? limits.number(MAX_GRADE) : new Rational(1, 6);
+    if (grade.numerator() < 0) {
+      throw new Refusal(
+          new StopSubject(limits.name(), MAX_GRADE), start, "max_grade must be at least zero.");
+    }
+    return grade;
+  }
+
+  /// Expand the optional inner radii to the full list that a walked line takes.
+  private static List<Long> radii(Element road, long minimum, List<Position> corners) {
     boolean written = road.has(RADIUS);
     List<Long> inner = written ? road.integers(RADIUS) : List.of();
     if (written && inner.size() != corners.size() - 2) {
@@ -273,16 +295,7 @@ record RoadLine(
 
   /// Compare exact fractions on the drawn grade, before moving steps. The height difference and
   /// either cross product can exceed a signed long.
-  private void checkGrades(Element road, Element type) {
-    Element limits = road.has(MAX_GRADE) ? road : type;
-    Rational grade = limits.has(MAX_GRADE) ? limits.number(MAX_GRADE) : new Rational(1, 6);
-    if (grade.numerator() < 0) {
-      throw new Refusal(
-          new StopSubject(limits.name(), MAX_GRADE),
-          corners.getFirst(),
-          "max_grade must be at least zero.");
-    }
-
+  private void checkGrades(Rational grade) {
     for (int i = 1; i < corners.size(); i++) {
       Position from = corners.get(i - 1);
       Position to = corners.get(i);
@@ -292,7 +305,7 @@ record RoadLine(
       BigInteger allowed = BigInteger.valueOf(run).multiply(BigInteger.valueOf(grade.numerator()));
       if (actual.compareTo(allowed) > 0) {
         throw new Refusal(
-            new StopSubject(road.name(), LINE, i),
+            new StopSubject(road, LINE, i),
             between(from, to),
             "The line from corner "
                 + i
@@ -327,7 +340,7 @@ record RoadLine(
   }
 
   /// Place the steps once, using the same deck and corner stations as a carrier.
-  List<Position> place(SteppedHeights.Deck deck, long width) {
+  List<Position> place(SteppedHeights.Deck deck, long width, List<Position> plan) {
     int[] at = cornerStations.stream().mapToInt(Integer::intValue).toArray();
     long[] heights = SteppedHeights.place(walk, corners, at, List.of(deck), 1);
     if (heights == null) {
@@ -341,78 +354,137 @@ record RoadLine(
 
     var stations = new ArrayList<Position>(walk.size());
     for (int i = 0; i < walk.size(); i++) {
-      Position plan = walk.get(i);
-      var cell = new Position(plan.x(), heights[i], plan.z());
+      Position station = walk.get(i);
+      var cell = new Position(station.x(), heights[i], station.z());
       if (i > 0 && Math.abs(heights[i] - heights[i - 1]) > 1) {
         throw tooHigh(stations.getLast(), cell);
       }
       stations.add(cell);
     }
 
-    checkReturns(stations, width);
+    checkReturns(stations, width, plan);
     return List.copyOf(stations);
   }
 
-  /// An exact revisit at another height always conflicts. For nearby stations use the carrier's
-  /// one-pass rule. A bend may reverse x or z without returning over the road.
-  private void checkReturns(List<Position> stations, long width) {
+  /// A run ends where the line passes through a corner. Rounded corners belong to the same run.
+  private List<Integer> runEnds() {
+    var ends = new ArrayList<Integer>();
+    for (int i = 1; i < corners.size() - 1; i++) {
+      if (radii.get(i) == 0 || !turn(corners, i)) {
+        ends.add(i);
+      }
+    }
+    ends.add(corners.size() - 1);
+    return ends;
+  }
+
+  /// Check exact revisits even inside a single run. For the deck, only a column in the whole band
+  /// and in the bands of two non-neighboring runs can be covered twice.
+  private void checkReturns(List<Position> stations, long width, List<Position> plan) {
     if (corners.stream().allMatch(corner -> corner.y() == corners.getFirst().y())) {
       return;
     }
-    int[] turns = turnsThroughStation();
-    var buckets = new HashMap<Position, List<Integer>>();
-    for (int i = 0; i < stations.size(); i++) {
-      Position here = stations.get(i);
-      long x = Math.floorDiv(here.x(), width);
-      long z = Math.floorDiv(here.z(), width);
-      for (long bx = x - 1; bx <= x + 1; bx++) {
-        for (long bz = z - 1; bz <= z + 1; bz++) {
-          List<Integer> earlier = buckets.get(new Position(bx, 0, bz));
-          if (earlier != null) {
-            checkPass(stations, i, earlier, width, turns);
-          }
-        }
+
+    var center = new HashMap<Position, Long>();
+    for (int i = 0; i < walk.size(); i++) {
+      Position column = walk.get(i);
+      long height = stations.get(i).y();
+      Long earlier = center.putIfAbsent(column, height);
+      if (earlier != null && earlier != height) {
+        throw crossing(column, earlier, height);
       }
-      buckets.computeIfAbsent(new Position(x, 0, z), key -> new ArrayList<>()).add(i);
+    }
+
+    List<Integer> ends = runEnds();
+    if (ends.size() < 3) {
+      return;
+    }
+    var visits = new HashMap<Position, Visit>();
+    for (Position column : plan) {
+      visits.put(column, null);
+    }
+    int from = 0;
+    for (int run = 0; run < ends.size(); run++) {
+      int to = ends.get(run);
+      checkRun(stations, width, visits, run, from, to);
+      from = to;
     }
   }
 
-  /// Count actual changes in direction, excluding collinear corners that only change the grade.
-  private int[] turnsThroughStation() {
-    int[] turns = new int[walk.size()];
-    for (int i = 1; i < corners.size() - 1; i++) {
-      if (turn(corners, i)) {
-        turns[cornerStations.get(i)] = 1;
+  /// A run's square ends can extend past the whole deck. Use only the covered columns, with heights
+  /// taken from the nearest station of this run, including its two ends.
+  private void checkRun(
+      List<Position> stations, long width, Map<Position, Visit> visits, int run, int from, int to) {
+    List<Path.BandCell> band;
+    try {
+      var section = new Line(corners.subList(from, to + 1), radii.subList(from, to + 1));
+      band = section.cells(width);
+    } catch (IllegalArgumentException unfit) {
+      throw new Refusal(
+          new StopSubject(road, WIDTH),
+          between(corners.get(from), corners.get(to)),
+          "The width "
+              + width
+              + " cannot be laid on the run from corner "
+              + (from + 1)
+              + " to "
+              + (to + 1)
+              + ". "
+              + unfit.getMessage()
+              + ".");
+    }
+
+    var columns = new ArrayList<Position>();
+    for (Path.BandCell cell : band) {
+      if (visits.containsKey(cell.at())) {
+        columns.add(cell.at());
       }
     }
-    for (int i = 1; i < turns.length; i++) {
-      turns[i] += turns[i - 1];
+    List<Position> part = stations.subList(cornerStations.get(from), cornerStations.get(to) + 1);
+    int[] nearest = SteppedHeights.stationsOf(part, columns);
+    for (int i = 0; i < columns.size(); i++) {
+      Position column = columns.get(i);
+      long height = part.get(nearest[i]).y();
+      Visit first = visits.get(column);
+      if (first == null) {
+        visits.put(column, new Visit(run, height, null));
+      } else {
+        compareVisit(visits, column, first, run, height);
+      }
     }
-    return turns;
   }
 
-  /// A bucket is a width wide on both axes, so only this bucket and the eight around it matter.
-  private void checkPass(
-      List<Position> stations, int i, List<Integer> earlier, long width, int[] turns) {
-    Position here = stations.get(i);
-    for (int j : earlier) {
-      Position there = stations.get(j);
-      if (here.y() != there.y()
-          && Math.abs(here.x() - there.x()) <= width
-          && Math.abs(here.z() - there.z()) <= width
-          && (distance(here, there) == 0 || (i - j > 2 * width && turns[i - 1] - turns[j] > 1))) {
-        throw new Refusal(
-            new StopSubject(road, LINE),
-            between(there, here),
-            "The line returns within its width at another height between stations "
-                + j
-                + " and "
-                + i
-                + ", at "
-                + here
-                + ".");
+  /// Retain the first height and the first different height. A difference between adjacent runs is
+  /// normal at their shared corner. Any later run must agree with all non-neighbors.
+  private record Visit(int run, long height, Visit different) {}
+
+  private void compareVisit(
+      Map<Position, Visit> visits, Position column, Visit first, int run, long height) {
+    if (first.height() != height) {
+      if (run - first.run() > 1) {
+        throw crossing(column, first.height(), height);
       }
+      visits.put(column, new Visit(first.run(), first.height(), new Visit(run, height, null)));
+    } else if (first.different() != null && run - first.different().run() > 1) {
+      throw crossing(column, first.different().height(), height);
     }
+  }
+
+  private Refusal crossing(Position column, long earlier, long later) {
+    var a = new Position(column.x(), earlier, column.z());
+    var b = new Position(column.x(), later, column.z());
+    return new Refusal(
+        new StopSubject(road, LINE),
+        between(a, b),
+        "The line returns over itself at another height at ["
+            + column.x()
+            + ", "
+            + column.z()
+            + "], at heights "
+            + earlier
+            + " and "
+            + later
+            + ".");
   }
 
   Refusal tooHigh(Position from, Position to) {

@@ -170,6 +170,53 @@ final class RoadLimitsTest {
   }
 
   @Test
+  void overlappingEndsAtDifferentHeightsStopEvenOnAShortReturn() {
+    var line =
+        List.of(START, new Position(4, 64, 0), new Position(4, 65, 6), new Position(0, 65, 6));
+    var type = type(remainder("lane", 0));
+
+    Stop stop = refused(road(7, line), type, "line", "another height");
+    assertEquals(new Box(new Position(0, 64, 3), new Position(0, 65, 3)), stop.box());
+    assertEquals(5, RoadDeck.lay(road(5, line), type).width());
+  }
+
+  @Test
+  void nearbyEndsWithNoSharedColumnMayHaveDifferentHeights() {
+    var line =
+        List.of(
+            START,
+            new Position(24, 64, 0),
+            new Position(24, 64, 30),
+            new Position(-24, 64, 30),
+            new Position(-24, 64, 6),
+            new Position(-5, 67, 6));
+
+    var deck = RoadDeck.lay(road(7, line), type(remainder("lane", 0)));
+
+    assertEquals(List.of(0, 24, 54, 102, 126, 145), deck.cornerStations());
+    assertEquals(line.getLast(), deck.stations().getLast());
+  }
+
+  @Test
+  void aRoundedRunCannotVisitTheSameColumnAtTwoHeights() {
+    var line =
+        List.of(
+            START,
+            new Position(24, 64, 0),
+            new Position(24, 64, 24),
+            new Position(12, 64, 24),
+            new Position(12, 68, -12));
+
+    Stop stop =
+        refused(road(3, line, 3L, 3L, 3L), type(remainder("lane", 0)), "line", "another height");
+
+    assertEquals(12, stop.box().min().x());
+    assertEquals(0, stop.box().min().z());
+    assertEquals(stop.box().min().x(), stop.box().max().x());
+    assertEquals(stop.box().min().z(), stop.box().max().z());
+  }
+
+  @Test
   void aRoadCannotDoubleBackWithinItsWidthAtAnotherHeight() {
     var type = type(remainder("lane", 0));
     var near =
@@ -230,6 +277,26 @@ final class RoadLimitsTest {
             .allMatch(c -> c.step().orElseThrow().y() == 65));
     Stop stop = refused(road, type(low, tooHigh), "strips", "one block");
     assertEquals(new Name("up"), stop.subject().orElseThrow().field().orElseThrow());
+  }
+
+  @Test
+  void overridesCannotHideInvalidNumericLimitsOnTheType() {
+    var road =
+        road(
+            Map.of(
+                "line", STRAIGHT, "width", 3L, "min_radius", 0L, "max_grade", new Rational(1, 6)));
+    var strips = List.of(remainder("lane", 0));
+
+    Stop radius =
+        refused(road, type(Map.of("strips", strips, "min_radius", -1L)), "min_radius", "between");
+    Stop grade =
+        refused(
+            road,
+            type(Map.of("strips", strips, "max_grade", new Rational(-1, 3))),
+            "max_grade",
+            "zero");
+    assertEquals(new Name("custom"), radius.subject().orElseThrow().element());
+    assertEquals(new Name("custom"), grade.subject().orElseThrow().element());
   }
 
   @Test
