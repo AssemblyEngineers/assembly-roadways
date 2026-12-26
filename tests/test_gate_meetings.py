@@ -6,7 +6,7 @@ from pathlib import Path
 from struct import pack
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 from zlib import crc32
 
 from ae import ROAD_MEMBERS, ROAD_STORE, fingerprint, store_digest
@@ -222,13 +222,22 @@ class HeightTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             session = Session(Path(folder), Mock(), case, result, Mock())
             session.site = Path(folder)
+            session.server.target.return_value = ()
             session.finished = Mock(return_value={"path": "registry.json"})
             session.capture = Mock(return_value=flat())
             session.build = Mock()
-            with patch("gate_stop.run", side_effect=[[self.refusal("west")], [self.refusal("east")]]):
+            with patch("gate_stop.run", side_effect=[[self.refusal("west")], [self.refusal("east")]]) as run:
                 session.exercise()
+            session.finished.assert_called_once_with("fetch", "registry")
+            self.assertEqual(run.call_args_list, [
+                call(session.ae, session.site, "solve", name, "--component", "roadways",
+                     "--solver", "road", "--registry", "registry", "--snapshot", "source", expect=1)
+                for name in ("west", "east")
+            ])
             session.build.assert_not_called()
             self.assertEqual(list(result["stops"]["solves"]), ["west", "east"])
+            self.assertTrue(result["stops"]["unchanged_outputs"])
+            self.assertEqual({p.name for p in session.site.iterdir()}, {"west.ae", "east.ae"})
             self.assertEqual([], result["stops"]["comparison"]["differences"])
             self.assertEqual([], result["steps"])
 
