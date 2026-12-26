@@ -92,13 +92,7 @@ final class RoadSolver implements Solver {
         RoadWriter.write(
             road, deck, settings.bytes(), solved, formation, ground, writes, claims, slots);
     var accepted = RoadDetail.read(detail);
-    var expectedStations =
-        deck == null
-            ? new int[0]
-            : deck.cornerStations().stream().mapToInt(Integer::intValue).toArray();
-    if (!Arrays.equals(accepted.cornerStations(), expectedStations)) {
-      throw new IllegalArgumentException("The saved corner stations differ from the road.");
-    }
+    verifyCorners(deck, accepted);
     ground.verify(deck, accepted);
     var verified = RoadFiles.verify(accepted, solved, formation);
     var projection =
@@ -145,6 +139,17 @@ final class RoadSolver implements Solver {
         List.of(
             new SolvedMember(RoadDetail.SOLVED, solved),
             new SolvedMember(RoadDetail.FORMATION, formation)));
+  }
+
+  /// Compare the recorded turns with the stations of the original walk before checking its forms.
+  private static void verifyCorners(RoadDeck deck, RoadDetail accepted) {
+    var expectedStations =
+        deck == null
+            ? new int[0]
+            : deck.cornerStations().stream().mapToInt(Integer::intValue).toArray();
+    if (!Arrays.equals(accepted.cornerStations(), expectedStations)) {
+      throw new IllegalArgumentException("The saved corner stations differ from the road.");
+    }
   }
 
   private static Element type(Problem problem, List<Element> types) {
