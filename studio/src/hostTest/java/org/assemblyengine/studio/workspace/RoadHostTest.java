@@ -296,6 +296,15 @@ class RoadHostTest {
   @Test
   void opensAndCopiesTheSelectedTypeAndOffersAKitCopy() throws Exception {
     try (var window = new RoadWindow(temporary, Theme.DARK)) {
+      try (var libraries = Files.list(window.site.resolve(".ae/libraries"))) {
+        var locked =
+            libraries
+                .map(path -> path.resolve("roads.ae"))
+                .filter(Files::isRegularFile)
+                .findFirst()
+                .orElseThrow();
+        Files.createSymbolicLink(window.site.resolve("alias.ae"), window.site.relativize(locked));
+      }
       draw(window, true);
       window.choose("Save all", "file.save-all");
       window.await(() -> window.view.unavailableReason("checkpoint.save") == null, "saved source");
@@ -369,8 +378,15 @@ class RoadHostTest {
           "the checked design");
       SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("blocked"));
       window.choose("Inspector", "view.inspector");
+      var legacy = Files.createDirectories(window.site.resolve(".ae/stores/roadways"));
       window.choose("Solve", action("solve"));
-      window.await(() -> preview(window) != null, "solve preview");
+      window.await(() -> preview(window) != null, "the blocked solve preview");
+      SwingUtilities.invokeAndWait(() -> RoadWindow.key(preview(window), "ENTER"));
+      window.await(() -> legacyFailure(window), "the legacy store warning");
+      Files.delete(legacy);
+      window.choose("Solve", action("solve"));
+      window.await(
+          () -> preview(window) != null && !legacyFailure(window), "the retry without a warning");
       SwingUtilities.invokeAndWait(() -> RoadWindow.key(preview(window), "ENTER"));
       window.await(
           () ->
@@ -380,6 +396,7 @@ class RoadHostTest {
                       area -> area.getText().contains("below min_radius 4"))
                   != null,
           "the radius refusal");
+      assertFalse(edt(() -> legacyFailure(window)));
       window.await(() -> window.view.unavailableReason(action("solve")) == null, "retry available");
       window.choose("Solve", action("solve"));
       window.await(() -> preview(window) != null, "second preview");
@@ -395,6 +412,7 @@ class RoadHostTest {
                       area -> area.getText().contains("below min_radius 4"))
                   != null,
           "retained refusal");
+      assertFalse(edt(() -> legacyFailure(window)));
       window.click(namedButton(window, "Show stop"));
       window.await(
           () ->

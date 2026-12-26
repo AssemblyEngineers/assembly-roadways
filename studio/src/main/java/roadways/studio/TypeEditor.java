@@ -12,12 +12,14 @@ import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import org.assemblyengine.studio.api.ProposedEdits;
 import org.assemblyengine.studio.api.StudioContext;
+import org.assemblyengine.studio.api.Tokens;
 
 /// Opens the selected type inline. Changes go through Studio's guarded review. A locked source
 /// stays read-only, with a local copy and a change to this road offered in one review.
 @SuppressWarnings("serial")
 final class TypeEditor extends JPanel {
   private final RoadSelection road;
+  private final Tokens tokens;
   private final JTextArea source = new JTextArea(9, 16);
   private final JTextField name = new JTextField();
   private final JTextArea message = new JTextArea();
@@ -33,16 +35,13 @@ final class TypeEditor extends JPanel {
     this.road = road;
     edits = context.proposedEdits();
     var type = road.type();
-    var tokens = context.tokens();
+    tokens = context.tokens();
     setOpaque(false);
     add(chooser(), BorderLayout.NORTH);
     source.setText(type.block().source());
     source.setEditable(!type.shipped());
     source.setLineWrap(true);
     source.setWrapStyleWord(true);
-    source.setFont(tokens.type("code-small"));
-    source.setForeground(tokens.color("text-primary"));
-    source.setBackground(tokens.color("surface-editor"));
     source.setCaretPosition(0);
     source.getAccessibleContext().setAccessibleName("Road type " + type.block().name());
     add(new JScrollPane(source), BorderLayout.CENTER);
@@ -54,8 +53,6 @@ final class TypeEditor extends JPanel {
     message.setEditable(false);
     message.setLineWrap(true);
     message.setWrapStyleWord(true);
-    message.setFont(tokens.type("ui-body"));
-    message.setForeground(tokens.color("text-secondary"));
     controls.add(message, BorderLayout.NORTH);
     if (type.shipped()) {
       message.setText("Locked library. Copy this type under a new name for " + road.name() + ".");
@@ -77,6 +74,27 @@ final class TypeEditor extends JPanel {
     controls.add(buttons, BorderLayout.SOUTH);
     add(controls, BorderLayout.SOUTH);
     updateTypes(types);
+    refreshTheme();
+  }
+
+  /// The editor survives theme switches. Refresh its styling in place to preserve the draft.
+  void refreshTheme() {
+    var foreground = tokens.color("text-primary");
+    var background = tokens.color("surface-editor");
+    var body = tokens.type("ui-body");
+    source.setFont(tokens.type("code-small"));
+    source.setForeground(foreground);
+    source.setBackground(background);
+    source.setCaretColor(foreground);
+    name.setFont(body);
+    name.setForeground(foreground);
+    name.setBackground(background);
+    name.setCaretColor(foreground);
+    choices.setFont(body);
+    choices.setForeground(foreground);
+    choices.setBackground(background);
+    message.setFont(body);
+    message.setForeground(tokens.color("text-secondary"));
   }
 
   /// Studio's generic element picker includes other kinds. This list only offers road types.

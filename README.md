@@ -483,6 +483,10 @@ kit in Studio, where a locked kit offers a local copy. Solve previews the comman
 for the selected road. Review the proposed changes before accepting them. Solve stale
 asks Studio to solve every out-of-date element. Use Show stop to locate a refusal.
 
+Use ordinary design files for local types. Studio can read links inside the site
+and gives locked definitions precedence, but its file API cannot identify every
+link or show the original path. Keep linked aliases out of the design folders.
+
 The Inspector shows the strips from left to right, the effective limits and the
 accepted road's length and stretches. The last solve stays labeled when the road
 changes. Current results show the tightest curve and steepest climb. If the saved
