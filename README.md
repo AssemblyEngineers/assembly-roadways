@@ -512,7 +512,7 @@ from a private archive of the pinned commit. Ignored jars in the source checkout
 ```sh
 engine=/absolute/path/to/assembly-engine
 python3 -B tests/gate.py run --engine "$engine" --case markers
-python3 -B tests/gate.py run --engine "$engine" --case roads --leave-up
+python3 -B tests/gate.py run --engine "$engine" --case roads --leave-up --walk
 ```
 
 The gate rebuilds `fixtureSite` and uses a private copy with a fresh registry, snapshots
@@ -554,8 +554,11 @@ fail with a difference at `[15, -59, 15]` for markers or `[143, 65, 63]` for roa
 and still restore the world. The road result also records both job IDs and file hashes
 for each repeated solve, the measured surfaces and the settled plans.
 
-Add `--leave-up` to visit the final build in spectator mode. The command prints the
-address and camera positions. The result stays `rollback_pending` until you finish
+Use `--leave-up` to visit the final build in spectator mode. Add `--walk` to join
+in adventure mode instead. The gate checks the server's visitor mode before the
+first plan and records it in the result. A walk needs a retained build and cannot
+be combined with `--wrong`. The command prints the address and camera positions.
+Disconnect before cleanup. The result stays `rollback_pending` until you finish
 from the same checkout with the same runtime.
 
 For the road walk, start at the low end near `52 61 13` and follow the white line
