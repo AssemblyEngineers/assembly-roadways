@@ -239,6 +239,31 @@ class GridSurveyTest {
   }
 
   @Test
+  void remembersConfirmedSettingsWhenAnotherJobPreventsTheSurveyFromStarting() throws Exception {
+    onUi(() -> {
+      ask();
+      enter(0, "17");
+      enter(8, "district/streets.ae");
+      var other = context.jobs().start(Jobs.Request.forElement("grade", "hill"));
+      try {
+        assertThrows(IllegalStateException.class, context::confirmQuestion);
+        assertTrue(context.openQuestion().isEmpty());
+        assertTrue(context.startedSurveys().isEmpty());
+      } finally {
+        other.close();
+      }
+
+      ask();
+      assertEquals("17", fields().getFirst().getText());
+      assertEquals("district/streets.ae", fields().getLast().getText());
+      context.confirmQuestion();
+      var request = context.startedSurveys().getFirst().request();
+      assertEquals("17", request.settings().get("spacing_x"));
+      assertEquals("district/streets.ae", request.path());
+    });
+  }
+
+  @Test
   void aSolveBlocksBothAnOpenQuestionAndANewOne() throws Exception {
     onUi(() ->
         context.select(

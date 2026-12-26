@@ -59,9 +59,9 @@ final class GridSurvey implements Registration {
 
   private void start(GridQuestion draft) {
     if (closed || unavailable.get().isPresent()) return;
-    var request = draft.request();
-    var job = context.jobs().startSurvey(request);
-    last = request;
+    // Studio has closed the confirmed question even if it now refuses to start the survey.
+    last = draft.request();
+    var job = context.jobs().startSurvey(last);
     active = job;
     job.follow(update -> updated(job, update));
     updated(job, job.current());
