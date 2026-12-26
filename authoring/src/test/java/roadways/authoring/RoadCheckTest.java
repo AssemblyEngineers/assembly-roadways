@@ -63,6 +63,7 @@ class RoadCheckTest {
   private int width = 1;
   private boolean remove;
   private Position missing;
+  private Set<Position> unknown = Set.of();
   private Position data;
   private long clearHeight = 4;
   private LoweredCell middleAfterLowering;
@@ -490,6 +491,70 @@ class RoadCheckTest {
   }
 
   @Test
+  void oneUnknownNeighborCannotWetAnOtherwiseDrySlabAtTheCaptureEdge() {
+    var at = new Position(2, 64, 0);
+    corners = List.of(new Position(1, 64, 0), new Position(3, 64, 0));
+    parts.clear();
+    parts.put(corners.getFirst(), PAVING);
+    parts.put(corners.getLast(), PAVING);
+    var slab =
+        new BlockState("minecraft:stone_slab", Map.of("type", "bottom", "waterlogged", "false"));
+    parts.put(at, part(SpatialClass.SURFACE, "paving", slab));
+    capture.put(at, block("dirt"));
+    capture.put(above(at, -1), block("stone"));
+    missing = new Position(2, 64, -1);
+    passes();
+
+    capture.put(new Position(2, 64, 1), WATER);
+    stopped("capture is missing", missing, "line");
+
+    capture.put(above(at, -1), AIR);
+    passes();
+  }
+
+  @Test
+  void onlyUnknownSidesThatCanSupplyASecondSourceNeedEvidence() {
+    placeSlabBetweenSources();
+    var north = new Position(2, 64, 6);
+    var south = new Position(2, 64, 8);
+    unknown = Set.of(north, south);
+    stopped("capture is missing", north, "line");
+
+    capture.put(above(MIDDLE, -1), AIR);
+    passes();
+
+    capture.put(above(MIDDLE, -1), block("stone"));
+    var stairs =
+        new BlockState(
+            "minecraft:stone_stairs",
+            Map.of(
+                "facing", "north", "half", "bottom", "shape", "straight", "waterlogged", "false"));
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "paving", stairs));
+    passes();
+  }
+
+  @Test
+  void actualSourcesTakePrecedenceOverAnUnknownSide() {
+    placeSlabBetweenSources();
+    parts.remove(START);
+    corners = List.of(MIDDLE, END);
+    var north = new Position(2, 64, 6);
+    capture.put(north, AIR);
+    capture.put(START, WATER);
+    unknown = Set.of(north);
+    stopped("form a source", MIDDLE, "kit");
+
+    unknown = Set.of(above(MIDDLE, -1));
+    stopped("capture is missing", above(MIDDLE, -1), "line");
+  }
+
+  @Test
+  void anUnknownPlacementStillStopsEvenWithoutPossibleSources() {
+    missing = MIDDLE;
+    stopped("capture is missing", MIDDLE, "line");
+  }
+
+  @Test
   void unchangedDrySlabsAreOutsideTheChangesAndMissingNeighborsStopTheCheck() {
     placeSlabBetweenSources();
     capture.put(MIDDLE, parts.get(MIDDLE).content());
@@ -775,7 +840,7 @@ class RoadCheckTest {
           var at = new Position((int) args[0], (int) args[1], (int) args[2]);
           return switch (method.getName()) {
             case "blockState" -> {
-              if (at.equals(missing)) {
+              if (at.equals(missing) || unknown.contains(at)) {
                 throw new IllegalStateException("Unknown cell");
               }
               yield capture.getOrDefault(at, AIR);

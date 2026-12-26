@@ -39,6 +39,10 @@ final class RoadWater {
     return (openHalves(target, towardSource) & openHalves(source, opposite(towardSource))) != 0;
   }
 
+  static boolean openFace(BlockState state, String direction) {
+    return openHalves(state, direction) != 0;
+  }
+
   private static int openHalves(BlockState state, String face) {
     var id = state.block();
     if (id.endsWith("_slab")) {

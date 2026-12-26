@@ -319,36 +319,54 @@ final class RoadCheck {
     }
   }
 
-  /// Evaluate all neighbors in the finished road, including clears and planned sources. A single
-  /// flowing neighbor cannot form a source. The support below matters only with two open sides.
+  /// Count the known sources and the unknown open sides that could still supply one. An unknown
+  /// neighbor matters only if two sides could feed the cell and the ground below permits it.
   private boolean sourceStop(Position at, BlockState target) {
     int sources = 0;
+    int unknown = 0;
+    Position firstUnknown = null;
     for (var direction : DIRECTIONS) {
+      if (!RoadWater.openFace(target, direction.name())) {
+        continue;
+      }
       var neighbor = new Position(at.x() + direction.dx(), at.y(), at.z() + direction.dz());
       var state = finished(neighbor);
       if (state == null) {
-        return true;
-      }
-      if ("0".equals(waterLevel(state)) && RoadWater.letsWaterIn(target, state, direction.name())) {
+        unknown++;
+        if (firstUnknown == null) {
+          firstUnknown = neighbor;
+        }
+      } else if ("0".equals(waterLevel(state))
+          && RoadWater.letsWaterIn(target, state, direction.name())) {
         sources++;
       }
       if (sources == 2) {
-        var below = finished(new Position(at.x(), at.y() - 1, at.z()));
-        if (below == null) {
-          return true;
-        }
-        if (!RoadWater.supportsSource(below)) {
-          return false;
-        }
-        stop(
-            at,
-            KIT,
-            "Water would form a source here between neighboring sources. "
-                + "Use a full block or move the line away from the water.");
-        return true;
+        break;
       }
     }
-    return false;
+    if (sources + unknown < 2) {
+      return false;
+    }
+
+    var support = new Position(at.x(), at.y() - 1, at.z());
+    var below = finished(support);
+    if (below == null) {
+      missingCapture(support);
+      return true;
+    }
+    if (!RoadWater.supportsSource(below)) {
+      return false;
+    }
+    if (sources < 2) {
+      missingCapture(firstUnknown);
+      return true;
+    }
+    stop(
+        at,
+        KIT,
+        "Water would form a source here between neighboring sources. "
+            + "Use a full block or move the line away from the water.");
+    return true;
   }
 
   private record Direction(String name, int dx, int dz) {}
@@ -362,7 +380,7 @@ final class RoadCheck {
 
   private BlockState finished(Position at) {
     var lowered = cells.get(at);
-    return lowered == null ? captured(at) : lowered.state();
+    return lowered == null ? observe(at) : lowered.state();
   }
 
   static String waterLevel(BlockState state) {
@@ -394,18 +412,31 @@ final class RoadCheck {
 
   /// Unknown cells cannot establish either a safe replacement or clear space.
   private BlockState captured(Position at) {
+    var state = observe(at);
+    if (state == null) {
+      missingCapture(at);
+    }
+    return state;
+  }
+
+  /// Record the Engine's observation even when the cell is outside the capture. The water check can
+  /// decide whether an unknown neighbor matters after it has read the other sides.
+  private BlockState observe(Position at) {
     try {
       return problem
           .world()
           .blockState(Math.toIntExact(at.x()), Math.toIntExact(at.y()), Math.toIntExact(at.z()));
     } catch (IllegalStateException | ArithmeticException missing) {
-      stop(
-          at,
-          LINE,
-          "The capture is missing a block needed to check the road. "
-              + "Capture the full road and its clear height, then solve again.");
       return null;
     }
+  }
+
+  private void missingCapture(Position at) {
+    stop(
+        at,
+        LINE,
+        "The capture is missing a block needed to check the road. "
+            + "Capture the road, its clear height and the neighboring cells, then solve again.");
   }
 
   private void stop(Position at, Name member, String reason) {
