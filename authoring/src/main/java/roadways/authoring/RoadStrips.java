@@ -1,0 +1,126 @@
+package roadways.authoring;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import org.assemblyengine.authoring.api.StopSubject;
+import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.RecordValue;
+import org.assemblyengine.extension.api.space.Position;
+import roadways.authoring.RoadDeck.Refusal;
+import roadways.authoring.RoadDeck.Strip;
+import roadways.authoring.RoadDeck.Use;
+
+/// Allocates the road's odd width across the type's strips, without expanding wide strips into
+/// individual offsets.
+final class RoadStrips {
+  private static final Name STRIPS = new Name("strips");
+  private static final Name WIDTH = new Name("width");
+  private static final Name NAME = new Name("name");
+  private static final Name UP = new Name("up");
+  private static final Name PAINT = new Name("paint");
+  private static final Name USE = new Name("use");
+
+  private RoadStrips() {}
+
+  /// Count the fixed widths first. Subtracting from the width of the road avoids overflow even for
+  /// a strip that asks for the largest integer.
+  static List<Strip> read(Element road, Element type, Position start) {
+    long width = road.integer(WIDTH);
+    var subject = new StopSubject(road.name(), WIDTH);
+    if (width < 1 || width % 2 == 0 || width / 2 > RoadLine.MAX_RADIUS) {
+      throw new Refusal(
+          subject,
+          start,
+          "The width must be odd, at least 1 and within the walked band's reach. Got "
+              + width
+              + ".");
+    }
+
+    int count = type.count(STRIPS);
+    if (count == 0) {
+      throw new Refusal(
+          new StopSubject(type.name(), STRIPS),
+          start,
+          "The road type needs at least one strip in strips.");
+    }
+
+    long remainder = width;
+    int flexible = -1;
+    var names = new HashSet<Name>();
+    for (int i = 0; i < count; i++) {
+      RecordValue row = type.record(STRIPS, i);
+      Name name = row.name(NAME);
+      if (!names.add(name)) {
+        throw invalid(type, start, i, NAME, "The strip name " + name.text() + " occurs twice.");
+      }
+      if (!row.has(WIDTH)) {
+        if (flexible >= 0) {
+          throw invalid(type, start, i, WIDTH, "Only one strip may omit its width.");
+        }
+        flexible = i;
+        continue;
+      }
+
+      long fixed = row.integer(WIDTH);
+      if (fixed < 1) {
+        throw invalid(
+            type, start, i, WIDTH, "The width of strip " + name.text() + " must be positive.");
+      }
+      if (fixed > remainder) {
+        throw new Refusal(
+            subject,
+            start,
+            "The road's width of " + width + " cannot fit strip " + name.text() + ".");
+      }
+      remainder -= fixed;
+    }
+    if (flexible >= 0 && remainder == 0) {
+      Name name = type.record(STRIPS, flexible).name(NAME);
+      throw new Refusal(
+          subject, start, "The road's width leaves no room for strip " + name.text() + ".");
+    }
+    if (flexible < 0 && remainder != 0) {
+      throw new Refusal(
+          subject,
+          start,
+          "The road's width of "
+              + width
+              + " exceeds the fixed strips' width of "
+              + (width - remainder)
+              + ".");
+    }
+    return allocate(type, start, width, remainder);
+  }
+
+  /// The left edge starts at the most negative offset. Advance by each strip's full width.
+  private static List<Strip> allocate(Element type, Position start, long width, long remainder) {
+    var strips = new ArrayList<Strip>();
+    long offset = -(width / 2);
+    for (int i = 0; i < type.count(STRIPS); i++) {
+      RecordValue row = type.record(STRIPS, i);
+      long size = row.has(WIDTH) ? row.integer(WIDTH) : remainder;
+      long up = row.has(UP) ? row.integer(UP) : 0;
+      if (up < 0) {
+        throw invalid(
+            type,
+            start,
+            i,
+            UP,
+            "The raise up of strip " + row.name(NAME).text() + " must be at least 0.");
+      }
+      Use use = Use.values()[row.choice(USE)];
+      strips.add(new Strip(row.name(NAME), use, offset, size, up, row.name(PAINT)));
+      offset += size;
+    }
+    return List.copyOf(strips);
+  }
+
+  private static Refusal invalid(Element type, Position at, int row, Name field, String message) {
+    return new Refusal(
+        new StopSubject(type.name(), STRIPS, row, field),
+        at,
+        "Strip " + (row + 1) + " in strips. " + message);
+  }
+}
