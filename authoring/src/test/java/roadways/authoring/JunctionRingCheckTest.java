@@ -251,7 +251,39 @@ final class JunctionRingCheckTest {
     var corner = at(6, 8);
     columns.put(
         corner, new Column(corner, broken, 13, 0, gap.strip(), Optional.empty(), Optional.empty()));
+    columns.put(at(5, 8), band(at(5, 8), 49));
     check();
+  }
+
+  @Test
+  void movesTheCurbOverTheWalkOnlyBesideARealRoundedDrive() {
+    table(true, 0, true);
+    var added = at(7, 3);
+    var facing = columns.get(at(7, 2));
+    columns.put(
+        added, new Column(added, east, 19, 2, facing.strip(), Optional.empty(), Optional.empty()));
+    columns.put(at(8, 3), band(at(8, 3), 49));
+    columns.put(at(8, 4), band(at(8, 4), 49));
+    columns.put(at(9, 4), band(at(9, 4), 64));
+    check();
+
+    columns.put(at(8, 4), band(at(8, 4), 64));
+    refused("ring_outer");
+    columns.put(at(8, 4), band(at(8, 4), 49));
+    columns.put(at(8, 5), band(at(8, 5), 49));
+    refused("ring_walk");
+    columns.put(at(8, 5), band(at(8, 5), 64));
+    columns.put(at(9, 5), band(at(9, 5), 64));
+    refused("rounded drive");
+  }
+
+  @Test
+  void refusesAnUnjustifiedCurbOrWalkBeyondTheRing() {
+    table(true, 0, true);
+    columns.put(at(9, 5), band(at(9, 5), 49));
+    refused("outside the ring");
+    columns.put(at(9, 5), band(at(9, 5), 64));
+    refused("outside the ring");
   }
 
   private void slant(RoadDeck road) {
