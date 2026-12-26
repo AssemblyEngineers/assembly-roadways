@@ -25,7 +25,7 @@ public final class Survey implements Authoring {
   private static Solution survey(Problem problem) {
     var points = problem.element().positions(new Name("points"));
     var own = problem.ownBlocks(List.of(points.getFirst()));
-    var builder = problem.builders(List.of(points.getLast())).get(points.getLast());
+    var builder = problem.builders(List.of(points.get(1))).get(points.get(1));
     var name = builder == null ? "" : builder.element().text();
     var bytes = name.getBytes(StandardCharsets.US_ASCII);
     var payload = ByteBuffer.allocate(2 + bytes.length);
