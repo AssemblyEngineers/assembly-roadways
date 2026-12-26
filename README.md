@@ -99,11 +99,13 @@ checks. A median can separate two continuous groups of lanes.
 | Steps between neighboring lanes | A pair sharing a side differs by more than one block. Lengthen the climb or adjust the corner heights and strip raises. |
 | Clear height | A block stands within `clear_over_road` above a lane, including the last block of that height. Move the obstruction or adjust the line and strips. |
 | Ground and ownership | A change would take a block outside natural ground, vegetation or the road's own work. A foreign builder or a block holding data also stops the change. Move the line or narrow the road to leave that block in place. If the kit would place a block that can hold data, choose one without data. |
-| Water | A change to water, its level or waterlogging lacks a matching declaration. Move the line out of the water or choose dry kit blocks. If a declared change differs from the finished block, check the kit and saved ground record and solve again. |
+| Water | A change to water, its level or waterlogging lacks a matching declaration. Two neighboring sources can also wet a dry slab or turn a clear into water. Use a full block there or move the line. If a declared change differs from the finished block, check the kit and saved ground record and solve again. |
 
 If the Engine refuses the forms, check the named cause, the kit blocks and that the
 line fits inside the site at full width. If a block is missing from the capture,
 capture the whole road and the space it needs above the lanes, then solve again.
+Matching the paint on an existing block does not give a road permission to change
+that block on its next solve. Ownership comes from the Engine's build index.
 
 For a cut, the check reads the clearance reserved in the road's formation. A fitted
 earthwork can remove dry soil and rock there, including ground it previously placed.

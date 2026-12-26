@@ -51,7 +51,7 @@ class RoadCheckTest {
   private final Map<Position, Part> parts = new LinkedHashMap<>();
   private final List<Form> clears = new ArrayList<>();
   private final Map<Position, BlockState> capture = new LinkedHashMap<>();
-  private final Map<Position, BlockState> previous = new LinkedHashMap<>();
+  private static final Box BOUNDS = new Box(new Position(0, -64, 0), new Position(15, 319, 15));
   private final Map<Position, BlockState> declared = new LinkedHashMap<>();
   private final Map<Position, Builder> builders = new LinkedHashMap<>();
   private List<Name> fitted = List.of();
@@ -160,10 +160,9 @@ class RoadCheckTest {
   }
 
   @Test
-  void aForeignBuilderBeatsNaturalGroundAndAStaleRecord() {
+  void aForeignBuilderBeatsNaturalGround() {
     var stone = block("stone");
     capture.put(START, stone);
-    previous.put(START, stone);
     builders.put(START, new Builder(new Name("house"), false));
 
     stopped("built by house", START, "line");
@@ -334,7 +333,7 @@ class RoadCheckTest {
     var earth = new Role(new RoleName("roadways:earth"), SpatialClass.EARTH, Scope.UNSCOPED);
     parts.put(at, Part.earth(earth, "restore", original, Firmness.YIELDING));
     capture.put(at, block("smooth_stone"));
-    previous.put(at, capture.get(at));
+    own = Set.of(at);
     fitted = List.of(new Name("grading"));
     rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
     claims = List.of(new Formation.Claim(2, 7, 65, 66, original, Formation.Holding.GIVING_BACK));
@@ -403,17 +402,112 @@ class RoadCheckTest {
   }
 
   @Test
-  void onlyMatchingPreviousTargetsAndOwnBlocksAuthorizeReplacement() {
-    capture.put(START, WALL);
-    previous.put(START, WALL);
-    capture.put(MIDDLE, WALL);
-    own = Set.of(MIDDLE);
+  void anAdoptedBlockCannotBeRepaintedWithoutAnIndexedWrite() {
+    capture.put(START, PAVING.content());
     capture.put(END, block("oak_log"));
 
     passes();
 
-    previous.put(START, block("stone_bricks"));
+    parts.put(START, part(SpatialClass.SURFACE, "paving", block("stone")));
     stopped("outside its own work", START, "line");
+
+    own = Set.of(START);
+    passes();
+  }
+
+  @Test
+  void drySlabBetweenTwoSourcesOverSolidGroundWouldGainWater() {
+    placeSlabBetweenSources();
+    stopped("form a source", MIDDLE, "kit");
+
+    parts.put(MIDDLE, PAVING);
+    passes();
+
+    var doubleSlab =
+        new BlockState("minecraft:stone_slab", Map.of("type", "double", "waterlogged", "false"));
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "paving", doubleSlab));
+    passes();
+  }
+
+  @Test
+  void aClearBetweenSourcesRequiresSolidGroundOrASourceBelow() {
+    var at = new Position(7, 64, 7);
+    capture.put(at, block("dirt"));
+    capture.put(new Position(7, 64, 6), WATER);
+    capture.put(new Position(7, 64, 8), WATER);
+    clears.add(new Form.Clear(new Box(at, at)));
+
+    passes();
+
+    capture.put(above(at, -1), WATER);
+    stopped("form a source", at, "kit");
+
+    capture.put(above(at, -1), block("stone"));
+    stopped("form a source", at, "kit");
+
+    var below = above(at, -1);
+    clears.add(new Form.Clear(new Box(below, below)));
+    passes();
+  }
+
+  @Test
+  void onlyFinalSourcesCountAndFlowingWaterDoesNotSupplyOne() {
+    placeSlabBetweenSources();
+    var north = new Position(2, 64, 6);
+    capture.put(north, new BlockState("minecraft:water", Map.of("level", "2")));
+    passes();
+
+    parts.put(north, part(SpatialClass.BODY, "water", WATER));
+    declared.put(north, WATER);
+    stopped("form a source", MIDDLE, "kit");
+
+    parts.put(north, part(SpatialClass.BODY, "edge", WALL));
+    declared.put(north, WALL);
+    passes();
+  }
+
+  @Test
+  void waterloggedFacesMustShareAnOpening() {
+    placeSlabBetweenSources();
+    var north = new Position(2, 64, 6);
+    capture.put(
+        north,
+        new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true", "type", "top")));
+    passes();
+
+    capture.put(
+        north,
+        new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true", "type", "bottom")));
+    stopped("form a source", MIDDLE, "kit");
+
+    capture.put(
+        north,
+        new BlockState(
+            "minecraft:stone_stairs",
+            Map.of(
+                "waterlogged", "true", "facing", "south", "half", "bottom", "shape", "straight")));
+    passes();
+  }
+
+  @Test
+  void unchangedDrySlabsAreOutsideTheChangesAndMissingNeighborsStopTheCheck() {
+    placeSlabBetweenSources();
+    capture.put(MIDDLE, parts.get(MIDDLE).content());
+    passes();
+
+    capture.put(MIDDLE, block("dirt"));
+    missing = new Position(2, 64, 6);
+    stopped("capture is missing", missing, "line");
+  }
+
+  private void placeSlabBetweenSources() {
+    var slab =
+        new BlockState("minecraft:stone_slab", Map.of("waterlogged", "false", "type", "bottom"));
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "paving", slab));
+    capture.put(MIDDLE, block("dirt"));
+    capture.put(above(MIDDLE, -1), block("stone"));
+    capture.put(new Position(2, 64, 6), WATER);
+    capture.put(new Position(2, 64, 8), WATER);
   }
 
   @Test
@@ -505,12 +599,16 @@ class RoadCheckTest {
   @Test
   void removalNeedsNoLaneButStillChecksTheRestoration() {
     remove = true;
+    corners = List.of();
     parts.clear();
     capture.put(MIDDLE, WALL);
     clears.add(new Form.Clear(new Box(MIDDLE, MIDDLE)));
     own = Set.of(MIDDLE);
 
     passes();
+
+    own = Set.of();
+    stopped("outside its own work", MIDDLE, "line");
   }
 
   @Test
@@ -518,6 +616,15 @@ class RoadCheckTest {
     missing = above(MIDDLE, 2);
 
     stopped("capture is missing", missing, "line");
+  }
+
+  @Test
+  void aRefusedRemovalWithNoCornersUsesTheSiteBounds() {
+    remove = true;
+    corners = List.of();
+    refusal = new LoweringRefused(List.of("outside_bounds"));
+
+    stopped("outside_bounds", BOUNDS.min(), "line");
   }
 
   @Test
@@ -552,13 +659,9 @@ class RoadCheckTest {
     int before = lowerCalls;
     var stops =
         rows.isEmpty() && claims.isEmpty()
-            ? RoadCheck.check(problem(forms), forms, previous, declared)
+            ? RoadCheck.check(problem(forms), forms, declared)
             : RoadCheck.check(
-                problem(forms),
-                forms,
-                previous,
-                declared,
-                new Formation.Decoded(rows, List.of(), claims));
+                problem(forms), forms, declared, new Formation.Decoded(rows, List.of(), claims));
     assertEquals(before + 1, lowerCalls);
     return stops;
   }
@@ -569,6 +672,7 @@ class RoadCheckTest {
         (_, method, args) ->
             switch (method.getName()) {
               case "element" -> road();
+              case "bounds" -> BOUNDS;
               case "named" -> type();
               case "setting" -> setting(((Name) args[1]).text());
               case "world" -> world();

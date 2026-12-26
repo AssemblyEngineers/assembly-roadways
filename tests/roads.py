@@ -304,6 +304,52 @@ class Roads(unittest.TestCase):
         self.assertIn("lane surface breaks", self.solve(stop=True))
         self.assertEqual(self.payloads("lane"), before)
 
+    def test_sources_at_both_sides_of_a_lane(self):
+        capture = self.capture()
+        for x in range(10, 38):
+            for z in range(18, 23):
+                if z in (19, 21) and 11 <= x <= 36:
+                    put(capture, (x, 65, z), "water", level="0")
+                else:
+                    put(capture, (x, 65, z), "dirt")
+        self.save(capture)
+        self.road([[12, 65, 20], [35, 65, 20]], 1, "narrow", extra='kit = "kits/narrow.aekit"')
+        (self.site / "narrow.ae").write_text(
+            "road_type narrow { strips = [{ name = lane use = drive paint = asphalt }] }\n")
+        kit = self.site / "data/kits/narrow.aekit"
+        kit.parent.mkdir(parents=True)
+        plain = (Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_text()
+        kit.write_text(plain)
+        self.solve()
+        self.plan()
+        before = self.payloads("lane")
+        kit.write_text(plain.replace("minecraft:gray_concrete", "minecraft:polished_andesite_slab[type=bottom]"))
+        self.assertIn("form a source", self.solve(stop=True))
+        self.assertEqual(self.payloads("lane"), before)
+
+    def test_repaint_must_leave_a_preexisting_matching_block(self):
+        capture = self.capture()
+        put(capture, (17, 65, 20), "gray_concrete")
+        self.save(capture)
+        line = [[12, 65, 20], [35, 65, 20]]
+        self.road(line)
+        self.solve()
+        before = self.payloads("lane")
+        self.road(line, kind="std_path")
+        self.assertIn("minecraft:gray_concrete", self.solve(stop=True))
+        self.assertEqual(self.payloads("lane"), before)
+
+    def test_empty_line_can_withdraw_a_built_road(self):
+        self.road([[12, 65, 20], [35, 65, 20]])
+        self.solve()
+        self.build(self.plan())
+        self.road([], extra="remove = yes")
+        self.solve()
+        self.build(self.plan())
+        self.solve()
+        self.settled(["lane"])
+        self.assertEqual(read(self.capture(), (17, 65, 20))["block"], "minecraft:air")
+
     def test_stale_kit_and_rejected_store_offer(self):
         self.road([[12, 65, 12], [25, 65, 12]], extra='kit = "kits/local.aekit"')
         kit = self.site / "data/kits/local.aekit"

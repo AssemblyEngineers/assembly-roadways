@@ -60,34 +60,26 @@ final class RoadCheck {
 
   /// Check a road that asks for no fitted cuts.
   static List<Stop> check(
-      Problem problem,
-      List<Form> forms,
-      Map<Position, BlockState> previousTargets,
-      Map<Position, BlockState> declaredWaterChanges) {
-    return check(
-        problem,
-        forms,
-        previousTargets,
-        declaredWaterChanges,
-        new Formation.Decoded(List.of(), List.of()));
+      Problem problem, List<Form> forms, Map<Position, BlockState> declaredWaterChanges) {
+    return check(problem, forms, declaredWaterChanges, new Formation.Decoded(List.of(), List.of()));
   }
 
   /// Lower the complete road, including clears and restorations, in lowerer order. Give the
-  /// equivalent unguarded forms since Problem.lower reads no ground. Previous targets are only this
-  /// road's verified, accepted writes. A water declaration gives the exact intended final state at
-  /// a cell with an explicit water change. Ordinary roads have no such declarations. Return the
-  /// first stop for each failed row, or an empty list when the road passes. Only rows decoded from
-  /// the finished formation can reserve clearance for a fitted earthwork to cut.
+  /// equivalent unguarded forms since Problem.lower reads no ground. A water declaration gives the
+  /// exact intended final state at a cell with an explicit water change. Ordinary roads have no
+  /// such declarations. Return the first stop for each failed row, or an empty list when the road
+  /// passes. Only rows decoded from the finished formation can reserve clearance for a fitted
+  /// earthwork to cut.
   static List<Stop> check(
       Problem problem,
       List<Form> forms,
-      Map<Position, BlockState> previousTargets,
       Map<Position, BlockState> declaredWaterChanges,
       Formation.Decoded formation) {
     var result = problem.lower(forms);
     if (result instanceof LoweringRefused refused) {
       var road = problem.element();
-      var first = road.positions(LINE).getFirst();
+      var corners = road.positions(LINE);
+      var first = corners.isEmpty() ? problem.bounds().min() : corners.getFirst();
       var reason =
           "The road cannot be lowered ("
               + String.join(", ", refused.causes())
@@ -100,7 +92,7 @@ final class RoadCheck {
     check.connected(lanes);
     check.steps(lanes.tops());
     check.clearance(lanes.tops());
-    check.changes(previousTargets, declaredWaterChanges);
+    check.changes(declaredWaterChanges);
     return List.copyOf(check.stops);
   }
 
@@ -224,8 +216,7 @@ final class RoadCheck {
   }
 
   /// Compare exact states first. Asking about changed cells only avoids claiming an adopted block.
-  private void changes(
-      Map<Position, BlockState> previousTargets, Map<Position, BlockState> declaredWaterChanges) {
+  private void changes(Map<Position, BlockState> declaredWaterChanges) {
     var changed = new LinkedHashMap<Position, BlockState>();
     for (var entry : cells.entrySet()) {
       var at = entry.getKey();
@@ -251,13 +242,13 @@ final class RoadCheck {
       }
     }
 
-    ownership(changed, previousTargets);
+    ownership(changed);
     water(changed, declaredWaterChanges);
   }
 
-  /// An indexed foreign builder takes precedence over old records. A fitted earthwork can yield its
-  /// soil or rock to the road that it follows.
-  private void ownership(Map<Position, BlockState> changed, Map<Position, BlockState> previous) {
+  /// Only an indexed write proves ownership. An adopted block can match the old paint without
+  /// belonging to the road. A fitted earthwork can yield its soil or rock to the road it follows.
+  private void ownership(Map<Position, BlockState> changed) {
     if (changed.isEmpty()) {
       return;
     }
@@ -279,7 +270,6 @@ final class RoadCheck {
         return;
       }
       if (!own.contains(at)
-          && !before.equals(previous.get(at))
           && !air(before)
           && !openWater(before)
           && natural.kindOf(before) == NaturalGround.Kind.NONE) {
@@ -310,6 +300,9 @@ final class RoadCheck {
                 + "Move the line out of the water or choose dry kit blocks.");
         return;
       }
+      if (waterLevel(after) == null && RoadWater.canReceive(after) && sourceStop(at, after)) {
+        return;
+      }
     }
 
     for (var entry : new TreeMap<>(declared).entrySet()) {
@@ -326,7 +319,53 @@ final class RoadCheck {
     }
   }
 
-  private static String waterLevel(BlockState state) {
+  /// Evaluate all neighbors in the finished road, including clears and planned sources. A single
+  /// flowing neighbor cannot form a source. The support below matters only with two open sides.
+  private boolean sourceStop(Position at, BlockState target) {
+    int sources = 0;
+    for (var direction : DIRECTIONS) {
+      var neighbor = new Position(at.x() + direction.dx(), at.y(), at.z() + direction.dz());
+      var state = finished(neighbor);
+      if (state == null) {
+        return true;
+      }
+      if ("0".equals(waterLevel(state)) && RoadWater.letsWaterIn(target, state, direction.name())) {
+        sources++;
+      }
+      if (sources == 2) {
+        var below = finished(new Position(at.x(), at.y() - 1, at.z()));
+        if (below == null) {
+          return true;
+        }
+        if (!RoadWater.supportsSource(below)) {
+          return false;
+        }
+        stop(
+            at,
+            KIT,
+            "Water would form a source here between neighboring sources. "
+                + "Use a full block or move the line away from the water.");
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private record Direction(String name, int dx, int dz) {}
+
+  private static final List<Direction> DIRECTIONS =
+      List.of(
+          new Direction("north", 0, -1),
+          new Direction("east", 1, 0),
+          new Direction("south", 0, 1),
+          new Direction("west", -1, 0));
+
+  private BlockState finished(Position at) {
+    var lowered = cells.get(at);
+    return lowered == null ? captured(at) : lowered.state();
+  }
+
+  static String waterLevel(BlockState state) {
     if (state.block().equals("minecraft:water")) {
       return state.property("level", "0");
     }

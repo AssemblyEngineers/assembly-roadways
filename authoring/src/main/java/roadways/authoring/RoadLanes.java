@@ -37,13 +37,14 @@ final class RoadLanes {
   /// Read the design directly. The solver's column list could omit the very gap we need to find.
   RoadLanes(Problem problem, Map<Position, LoweredCell> cells) {
     var road = problem.element();
-    var corners = road.positions(new Name("line"));
-    firstHeight = corners.getFirst().y();
     var remove = new Name("remove");
     if (road.has(remove) && road.choice(remove) == 1) {
+      firstHeight = 0;
       return;
     }
 
+    var corners = road.positions(new Name("line"));
+    firstHeight = corners.getFirst().y();
     var type = problem.named(road.element(new Name("type")));
     long width = road.integer(WIDTH);
     var strips = strips(type, width);

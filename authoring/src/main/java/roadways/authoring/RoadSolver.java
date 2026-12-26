@@ -101,7 +101,6 @@ final class RoadSolver implements Solver {
         RoadCheck.check(
             problem,
             RoadForms.forms(accepted).stream().map(RoadSolver::unguarded).toList(),
-            history.previousTargets(),
             Map.of(),
             verified);
     if (!stops.isEmpty()) {
