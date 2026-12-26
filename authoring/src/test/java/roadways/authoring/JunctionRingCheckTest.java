@@ -256,6 +256,26 @@ final class JunctionRingCheckTest {
   }
 
   @Test
+  void anAddedCornerCanReachTheExitThroughTheCirculation() {
+    table(true, 0, true);
+    var facing = columns.get(at(7, 2)).strip();
+    var corner = at(7, 5);
+    columns.put(
+        corner, new Column(corner, east, 19, 2, facing, Optional.empty(), Optional.empty()));
+    for (int z = 4; z <= 6; z++) {
+      columns.put(at(8, z), band(at(8, z), 49));
+    }
+    check();
+
+    // Shifting the same addition one block outward severs its only face to the annulus.
+    columns.put(corner, band(corner, 49));
+    var isolated = at(8, 5);
+    columns.put(
+        isolated, new Column(isolated, east, 20, 2, facing, Optional.empty(), Optional.empty()));
+    refused("face-connected");
+  }
+
+  @Test
   void movesTheCurbOverTheWalkOnlyBesideARealRoundedDrive() {
     table(true, 0, true);
     var added = at(7, 3);
