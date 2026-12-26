@@ -5,12 +5,12 @@
 TAPER = (
     (3, -4, 4, -2, 2),
     (3, -4, 4, -2, 2),
-    (4, -4, 5, -2, 2),
-    (4, -5, 5, -2, 2),
-    (5, -5, 5, -2, 3),
+    (4, -4, 4, -2, 2),
+    (4, -4, 4, -2, 2),
+    (5, -4, 5, -2, 3),
     (5, -5, 5, -3, 3),
-    (5, -5, 6, -3, 3),
-    (6, -6, 6, -3, 3),
+    (5, -5, 5, -3, 3),
+    (6, -5, 5, -3, 3),
 )
 
 
@@ -42,7 +42,8 @@ def slant():
 def ramp():
     """The 3:2 branch has two end cells beyond its first and last full diagonal rows."""
     west = {(x, z): int(abs(z - 40) == 6) for x in range(16, 65) for z in range(34, 47)}
-    lane = {(26, 37): 0, (71, 74): 0}
+    # Offsets -2 and +2 round to (1, -2) and (-1, 2) from the endpoints.
+    lane = {(25, 38): 0, (71, 74): 0}
     for x in range(22, 75):
         for z in range(38, 75):
             row = x - 24 + z - 40
