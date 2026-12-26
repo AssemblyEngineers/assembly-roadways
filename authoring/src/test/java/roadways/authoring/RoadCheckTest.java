@@ -502,6 +502,14 @@ class RoadCheckTest {
     capture.put(at, block("dirt"));
     capture.put(new Position(7, 64, 6), WATER);
     capture.put(new Position(7, 64, 8), WATER);
+    // Enclose both springs so the cleared cell is their only outlet.
+    for (int z : List.of(6, 8)) {
+      capture.put(new Position(6, 64, z), WALL);
+      capture.put(new Position(8, 64, z), WALL);
+      capture.put(new Position(7, 63, z), WALL);
+    }
+    capture.put(new Position(7, 64, 5), WALL);
+    capture.put(new Position(7, 64, 9), WALL);
     clears.add(new Form.Clear(new Box(at, at)));
 
     stopped("Water would flow", at, "kit");
@@ -614,7 +622,76 @@ class RoadCheckTest {
     stopped("Water would flow", at, "kit");
 
     capture.put(above(side, -1), new BlockState("minecraft:stone_slab", Map.of("type", "bottom")));
+    stopped("Water would flow", at, "kit");
+
+    capture.put(
+        above(side, -1),
+        new BlockState("minecraft:stone_slab", Map.of("type", "bottom", "waterlogged", "true")));
     passes();
+  }
+
+  @Test
+  void aDrySlabBelowAFallReceivesOnlyANewSource() {
+    var at = withdrawal();
+    var side = new Position(7, 64, 6);
+    var below = above(side, -1);
+    capture.put(side, new BlockState("minecraft:water", Map.of("level", "8")));
+    capture.put(below, new BlockState("minecraft:stone_slab", Map.of("type", "bottom")));
+    capture.put(above(below, -1), WALL);
+    capture.put(new Position(6, 63, 6), WATER);
+    stopped("Water would flow", at, "kit");
+
+    capture.put(new Position(8, 63, 6), WATER);
+    passes();
+    capture.put(above(below, -1), AIR);
+    stopped("Water would flow", at, "kit");
+  }
+
+  @Test
+  void aSourceFollowsTheNearestDownwardOutletInsteadOfSpillingIntoTheLane() {
+    var at = withdrawal();
+    var source = new Position(7, 64, 6);
+    var outlet = new Position(7, 64, 5);
+    capture.put(source, WATER);
+    capture.put(above(source, -1), WALL);
+    capture.put(new Position(6, 64, 6), WALL);
+    capture.put(new Position(8, 64, 6), WALL);
+    capture.put(outlet, new BlockState("minecraft:water", Map.of("level", "1")));
+    capture.put(above(outlet, -1), new BlockState("minecraft:water", Map.of("level", "8")));
+    passes();
+
+    capture.put(above(at, -1), AIR);
+    stopped("Water would flow", at, "kit");
+    capture.put(above(at, -1), WALL);
+    capture.put(outlet, WALL);
+    stopped("Water would flow", at, "kit");
+    capture.put(outlet, AIR);
+    capture.put(new Position(6, 64, 5), WALL);
+    capture.put(new Position(8, 64, 5), WALL);
+    capture.put(new Position(7, 64, 4), WALL);
+    missing = above(outlet, -1);
+    stopped("Water would flow", at, "kit");
+  }
+
+  @Test
+  void aSourceSearchesFourMoreStepsBeyondTheFirstOutlet() {
+    var at = withdrawal();
+    var source = new Position(7, 64, 6);
+    capture.put(source, WATER);
+    capture.put(above(source, -1), WALL);
+    capture.put(new Position(7, 64, 5), AIR);
+    for (int z = 0; z <= 6; z++) {
+      capture.put(new Position(6, 64, z), WALL);
+      capture.put(new Position(8, 64, z), WALL);
+      capture.put(new Position(7, 63, z), WALL);
+    }
+    capture.put(new Position(7, 63, 0), AIR);
+    stopped("Water would flow", at, "kit");
+    capture.put(new Position(7, 63, 1), AIR);
+    passes();
+
+    capture.put(new Position(7, 64, 3), WALL);
+    stopped("Water would flow", at, "kit");
   }
 
   @Test
@@ -697,6 +774,10 @@ class RoadCheckTest {
     capture.put(at, WALL);
     own = Set.of(at);
     capture.put(above(at, -1), block("stone"));
+    // The source immediately north of the lane has no competing downward outlet by default.
+    capture.put(new Position(6, 64, 6), WALL);
+    capture.put(new Position(8, 64, 6), WALL);
+    capture.put(new Position(7, 64, 5), WALL);
     for (var side :
         List.of(
             new Position(6, 64, 7),
@@ -980,6 +1061,85 @@ class RoadCheckTest {
 
     capture.put(below, WATER);
     passes();
+  }
+
+  @Test
+  void closingAWetUndersideCanCutOffAFallButNotAnIndependentSource() {
+    var at = withdrawal();
+    clears.clear();
+    var top = new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true", "type", "top"));
+    var bottom =
+        new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true", "type", "bottom"));
+    capture.put(at, top);
+    var below = above(at, -1);
+    capture.put(below, new BlockState("minecraft:water", Map.of("level", "8")));
+    parts.put(at, part(SpatialClass.BODY, "edge", bottom));
+    stopped("cut off flowing water", below, "kit");
+
+    var otherTop =
+        new BlockState("minecraft:oak_slab", Map.of("waterlogged", "true", "type", "top"));
+    parts.put(at, part(SpatialClass.BODY, "edge", otherTop));
+    passes();
+    parts.put(at, part(SpatialClass.BODY, "edge", bottom));
+    capture.put(below, WATER);
+    passes();
+  }
+
+  @Test
+  void closingOneSideMattersOnlyWhenItWasTheStreamsSoleFeed() {
+    var at = withdrawal();
+    clears.clear();
+    capture.put(at, new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true")));
+    var roots = new BlockState("minecraft:mangrove_roots", Map.of("waterlogged", "true"));
+    parts.put(at, part(SpatialClass.BODY, "edge", roots));
+    var side = new Position(7, 64, 6);
+    capture.put(side, new BlockState("minecraft:water", Map.of("level", "1")));
+    stopped("cut off flowing water", side, "kit");
+
+    capture.put(new Position(7, 64, 5), WATER);
+    passes();
+    capture.put(new Position(7, 64, 5), WALL);
+    capture.put(side, new BlockState("minecraft:water", Map.of("level", "8")));
+    passes();
+    capture.put(side, WATER);
+    passes();
+  }
+
+  @Test
+  void aNewSideFeedCanTurnAFallIntoASourceBeforeTheNextDownwardTick() {
+    var at = withdrawal();
+    clears.clear();
+    capture.put(at, new BlockState("minecraft:mangrove_roots", Map.of("waterlogged", "true")));
+    var bottom =
+        new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true", "type", "bottom"));
+    parts.put(at, part(SpatialClass.BODY, "edge", bottom));
+    var side = new Position(7, 64, 6);
+    capture.put(side, new BlockState("minecraft:water", Map.of("level", "8")));
+    capture.put(above(side, 1), WATER);
+    capture.put(above(side, -1), WALL);
+    passes();
+
+    capture.put(new Position(7, 64, 5), WATER);
+    stopped("form a source", side, "kit");
+    capture.put(above(side, -1), AIR);
+    passes();
+  }
+
+  @Test
+  void openingAnUndersideCanTriggerSourceFormationInAnExistingFall() {
+    var at = withdrawal();
+    clears.clear();
+    capture.put(at, new BlockState("minecraft:mangrove_roots", Map.of("waterlogged", "true")));
+    var top = new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true", "type", "top"));
+    parts.put(at, part(SpatialClass.BODY, "edge", top));
+    var below = above(at, -1);
+    capture.put(below, new BlockState("minecraft:water", Map.of("level", "8")));
+    capture.put(above(below, -1), WALL);
+    capture.put(new Position(7, 63, 6), WATER);
+    passes();
+
+    capture.put(new Position(7, 63, 8), WATER);
+    stopped("form a source", below, "kit");
   }
 
   @Test
@@ -1320,6 +1480,9 @@ class RoadCheckTest {
     passes();
 
     capture.put(new Position(2, 65, 6), WATER);
+    capture.put(new Position(1, 65, 6), WALL);
+    capture.put(new Position(3, 65, 6), WALL);
+    capture.put(new Position(2, 65, 5), WALL);
     stopped("Water would flow", above(MIDDLE, 1), "kit");
   }
 

@@ -337,7 +337,7 @@ final class RoadCheck {
       }
       if (waterLevel(after) != null) {
         if (Objects.equals(waterLevel(entry.getValue()), waterLevel(after))
-            && leaks(at, entry.getValue(), after)) {
+            && changesFlow(at, entry.getValue(), after)) {
           return;
         }
         continue;
@@ -366,13 +366,15 @@ final class RoadCheck {
   }
 
   /// A waterlogged replacement can change the route out of the cell without changing its level.
-  /// Check only newly joined openings, including the underside, against the finished world.
-  private boolean leaks(Position at, BlockState before, BlockState after) {
-    if (RoadWater.feedsBelow(after) && !RoadWater.feedsBelow(before) && leaksBelow(at)) {
+  /// Check newly joined openings and interrupted feeds against the finished world.
+  private boolean changesFlow(Position at, BlockState before, BlockState after) {
+    if (RoadWater.feedsBelow(after) != RoadWater.feedsBelow(before)
+        && changesFlowBelow(at, RoadWater.feedsBelow(after))) {
       return true;
     }
     for (var direction : DIRECTIONS) {
-      if (!RoadWater.opensSide(before, after, direction.name())) {
+      var face = direction.name();
+      if (!RoadWater.opensSide(before, after, face) && !RoadWater.opensSide(after, before, face)) {
         continue;
       }
       var neighbor = new Position(at.x() + direction.dx(), at.y(), at.z() + direction.dz());
@@ -381,19 +383,25 @@ final class RoadCheck {
         missingCapture(neighbor);
         return true;
       }
-      if (RoadWater.opensInto(before, after, direction.name(), side) && leaksSide(neighbor, side)) {
+      if (RoadWater.opensInto(before, after, face, side) && leaksSide(neighbor, side)) {
+        return true;
+      }
+      if (RoadWater.opensInto(after, before, face, side) && cutsFeed(neighbor, side, false)) {
         return true;
       }
     }
     return false;
   }
 
-  private boolean leaksBelow(Position at) {
+  private boolean changesFlowBelow(Position at, boolean open) {
     var below = new Position(at.x(), at.y() - 1, at.z());
     var floor = finished(below);
     if (floor == null) {
       missingCapture(below);
       return true;
+    }
+    if (!open) {
+      return cutsFeed(below, floor, true);
     }
     if (waterLevel(floor) != null) {
       return strengthensFlow(below, floor, 1);
@@ -411,16 +419,54 @@ final class RoadCheck {
     return RoadWater.canReceive(side) && sourceStop(at, side);
   }
 
-  /// A source sends level one sideways and falling water down. An existing source or fall cannot
-  /// grow stronger. A level-one neighbor can still become a source if another open side feeds it.
-  private boolean strengthensFlow(Position at, BlockState state, int firstWeakerLevel) {
+  /// A falling column needs the opening above it. A sideways stream only loses its feed when no
+  /// other finished neighbor can sustain its level. A source needs neither opening.
+  private boolean cutsFeed(Position at, BlockState state, boolean fromAbove) {
     var level = waterLevel(state);
-    if (level.equals("1") && firstWeakerLevel == 2) {
-      return sourceStop(at, state);
+    if (level == null || level.equals("0")) {
+      return false;
     }
     int existingLevel = Integer.parseInt(level);
-    if (existingLevel < firstWeakerLevel || existingLevel >= 8) {
+    if (existingLevel >= 8 ? !fromAbove : hasOtherFeed(at, existingLevel)) {
       return false;
+    }
+    stop(
+        at,
+        KIT,
+        "The road would cut off flowing water here. Leave its feed open or move the road "
+            + "away from the stream.");
+    return true;
+  }
+
+  private boolean hasOtherFeed(Position at, int level) {
+    var above = new Position(at.x(), at.y() + 1, at.z());
+    var top = finished(above);
+    if (top != null && RoadWater.feedsBelow(top)) {
+      return true;
+    }
+    for (var direction : DIRECTIONS) {
+      var neighbor = new Position(at.x() + direction.dx(), at.y(), at.z() + direction.dz());
+      var side = finished(neighbor);
+      if (side == null || !RoadWater.feedsSide(side, direction.name())) {
+        continue;
+      }
+      int supply = Integer.parseInt(waterLevel(side));
+      if ((supply < level || supply >= 8) && sideFlow(at, neighbor, side).enters()) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// A source sends level one sideways and falling water down. Source formation takes precedence
+  /// over a fall from above, even when the existing stream would otherwise keep its level.
+  private boolean strengthensFlow(Position at, BlockState state, int firstWeakerLevel) {
+    int existingLevel = Integer.parseInt(waterLevel(state));
+    if (existingLevel == 0) {
+      return false;
+    }
+    if (existingLevel < firstWeakerLevel || existingLevel >= 8) {
+      return sourceStop(at, state);
     }
     stop(
         at,
@@ -482,7 +528,8 @@ final class RoadCheck {
         }
       } else if (RoadWater.feedsSide(side, direction.name())) {
         var flow = sideFlow(at, neighbor, side);
-        if (flow.enters()) {
+        if (flow.enters()
+            && !RoadSlope.diverted(neighbor, side, at, this::finished, this::canFormSource)) {
           return flowing(at);
         }
         if (unknown == null) {
@@ -516,8 +563,15 @@ final class RoadCheck {
     if (waterLevel(floor) != null) {
       return new Flow(false, null);
     }
-    if (!RoadMaterials.washesAway(floor) && !RoadWater.canReceive(floor)) {
-      return new Flow(true, null);
+    if (!RoadMaterials.washesAway(floor)) {
+      if (!RoadWater.canReceive(floor)) {
+        return new Flow(true, null);
+      }
+      // A dry waterloggable block accepts a new source, not an ordinary falling stream.
+      var source = sourceFormation(below, floor);
+      if (!source.enters()) {
+        return new Flow(source.missing() == null, source.missing());
+      }
     }
     return fedByThreeSources(at, neighbor);
   }
@@ -550,9 +604,30 @@ final class RoadCheck {
     return true;
   }
 
+  private boolean sourceStop(Position at, BlockState target) {
+    var source = sourceFormation(at, target);
+    if (source.missing() != null) {
+      missingCapture(source.missing());
+      return true;
+    }
+    if (!source.enters()) {
+      return false;
+    }
+    stop(
+        at,
+        KIT,
+        "Water would form a source here between neighboring sources. "
+            + "Use a full block or move the line away from the water.");
+    return true;
+  }
+
+  private boolean canFormSource(Position at, BlockState state) {
+    return sourceFormation(at, state).enters();
+  }
+
   /// Count the known sources and the unknown open sides that could still supply one. An unknown
   /// neighbor matters only if two sides could feed the cell and the ground below permits it.
-  private boolean sourceStop(Position at, BlockState target) {
+  private Flow sourceFormation(Position at, BlockState target) {
     int sources = 0;
     int unknown = 0;
     Position firstUnknown = null;
@@ -576,28 +651,18 @@ final class RoadCheck {
       }
     }
     if (sources + unknown < 2) {
-      return false;
+      return new Flow(false, null);
     }
 
     var support = new Position(at.x(), at.y() - 1, at.z());
     var below = finished(support);
     if (below == null) {
-      missingCapture(support);
-      return true;
+      return new Flow(false, support);
     }
     if (!RoadWater.supportsSource(below)) {
-      return false;
+      return new Flow(false, null);
     }
-    if (sources < 2) {
-      missingCapture(firstUnknown);
-      return true;
-    }
-    stop(
-        at,
-        KIT,
-        "Water would form a source here between neighboring sources. "
-            + "Use a full block or move the line away from the water.");
-    return true;
+    return new Flow(sources == 2, sources == 2 ? null : firstUnknown);
   }
 
   private record Direction(String name, int dx, int dz) {}

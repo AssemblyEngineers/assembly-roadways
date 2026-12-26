@@ -359,7 +359,7 @@ class Roads(unittest.TestCase):
             "road_type narrow { step = line strips = [{ name = lane use = drive paint = railing }] }\n")
         self.solve()
 
-    def test_wet_paving_must_not_open_a_water_source_to_a_dry_neighbor(self):
+    def wet_edge(self):
         registry = terrain.registry()
         registry["blocks"]["minecraft:mangrove_roots"] = {
             "mod": "minecraft", "traits": {"block_entity": False},
@@ -373,7 +373,10 @@ class Roads(unittest.TestCase):
                                      "minecraft:polished_andesite_slab[type=bottom,waterlogged=true]"))
         self.road([[12, 65, 20], [35, 65, 20]], 3, "narrow", extra='kit = "kits/tiles.aekit"')
         (self.site / "narrow.ae").write_text("""settings earthworks {
-  extra_natural = [{ block = "minecraft:mangrove_roots" }]
+  extra_natural = [
+    { block = "minecraft:mangrove_roots" },
+    { block = "minecraft:polished_andesite_slab" }
+  ]
 }
 road_type narrow {
   strips = [
@@ -393,6 +396,10 @@ road_type narrow {
             for x in range(12, 36):
                 if (x, z) != (20, 18):
                     put(capture, (x, 65, z), "dirt")
+        return capture
+
+    def test_wet_paving_must_not_open_a_water_source_to_a_dry_neighbor(self):
+        capture = self.wet_edge()
         self.save(capture)
         self.assertIn("Water would flow into this cell", self.solve(stop=True))
         put(capture, (20, 65, 18), "water", level="7")
@@ -404,6 +411,29 @@ road_type narrow {
         put(capture, (20, 65, 18), "dirt")
         self.save(capture)
         self.solve()
+
+    def test_replacing_a_wet_slab_must_keep_the_fall_below_it_fed(self):
+        capture = self.wet_edge()
+        put(capture, (20, 65, 18), "dirt")
+        put(capture, (20, 65, 19), "polished_andesite_slab", type="top", waterlogged="true")
+        put(capture, (20, 65, 20), "dirt")
+        put(capture, (20, 64, 19), "water", level="8")
+        self.save(capture)
+        self.assertIn("cut off flowing water", self.solve(stop=True))
+        put(capture, (20, 64, 19), "water", level="0")
+        self.save(capture)
+        self.solve()
+
+    def test_a_wet_edge_must_not_turn_a_fall_into_a_source(self):
+        capture = self.wet_edge()
+        put(capture, (20, 65, 18), "water", level="8")
+        put(capture, (20, 66, 18), "water", level="0")
+        put(capture, (20, 65, 17), "dirt")
+        self.save(capture)
+        self.solve()
+        put(capture, (20, 65, 17), "water", level="0")
+        self.save(capture)
+        self.assertIn("neighboring sources", self.solve(stop=True))
 
     def test_a_wall_across_a_climb_rises_more_than_one_block(self):
         self.road([[12, 65, 20], [35, 66, 20]], 3, "narrow")
@@ -433,8 +463,40 @@ road_type narrow {
         self.save(capture)
         self.assertIn("Water would flow into this cell", self.solve(stop=True))
 
+        # A dry slab can accept a source, but not a stream falling onto it.
+        put(capture, (20, 64, 19), "polished_andesite_slab", type="bottom", waterlogged="false")
+        self.save(capture)
+        self.assertIn("Water would flow into this cell", self.solve(stop=True))
+        put(capture, (20, 64, 19), "polished_andesite_slab", type="bottom", waterlogged="true")
+        self.save(capture)
+        self.solve()
+
         # Extending the fall below deck level carries the water past the opening.
         put(capture, (20, 64, 19), "water", level="8")
+        self.save(capture)
+        self.solve()
+        self.plan()
+
+    def test_withdrawing_a_lane_beside_a_stream_prefers_a_nearer_drop(self):
+        self.road([[12, 65, 20], [35, 65, 20]], 1, "narrow")
+        (self.site / "narrow.ae").write_text(
+            "road_type narrow { strips = [{ name = lane use = drive paint = asphalt }] }\n")
+        self.solve()
+        self.build(self.plan())
+        self.road([], 1, "narrow", extra="remove = yes")
+        capture = self.capture()
+        put(capture, (20, 65, 19), "water", level="0")
+        for z in (17, 18, 19):
+            for x in (19, 21):
+                put(capture, (x, 65, z), "dirt")
+        put(capture, (20, 65, 18), "dirt")
+        put(capture, (20, 65, 17), "dirt")
+        self.save(capture)
+        self.assertIn("Water would flow into this cell", self.solve(stop=True))
+
+        # The existing outlet has a direct drop. The lane would take a longer route.
+        put(capture, (20, 65, 18), "water", level="1")
+        put(capture, (20, 64, 18), "water", level="8")
         self.save(capture)
         self.solve()
         self.plan()
