@@ -62,6 +62,8 @@ class Sandbox:
         self.token = secrets.token_hex(32)
         self.key = secrets.token_urlsafe(32)
         self.claimed = False
+        self.creating = False
+        self.run_id = None
 
     def docker(self, *args):
         env = os.environ.copy()
@@ -70,14 +72,46 @@ class Sandbox:
                                 capture_output=True, text=True, timeout=180, env=env,
                                 start_new_session=True)
         if result.returncode:
+            # A daemon error or timeout is not evidence that the container is absent.
+            if (args[0] == "inspect" and result.returncode == 1
+                    and result.stderr.strip() == f"Error response from daemon: No such container: {args[1]}"):
+                return None
             raise RuntimeError(f"Docker {args[0]} failed: {result.stderr.strip()}")
         return result.stdout.strip()
 
-    def inspect(self, running=True):
-        if not re.fullmatch("[0-9a-f]{64}", self.identity or ""):
+    def remember_owner(self):
+        """Keep the run and its label even if Docker never returns the new ID."""
+        path = PRIVATE / "owner.json"
+        temporary = path.with_suffix(".tmp")
+        with temporary.open("w") as output:
+            json.dump([self.identity, self.token, self.run_id], output)
+            output.flush()
+            os.fsync(output.fileno())
+        temporary.replace(path)
+
+    def lookup(self, running=False):
+        """Only a missing create reply permits a read-only lookup by name."""
+        if self.identity is not None and not re.fullmatch("[0-9a-f]{64}", self.identity):
             raise ValueError("Invalid sandbox ID")
-        info, = json.loads(self.docker("inspect", self.identity))
-        check_owner(info, self.identity, self.token, running)
+        response = self.docker("inspect", self.identity or NAME)
+        if response is None:
+            return None
+        info, = json.loads(response)
+        identity = info["Id"]
+        if not re.fullmatch("[0-9a-f]{64}", identity):
+            raise ValueError("Invalid sandbox ID")
+        check_owner(info, self.identity or identity, self.token, running)
+        if self.identity is None:
+            self.identity = identity
+            self.remember_owner()
+        return info
+
+    def inspect(self, running=True):
+        if self.identity is None:
+            raise ValueError("Missing sandbox ID")
+        info = self.lookup(running)
+        if info is None:
+            raise ValueError("The gate container is absent")
         return info
 
     def server_config(self):
@@ -113,8 +147,15 @@ class Sandbox:
             args.extend(["--publish", f"{HOST}:{number}:{port}"])
         for folder in ("mods", "config", "forward"):
             args.extend(["--mount", f"type=bind,src={PRIVATE / folder},dst=/{folder},readonly"])
-        self.identity = self.docker(*args, IMAGE)
-        (PRIVATE / "owner.json").write_text(json.dumps([self.identity, self.token, run_id]))
+        self.run_id = run_id
+        self.remember_owner()
+        self.creating = True
+        identity = self.docker(*args, IMAGE)
+        if not re.fullmatch("[0-9a-f]{64}", identity):
+            raise ValueError("Invalid sandbox ID")
+        self.identity = identity
+        self.remember_owner()
+        self.creating = False
         info = self.inspect(False)
         if info["State"]["Status"] != "created":
             raise ValueError("Expected a fresh container")
@@ -170,9 +211,13 @@ class Sandbox:
         return ("--servers", str(path), "--server", "gate")
 
     def stop(self):
-        if self.identity:
-            self.inspect(False)
-            self.docker("rm", "--force", "--volumes", self.identity)
+        if self.identity is not None or self.run_id is not None:
+            info = self.lookup()
+            if self.creating and info is None:
+                # A create request can still be in flight. Leave the reservation for down.
+                return
+            if info is not None:
+                self.docker("rm", "--force", "--volumes", self.identity)
         if self.claimed:
             shutil.rmtree(PRIVATE)
 
@@ -181,14 +226,14 @@ def reopen():
     sandbox = Sandbox()
     if PRIVATE.is_symlink() or (PRIVATE / "owner.json").is_symlink():
         raise ValueError("Refusing a linked sandbox")
-    sandbox.identity, sandbox.token, run_id = json.loads((PRIVATE / "owner.json").read_bytes())
+    sandbox.identity, sandbox.token, sandbox.run_id = json.loads((PRIVATE / "owner.json").read_bytes())
     if not re.fullmatch("[0-9a-f]{64}", sandbox.token):
         raise ValueError("Invalid sandbox label")
     sandbox.claimed = True
-    sandbox.inspect(False)
-    if not re.fullmatch("[0-9a-f]{32}", run_id):
+    if not re.fullmatch("[0-9a-f]{32}", sandbox.run_id):
         raise ValueError("Invalid run ID")
+    sandbox.lookup()
     config = (PRIVATE / "config/assembly-sync.properties").read_text()
     sandbox.key = config.splitlines()[0].removeprefix("key=")
     sandbox.servers = sandbox.server_config()
-    return sandbox, run_id
+    return sandbox, sandbox.run_id

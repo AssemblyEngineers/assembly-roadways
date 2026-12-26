@@ -4,14 +4,14 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from gate import down, finish
 from gate_cases import CASES
 from gate_engine import Session
 from gate_mod import build_mod
 from gate_diff import AIR, DIMENSION, HEIGHT, MIN_Y, Capture, compare, expected_writes
-from gate_sandbox import HOST, LABEL, NAME, PORTS, Sandbox, check_owner, local_socket
+from gate_sandbox import HOST, LABEL, NAME, PORTS, Sandbox, check_owner, local_socket, reopen
 
 
 BOX = {"cx": -1, "cz": 1, "count_x": 2, "count_z": 1}
@@ -138,6 +138,16 @@ class SandboxTest(unittest.TestCase):
                 sandbox.stop()
             docker.assert_called_once_with("inspect", sandbox.identity)
 
+    def test_inspect_distinguishes_absence_from_daemon_failure(self):
+        with patch("gate_sandbox.local_socket", return_value="unix:///test"):
+            sandbox = Sandbox()
+        missing = f"Error response from daemon: No such container: {NAME}"
+        with patch("gate_sandbox.subprocess.run", return_value=Mock(returncode=1, stderr=missing)) as run:
+            self.assertIsNone(sandbox.lookup())
+            run.return_value.stderr = "Docker daemon unavailable"
+            with self.assertRaisesRegex(RuntimeError, "unavailable"):
+                sandbox.lookup()
+
     def test_start_propagates_interruption_without_retrying(self):
         with patch("gate_sandbox.local_socket", return_value="unix:///test"):
             sandbox = Sandbox()
@@ -155,6 +165,122 @@ class SandboxTest(unittest.TestCase):
                 local_socket()
 
 
+class OwnershipRecoveryTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.private = self.root / "sandbox"
+        self.run_id = "c" * 32
+        for name, value in (("gate_sandbox.PRIVATE", self.private), ("gate.PRIVATE", self.private),
+                            ("gate.RUNS", self.root), ("gate_sandbox.local_socket", lambda: "unix:///test")):
+            context = patch(name, value)
+            context.start()
+            self.addCleanup(context.stop)
+        self.sandbox = Sandbox()
+        self.docker = Mock()
+        context = patch.object(Sandbox, "docker", self.docker)
+        context.start()
+        self.addCleanup(context.stop)
+        self.info = {"Id": "a" * 64, "Name": "/" + NAME,
+                     "Config": {"Labels": {LABEL: self.sandbox.token}}, "State": {"Running": False}}
+
+    def lose_create_reply(self):
+        mod = self.root / "mod.jar"
+        mod.write_bytes(b"fixture")
+        world = json.loads(CASES["markers"].world.read_bytes())
+
+        def lost(*args):
+            self.assertEqual("create", args[0])
+            self.assertIn(LABEL + "=" + self.sandbox.token, args)
+            self.assertEqual([None, self.sandbox.token, self.run_id],
+                             json.loads((self.private / "owner.json").read_bytes()))
+            raise InterruptedError("Lost create reply")
+
+        self.docker.side_effect = lost
+        with patch("gate_sandbox.socket.socket"), patch("gate_sandbox.subprocess.run"), \
+                self.assertRaises(InterruptedError):
+            self.sandbox.create(self.root, mod, world, self.run_id)
+        self.docker.reset_mock(side_effect=True)
+        self.docker.return_value = json.dumps([self.info])
+
+    def test_lost_create_reply_recovers_owned_id_before_removal(self):
+        self.lose_create_reply()
+        recovered, run_id = reopen()
+        self.assertEqual(self.run_id, run_id)
+        self.assertEqual(self.info["Id"], recovered.identity)
+        self.assertEqual([recovered.identity, recovered.token, run_id],
+                         json.loads((self.private / "owner.json").read_bytes()))
+        recovered.stop()
+        self.assertEqual([call("inspect", NAME), call("inspect", recovered.identity),
+                          call("rm", "--force", "--volumes", recovered.identity)],
+                         self.docker.call_args_list)
+        self.assertFalse(self.private.exists())
+
+    def test_lost_create_reply_refuses_a_foreign_name(self):
+        self.lose_create_reply()
+        self.info["Config"]["Labels"][LABEL] = "d" * 64
+        self.docker.return_value = json.dumps([self.info])
+        with self.assertRaisesRegex(ValueError, "outside this run"):
+            self.sandbox.stop()
+        self.docker.assert_called_once_with("inspect", NAME)
+        self.assertIsNone(self.sandbox.identity)
+        self.assertEqual([None, self.sandbox.token, self.run_id],
+                         json.loads((self.private / "owner.json").read_bytes()))
+
+    def test_uncertain_create_keeps_reservation_until_explicit_down(self):
+        self.lose_create_reply()
+        self.docker.side_effect = RuntimeError("Daemon unavailable")
+        with self.assertRaisesRegex(RuntimeError, "unavailable"):
+            self.sandbox.stop()
+        self.assertTrue((self.private / "owner.json").is_file())
+        self.docker.side_effect = None
+        self.docker.return_value = None
+        self.sandbox.stop()
+        self.assertTrue((self.private / "owner.json").is_file())
+        path = self.root / self.run_id / "result.json"
+        path.parent.mkdir()
+        path.write_text(json.dumps({"status": "failed", "steps": []}))
+        down()
+        self.assertFalse(self.private.exists())
+        self.assertTrue(all(item.args == ("inspect", NAME) for item in self.docker.call_args_list))
+
+    def test_missing_server_does_not_erase_an_unverified_rollback(self):
+        self.lose_create_reply()
+        server, run_id = reopen()
+        path = self.root / run_id / "result.json"
+        path.parent.mkdir()
+        path.write_text(json.dumps({"start": "start", "status": "failed", "cleanup_pending": True,
+                                    "restored": {"differences": [{"at": [1, 2, 3]}]}}))
+        self.docker.reset_mock()
+        self.docker.return_value = None
+        with self.assertRaisesRegex(ValueError, "unverified rollback"):
+            down()
+        self.docker.assert_called_once_with("inspect", server.identity)
+        self.assertTrue(self.private.exists())
+
+    def test_lost_removal_reply_allows_cleanup_only_after_verified_restoration(self):
+        self.lose_create_reply()
+        server, run_id = reopen()
+        path = self.root / run_id / "result.json"
+        path.parent.mkdir()
+        session = Mock()
+        session.server = server
+        result = {"start": "start", "status": "failed", "restored": {"differences": []}}
+        self.docker.side_effect = [json.dumps([self.info]), InterruptedError("Lost removal reply")]
+        with self.assertRaises(InterruptedError):
+            finish(session, path, result, completed=True)
+        self.assertTrue(self.private.exists())
+        self.assertTrue(json.loads(path.read_bytes())["cleanup_pending"])
+        self.docker.reset_mock(side_effect=True)
+        self.docker.return_value = None
+        down()
+        self.assertEqual([call("inspect", server.identity), call("inspect", server.identity)],
+                         self.docker.call_args_list)
+        self.assertFalse(self.private.exists())
+        self.assertNotIn("cleanup_pending", json.loads(path.read_bytes()))
+
+
 class CompletionTest(unittest.TestCase):
     def test_interrupted_start_cleanup_stays_failed(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -162,7 +288,8 @@ class CompletionTest(unittest.TestCase):
             result.parent.mkdir()
             result.write_text(json.dumps({"status": "failed", "steps": []}))
             sandbox = Mock()
-            with patch("gate.RUNS", result.parent.parent), patch("gate.reopen", return_value=(sandbox, "run")):
+            with patch("gate.RUNS", result.parent.parent), patch("gate.PRIVATE", Path(folder)), \
+                    patch("gate.reopen", return_value=(sandbox, "run")):
                 down()
             sandbox.stop.assert_called_once_with()
             self.assertEqual("failed", json.loads(result.read_bytes())["status"])

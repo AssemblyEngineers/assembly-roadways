@@ -41,7 +41,11 @@ def finish(session, path, result, completed):
     save(path, result)
     try:
         session.restore()
+        # Record verified restoration before Docker can remove the server.
+        result["cleanup_pending"] = True
+        save(path, result)
         session.server.stop()
+        result.pop("cleanup_pending")
         result["status"] = "passed" if completed else "failed"
     except BaseException as error:
         result["cleanup"] = type(error).__name__
@@ -110,7 +114,17 @@ def down():
         if any((PRIVATE / "site/receipts").glob("*/receipt.json")):
             raise ValueError("Cannot verify receipts without the initial capture")
         server.stop()
+        result.pop("cleanup_pending", None)
+        save(path, result)
         print("Removed the interrupted sandbox")
+        return
+    if result.get("cleanup_pending"):
+        if result["restored"]["differences"]:
+            raise ValueError("Cannot clean up an unverified rollback")
+        server.stop()
+        result.pop("cleanup_pending")
+        save(path, result)
+        print("Finished sandbox cleanup")
         return
     if result["pin"] != PIN or result["case"] not in CASES:
         raise ValueError("Use the same checkout and runtime to finish the gate")
