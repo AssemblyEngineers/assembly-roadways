@@ -30,6 +30,45 @@ import roadways.authoring.InterchangeGeometry.Stop;
 /// Small measured cases for the constraints on a fitted line.
 final class InterchangeFitTest {
   @Test
+  void twoTangentsNeedMoreRoomOnTheirCommonLeg() {
+    var move = first();
+    var path =
+        TurnPath.from(
+            List.of(
+                new Position(-50, 64, 0), new Position(0, 64, 0),
+                new Position(0, 64, 20), new Position(50, 64, 20)),
+            0,
+            3,
+            16);
+    var stop = assertThrows(Stop.class, () -> path.lay(move, limits(move), null));
+    assertTrue(stop.getMessage().contains("12 more blocks on leg 2 for min_radius 16"));
+  }
+
+  @Test
+  void aSecondContactOutsideTheMouthCannotJoinTheParent() {
+    var roads = crossing(false, false);
+    var move = first();
+    var line =
+        road(
+            "first_right",
+            7,
+            List.of(
+                new Position(-200, 72, 5),
+                new Position(-150, 72, 40),
+                new Position(-100, 72, 5),
+                new Position(-60, 72, 50),
+                new Position(-3, 64, 200)),
+            16L,
+            16L,
+            16L);
+    var fit = new TurnFit(move, 0, 1, line, 0, line.stations().size() - 1);
+    var crossing = new InterchangeRoads(roads, move, 1, CLEARANCE);
+    var stop =
+        assertThrows(Stop.class, () -> TurnFit.check(fit, crossing, List.of(), limits(move)));
+    assertTrue(stop.getMessage().contains("outside its mouth"));
+  }
+
+  @Test
   void fractionalClimbsCannotBePooledAcrossACorner() {
     var move = first();
     var limits = limits(move);

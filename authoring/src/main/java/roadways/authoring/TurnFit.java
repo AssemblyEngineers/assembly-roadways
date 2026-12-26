@@ -1,5 +1,7 @@
 package roadways.authoring;
 
+import java.util.ArrayDeque;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import org.assemblyengine.extension.api.Name;
@@ -24,32 +26,29 @@ record TurnFit(TurnMove move, int source, int target, RoadDeck deck, int leave, 
     var footprint = roads.footprint(index);
     boolean atStart = index == source;
     boolean atEnd = index == target;
-    if (atStart || atEnd) {
-      var mouth = atStart ? deck.corners().getFirst() : deck.corners().getLast();
-      var lane = footprint.get(InterchangeRoads.plan(mouth));
-      if (lane == null || !lane.at().equals(mouth)) {
-        throw move.stop(mouth, "needs a mouth on " + parent.name().text() + ".");
-      }
-    }
-
+    var mouth = endpoint(index, parent, footprint);
+    var contacts = new LinkedHashSet<Position>();
     for (var column : deck.columns()) {
       var peer = footprint.get(InterchangeRoads.plan(column.at()));
       if (peer == null) {
         continue;
       }
-      boolean mouth = atStart && column.station() <= leave || atEnd && column.station() >= join;
-      if (mouth && column.at().y() != peer.at().y()) {
+      boolean joining = atStart && column.station() <= leave || atEnd && column.station() >= join;
+      if (joining && column.at().y() != peer.at().y()) {
         long difference = Math.abs(column.at().y() - peer.at().y());
-        throw move.stop(
+        throw new InterchangeGeometry.Stop(
+            move.name(),
             column.at(),
             "needs to match the height of "
                 + parent.name().text()
                 + " through the mouth, "
                 + difference
-                + " blocks away.");
+                + (difference == 1 ? " block away." : " blocks away."),
+            InterchangeGeometry.Stop.Advice.EXTEND);
       }
       if (column.at().y() == peer.at().y()) {
-        if (mouth) {
+        if (joining) {
+          contacts.add(InterchangeRoads.plan(column.at()));
           continue;
         }
         throw move.stop(
@@ -62,6 +61,52 @@ record TurnFit(TurnMove move, int source, int target, RoadDeck deck, int leave, 
                 + " blocks along an axis to clear their extents.");
       }
       clear(move, column, peer, limits.clearance(), deck.name(), parent.name());
+    }
+    if (mouth != null) {
+      checkMouth(parent, contacts, mouth);
+    }
+  }
+
+  /// A road other than the two selected parents has no permitted join.
+  private Position endpoint(int index, RoadDeck parent, Map<Position, Column> footprint) {
+    if (index != source && index != target) {
+      return null;
+    }
+    var mouth = index == source ? deck.corners().getFirst() : deck.corners().getLast();
+    var lane = footprint.get(InterchangeRoads.plan(mouth));
+    if (lane == null || !lane.at().equals(mouth)) {
+      throw move.stop(mouth, "needs a mouth on " + parent.name().text() + ".");
+    }
+    return mouth;
+  }
+
+  /// The width can touch the parent again within a level lead. Follow shared columns from the
+  /// mouth, including diagonal neighbors where the two outer rims meet on a slant.
+  private void checkMouth(RoadDeck parent, LinkedHashSet<Position> contacts, Position mouth) {
+    var pending = new ArrayDeque<Position>();
+    var start = InterchangeRoads.plan(mouth);
+    contacts.remove(start);
+    pending.add(start);
+    while (!pending.isEmpty()) {
+      var at = pending.remove();
+      for (int dx = -1; dx <= 1; dx++) {
+        for (int dz = -1; dz <= 1; dz++) {
+          var next = new Position(at.x() + dx, 0, at.z() + dz);
+          if (contacts.remove(next)) {
+            pending.add(next);
+          }
+        }
+      }
+    }
+    if (!contacts.isEmpty()) {
+      var again = contacts.getFirst();
+      throw move.stop(
+          new Position(again.x(), mouth.y(), again.z()),
+          "would rejoin "
+              + parent.name().text()
+              + " after the decks part. The second contact covers "
+              + contacts.size()
+              + " shared blocks. Move the leads apart there.");
     }
   }
 

@@ -34,6 +34,68 @@ final class InterchangeStopTest {
   private static final Element EXIT = pattern(List.of(direct().getFirst()));
 
   @Test
+  void aMouthCannotRejoinACurvedParentAfterParting() {
+    var highway =
+        road(
+            "highway",
+            13,
+            List.of(
+                new Position(-400, 72, 0), new Position(-151, 72, 0),
+                new Position(-135, 72, -10), new Position(-110, 72, 12),
+                new Position(-65, 72, 0), new Position(400, 72, 0)),
+            16L,
+            16L,
+            16L,
+            16L);
+    var avenue = road("avenue", 9, List.of(new Position(0, 64, -400), new Position(0, 64, 400)));
+    check(List.of(highway, avenue), EXIT, ramp(), "first_right", "highway", "rejoin", "block");
+  }
+
+  @Test
+  void aCurvedArrivalCannotHaveASeparateContactBeforeTheMouth() {
+    var highway =
+        road(
+            "highway",
+            13,
+            List.of(
+                new Position(-400, 72, 0), new Position(-151, 72, 0),
+                new Position(-135, 72, 10), new Position(-110, 72, -12),
+                new Position(-65, 72, 0), new Position(400, 72, 0)),
+            16L,
+            16L,
+            16L,
+            16L);
+    var avenue = road("avenue", 9, List.of(new Position(0, 64, -400), new Position(0, 64, 400)));
+    var moves = pattern(List.of(direct().get(3)));
+    check(List.of(highway, avenue), moves, ramp(), "second_left", "highway", "rejoin", "block");
+  }
+
+  @Test
+  void aPatternNeedsOneToEightTurns() {
+    check(crossing(false, false), pattern(List.of()), ramp(), "pattern", "1 to 8 moves");
+    check(
+        crossing(false, false),
+        pattern(java.util.Collections.nCopies(9, direct().getFirst())),
+        ramp(),
+        "pattern",
+        "1 to 8 moves");
+  }
+
+  @Test
+  void theSiteMustAccommodateTheFullWidth() {
+    var site =
+        new org.assemblyengine.extension.api.space.Box(
+            new Position(-2, 0, -2), new Position(2, 120, 2));
+    var stop =
+        assertThrows(
+            Stop.class,
+            () ->
+                InterchangeGeometry.plan(
+                    crossing(false, false), AT, EXIT, ramp(), WIDTH, true, CLEARANCE, site));
+    assertTrue(stop.getMessage().contains("2 more blocks of site width"));
+  }
+
+  @Test
   void shortApproachNamesTheShortfall() {
     var roads =
         List.of(
@@ -204,7 +266,7 @@ final class InterchangeStopTest {
         List.of(
             road("slope", 13, List.of(new Position(-300, 57, 0), new Position(300, 87, 0))),
             crossing(false, false).getLast());
-    check(roads, EXIT, ramp(), "first_right", "slope", "through the mouth", "blocks away");
+    check(roads, EXIT, ramp(), "first_right", "slope", "through the mouth", "block");
   }
 
   @Test

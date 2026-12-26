@@ -49,14 +49,26 @@ final class TurnShape {
     double extra = 0;
     boolean compact = move.form() == Form.LOOP;
     InterchangeGeometry.Stop shortfall = null;
-    for (int attempt = 0; attempt < 6; attempt++) {
+    for (int attempt = 0; attempt < 8; attempt++) {
       try {
         var fit = candidate(previous, extra, compact);
         TurnFit.check(fit, crossing, previous, limits);
         return fit;
       } catch (InterchangeGeometry.Stop failure) {
-        if (compact && failure.stations() == 0) {
+        if (move.form() == Form.LOOP && compact && failure.stations() == 0) {
           compact = false;
+          continue;
+        }
+        if (failure.advice() == InterchangeGeometry.Stop.Advice.SHORTEN
+            && !compact
+            && move.form() != Form.LOOP
+            && !previous.isEmpty()) {
+          compact = true;
+          continue;
+        }
+        if (failure.advice() == InterchangeGeometry.Stop.Advice.EXTEND) {
+          shortfall = failure;
+          extra += run;
           continue;
         }
         if (failure.stations() == 0) {
@@ -72,9 +84,9 @@ final class TurnShape {
   private TurnFit candidate(List<TurnFit> previous, double extra, boolean compact) {
     var path =
         switch (move.form()) {
-          case DIRECT -> direct(previous, extra);
+          case DIRECT -> direct(previous, extra, compact);
           case LOOP -> loop(extra, compact);
-          case OVER -> over(extra);
+          case OVER -> over(previous, extra, compact);
         };
     Long height = move.form() == Form.OVER ? height(previous) : null;
     var deck = path.lay(move, limits, height);
@@ -89,7 +101,7 @@ final class TurnShape {
 
   /// Hold the first and last corners beyond the parent decks to their parents' heights. A direct
   /// turn across the traffic direction uses an ordinary junction on the second road.
-  private TurnPath direct(List<TurnFit> previous, double extra) {
+  private TurnPath direct(List<TurnFit> previous, double extra, boolean compact) {
     boolean junction = from.heading().cross(to.heading()) * drive < 0;
     double distance = Math.max(4 * run + radius, 2 * run + 100);
     var source = from.heading();
@@ -110,7 +122,10 @@ final class TurnShape {
         distance = Math.max(distance, outside(prior, arc, outward));
       }
     }
-    distance = staggerMouths(previous, distance + extra);
+    distance += extra;
+    if (!compact) {
+      distance = staggerMouths(previous, distance);
+    }
     var corners = new ArrayList<Position>();
     corners.addAll(lead(from, to, distance, junction && move.from() == 1));
     corners.addAll(lead(to, from, distance, junction && move.from() == 0).reversed());
@@ -251,13 +266,18 @@ final class TurnShape {
 
   /// Two inner corners hold the flyover level through the crossing. The shorter tangent leads
   /// remain at the parent heights. The higher crossing takes its own grade on both sides.
-  private TurnPath over(double extra) {
+  private TurnPath over(List<TurnFit> previous, double extra, boolean compact) {
     double distance = Math.max(360, 10 * run) + extra;
     if (stagger) {
       return sweep(distance);
     }
     // Give the two through roads' opposing departures and arrivals distinct mouths.
-    distance += move.from() == 1 ? 2 * run : 0;
+    if (!compact
+        && previous.stream()
+            .anyMatch(
+                prior -> prior.move().form() == Form.OVER && prior.move().from() != move.from())) {
+      distance += 2 * run;
+    }
     var start = lead(from, to, distance, false);
     var end = lead(to, from, distance, false);
     var center = from.origin().plus(to.origin().minus(from.origin()), 0.5);

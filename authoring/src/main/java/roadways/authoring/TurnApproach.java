@@ -46,7 +46,8 @@ record TurnApproach(
     }
     if (reached < distance) {
       long missing = (long) Math.ceil(distance - reached);
-      throw move.stop(
+      throw new InterchangeGeometry.Stop(
+          move.name(),
           road.stations().get(station),
           "needs "
               + missing
@@ -54,7 +55,8 @@ record TurnApproach(
               + road.name().text()
               + " to fit min_radius "
               + radius
-              + ".");
+              + ".",
+          InterchangeGeometry.Stop.Advice.SHORTEN);
     }
     var lane = lane(station);
     var along = tangent(road, lane.station());

@@ -54,16 +54,36 @@ public final class InterchangeGeometry {
     private final transient Name turn;
     private final transient Position at;
     private final long stations;
+    private final Advice advice;
+
+    enum Advice {
+      STOP,
+      EXTEND,
+      SHORTEN
+    }
 
     Stop(Name turn, Position at, String reason) {
       this(turn, at, reason, 0);
     }
 
     Stop(Name turn, Position at, String reason, long stations) {
+      this(turn, at, reason, stations, Advice.STOP);
+    }
+
+    Stop(Name turn, Position at, String reason, Advice advice) {
+      this(turn, at, reason, 0, advice);
+    }
+
+    private Stop(Name turn, Position at, String reason, long stations, Advice advice) {
       super("Turn " + turn.text() + " " + reason);
+      this.advice = advice;
       this.stations = stations;
       this.turn = turn;
       this.at = at;
+    }
+
+    Advice advice() {
+      return advice;
     }
 
     long stations() {
