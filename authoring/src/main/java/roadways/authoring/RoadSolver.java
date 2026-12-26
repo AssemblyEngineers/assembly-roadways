@@ -27,10 +27,11 @@ import roadways.RoadDetail;
 import roadways.RoadForms;
 import roadways.authoring.RoadDeck.Use;
 import urban_infrastructure.Solved;
+import urban_infrastructure.StructureRoles;
 import urban_infrastructure.authoring.SolvedWriter;
 
-/// Solve a standing road or take it out. Publish the guarded deck, the host projection, the
-/// formation and both private ground files in one offer.
+/// Solve a road or take it out. Publish the guarded deck, the host projection, the formation and
+/// both private ground files in one offer.
 final class RoadSolver implements Solver {
   static final Comparator<Position> ORDER =
       Comparator.comparingLong(Position::x)
@@ -72,30 +73,23 @@ final class RoadSolver implements Solver {
     var meetings = RoadMeetings.read(problem, bare, types, clearance, job::cancelled);
     RoadDeck deck = meetings.deck();
     var history = RoadHistory.open(problem, type, NaturalGround.vegetation());
-    var handover = history.meetings(meetings, types, clearance);
     var ground = new RoadGround(problem, history, settings.fill(), settings.cut());
     ground.survey(deck, job);
 
     var host = new RoadHost(problem, deck);
-    var placement = host.placement();
+    var placement = host.placement(meetings, ground);
+    var handover = history.meetings(meetings, types, clearance, placement.parts().keySet());
     var writes =
         new RoadChanges(problem, history, placement, handover, new Name("line"))
             .finish(meetings, clearance);
     var claims = history.claims();
-    ByteBuffer formation = RoadFormation.write(placement.columns(), claims, clearance);
+    var standing = ground.standing(deck);
+    ByteBuffer formation = RoadFormation.write(standing, claims, clearance);
     ByteBuffer solved = host.encode(formation, writes);
     List<Name> slots = slots(deck);
     ByteBuffer detail =
         RoadWriter.write(
-            road,
-            deck,
-            settings.bytes(),
-            solved,
-            formation,
-            ground.stations(),
-            writes,
-            claims,
-            slots);
+            road, deck, settings.bytes(), solved, formation, ground, writes, claims, slots);
     var accepted = RoadDetail.read(detail);
     var expectedStations =
         deck == null
@@ -104,11 +98,20 @@ final class RoadSolver implements Solver {
     if (!Arrays.equals(accepted.cornerStations(), expectedStations)) {
       throw new IllegalArgumentException("The saved corner stations differ from the road.");
     }
+    ground.verify(deck, accepted);
     var verified = RoadFiles.verify(accepted, solved, formation);
+    var projection =
+        Solved.read(
+            solved.duplicate(), StructureRoles.ALL, RoadForms.inputs(road), formation.duplicate());
+    var forms = RoadForms.forms(accepted, projection);
+    RoadSpanCheck.verify(accepted, forms, verified);
     var check =
         RoadCheck.check(
             problem,
-            RoadForms.forms(accepted).stream().map(RoadSolver::unguarded).toList(),
+            forms.stream()
+                .filter(form -> !(form instanceof Form.Span))
+                .map(RoadSolver::unguarded)
+                .toList(),
             Map.of(),
             verified,
             RoadEvidence.meeting(
@@ -121,13 +124,14 @@ final class RoadSolver implements Solver {
                 types,
                 handover),
             null,
+            ground.hanging(deck),
             job::cancelled);
     if (!check.stops().isEmpty()) {
       return new Stopped(check.stops().getFirst().reason(), check.stops());
     }
 
     var stores = history.save(detail, ground.stations());
-    ground.measure(placement.columns());
+    ground.measure(standing);
     String summary =
         RoadSummary.of(road.name(), deck, ground, slots, check.requiresCut()) + handover.notice();
     return new Solution(

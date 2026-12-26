@@ -27,6 +27,7 @@ import urban_infrastructure.StructureRoles;
 public final class RoadForms {
   private static final Role SURFACE = role("surface", SpatialClass.SURFACE);
   private static final Role EDGE = role("edge", SpatialClass.EDGE);
+  private static final Role BODY = role("body", SpatialClass.BODY);
   private static final Role GROUND = role("ground", SpatialClass.EARTH);
   private static final Name TYPE = new Name("type");
   private static final Name KIT = new Name("kit");
@@ -36,6 +37,9 @@ public final class RoadForms {
 
   /// The road role corresponding to a projected surface or edge.
   public static Role role(int use) {
+    if (use == 3) {
+      return BODY;
+    }
     return use == 0 ? SURFACE : EDGE;
   }
 
@@ -46,6 +50,7 @@ public final class RoadForms {
   static void register(Registry registry) {
     registry.role(new RoleDeclaration(new Name("surface"), SURFACE.spatialClass(), Scope.UNSCOPED));
     registry.role(new RoleDeclaration(new Name("edge"), EDGE.spatialClass(), Scope.UNSCOPED));
+    registry.role(new RoleDeclaration(new Name("body"), BODY.spatialClass(), Scope.UNSCOPED));
     registry.role(new RoleDeclaration(new Name("ground"), GROUND.spatialClass(), Scope.UNSCOPED));
   }
 
@@ -88,22 +93,79 @@ public final class RoadForms {
         || host.line() != null && host.line().stations() != detail.stations().size()) {
       throw RoadWire.broken("host line");
     }
-    return forms(detail);
+    return forms(detail, host);
   }
 
   /// Reuse the actual lowerer's ordered output when checking a proposal in the worker.
   public static List<Form> forms(RoadDetail detail) {
+    return forms(detail, null);
+  }
+
+  /// The bound host supplies the spatial class for a railing, including custom kit names. The
+  /// guarded position, tag, predecessor and target always come from AERD.
+  public static List<Form> forms(RoadDetail detail, Solved host) {
     var columns = new TreeMap<Position, Column>();
     for (Column column : detail.columns()) {
       columns.put(plan(column.at()), column);
     }
 
+    var bodies = new TreeMap<Position, Part>();
+    if (host != null) {
+      for (var cell : host.cells()) {
+        if (cell.part() != null && cell.part().role().spatialClass() == SpatialClass.BODY) {
+          bodies.put(cell.at(), cell.part());
+        }
+      }
+    }
     var forms = new ArrayList<Form>();
     for (Cell cell : detail.cells()) {
       int use = cell.action() == 0 ? columns.get(plan(cell.at())).use() : 0;
+      if (cell.action() == 0 && bodies.containsKey(cell.at())) {
+        use = 3;
+      }
       forms.add(form(cell, use));
     }
+    addSpans(detail, forms);
     return forms;
+  }
+
+  /// Each box covers just the winning base. The label follows the entire run, including any
+  /// intervening stations whose columns all belong to another road.
+  private static void addSpans(RoadDetail detail, List<Form> forms) {
+    var stations = detail.stations();
+    var labels = new String[stations.size()];
+    int first = 0;
+    while (first < stations.size()) {
+      var station = stations.get(first);
+      int end = first + 1;
+      while (end < stations.size() && sameRun(station, stations.get(end))) {
+        end++;
+      }
+      if (station.support() != 0) {
+        String label =
+            end == first + 1 ? "station " + first : "stations " + first + " to " + (end - 1);
+        for (int i = first; i < end; i++) {
+          labels[i] = label;
+        }
+      }
+      first = end;
+    }
+    for (Column column : detail.columns()) {
+      String label = labels[column.station()];
+      if (label != null && column.winner().equals(detail.name())) {
+        forms.add(new Form.Span(new Box(column.at(), column.at()), label));
+      }
+    }
+  }
+
+  private static boolean sameRun(RoadDetail.Station first, RoadDetail.Station next) {
+    if (first.support() != next.support()) {
+      return false;
+    }
+    if (first.carrier() == null) {
+      return next.carrier() == null;
+    }
+    return first.carrier().equals(next.carrier());
   }
 
   /// Guard every write with the witnessed predecessor. Only placements need a column use.

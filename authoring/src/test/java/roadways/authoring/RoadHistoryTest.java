@@ -622,7 +622,7 @@ final class RoadHistoryTest {
             RoadFiles.settings(0, 6, 8, 4),
             host,
             pins,
-            Map.of(),
+            null,
             writes,
             claims,
             List.of());

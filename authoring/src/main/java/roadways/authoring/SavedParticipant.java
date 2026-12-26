@@ -43,7 +43,7 @@ record SavedParticipant(
         detail.cells(),
         detail.claims(),
         detail.stations().stream()
-            .map(station -> new Bearing(station.at(), station.ground(), false))
+            .map(station -> new Bearing(station.at(), station.ground(), station.support() == 2))
             .toList());
   }
 
@@ -61,10 +61,10 @@ record SavedParticipant(
             .toList());
   }
 
-  /// The station list in AERD supplies no water flag. Only AERJ can check both observations.
+  /// A road records water as its support code, while a junction records it directly.
   boolean matches(Bearing bearing, RoadHistory.Survey survey) {
     return survey != null
         && survey.height() == bearing.height()
-        && (!junction || survey.water() == bearing.water());
+        && survey.water() == bearing.water();
   }
 }
