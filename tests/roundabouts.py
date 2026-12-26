@@ -7,6 +7,7 @@ import sys
 import unittest
 
 from capture import save_capture
+from fixture_java import fixture_runtime
 from gate_meetings import connected
 from marked import BASE, KIT, SIGN, VECTORS, Marked, paint, station_bands
 from proof import terrain
@@ -305,7 +306,8 @@ class Roundabouts(Marked):
 
 
 if __name__ == "__main__":
-    Roundabouts.runtime, Roundabouts.fixture, Roundabouts.output = (Path(arg).resolve() for arg in sys.argv[1:4])
+    runtime, Roundabouts.fixture, Roundabouts.output = (Path(arg).resolve() for arg in sys.argv[1:4])
     loader = unittest.TestLoader()
     loader.testMethodPrefix = "test_roundabout_"
-    unittest.main(argv=[sys.argv[0], *sys.argv[4:]], testLoader=loader)
+    with fixture_runtime(runtime) as Roundabouts.runtime:
+        unittest.main(argv=[sys.argv[0], *sys.argv[4:]], testLoader=loader)
