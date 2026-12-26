@@ -17,6 +17,7 @@ import org.assemblyengine.authoring.api.Point;
 import org.assemblyengine.authoring.api.SequenceGesture;
 import org.assemblyengine.authoring.api.SequenceInput;
 import org.assemblyengine.authoring.api.SolverDeclaration;
+import org.assemblyengine.authoring.api.SurveyDeclaration;
 import org.assemblyengine.authoring.api.ToolDeclaration;
 import org.assemblyengine.authoring.api.ToolInputRefused;
 import org.assemblyengine.extension.api.Name;
@@ -32,6 +33,12 @@ class RoadToolTest implements AuthoringRegistry {
       List.of(new Position(-2, 3, 4), new Position(10, 3, 4), new Position(10, 4, 20));
 
   private ToolDeclaration tool;
+  private SurveyDeclaration survey;
+
+  @Override
+  public void survey(SurveyDeclaration declaration) {
+    survey = declaration;
+  }
 
   @Override
   public void tool(ToolDeclaration declaration) {
@@ -48,6 +55,7 @@ class RoadToolTest implements AuthoringRegistry {
       preset.load(reader);
     }
     new Library().register(this);
+    assertEquals(new Name("street_grid"), survey.name());
     assertEquals(ROAD, tool.name());
     assertEquals(List.of(ROAD), tool.kinds());
     assertEquals(new SequenceGesture(2, 1024, false), tool.gesture().orElseThrow());

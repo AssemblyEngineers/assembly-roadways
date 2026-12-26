@@ -13,5 +13,6 @@ public final class Library implements Authoring {
     var kind = new Name("road");
     registry.solver(new SolverDeclaration(kind, List.of(kind), new RoadSolver()));
     registry.tool(RoadTool.declaration());
+    registry.survey(StreetGrid.declaration());
   }
 }

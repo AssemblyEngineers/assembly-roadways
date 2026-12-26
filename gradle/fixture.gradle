@@ -66,4 +66,10 @@ tasks.register('taperTest', Exec) {
     dependsOn 'fixtureSite'
     commandLine python + ['tests/tapers.py', runtime, site.get().asFile]
 }
-tasks.check { dependsOn 'fixtureTests', 'fixtureTest', 'roadTest', 'taperTest' }
+tasks.register('gridTest', Exec) {
+    group = 'verification'
+    description = 'Survey and build street grids in private offline sites.'
+    dependsOn 'fixtureSite'
+    commandLine python + ['tests/grid.py', runtime, site.get().asFile]
+}
+tasks.check { dependsOn 'fixtureTests', 'fixtureTest', 'roadTest', 'taperTest', 'gridTest' }
