@@ -217,6 +217,80 @@ compile the design and confirm that the Engine loads the component.
 "$AE_RUNTIME/ae" plan --registry "$REGISTRY_ID" --snapshot "$SNAPSHOT_ID"
 ```
 
+## Proof terrain
+
+Run `./gradlew --max-workers=4 proofTest` with the pinned Engine runtime. The task copies
+the fixture's lock, components and libraries to a temporary site for each distinct ground.
+It stores the registry and snapshot, runs `ae plan` and requires no findings or cells.
+`check` runs this test and the terrain tests. Cases that share a snapshot share its plan.
+The printed digest identifies the exact snapshot. The cases describe what later slices
+will prove when their designs are ready.
+
+[The terrain generator](tests/proof/terrain.py) uses whole chunks with a one-chunk margin
+around the site. Synthetic ground starts at x and z zero. Its surface is grass over dirt
+and stone, with bedrock at y -64. The following sizes are in blocks inside the margin.
+
+| Ground | Size | Source |
+| --- | --- | --- |
+| `level` | 160 by 160 | Flat at y 64 for meetings and street details |
+| `slope` | 128 by 96 | A rise of one block every twelve along x, with two oaks and tall grass |
+| `hill` | 144 by 128 | A diagonal rise from y 60 to 70 |
+| `river` | 224 by 96 | A river at x 36 through 67 and a ridge at x 112 through 175 |
+| `valley` | 256 by 192 | A valley sixteen blocks deep at x 128 |
+| `freeway` | 320 by 320 | Flat at y 64 with room for the diamond and both freeway positions |
+| `grid` | 224 by 224 | Flat at y 64 for six streets each way |
+| `rolling` | 224 by 224 | Low hills rising from y 60 to 68 |
+| `canal` | 128 by 96 | Water at y 63 beside a level bank |
+| `city` | 480 by 384 | The river and ridge with space for a grid and an interchange |
+| `route-3` | 352 by 336 | Private Neotrains region `r.-2.-2.mca`, around the Route 3 crossing |
+| `ridge` | 192 by 288 | Private Neotrains region `r.-3.-2.mca`, around the Route 3 ridge |
+| `water-ridge` | 240 by 288 | A second cut farther east in `r.-3.-2.mca`, with water below the ridge |
+
+### Private terrain
+
+Set `AE_ROADWAYS_TERRAIN` to the directory holding the three private JSON cuts. Keep it
+outside the checkout. With the variable unset or a cut missing, the test prints which
+case it skipped. A nonexistent named directory or a changed cut fails the test.
+[The reader](tests/proof/real.py) checks size and SHA-256 before loading.
+
+The cuts come from offline copies of the region files. Each gives the highest natural
+ground and any higher water level in each column, measured from the stored blocks.
+The snapshot uses those heights with the same soil and rock layers as the synthetic
+terrain. It excludes builds, plants, underground cavities, entities and block entity
+data. Coordinates start at zero in the capture, including its margin. This preserves
+the slopes and water for route trials. It does not reproduce the finished world.
+
+### Cases
+
+| Case | Snapshot | What it must show |
+| --- | --- | --- |
+| `crossing` | `level` | A crossing in two files has one owner per column and connected lanes. |
+| `tee` | `level` | A lane opens the raised curb at a T. |
+| `slant` | `level` | A slanted crossing and a slanted T connect in either solve order. |
+| `wrong-height` | `level` | A three-block difference stops the solve and names the change needed. |
+| `three-roads` | `level` | Three roads settle one meeting in every order. |
+| `ramp` | `level` | A ramp matches its parent road until their decks part. |
+| `taper` | `level` | The wider road tapers into the narrower one. |
+| `signals` | `level` | Taking signals out restores the meeting before and after building. |
+| `roundabout` | `level` | The ring and island fit the four approaches. |
+| `crosswalk` | `level` | A crossing fits in the middle of a block. |
+| `lamps` | `level` | Lamps stand by sidewalk slot clear of lanes. |
+| `moved-lane` | `slope` | A lane on fill moves six blocks, then leaves, restoring the ground. |
+| `climbing-bend` | `hill` | Slab steps around a bend leave no gaps or double steps. |
+| `river-ridge` | `river` | A bridge and a tunnel carry one road, with railings on the bridge. |
+| `viaduct` | `valley` | A merging ramp shares its deck edge and both bridges solve again. |
+| `diamond` | `freeway` | Moving a freeway twenty blocks moves followers and leaves a detached ramp. |
+| `grid` | `grid` | Six streets each way make 36 crossings without junctions. |
+| `rolling-grid` | `rolling` | The same grid settles on rolling ground. |
+| `route-valley` | `valley` | A found line keeps its limits and costs less than a straight line. |
+| `towpath` | `canal` | A towpath meets a street beside water. |
+| `parade` | `level` | A planted middle strip works as type data. |
+| `walkway` | `valley` | A carried walkway has railings and no lanes. |
+| `city` | `city` | The shared site solves twice with the same bytes. |
+| `route-3` | `route-3` | Route 3 and its interchange fit the real ground. |
+| `ridge` | `ridge` | A found route crosses the real ridge within its limits. |
+| `water-ridge` | `water-ridge` | A second route deals with a ridge and water. |
+
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
