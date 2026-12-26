@@ -545,8 +545,10 @@ offers' fingerprints and compares the staged files byte for byte, including the 
 
 After each apply the gate checks the receipt, the full capture and the water diff. It
 measures the street's lane continuity, slab steps, cut and fill, and checks the five
-level surfaces. On the move it compares every height of the old street columns with
-the initial capture. It solves twice again against the built world and requires
+level surfaces. Every lane must have four clear blocks above its top, including
+above slabs. Fill must reach the original ground. On the move the gate compares
+every height of the old street and its earthwork, including the slopes beyond the
+deck, with the initial capture. It solves twice again against the built world and requires
 a plan with no writes. The formations and host projections must stay stable across
 the first apply. The moved street can retire restored ground claims on the second.
 The only allowed findings are `AE5007 nothing_written` for the five unchanged examples
