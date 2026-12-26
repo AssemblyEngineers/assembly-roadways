@@ -119,6 +119,8 @@ class RoadDeclarationTest {
         List.of(
             Road.declaration().presentation(),
             RoadType.declaration().presentation(),
+            Junction.declaration().presentation(),
+            JunctionType.declaration().presentation(),
             Engine.settings().presentation())) {
       for (Declaration declaration : kind.members()) {
         checkPresentation(kind, declaration);

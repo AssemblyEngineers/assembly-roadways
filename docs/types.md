@@ -392,3 +392,408 @@ Run the towpath with the canal on its left. The parade leaves 6 blocks on each s
 of its planted middle. The skywalk has a 3-block walk between its edges. Give its
 road a kit with `glass_floor`, `glass_rail`, `edge` and `step`, and a carrier for
 the hanging stretch between buildings.
+
+## Junction
+
+A junction gives a meeting its own design. Roads join without one. Add one for rounded
+corners, markings, parts or a ring. A single road gives a midblock crossing. This one
+uses the lane and crossing types in the examples below.
+
+```ae
+road mill_lane {
+  line = [[0, -61, 7], [15, -61, 7]]
+  width = 7
+  type = std_lane
+}
+
+junction mill_crossing {
+  roads = [mill_lane]
+  at = [7, -61, 7]
+  type = std_crosswalk
+}
+```
+
+| Member | Label | Group | Type | Unit | Default | Range and meaning |
+| --- | --- | --- | --- | --- | --- | --- |
+| `roads` | Roads | Meeting | Elements | - | Required | One or more distinct active roads. Name each road once, even when it runs through the meeting. |
+| `at` | Meeting point | Meeting | Integers | Blocks | Required | Exactly three coordinates in x, y, z order, inside the site. Each of x and z is between -33,554,432 and 33,554,432 inclusive. The y coordinate gives the common deck height. |
+| `type` | Junction type | Surface | Element | - | Required | One `junction_type`. |
+| `kit` | Kit | Surface | Kit file | - | `"roadways:kits/plain.aekit"` | One `.aekit` with the junction's roles and parts. |
+| `remove` | Take out | Build | Choice | - | `no` | `yes` withdraws the junction from the meeting. |
+| `solved` | Junction solution | Solution | Solved data file | - | Absent | The junction's cells and ground record binding. |
+| `formation` | Formation | Solution | Solved data file | - | Absent | Earthworks formation for the standing deck. |
+
+The Engine takes `at` as a list of integers. Write one triple such as `[7, -61, 7]`.
+The solver checks the count, coordinates and height before choosing a meeting.
+The junction declares digest reads through each entry in `roads` and through `type`.
+Roads find junctions through peers. The junction resolves its own roles and parts
+against its kit. Where an arm continues a road strip, use the role from that road's
+type in the junction kit. Check all these roles and parts, including unused ones.
+A missing entry stops the solve and names the entry and kit. Record the type and
+kit bytes, including the default kit, as solve inputs.
+
+Both solution members are implicit. Leave them out of the design. Keep
+`data/solved/mill_crossing.solved` and `data/solved/mill_crossing.formation` together.
+The solution binds the formation. An earthwork can list the junction in `fits`
+beside its roads. A junction stands on the ground at one deck height. Check
+`max_fill`, `max_cut` and `clear_over_road` as for roads. A bridge or tunnel cannot
+carry it in version 1.
+
+## Junction type
+
+| Member | Label | Group | Type | Unit | Default | Range and meaning |
+| --- | --- | --- | --- | --- | --- | --- |
+| `corner` | Curb radius | Corners | Integer | Blocks | 0 | 0 to 33,554,432. Radius of the curb between neighboring arms. Zero keeps the corner sharp. |
+| `marks` | Marks | Arms | Records | - | Empty | Paint across each arm in list order. |
+| `parts` | Parts | Arms | Records | - | Empty | Stand kit parts on each arm in list order. |
+| `ring` | Ring | Center | Records | - | Empty | Zero or one ring around an island. |
+| `island` | Island | Center | Records | - | Empty | Strips from the edge of the island inward. Required with a ring. |
+
+The Engine checks record shapes and choices. The solver checks counts, ranges,
+dependencies and fit. All distances and widths fit the site. Check sums and products
+before converting them to coordinates or allocating cells. A type names kit roles
+and kit parts. A part carries blocks and their properties. A sign has no text
+because parts have no block entity data.
+
+### Marks
+
+| Field | Label | Group | Type | Unit | Default | Range and meaning |
+| --- | --- | --- | --- | --- | --- | --- |
+| `name` | Mark name | Marks | Name | - | Required | Unique within the type. |
+| `back` | Setback | Marks | Integer | Stations | Required | At least 1. First station back from the edge of the meeting. |
+| `deep` | Depth | Marks | Integer | Stations | Required | At least 1. Length along the arm away from the meeting. |
+| `lanes` | Lanes | Marks | Choice | - | `all` | `all` crosses the full roadway. `entering` covers only arriving lanes. |
+| `on` | Painted width | Marks | Integer | Blocks | 1 | At least 1. Consecutive painted columns across the selected lanes. |
+| `off` | Gap width | Marks | Integer | Blocks | 0 | At least 0. Gap between painted runs. Zero gives a solid line. |
+| `paint` | Mark role | Marks | Name | - | Required | One kit role for the visible top. |
+| `up` | Raise | Marks | Integer | Blocks | 0 | 0 or 1. Raise the entire marked crossing, including gaps. A rise requires `lanes = all`. |
+
+### Parts
+
+| Field | Label | Group | Type | Unit | Default | Range and meaning |
+| --- | --- | --- | --- | --- | --- | --- |
+| `part` | Kit part | Parts | Name | - | Required | One part in the junction's kit. |
+| `back` | Setback | Parts | Integer | Stations | Required | At least 1. Station back from the meeting edge. |
+| `side` | Side | Parts | Choice | - | `near` | `near` stands on the arriving traffic side, `far` on the other side and `both` on each. |
+
+### Ring
+
+| Field | Label | Group | Type | Unit | Default | Range and meaning |
+| --- | --- | --- | --- | --- | --- | --- |
+| `shape` | Shape | Ring | Choice | - | `round` | `round` for a circle or `square` for a square aligned to x and z. |
+| `radius` | Island radius | Ring | Integer | Blocks | Required | At least 1. Distance from the center to the last island column. |
+| `lanes` | Lanes | Ring | Integer | Lanes | 1 | At least 1. Number of circulating lanes. |
+| `width` | Lane width | Ring | Integer | Blocks | Required | At least 1. Width of each circulating lane. |
+| `walk` | Sidewalk width | Ring | Integer | Blocks | 0 | At least 0. Width beyond the outer curb. |
+| `splitter` | Splitter width | Ring | Integer | Blocks | 0 | At least 0. Width of the island dividing entering and leaving lanes at each mouth. |
+| `paint` | Lane role | Ring | Name | - | Required | Kit role for the circulating lanes. |
+| `curb` | Curb role | Ring | Name | - | Required | Kit role for the inner and outer curbs and splitters. |
+| `sidewalk` | Sidewalk role | Ring | Name | - | Absent | Kit role for the outer walk. Required exactly when `walk` is positive. |
+
+Measure from the center to each column center in plan. Use Euclidean distance for
+`round` and the larger absolute coordinate difference for `square`. Include the
+outer boundary of each band. The island ends at `radius`. From there add one block
+of inner curb, `lanes * width` blocks of roadway, one block of outer curb and
+`walk` blocks of sidewalk. A right-hand site circulates counterclockwise looking
+down with north at the top. A left-hand site circulates clockwise.
+
+Open the outer curb and walk at each mouth across its arriving and leaving lanes.
+Center a splitter on the road's zero offset, with an even width taking the extra
+column on the arriving side. It runs from the outer curb to the outside edge of
+the sidewalk, including both. Leave a lane on each side. The inner curb and the
+ring itself stay continuous. If mouths cannot fit separately or the ring fails
+to connect the lanes, stop and report the least radius that fits the roads with
+the other settings fixed. If none fits, name the obstruction.
+
+### Island strips
+
+| Field | Label | Group | Type | Unit | Default | Range and meaning |
+| --- | --- | --- | --- | --- | --- | --- |
+| `width` | Strip width | Island strips | Integer | Blocks | Remainder | At least 1 on every strip before the last. Omit on the last. |
+| `paint` | Surface role | Island strips | Name | - | Required | Kit role for this strip. |
+| `up` | Raise | Island strips | Integer | Blocks | 0 | At least 0. Extra layers of this role above the deck. |
+| `part` | Center part | Island strips | Name | - | Absent | Optional kit part on the innermost strip only. |
+
+Each fixed width subtracts from the previous outer radius. The outer strip takes
+columns farther than the new radius through the previous radius inclusive. Leave
+at least the center column for the last strip. Place its part with its origin at
+the center, one block above the top, in the kit's unturned orientation. Require
+the entire part to fit on that strip. An island requires a ring and a ring needs
+at least one island strip.
+
+## Junction type examples
+
+The first four are the library's starting designs. The square has a fountain on a
+raised center and a walk around it. The last design raises a pedestrian crossing
+to sidewalk height. Use a kit with the named roles and parts. For the square,
+supply a site kit with a `fountain` part. The examples use no special type names
+to select behavior.
+
+```ae
+junction_type std_crossing {
+  corner = 4
+  marks = [
+    { name = crosswalk back = 1 deep = 3 on = 1 off = 1 paint = line }
+  ]
+}
+
+junction_type std_signals {
+  corner = 4
+  marks = [
+    { name = crosswalk back = 1 deep = 3 on = 1 off = 1 paint = line },
+    { name = stop back = 5 deep = 1 lanes = entering paint = line }
+  ]
+  parts = [
+    { part = signal back = 5 side = near }
+  ]
+}
+
+junction_type std_roundabout {
+  corner = 3
+  ring = [
+    { radius = 8 lanes = 1 width = 5 walk = 2 splitter = 1 paint = asphalt curb = curb sidewalk = sidewalk }
+  ]
+  island = [
+    { width = 2 paint = sidewalk up = 1 },
+    { paint = planter up = 1 }
+  ]
+  marks = [
+    { name = crossing back = 1 deep = 3 on = 1 off = 1 paint = line }
+  ]
+  parts = [
+    { part = sign_post back = 5 side = near }
+  ]
+}
+
+junction_type std_crosswalk {
+  marks = [
+    { name = crossing back = 1 deep = 3 on = 1 off = 1 paint = line }
+  ]
+}
+
+junction_type fountain_square {
+  corner = 3
+  ring = [
+    { shape = square radius = 16 width = 7 walk = 2 paint = asphalt curb = curb sidewalk = sidewalk }
+  ]
+  island = [
+    { width = 4 paint = sidewalk up = 1 },
+    { paint = surface up = 1 part = fountain }
+  ]
+}
+
+junction_type raised_crossing {
+  corner = 2
+  marks = [
+    { name = crossing back = 2 deep = 3 on = 2 off = 1 paint = line up = 1 }
+  ]
+}
+```
+
+For the square, run five 13-block streets from the center out to the five endpoints
+shown here. Each street gives one arm. The square's island spans 33 columns along
+each axis. Its outer four columns on each side are a walk. A fountain up to 25
+blocks wide fits the center if its offsets stay within 12 blocks of the origin.
+
+```ae
+road north_street {
+  line = [[100, 64, 100], [100, 64, 20]]
+  width = 13
+  type = std_street
+}
+
+road east_street {
+  line = [[100, 64, 100], [180, 64, 100]]
+  width = 13
+  type = std_street
+}
+
+road southeast_street {
+  line = [[100, 64, 100], [150, 64, 170]]
+  width = 13
+  type = std_street
+}
+
+road southwest_street {
+  line = [[100, 64, 100], [50, 64, 170]]
+  width = 13
+  type = std_street
+}
+
+road west_street {
+  line = [[100, 64, 100], [20, 64, 100]]
+  width = 13
+  type = std_street
+}
+
+junction plaza {
+  roads = [north_street, east_street, southeast_street, southwest_street, west_street]
+  at = [100, 64, 100]
+  type = fountain_square
+  kit = "kits/plaza.aekit"
+}
+```
+
+For a raised crossing, give a level stretch of `std_street` a junction with one road
+and `type = raised_crossing`. Its two arms get a three-station crossing each, with
+one extra block under the paint and a step on each low side.
+
+## Finding the outline
+
+All roads and junctions use the same calculation. Start with the written lines,
+radii, widths, types and removal states. Resolve the road bands, tapers, strips,
+heights and nearest stations by the road rules above. Work in plan with column
+centers at integer coordinates. Use squared distances for comparisons and include
+equality at an outer boundary. Use exact comparisons, including for ties. No kit,
+saved file, terrain, solve order or order of `roads` enters the outline.
+
+### Find the meeting
+
+1. For one road, take the station nearest `at` in plan. Break ties by earlier station.
+   It must be an interior station. This is the center. For several roads, collect
+   the columns at the written height where two named decks share a column or share
+   a side. Include both sides of a side contact. Group the collected columns by
+   side connectivity. Keep only groups touched by every named road. Use the
+   column nearest `at` in these groups, breaking ties by smaller z then smaller x.
+   Its group is the meeting and this column is the center.
+2. Require a center at the written height, within half the widest named road's
+   width of `at` in plan. Stop with `at` if there is no such center. A missing,
+   removed or wrong-kind road stops with its name. For each road, anchor its
+   interval at the station nearest the center, breaking ties by earlier station.
+   Include the nearest stations of all its columns in the meeting. For one
+   road the meeting consists of the center alone.
+3. Start the core radius at the largest of the following, rounded up to a whole
+   block. Use half the widest road's width rounded down, the distance from the
+   center to the farthest meeting column or included station, and `corner` plus
+   the greatest width of the strips outside the driving surface on either side
+   of any named road. For a ring include its full outer radius. Use a circle
+   around the center, or the square for a square ring.
+
+### Find the arms and their edges
+
+For each road, take the contiguous interval of stations inside the core that
+contains its anchor. The interval must contain all its included stations.
+Every continuation of this interval is an arm. A road ending in the core gives
+one arm, a through road gives two. An end with no continuation gives no arm
+on that side. Each named road must have an arm. On a single road require two.
+Stop if the same road returns into the core on a separate interval.
+
+The last station inside on each arm is its edge. Count outwards along the walk
+from there. The first station outside is 1. This works on a bend and when the
+walk alternates x and z. Order arms clockwise from north by the vector from
+the center to that first outside station. Compare quadrants and cross products,
+then road name and station number for ties. Use the actual station bands for
+the mouths. Never snap an arm to a compass direction.
+
+The core owns the full deck columns assigned to the included intervals, even
+where the outer strip extends past the circle. A ring also owns every column
+inside its outer boundary. The junction extends along each arm for the greatest
+of `back + deep - 1` for its marks and `back` for its parts, or zero for empty
+lists. Include every strip of every station through that distance. For a raised
+crossing include the two adjacent low stations for steps, extending the arm by
+one more station if necessary. Count these extensions from the same edge.
+The edge stays fixed when the extensions are added.
+
+### Round the corners
+
+Use the drive columns of the named roads, each as a closed unit square. Use the
+union of these squares as the roadway. For a ring add its lane band, stopping
+the arms at the inner curb. Preserve the inner curb and island. Round only the
+spaces between neighboring arms, including the pair across north. A single road
+keeps its own edges. Keep the road's ordinary join rule for the surfaces where
+the bands already overlap.
+
+Assign a gap by the direction from the center to the point in question. Use the
+two consecutive arm vectors on either side of that direction in clockwise order.
+An exact tie with an arm vector belongs to the gap immediately clockwise of it.
+For a positive `corner`, roll a disk of that radius through each gap, with its
+interior clear of the roadway. Keep every point the disk's interior can cover
+on that side of the roadway. The remaining gap is the rounded addition to the
+roadway. Equivalently, a point in the gap goes to the roadway if there is no
+disk center at least `corner` from the roadway and strictly less than `corner`
+from the point. This gives the tangent arc between straight edges and works
+with unequal widths and bends. Test column centers. Zero adds no columns.
+
+Continue the outside edge and walk strips around the new boundary. In each
+gap use the side of the nearer bordering arm, measured to its drive squares.
+Break equal distances by the ordinary road rank and name, then arm order.
+Read the strips from the outside of the last drive strip toward the verge.
+Give them successive bands of their resolved widths, measured outward from
+the rounded roadway, with the outer boundary included. Use the ring's curb
+and sidewalk at the outer ring boundary. Include the added roadway and its
+edge and walk columns in the outline. Leave other ground alone.
+
+Use the smallest core radius at which the joins, rounded corners and their
+outer strips finish inside the core and the arm extensions fit separately.
+To test this, look at the columns where two arms share a deck, or where rounding
+changes the roadway or its outer strips. Include the entire side-connected
+change touching the meeting. Every such column must be in the core, and every
+named road column it touches must belong to the included intervals. Outside
+the core the extensions must have disjoint columns and a full lane connection
+to their original roads. If a change reaches an edge or extensions overlap,
+increase the radius by one and repeat. Stop if the site or an arm ends before
+a fit. For a ring, separate the mouths at the ring itself by increasing
+`radius` in the design if necessary. A larger core alone cannot fix a narrow ring.
+
+### Place marks and parts
+
+Look along each arm toward the center. For `drive_on = right`, the right side
+is near and carries arriving traffic. For `left`, use the left. Reverse the
+strip order and offset signs when looking against the written line. Count only
+drive columns in this order. The half on the near side enters, the other half
+leaves. Skip an unpaired middle column for `entering`. A single drive column
+serves both directions.
+
+Lay the road and corner surfaces first. Apply marks in list order on each arm,
+starting at station `back` and ending at `back + deep - 1`. Count selected
+drive offsets from the near side, starting at zero. Paint when the remainder
+after division by `on + off` is less than `on`. Repeat the same pattern at
+every station. Later paint wins. An all-lane mark opens the curb and median
+between the walks across its full depth. Bring the walks down to the marked
+height there. For `up = 1`, raise the whole crossing including the gaps and
+place the road's step role at each low side. A stop line on entering lanes
+leaves the walks and median intact.
+
+Place parts after the marks, in arm order and then list order, near before far.
+Use the first walk or edge column outward from the outermost lane on that side
+at the given station. If several columns have the same offset, take the one
+nearest the station, then smaller z and x. Put the origin one block above the
+finished surface. Turn the kit's forward direction to face the arriving driver,
+using the nearest cardinal direction to the outward vector from the preceding
+station to this station. Check all occupied cells against the site, other
+parts and the lanes. Stop if a part cannot stand there, crosses the outline or
+enters lane clearance. A kit can change the fit, never the outline.
+
+### Ownership and removal
+
+An active junction takes precedence over the ordinary road join rule throughout
+its outline. Its named roads leave those columns to it, including markings,
+raised layers and slots. All named decks must be level with `at` there. Stop
+if an unnamed road meets the outline at joining height and give its name.
+Respect the ordinary clearance rule for other heights. Two active junctions
+at joining height whose outlines overlap or touch along a side or corner stop
+with both names. Move them apart or design one meeting. The rule applies across
+files and within one file.
+
+For a cell already built by a road, that road keeps its original ground record
+while the junction supplies the new target. The junction records new cells,
+such as an added corner. Only the keeper claims the original in its formation.
+Apply the handover and restoration rules in [Saved roads and ground](formats.md)
+to every occupied layer.
+
+To take out a built junction, keep it in the design with `remove = yes`. Its
+outline disappears from the meeting calculation. The roads take back the plain
+meeting and any ground records they now need. Restore cells left uncovered.
+Solve, review and apply, then verify the handover and restorations. Only then
+delete the element and archive both solution files outside `data/solved/`.
+Keep the shared store. A rename uses the same exchange with a new element.
+
+## Checking the examples
+
+Run `./gradlew --max-workers=4 typeExamples` with the pinned offline fixture.
+The Engine plans all nine road types and six junction types without findings.
+The check then adds `mill_lane` and `mill_crossing` and requests their Inspector
+members from `ae serve` without a world selection. This checks binding and
+declared reads. The combined plan currently reports `AE3003` for the unsolved
+road and its dependent junction. The road and junction solvers are needed to
+plan the crossing itself.
