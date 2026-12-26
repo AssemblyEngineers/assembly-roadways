@@ -38,6 +38,8 @@ final class JunctionRingCheck {
   private final Position center;
   private final NavigableMap<Long, Band> bands = new TreeMap<>();
   private final Set<Position> lanes = new LinkedHashSet<>();
+  private final Set<Position> added = new LinkedHashSet<>();
+  private final Set<Position> exterior = new LinkedHashSet<>();
   private final Band splitter;
   private RoadDeck source;
 
@@ -67,11 +69,23 @@ final class JunctionRingCheck {
     mouths.read();
     for (var surface : surfaces.values()) {
       limit.poll();
+      var column = surface.source;
+      if (column.strip().use() == Use.DRIVE
+          && column.original().isEmpty()
+          && ring.distance(center, column.at()) > ring.laneRadius() * ring.laneRadius()) {
+        added.add(column.at());
+      }
+    }
+    for (var surface : surfaces.values()) {
+      limit.poll();
       checkColumn(surface, mouths, outer);
     }
     coverage(outer);
     circulation();
     mouths.connect(lanes);
+    if (!exterior.isEmpty()) {
+      checkExterior();
+    }
   }
 
   private void requireDimensions(long outer) {
@@ -144,6 +158,8 @@ final class JunctionRingCheck {
         expected = splitter;
       } else if (mouths.opening(column)) {
         return;
+      } else if (expected.use() == Use.WALK && touchesAddedDrive(at)) {
+        expected = outerCurb();
       }
     }
     if (!expected.matches(column, source)) {
@@ -154,15 +170,55 @@ final class JunctionRingCheck {
     }
   }
 
-  /// A rounded exterior can borrow the ring's curb or walk. All other exterior columns must come
-  /// from a member's original or facing strip, even when it uses the same name.
+  /// All eight neighboring closed squares are within one block of the column center. A nominal walk
+  /// lies farther than that from the original circulation.
+  private boolean touchesAddedDrive(Position at) {
+    if (added.isEmpty()) {
+      return false;
+    }
+    for (int z = -1; z <= 1; z++) {
+      for (int x = -1; x <= 1; x++) {
+        if (added.contains(JunctionOutline.move(at, x, z))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private Band outerCurb() {
+    long radius = ring.laneRadius() + 1;
+    return bands.get(radius * radius);
+  }
+
+  /// A rounded exterior can borrow the ring's curb or walk, but only beside added travel.
   private void exterior(Column column) {
-    long curb = ring.laneRadius() + 1;
-    if (bands.get(curb * curb).matches(column, source)
-        || ring.walk() > 0 && bands.lastEntry().getValue().matches(column, source)) {
+    if (!added.isEmpty()
+        && (outerCurb().matches(column, source)
+            || ring.walk() > 0 && bands.lastEntry().getValue().matches(column, source))) {
+      exterior.add(column.at());
       return;
     }
     throw fail(column.at(), "The column outside the ring has no matching road or exterior strip.");
+  }
+
+  /// Beyond the declared disk, compare the distances to the original circulation and the actual
+  /// added travel. The ring can extend its exterior only where the latter is nearer or tied.
+  /// Distances are squared in half blocks, including the closed square boundary.
+  private void checkExterior() {
+    var rounded = new JunctionRingSquares(added, limit);
+    var original = new JunctionRingSquares(lanes, limit);
+    long width = ring.walk() + 1;
+    for (var at : exterior) {
+      limit.poll();
+      long distance = rounded.distance(at, 4 * width * width);
+      var expected = distance <= 4 ? outerCurb() : bands.lastEntry().getValue();
+      if (distance > 4 * width * width
+          || original.distance(at, distance) < distance
+          || !expected.matches(surfaces.get(at).source, source)) {
+        throw fail(at, "The ring exterior does not follow the rounded drive.");
+      }
+    }
   }
 
   private void coverage(long outer) {
