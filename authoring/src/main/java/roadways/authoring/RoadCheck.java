@@ -115,7 +115,7 @@ final class RoadCheck {
   }
 
   private boolean tooSteep(Position at, Position other) {
-    if (other == null || Math.abs(at.y() - other.y()) <= 1) {
+    if (other == null || Math.abs(walkingHeight(at) - walkingHeight(other)) <= 16) {
       return false;
     }
 
@@ -126,6 +126,13 @@ final class RoadCheck {
         "Neighboring lane columns step by more than one block. "
             + "Lengthen the climb or adjust the corner heights and strip raises.");
     return true;
+  }
+
+  /// Compare the actual walking surfaces in sixteenths of a block, retaining the block position for
+  /// the stop. A projected peer top has no local part and uses the full block height.
+  private long walkingHeight(Position at) {
+    var cell = cells.get(at);
+    return at.y() * 16 + (cell == null ? 16 : RoadMaterials.walkingHeight(cell.state()));
   }
 
   /// A clear wins over the capture. Where the road leaves a cell alone, what stands there stays.
@@ -303,6 +310,9 @@ final class RoadCheck {
       if (waterLevel(after) != null) {
         continue;
       }
+      if (after.block().equals("minecraft:sponge") && absorbsWater(at)) {
+        return;
+      }
       boolean flow = RoadMaterials.washesAway(after);
       if (flow ? flowStop(at) : RoadWater.canReceive(after) && sourceStop(at, after)) {
         return;
@@ -321,6 +331,40 @@ final class RoadCheck {
         return;
       }
     }
+  }
+
+  /// A newly placed dry sponge absorbs adjacent water directly, including water held in a block. An
+  /// intervening solid cell keeps water farther away out of reach.
+  private boolean absorbsWater(Position at) {
+    var neighbors =
+        List.of(
+            new Position(at.x(), at.y() - 1, at.z()),
+            new Position(at.x(), at.y() + 1, at.z()),
+            new Position(at.x() - 1, at.y(), at.z()),
+            new Position(at.x() + 1, at.y(), at.z()),
+            new Position(at.x(), at.y(), at.z() - 1),
+            new Position(at.x(), at.y(), at.z() + 1));
+    Position unknown = null;
+    for (var neighbor : neighbors) {
+      var state = finished(neighbor);
+      if (state == null) {
+        if (unknown == null) {
+          unknown = neighbor;
+        }
+      } else if (waterLevel(state) != null) {
+        stop(
+            at,
+            KIT,
+            "A dry sponge would absorb water here. Use a wet sponge or keep the "
+                + "sponge away from the water.");
+        return true;
+      }
+    }
+    if (unknown != null) {
+      missingCapture(unknown);
+      return true;
+    }
+    return false;
   }
 
   /// A clear or washable block admits a stream from one open face. Check the finished blocks above

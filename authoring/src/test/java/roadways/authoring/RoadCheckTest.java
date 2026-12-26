@@ -515,6 +515,56 @@ class RoadCheckTest {
   }
 
   @Test
+  void aNewDrySpongeAbsorbsWaterFromAnyOfItsSixNeighbors() {
+    var at = withdrawal();
+    clears.clear();
+    parts.put(at, part(SpatialClass.BODY, "edge", block("sponge")));
+    passes();
+
+    for (var neighbor :
+        List.of(
+            above(at, 1),
+            above(at, -1),
+            new Position(6, 64, 7),
+            new Position(8, 64, 7),
+            new Position(7, 64, 6),
+            new Position(7, 64, 8))) {
+      capture.put(neighbor, WATER);
+      stopped("sponge would absorb water", at, "kit");
+      capture.put(neighbor, block("stone"));
+    }
+    capture.put(above(at, 1), new BlockState("minecraft:water", Map.of("level", "6")));
+    stopped("sponge would absorb water", at, "kit");
+
+    parts.put(at, part(SpatialClass.BODY, "edge", block("wet_sponge")));
+    passes();
+  }
+
+  @Test
+  void aSpongeUsesTheFinishedNeighborsIncludingWaterloggedBlocks() {
+    var at = withdrawal();
+    clears.clear();
+    parts.put(at, part(SpatialClass.BODY, "edge", block("sponge")));
+    var neighbor = new Position(7, 64, 6);
+    capture.put(new Position(7, 64, 5), WATER);
+    passes();
+
+    var wet =
+        new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true", "type", "bottom"));
+    parts.put(neighbor, part(SpatialClass.BODY, "edge", wet));
+    declared.put(neighbor, wet);
+    stopped("sponge would absorb water", at, "kit");
+
+    parts.remove(neighbor);
+    declared.clear();
+    missing = neighbor;
+    stopped("capture is missing", neighbor, "line");
+
+    capture.put(at, block("sponge"));
+    passes();
+  }
+
+  @Test
   void withdrawingAnOwnedBlockCanOpenACellToOneSource() {
     var at = withdrawal();
     var side = new Position(7, 64, 6);
@@ -946,7 +996,8 @@ class RoadCheckTest {
   void aSharpBendAndOneBlockStepPass() {
     var turn = new Position(3, 65, 8);
     corners = List.of(START, END, turn);
-    parts.put(END, part(SpatialClass.SURFACE, "step", block("stone_slab")));
+    var top = new BlockState("minecraft:stone_slab", Map.of("type", "top", "waterlogged", "false"));
+    parts.put(END, part(SpatialClass.SURFACE, "step", top));
     parts.put(turn, PAVING);
 
     passes();
@@ -965,6 +1016,60 @@ class RoadCheckTest {
 
     own = Set.of();
     stopped("outside its own work", MIDDLE, "line");
+  }
+
+  @Test
+  void aBottomSlabBesideARaisedFullBlockMakesAOneAndAHalfBlockStep() {
+    width = 3;
+    strips = List.of(strip("first", 0, 1), strip("second", 0, 1), strip("third", 0, 0));
+    for (var at : cornersAlongLine()) {
+      parts.put(
+          new Position(at.x(), 64, 6), part(SpatialClass.SURFACE, "step", block("stone_slab")));
+      parts.put(above(at, 1), PAVING);
+      parts.put(new Position(at.x(), 64, 8), PAVING);
+      parts.put(new Position(at.x(), 65, 8), PAVING);
+    }
+    stopped("step by more than one", above(START, 1), "line");
+
+    for (var type : List.of("top", "double")) {
+      var slab = new BlockState("minecraft:stone_slab", Map.of("type", type));
+      for (var at : cornersAlongLine()) {
+        parts.put(new Position(at.x(), 64, 6), part(SpatialClass.SURFACE, "step", slab));
+      }
+      passes();
+    }
+  }
+
+  @Test
+  void halfStepsAndOneBlockStepsUseTheWalkingSurfaces() {
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "step", block("stone_slab")));
+    passes();
+
+    parts.remove(MIDDLE);
+    parts.put(above(MIDDLE, 1), part(SpatialClass.SURFACE, "step", block("stone_slab")));
+    passes();
+
+    parts.put(START, part(SpatialClass.SURFACE, "step", block("stone_slab")));
+    passes();
+
+    parts.put(above(MIDDLE, 1), PAVING);
+    stopped("step by more than one", above(MIDDLE, 1), "line");
+  }
+
+  @Test
+  void aSupportedCarpetMarkingIsWalkableAndOnlyOneSixteenthHigher() {
+    parts.put(above(MIDDLE, 1), part(SpatialClass.SURFACE, "paving", block("white_carpet")));
+    passes();
+
+    capture.put(new Position(2, 65, 6), WATER);
+    stopped("Water would flow", above(MIDDLE, 1), "kit");
+  }
+
+  @Test
+  void aLowerPathSurfaceCanMakeAnOtherwiseOneBlockStepTooHigh() {
+    parts.put(START, part(SpatialClass.SURFACE, "paving", block("dirt_path")));
+    parts.put(above(MIDDLE, 1), PAVING);
+    stopped("step by more than one", above(MIDDLE, 1), "line");
   }
 
   @Test

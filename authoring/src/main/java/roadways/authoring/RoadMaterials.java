@@ -122,6 +122,9 @@ final class RoadMaterials {
     if (id.equals("minecraft:snow")) {
       return !state.property("layers", "1").equals("1");
     }
+    if (id.endsWith("_carpet")) {
+      return true;
+    }
     var name = id.substring("minecraft:".length());
     if (name.endsWith("_fence_gate") || name.endsWith("_trapdoor")) {
       return !state.property("open", "false").equals("true");
@@ -131,6 +134,30 @@ final class RoadMaterials {
         && !EXTRA_PLANTS.contains(name)
         && !NON_BEARING.contains(name)
         && !decoration(name);
+  }
+
+  /// Height of the walking surface above the bottom of the cell in sixteenths. A bottom slab
+  /// reaches halfway up its cell. Top and double slabs meet the full block above them.
+  static int walkingHeight(BlockState state) {
+    var id = state.block();
+    if (!id.startsWith("minecraft:")) {
+      return 16;
+    }
+    if (id.endsWith("_slab")) {
+      return state.property("type", "bottom").equals("bottom") ? 8 : 16;
+    }
+    if (id.endsWith("_carpet")) {
+      return 1;
+    }
+    if (id.endsWith("_trapdoor")) {
+      return state.property("half", "bottom").equals("bottom") ? 3 : 16;
+    }
+    return switch (id) {
+      case "minecraft:snow" -> 2 * (Integer.parseInt(state.property("layers", "1")) - 1);
+      case "minecraft:dirt_path", "minecraft:farmland" -> 15;
+      case "minecraft:mud", "minecraft:soul_sand" -> 14;
+      default -> 16;
+    };
   }
 
   private static boolean decoration(String name) {

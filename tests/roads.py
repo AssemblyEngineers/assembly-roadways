@@ -313,6 +313,51 @@ class Roads(unittest.TestCase):
                 self.assertIn("lane surface breaks", self.solve(stop=True))
                 self.assertEqual(self.payloads("lane"), before)
 
+    def test_height_of_the_finished_lane_includes_partial_blocks(self):
+        self.road([[12, 65, 20], [35, 65, 20]], 3, "split")
+        design = self.site / "split.ae"
+        design.write_text("""road_type split {
+  step = asphalt
+  strips = [
+    { name = a use = drive width = 1 paint = step },
+    { name = b use = drive width = 1 paint = asphalt },
+    { name = c use = drive up = 1 paint = asphalt }
+  ]
+}
+""")
+        # The first top is a bottom slab at 65.5. A full step on the middle strip reaches 67.
+        self.assertIn("more than one block", self.solve(stop=True))
+        design.write_text(design.read_text().replace("paint = step", "paint = asphalt"))
+        self.solve()
+        self.plan()
+
+    def test_a_sponge_must_not_drain_the_water_beside_the_road(self):
+        registry = terrain.registry()
+        for name in ("sponge", "wet_sponge"):
+            registry["blocks"]["minecraft:" + name] = registry["blocks"]["minecraft:stone"]
+        self.registry, self.snapshot = save_capture(self.site, registry, terrain.capture("level"))
+        self.road([[12, 65, 20], [35, 65, 20]], 1, "narrow", extra='kit = "kits/blocks.aekit"')
+        (self.site / "narrow.ae").write_text(
+            "road_type narrow { strips = [{ name = lane use = drive paint = asphalt }] }\n")
+        kit = self.site / "data/kits/blocks.aekit"
+        kit.parent.mkdir(parents=True)
+        plain = (Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_text()
+        dry = plain.replace("minecraft:gray_concrete", "minecraft:sponge")
+        kit.write_text(dry)
+        capture = self.capture()
+        for at in ((19, 65, 19), (21, 65, 19), (20, 65, 18), (20, 65, 20)):
+            put(capture, at, "dirt")
+        self.save(capture)
+        self.solve()
+        put(capture, (20, 65, 19), "water", level="0")
+        self.save(capture)
+        kit.write_text(dry.replace("minecraft:sponge", "minecraft:wet_sponge"))
+        self.solve()
+        before = self.payloads("lane")
+        kit.write_text(dry)
+        self.assertIn("absorb water", self.solve(stop=True))
+        self.assertEqual(self.payloads("lane"), before)
+
     def test_sources_at_both_sides_of_a_lane(self):
         capture = self.capture()
         for x in range(10, 38):
