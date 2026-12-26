@@ -1689,6 +1689,28 @@ class RoadCheckTest {
   }
 
   @Test
+  void aPeerPavedInsideTheMedianCannotProvideAnExitForASealedDrive() {
+    dividedRoad(true);
+    openMedianRow(40, "inner");
+    var enclosed = new Position(40, 65, 39);
+    stopped("A drive strip ends inside the taper without an opening", enclosed, "line");
+    openMedianRow(38, "second");
+    stopped("A drive strip ends inside the taper without an opening", enclosed, "line");
+  }
+
+  /// A peer opens one row of the median but starts and ends behind the same raised borders.
+  private void openMedianRow(int z, String name) {
+    var deck = new ArrayList<Position>();
+    for (int x = 43; x <= 57; x++) {
+      deck.add(new Position(x, 65, z));
+    }
+    peer(name, 0, 0, 0, deck);
+    parts.keySet().removeIf(at -> at.z() == z && at.x() >= 43 && at.x() <= 57);
+    reported.replaceAll(column ->
+        deck.contains(column.at()) ? new RoadMeeting.Column(column.at(), new Name(name)) : column);
+  }
+
+  @Test
   void bothCarriagewaysOfADividedRoadCanContinueSeparately() {
     dividedRoad(false);
     passes();

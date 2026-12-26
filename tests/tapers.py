@@ -54,6 +54,13 @@ road_type narrow {
         self.assertIn("A drive strip ends inside the taper without an opening.", message)
         self.assertIn("Open the median", message)
 
+        # Widen the pocket into the median without reaching a through lane.
+        (self.site / "extra.ae").write_text(
+            "road_type extra { strips = [{ name = run use = drive paint = asphalt }] }\n")
+        self.road([[43, 65, 40], [57, 65, 40]], 1, "extra", name="inside")
+        message = self.solve("middle", stop=True)
+        self.assertIn("A drive strip ends inside the taper without an opening.", message)
+
     def test_taper_street_to_lane(self):
         design = {
             "west": ([[16, 65, 40], [40, 65, 40]], 13, "std_street"),

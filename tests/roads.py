@@ -557,6 +557,31 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
                 self.assertTrue(all(row[3] == "west" for _, row in columns(self.payloads("west")[0])))
                 self.assertIn(message, self.solve("east", stop=True))
 
+    def test_a_distant_road_that_follows_a_named_plan_stops_only_itself(self):
+        (self.site / "valley.ae").write_text("""
+interchange_type one_exit {
+  moves = [
+    { name = first_right from = first depart = forward to = second arrive = forward form = direct level = 0 }
+  ]
+}
+interchange valley {
+  roads = [avenue, north]
+  at = [64, 65, 64]
+  type = one_exit
+  ramp = std_ramp
+}
+""")
+        self.road([[12, 65, 20], [40, 65, 20]], name="west")
+        self.road([[44, 65, 64], [84, 65, 64]], name="avenue")
+        self.road([[64, 65, 44], [64, 65, 84]], name="north")
+        for move in ("", "move = first_right"):
+            with self.subTest(move=move):
+                self.road([[12, 65, 44], [34, 65, 44]], kind="std_ramp",
+                          name="east", extra="follows = valley " + move)
+                self.solve("west")
+                self.assertTrue(all(row[3] == "west" for _, row in columns(self.payloads("west")[0])))
+                self.assertIn("followed road", self.solve("east", stop=True))
+
     def test_a_level_return_can_win_a_crossing(self):
         (self.site / "loop.ae").write_text(
             "road_type circuit { rank = 10 strips = [{ name = run use = drive paint = asphalt }] }\n")

@@ -4,7 +4,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -552,52 +551,56 @@ final class MeetingCheck {
     return null;
   }
 
-  /// A median can separate continuous carriageways, but a drive that closes against it must have a
-  /// way out on this approach. Check each connected run independently at each end.
+  /// Start at each designed drive in this approach, then follow actual winners. A road through a
+  /// median can open a route, but neighboring sealed strips cannot supply one for each other.
   private Position sealedDrive(Set<Position> zone) {
-    var remaining = new LinkedHashSet<Position>();
-    for (var column : zone) {
-      var strip = lanes.footprint().get(column);
-      if (strip != null && strip.drive()) {
-        remaining.add(column);
+    var visited = new HashSet<Position>();
+    for (var start : zone) {
+      var strip = lanes.footprint().get(start);
+      if (strip == null || !strip.drive() || !visited.add(start)) {
+        continue;
       }
-    }
-
-    while (!remaining.isEmpty()) {
-      var start = remaining.iterator().next();
-      var queue = new ArrayDeque<Position>();
-      remaining.remove(start);
-      queue.add(start);
-      boolean open = false;
-      while (!queue.isEmpty()) {
-        var column = queue.remove();
-        open |= driveOpening(column);
-        for (var next : RoadLanes.neighbors(column)) {
-          if (remaining.remove(next)) {
-            queue.add(next);
-          }
-        }
-      }
-      if (!open) {
+      if (!reachesExit(start, zone, visited)) {
         return top(start);
       }
     }
     return null;
   }
 
-  /// A real exit needs a path off this drive. A third road drawn entirely over its asphalt cannot
-  /// supply an opening. An elected drive through a former median can join another lane.
-  private boolean driveOpening(Position column) {
-    var surface = winners.get(column);
-    for (var next : RoadLanes.neighbors(column)) {
-      var own = lanes.footprint().get(next);
-      if (own != null && own.drive()) {
-        continue;
-      }
-      for (var peer : peers.getOrDefault(next, List.of())) {
-        if (peer.strip().drive() && meets(surface, approach(next, peer.road()))) {
-          return true;
+  /// Flood the entire component once, even after finding an exit. Only a drive beyond the target is
+  /// an exit. The far end of this same road cannot excuse an enclosed approach.
+  private boolean reachesExit(Position start, Set<Position> zone, Set<Position> visited) {
+    var queue = new ArrayDeque<Position>();
+    queue.add(start);
+    boolean open = false;
+    while (!queue.isEmpty()) {
+      var surface = winners.get(queue.remove());
+      for (var next : RoadLanes.neighbors(plan(surface.base()))) {
+        var neighbor = winners.get(next);
+        if (neighbor == null) {
+          open |= leavesRoad(surface, next);
+          continue;
         }
+        if (zone.contains(next)
+            && neighbor.strip().drive()
+            && !visited.contains(next)
+            && meets(surface, neighbor)) {
+          visited.add(next);
+          queue.add(next);
+        }
+      }
+    }
+    return open;
+  }
+
+  /// A separate pass-over or a raised border cannot carry a drive out. Use the elected approach at
+  /// the neighboring column and the same physical step test as at a shared surface.
+  private boolean leavesRoad(Deck surface, Position next) {
+    for (var peer : peers.getOrDefault(next, List.of())) {
+      if (peer.strip().drive()
+          && Math.abs(surface.base().y() - peer.base().y()) <= 1
+          && meets(surface, approach(next, peer.road()))) {
+        return true;
       }
     }
     return false;

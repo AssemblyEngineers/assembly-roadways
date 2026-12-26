@@ -56,12 +56,17 @@ Leave at least one block below the lowest deck for its pin. For a road with
 road can still solve. If the check reports a missing readable deck, solve the
 named road and check the lines and types before planning.
 
+A tight climbing U can also stop a distant road with a missing deck message.
+The arms of the U can overlap at two heights even when the center line never
+crosses itself. Solve the named road first. Widen the bend or keep it level.
+
 To change width, continue one road from the other's endpoint along the same
 line in plan. The wider road narrows over its type's `taper` length, eight
 station steps by default. A street's sidewalks close into a lane and an
 avenue's median closes into a street. A short turn lane can narrow at both
-ends. If a drive strip disappears, give it room to join a continuing lane
-before a median or sidewalk closes it off. See [Changing width](docs/types.md#changing-width)
+ends. Give each drive strip a way out on both approaches. A short lane
+inside a median can leave both lanes trapped. Connect it through the median
+to a continuing lane. See [Changing width](docs/types.md#changing-width)
 for the station and strip rules.
 
 The file that describes a road to its carriers has a 16 MiB limit. A very
