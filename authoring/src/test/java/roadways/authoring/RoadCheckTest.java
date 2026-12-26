@@ -2157,6 +2157,9 @@ class RoadCheckTest {
 
     builders.put(MIDDLE, new Builder(new Name("street"), false));
     peerDecks.remove(new Name("street"));
+    stopped("omits the deck of street", new Position(2, 64, 6), "line");
+
+    removedPeers.add(new Name("street"));
     passes();
 
     peerRoads.clear();
