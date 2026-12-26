@@ -1,8 +1,12 @@
 """Use the installed Engine worker, real solves and receipts in private offline road sites."""
 
+from collections import defaultdict
+from io import BytesIO
+from itertools import permutations
 import json
 from pathlib import Path
 import shutil
+import struct
 import sys
 import tempfile
 import unittest
@@ -12,6 +16,40 @@ from capture import planned_cells, repack, save, save_capture
 from fixture import build_snapshot
 from gate_engine import accept_offer
 from proof import terrain
+
+
+def columns(payload):
+    """Read the saved decisions independently of the solver and of the plan's owner labels."""
+    stream = BytesIO(payload)
+
+    def word():
+        return struct.unpack(">i", stream.read(4))[0]
+
+    def token():
+        return stream.read(stream.read(1)[0]).decode("ascii")
+
+    if stream.read(5) != b"AERD\x02" or word() != 2 or token() != "road":
+        raise AssertionError("Expected a meeting detail")
+    name = token()
+    if stream.read(1) != b"\x00":
+        raise AssertionError("Expected a standing road")
+    stream.read(4 * 32 + 24)
+    if stream.read(1) == b"\x01":
+        stream.read(32)
+    stream.read(2 * 32)
+    for _ in range(word()):
+        stream.read(17)
+        if stream.read(1) == b"\x01":
+            token()
+    stream.read(4 * word())
+    for _ in range(word()):
+        stream.read(8)
+        token()
+    for _ in range(word()):
+        x, z, _, y = struct.unpack(">iiii", stream.read(16))
+        use = stream.read(1)[0]
+        token()
+        yield (x, z), (name, y, use, token())
 
 
 def put(snapshot, at, block, **properties):
@@ -69,7 +107,7 @@ class Roads(unittest.TestCase):
         (self.site / (name + ".ae")).write_text(
             f"road {name} {{ line = {line} {bends} width = {width} type = {kind} {extra} }}\n")
 
-    def solve(self, name="lane", stop=False):
+    def solve(self, name="lane", stop=False, design=None):
         result = run(self.ae, self.site, "solve", name, "--component", "roadways",
                      "--solver", "road", *self.inputs, expect=int(stop))[-1]["result"]
         if stop:
@@ -77,7 +115,10 @@ class Roads(unittest.TestCase):
             self.assertIsNone(result["edit"])
             self.assertFalse(result["files"])
         else:
-            accept(self.site, result, name, ROAD_MEMBERS, store=ROAD_STORE)
+            changes = result["edit"]["documentChanges"]
+            self.assertEqual([c["kind"] for c in changes],
+                             ["solvedFile", "solvedFile", "solvedFile", "solverStore"])
+            accept(self.site, result, name, ROAD_MEMBERS, design=design, store=ROAD_STORE)
         return result["report"]["summary"]
 
     def stale(self, expected):
@@ -194,13 +235,205 @@ class Roads(unittest.TestCase):
         self.road([[14, 64, 50], [50, 66, 50], [80, 66, 71]], radius=[20])
         self.assertIn("Steepest climb 2/37", self.solve())
         detail = solved_payload(self.site, "lane", "detail")
-        self.assertEqual(detail[:9], b"AERD\x02\x00\x00\x00\x01")
+        self.assertEqual(detail[:9], b"AERD\x02\x00\x00\x00\x02")
         # The lane header has no followed plan. Its 88 stations each take 18 bytes.
         self.assertEqual(detail[237:241], (88).to_bytes(4))
         start = 241 + 88 * 18
         self.assertEqual(detail[start:start + 16],
                          b"".join(value.to_bytes(4) for value in (3, 0, 37, 87)))
         self.plan()
+
+    def meeting(self, roads, order, together):
+        """Solve from fresh ground. No accepted bytes, including stores, survive between orders."""
+        initial = self.site
+        with tempfile.TemporaryDirectory(prefix="roadways-meeting-") as folder:
+            self.site = Path(folder).resolve()
+            try:
+                shutil.copytree(initial, self.site, dirs_exist_ok=True)
+                for name, (line, width, kind) in roads.items():
+                    self.road(line, width, kind, name=name)
+                design = None
+                if together:
+                    design = "meeting.ae"
+                    with (self.site / design).open("w") as file:
+                        for name in order:
+                            source = self.site / (name + ".ae")
+                            file.write(source.read_text())
+                            source.unlink()
+
+                for name in order:
+                    self.solve(name, design=design)
+                payloads = {name: self.payloads(name)[:3] for name in roads}
+                saved = defaultdict(list)
+                for name, files in payloads.items():
+                    for place, row in columns(files[0]):
+                        self.assertEqual(row[0], name)
+                        saved[place].append(row)
+                cells = planned_cells(self.plan())
+                self.check_meeting(roads, saved, cells)
+                return payloads, {tuple(c["at"]): c["to"]["block"] for c in cells}
+            finally:
+                self.site = initial
+
+    def check_meeting(self, roads, saved, cells):
+        """Compare every saved vote with the actual plan. Walk the resulting lanes by faces."""
+        ranks = {"std_street": 2, "std_lane": 0, "std_freeway": 4, "std_ramp": 3, "std_avenue": 3}
+        planned = defaultdict(list)
+        for cell in cells:
+            x, y, z = cell["at"]
+            self.assertEqual(cell["kind"], "write")
+            planned[x, z].append((cell["owner"]["element"], y, cell["to"]["block"]))
+        self.assertEqual(planned.keys(), saved.keys())
+        self.assertTrue(any(len(rows) > 1 for rows in saved.values()))
+        lanes = {}
+        for place, rows in saved.items():
+            winner, y, use, _ = min(rows, key=lambda r: (r[2], -ranks[roads[r[0]][2]], r[0]))
+            self.assertEqual({r[3] for r in rows}, {winner}, place)
+            self.assertEqual({c[0] for c in planned[place]}, {winner}, place)
+            self.assertEqual(min(c[1] for c in planned[place]), y, place)
+            if use == 0:
+                self.assertIn(next(c[2] for c in planned[place] if c[1] == y),
+                              ("minecraft:gray_concrete", "minecraft:white_concrete"), place)
+                lanes[place] = y
+                if sum(r[2] == 0 for r in rows) > 1:
+                    self.assertEqual(planned[place], [(winner, y, "minecraft:gray_concrete")], place)
+
+        pending = [next(iter(lanes))]
+        seen = set(pending)
+        while pending:
+            x, z = pending.pop()
+            for neighbor in ((x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)):
+                if neighbor in lanes:
+                    self.assertLessEqual(abs(lanes[x, z] - lanes[neighbor]), 1)
+                    if neighbor not in seen:
+                        seen.add(neighbor)
+                        pending.append(neighbor)
+        self.assertEqual(seen, lanes.keys(), "Disconnected lanes")
+
+    def test_meeting_files_and_orders(self):
+        street = ([[16, 65, 40], [64, 65, 40]], 13, "std_street")
+        slant = ([[16, 65, 18], [64, 65, 66]], 13, "std_street")
+        cases = {
+            "crossing": (street, [[40, 65, 12], [40, 65, 72]]),
+            "tee": (street, [[40, 65, 12], [40, 65, 40]]),
+            "slant": (slant, [[18, 65, 60], [60, 65, 18]]),
+            "slanted tee": (slant, [[18, 65, 60], [38, 65, 40]]),
+            "ramp": ((street[0], 13, "std_freeway"), [[24, 65, 40], [72, 65, 72]]),
+        }
+        for case, (main, line) in cases.items():
+            roads = {"west": main, "east": (line, 7, "std_ramp" if case == "ramp" else "std_lane")}
+            expected = None
+            for together in (False, True):
+                for order in permutations(roads):
+                    with self.subTest(case=case, together=together, order=order):
+                        actual = self.meeting(roads, order, together)
+                        if expected is None:
+                            expected = actual
+                        else:
+                            self.assertEqual(actual, expected)
+                        cells = actual[1]
+                        if case in ("crossing", "tee"):
+                            for z in (34, 35, 36, 37, 40):
+                                self.assertEqual(cells[40, 65, z], "minecraft:gray_concrete")
+                                self.assertNotIn((40, 66, z), cells)
+                            self.assertEqual(cells[34, 65, 40], "minecraft:white_concrete")
+                            self.assertEqual(cells[46, 65, 40], "minecraft:white_concrete")
+
+    def test_ramp_keeps_the_freeway_height_until_the_decks_part(self):
+        roads = {
+            "west": ([[16, 65, 40], [72, 65, 40]], 13, "std_freeway"),
+            "east": ([[24, 65, 40], [48, 65, 56], [72, 66, 72]], 7, "std_ramp"),
+        }
+        payloads, cells = self.meeting(roads, list(roads), False)
+        parent = dict(columns(payloads["west"][0]))
+        branch = dict(columns(payloads["east"][0]))
+        shared = parent.keys() & branch.keys()
+        self.assertTrue(shared)
+        for place in shared:
+            self.assertEqual(parent[place][1], branch[place][1])
+        self.assertEqual(cells[72, 66, 72], "minecraft:gray_concrete")
+
+    def test_lane_opens_a_raised_median(self):
+        roads = {
+            "west": ([[16, 65, 40], [64, 65, 40]], 21, "std_avenue"),
+            "east": ([[40, 65, 16], [40, 65, 64]], 7, "std_lane"),
+        }
+        _, cells = self.meeting(roads, list(roads), False)
+        for z in (39, 40, 41):
+            self.assertEqual(cells[40, 65, z], "minecraft:gray_concrete")
+            self.assertNotIn((40, 66, z), cells)
+            self.assertEqual(cells[30, 66, z], "minecraft:green_concrete")
+
+    def test_three_roads_in_every_order(self):
+        roads = {
+            "west": ([[16, 65, 40], [64, 65, 40]], 7, "std_lane"),
+            "east": ([[40, 65, 16], [40, 65, 64]], 7, "std_lane"),
+            "north": ([[16, 65, 16], [64, 65, 64]], 7, "std_lane"),
+        }
+        expected = None
+        for order in permutations(roads):
+            with self.subTest(order=order):
+                actual = self.meeting(roads, order, False)
+                if expected is None:
+                    expected = actual
+                else:
+                    self.assertEqual(actual, expected)
+
+    def test_a_road_can_lose_every_column_and_solve_again(self):
+        line = [[12, 65, 20], [30, 65, 20]]
+        self.road(line, name="west")
+        self.road(line, name="east")
+        self.assertIn("no left section survives", self.solve("west"))
+        self.solve("east")
+        self.assertIn("no right section survives", self.solve("west"))
+        self.assertTrue(all(row[3] == "east" for _, row in columns(self.payloads("west")[0])))
+        self.assertEqual({c["owner"]["element"] for c in planned_cells(self.plan(["west"]))}, {"east"})
+
+    def test_height_conflict_and_high_pass(self):
+        self.road([[16, 65, 40], [64, 65, 40]], name="west")
+        self.road([[40, 68, 16], [40, 68, 64]], name="east")
+        for name in ("east", "west"):
+            message = self.solve(name, stop=True)
+            self.assertIn("3 blocks apart", message)
+            self.assertIn("Raise west or lower east by 2 blocks", message)
+
+        self.road([[40, 70, 16], [40, 70, 64]], name="east")
+        self.solve("east")
+        self.solve("west")
+        event = run(self.ae, self.site, "plan", *self.inputs)[-1]
+        self.assertEqual(event["event"], "finished")
+        self.assertEqual([(f["name"], f["code"], f["cause"]) for f in event["findings"]],
+                         [("east", "AE4091", "built_in_air")], event)
+        cells = {tuple(c["at"]): c["owner"]["element"] for c in planned_cells(self.site / event["path"])}
+        self.assertEqual(cells[40, 65, 40], "west")
+        self.assertEqual(cells[40, 70, 40], "east")
+
+    def test_unreadable_and_removed_roads_do_not_win(self):
+        line = [[12, 65, 20], [30, 65, 20]]
+        self.road(line, name="west")
+        self.road(line, 2, name="east")
+        self.road(line, name="north", extra="remove = yes")
+        self.solve("west")
+        self.assertIn("width", self.solve("east", stop=True))
+        self.assertTrue(all(row[3] == "west" for _, row in columns(self.payloads("west")[0])))
+
+    def test_wrong_kind_for_a_road_type_stops_only_the_named_road(self):
+        line = [[12, 65, 20], [30, 65, 20]]
+        self.road(line, name="west")
+        self.road(line, name="east", kind="west")
+        self.solve("west")
+        self.assertIn("west must be a road_type", self.solve("east", stop=True))
+        self.assertTrue(all(row[3] == "west" for _, row in columns(self.payloads("west")[0])))
+
+    def test_failed_handover_preserves_built_ground(self):
+        self.road([[16, 65, 40], [64, 65, 40]], name="west")
+        self.solve("west")
+        self.build(self.plan())
+        previous = self.payloads("west")
+        self.road([[40, 65, 16], [40, 65, 64]], name="east")
+        self.assertIn("handover", self.solve("west", stop=True))
+        self.assertIn("west", self.solve("east", stop=True))
+        self.assertEqual(previous, self.payloads("west"))
 
     def test_climbing_bend_and_fitted_earthwork(self):
         def street(middle):

@@ -48,7 +48,7 @@ final class RoadHost {
     var type = problem.named(problem.element().element(new Name("type")));
     List<RoadSurface.Cell> painted = RoadSurface.paint(problem.element(), type, deck);
     int index = 0;
-    for (var column : deck.columns()) {
+    for (var column : deck.ownedColumns()) {
       var role = RoadForms.role(column.strip().use().ordinal());
       long size = 1 + column.strip().up() + (column.step().isPresent() ? 1 : 0);
       for (long i = 0; i < size; i++) {
@@ -57,6 +57,9 @@ final class RoadHost {
       }
     }
 
+    if (parts.isEmpty()) {
+      return Map.of();
+    }
     var lowered = lower(List.of(new Form.Cells(parts)));
     var states = new LinkedHashMap<Position, BlockState>();
     for (var entry : parts.entrySet()) {

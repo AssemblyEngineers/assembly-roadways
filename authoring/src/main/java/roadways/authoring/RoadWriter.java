@@ -13,6 +13,7 @@ import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.RoadDetail;
 import roadways.RoadForms;
 import roadways.authoring.RoadHistory.Survey;
 import urban_infrastructure.Solved;
@@ -55,7 +56,7 @@ final class RoadWriter {
       throws IOException {
     out.writeInt(0x41455244);
     out.writeByte(2);
-    out.writeInt(1);
+    out.writeInt(RoadDetail.REVISION);
     token("road");
     token(road.name().text());
     out.writeBoolean(removed);
@@ -139,7 +140,7 @@ final class RoadWriter {
       out.writeInt(Math.toIntExact(column.at().y()));
       out.writeByte(column.strip().use().ordinal());
       token(column.strip().name().text());
-      token(deck.name().text());
+      token(deck.winner(column).text());
       checkSize();
     }
   }

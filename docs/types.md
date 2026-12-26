@@ -260,11 +260,33 @@ Every solver derives the same footprint, height and strip from the road's member
 its type. A peer supplies members without files. The decision uses no kit, store,
 ground, saved solution or file order. With a shared column, a height difference of 0
 or 1 joins the roads. From 2 through `clear_over_road` the solve stops and says how far
-to move one. Above that the roads pass over each other, subject to actual clearance.
+to move one. Above that the roads pass over each other. Check the space from the
+winning lower road's highest layer, including a raised strip or step, to the upper
+road's first block. If the space falls short, the stop gives the additional rise
+needed on the upper road.
 
 At a join, `drive` wins over `edge`, and `edge` over `walk`. For the same use, the
 higher `rank` wins. A tie goes to the alphabetically first road name. The winner
 builds the column. A lane can thus open a curb even on a higher-ranked street.
+The road that loses leaves out all its layers, including raised walks, planters,
+railings and steps. Where another drive strip meets the winning column, use the
+strip's own paint and pause the marking there. Continue counting the pattern
+along the whole line.
+
+Use the deck height at the nearest station for the meeting. On a hand-drawn ramp,
+write the parent road's height into the line until the two decks part. Put the
+start of the climb beyond that overlap. A group that joins at one column
+must fit in one block of height. If a third road would join two roads that must
+pass over each other, move one of the lines to separate the groups. The stop
+names the roads and the column.
+
+Each road reads the written roads and types, including those in other files.
+A road marked for removal leaves the meeting. A peer with a missing type or an
+unlayable line or strip is skipped and gets its own stop when solved. A peer's
+kit, solved files and proposed blocks are unavailable. The Engine records the
+peer reads, so a changed line or type makes the roads stale. A solve that asks
+for roads cannot propose another road. Check the final plan with all roads
+solved to see the combined surface.
 
 To change width, end one road and start another at the same point in the same direction.
 The wider one narrows at that end over its type's `taper` length. The full `width` stays
