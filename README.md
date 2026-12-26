@@ -470,8 +470,8 @@ in the Inspector. The new road starts with the lane preset in
 `authoring/src/main/java/roadways/authoring/RoadTool.java`. It uses a
 seven-block deck and four-block radii at inner corners.
 
-Type opens the current type in the Inspector. Its chooser lists the site and library road
-types. Save all design files before reviewing
+Open the Inspector for the selected road, then use Type to edit its current type
+or choose another site or library road type. Save all design files before reviewing
 a type edit or copy. For a locked library type, enter a new
 name and review the copy and the change to this road together. Kit opens the road's
 kit in Studio, where a locked kit offers a local copy. Solve previews the command
@@ -480,7 +480,9 @@ asks Studio to solve every out-of-date element. Use Show stop to locate a refusa
 
 The Inspector shows the strips from left to right, the effective limits and the
 accepted road's length and stretches. The last solve stays labeled when the road
-changes. Current results show the tightest curve and steepest climb.
+changes. Current results show the tightest curve and steepest climb. If the saved
+detail is damaged or unreadable, the Inspector offers recovery steps and keeps Type
+and Solve available.
 
 Run the headless checks with `./gradlew --max-workers=4 :studio:check`. To test the
 installed host, build `:installDist` in the Studio checkout at the revision in

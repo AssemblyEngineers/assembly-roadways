@@ -25,6 +25,21 @@ class RoadHostTest {
   @TempDir Path temporary;
 
   @Test
+  void ignoresConfinedAliasesToNonDesignFilesAndLinkedDirectories() throws Exception {
+    try (var window = new RoadWindow(temporary, Theme.DARK)) {
+      Files.writeString(window.site.resolve("README.txt"), "A note for the builder");
+      Files.createSymbolicLink(window.site.resolve("alias.ae"), Path.of("README.txt"));
+      var district = Files.createDirectory(window.site.resolve("district"));
+      Files.createSymbolicLink(district.resolve("again.ae"), Path.of(".."));
+      Files.createSymbolicLink(district.resolve("sibling.ae"), Path.of("../README.txt"));
+      draw(window, true);
+      window.choose("Type", action("type"));
+      namedButton(window, "Copy type");
+      assertTrue(edt(() -> window.view.unavailableReason(action("solve")) == null));
+    }
+  }
+
+  @Test
   void drawsWithThePointer() throws Exception {
     try (var window = new RoadWindow(temporary, Theme.DARK)) {
       draw(window, false);
@@ -135,6 +150,19 @@ class RoadHostTest {
                       area -> area.getText().contains("Cut 84 blocks. Needs an earthwork."))
                   != null,
           "the original accepted report");
+      var legacy = Files.createDirectories(window.site.resolve(".ae/stores/roadways"));
+      window.choose("Solve", action("solve"));
+      window.await(() -> preview(window) != null, "the retry preview");
+      SwingUtilities.invokeAndWait(() -> RoadWindow.key(preview(window), "ENTER"));
+      window.await(() -> legacyFailure(window), "the failed retry of an accepted road");
+      Files.delete(legacy);
+      window.choose("Solve", action("solve"));
+      window.await(() -> preview(window) != null, "the cancelled retry");
+      SwingUtilities.invokeAndWait(() -> RoadWindow.key(preview(window), "ESCAPE"));
+      window.await(
+          () -> preview(window) == null && window.view.unavailableReason(action("solve")) == null,
+          "the cancelled preview");
+      assertTrue(edt(() -> legacyFailure(window)));
       editUnselectedRoad(window);
       window.choose("Solve stale", action("solve-stale"));
       window.await(() -> preview(window) != null, "batch preview");
@@ -159,6 +187,7 @@ class RoadHostTest {
                       area -> area.getText().contains("Steepest climb 1/8"))
                   != null,
           "the new grade");
+      assertFalse(edt(() -> legacyFailure(window)));
       assertTrue(
           edt(() ->
               find(window.view, JTextArea.class, area -> area.getText().contains("Length 8 blocks"))
@@ -171,6 +200,14 @@ class RoadHostTest {
                       area -> area.getText().contains("Length 11 blocks"))
                   != null));
     }
+  }
+
+  private static boolean legacyFailure(RoadWindow window) {
+    return find(
+            window.view.elementInspector(),
+            JTextArea.class,
+            area -> area.getText().contains("older location"))
+        != null;
   }
 
   /// Leave the first road unselected while changing its open buffer and saving both designs.
@@ -225,6 +262,14 @@ class RoadHostTest {
       draw(window, true);
       window.choose("Save all", "file.save-all");
       window.await(() -> window.view.unavailableReason("checkpoint.save") == null, "saved source");
+      window.choose("Site", "view.site");
+      window.await(
+          () -> {
+            String reason = window.view.unavailableReason(action("type"));
+            return reason != null && reason.contains("Open the Inspector");
+          },
+          "the instruction to open the Inspector");
+      window.choose("Inspector", "view.inspector");
       window.choose("Type", action("type"));
       var choices =
           edt(() ->
@@ -300,6 +345,7 @@ class RoadHostTest {
                           area.getText().startsWith("road_type std_path_copy") && area.isEditable())
                   != null,
           "an editable type");
+      window.choose("Site", "view.site");
       window.choose("Kit", action("kit"));
       namedButton(window, "Copy kit…");
     }

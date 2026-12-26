@@ -90,6 +90,10 @@ final class RoadTypes implements Contributions.ElementPictures {
     String text;
     try {
       text = shipped ? files.readText(entry) : files.readDesignText(entry);
+    } catch (IllegalArgumentException refused) {
+      // Studio lists confined aliases but refuses a design link to a non-design target.
+      if (!shipped && "A design file is required.".equals(refused.getMessage())) return;
+      throw refused;
     } catch (java.io.IOException unreadable) {
       pending.add(entry);
       return;
