@@ -4,6 +4,7 @@ import earthworks.authoring.Formation;
 import earthworks.authoring.NaturalGround;
 import earthworks.authoring.VanillaTraits;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +18,8 @@ import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.Stop;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.SpatialClass;
+import org.assemblyengine.extension.api.lowering.Firmness;
 import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
@@ -34,14 +37,24 @@ final class RoadCheck {
   private final NaturalGround natural;
   private final List<Name> fitted;
   private final Map<Position, Formation.Row> pins = new LinkedHashMap<>();
+  private final TreeMap<Position, Formation.Claim> returns =
+      new TreeMap<>(
+          Comparator.comparingLong(Position::x)
+              .thenComparingLong(Position::z)
+              .thenComparingLong(Position::y));
 
-  private RoadCheck(Problem problem, Lowered lowered, List<Formation.Row> rows) {
+  private RoadCheck(Problem problem, Lowered lowered, Formation.Decoded formation) {
     this.problem = problem;
     cells = lowered.cells();
     natural = NaturalGround.read(problem);
     fitted = problem.namedBy(new Name("fits"));
-    for (var row : rows) {
+    for (var row : formation.rows()) {
       pins.put(new Position(row.x(), 0, row.z()), row);
+    }
+    for (var claim : formation.claims()) {
+      if (claim.holding() == Formation.Holding.GIVING_BACK) {
+        returns.put(new Position(claim.x(), claim.fromY(), claim.z()), claim);
+      }
     }
   }
 
@@ -51,7 +64,12 @@ final class RoadCheck {
       List<Form> forms,
       Map<Position, BlockState> previousTargets,
       Map<Position, BlockState> declaredWaterChanges) {
-    return check(problem, forms, previousTargets, declaredWaterChanges, List.of());
+    return check(
+        problem,
+        forms,
+        previousTargets,
+        declaredWaterChanges,
+        new Formation.Decoded(List.of(), List.of()));
   }
 
   /// Lower the complete road, including clears and restorations, in lowerer order. Give the
@@ -65,7 +83,7 @@ final class RoadCheck {
       List<Form> forms,
       Map<Position, BlockState> previousTargets,
       Map<Position, BlockState> declaredWaterChanges,
-      List<Formation.Row> rows) {
+      Formation.Decoded formation) {
     var result = problem.lower(forms);
     if (result instanceof LoweringRefused refused) {
       var road = problem.element();
@@ -77,7 +95,7 @@ final class RoadCheck {
       return List.of(new Stop(reason, new Box(first, first), new StopSubject(road.name(), LINE)));
     }
 
-    var check = new RoadCheck(problem, (Lowered) result, rows);
+    var check = new RoadCheck(problem, (Lowered) result, formation);
     var lanes = new RoadLanes(problem, check.cells);
     check.connected(lanes);
     check.steps(lanes.tops());
@@ -136,7 +154,7 @@ final class RoadCheck {
         if (state == null) {
           return;
         }
-        if (!air(state) && (cell != null || !fittedCut(at, state))) {
+        if (!air(state) && !fittedCut(at, state, cell)) {
           stop(
               at,
               TYPE,
@@ -151,7 +169,7 @@ final class RoadCheck {
 
   /// A fitted earthwork solves after its road. Only a pin covering this block can ask for a cut.
   /// The earthwork checks its own areas when it solves.
-  private boolean fittedCut(Position at, BlockState state) {
+  private boolean fittedCut(Position at, BlockState state, LoweredCell cell) {
     if (fitted.isEmpty() || !dryGround(state)) {
       return false;
     }
@@ -163,9 +181,36 @@ final class RoadCheck {
       return false;
     }
 
+    if (cell != null) {
+      return yieldingRestoration(at, cell);
+    }
+
     var position = List.of(at);
     var builder = problem.builders(position).get(at);
     return builder == null ? !problem.ownBlocks(position).contains(at) : fits(builder);
+  }
+
+  /// The earthwork can cut the original that the road yields to it. Look up the run by its first
+  /// cell, then check the column and inclusive upper bound without expanding the run.
+  private boolean yieldingRestoration(Position at, LoweredCell cell) {
+    var part = cell.part().orElse(null);
+    if (part == null
+        || part.role().spatialClass() != SpatialClass.EARTH
+        || part.firmness().orElse(null) != Firmness.YIELDING
+        || !part.tag().equals("restore")
+        || part.payload().isPresent()) {
+      return false;
+    }
+
+    var run = returns.floorEntry(at);
+    if (run == null) {
+      return false;
+    }
+    var claim = run.getValue();
+    return claim.x() == at.x()
+        && claim.z() == at.z()
+        && at.y() <= claim.toY()
+        && claim.original().equals(cell.state());
   }
 
   private boolean fits(Builder builder) {

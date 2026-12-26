@@ -29,6 +29,7 @@ import org.assemblyengine.extension.api.RoleName;
 import org.assemblyengine.extension.api.Scope;
 import org.assemblyengine.extension.api.Setting;
 import org.assemblyengine.extension.api.SpatialClass;
+import org.assemblyengine.extension.api.lowering.Firmness;
 import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.Part;
 import org.assemblyengine.extension.api.space.BlockState;
@@ -55,6 +56,7 @@ class RoadCheckTest {
   private final Map<Position, Builder> builders = new LinkedHashMap<>();
   private List<Name> fitted = List.of();
   private List<Formation.Row> rows = List.of();
+  private List<Formation.Claim> claims = List.of();
   private Set<Position> own = Set.of();
   private List<RecordValue> strips = List.of(strip("lane", 0, 0));
   private List<Position> corners = List.of(START, END);
@@ -240,6 +242,103 @@ class RoadCheckTest {
     builders.put(at, new Builder(grading, true));
     capture.put(at, WALL);
     stopped("blocks the lane", at, "type");
+  }
+
+  @Test
+  void aFittedCutCanClearTheYieldingOriginalOfAFormerRaisedSidewalk() {
+    var at = restoration();
+    passes();
+
+    // The claim also covers the next cell, which can be cut at the end of the run.
+    parts.put(above(at, 1), parts.get(at));
+    passes();
+
+    parts.put(above(at, 2), parts.get(at));
+    stopped("blocks the lane", above(at, 2), "type");
+  }
+
+  @Test
+  void theRestorationNeedsTheFitAndTheReservedHeight() {
+    var at = restoration();
+    fitted = List.of();
+    stopped("blocks the lane", at, "type");
+
+    fitted = List.of(new Name("grading"));
+    rows = List.of();
+    stopped("blocks the lane", at, "type");
+
+    rows = List.of(new Formation.Row(2, 7, 63, 1, 0));
+    stopped("blocks the lane", at, "type");
+  }
+
+  @Test
+  void aClaimMustGiveBackThisCellAndItsExactOriginalState() {
+    var at = restoration();
+    var original = parts.get(at).content();
+    claims = List.of();
+    stopped("blocks the lane", at, "type");
+
+    claims = List.of(new Formation.Claim(2, 7, 65, 66, original, Formation.Holding.HELD));
+    stopped("blocks the lane", at, "type");
+
+    claims = List.of(new Formation.Claim(2, 6, 65, 66, original, Formation.Holding.GIVING_BACK));
+    stopped("blocks the lane", at, "type");
+
+    var snowy = new BlockState("minecraft:grass_block", Map.of("snowy", "true"));
+    claims = List.of(new Formation.Claim(2, 7, 65, 66, snowy, Formation.Holding.GIVING_BACK));
+    stopped("blocks the lane", at, "type");
+  }
+
+  @Test
+  void onlyAYieldingEarthRestorationCanGiveWayToTheCut() {
+    var at = restoration();
+    var original = parts.get(at).content();
+    var earth = parts.get(at).role();
+    parts.put(at, Part.earth(earth, "restore", original, Firmness.FIRM));
+    stopped("blocks the lane", at, "type");
+
+    parts.put(at, Part.earth(earth, "fill", original, Firmness.YIELDING));
+    stopped("blocks the lane", at, "type");
+
+    parts.put(at, part(SpatialClass.BODY, "restore", original));
+    stopped("blocks the lane", at, "type");
+  }
+
+  @Test
+  void yieldingRestorationsStillCheckWaterAndOwnership() {
+    var at = restoration();
+    builders.put(at, new Builder(new Name("house"), true));
+    stopped("built by house", at, "line");
+
+    builders.clear();
+    capture.put(at, WATER);
+    stopped("change water", at, "kit");
+  }
+
+  @Test
+  void aMatchingClaimCannotHideWaterOrABuiltBlock() {
+    var at = restoration();
+    var earth = parts.get(at).role();
+    for (var state : List.of(WATER, WALL)) {
+      parts.put(at, Part.earth(earth, "restore", state, Firmness.YIELDING));
+      claims = List.of(new Formation.Claim(2, 7, 65, 65, state, Formation.Holding.GIVING_BACK));
+      capture.put(at, state);
+      stopped("blocks the lane", at, "type");
+    }
+  }
+
+  /// The new lane is a block below a former sidewalk. Its captured block and original differ.
+  private Position restoration() {
+    var at = above(MIDDLE, 1);
+    var original = new BlockState("minecraft:grass_block", Map.of("snowy", "false"));
+    var earth = new Role(new RoleName("roadways:earth"), SpatialClass.EARTH, Scope.UNSCOPED);
+    parts.put(at, Part.earth(earth, "restore", original, Firmness.YIELDING));
+    capture.put(at, block("smooth_stone"));
+    previous.put(at, capture.get(at));
+    fitted = List.of(new Name("grading"));
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    claims = List.of(new Formation.Claim(2, 7, 65, 66, original, Formation.Holding.GIVING_BACK));
+    return at;
   }
 
   @Test
@@ -452,9 +551,14 @@ class RoadCheckTest {
     forms.addAll(clears);
     int before = lowerCalls;
     var stops =
-        rows.isEmpty()
+        rows.isEmpty() && claims.isEmpty()
             ? RoadCheck.check(problem(forms), forms, previous, declared)
-            : RoadCheck.check(problem(forms), forms, previous, declared, rows);
+            : RoadCheck.check(
+                problem(forms),
+                forms,
+                previous,
+                declared,
+                new Formation.Decoded(rows, List.of(), claims));
     assertEquals(before + 1, lowerCalls);
     return stops;
   }
