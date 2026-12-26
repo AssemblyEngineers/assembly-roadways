@@ -11,6 +11,31 @@ kit plain {
     line = "minecraft:white_concrete"
     step = "minecraft:polished_andesite_slab[type=bottom]"
     railing = "minecraft:stone_brick_wall"
+    red = "minecraft:red_concrete"
+    amber = "minecraft:yellow_concrete"
+    face = "minecraft:observer[facing=east]"
   }
   legend = { p = surface a = asphalt e = edge c = curb w = sidewalk g = planter l = line s = step r = railing }
+}
+
+# The observer faces arriving traffic. The cap extends to its right.
+part signal {
+  cells = [
+    { at = [0, 0, 0] role = curb },
+    { at = [0, 1, 0] role = curb },
+    { at = [0, 2, 0] role = planter },
+    { at = [0, 3, 0] role = amber },
+    { at = [0, 4, 0] role = red },
+    { at = [0, 5, 0] role = face },
+    { at = [0, 5, 1] role = amber }
+  ]
+}
+
+part sign_post {
+  cells = [
+    { at = [0, 0, 0] role = curb },
+    { at = [0, 1, 0] role = curb },
+    { at = [0, 2, 0] role = line },
+    { at = [0, 3, 0] role = face }
+  ]
 }
