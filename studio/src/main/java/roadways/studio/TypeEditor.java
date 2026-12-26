@@ -21,15 +21,17 @@ final class TypeEditor extends JPanel {
   private final JTextField name = new JTextField();
   private final JTextArea message = new JTextArea();
   private final ProposedEdits edits;
+  private RoadTypes types;
 
-  TypeEditor(StudioContext context, RoadSelection road, List<String> types, Runnable close) {
+  TypeEditor(StudioContext context, RoadSelection road, RoadTypes types, Runnable close) {
     super(new BorderLayout());
     this.road = road;
+    this.types = types;
     edits = context.proposedEdits();
     var type = road.type();
     var tokens = context.tokens();
     setOpaque(false);
-    add(chooser(types), BorderLayout.NORTH);
+    add(chooser(types.names()), BorderLayout.NORTH);
     source.setText(type.block().source());
     source.setEditable(!type.shipped());
     source.setLineWrap(true);
@@ -53,7 +55,7 @@ final class TypeEditor extends JPanel {
     controls.add(message, BorderLayout.NORTH);
     if (type.shipped()) {
       message.setText("Locked library. Copy this type under a new name for " + road.name() + ".");
-      name.setText(type.block().name() + "_copy");
+      name.setText(types.copyName(type.block().name()));
       name.getAccessibleContext().setAccessibleName("New road type name");
       controls.add(name, BorderLayout.CENTER);
     } else {
@@ -95,6 +97,10 @@ final class TypeEditor extends JPanel {
     return row;
   }
 
+  void updateTypes(RoadTypes types) {
+    this.types = types;
+  }
+
   void focus() {
     var field = road.type().shipped() ? name : source;
     field.scrollRectToVisible(field.getVisibleRect());
@@ -107,6 +113,10 @@ final class TypeEditor extends JPanel {
       if (!copy.matches("[a-z][a-z0-9_]*") || copy.equals(road.type().block().name())) {
         message.setText(
             "Choose a new name starting with a lowercase letter. Use lowercase letters, digits and underscores.");
+        return;
+      }
+      if (types.occupied(copy)) {
+        message.setText(copy + " is already in use. Choose another name.");
         return;
       }
       edits.review(copy(road, copy));

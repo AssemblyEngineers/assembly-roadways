@@ -93,6 +93,103 @@ class RoadHostTest {
   }
 
   @Test
+  void usesTheBatchResultAfterReturningToTheFirstRoad() throws Exception {
+    try (var window = new RoadWindow(temporary, Theme.DARK)) {
+      draw(window, true);
+      solve(window, true);
+      window.await(
+          () ->
+              find(
+                      window.view,
+                      JTextArea.class,
+                      area -> area.getText().contains("Cut 84 blocks. Needs an earthwork."))
+                  != null,
+          "the original accepted report");
+      editUnselectedRoad(window);
+      window.choose("Solve stale", action("solve-stale"));
+      window.await(() -> preview(window) != null, "batch preview");
+      SwingUtilities.invokeAndWait(() -> RoadWindow.key(preview(window), "ENTER"));
+      window.choose("Accept changes", "proposal.accept");
+      window.await(
+          () ->
+              Files.exists(window.site.resolve("data/solved/other.detail"))
+                  && !window.view.editorPanel().isBusy(),
+          "batch accepted");
+      SwingUtilities.invokeAndWait(() -> window.view.editorPanel().open(Path.of("roads.ae")));
+      window.await(
+          () -> window.view.editorPanel().openDesignText(Path.of("roads.ae")).isPresent(),
+          "the revised road file");
+      SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("road_1"));
+      window.choose("Inspector", "view.inspector");
+      window.await(
+          () ->
+              find(
+                      window.view,
+                      JTextArea.class,
+                      area -> area.getText().contains("Steepest climb 1/8"))
+                  != null,
+          "the new grade");
+      assertTrue(
+          edt(() ->
+              find(window.view, JTextArea.class, area -> area.getText().contains("Length 8 blocks"))
+                  != null));
+      assertFalse(
+          edt(() ->
+              find(
+                      window.view,
+                      JTextArea.class,
+                      area -> area.getText().contains("Length 11 blocks"))
+                  != null));
+    }
+  }
+
+  /// Leave the first road unselected while changing its open buffer and saving both designs.
+  private static void editUnselectedRoad(RoadWindow window) throws Exception {
+    var roads = window.site.resolve("roads.ae");
+    var newRoad = window.site.resolve("other.ae");
+    Files.writeString(
+        newRoad, "road other { line = [[2, -61, 1], [13, -61, 1]] width = 1 type = std_path }\n");
+    SwingUtilities.invokeAndWait(() -> window.view.editorPanel().open(Path.of("other.ae")));
+    window.await(
+        () -> window.view.editorPanel().openDesignText(Path.of("other.ae")).isPresent(),
+        "other road");
+    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("other"));
+    window.await(
+        () ->
+            find(
+                    window.view,
+                    JTextArea.class,
+                    area -> area.getText().contains("std_path · 1 blocks wide"))
+                != null,
+        "the other road");
+    SwingUtilities.invokeAndWait(() -> {
+      var editor = window.view.editorPanel().tabOfFile(Path.of("roads.ae")).editor;
+      var area = (javax.swing.text.JTextComponent) editor.component().getViewport().getView();
+      area.setText(area.getText().replace("[13, -61, 7]", "[10, -60, 7]"));
+    });
+    window.choose("Save all", "file.save-all");
+    window.await(
+        () ->
+            !window.view.editorPanel().hasUnsavedDesignFiles()
+                && Files.readString(roads).contains("[10, -60, 7]"),
+        "the moved road");
+    // Batch solves bind the closed files on disk. Studio requires their tabs closed for
+    // acceptance.
+    SwingUtilities.invokeAndWait(() -> {
+      var editor = window.view.editorPanel();
+      for (String file : new String[] {"roads.ae", "other.ae"}) {
+        editor.selectPath(Path.of(file));
+        editor.closeCurrent();
+      }
+    });
+    window.await(
+        () ->
+            window.view.editorPanel().tabOfFile(Path.of("roads.ae")) == null
+                && window.view.editorPanel().tabOfFile(Path.of("other.ae")) == null,
+        "closed design tabs");
+  }
+
+  @Test
   void assignsARoadTypeFromTheFilteredList() throws Exception {
     try (var window = new RoadWindow(temporary, Theme.DARK)) {
       draw(window, true);
@@ -207,6 +304,21 @@ class RoadHostTest {
                       area -> area.getText().contains("below min_radius 4"))
                   != null,
           "the radius refusal");
+      window.await(() -> window.view.unavailableReason(action("solve")) == null, "retry available");
+      window.choose("Solve", action("solve"));
+      window.await(() -> preview(window) != null, "second preview");
+      SwingUtilities.invokeAndWait(() -> RoadWindow.key(preview(window), "ESCAPE"));
+      window.await(
+          () -> preview(window) == null && window.view.unavailableReason(action("solve")) == null,
+          "cancelled preview");
+      window.await(
+          () ->
+              find(
+                      window.view,
+                      JTextArea.class,
+                      area -> area.getText().contains("below min_radius 4"))
+                  != null,
+          "retained refusal");
       window.click(namedButton(window, "Show stop"));
       window.await(
           () ->

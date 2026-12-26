@@ -27,7 +27,7 @@ public final class RoadwaysStudio implements StudioModule {
   public void start(StudioContext supplied) {
     context = supplied;
     try {
-      solves = new RoadSolves(context.jobs(), this::publish);
+      solves = new RoadSolves(context.jobs(), context.background(), this::publish);
       registrations.push(solves);
       inspector = new RoadInspector(context, solves);
       registrations.push(
@@ -64,7 +64,7 @@ public final class RoadwaysStudio implements StudioModule {
         "Choose a road type, open the current type or copy it from a locked library.",
         "layers",
         this::typeReason,
-        () -> inspector.openType(types.names()));
+        () -> inspector.openType(types));
     action(
         "kit",
         "Kit",
@@ -153,7 +153,7 @@ public final class RoadwaysStudio implements StudioModule {
     reading = element != null && element.file().isPresent();
     if (!reading || road != null && !road.name().equals(element.id())) {
       road = null;
-      inspector.showRoad(null);
+      inspector.showRoad(null, types);
     }
     publish();
     var files = context.siteFiles();
@@ -181,7 +181,7 @@ public final class RoadwaysStudio implements StudioModule {
                 selected -> {
                   reading = false;
                   road = selected;
-                  inspector.showRoad(road);
+                  inspector.showRoad(road, types);
                   publish();
                 },
                 failure -> unavailable());
@@ -190,7 +190,7 @@ public final class RoadwaysStudio implements StudioModule {
   private void unavailable() {
     reading = false;
     road = null;
-    inspector.showRoad(null);
+    inspector.showRoad(null, types);
     publish();
   }
 

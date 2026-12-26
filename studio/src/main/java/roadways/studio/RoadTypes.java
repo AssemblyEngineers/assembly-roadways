@@ -17,16 +17,14 @@ final class RoadTypes implements Contributions.ElementPictures {
 
   record Source(String file, String text, Design.Block block, boolean shipped) {}
 
+  private final TreeSet<String> occupied = new TreeSet<>();
   private final Map<String, Source> sources = new LinkedHashMap<>();
   private final Map<String, Contributions.Picture> pictures = new LinkedHashMap<>();
 
   /// Read only design files. A library's text is read from its locked directory, never from jars.
   static RoadTypes read(SiteFiles files) throws Exception {
     var types = new RoadTypes();
-    for (String file : designs(files, "")) {
-      if (Thread.interrupted()) throw new InterruptedException();
-      types.add(file, files.readDesignText(file), false);
-    }
+    types.scan(files, "");
     String lock;
     try {
       lock = files.readText("ae.lock");
@@ -38,53 +36,84 @@ final class RoadTypes implements Contributions.ElementPictures {
       var hashes = HASH.matcher(libraries.group(1));
       while (hashes.find()) {
         String folder = ".ae/libraries/" + hashes.group(1);
-        for (String file : designs(files, folder)) {
-          if (Thread.interrupted()) throw new InterruptedException();
-          types.add(file, files.readText(file), true);
-        }
+        types.scan(files, folder);
       }
     }
     return types;
   }
 
-  /// Studio lists immediate children. Ignore hidden directories, data and site metadata.
-  private static List<String> designs(SiteFiles files, String folder) throws Exception {
-    var paths = new TreeSet<String>();
+  /// Apply the Engine's directory rules relative to the site or each library root. A hidden file
+  /// can be a design, and only the site's own site.ae is reserved.
+  private void scan(SiteFiles files, String root) throws Exception {
     var pending = new ArrayDeque<String>();
-    pending.add(folder);
+    pending.add(root);
     while (!pending.isEmpty()) {
       String parent = pending.removeFirst();
       List<String> entries;
       try {
         entries = files.list(parent);
-      } catch (Exception missing) {
+      } catch (java.nio.file.NotDirectoryException | java.nio.file.NoSuchFileException missing) {
         continue;
       }
       for (String entry : entries) {
         if (Thread.interrupted()) throw new InterruptedException();
-        String relative = parent.isEmpty() ? entry : entry.substring(parent.length() + 1);
-        if (relative.startsWith(".")
-            || relative.contains("/.")
-            || relative.equals("data")
-            || relative.startsWith("data/")
-            || relative.equals("site.ae")) continue;
+        String relative = root.isEmpty() ? entry : entry.substring(root.length() + 1);
+        if (skip(relative, root.isEmpty())) continue;
         if (entry.endsWith(".ae")) {
-          paths.add(entry);
-        } else if (!relative.contains("/")) {
+          readEntry(files, entry, !root.isEmpty(), pending);
+        } else if (entry.indexOf('/', parent.isEmpty() ? 0 : parent.length() + 1) < 0
+            && !entry.substring(parent.isEmpty() ? 0 : parent.length() + 1).startsWith(".")) {
           pending.add(entry);
         }
       }
     }
-    return List.copyOf(paths);
+  }
+
+  private static boolean skip(String relative, boolean site) {
+    if (site && relative.equals("site.ae")) return true;
+    if (relative.equals("data") || relative.startsWith("data/")) return true;
+    int slash = relative.lastIndexOf('/');
+    if (slash < 0) return false;
+    String ancestors = relative.substring(0, slash);
+    return ancestors.startsWith(".") || ancestors.contains("/.");
+  }
+
+  /// A directory can itself end in .ae. Only descend if Studio can list it.
+  private void readEntry(SiteFiles files, String entry, boolean shipped, ArrayDeque<String> pending)
+      throws Exception {
+    String text;
+    try {
+      text = shipped ? files.readText(entry) : files.readDesignText(entry);
+    } catch (java.io.IOException unreadable) {
+      files.list(entry);
+      pending.add(entry);
+      return;
+    }
+    add(entry, text, shipped);
   }
 
   private void add(String file, String text, boolean shipped) {
     for (var block : Design.blocks(text)) {
+      if (block.kind().equals("settings")) continue;
+      occupied.add(block.name());
       if (!block.kind().equals("road_type")) continue;
       var source = new Source(file, text, block, shipped);
       if (sources.putIfAbsent(block.name(), source) != null) continue;
       CrossSection.of(block, 0).ifPresent(section -> pictures.put(block.name(), section.picture()));
     }
+  }
+
+  boolean occupied(String name) {
+    return occupied.contains(name);
+  }
+
+  String copyName(String original) {
+    String prefix = original + "_copy";
+    String candidate = prefix;
+    for (int number = 2; occupied(candidate); number++) {
+      candidate = prefix + "_" + number;
+    }
+    return candidate;
   }
 
   List<String> names() {
