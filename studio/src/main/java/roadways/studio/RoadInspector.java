@@ -58,6 +58,10 @@ final class RoadInspector extends JPanel {
     refresh();
   }
 
+  void loadingTypes() {
+    if (editor != null) editor.updateTypes(null);
+  }
+
   void openType(RoadTypes types) {
     if (editor == null) editor = new TypeEditor(context, road, types, this::closeType);
     refresh();
@@ -125,7 +129,7 @@ final class RoadInspector extends JPanel {
     if (failure != null) line(failure, "warning-text");
     if (road.state() == SolveState.INVALID) {
       line(
-          "The saved road is damaged. Restore its matching solution and ground record.",
+          "The saved road is damaged or unreadable. Solve again or restore its matching solution and ground record.",
           "warning-text");
     } else if (road.saved() != null) {
       saved(road.saved());

@@ -3,6 +3,7 @@ package roadways.studio;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.util.List;
+import javax.swing.DefaultComboBoxModel;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JPanel;
@@ -21,17 +22,20 @@ final class TypeEditor extends JPanel {
   private final JTextField name = new JTextField();
   private final JTextArea message = new JTextArea();
   private final ProposedEdits edits;
+  private final JComboBox<String> choices = new JComboBox<>();
+  private final JButton use = new JButton("Use type");
+  private final JButton review;
   private RoadTypes types;
+  private List<String> names = List.of();
 
   TypeEditor(StudioContext context, RoadSelection road, RoadTypes types, Runnable close) {
     super(new BorderLayout());
     this.road = road;
-    this.types = types;
     edits = context.proposedEdits();
     var type = road.type();
     var tokens = context.tokens();
     setOpaque(false);
-    add(chooser(types.names()), BorderLayout.NORTH);
+    add(chooser(), BorderLayout.NORTH);
     source.setText(type.block().source());
     source.setEditable(!type.shipped());
     source.setLineWrap(true);
@@ -63,7 +67,7 @@ final class TypeEditor extends JPanel {
     }
     var buttons = new JPanel(new FlowLayout(FlowLayout.LEADING, tokens.size("space-4"), 0));
     buttons.setOpaque(false);
-    var review = new JButton(type.shipped() ? "Copy type" : "Review changes");
+    review = new JButton(type.shipped() ? "Copy type" : "Review changes");
     review.setToolTipText("Save all design files before reviewing changes.");
     review.addActionListener(_ -> review());
     buttons.add(review);
@@ -72,21 +76,18 @@ final class TypeEditor extends JPanel {
     buttons.add(dismiss);
     controls.add(buttons, BorderLayout.SOUTH);
     add(controls, BorderLayout.SOUTH);
+    updateTypes(types);
   }
 
   /// Studio's generic element picker includes other kinds. This list only offers road types.
-  private JPanel chooser(List<String> types) {
+  private JPanel chooser() {
     var row = new JPanel(new BorderLayout());
     row.setOpaque(false);
-    var choices = new JComboBox<>(types.toArray(String[]::new));
     choices.getAccessibleContext().setAccessibleName("Choose road type");
-    choices.setSelectedItem(road.type().block().name());
-    var use = new JButton("Use type");
-    use.setEnabled(false);
     use.setToolTipText("Save all design files before reviewing a type change.");
-    choices.addActionListener(
-        _ -> use.setEnabled(!road.type().block().name().equals(choices.getSelectedItem())));
+    choices.addActionListener(_ -> use.setEnabled(canAssign()));
     use.addActionListener(_ -> {
+      if (!canAssign()) return;
       String type = (String) choices.getSelectedItem();
       edits.review(
           new ProposedEdits.Proposal(
@@ -97,8 +98,29 @@ final class TypeEditor extends JPanel {
     return row;
   }
 
+  private boolean canAssign() {
+    return types != null
+        && choices.getSelectedItem() instanceof String selected
+        && types.source(selected) != null
+        && !road.type().block().name().equals(selected);
+  }
+
+  /// During a refresh keep the draft, but hold review until the new catalog is available.
   void updateTypes(RoadTypes types) {
     this.types = types;
+    choices.setEnabled(types != null);
+    review.setEnabled(types != null);
+    if (types != null) {
+      var updated = types.names();
+      if (!updated.equals(names)) {
+        String selected = (String) choices.getSelectedItem();
+        names = updated;
+        choices.setModel(new DefaultComboBoxModel<>(names.toArray(String[]::new)));
+        choices.setSelectedItem(
+            selected != null && names.contains(selected) ? selected : road.type().block().name());
+      }
+    }
+    use.setEnabled(canAssign());
   }
 
   void focus() {
@@ -108,6 +130,7 @@ final class TypeEditor extends JPanel {
   }
 
   private void review() {
+    if (types == null) return;
     if (road.type().shipped()) {
       String copy = name.getText().strip();
       if (!copy.matches("[a-z][a-z0-9_]*") || copy.equals(road.type().block().name())) {
