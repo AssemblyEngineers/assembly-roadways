@@ -231,8 +231,10 @@ final class MeetingCheck {
       return null;
     }
 
-    boolean crossing =
-        joins.getOrDefault(column, List.of()).stream().anyMatch(peer -> peer.strip().drive());
+    if (!joins.containsKey(column)) {
+      return null;
+    }
+    boolean crossing = joins.get(column).stream().anyMatch(peer -> peer.strip().drive());
     for (long y = winner.base().y(); y <= winner.top().y(); y++) {
       var at = new Position(column.x(), y, column.z());
       if (!surface(cells.get(at), winner.strip(), crossing)) {
@@ -242,15 +244,13 @@ final class MeetingCheck {
                 + "paint and leave the meeting open, then solve again.");
       }
     }
-    if (winner.strip().drive()) {
-      lanes.tops().put(column, winner.top());
-    }
     return null;
   }
 
   private static boolean surface(LoweredCell cell, RoadLanes.Strip strip, boolean crossing) {
     if (cell == null
         || cell.part().isEmpty()
+        || strip.drive() && !RoadLanes.bearing(cell.state())
         || RoadCheck.air(cell.state())
         || RoadCheck.openWater(cell.state())
         || cell.state().block().equals("minecraft:lava")) {
@@ -263,12 +263,21 @@ final class MeetingCheck {
         && (!crossing || strip.paint().equals(part.tag()) || strip.step().equals(part.tag()));
   }
 
+  /// The lowered top includes the extra step on the low side of a rise. Only a peer's own solve
+  /// sees its actual blocks, so use the projected strip top for those columns.
+  private Position top(Position column) {
+    var winner = winners.get(column);
+    return winner.road().equals(road)
+        ? lanes.tops().getOrDefault(column, winner.top())
+        : winner.top();
+  }
+
   /// The winning top has to meet each peer's drive approaches within one step. Where the approach
   /// is itself shared, use its winner. An intervening median is never a lane.
   private Stop connections() {
     for (var entry : joins.entrySet()) {
       var column = entry.getKey();
-      var winner = winners.get(column);
+      var surface = top(column);
       for (var peer : entry.getValue()) {
         if (!peer.strip().drive()) {
           continue;
@@ -280,10 +289,10 @@ final class MeetingCheck {
             continue;
           }
           var connected = joins.getOrDefault(neighbor, List.of()).contains(approach);
-          var top = connected ? winners.get(neighbor).top() : approach.top();
-          if (Math.abs(top.y() - winner.top().y()) > 1) {
+          var top = connected ? top(neighbor) : approach.top();
+          if (Math.abs(top.y() - surface.y()) > 1) {
             return stop(
-                winner.top(),
+                surface,
                 "The lane of "
                     + peer.road().text()
                     + " cannot meet this surface in one step. Adjust the heights or strip raises.");
