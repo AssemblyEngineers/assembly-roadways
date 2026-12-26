@@ -5,7 +5,6 @@ import earthworks.authoring.NaturalGround;
 import earthworks.authoring.VanillaTraits;
 import earthworks.authoring.VegetationClearing;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -26,25 +25,45 @@ final class RoadChanges {
   private final Problem problem;
   private final RoadHistory history;
   private final RoadHost host;
+  private final RoadHandover handover;
   private final GroundHistory full;
   private final Map<Position, Write> writes = new TreeMap<>(RoadSolver.ORDER);
   private final Map<Position, BlockState> targets = new TreeMap<>(RoadSolver.ORDER);
   private final Set<Position> clears = new TreeSet<>(RoadSolver.ORDER);
   private final Set<Position> room = new TreeSet<>(RoadSolver.ORDER);
-  private final Set<Position> own;
+  private final Set<Position> built;
   private final Set<Position> byPeer = new TreeSet<>(RoadSolver.ORDER);
 
-  RoadChanges(Problem problem, RoadHistory history, RoadHost host) {
+  RoadChanges(Problem problem, RoadHistory history, RoadHost host, RoadHandover handover) {
     this.problem = problem;
     this.history = history;
     this.host = host;
     full = history.full();
-    own = problem.ownBlocks(history.previousPositions());
+    this.handover = handover;
+    built = new TreeSet<>(RoadSolver.ORDER);
+    var prior = new TreeSet<>(RoadSolver.ORDER);
+    prior.addAll(history.previousPositions());
+    prior.addAll(handover.witnesses().keySet());
+    var previous = List.copyOf(prior);
+    var own = problem.ownBlocks(previous);
+    built.addAll(own);
+    for (var at : previous) {
+      if (own.contains(at) && handover.witnesses().containsKey(at)) {
+        handover.verifies(at, problem.element().name(), history.captured(at));
+      }
+    }
+    problem
+        .builders(previous)
+        .forEach((at, builder) -> {
+          if (handover.verifies(at, builder.element(), history.captured(at))) {
+            built.add(at);
+          }
+        });
   }
 
   /// Plan a single edit, then independently check the exact guard and permission at every cell.
   Map<Position, Write> finish(RoadMeetings meetings, int clearance) {
-    RoadDeck deck = meetings == null ? null : meetings.deck();
+    RoadDeck deck = meetings.deck();
     targets.putAll(host.paint());
     if (deck != null) {
       findRoom(deck, clearance);
@@ -52,7 +71,7 @@ final class RoadChanges {
 
     while (true) {
       clearVegetation(meetings, clearance);
-      record(deck);
+      record();
       if (!expandRoom()) {
         verify();
         return writes;
@@ -65,7 +84,7 @@ final class RoadChanges {
 
   /// Every attempt finishes its own selection. A larger clearance needs a new one so Earthworks can
   /// account for the additional removals when it decides restorations.
-  private void record(RoadDeck deck) {
+  private void record() {
     GroundHistory selected = history.select(List.copyOf(targets.keySet()));
     for (Position at : clears) {
       selected.noteRemoval(at);
@@ -83,40 +102,11 @@ final class RoadChanges {
               guard.predecessor(),
               targets.get(at)));
     }
-    if (deck != null && !changes.restorations().isEmpty()) {
-      checkLosses(deck, changes.restorations());
-    }
     for (var restore : changes.restorations()) {
       var at = restore.cell();
       if (writes.put(at, new Write(2, "restore", restore.predecessor(), restore.original()))
           != null) {
         throw stop(at, "The road would both write and restore " + at + ".");
-      }
-    }
-  }
-
-  /// A built loss needs a handover. Until that is available, a keeper cannot offer a restoration in
-  /// the same column as the winning road, even if the other solver has yet to run.
-  private void checkLosses(RoadDeck deck, List<GroundHistory.Restoration> restorations) {
-    var losses = new HashMap<Position, Name>();
-    for (var column : deck.columns()) {
-      if (!deck.owns(column)) {
-        losses.put(GroundWire.column(column.at()), deck.winner(column));
-      }
-    }
-    for (var restore : restorations) {
-      var at = restore.cell();
-      var winner = losses.get(GroundWire.column(at));
-      if (winner != null) {
-        throw stop(
-            at,
-            "Road "
-                + deck.name().text()
-                + " holds ground at "
-                + at
-                + " now won by "
-                + winner.text()
-                + ". This meeting needs a handover before restoring the ground.");
       }
     }
   }
@@ -135,7 +125,10 @@ final class RoadChanges {
     for (Position at : room) {
       BlockState current = history.captured(at);
       String original = full.originalBlock(at);
-      if (!targets.containsKey(at) && !full.fillAllows(current.block()) && !own.contains(at)) {
+      if (!targets.containsKey(at)
+          && !full.fillAllows(current.block())
+          && !built.contains(at)
+          && !retiring(at, current)) {
         throw stop(
             at,
             "Road "
@@ -147,11 +140,37 @@ final class RoadChanges {
                 + " or the road.");
       }
       if (!targets.containsKey(at)
+          && !handover.witnesses().containsKey(at)
           && !current.block().equals(original)
           && NaturalGround.vegetation().contains(original)) {
         targets.put(at, AIR);
       }
     }
+  }
+
+  /// A previous raised layer can stand in the new road's clearance until its keeper retires it.
+  /// Check this exact cell against the builder and the prior history before treating it as open.
+  private boolean retiring(Position at, BlockState before) {
+    var witness = handover.witnesses().get(at);
+    if (witness == null || !witness.retired()) {
+      return false;
+    }
+    if (problem.builders(List.of(at)).containsKey(at)) {
+      return false;
+    }
+    if (handover.transferred(at, before)) {
+      return true;
+    }
+    if (before.equals(witness.target()) || before.equals(witness.witnessed())) {
+      throw stop(
+          at,
+          "The road needs builder evidence for "
+              + before.block()
+              + " at "
+              + at
+              + ". Check the index and the saved roads, then solve again.");
+    }
+    return false;
   }
 
   /// Earthworks follows connected logs beyond the new room. Its own-block predicate must also
@@ -160,9 +179,9 @@ final class RoadChanges {
     if (room.isEmpty()) {
       return;
     }
-    var removals = VegetationClearing.plan(problem, room, own::contains);
+    var removals = VegetationClearing.plan(problem, room, built::contains);
     byPeer.clear();
-    if (meetings != null && !meetings.others().isEmpty() && !removals.isEmpty()) {
+    if (meetings.deck() != null && !meetings.others().isEmpty() && !removals.isEmpty()) {
       var vegetation = removals.stream().map(VegetationClearing.Clear::cell).toList();
       assignRemovals(meetings, vegetation, clearance);
     }
@@ -187,7 +206,7 @@ final class RoadChanges {
       }
       boolean earlier = entry.getKey().text().compareTo(name.text()) < 0;
       byPeer.addAll(peer.triggers());
-      for (var clear : VegetationClearing.plan(problem, peer.triggers(), own::contains)) {
+      for (var clear : VegetationClearing.plan(problem, peer.triggers(), built::contains)) {
         var at = clear.cell();
         boolean ours = here != null && here.owns(at);
         boolean theirs = peer.owns(at);
@@ -275,39 +294,70 @@ final class RoadChanges {
       if (!guard.predecessor().equals(write.predecessor())) {
         throw stop(at, "The guard for " + at + " differs from the captured block.");
       }
-      if (write.predecessor().equals(write.target())) {
-        continue;
-      }
       var builder = builders.get(at);
-      // A fitted earthwork can grade a column that a later road edition crosses. Its ground
-      // still needs the same exact predecessor, normal permission and history checks.
-      if (builder != null && builder.followsTarget() && fits.contains(builder.element())) {
-        var kind = ground.kindOf(write.predecessor());
-        if (kind == NaturalGround.Kind.ROCK || kind == NaturalGround.Kind.SOIL) {
+      if (builder != null) {
+        if (handover.verifies(at, builder.element(), write.predecessor())) {
           continue;
         }
-      }
-      if (builder != null) {
+        if (builder.followsTarget() && fits.contains(builder.element())) {
+          var kind = ground.kindOf(write.predecessor());
+          if (kind == NaturalGround.Kind.ROCK || kind == NaturalGround.Kind.SOIL) {
+            continue;
+          }
+        }
         throw stop(
             at,
-            "The road would replace "
+            "The road would take "
                 + write.predecessor().block()
                 + " at "
                 + at
                 + ", built by "
                 + builder.element().text()
-                + ".");
+                + ". Check its ground record or move the road.");
       }
-      if (!own.contains(at) && !full.fillAllows(write.predecessor().block())) {
-        throw stop(
-            at,
-            "The road cannot replace "
-                + write.predecessor().block()
-                + " at "
-                + at
-                + " without evidence that it built it.");
-      }
+      verifyUnclaimed(at, write, own.contains(at));
     }
+  }
+
+  /// No indexed foreign builder. An adoption changes nothing. A replacement needs either the
+  /// target's own build, a verified transfer or ordinary ground matching the saved original.
+  private void verifyUnclaimed(Position at, Write write, boolean own) {
+    var before = write.predecessor();
+    if (before.equals(write.target())) {
+      return;
+    }
+    var witness = handover.witnesses().get(at);
+    if (own && (witness == null || handover.verifies(at, problem.element().name(), before))) {
+      return;
+    }
+    if (handover.transferred(at, before)) {
+      return;
+    }
+    if (clearedByKeeper(write, witness)) {
+      return;
+    }
+    if (!full.fillAllows(before.block()) || witness != null && !witness.original().equals(before)) {
+      throw stop(
+          at,
+          "The road cannot replace "
+              + before.block()
+              + " at "
+              + at
+              + " without builder evidence. Check the ownership index and the saved roads, then solve again.");
+    }
+  }
+
+  /// Air carries no build record after a clear. Only its keeper can return the exact original over
+  /// that saved clear. A continuing owed clear already matches the target above.
+  private boolean clearedByKeeper(Write write, RoadMeeting.Witness witness) {
+    return witness != null
+        && witness.keeper().equals(problem.element().name())
+        && (witness.writer() == null || witness.writer().equals(problem.element().name()))
+        && witness.retired()
+        && write.action() == 2
+        && write.predecessor().equals(AIR)
+        && witness.target().equals(AIR)
+        && write.target().equals(witness.original());
   }
 
   private Refusal stop(Position at, String reason) {

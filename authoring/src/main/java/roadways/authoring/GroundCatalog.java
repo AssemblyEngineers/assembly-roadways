@@ -5,6 +5,7 @@ import static roadways.authoring.GroundWire.require;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -19,8 +20,8 @@ import roadways.authoring.GroundWire.Reader;
 import roadways.authoring.GroundWire.Writer;
 import roadways.authoring.RoadHistory.Survey;
 
-/// AERG 2 keeps station surveys separately from the footprint. Each saved elevation still has one
-/// keeper and one writer until the handover rules take effect.
+/// One keeper per original, one current writer per occupied elevation. An earlier member's
+/// superseded decision can still be checked while its accepted detail awaits another solve.
 final class GroundCatalog {
   private static final int MAGIC = 0x41455247;
   static final int DORMANT = 4;
@@ -47,7 +48,7 @@ final class GroundCatalog {
             "footprint order");
         footprint.add(at);
       }
-      List<Position> stations = version == 2 && in.flag() ? readStations(in) : null;
+      List<Position> stations = version >= 2 && in.flag() ? readStations(in) : null;
       require(stations == null || removed == stations.isEmpty(), "member station count");
       return new Member(detail, road, type, removed, footprint, stations);
     }
@@ -79,19 +80,38 @@ final class GroundCatalog {
     }
   }
 
-  /// The keeper survives a withdrawal until Earthworks settles the record.
-  record Entry(Name keeper, Name writer, BlockState target, int holding) {
-    static Entry read(Reader in) {
+  /// An unchanged adoption, observed while the old builder was still available to the Engine.
+  record Transfer(Name builder, Name successor, byte[] detail, BlockState state) {
+    static Transfer read(Reader in) {
+      var transfer = new Transfer(in.name(), in.name(), in.digest(), in.state());
+      require(!transfer.builder.equals(transfer.successor), "transfer to the same road");
+      return transfer;
+    }
+
+    void write(Writer out) {
+      out.token(builder.text());
+      out.token(successor.text());
+      out.bytes(detail);
+      out.state(state);
+    }
+  }
+
+  /// The last writer may have withdrawn. Only a held record can still have a writer.
+  record Entry(Name keeper, Name writer, BlockState target, int holding, Transfer transfer) {
+    Entry(Name keeper, Name writer, BlockState target, int holding) {
+      this(keeper, writer, target, holding, null);
+    }
+
+    static Entry read(Reader in, int version) {
       Name keeper = in.name();
       Name writer = in.flag() ? in.name() : null;
       BlockState target = in.state();
       int holding = in.octet();
-      require(!in.flag(), "transfer evidence requires a road meeting");
       require(
           holding == 0 || holding == 1 || holding == 3 || holding == DORMANT, "invalid holding");
       require(
-          holding == 0 ? keeper.equals(writer) : writer == null,
-          "invalid writer for " + keeper.text());
+          holding == 0 ? writer != null : writer == null, "invalid writer for " + keeper.text());
+      require(version >= 3 || writer == null || keeper.equals(writer), "unexpected handover");
       return new Entry(keeper, writer, target, holding);
     }
 
@@ -103,19 +123,23 @@ final class GroundCatalog {
       }
       out.state(target);
       out.octet(holding);
-      out.flag(false);
     }
   }
+
+  /// The claim or write visible in one member's accepted detail before another road superseded it.
+  record Prior(Entry entry, BlockState original) {}
 
   ByteBuffer anchor = ByteBuffer.allocate(0);
   final Map<String, Member> members = new TreeMap<>();
   final Map<Position, Survey> surveys = new TreeMap<>(GroundWire.ORDER);
   final Map<Position, Entry> entries = new TreeMap<>(GroundWire.ORDER);
+  final Map<Position, Name> observed = new TreeMap<>(GroundWire.ORDER);
+  private final Map<String, Map<Position, Prior>> pending = new TreeMap<>();
 
   static GroundCatalog read(ByteBuffer bytes, ByteBuffer ground) {
     var in = new Reader(bytes, MAGIC);
     int version = in.octet();
-    require(version == 1 || version == 2, "unsupported AERG version");
+    require(version >= 1 && version <= 3, "unsupported AERG version");
     var catalog = new GroundCatalog();
     catalog.anchor = in.blob();
     require(
@@ -126,14 +150,31 @@ final class GroundCatalog {
       String name = in.name().text();
       require(previous.compareTo(name) < 0, "member order");
       catalog.members.put(name, Member.read(in, version));
+      if (version == 3) {
+        catalog.readPending(in, name);
+      }
       previous = name;
     }
-    catalog.readPositions(in);
+    catalog.readPositions(in, version);
     in.end();
+    require(catalog.version() == Math.max(2, version), "inconsistent AERG version");
     return catalog;
   }
 
-  private void readPositions(Reader in) {
+  private void readPending(Reader in, String name) {
+    var rows = new TreeMap<Position, Prior>(GroundWire.ORDER);
+    for (int left = in.count(25); left > 0; left--) {
+      Position at = in.position();
+      require(
+          rows.isEmpty() || GroundWire.ORDER.compare(rows.lastKey(), at) < 0, "supersession order");
+      rows.put(at, new Prior(Entry.read(in, 3), in.state()));
+    }
+    if (!rows.isEmpty()) {
+      pending.put(name, rows);
+    }
+  }
+
+  private void readPositions(Reader in, int version) {
     Position previous = null;
     for (int left = in.count(13); left > 0; left--) {
       Position at = in.column();
@@ -145,19 +186,38 @@ final class GroundCatalog {
     for (int left = in.count(23); left > 0; left--) {
       Position at = in.position();
       require(previous == null || GroundWire.ORDER.compare(previous, at) < 0, "record order");
-      entries.put(at, Entry.read(in));
+      var entry = Entry.read(in, version);
+      if (in.flag()) {
+        require(version == 3, "unexpected transfer evidence");
+        entry =
+            new Entry(entry.keeper, entry.writer, entry.target, entry.holding, Transfer.read(in));
+      }
+      entries.put(at, entry);
+      if (version == 3 && in.flag()) {
+        observed.put(at, in.name());
+      }
       previous = at;
     }
   }
 
   ByteBuffer encode(ByteBuffer ground) {
-    var out = new Writer(MAGIC, 2);
+    int version = version();
+    var out = new Writer(MAGIC, version);
     out.blob(anchor);
     out.bytes(RoadFiles.digest(ground));
     out.word(members.size());
     members.forEach((name, member) -> {
       out.token(name);
       member.write(out);
+      if (version == 3) {
+        var rows = pending.getOrDefault(name, Map.of());
+        out.word(rows.size());
+        rows.forEach((at, prior) -> {
+          out.position(at);
+          prior.entry.write(out);
+          out.state(prior.original);
+        });
+      }
     });
     out.word(surveys.size());
     surveys.forEach((at, survey) -> {
@@ -169,17 +229,54 @@ final class GroundCatalog {
     entries.forEach((at, entry) -> {
       out.position(at);
       entry.write(out);
+      out.flag(entry.transfer != null);
+      if (entry.transfer != null) {
+        entry.transfer.write(out);
+      }
+      if (version == 3) {
+        var builder = observed.get(at);
+        out.flag(builder != null);
+        if (builder != null) {
+          out.token(builder.text());
+        }
+      }
     });
     return out.finish();
   }
 
+  private int version() {
+    if (!pending.isEmpty() || !observed.isEmpty()) {
+      return 3;
+    }
+    for (var item : entries.entrySet()) {
+      var entry = item.getValue();
+      if (entry.transfer != null
+          || entry.writer != null
+              && (!entry.writer.equals(entry.keeper) || !lists(entry.writer, item.getKey()))) {
+        return 3;
+      }
+    }
+    return 2;
+  }
+
+  boolean lists(Name name, Position at) {
+    var member = members.get(name.text());
+    return member != null && Collections.binarySearch(member.footprint, at, GroundWire.ORDER) >= 0;
+  }
+
   /// Cross-check the index in both directions before opening the accepted or proposed history.
   void verify(GroundFile ground) throws LoweringRefusal {
-    var footprints = new TreeMap<Position, String>(GroundWire.ORDER);
+    var clears = new TreeSet<Position>(GroundWire.ORDER);
     members.forEach((name, member) -> {
       for (var at : member.footprint) {
-        require(!member.removed || !entries.containsKey(at), "removed road still holds " + at);
-        require(footprints.put(at, name) == null, "overlapping footprints at " + at);
+        var entry = visible(name, at);
+        if (entry == null) {
+          require(clears.add(at), "overlapping clears at " + at);
+        } else {
+          require(
+              !member.removed && entry.writer != null && name.equals(entry.writer.text()),
+              "footprint mismatch at " + at);
+        }
       }
     });
     require(usedStations().containsAll(surveys.keySet()), "survey outside accepted stations");
@@ -191,13 +288,62 @@ final class GroundCatalog {
     entries.forEach((at, entry) -> {
       require(members.containsKey(entry.keeper.text()), "unknown keeper at " + at);
       require(ground.write(at) != null, "missing ground.aeground write at " + at);
-      String owner = footprints.get(at);
       require(
-          entry.writer == null ? owner == null : entry.writer.text().equals(owner),
-          "footprint and writer disagree at " + at);
+          entry.writer == null || members.containsKey(entry.writer.text()),
+          "unknown writer at " + at);
+      require(
+          entry.holding != 0 || !members.get(entry.keeper.text()).removed,
+          "retired keeper at " + at);
       checkTarget(ground, at, entry);
+      verifyEvidence(ground, at, entry);
     });
-    verifyDetail(RoadDetail.read(anchor), anchor, ground);
+    var detail = RoadDetail.read(anchor);
+    require(!pending.containsKey(detail.name().text()), "superseded anchor");
+    pending.forEach(
+        (name, rows) -> rows.forEach((at, prior) -> verifyPrior(name, at, prior, ground)));
+    verifyDetail(detail, anchor, ground);
+  }
+
+  /// A prior record can explain only the named member's old claim or placement. The original must
+  /// agree with the one that the current writer preserves.
+  private void verifyPrior(String name, Position at, Prior prior, GroundFile ground) {
+    var current = entries.get(at);
+    var old = prior.entry;
+    require(
+        current != null && prior.original.equals(ground.original(at)),
+        "superseded original at " + at);
+    require(affected(name, at, old, current), "unexpected supersession at " + at);
+    if (old.holding == 3) {
+      require(AIR.equals(old.target), "invalid earlier debt at " + at);
+    } else {
+      checkTarget(ground, at, old);
+    }
+  }
+
+  private void verifyEvidence(GroundFile ground, Position at, Entry entry) {
+    var write = ground.write(at);
+    var builder = observed.get(at);
+    if (builder != null) {
+      require(members.containsKey(builder.text()), "unknown observed builder at " + at);
+    }
+    var transfer = entry.transfer;
+    if (transfer == null) {
+      return;
+    }
+    var successor = members.get(transfer.successor.text());
+    require(successor != null, "unknown transfer successor at " + at);
+    require(
+        transfer.state.equals(write.witness()) || transfer.state.equals(write.target()),
+        "transfer state mismatch at " + at);
+    if (lists(transfer.successor, at)) {
+      require(
+          Arrays.equals(transfer.detail, successor.detail), "transfer digest mismatch at " + at);
+    }
+  }
+
+  private Entry visible(String name, Position at) {
+    var old = pending.getOrDefault(name, Map.of()).get(at);
+    return old == null ? entries.get(at) : old.entry;
   }
 
   private static void checkTarget(GroundFile ground, Position at, Entry entry) {
@@ -240,23 +386,29 @@ final class GroundCatalog {
           survey != null && survey.height() == station.ground(),
           "survey mismatch at " + station.at());
     }
-    for (var cell : detail.cells()) {
-      var entry = entries.get(cell.at());
-      // Earthworks' noteRemoval leaves no write for vegetation that must stay gone.
-      if (entry == null && cell.action() == 1) {
-        continue;
-      }
-      require(
-          entry != null && entry.keeper.equals(name) && entry.target.equals(cell.target()),
-          "saved cell mismatch at " + cell.at());
-    }
+    detail.cells().forEach(cell -> verifyCell(name, cell));
     verifyClaims(detail, ground);
+  }
+
+  private void verifyCell(Name name, RoadDetail.Cell cell) {
+    var entry = visible(name.text(), cell.at());
+    // Earthworks' noteRemoval leaves no write for vegetation that must stay gone.
+    if (entry == null && cell.action() == 1) {
+      return;
+    }
+    require(
+        entry != null
+            && entry.target.equals(cell.target())
+            && (cell.action() == 2
+                ? entry.keeper.equals(name) && (entry.holding == 1 || entry.holding == 3)
+                : name.equals(entry.writer)),
+        "saved cell mismatch at " + cell.at());
   }
 
   private void verifyClaims(RoadDetail detail, GroundFile ground) {
     var claims = detail.claims().iterator();
     for (var item : entries.entrySet()) {
-      var entry = item.getValue();
+      var entry = visible(detail.name().text(), item.getKey());
       if (!entry.keeper.equals(detail.name()) || entry.holding == DORMANT) {
         continue;
       }
@@ -313,6 +465,7 @@ final class GroundCatalog {
             footprint(detail),
             stationColumns(detail));
     members.put(detail.name().text(), member);
+    pending.remove(detail.name().text());
 
     var current = new TreeSet<Position>(GroundWire.ORDER);
     for (var station : detail.stations()) {
@@ -327,13 +480,59 @@ final class GroundCatalog {
     surveys.keySet().retainAll(usedStations());
   }
 
-  /// Replace the claims of this road, including dormant entries saved without a formation claim.
-  void update(
-      Name road, Set<Position> selection, GroundFile fresh, Map<Position, Integer> holdings) {
-    selection.forEach(entries::remove);
-    fresh.forEach((at, write) -> {
-      int holding = holdings.getOrDefault(at, DORMANT);
-      entries.put(at, new Entry(road, holding == 0 ? road : null, write.target(), holding));
-    });
+  /// A previous claim becomes stale only if its holding or keeper changes. A previous writer needs
+  /// another solve if a different road now writes that cell or the target has changed.
+  private boolean affected(String name, Position at, Entry old, Entry current) {
+    boolean claimed = old.keeper.text().equals(name) && old.holding != DORMANT;
+    boolean written = old.writer != null && old.writer.text().equals(name) && lists(old.writer, at);
+    boolean gained =
+        current.keeper.text().equals(name)
+            && current.holding != DORMANT
+            && (!old.keeper.equals(current.keeper) || old.holding == DORMANT);
+    return gained
+        || claimed && (!old.keeper.equals(current.keeper) || old.holding != current.holding)
+        || written && (!old.writer.equals(current.writer) || !old.target.equals(current.target));
+  }
+
+  /// Preserve the first superseded answer for each other member. A later solve can put that answer
+  /// back in agreement, but cannot supply another road's accepted detail.
+  void change(Name road, Position at, Entry next, BlockState original) {
+    var previous = entries.put(at, next);
+    if (previous == null) {
+      return;
+    }
+    recordPrior(road, at, previous.keeper, previous, next, original);
+    if (previous.writer != null && !previous.writer.equals(previous.keeper)) {
+      recordPrior(road, at, previous.writer, previous, next, original);
+    }
+    if (!previous.keeper.equals(next.keeper)) {
+      recordPrior(road, at, next.keeper, previous, next, original);
+    }
+    pending
+        .entrySet()
+        .removeIf(row -> {
+          var prior = row.getValue().get(at);
+          if (prior != null && !affected(row.getKey(), at, prior.entry, next)) {
+            row.getValue().remove(at);
+          }
+          return row.getValue().isEmpty();
+        });
+  }
+
+  private void recordPrior(
+      Name road, Position at, Name other, Entry previous, Entry next, BlockState original) {
+    if (!other.equals(road) && affected(other.text(), at, previous, next)) {
+      pending
+          .computeIfAbsent(other.text(), _ -> new TreeMap<>(GroundWire.ORDER))
+          .putIfAbsent(at, new Prior(previous, original));
+    }
+  }
+
+  void release(Position at) {
+    require(
+        pending.values().stream().noneMatch(rows -> rows.containsKey(at)),
+        "A road still lists " + at + ". Solve the former writer before releasing it.");
+    entries.remove(at);
+    observed.remove(at);
   }
 }

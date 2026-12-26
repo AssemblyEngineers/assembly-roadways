@@ -86,18 +86,17 @@ final class RoadSolver implements Solver {
     }
     ByteBuffer settings = RoadFiles.settings(side, fill, cut, (int) clearance);
     boolean removed = road.has(REMOVE) && road.choice(REMOVE) == 1;
-    var meetings =
-        removed
-            ? null
-            : RoadMeetings.read(
-                problem, deck(road, type, problem.bounds()), types, (int) clearance);
-    RoadDeck deck = meetings == null ? null : meetings.deck();
+    var bare = removed ? null : deck(road, type, problem.bounds());
+    var meetings = RoadMeetings.read(problem, bare, types, (int) clearance);
+    RoadDeck deck = meetings.deck();
     var history = RoadHistory.open(problem, type, NaturalGround.vegetation());
+    var handover = history.meetings(meetings, types, (int) clearance);
     var ground = new RoadGround(problem, history, fill, cut);
     ground.survey(deck, job);
 
     var host = new RoadHost(problem, deck);
-    var writes = new RoadChanges(problem, history, host).finish(meetings, (int) clearance);
+    var writes =
+        new RoadChanges(problem, history, host, handover).finish(meetings, (int) clearance);
     var claims = history.claims();
     ByteBuffer formation = formation(deck, claims, (int) clearance);
     ByteBuffer solved = host.encode(formation, writes);
@@ -120,7 +119,7 @@ final class RoadSolver implements Solver {
             RoadForms.forms(accepted).stream().map(RoadSolver::unguarded).toList(),
             Map.of(),
             verified,
-            meeting(accepted, meetings, history, types));
+            meeting(accepted, meetings, history, types, handover));
     if (!stops.isEmpty()) {
       return new Stopped(stops.getFirst().reason(), stops);
     }
@@ -129,7 +128,7 @@ final class RoadSolver implements Solver {
     if (deck != null) {
       ground.measure(deck);
     }
-    String summary = RoadSummary.of(road.name(), deck, ground, slots);
+    String summary = RoadSummary.of(road.name(), deck, ground, slots) + handover.notice();
     return new Solution(
         RoadDetail.DETAIL,
         detail,
@@ -142,23 +141,27 @@ final class RoadSolver implements Solver {
             new SolvedMember(RoadDetail.FORMATION, formation)));
   }
 
-  /// Check every saved decision against the other roads' member-only deck heights. A withdrawal
-  /// checks its restorations without entering the election.
+  /// A withdrawal has no current deck, but still needs precise historical witnesses for every
+  /// restoration. Supply all low-side steps independently of the peer's kit.
   private static RoadMeeting meeting(
-      RoadDetail detail, RoadMeetings meetings, RoadHistory history, List<Element> types) {
-    if (meetings == null) {
-      return null;
-    }
+      RoadDetail detail,
+      RoadMeetings meetings,
+      RoadHistory history,
+      List<Element> types,
+      RoadHandover handover) {
     var columns =
         detail.columns().stream()
             .map(column -> new RoadMeeting.Column(column.at(), column.winner()))
             .toList();
     var peers = new LinkedHashMap<Name, List<Position>>();
+    var steps = new LinkedHashMap<Name, List<Position>>();
     for (var peer : meetings.others()) {
       peers.put(peer.name(), peer.columns().stream().map(RoadDeck.Column::at).toList());
+      steps.put(
+          peer.name(), peer.columns().stream().flatMap(column -> column.step().stream()).toList());
     }
     return new RoadMeeting(
-        columns, peers, history.surfaces(peers.keySet(), types), guardedClears(detail));
+        columns, peers, history.surfaces(peers.keySet(), types), guardedClears(detail), handover.witnesses(), steps);
   }
 
   /// Lowering omits guards. Retain the exact predecessor of each clear in the saved detail so the

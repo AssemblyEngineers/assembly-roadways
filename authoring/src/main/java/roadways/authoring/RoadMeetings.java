@@ -63,7 +63,50 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
         // The peer's own solve reports its member and place. Its invalid deck has no vote.
       }
     }
-    return new RoadMeetings(bare.meet(others, clearance), List.copyOf(others));
+    return new RoadMeetings(
+        bare == null ? null : bare.meet(others, clearance), List.copyOf(others));
+  }
+
+  /// A road can move away from a column it still keeps in trust. Elect the current winner there
+  /// from all active members, including heights that no longer meet the target's new line.
+  Map<Position, Name> coverage(Set<Position> positions, int clearance) {
+    var plans = new java.util.HashSet<Position>();
+    positions.forEach(at -> plans.add(plan(at)));
+    var candidates = new HashMap<Position, List<Candidate>>();
+    for (var peer : others) {
+      index(peer, plans, candidates);
+    }
+    if (deck != null) {
+      index(deck, plans, candidates);
+    }
+
+    var result = new HashMap<Position, Name>();
+    for (var at : positions) {
+      var column = candidates.get(plan(at));
+      if (column == null) {
+        continue;
+      }
+      for (var candidate : List.copyOf(column)) {
+        if (at.y() < candidate.height() || at.y() > candidate.column.top()) {
+          continue;
+        }
+        var decision = decide(candidate, column, clearance);
+        if (candidate.deck.name().equals(decision.winner())) {
+          result.put(at, decision.winner());
+        }
+      }
+    }
+    return result;
+  }
+
+  private static void index(
+      RoadDeck deck, Set<Position> plans, Map<Position, List<Candidate>> candidates) {
+    for (var column : deck.columns()) {
+      Position plan = plan(column.at());
+      if (plans.contains(plan)) {
+        candidates.computeIfAbsent(plan, _ -> new ArrayList<>()).add(new Candidate(deck, column));
+      }
+    }
   }
 
   /// A road's occupied columns and the vegetation touching its required clearance.

@@ -50,10 +50,37 @@ the second. It measures the real step, including thin surfaces. A difference
 of one block between the written heights can leave a step of a block and a
 half. If it does, adjust the heights or change the kit and solve again.
 
-Use fresh ground for new meetings. Handover of a built column to another road awaits
-ASS-449. A road that would take a neighbor's recorded ground stops with the keeper's
-name and the position. A road that loses a built column must keep its ground record
-until the handover is available. The solver stops before offering a restoration there.
+A road can join a built street. The first road to cover a block keeps its original
+ground and publishes the claim in its formation. The winner supplies the paint and
+the guard. Only the keeper puts the ground back when the last road leaves. This applies
+to each height separately, including a raised sidewalk, a step or a railing.
+
+For example, on level ground at y = 64, build the street and lane together.
+
+```ae
+road west {
+  line = [[16, 65, 40], [64, 65, 40]]
+  width = 13
+  type = std_street
+}
+road lane {
+  line = [[40, 65, 12], [40, 65, 40]]
+  width = 7
+  type = std_lane
+}
+```
+
+Move both lane corners six blocks east to x = 46. Solve stale, review the plan and
+check that the old sidewalk closes at x = 40 and the new mouth opens at x = 46.
+For a cut or fill, list both names in the earthwork's `fits` and solve it after the
+roads. To withdraw the lane from the meeting, end it at z = 22. Check the street
+and the ground beyond it after applying each move.
+
+After accepting roads separately, solve the named winner and then the keeper again
+if a review calls for a handover. This also applies to a kit-only change or an earlier
+restoration that a new road supersedes before apply. Changing the private store can
+leave the earlier solution current. Check that only one road writes each block and
+one road claims the original before planning.
 
 The [road and type contract](docs/types.md) gives each member's units, limits and
 defaults, the settings for cut and fill, and examples of nine road types. It also
@@ -121,7 +148,7 @@ checks. A median can separate two continuous groups of lanes.
 | Connected lanes | A gap, curb or non-bearing block such as a torch breaks the surface. Check the `drive` strips and use paving or steps for their kit paint. |
 | Steps between neighboring lanes | The walking surfaces of two lanes sharing a side differ by more than one block. The height includes layers such as slabs, carpet and snow. A wall or fence can rise a block and a half. Lengthen the climb or adjust the corner heights and strip raises. |
 | Clear height | A block stands within `clear_over_road` above a lane, including the last block of that height. Move the obstruction or adjust the line and strips. |
-| Ground and ownership | A change would take a block outside natural ground, vegetation or the road's own work. A foreign builder or a block holding data also stops the change. Move the line or narrow the road to leave that block in place. If the kit would place a block that can hold data, choose one without data. |
+| Ground and ownership | A change would take a block outside natural ground, vegetation or the road's own work. A built road block needs a matching saved record and the Engine's builder answer or a verified unchanged handover. If the index cannot be read, restore the matching receipts and index, then solve again. A block holding data or a player's replacement stops the solve. Move the line or narrow the road to leave it in place. If the kit would place a block that can hold data, choose one without data. |
 | Water | A change to water, its level or waterlogging lacks a matching declaration. A single open side or water above a clear can let water flow in. Two neighboring sources can also wet a dry slab over solid ground. A dry sponge beside, above or below water can drain it. Use a full block that leaves the water in place or move the line. If a declared change differs from the finished block, check the kit and saved ground record and solve again. |
 | Shared columns | The recorded owner differs from the winner by use, rank and name, or a losing road still writes the column. Check the lines, types and heights, then solve the roads again. |
 | Connected approaches | A gap, marking, curb or excessive step interrupts a meeting. Open the drive strips, check their paint and adjust the heights or raises. |
@@ -148,7 +175,9 @@ If the Engine refuses the forms, check the named cause, the kit blocks and that 
 line fits inside the site at full width. If a block is missing from the capture,
 capture the whole road and the space it needs above the lanes, then solve again.
 Matching the paint on an existing block does not give a road permission to change
-that block on its next solve. Ownership comes from the Engine's build index.
+that block on its next solve. Ownership comes from the Engine's build index. An unchanged adoption can keep a
+verified handover of a particular block after its former builder leaves the design.
+A change in the captured block or its properties needs a fresh check.
 
 For a cut, the check reads the clearance reserved in the road's formation. A fitted
 earthwork can remove dry soil and rock there, including ground it previously placed.

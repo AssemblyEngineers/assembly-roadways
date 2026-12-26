@@ -10,7 +10,7 @@ protections, queries and declared reads separately.
 | `detail` | AERD 1 and 2 | Roadways lowerer, solver and Studio |
 | `solved` | AEUI 4 | Urban Infrastructure's `HostSlots` and Roadways |
 | `formation` | AEFM 1, 2 or 3 | Earthworks |
-| `data/stores/roadways/ground.aer` | AERG 1 or 2 | Roadways solver |
+| `data/stores/roadways/ground.aer` | AERG 1, 2 or 3 | Roadways solver |
 | `data/stores/roadways/ground.aeground` | AEGS 4, 5 or 6 | Earthworks' `GroundHistory` |
 
 Use `Solution` with `detail` as its primary member and `solved` and `formation` in `others`.
@@ -229,15 +229,20 @@ Check all three solved members against the Engine's payload limits and the store
 the Engine's 64 MiB file and 256 MiB total limits. A size refusal names the limit and
 suggests splitting the road or site.
 
-## Ground, AERG 1 and 2
+## Ground, AERG 1 to 3
 
 One history covers the component. Its active cells have one keeper each. A keeper remembers
 what was there first. The road entitled to place the current block is its writer. The two
 names may differ. The keeper keeps the claim and the writer owns the guarded write. The
 history covers each affected elevation, including an upper sidewalk layer or a railing.
 
-The catalog is ASCII `AERG`, version byte 2, then the following fields in order.
+The catalog is ASCII `AERG`, version byte 1, 2 or 3, then the following fields in order.
 Read version 1 with the same layout except for the station lists described below.
+Write version 2 for an ordinary catalog. Write version 3 when a member has superseded
+positions, a transfer or observed builder is recorded, a keeper differs from its writer, or the last
+writer has withdrawn the position from its footprint. Use the lowest of these two
+versions that preserves the catalog. The [version 3 fixture](fixtures/v3/ground/README.md)
+shows a handover that overlaps an earlier accepted footprint.
 
 | Field | Encoding |
 | --- | --- |
@@ -245,7 +250,7 @@ Read version 1 with the same layout except for the station lists described below
 | Ground | Digest of the complete AEGS bytes |
 | Members | List of element name, detail digest, road digest, type's own digest, removal flag, footprint and station evidence, in name order |
 | Survey | List of column, first bearing height and water flag, in x, z order |
-| Records | List of position, keeper name, optional last writer name, current target state, holding byte and transfer evidence |
+| Records | List of position, keeper name, optional last writer name, current target state, holding byte and transfer evidence, then the optional observed builder in version 3 |
 | End | CRC-32 |
 
 The member list covers each road with an accepted solution. A footprint is a list of
@@ -266,7 +271,7 @@ digest makes the old solution stale and the new row takes the new own digest.
 An empty footprint can mean a withdrawal or a road that lost every column. Use the
 removal flag to distinguish them. A missing row is unknown.
 
-In version 2, after the footprint, write a flag for known stations. For 1, write a
+In versions 2 and 3, after the footprint, write a flag for known stations. For 1, write a
 list of the member's distinct station columns, sorted by signed x then z. Include
 stations on losses. A removed member has an empty list. Match the list against the
 accepted detail whenever it is available. Version 1 had no station evidence. For
@@ -276,6 +281,47 @@ existing surveys in those columns until the member solves. Require every known
 station to have a survey and every survey to belong to a known or possible station.
 For a member with unknown stations, check that every station in its available detail
 is inside the footprint and has a survey.
+
+### The observed builder
+
+In version 3 append an optional name after each record's transfer evidence. Save
+a builder only after a positive ownership answer at that position matches the
+full witnessed state in AEGS. This covers a third road taking a block while a
+replacement or restoration is still unapplied. If the builder is already the
+keeper or the writer, its name need not be repeated. Retain the observation
+through unrelated solves. On a new observation drop it if the name or exact
+state changes. A later replacement still requires a positive answer naming that
+builder at this position and the exact witnessed state. The observation cannot
+authorize a write while the index is missing. A verified transfer has its own
+separate rule.
+
+### Superseded positions
+
+Version 3 adds a list to each member immediately after its station evidence. Write
+the position, previous keeper, optional previous writer, previous complete target,
+previous holding and previous original for each entry in cell order. Use the same
+holding and writer rules as for a record. This list describes the member's own
+last accepted detail. It has no transfer evidence. The anchor's list is empty.
+
+A new winner can solve before the former writer or the keeper. When changing a
+record, save the previous pair for each other member that published its claim or
+write and whose accepted answer would now differ. Keep the first such pair until
+that member solves. This includes a restoration superseded by a placement and
+a claim superseded by a transfer. If the current record again agrees with the old
+answer, drop the supersession. A former writer can still list the position in its
+accepted footprint until its next solve. The only current writer comes from the
+current record. A record without a current writer can retain an older footprint
+only with this evidence. A clear with no history has one footprint owner and
+cannot be superseded by this mechanism.
+
+Always check the member's detail digest, road digest, removal flag, station
+evidence and complete footprint. Compare its precise claims and writes against
+the current records, using the saved pair only for the listed positions. Require
+each listed position to refer to a different accepted claim or write and a current
+ground record with the same original. Reject a supersession on the anchor, a
+duplicate position, an orphan or an unaccounted overlap. Clear the list only on
+that member's own successful solve. The list can explain a pending solve but
+cannot establish an owner, a capture or a new ground record.
 
 The anchor names one member and has that member's digest. The ground record is the complete AEGS history bound
 to the anchor. Earthworks 0.1.4 chooses AEGS 4 for ordinary writes, 5
@@ -368,9 +414,16 @@ With no other entries the result is the exact output of `GroundHistory.encode`.
 3. Work out the winner and its occupied elevations from the current design. Use the
    original ground through the history. For every changed block query `ownBlocks` and
    `builders`. A foreign built block can be replaced only with matching history and
-   a named road or junction in the meeting, verified against the captured state. A
+   a named road or junction in the meeting, verified against the captured state.
+   For connections that settle after placement, such as the faces of a wall, require
+   a positive answer for the accepted writer and `GroundHistory.verifyPredecessor`
+   on that exact captured block. Give the independent check the full settled state
+   and the live writer's name alongside the saved states. Never use this allowance
+   for an absent builder or a transfer. A
    missing builder answer alone grants no permission. An exact target already there
-   needs no replacement. Check the transfer evidence below when an earlier name has
+   needs no replacement. An earlier clear leaves air without a builder. When the
+   capture and the saved target both show that exact air, the keeper may restore
+   its saved original at the vacated elevation, or keep an owed cell clear. Check the transfer evidence below when an earlier name has
    gone away. Use Earthworks' ordinary natural-ground and protection checks for new
    writes. A block holding data is refused.
 4. Open the selected history. Feed it only the actual writes of this road. For a
@@ -544,7 +597,7 @@ blocks are safe to replace.
 
 ### An unchanged block under a new name
 
-Transfer evidence is a flag. When set it is followed by the verified builder name,
+Transfer evidence is a flag. Only version 3 can set it. When set it is followed by the verified builder name,
 the successor name, the successor's detail digest and the complete captured state.
 It belongs to one position only. Retain it independently of the anchor and of the
 departing member's row. The successor records it only while the departing name is

@@ -37,7 +37,8 @@ final class RoadCheck {
   private final NaturalGround natural;
   private final List<Name> fitted;
   private final Map<Position, Formation.Row> pins = new LinkedHashMap<>();
-  private final TreeMap<Position, Formation.Claim> returns =
+  private HandoverCheck handover;
+  private final TreeMap<Position, Formation.Claim> claims =
       new TreeMap<>(
           Comparator.comparingLong(Position::x)
               .thenComparingLong(Position::z)
@@ -52,9 +53,7 @@ final class RoadCheck {
       pins.put(new Position(row.x(), 0, row.z()), row);
     }
     for (var claim : formation.claims()) {
-      if (claim.holding() == Formation.Holding.GIVING_BACK) {
-        returns.put(new Position(claim.x(), claim.fromY(), claim.z()), claim);
-      }
+      claims.put(new Position(claim.x(), claim.fromY(), claim.z()), claim);
     }
   }
 
@@ -100,16 +99,12 @@ final class RoadCheck {
     var check = new RoadCheck(problem, (Lowered) result, formation);
     var lanes = new RoadLanes(problem, check.cells);
     if (meeting != null) {
-      var failure =
-          new MeetingCheck(
-                  problem,
-                  check.cells,
-                  lanes,
-                  meeting,
-                  check::yieldingRestoration,
-                  check::matchesVegetation,
-                  check::walkingSurface)
-              .check();
+      var election = new MeetingCheck(problem, check.cells, lanes, meeting, check::restoration, check::matchesVegetation, check::walkingSurface);
+      check.handover = new HandoverCheck(problem, election, meeting, check.cells, check::claimAt);
+      var failure = election.check();
+      if (failure == null) {
+        failure = check.handover.custody();
+      }
       if (failure != null) {
         return List.of(failure);
       }
@@ -223,7 +218,9 @@ final class RoadCheck {
         if (state == null) {
           return;
         }
-        if (!air(state) && !fittedCut(at, state, cell)) {
+        if (!air(state)
+            && !fittedCut(at, state, cell)
+            && !(cell == null && handover != null && handover.retiring(at, state))) {
           stop(
               at,
               TYPE,
@@ -259,8 +256,11 @@ final class RoadCheck {
     return builder == null ? !problem.ownBlocks(position).contains(at) : fits(builder);
   }
 
-  /// The earthwork can cut the original that the road yields to it. Look up the run by its first
-  /// cell, then check the column and inclusive upper bound without expanding the run.
+  private boolean restoration(Position at, LoweredCell cell) {
+    return handover == null ? yieldingRestoration(at, cell) : handover.restores(at, cell);
+  }
+
+  /// The earthwork can cut the original that the road yields to it.
   private boolean yieldingRestoration(Position at, LoweredCell cell) {
     var part = cell.part().orElse(null);
     if (part == null
@@ -271,15 +271,20 @@ final class RoadCheck {
       return false;
     }
 
-    var run = returns.floorEntry(at);
+    var claim = claimAt(at);
+    return claim != null
+        && claim.holding() == Formation.Holding.GIVING_BACK
+        && claim.original().equals(cell.state());
+  }
+
+  /// Look up a claim by its first cell without expanding its run.
+  private Formation.Claim claimAt(Position at) {
+    var run = claims.floorEntry(at);
     if (run == null) {
-      return false;
+      return null;
     }
     var claim = run.getValue();
-    return claim.x() == at.x()
-        && claim.z() == at.z()
-        && at.y() <= claim.toY()
-        && claim.original().equals(cell.state());
+    return claim.x() == at.x() && claim.z() == at.z() && at.y() <= claim.toY() ? claim : null;
   }
 
   private boolean fits(Builder builder) {
@@ -346,6 +351,9 @@ final class RoadCheck {
       var at = entry.getKey();
       var before = entry.getValue();
       var builder = builders.get(at);
+      if (handover != null && handover.permits(at, before, builder)) {
+        continue;
+      }
       if (builder != null && !(fits(builder) && dryGround(before))) {
         stop(
             at,
@@ -353,6 +361,15 @@ final class RoadCheck {
             "The road would change a block built by "
                 + builder.element().text()
                 + ". Move the line or narrow the road to leave it in place.");
+        return;
+      }
+      if (builder == null && handover != null && handover.conflicts(at, before, own.contains(at))) {
+        stop(
+            at,
+            LINE,
+            "Cannot verify the road's claim to "
+                + before.block()
+                + " here. Check the capture and ownership index or move the line away from the block.");
         return;
       }
       if (!own.contains(at)

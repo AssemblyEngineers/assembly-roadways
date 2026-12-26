@@ -29,6 +29,7 @@ import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.RoadDetail;
+import roadways.authoring.GroundCatalog.Entry;
 import roadways.authoring.RoadDeck.Refusal;
 
 /// The accepted component store and the one road's working view. The full history answers ground
@@ -51,6 +52,8 @@ final class RoadHistory {
   private final Set<Position> selection = new TreeSet<>(GroundWire.ORDER);
   private final Set<Position> writes = new TreeSet<>(GroundWire.ORDER);
   private final Map<Position, Integer> holdings = new TreeMap<>(GroundWire.ORDER);
+  private RoadHandover handover;
+  private final Map<Position, Entry> updates = new TreeMap<>(GroundWire.ORDER);
   private GroundHistory selected;
   private ByteBuffer temporary;
   private GroundFile proposal;
@@ -131,7 +134,37 @@ final class RoadHistory {
     present.add(road.name().text());
     problem.peers(new Name("road")).forEach(peer -> present.add(peer.name().text()));
     var keepers = new TreeSet<String>();
-    catalog.entries.values().forEach(entry -> keepers.add(entry.keeper().text()));
+    catalog
+        .entries
+        .values()
+        .forEach(entry -> {
+          keepers.add(entry.keeper().text());
+          if (entry.writer() != null) {
+            keepers.add(entry.writer().text());
+          }
+          if (entry.transfer() != null) {
+            keepers.add(entry.transfer().successor().text());
+          }
+        });
+    catalog
+        .observed
+        .entrySet()
+        .removeIf(observation -> {
+          var builder = observation.getValue();
+          if (present.contains(builder.text())) {
+            return false;
+          }
+          var entry = catalog.entries.get(observation.getKey());
+          var transfer = entry.transfer();
+          require(
+              transfer != null && builder.equals(transfer.builder()),
+              "Road "
+                  + builder.text()
+                  + " is missing at "
+                  + observation.getKey()
+                  + ". Restore the element and complete the handover first.");
+          return true;
+        });
     catalog
         .members
         .entrySet()
@@ -172,6 +205,7 @@ final class RoadHistory {
     catalog.entries.forEach((at, entry) -> {
       if (entry.writer() != null
           && result.containsKey(entry.writer())
+          && catalog.lists(entry.writer(), at)
           && !entry.target().block().equals("minecraft:air")) {
         result.get(entry.writer()).put(at, entry.target());
       }
@@ -257,13 +291,21 @@ final class RoadHistory {
     return proposal.original(at);
   }
 
+  /// Use the same meeting decisions as the deck, including the other roads at a withdrawn column.
+  RoadHandover meetings(RoadMeetings meetings, List<Element> types, int clearance) {
+    handover = new RoadHandover(problem, catalog, ground, full, meetings, types, clearance);
+    return handover;
+  }
+
   /// Include prior withdrawals and debts even when this road has moved away from the column.
   GroundHistory select(List<Position> positions) {
     require(selected == null, "history already selected");
     for (var at : positions) {
       var entry = catalog.entries.get(at);
       require(
-          entry == null || entry.keeper().equals(road.name()),
+          entry == null
+              || entry.keeper().equals(road.name())
+              || handover != null && handover.covered(at),
           "road "
               + road.name().text()
               + " would take "
@@ -273,7 +315,13 @@ final class RoadHistory {
       writes.add(at);
     }
     selection.addAll(writes);
-    selection.addAll(keptPositions());
+    for (var at : keptPositions()) {
+      if (handover == null || !handover.covered(at)) {
+        selection.add(at);
+      } else if (!writes.contains(at)) {
+        full.verifyPredecessor(at);
+      }
+    }
 
     var bytes =
         ground == null
@@ -323,7 +371,59 @@ final class RoadHistory {
     for (var at : writes) {
       require(Integer.valueOf(0).equals(holdings.get(at)), "missing held claim at " + at);
     }
-    return claims;
+    proposal = ground == null ? proposed : ground.merge(selection, proposed);
+    return publishClaims(proposed);
+  }
+
+  /// Keep even a claim with no write in this member's new detail. An adopted cell still has its
+  /// first keeper. A withdrawn foreign layer waits for that keeper's own solve.
+  private List<Formation.Claim> publishClaims(GroundFile proposed) {
+    var builder = Formation.builder();
+    catalog.entries.forEach((at, entry) -> {
+      if (!selection.contains(at)) {
+        var keeper = keeper(at, entry);
+        if (handover != null
+            && (road.name().equals(entry.writer()) || road.name().equals(entry.keeper()))) {
+          handover.withdrawn(at, entry);
+        }
+        if (!entry.keeper().equals(keeper)) {
+          updates.put(
+              at,
+              new Entry(keeper, entry.writer(), entry.target(), entry.holding(), entry.transfer()));
+        }
+        claim(builder, at, keeper, entry.holding());
+      }
+    });
+    proposed.forEach((at, write) -> {
+      var prior = catalog.entries.get(at);
+      int holding = holdings.getOrDefault(at, GroundCatalog.DORMANT);
+      var keeper = prior == null ? road.name() : keeper(at, prior);
+      var writer = holding == 0 ? road.name() : null;
+      var transfer = prior == null ? null : prior.transfer();
+      updates.put(at, new Entry(keeper, writer, write.target(), holding, transfer));
+      claim(builder, at, keeper, holding);
+    });
+    return decode(builder);
+  }
+
+  private Name keeper(Position at, Entry entry) {
+    return handover == null ? entry.keeper() : handover.keeper(at, entry);
+  }
+
+  private void claim(Formation.Builder builder, Position at, Name keeper, int holding) {
+    if (!keeper.equals(road.name()) || holding == GroundCatalog.DORMANT) {
+      return;
+    }
+    int x = Math.toIntExact(at.x());
+    int y = Math.toIntExact(at.y());
+    int z = Math.toIntExact(at.z());
+    var original = proposal.original(at);
+    switch (holding) {
+      case 0 -> builder.hold(x, z, y, y, original);
+      case 1 -> builder.giveBack(x, z, y, y, original);
+      case 3 -> builder.owe(x, z, y, y, original);
+      default -> throw new IllegalArgumentException("invalid claim at " + at);
+    }
   }
 
   /// A giving-back record can be released by Earthworks when the capture instead shows ordinary new
@@ -349,6 +449,12 @@ final class RoadHistory {
             && full.originalBlock(at).equals(original.block())
             && !record.witness().equals(original),
         "lost original at " + at);
+    if (handover != null) {
+      require(
+          prior.keeper().equals(road.name()),
+          "Solve " + prior.keeper().text() + " first to release the old ground at " + at + ".");
+      handover.witnesses().remove(at);
+    }
   }
 
   private static List<Formation.Claim> decode(Formation.Builder builder) {
@@ -373,10 +479,21 @@ final class RoadHistory {
       // Only the 32-byte anchor digest and the checksum change between the two encodings.
       require(body(temporary).equals(body(encoded)), "selection changed after claiming it");
 
-      proposal = ground == null ? fresh : ground.merge(selection, fresh);
       var bytes = ground == null ? encoded : proposal.encode(detail);
       catalog.replace(detail, accepted, ownType(), stations);
-      catalog.update(road.name(), selection, fresh, holdings);
+      var digest = RoadFiles.digest(detail);
+      for (var at : selection) {
+        if (fresh.write(at) == null) {
+          catalog.release(at);
+        }
+      }
+      updates.forEach((at, entry) -> {
+        var current = entry;
+        if (handover != null && selection.contains(at)) {
+          current = handover.evidence(at, entry, fresh.write(at), digest);
+        }
+        catalog.change(road.name(), at, current, proposal.original(at));
+      });
       var index = catalog.encode(bytes);
 
       var checked = GroundCatalog.read(index, bytes);

@@ -98,6 +98,72 @@ final class RoadHistoryTest {
   }
 
   @Test
+  void validatesBothMembersOfAnUnchangedHandover() throws Exception {
+    var index = fixture("v3/ground", "ground.aer");
+    var bytes = fixture("v3/ground", "ground.aeground");
+    var catalog = GroundCatalog.read(index, bytes);
+    var ground = GroundFile.read(bytes, catalog.anchor);
+    catalog.verify(ground);
+    assertEquals(index, catalog.encode(bytes));
+    assertEquals(fixture("v3/ground", "detail"), catalog.anchor);
+    var lane = fixture("detail");
+    catalog.verifyDetail(RoadDetail.read(lane), lane, ground);
+    var west = new Name("west");
+    for (var at : CELLS) {
+      var entry = catalog.entries.get(at);
+      assertEquals(west, entry.keeper());
+      assertEquals(west, entry.writer());
+      assertEquals(road, entry.transfer().builder());
+      assertEquals(west, entry.transfer().successor());
+      assertEquals(road, catalog.observed.get(at));
+      assertEquals(STONE, entry.transfer().state());
+      assertEquals(STONE, ground.write(at).witness());
+      assertEquals(DIRT, ground.original(at));
+    }
+  }
+
+  @Test
+  void refusesAReorderedSupersessionAndAChangedOriginalWithARepairedChecksum() throws Exception {
+    var bytes = fixture("v3/ground", "ground.aeground");
+    var index = fixture("v3/ground", "ground.aer");
+    // The first supersession starts at 1306. Its signed z is -1, followed by z = 0.
+    index.putInt(1310, 0);
+    repairChecksum(index);
+    assertThrows(IllegalArgumentException.class, () -> GroundCatalog.read(index, bytes));
+
+    var changed = fixture("v3/ground", "ground.aer");
+    // The first superseded original is minecraft:dirt. Change the last letter of dirt.
+    changed.put(1364, (byte) 'x');
+    repairChecksum(changed);
+    var catalog = GroundCatalog.read(changed, bytes);
+    var ground = GroundFile.read(bytes, catalog.anchor);
+    assertThrows(IllegalArgumentException.class, () -> catalog.verify(ground));
+  }
+
+  private static void repairChecksum(ByteBuffer bytes) {
+    var crc = new CRC32();
+    crc.update(bytes.duplicate().limit(bytes.limit() - 4));
+    bytes.putInt(bytes.limit() - 4, (int) crc.getValue());
+  }
+
+  @Test
+  void refusesAnAdoptionWithABrokenDigestOrState() throws Exception {
+    var index = fixture("v3/ground", "ground.aer");
+    var bytes = fixture("v3/ground", "ground.aeground");
+    var catalog = GroundCatalog.read(index, bytes);
+    var ground = GroundFile.read(bytes, catalog.anchor);
+    var entry = catalog.entries.get(FIRST);
+    var west = new Name("west");
+    var wrongDigest = new GroundCatalog.Transfer(road, west, new byte[32], STONE);
+    catalog.entries.put(FIRST, new GroundCatalog.Entry(west, west, STONE, 0, wrongDigest));
+    assertThrows(IllegalArgumentException.class, () -> catalog.verify(ground));
+
+    var wrongState = new GroundCatalog.Transfer(road, west, RoadFiles.digest(catalog.anchor), AIR);
+    catalog.entries.put(FIRST, new GroundCatalog.Entry(west, west, STONE, 0, wrongState));
+    assertThrows(IllegalArgumentException.class, () -> catalog.verify(ground));
+  }
+
+  @Test
   void upgradesACatalogWithoutInventingStationsForLegacyMembers() throws IOException {
     load();
     var ground = files.get("ground.aeground");
@@ -392,9 +458,7 @@ final class RoadHistoryTest {
     copy.get(saved);
     ground.put(first, ground.slice(first + length, length), 0, length);
     ground.put(first + length, saved);
-    var crc = new CRC32();
-    crc.update(ground.duplicate().limit(ground.limit() - 4));
-    ground.putInt(ground.limit() - 4, (int) crc.getValue());
+    repairChecksum(ground);
     files.put("ground.aer", catalog.encode(ground));
     assertTrue(
         assertThrows(IllegalArgumentException.class, this::open)

@@ -64,6 +64,8 @@ tasks.test {
     inputs.file(preset).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootProject.file('docs/fixtures/v1')).withPropertyName('roadDetailsV1')
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(rootProject.file('docs/fixtures/v3/ground')).withPropertyName('roadHandoverV3')
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootProject.file('docs/fixtures/v2/road')).withPropertyName('roadDetailsV2')
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }
