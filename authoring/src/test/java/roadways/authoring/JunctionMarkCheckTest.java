@@ -1,5 +1,8 @@
 package roadways.authoring;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
@@ -10,7 +13,7 @@ import roadways.authoring.JunctionOutline.Arm;
 import roadways.authoring.JunctionOutline.Column;
 import roadways.authoring.JunctionStyle.Mark;
 
-/// A shared walk-only crossing must keep the earlier paint in a later pattern's gaps.
+/// Independent observations of paint and steps at shared walk-only crossings.
 final class JunctionMarkCheckTest {
   @Test
   void ignoresEnteringAndAppliesBothWalkPatternsInOrder() {
@@ -44,6 +47,58 @@ final class JunctionMarkCheckTest {
     var outline =
         new JunctionOutline(
             name, center, 1, List.of(new Arm(road, 3, -1), new Arm(road, 5, 1)), surface, style);
+    new JunctionMarkCheck(outline, new JunctionLimit(name, center, () -> false)).check();
+  }
+
+  @Test
+  void aFlatReplacementRemovesBothStepsAndRejectsALeftover() {
+    checkReplacement(1, false);
+    var failure = assertThrows(RoadDeck.Refusal.class, () -> checkReplacement(1, true));
+    assertEquals(new Position(-1, 0, 0), failure.stop().box().min());
+  }
+
+  @Test
+  void aFlatMiddleLeavesTwoRaisedEndsAndOneStepInTheMiddle() {
+    checkReplacement(3, false);
+  }
+
+  /// A single walk offset isolates the boundary rule from ordinary drive-side steps.
+  private static void checkReplacement(int depth, boolean leftover) {
+    var name = new Name("crossing");
+    var center = new Position(0, 0, 0);
+    var road =
+        RoadDeck.lay(
+            RoadMembers.road(1, List.of(new Position(-5, 0, 0), new Position(5, 0, 0))),
+            RoadMembers.type(RoadMembers.remainder("path", 2)));
+    var high = new Name("high");
+    var flat = new Name("flat");
+    var style =
+        new JunctionStyle(
+            List.of(
+                new Mark(new Name("raised"), 1, depth, false, 1, 0, high, 1),
+                new Mark(new Name("level"), 1, 1, false, 1, 0, flat, 0)),
+            List.of(),
+            0);
+    var surface = new LinkedHashMap<Position, Column>();
+    for (var source : road.columns()) {
+      var at = source.at();
+      if (Math.abs(at.x()) > 2) {
+        continue;
+      }
+      var column = Column.from(road, source);
+      if (at.x() == 0) {
+        column = column.marked(0, Optional.of(flat));
+      } else if (depth == 3 && Math.abs(at.x()) == 1) {
+        column = column.marked(1, Optional.of(high));
+      }
+      if (depth == 3 && Math.abs(at.x()) != 1 || leftover && at.x() == -1) {
+        column = column.withStep(new Position(at.x(), 1, 0));
+      }
+      surface.put(at, column);
+    }
+    var outline =
+        new JunctionOutline(
+            name, center, 2, List.of(new Arm(road, 3, -1), new Arm(road, 7, 1)), surface, style);
     new JunctionMarkCheck(outline, new JunctionLimit(name, center, () -> false)).check();
   }
 }

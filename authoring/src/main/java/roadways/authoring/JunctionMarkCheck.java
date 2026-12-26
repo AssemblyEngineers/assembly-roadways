@@ -3,9 +3,11 @@ package roadways.authoring;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.authoring.JunctionOutline.Arm;
@@ -23,6 +25,7 @@ final class JunctionMarkCheck {
     long rise;
     Name paint;
     boolean step;
+    boolean crossing;
     boolean travel;
     long formationTop;
 
@@ -151,6 +154,7 @@ final class JunctionMarkCheck {
       }
     }
 
+    boundarySteps();
     for (var surface : surfaces.values()) {
       limit.poll();
       checkStep(surface);
@@ -274,16 +278,13 @@ final class JunctionMarkCheck {
               + first
               + ".");
     }
-    if (mark.up() == 1) {
-      lowSide(road, first - direction);
-      lowSide(road, first + mark.deep() * direction);
-    }
   }
 
   /// Report selection before applying the pattern. A gap still counts as part of the band.
   private static boolean paint(Surface surface, Section section, Mark mark, boolean fromLeft) {
     var strip = surface.source.strip();
     if (!mark.entering() && section.opens(strip)) {
+      surface.crossing = true;
       surface.rise = mark.up();
       surface.step = false;
       surface.travel |= section.route() == Use.DRIVE && strip.use() == Use.EDGE;
@@ -300,6 +301,33 @@ final class JunctionMarkCheck {
       surface.paint = mark.paint();
     }
     return true;
+  }
+
+  /// Find the ends of each surviving raised run after later marks have changed its height.
+  private void boundarySteps() {
+    var raised = new LinkedHashMap<RoadDeck, Set<Integer>>();
+    for (var surface : surfaces.values()) {
+      limit.poll();
+      var source = surface.source;
+      if (surface.crossing
+          && surface.rise == 1
+          && source.strip().use() == routes.get(source.road())) {
+        raised.computeIfAbsent(source.road(), _ -> new LinkedHashSet<>()).add(source.station());
+      }
+    }
+
+    for (var entry : raised.entrySet()) {
+      var heights = entry.getValue();
+      for (int station : heights) {
+        limit.poll();
+        if (!heights.contains(station - 1)) {
+          lowSide(entry.getKey(), station - 1);
+        }
+        if (!heights.contains(station + 1)) {
+          lowSide(entry.getKey(), station + 1);
+        }
+      }
+    }
   }
 
   private void lowSide(RoadDeck road, int at) {
