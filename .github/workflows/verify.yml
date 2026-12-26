@@ -1,0 +1,18 @@
+name: Verify
+
+on:
+  push:
+  workflow_dispatch:
+
+# Keep every run on main. On other branches only the latest push needs a result.
+concurrency:
+  group: verify-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  java:
+    uses: AssemblyEngineers/.github/.github/workflows/java-ci.yml@e7749504bd4fdaf5253a4b983bb0f99112a6fe3e

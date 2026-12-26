@@ -91,6 +91,20 @@ export ORG_GRADLE_PROJECT_apiRepository="$maven"
 ./gradlew --max-workers=4 spotlessCheck javaQuality build
 ```
 
+## Continuous integration
+
+GitHub Actions runs [Verify](.github/workflows/verify.yml) on every push. To run it by hand,
+open Actions, select Verify and choose Run workflow. The shared Java workflow reads
+[`gradle/engine-runtime.json`](gradle/engine-runtime.json), stages Urban Infrastructure from
+its pinned commit and runs `./gradlew assemble` with the published APIs.
+
+It restores or installs the pinned Engine runtime, runs `./gradlew spotlessCheck javaQuality`
+and checks that the Checkstyle report covers every tracked Java file. It then runs
+`./gradlew build`, which includes the tests wired into `check`.
+
+Run Studio host discovery, screenshots and live sandbox gates separately. Verify leaves
+those checks to manual runs.
+
 ## Component layout
 
 The distribution is `build/libs/roadways.jar`. It holds `component.json`, the engine classes
