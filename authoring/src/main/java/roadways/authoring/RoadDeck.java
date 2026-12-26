@@ -164,6 +164,15 @@ public final class RoadDeck {
             "Corner " + (i + 1) + " of line is outside the site at " + corner + ".");
       }
     }
+    // A short diagonal can fit its cells inside a site narrower than its declared width.
+    long span = Math.max(site.max().x() - site.min().x(), site.max().z() - site.min().z()) + 1;
+    if (width > span) {
+      throw new Refusal(
+          new StopSubject(name, WIDTH),
+          site,
+          "The road's width of " + width + " exceeds the site's horizontal span of " + span + ".");
+    }
+
     for (Column column : columns) {
       Position at = column.at();
       if (!inside(site, at)) {
