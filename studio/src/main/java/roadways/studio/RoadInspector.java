@@ -62,6 +62,16 @@ final class RoadInspector extends JPanel {
     if (editor != null) editor.updateTypes(null);
   }
 
+  /// A hidden dock or a held Inspector can still contain this section. Check its ancestors without
+  /// depending on the displayability of the enclosing window.
+  boolean availableForEditing() {
+    if (getParent() == null) return false;
+    for (Component part = this; part != null; part = part.getParent()) {
+      if (!part.isVisible()) return false;
+    }
+    return true;
+  }
+
   void openType(RoadTypes types) {
     if (editor == null) editor = new TypeEditor(context, road, types, this::closeType);
     refresh();

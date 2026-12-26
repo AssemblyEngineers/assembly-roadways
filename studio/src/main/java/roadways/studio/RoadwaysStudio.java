@@ -22,6 +22,7 @@ public final class RoadwaysStudio implements StudioModule {
   private RoadTypes types = new RoadTypes();
   private RoadSelection road;
   private boolean reading;
+  private boolean readFailed;
 
   @Override
   public void start(StudioContext supplied) {
@@ -78,7 +79,7 @@ public final class RoadwaysStudio implements StudioModule {
         "Solve the selected road and review the proposed work.",
         "solve",
         this::solveReason,
-        () -> solves.start(road.name()));
+        () -> solves.start(road));
     action(
         "solve-stale",
         "Solve stale",
@@ -107,6 +108,7 @@ public final class RoadwaysStudio implements StudioModule {
 
   private Optional<String> roadReason() {
     if (reading) return Optional.of("Wait for the selected road to load.");
+    if (readFailed) return Optional.of("Check the selected road and its design files.");
     return road == null ? Optional.of("Select one road first.") : Optional.empty();
   }
 
@@ -125,7 +127,11 @@ public final class RoadwaysStudio implements StudioModule {
         .or(() ->
             road.type() == null
                 ? Optional.of("Choose a road type in the Inspector first.")
-                : Optional.empty());
+                : Optional.empty())
+        .or(() ->
+            inspector.availableForEditing()
+                ? Optional.empty()
+                : Optional.of("Open the Inspector for the selected road first."));
   }
 
   private Optional<String> kitReason() {
@@ -148,6 +154,7 @@ public final class RoadwaysStudio implements StudioModule {
   /// the background executor, then publish the picture provider only when changed.
   private void read(Workspace.Selected selection) {
     read.close();
+    readFailed = false;
     var elements = selection.elements();
     var element = elements.size() == 1 ? elements.getFirst() : null;
     reading = element != null && element.file().isPresent();
@@ -183,6 +190,7 @@ public final class RoadwaysStudio implements StudioModule {
                 selected -> {
                   reading = false;
                   road = selected;
+                  solves.observed(selected);
                   inspector.showRoad(road, types);
                   publish();
                 },
@@ -190,6 +198,7 @@ public final class RoadwaysStudio implements StudioModule {
   }
 
   private void unavailable() {
+    readFailed = reading;
     reading = false;
     road = null;
     inspector.showRoad(null, types);

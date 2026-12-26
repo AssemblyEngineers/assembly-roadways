@@ -79,6 +79,7 @@ class RoadwaysStudioTest {
                     if (method.getName().equals("inspector")) {
                       var section = (Contributions.InspectorSection) args[0];
                       inspector = (RoadInspector) section.content().get();
+                      new javax.swing.JPanel().add(inspector);
                     }
                     return method.invoke(context, args);
                   });

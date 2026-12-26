@@ -15,6 +15,8 @@ import org.assemblyengine.studio.api.Workspace.SolveState;
 final class RoadSolves implements Registration {
   private record Summary(String fingerprint, String text) {}
 
+  private record Failure(String message, String previous) {}
+
   private final Jobs jobs;
   private final Background background;
   private final Map<String, Summary> reports = new LinkedHashMap<>();
@@ -24,7 +26,8 @@ final class RoadSolves implements Registration {
   private final Map<String, List<Jobs.Stop>> stops = new LinkedHashMap<>();
   private Jobs.OwnedJob active;
   private String target;
-  private String failure;
+  private final Map<String, Failure> failures = new LinkedHashMap<>();
+  private String previous;
 
   RoadSolves(Jobs jobs, Background background, Runnable changed) {
     this.background = background;
@@ -36,12 +39,13 @@ final class RoadSolves implements Registration {
     return !pending.isEmpty();
   }
 
-  void start(String name) {
+  void start(RoadSelection road) {
     if (busy()) return;
+    String name = road.name();
     var job = jobs.start(Jobs.Request.forElement("road", name, true));
     target = name;
     active = job;
-    failure = null;
+    previous = road.saved() == null ? null : road.saved().fingerprint();
     pending.put(job, name);
     job.follow(update -> updated(job, update));
     updated(job, job.current());
@@ -64,7 +68,7 @@ final class RoadSolves implements Registration {
       report.ifPresent(result -> stops.put(name, result.stops()));
     }
     if (update.state().equals("failed") || update.state().equals("legacy-store")) {
-      failure = update.message();
+      failures.put(name, new Failure(update.message(), previous));
     }
     var data = job.proposedData();
     if (data.isPresent() && data.get().pending()) {
@@ -72,7 +76,10 @@ final class RoadSolves implements Registration {
       var pendingReport = new PendingReport(name);
       report.ifPresent(result -> readSummary(pendingReport, proposal, result.summary()));
       proposal.onDecision(decision -> {
-        if (decision.equals("accepted")) pendingReport.accept();
+        if (decision.equals("accepted")) {
+          failures.remove(name);
+          pendingReport.accept();
+        }
         release(job);
       });
     } else {
@@ -139,8 +146,19 @@ final class RoadSolves implements Registration {
     return stops.getOrDefault(name, List.of());
   }
 
+  /// Batch solves expose no job handle. A different accepted current envelope supersedes the
+  /// failure. The old solution can still be current after a failed retry or a cancelled preview.
+  void observed(RoadSelection road) {
+    if (road == null || road.state() != SolveState.CURRENT || road.saved() == null) return;
+    var failure = failures.get(road.name());
+    if (failure != null && !road.saved().fingerprint().equals(failure.previous())) {
+      failures.remove(road.name());
+    }
+  }
+
   String failure(String name) {
-    return name.equals(target) ? failure : null;
+    var failure = failures.get(name);
+    return failure == null ? null : failure.message();
   }
 
   SolveStanding standing(RoadSelection road) {
@@ -158,6 +176,7 @@ final class RoadSolves implements Registration {
     pending.clear();
     reading.close();
     reports.clear();
+    failures.clear();
     stops.clear();
   }
 }
