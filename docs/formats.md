@@ -18,6 +18,11 @@ The two store names have no owner directory. An owned file can only be replaced 
 element, and an orphan directory prevents a solve (AE8028). A component-wide file lets a
 successor keep the original when an element goes away. Store files are upserts.
 
+The three solved members are implicit. The Engine binds `data/solved/<name>.detail`,
+`data/solved/<name>.formation` and `data/solved/<name>.solved` under the design file's
+data root. Writing a solved member in the design is refused (AE2341). See the Engine's
+`Binder.extensionMembers`.
+
 ## Encoding
 
 Integers are signed, four bytes, most significant byte first. Counts and lengths are
@@ -61,8 +66,10 @@ for identical inputs. A different wire layout needs a new format version and a f
 | Slots | List of slot records |
 | End | CRC-32 |
 
-The settings bytes are four integers in order. Use 0 for right-hand traffic and 1 for
-left-hand traffic, then `max_fill`, `max_cut` and Urban Infrastructure's `clear_over_road`.
+The settings bytes are 24 bytes in order. Use a four-byte integer, 0 for right-hand
+traffic or 1 for left-hand traffic. Then write `max_fill` and `max_cut` as nonnegative
+signed eight-byte integers, most significant byte first. End with the four-byte integer
+for Urban Infrastructure's `clear_over_road`. Never narrow either limit to four bytes.
 Resolve defaults before encoding. The lowerer compares the first three values with its own
 settings and the three input digests with the Engine's answers. The solver checks the settings
 digest against the bytes. It reads the other group's clearance through `Problem.setting`, so
@@ -167,19 +174,27 @@ The catalog is ASCII `AERG`, version byte 1, then the following fields in order.
 | --- | --- |
 | Anchor | Blob of the last accepted `detail` payload that wrote this catalog |
 | Ground | Digest of the complete AEGS bytes |
-| Members | List of element name, detail digest and removal flag, in name order |
+| Members | List of element name, detail digest, road digest, type digest, removal flag and footprint, in name order |
 | Survey | List of column, first bearing height and water flag, in x, z order |
-| Records | List of position, keeper name, optional writer name, current target state and holding byte |
+| Records | List of position, keeper name, optional last writer name, current target state, holding byte and transfer evidence |
 | End | CRC-32 |
 
-The member list covers each road with an accepted solution. The anchor names one member
+The member list covers each road with an accepted solution. A footprint is a list of
+positions of every place or clear in that member's accepted detail, in cell order.
+Exclude restorations. Store the exact road and type digests from that detail, including
+edits accepted with it. Replace the whole row only when that member solves. Check its
+footprint and digests against the actual target's accepted detail before updating it.
+An empty footprint is evidence of an accepted withdrawal. A missing row is unknown.
+The anchor names one member
 and has that member's digest. The ground record is the complete output of
 `GroundHistory.encode(anchor)`. Earthworks 0.1.4 chooses AEGS 4 for ordinary writes, 5
 when exact witnesses are needed and 6 when applied states are needed. Its header binds
 the anchor digest and the site height interval. Its original runs and write footprint
 are authoritative. A catalog record is an index of an active claim, not a second original.
-Holding 0 has a writer and its latest accepted complete target. Holding 1 or 3 has no
-writer and gives the restoration target or air. One record corresponds to one cell in
+Holding 0 has a last writer and its latest accepted complete target. The last writer
+can have withdrawn. In that case keep its name and last target until the keeper settles
+the cell. Holding 1 or 3 has no writer and gives the restoration target or air. One
+record corresponds to one cell in
 the finished history's claims. Verify the matching positions, holdings and original
 states when projecting those claims into the relevant formation. Earthworks can retain
 waiting evidence without an active claim. Keep its bytes intact. The anchor is always
@@ -213,9 +228,10 @@ kept this evidence separately in `FoundGround`.
    original ground through the history. For every changed block query `ownBlocks` and
    `builders`. A foreign built block can be replaced only with matching history and
    a named road or junction in the meeting, verified against the captured state. A
-   missing builder answer grants no permission. An exact target already there needs
-   no replacement. Use Earthworks' ordinary natural-ground and protection checks for
-   new writes. A block holding data is refused.
+   missing builder answer alone grants no permission. An exact target already there
+   needs no replacement. Check the transfer evidence below when an earlier name has
+   gone away. Use Earthworks' ordinary natural-ground and protection checks for new
+   writes. A block holding data is refused.
 4. Feed the history all continuing writes, including previously accepted targets outside
    this road. This keeps `finish` from restoring a cell merely because a different road
    is solving. For a cell this road wins, use its new target. For a loss, retain the
@@ -225,7 +241,8 @@ kept this evidence separately in `FoundGround`.
    restoration. If a peer's changed height or kit could affect an upper layer, keep
    that layer until the peer has solved its actual footprint. If the winning road
    drops a layer it formerly wrote, and the keeper is another road, name that keeper
-   for a final solve. The keeper can then release the layer without guessing the kit.
+   for a final solve. The writer's new footprint excludes the layer. Every later job
+   preserves this row until that writer solves again.
 5. Call `finish` once. Use the returned guards only for this road's cells and its
    restorations. Preserve pending and owed originals. If an unrelated restoration would
    change, stop and name its keeper for a fresh solve. This version needs a capture
@@ -234,6 +251,31 @@ kept this evidence separately in `FoundGround`.
 6. Project the claims for this keeper, write AEFM and AEUI, then AERD. Update the
    member row and the affected records. Encode the history against that exact AERD and
    write the catalog with the new anchor and digest. Submit the whole answer together.
+
+### A withdrawal before the keeper solves
+
+For each held cell, first use the current design to decide who can cover that elevation.
+The current target uses its newly calculated footprint. For another road, compare the
+accepted row's road and type digests with the peer's `digest()` and `digestOf(type)`.
+For a removed road check its removal flag too. A missing or mismatched row cannot
+prove withdrawal. Keep the earlier target and request that road's solve. A matching
+row that excludes the cell proves the last accepted answer withdrew it. If the road
+can still win there, use its accepted footprint only after its own solve has checked
+its kit and other inputs. A peer's member digest excludes kit bytes. Require a fresh
+solve of the winner before the keeper whenever the kit or another file may have
+changed. In particular, run the keeper explicitly after a kit-only edit even when
+`ae solve --stale` reports no further jobs.
+
+Suppose A keeps the original air at a railing cell and B last wrote the railing.
+B removes the railing and solves. B omits the cell from its footprint, retains the
+old target in history and tells A to solve. C solves an unrelated road next. C
+replaces the anchor but preserves B's new row, the last writer B and A's claim.
+A checks B's row against the current peer and sees the withdrawal. With no other
+participant covering that elevation, A omits the cell from `GroundHistory.write`.
+`finish` returns the guarded restoration to air. Only A emits it. If A had run
+before B, it would have retained the recorded target and needed another solve.
+If C instead wins the cell, C supplies its target and becomes the last writer.
+A then retains the original and emits no restoration.
 
 ### Transfers and solve order
 
@@ -254,9 +296,56 @@ queries until the plan is applied. A new name has no `ownBlocks` evidence. Verif
 successor's claim, apply the reviewed plan and check the result before deleting the old
 element. Keep the old name while any restoration or debt waits. Once the old name has
 no records and its removal has settled, a later solve can drop its removed member row.
+When deleting the element, archive all three files for its old name outside
+`data/solved` at the same time. A leftover file is an orphan and prevents the next
+bind (AE2342). Preserve both shared store files. Keep the old name until every cell
+that still lists it as last writer has settled or has a verified successor.
 A missing active name stops the solve with the name and the instruction to restore the
 element and use removal first. A direct rename or deletion cannot establish that the old
 blocks are safe to replace.
+
+### An unchanged block under a new name
+
+Transfer evidence is a flag. When set it is followed by the verified builder name,
+the successor name, the successor's detail digest and the complete captured state.
+It belongs to one position only. Retain it independently of the anchor and of the
+departing member's row. The successor records it only while the departing name is
+still in the design, on a handover of a held cell whose target equals the capture.
+Require a positive `builders` answer naming that departing road, its prior accepted
+write in the history, and an exact state match. Use `ownBlocks` for a named builder
+that is the solving target. The evidence describes an observed block and its accepted
+handover. It does not assert that the successor wrote the block.
+
+For example, D takes C's slab unchanged. D records C, D, the digest of D's accepted
+detail and the full slab state. C leaves the design after the reviewed handover.
+The Engine may now answer neither C nor D. The `solver-builders` fixtures
+`R-BUILDER-1` and `R-BUILDER-8` explain why. A plan that adopts an unchanged block
+records no write for D, and an absent name cannot be returned by `builders`.
+
+When B later takes the cell, require the evidence for that position, the original
+in AEGS and the exact recorded slab in the new capture. Require D to be a participant
+in the meeting. If D still lists the position, its accepted detail digest must match
+the evidence. If D already withdrew, retain the digest from the last handover and
+check D's new row for the withdrawal. The evidence itself preserves the fact that
+D accepted the cell at that earlier revision. A live answer
+naming a different builder takes precedence and must pass the ordinary ownership
+checks. If the observed block differs, stop and name the cell and block. A missing
+answer with no verified handover stops a replacement of a foreign built block.
+An unavailable index and a missing entry are indistinguishable through the public
+query. Only the earlier positive answer and the continuous matching history support
+this exceptional case. A player who replaces a block with an identical state cannot
+be distinguished even by the Engine. A changed block or properties cannot pass this
+test. The Engine still judges the plan's contested cells under `R-BUILDER-6`.
+
+Preserve the evidence through unrelated solves. Refresh the successor digest only
+on that successor's own solve, with an unchanged footprint at the cell and the
+same exact state. Drop the evidence when the capture confirms restoration or a new
+positive ownership answer verifies the successor's own write. When a different
+target is proposed, keep the evidence for its predecessor until the new capture
+confirms the change. A failed or unapplied plan can leave that predecessor standing.
+If there
+is no verified transfer, keep the old name in the design until the block has a
+verified new builder or has been restored.
 
 The order of the first solve matters for custody, never for which road wins. Before
 planning, require the accepted footprints, writer and keeper to agree for every affected
@@ -316,7 +405,10 @@ damaged catalog or ground file stops with the element and the file. For example,
 “The saved road for lane is damaged. Restore its matching solution and ground record.”
 For a missing store say “lane has a saved road but its ground record is missing.”
 For a missing solution say “The ground record for lane has no saved road.” A partial
-set names the missing member. Restore the matching set from the last applied plan.
+set names the missing member. Restore the matching set from a backup or version-control
+revision containing the accepted design, all solved files and both private store files.
+Private stores are excluded from plans. Keep a copy of the complete accepted set
+before applying a plan and restore it together after rolling that plan back.
 Never use `openWithoutDigestCheck` or silently start over. A solver that receives a
 damaged payload refuses it before using any history. A lowerer reports stale input
 through the Engine's stale-solution path and refuses malformed bytes before making forms.

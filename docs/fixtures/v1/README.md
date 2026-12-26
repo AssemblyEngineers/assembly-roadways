@@ -5,8 +5,10 @@ reading it. These are payloads and private files for one accepted solve, without
 the Engine's solved-file envelopes.
 
 The road `lane` runs east from (0, 0, 0) to (1, 0, 0) in design x, y, z order.
-Its width is 3. The type has one drive strip named `lanes` with the role `paving`.
-The kit supplies stone. The site has x from 0 to 1, z from -1 to 1 and y from -1
+Its width is 3. From left to right the type has a one-block edge strip named `curb`
+with the role `curb` and a drive strip named `lanes` with the role `paving` taking
+the remaining two blocks. Both roles supply stone. The site has x from 0 to 1,
+z from -1 to 1 and y from -1
 to 1. All six columns hold dirt at -1 and 0 and air at 1. Use the default settings
 and no plan to follow. The road, type and kit digest inputs are respectively 32
 copies of byte 01, 02 and 03. These stand in for the Engine's answers in a format
@@ -14,14 +16,22 @@ test. Compute the other digests from the bytes in this fixture.
 
 | File | Expected result |
 | --- | --- |
-| [detail](detail.hex) | AERD 1, two standing stations, six winning columns and six guarded placements, six held dirt claims, no steps or slots |
-| [solved](solved.hex) | AEUI 4, two stations, one empty key, six explicit surface cells, no slots or clears |
+| [detail](detail.hex) | AERD 1, two standing stations, six winning columns and six guarded placements, six held dirt claims, no steps and one slot |
+| [solved](solved.hex) | AEUI 4, two stations, one key with a named edge section, four explicit surface cells, one slot and no clears |
 | [formation](formation.hex) | AEFM 3, six pins at -1 with clearance 5, six held dirt claims at 0, no openings |
 | [ground.aeground](ground.aeground.hex) | AEGS 4, no grading survey, six original columns of two runs each, each with one stone write at 0 |
-| [ground.aer](ground.aer.hex) | AERG 1, the exact detail as anchor, one active member, two dry survey columns and six records kept and written by lane |
+| [ground.aer](ground.aer.hex) | AERG 1, the exact detail as anchor, one active member with a six-cell footprint, two dry survey columns and six records kept and written by lane, with no transfer evidence |
+
+The settings bytes are `00000000 0000000000000006 0000000000000008 00000004`.
+Test both limits above the signed four-byte range and at 9223372036854775807.
+Each value must round-trip without narrowing. A negative limit must be refused.
 
 Read the host with `HostSlots.read`. Its forms are the walked sweep and the individual
-cells. The empty sweep adds no blocks. Read the formation with `Formation.decode`.
+cells. The sweep's `curb` section is at offset -1 and height 0. It supplies the two
+edge blocks. The slot named `curb` follows this section, with across 0, up 1 and
+spacing 1. Its points are (0, 1, -1) and (1, 1, -1) in x, y, z order, facing east
+at stations 0 and 1. The other four blocks are explicit. Read the formation with
+`Formation.decode`.
 For the ground, give `GroundHistory.open` the detail and the saved AEGS file at the
 stated bounds. Each deck position must return `minecraft:dirt` from `originalBlock`.
 To reproduce the file, begin with neither payload nor store. Write the six stone
