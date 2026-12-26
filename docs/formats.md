@@ -7,7 +7,7 @@ protections, queries and declared reads separately.
 
 | Location | Format | Reader |
 | --- | --- | --- |
-| `detail` | AERD 1 | Roadways lowerer, solver and Studio |
+| `detail` | AERD 1 and 2 | Roadways lowerer, solver and Studio |
 | `solved` | AEUI 4 | Urban Infrastructure's `HostSlots` and Roadways |
 | `formation` | AEFM 1, 2 or 3 | Earthworks |
 | `data/stores/roadways/ground.aer` | AERG 1 | Roadways solver |
@@ -43,10 +43,12 @@ counts against the remaining bytes and field limits before allocating. Refuse un
 duplicate keys, out-of-order entries, invalid references, arithmetic overflow and trailing
 bytes. The writer reads back its answer before proposing it.
 
-## Road detail, AERD 1
+## Road detail, AERD 1 and 2
 
 Read the fields below in order. The first four bytes are ASCII `AERD`, followed by version
-byte 1 and solver revision integer 1. Advance the revision when a solver changes its answer
+byte 1 or 2 and solver revision integer 1. New solves write version 2. Version 1 is
+readable for history and lowering. The versions differ only in the corner station list
+and the resulting checksum. Advance the revision when a solver changes its answer
 for identical inputs. A different wire layout needs a new format version and a fixture.
 
 | Field | Encoding and meaning |
@@ -59,6 +61,7 @@ for identical inputs. A different wire layout needs a new format version and a f
 | Follows | Flag, then `Element.digestOf(follows)` when present, including the plan files |
 | Host and formation | `solved` digest followed by `formation` digest |
 | Stations | List of station records |
+| Corner stations | Version 2 only. List of station indices, one integer per written corner |
 | Steps | List of step records |
 | Columns | List of column records |
 | Cells | List of cell records |
@@ -76,6 +79,24 @@ digest against the bytes. It reads the other group's clearance through `Problem.
 the Engine also tracks that read. The solver and lowerer compare each companion digest with
 `Element.dataFileDigest`. A type edit, a kit file edit at the same path or a new followed
 plan therefore invalidates the answer. A file move with identical bytes changes no digest.
+
+### Corner stations
+
+In version 2, write the station numbers the solver assigned to the corners, in written
+line order, immediately after the station records. Include the two ends. A removal has
+count zero. Otherwise require 2 to 1,024 entries, at most the station count, starting
+at 0 and ending at the last station. Each number is strictly greater than its predecessor.
+Check the count against the remaining bytes before reading the list. For a current road
+the count must equal the number of corners in its line. The writer reads back the list
+and checks it against the solver's own assignment before proposing the result.
+
+Studio uses the saved indices and the written corner heights for the exact rise over
+run, before rounding and steps. It never locates a corner by searching the finished
+walk. For version 1, a two-corner road has known ends. For a longer line, show the
+accepted stations and ask for a new solve to recover the measurements. A stale road
+shows the last accepted stretches without measuring the edited line.
+
+The [version 2 road fixture](fixtures/v2/road/README.md) gives the exact bytes.
 
 ### Records
 
