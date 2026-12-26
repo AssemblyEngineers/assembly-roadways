@@ -705,8 +705,14 @@ records. It checks the indexed owner of each shared deck write.
 The two handover cases put both roads in one earthwork. They build at y = 67 on
 fill or y = 63 in a cut. The lane moves six blocks east, then shortens to z = 22.
 The gate checks the old and new mouths at every step. After withdrawal it requires
-two separate surfaces. It compares the full height of every previously changed
-column outside the new roads and their one-in-one slopes with the initial capture.
+two separate surfaces. It checks every height of each vacated column. The soil
+and grass step up or down one block at a face of the new deck. All other columns,
+including diagonal neighbors, must match the initial capture.
+Each occupied layer keeps its first road's claim through the move, withdrawal
+and settled solves. A road that first covers an existing slope records the
+block observed there before the solve. The earthwork still owes the initial
+terrain when the road leaves. The result records each keeper, the original
+state and the number of layers continuously occupied since the preceding solve.
 
 Each successful build requires a landed receipt, an exact whole-world comparison
 and a fresh set of solves with no further writes. Only `AE5007 nothing_written`
