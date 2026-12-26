@@ -1,8 +1,9 @@
 # Roadways
 
 Roadways is an Assembly Engine component for roads, streets, paths and the places where they meet.
-The Engine reads road types, roads and the `roadways` settings. A site can plan with types alone.
-The road solver and plain kit are still to come. Planning a road stops until it can be solved.
+The Engine reads roads, junctions, interchanges, their types and the `roadways` settings.
+A site can plan with types alone. The solvers and plain kit are still to come. Planning
+a crossing stops until its roads and the crossing itself can be solved.
 
 ## Roads and road types
 
@@ -38,8 +39,13 @@ lane wins over an edge, and an edge over a walk. Equal uses go by higher type
 `rank`, then by the first road name in alphabetical order.
 
 The [road and type contract](docs/types.md) gives each member's units, limits and
-defaults, the settings for cut and fill, and examples of nine types. It also explains
-how to follow a plan and how to take a built road out before deleting it.
+defaults, the settings for cut and fill, and examples of nine road types. It also
+explains how to follow a plan and how to take a built road out before deleting it.
+
+An [interchange](docs/types.md#interchange) names the main roads, a turn pattern
+and a ramp type. Its [plan](docs/formats.md#road-plans-aerp-1) supplies a line
+for each turn. Each ramp follows one line as an ordinary road. The interchange
+owns no blocks. The plan remembers its proposals so a deleted ramp stays deleted.
 
 ## Build and check
 
@@ -258,11 +264,13 @@ compile the design and confirm that the Engine loads the component.
 "$AE_RUNTIME/ae" plan --registry "$REGISTRY_ID" --snapshot "$SNAPSHOT_ID"
 ```
 
-To check the nine road types and six junction types in the [type contract](docs/types.md), run
-`./gradlew --max-workers=4 typeExamples`. This check also runs during `build`.
-It plans the types and settings in a temporary fixture, then adds the sample road
-and midblock crossing and checks their Inspector members with `ae serve`. The
-combined plan must report `AE3003` for the unsolved road and its dependent junction.
+Run `./gradlew --max-workers=4 typeExamples` to check the [type contract](docs/types.md)
+and the [plan fixtures](docs/fixtures/v1/README.md#road-plans). This check also runs
+during `build`. It plans nine road types, six junction types, nine interchange types
+and the settings in a temporary site. It then adds the sample roads, midblock
+crossing and interchange and checks their Inspector members with `ae serve`.
+The combined plan must report `AE3003` for the unsolved roads and their dependent
+junction and interchange.
 
 To select another installed site and its captures, set `SITE` to its absolute path.
 

@@ -39,6 +39,8 @@ class ComponentJarTest {
           List.of(
               "roadways/Declarations.class",
               "roadways/Engine.class",
+              "roadways/Interchange.class",
+              "roadways/InterchangeType.class",
               "roadways/Junction.class",
               "roadways/JunctionType.class",
               "roadways/Road.class",

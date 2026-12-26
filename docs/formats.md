@@ -612,3 +612,134 @@ Read the positive set, swap either companion with different bytes, truncate each
 flip a bit in each checksum and remove each member and store file in turn. For a
 structurally invalid file with a correct checksum, reverse two column records and
 recompute the CRC. Every damaged set must stop before a write.
+
+## Road plans, AERP 1
+
+A route and an interchange each save one `solved` member. A plan describes
+lines to follow and remembers the roads it proposed. It owns no blocks. The
+Engine binds `data/solved/<name>.solved` under the design's data root, just
+as for a road. The plan is a Roadways payload, separate from the AEUI host
+solution of each following road. Use the [encoding above](#encoding).
+Check the total length before allocating the payload. The bytes, including
+the envelope, must fit the Engine's file and buffer limits.
+
+Read the fields in order. Begin with ASCII `AERP`, version byte 1 and solver
+revision integer 1. Advance the revision for a change to the solver's answer
+on identical inputs. A wire change needs a new version and fixtures.
+
+| Field | Encoding and meaning |
+| --- | --- |
+| Owner | Kind name `interchange` or `route`, then element name |
+| Design | Owner's own digest after the proposed member edits |
+| Pattern | Flag, then interchange type name and digest when present. Present exactly for an interchange. |
+| Road type | Name and digest of the type for new roads, from `ramp` on an interchange or `type` on a route |
+| Inputs | List of main road names and digests, in `roads` order for an interchange. For a route, any named road inputs in name order. |
+| Lines | List of line records in ascending line name order |
+| Proposals | List of proposal records in acceptance order, as described below |
+| End | CRC-32 |
+
+A pattern, road type or input digest is `Element.digestOf` through the
+corresponding reference, using the index for an element list. Record the
+exact type inputs. A changed type or named road makes the plan stale.
+The Engine also tracks the site, settings and solve observations in its
+envelope. Compare the saved owner, input names and digests with the current
+design before using the lines. Reject a stale or absent plan. Never use a
+previous line to guess what the new plan will say.
+
+| Record | Fields in order |
+| --- | --- |
+| Line | Line name, width integer, road type name, list of corner positions, list of radius integers |
+| Proposal | Line name at the time of the proposal, proposed road name |
+
+An interchange has 1 to 8 lines, one for each current `moves.name`, and
+two to four distinct road inputs. A route has exactly one line, `main`. Its
+ordered corners hold the fitted line and its heights. Its walk visits every
+required point in `through`. A route may have an empty input list. A route
+follower omits `move` and takes `main`. An interchange follower must name a
+turn in `move`. Never use the index of a turn or the name of a road to select
+a line. The plan stays the same when a follower is renamed.
+
+Each width is the full odd deck width in blocks. For an interchange use its
+`width` with the default resolved. Each line names the road type used to
+design it, matching the header. The width and type set the requirements for
+a new road. An existing road can use a different kit and a compatible type.
+Check that its actual width agrees and its own limits, strips and clearance
+work with the line. Stop with the road, plan, turn and failing requirement
+if they do not fit. Never overwrite the follower's style or limits.
+
+Write 2 to 1,024 corners in travel order. Positions use x, z, y in the file
+and x, y, z in the design. The y coordinate is the deck height. Write exactly
+one radius per inner corner, including zero for a sharp corner or a straight
+grade change. Two corners take an empty list. Check the site's bounds, the
+road's full width, the 33,554,432 radius limit, the 1,048,575 horizontal leg
+sum limit and the [road walk and grade rules](types.md#corners-and-heights).
+Do height and distance arithmetic before narrowing to the wire limits.
+
+### Proposal history
+
+Keep each accepted proposal as a pair of line name and original road name.
+On the first solve write the proposals in ascending line name order. On later
+solves retain the exact previous list and append new proposals in that same
+order within the solve. A line can occur again after an explicit request.
+A historical turn may be absent from the current lines. The history records
+proposals, never a claim that a road still exists. It cannot authorize a
+road edit or identify a renamed or detached road.
+
+Each proposal takes at least four bytes. Check the count against the
+remaining bytes before allocating. Plan names take 1 to 255 ASCII bytes.
+Check generated road names before proposing. If a proposed road name is too
+long, give a shorter name in `requests`. Stop before overflowing a count or
+the payload.
+Never discard a proposal to make room. Reject repeated current keys, repeated
+input names and duplicate proposals in a single solve. An explicit request
+may reuse an earlier name only after the previous road and its files are gone
+and the site passes the fresh-name check.
+
+A solver can read its own previous `solved` payload through
+`Problem.element().dataFile` even when the envelope is stale. The Engine
+unwraps a structurally valid file for the worker. Validate the entire payload
+and its owner before recovering history. Check historical geometry against
+its format, independent of changed design inputs. Use that history alone,
+and recompute the current lines. An unreadable or wrong-owner file stops the
+solve. Restore the last accepted file before continuing. An absent file
+means a first solve, so keep it even when moving or deleting roads. If it was
+lost, recover it before accepting any proposals. A new plan name starts a new
+history.
+
+### Reviewed changes
+
+1. Read the named inputs and compute the plan from them. Never read road peers
+   or derive the new line from a follower. Validate the whole result before
+   proposing edits. Match each explicit request to a current turn. Reject
+   duplicate names, duplicate turn requests and unknown turns. For unrequested
+   turns, propose only those without a history entry. If the type has no new
+   turns and there are no requests, make no road additions.
+2. If consuming requests, put one `DesignEdit.Members` first, setting
+   `requests` to `[]`. Save `Problem.digestWith` for exactly those edits.
+   Otherwise use the owner's own digest. Append one `DesignEdit.NewElement`
+   per proposal, in ascending line name order, to the plan's design file.
+   Write the road's `line`, `radius`, `width`, `type`, `follows` and, for
+   an interchange, `move`. A route proposes its one road once in the same
+   way. Use its chosen name or the route name followed by `_road`.
+3. Review the complete change, including [the name and follower checks](types.md#before-accepting-a-proposal).
+   Require an actual new road for every history entry appended. Offer the
+   plan, consumed requests and all roads together as one `Solution`. Accept
+   or refuse them together. A rejected proposal cannot suppress a later one.
+   For each line show the name, proposed or known follower, tightest curve and
+   steepest climb. Show a deleted or detached ramp when the review has that
+   evidence.
+4. Solve the follower after its plan. Read the plan at the start, before
+   checking neighbors. Wait for a missing or stale plan. Stop with the
+   missing turn's name if the current plan dropped its line. If the line or
+   radii differ, put both `line` and `radius` in one reviewed member edit.
+   Use `Problem.digestWith` for that exact edit and solve on those corners
+   in the same pass. State which plan moved the road and how far. If the
+   geometry already matches, including omitted all-sharp radii, propose no
+   edit. With no `follows`, solve the written road alone.
+5. Accept the road's edits with its three solved files and ground store
+   replacements. The design now shows the actual corners. Recheck stale
+   neighbors after the follower moves. A second `ae solve --stale` pass
+   lets neighbors see the new line.
+
+The [version 1 fixtures](fixtures/v1/README.md#road-plans) show both kinds.
+They are format examples, with no Engine envelope or claim of a solved site.

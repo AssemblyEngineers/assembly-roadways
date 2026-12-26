@@ -1,4 +1,4 @@
-"""Plan the type examples and bind the midblock crossing with the installed Engine."""
+"""Check the type examples and bind both crossings with the installed Engine."""
 
 import argparse
 import json
@@ -8,8 +8,14 @@ import subprocess
 import tempfile
 from threading import Timer
 
+from plans import check_plans
+
 
 ROOT = Path(__file__).resolve().parents[2]
+TURN_COUNTS = {
+    "std_diamond": 4, "std_half_diamond": 2, "std_trumpet": 4, "std_partial_clover": 6,
+    "std_clover": 8, "std_stack": 8, "std_turbine": 8, "one_exit": 1, "five_turns": 5,
+}
 
 
 def example(heading):
@@ -36,13 +42,15 @@ def examples():
         "std_crossing", "std_signals", "std_roundabout", "std_crosswalk",
         "fountain_square", "raised_crossing",
     })
-    return roads + "\n" + junctions
+    interchanges = types("Interchange type examples", "interchange_type", set(TURN_COUNTS))
+    return roads + "\n" + junctions + "\n" + interchanges
 
 
-def crossing(site):
-    """Add the published road and junction to the same site for binding and a future solve."""
-    design = example("Junction").replace("type = std_", "type = example_std_")
-    (site / "meeting.ae").write_text(design, encoding="utf-8")
+def crossings(site):
+    """Add both published crossings to the same site with their example types."""
+    for heading, path in [("Junction", "meeting.ae"), ("Interchange", "interchange.ae")]:
+        design = example(heading).replace(" = std_", " = example_std_")
+        (site / path).write_text(design, encoding="utf-8")
 
 
 def prepare(source, site):
@@ -84,7 +92,7 @@ def request(server, method, params, number=None):
             raise AssertionError(reply)
 
 
-def inspect(ae, site):
+def inspect(ae, site, subjects):
     """Without world selectors the Engine binds the design and checks its reads."""
     with subprocess.Popen([ae, "serve"], cwd=site, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE) as server:
@@ -96,11 +104,7 @@ def inspect(ae, site):
             }, 1)
             request(server, "initialized", {})
             results = {}
-            for number, (path, kind, name) in enumerate([
-                ("meeting.ae", "road", "mill_lane"),
-                ("meeting.ae", "junction", "mill_crossing"),
-                ("types.ae", "junction_type", "example_std_crosswalk"),
-            ], start=2):
+            for number, (path, kind, name) in enumerate(subjects, start=2):
                 lines = (site / path).read_text(encoding="utf-8").splitlines()
                 line = lines.index(f"{kind} {name} {{")
                 result = request(server, "ae/workspace/members", {
@@ -110,8 +114,8 @@ def inspect(ae, site):
                     "component": "roadways", "kind": kind, "name": name,
                 }:
                     raise AssertionError(result)
-                results[kind] = result
-            request(server, "shutdown", {}, 5)
+                results[name] = result
+            request(server, "shutdown", {}, len(subjects) + 2)
             request(server, "exit", {})
             if server.wait() != 0:
                 raise AssertionError("ae serve failed")
@@ -120,15 +124,62 @@ def inspect(ae, site):
             if server.poll() is None:
                 server.kill()
 
-    values = {m["name"]: m["value"] for m in results["junction"]["members"]}
-    if (values["roads"] != ["mill_lane"] or values["at"] != [7, -61, 7]
-            or values["type"] != "example_std_crosswalk" or "solved" in values):
-        raise AssertionError(values)
-    print("The road, junction and junction type bound without diagnostics in ae serve.")
     return results
 
 
-def plan(args, site, crossing_pending=False):
+def check_crossings(ae, site):
+    subjects = [
+        ("meeting.ae", "road", "mill_lane"),
+        ("meeting.ae", "junction", "mill_crossing"),
+        ("types.ae", "junction_type", "example_std_crosswalk"),
+        ("interchange.ae", "road", "route_3"),
+        ("interchange.ae", "road", "mill_road"),
+        ("types.ae", "road_type", "example_std_street"),
+        ("types.ae", "road_type", "example_std_lane"),
+        ("types.ae", "road_type", "example_std_ramp"),
+        ("interchange.ae", "interchange", "valley"),
+    ]
+    subjects.extend(("types.ae", "interchange_type", "example_" + name) for name in TURN_COUNTS)
+    results = inspect(ae, site, subjects)
+    values = {m["name"]: m["value"] for m in results["mill_crossing"]["members"]}
+    if (values["roads"] != ["mill_lane"] or values["at"] != [7, -61, 7]
+            or values["type"] != "example_std_crosswalk" or "solved" in values):
+        raise AssertionError(values)
+    values = {m["name"]: m["value"] for m in results["valley"]["members"]}
+    if (values["roads"] != ["route_3", "mill_road"] or values["at"] != [7, -61, 7]
+            or values["type"] != "example_std_diamond" or values["ramp"] != "example_std_ramp"
+            or "solved" in values):
+        raise AssertionError(values)
+    for name, count in TURN_COUNTS.items():
+        turns = results["example_" + name]["members"][0]["value"]
+        directions = {(t["from"], t["depart"], t["to"], t["arrive"]) for t in turns}
+        if (len(turns) != count or len(directions) != count
+                or any(t["from"] == t["to"] for t in turns)):
+            raise AssertionError(f"{name} needs {count} distinct directed turns: {turns}")
+    print("The roads, crossings and referenced types bound without diagnostics in ae serve.")
+    return results
+
+
+def check_requests(ae, site):
+    """Bind both the request and the empty list left by the reviewed member edit."""
+    requested = example("Ramp requests and names").replace(" = std_", " = example_std_")
+    consumed = requested.replace("interchange valley", "interchange consumed").replace(
+        "[{ move = first_right road = valley_1_right }]", "[]"
+    )
+    path = site / "interchange.ae"
+    roads = path.read_text(encoding="utf-8").split("interchange valley", 1)[0]
+    path.write_text(roads + requested + "\n" + consumed, encoding="utf-8")
+    subjects = [("interchange.ae", "interchange", name) for name in ("valley", "consumed")]
+    results = inspect(ae, site, subjects)
+    for name, expected in [("valley", [{"move": "first_right", "road": "valley_1_right"}]),
+                           ("consumed", [])]:
+        values = {m["name"]: m["value"] for m in results[name]["members"]}
+        if values["requests"] != expected:
+            raise AssertionError(values)
+    print("The explicit ramp request and the empty record list bound in ae serve.")
+
+
+def plan(args, site, crossings_pending=False):
     """The Engine can finish a plan with blocking findings, so check the events too."""
     result = subprocess.run(
         [
@@ -144,17 +195,21 @@ def plan(args, site, crossing_pending=False):
     if result.returncode or not events or events[-1].get("event") != "finished":
         raise AssertionError(f"{result.stdout}\n{result.stderr}")
     findings = events[-1]["findings"]
-    if crossing_pending:
-        expected = {("mill_lane", "AE3003", "refused"), ("mill_crossing", "AE3003", "dependency")}
+    if crossings_pending:
+        expected = {
+            ("mill_lane", "AE3003", "refused"), ("mill_crossing", "AE3003", "dependency"),
+            ("route_3", "AE3003", "refused"), ("mill_road", "AE3003", "refused"),
+            ("valley", "AE3003", "dependency"),
+        }
         actual = {(f["name"], f["code"], f["cause"]) for f in findings}
         if (actual != expected or len(findings) != len(expected)
                 or not any("Roads need a solution" in f["message"] for f in findings)):
             raise AssertionError(result.stdout)
-        print("The unsolved road refused lowering and its dependent junction stopped (AE3003).")
+        print("The unsolved roads refused lowering and their dependent crossings stopped (AE3003).")
         return
     if findings or any(e.get("event") == "finding" for e in events):
         raise AssertionError(result.stdout)
-    print("All road and junction type examples and Roadways settings planned without findings.")
+    print("All road, junction and interchange types and Roadways settings planned without findings.")
 
 
 def capture_id(site, subdirectory, selected):
@@ -174,6 +229,7 @@ def main():
     parser.add_argument("--registry", help="Stored registry id if the site has several")
     parser.add_argument("--snapshot", help="Stored snapshot id if the site has several")
     args = parser.parse_args()
+    check_plans(ROOT / "docs/fixtures/v1")
     args.ae = args.ae.resolve()
     args.registry = capture_id(args.site, "registry", args.registry)
     args.snapshot = capture_id(args.site, "snapshots", args.snapshot)
@@ -181,9 +237,10 @@ def main():
         site = Path(directory)
         prepare(args.site, site)
         plan(args, site)
-        crossing(site)
-        inspect(args.ae, site)
-        plan(args, site, crossing_pending=True)
+        crossings(site)
+        check_crossings(args.ae, site)
+        plan(args, site, crossings_pending=True)
+        check_requests(args.ae, site)
 
 
 if __name__ == "__main__":

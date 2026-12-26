@@ -72,3 +72,52 @@ column records in the detail and update its CRC. For a structural test also upda
 the bound digests and CRCs in both stores so the reader reaches the invalid order.
 For missing-file tests remove each of the five files separately. The expected
 refusals are in [the formats](../../formats.md#refusals-and-fixtures).
+
+## Road plans
+
+The two [AERP 1](../../formats.md#road-plans-aerp-1) files use the same
+encoding. These are independent format fixtures. Their synthetic digests
+stand in for Engine results, as in the road fixture above. Use a site
+large enough for all the corners and decks. Read the coordinates below
+in design x, y, z order.
+
+| File | Bytes | CRC-32 | Owner | Own digest byte | Pattern digest byte | Road type digest byte |
+| --- | --- | --- | --- | --- | --- | --- |
+| [Interchange](interchange.plan.hex) | 604 | `a98fbfa7` | `valley` | 01 | 02 | 03 |
+| [Route](route.plan.hex) | 209 | `533dbb24` | `ridge` | 06 | Absent | 07 |
+
+Repeat each digest byte 32 times. Both plans use solver revision 1.
+
+The interchange uses `std_half_diamond` and `std_ramp`. Its main roads
+are `route_3` and `mill_road` in that order, with digest bytes 04 and 05.
+The first runs east at height 64 and the second south at 74. Use
+`at = [0, 64, 0]`. Both lines have width 7 and radii `[24, 0, 0, 24]`.
+
+| Line | Corners in travel order |
+| --- | --- |
+| `first_left` | `[[0, 74, 240], [0, 74, 168], [16, 74, 152], [152, 64, 16], [168, 64, 0], [240, 64, 0]]` |
+| `first_right` | `[[-240, 64, 0], [-168, 64, 0], [-152, 64, 16], [-16, 74, 152], [0, 74, 168], [0, 74, 240]]` |
+
+Read four proposal pairs in order.
+
+1. `first_left` and `valley_first_left`
+2. `first_right` and `valley_1_right`
+3. `second_right` and `valley_second_right`
+4. `first_right` and `orchard_exit`
+
+The first three were accepted under a larger type. The third turn is gone.
+The last pair came from a fresh request after deleting the earlier ramp.
+A follower with `move = second_right` must stop. Restoring that turn without
+a request must not propose a new road. A follower with `move = first_right`
+takes the current line even after a rename.
+
+The route uses `std_lane` with no main roads. Its only line, `main`, has
+width 7, corners `[[-64, 64, -80], [0, 64, -80], [0, 70, 0], [72, 70, 0]]`
+and radii `[16, 16]`. The proposal is `main` and `ridge_road`. Its
+follower uses `follows = ridge` alone. A straight route with two corners
+would encode a radius count of zero.
+
+For refusal cases, change the version, truncate a line or corrupt the CRC.
+Recompute the CRC after repeating a current line name, swapping the
+line order, changing one radius count or giving the route two lines.
+A missing or corrupt history cannot justify a fresh proposal.

@@ -857,3 +857,297 @@ members from `ae serve` without a world selection. This checks binding and
 declared reads. The combined plan currently reports `AE3003` for the unsolved
 road and its dependent junction. The road and junction solvers are needed to
 plan the crossing itself.
+
+## Interchange
+
+An interchange supplies one line per turn. Each ramp is an ordinary road. The
+interchange owns no blocks. This small site shows the references at a crossing.
+For a build, extend the approaches and leave room for the curves and climbs.
+
+```ae
+road route_3 {
+  line = [[0, -53, 7], [15, -53, 7]]
+  width = 13
+  type = std_street
+}
+
+road mill_road {
+  line = [[7, -61, 0], [7, -61, 15]]
+  width = 7
+  type = std_lane
+}
+
+interchange valley {
+  roads = [route_3, mill_road]
+  at = [7, -61, 7]
+  type = std_diamond
+  ramp = std_ramp
+}
+```
+
+| Member | Label | Group | Type | Unit | Default | Range and meaning |
+| --- | --- | --- | --- | --- | --- | --- |
+| `roads` | Roads | Crossing | Elements | - | Required | Two to four distinct active roads in the order below. |
+| `at` | Crossing point | Crossing | Integers | Blocks | Required | Exactly three coordinates in x, y, z order in the site. |
+| `type` | Interchange type | Crossing | Element | - | Required | One `interchange_type` with the turns to plan. |
+| `ramp` | Ramp type | Ramps | Element | - | Required | One `road_type` for the proposed ramps and their design limits. |
+| `width` | Ramp width | Ramps | Integer | Blocks | 7 | Positive odd deck width within the site span. Its strips must fit, and a bridge can carry at most 33 blocks. |
+| `requests` | Ramp requests | Ramps | Records | - | Empty | One-time requests for named roads, at most one per active turn. |
+| `solved` | Plan | Solution | Solved data file | - | Absent | The implicit [AERP plan](formats.md#road-plans-aerp-1) with the lines and proposal history. |
+
+### Main roads and directions
+
+Write the first and second roads in `roads`. A two-way road supplies both
+directions. Its forward traffic follows its written line, and backward traffic
+runs from the last corner to the first. When a freeway has separate carriageways,
+write the forward road in its main position and the reverse road after the two
+main roads. Both carriageways run in their own written direction.
+
+| Roads | First forward | First backward | Second forward | Second backward |
+| --- | --- | --- | --- | --- |
+| `[highway, avenue]` | highway | highway reversed | avenue | avenue reversed |
+| `[east, avenue, west]` | east | west | avenue | avenue reversed |
+| `[east, south, west, north]` | east | west | south | north |
+
+For three entries the first road is the divided one. Put the divided road first
+when only one is divided. Match each reverse carriageway to its forward partner
+at the crossing. A road that ends there can supply the stem of a trumpet. Each
+turn needs room on the chosen approaches, including at a slant or on a curve.
+Use `at` to select the crossing in plan and give the lower deck's height there.
+Stop on an ambiguous crossing, a missing approach, an invalid pair, a removed
+road or a reference that leads back to this plan. A ramp cannot be its own input.
+
+The interchange declares digest reads through every entry in `roads`, through
+`type` and through `ramp`. Read these elements by name. The main roads supply
+their written lines, radii and widths. The ramp type supplies the limits. The
+interchange never asks for road peers. A solve that asks for road peers cannot
+also propose a road. A follower reads the plan through `follows` in the other
+direction, so it cannot be an interchange dependency.
+
+### Interchange type
+
+| Member | Label | Group | Type | Unit | Default | Range and meaning |
+| --- | --- | --- | --- | --- | --- | --- |
+| `moves` | Turns | Turns | Records | - | Required | 1 to 8 distinct directed turns. Each of the four approaches can join either direction of the other road. |
+
+| Field | Label | Group | Type | Unit | Default | Range and meaning |
+| --- | --- | --- | --- | --- | --- | --- |
+| `name` | Turn name | Turns | Name | - | Required | Unique within this type. The line key and the road's `move`. |
+| `from` | From road | Turns | Choice | - | Required | `first` or `second`, the road the ramp leaves. |
+| `depart` | Departure | Turns | Choice | - | Required | `forward` or `backward` on the source road. |
+| `to` | To road | Turns | Choice | - | Required | The other road, `first` or `second`. |
+| `arrive` | Arrival | Turns | Choice | - | Required | `forward` or `backward` on the destination road. |
+| `form` | Form | Turns | Choice | - | Required | `direct` for a connection, `loop` for a single loop, `over` for a flyover. |
+| `level` | Level | Turns | Integer | - | Required | Any signed 64-bit integer. Higher levels pass over lower ones where ramps cross. |
+
+A turn runs from its departure to its arrival. Use the site's `drive_on` to
+choose the side of each approach in the direction of travel. The line order,
+road slots and direction fields determine travel. Names such as `east` and
+`first_right` are labels. A builder can change a turn name without changing
+its geometry. The new name changes which line a road follows.
+
+A direct turn can meet the smaller road at an ordinary junction. A loop takes
+the long way around one quadrant. An over turn carries traffic across the
+interchange on a flyover. Where two ramps cross without joining, give the upper
+one a higher level and leave the required clear height. At equal levels, keep
+them apart. Levels order crossings. Each ramp still meets the height of its
+parent until their decks part. Check the full widths, all corners, the type's
+`min_radius` and `max_grade` and `clear_over_road`. Stop with the turn and the
+missing room if a curve, climb, clearance or merge cannot fit. A road cannot
+pass over itself. A second revolution cannot solve a shortfall in length.
+Reject duplicate directed turns and a turn from a road back to itself.
+
+## Interchange type examples
+
+Here the first road runs east and the second runs south, with traffic on the
+right. The diamond uses four ramps. Each ends at a meeting on the crossroad
+where traffic can turn either way. The half diamond serves eastbound traffic.
+For the trumpet the second road comes from the north and ends at the first.
+The partial clover adds two loops. The full clover uses four. The stack
+separates crossing flyovers by level. In the turbine the four flyovers sweep
+past one another at the same level. These are type definitions for binding and
+review on paper. The geometry solver will test their fit at a particular site.
+
+```ae
+interchange_type std_diamond {
+  moves = [
+    { name = first_right from = first depart = forward to = second arrive = forward form = direct level = 0 },
+    { name = first_left from = second depart = backward to = first arrive = forward form = direct level = 0 },
+    { name = second_right from = first depart = backward to = second arrive = backward form = direct level = 0 },
+    { name = second_left from = second depart = forward to = first arrive = backward form = direct level = 0 }
+  ]
+}
+
+interchange_type std_half_diamond {
+  moves = [
+    { name = first_right from = first depart = forward to = second arrive = forward form = direct level = 0 },
+    { name = first_left from = second depart = backward to = first arrive = forward form = direct level = 0 }
+  ]
+}
+
+interchange_type std_trumpet {
+  moves = [
+    { name = east_north from = first depart = forward to = second arrive = backward form = loop level = 0 },
+    { name = second_right from = first depart = backward to = second arrive = backward form = direct level = 0 },
+    { name = second_left from = second depart = forward to = first arrive = backward form = direct level = 0 },
+    { name = south_east from = second depart = forward to = first arrive = forward form = over level = 1 }
+  ]
+}
+
+interchange_type std_partial_clover {
+  moves = [
+    { name = first_right from = first depart = forward to = second arrive = forward form = direct level = 0 },
+    { name = first_left from = second depart = backward to = first arrive = forward form = direct level = 0 },
+    { name = second_right from = first depart = backward to = second arrive = backward form = direct level = 0 },
+    { name = second_left from = second depart = forward to = first arrive = backward form = direct level = 0 },
+    { name = east_north from = first depart = forward to = second arrive = backward form = loop level = 0 },
+    { name = west_south from = first depart = backward to = second arrive = forward form = loop level = 0 }
+  ]
+}
+
+interchange_type std_clover {
+  moves = [
+    { name = first_right from = first depart = forward to = second arrive = forward form = direct level = 0 },
+    { name = first_left from = second depart = backward to = first arrive = forward form = direct level = 0 },
+    { name = second_right from = first depart = backward to = second arrive = backward form = direct level = 0 },
+    { name = second_left from = second depart = forward to = first arrive = backward form = direct level = 0 },
+    { name = east_north from = first depart = forward to = second arrive = backward form = loop level = 0 },
+    { name = west_south from = first depart = backward to = second arrive = forward form = loop level = 0 },
+    { name = south_east from = second depart = forward to = first arrive = forward form = loop level = 0 },
+    { name = north_west from = second depart = backward to = first arrive = backward form = loop level = 0 }
+  ]
+}
+
+interchange_type std_stack {
+  moves = [
+    { name = first_right from = first depart = forward to = second arrive = forward form = direct level = 0 },
+    { name = first_left from = second depart = backward to = first arrive = forward form = direct level = 0 },
+    { name = second_right from = first depart = backward to = second arrive = backward form = direct level = 0 },
+    { name = second_left from = second depart = forward to = first arrive = backward form = direct level = 0 },
+    { name = east_north from = first depart = forward to = second arrive = backward form = over level = 1 },
+    { name = west_south from = first depart = backward to = second arrive = forward form = over level = 1 },
+    { name = south_east from = second depart = forward to = first arrive = forward form = over level = 2 },
+    { name = north_west from = second depart = backward to = first arrive = backward form = over level = 2 }
+  ]
+}
+
+interchange_type std_turbine {
+  moves = [
+    { name = first_right from = first depart = forward to = second arrive = forward form = direct level = 0 },
+    { name = first_left from = second depart = backward to = first arrive = forward form = direct level = 0 },
+    { name = second_right from = first depart = backward to = second arrive = backward form = direct level = 0 },
+    { name = second_left from = second depart = forward to = first arrive = backward form = direct level = 0 },
+    { name = east_north from = first depart = forward to = second arrive = backward form = over level = 1 },
+    { name = west_south from = first depart = backward to = second arrive = forward form = over level = 1 },
+    { name = south_east from = second depart = forward to = first arrive = forward form = over level = 1 },
+    { name = north_west from = second depart = backward to = first arrive = backward form = over level = 1 }
+  ]
+}
+
+interchange_type one_exit {
+  moves = [
+    { name = first_right from = first depart = forward to = second arrive = forward form = direct level = 0 }
+  ]
+}
+
+interchange_type five_turns {
+  moves = [
+    { name = first_right from = first depart = forward to = second arrive = forward form = direct level = 0 },
+    { name = first_left from = second depart = backward to = first arrive = forward form = direct level = 0 },
+    { name = second_right from = first depart = backward to = second arrive = backward form = direct level = 0 },
+    { name = second_left from = second depart = forward to = first arrive = backward form = direct level = 0 },
+    { name = east_north from = first depart = forward to = second arrive = backward form = over level = 1 }
+  ]
+}
+```
+
+### Ramp requests and names
+
+| Field | Label | Group | Type | Unit | Default | Range and meaning |
+| --- | --- | --- | --- | --- | --- | --- |
+| `move` | Turn | Ramps | Name | - | Required | One current turn name, unique in the requests. |
+| `road` | Ramp name | Ramps | Name | - | Required | One unused road name, unique in the requests. |
+
+The first solve proposes a road for each turn. Later solves propose only turns
+absent from the accepted proposal history and explicit requests. The default
+name is the interchange name, an underscore and the turn name. For example,
+`valley` proposes `valley_first_right`. Use `requests` to choose another name
+on the first solve or to ask for a deleted ramp again.
+
+```ae
+interchange valley {
+  roads = [route_3, mill_road]
+  at = [7, -61, 7]
+  type = std_diamond
+  ramp = std_ramp
+  requests = [{ move = first_right road = valley_1_right }]
+}
+```
+
+Names in requests are local words so a deleted road can stay absent. Keep the
+plan file with the design. A request is consumed by the same reviewed change
+that creates its road. After acceptance the design reads `requests = []`. A
+refused or canceled solve leaves the request and the old history in place.
+
+The history is keyed by turn name within the interchange. Reordering turns,
+changing the ramp type, moving a main road or changing a ramp's style never
+releases a turn for a second proposal. A ramp can use a different kit or a
+compatible road type without changing its turn. Deleting a ramp leaves its turn
+in the history. Removing `follows` detaches the ramp and leaves its corners, radii
+and style as written. Its `move` is then inert and can also be removed.
+The plan still supplies the line in case someone follows it again.
+
+A smaller type drops the missing lines and keeps their history. A road still
+following a dropped turn stops with the plan and turn names. Detach it or
+take it out using the road removal procedure. Restoring that turn restores
+the line without proposing another road. A new turn name gets a new proposal.
+Keep the same name for a turn that should keep its follower.
+
+To rename `valley_first_right` to `orchard_exit`, use the road handover above.
+Keep `follows = valley` and `move = first_right` on the replacement. Retire the
+old road and verify its removal before deleting it. The follower is identified
+by those two members, even if the old name is later reused. The plan remembers
+its proposal under the old name. It never proposes the old name again for that
+turn merely because the road moved, was renamed, detached or deleted.
+
+### Before accepting a proposal
+
+Compare the proposed names against the entire captured site, including library
+elements and other additions in the same review. Check the actual design diff.
+Every requested or first-time turn must add exactly one road. If a turn already
+has a follower, refuse the duplicate. Clear a repeated request. For a handwritten
+follower before the first solve, detach it, ask for a free name and transfer the
+line to the handwritten road after the proposal through the handover procedure.
+A name used for another purpose needs a different name, even for another road.
+
+For example, `valley_first_right` might already be a service road. Refuse the
+change and add the `valley_1_right` request above if that name is free. Solve
+again and check that the diff adds `road valley_1_right` with the right
+`follows` and `move`. Repeating the same solve with the same collision gives
+the same proposal. Never accept a proposal that only records a name and skips
+the road. The Engine rejects a different kind at that name. For an existing
+road it silently skips the addition, even when the members differ.
+
+A solver cannot inspect every road to make this check. `Problem.peers(road)`
+would prevent road proposals. Even `Problem.namedBy(follows)` prevents adding
+a road that follows this plan in the same solve. On a solve without additions
+it can give names only, with no turn or identity information. The review needs
+the captured design to match followers by `follows` and `move`. It must check
+requested names, duplicate followers and skipped additions before accepting
+any changes. Require a strict fresh-name check for automatic acceptance when
+available. Until then, review each proposal by hand. The CLI alone cannot
+guarantee this preflight.
+
+The review can identify a deletion or detachment from the change that removed
+the road or its `follows` member. With only the current site, an absent follower
+could have been deleted, renamed and detached, or replaced. A reused name
+proves nothing about the earlier road. Report an untraced turn as having no
+follower when the edit history is unavailable. Never infer deletion, attachment
+or a need for another proposal from a name alone.
+
+### Checking the examples
+
+The type check plans the nine interchange types alongside the road and junction
+types. It then binds the example crossing with `ae serve`. A separate plan
+of the combined site reports `AE3003` for the unsolved roads and the dependent
+interchange and junction. The interchange solver is still to come.
