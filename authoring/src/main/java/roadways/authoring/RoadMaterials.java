@@ -125,6 +125,12 @@ final class RoadMaterials {
     if (id.endsWith("_carpet")) {
       return true;
     }
+    if (id.equals("minecraft:repeater") || id.equals("minecraft:comparator")) {
+      return true;
+    }
+    if (id.endsWith("_wall")) {
+      return hasWallShape(state);
+    }
     var name = id.substring("minecraft:".length());
     if (name.endsWith("_fence_gate") || name.endsWith("_trapdoor")) {
       return !state.property("open", "false").equals("true");
@@ -136,9 +142,19 @@ final class RoadMaterials {
         && !decoration(name);
   }
 
+  /// A wall with a post or a connected arm has a collision shape, even when its visible arm is low.
+  /// An empty wall state has no walking surface.
+  private static boolean hasWallShape(BlockState state) {
+    return state.property("up", "true").equals("true")
+        || !state.property("north", "none").equals("none")
+        || !state.property("east", "none").equals("none")
+        || !state.property("south", "none").equals("none")
+        || !state.property("west", "none").equals("none");
+  }
+
   /// Height of the walking surface above the bottom of the cell in sixteenths. A bottom slab
   /// reaches halfway up its cell. Top and double slabs meet the full block above them.
-  static int walkingHeight(BlockState state) {
+  static double walkingHeight(BlockState state) {
     var id = state.block();
     if (!id.startsWith("minecraft:")) {
       return 16;
@@ -146,18 +162,76 @@ final class RoadMaterials {
     if (id.endsWith("_slab")) {
       return state.property("type", "bottom").equals("bottom") ? 8 : 16;
     }
+    if (id.endsWith("_wall") || id.endsWith("_fence") || id.endsWith("_fence_gate")) {
+      return 24;
+    }
     if (id.endsWith("_carpet")) {
       return 1;
     }
     if (id.endsWith("_trapdoor")) {
       return state.property("half", "bottom").equals("bottom") ? 3 : 16;
     }
+    if (id.endsWith("_candle") || id.equals("minecraft:candle")) {
+      return 6;
+    }
+    if (id.endsWith("_candle_cake") || id.equals("minecraft:candle_cake")) {
+      return 14;
+    }
+    return partialHeight(state);
+  }
+
+  /// Collision heights for registered vanilla blocks that do not fill their cell.
+  private static double partialHeight(BlockState state) {
+    var id = state.block();
     return switch (id) {
       case "minecraft:snow" -> 2 * (Integer.parseInt(state.property("layers", "1")) - 1);
-      case "minecraft:dirt_path", "minecraft:farmland" -> 15;
+      case "minecraft:dirt_path", "minecraft:farmland", "minecraft:honey_block" -> 15;
       case "minecraft:mud", "minecraft:soul_sand" -> 14;
+      case "minecraft:stonecutter" -> 9;
+      case "minecraft:cake" -> 8;
+      case "minecraft:daylight_detector" -> 6;
+      case "minecraft:repeater", "minecraft:comparator" -> 2;
+      case "minecraft:end_portal_frame" -> state.property("eye", "false").equals("true") ? 16 : 13;
+      case "minecraft:grindstone" -> state.property("face", "wall").equals("wall") ? 14 : 16;
+      case "minecraft:chain" -> state.property("axis", "y").equals("y") ? 16 : 9.5;
+      case "minecraft:lantern", "minecraft:soul_lantern" ->
+          state.property("hanging", "false").equals("true") ? 10 : 9;
+      case "minecraft:lightning_rod" -> horizontal(state) ? 10 : 16;
+      case "minecraft:turtle_egg" -> 7;
+      case "minecraft:sea_pickle" -> state.property("pickles", "1").equals("4") ? 7 : 6;
+      case "minecraft:pointed_dripstone" ->
+          state.property("thickness", "tip").equals("tip")
+                  && state.property("vertical_direction", "up").equals("up")
+              ? 11
+              : 16;
+      case "minecraft:piston", "minecraft:sticky_piston" ->
+          state.property("extended", "false").equals("true")
+                  && state.property("facing", "").equals("up")
+              ? 12
+              : 16;
+      case "minecraft:piston_head" ->
+          state.property("facing", "").equals("down")
+                  && state.property("short", "false").equals("false")
+              ? 20
+              : 16;
+      case "minecraft:small_amethyst_bud" -> crystalHeight(state, 3, 12);
+      case "minecraft:medium_amethyst_bud" -> crystalHeight(state, 4, 13);
+      case "minecraft:large_amethyst_bud" -> crystalHeight(state, 5, 13);
+      case "minecraft:amethyst_cluster" -> crystalHeight(state, 7, 13);
       default -> 16;
     };
+  }
+
+  private static int crystalHeight(BlockState state, int upward, int sideways) {
+    if (horizontal(state)) {
+      return sideways;
+    }
+    return state.property("facing", "up").equals("up") ? upward : 16;
+  }
+
+  private static boolean horizontal(BlockState state) {
+    var facing = state.property("facing", "up");
+    return !facing.equals("up") && !facing.equals("down");
   }
 
   private static boolean decoration(String name) {

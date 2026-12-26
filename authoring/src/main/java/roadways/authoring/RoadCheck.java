@@ -115,11 +115,11 @@ final class RoadCheck {
   }
 
   private boolean tooSteep(Position at, Position other) {
-    if (other == null || Math.abs(walkingHeight(at) - walkingHeight(other)) <= 16) {
+    if (other == null || Math.abs(walkingHeight(at) - walkingHeight(other)) <= 32) {
       return false;
     }
 
-    var higher = at.y() > other.y() ? at : other;
+    var higher = walkingHeight(at) > walkingHeight(other) ? at : other;
     stop(
         higher,
         LINE,
@@ -128,11 +128,12 @@ final class RoadCheck {
     return true;
   }
 
-  /// Compare the actual walking surfaces in sixteenths of a block, retaining the block position for
-  /// the stop. A projected peer top has no local part and uses the full block height.
+  /// Compare walking surfaces in half-sixteenths so a horizontal chain's 9.5 sixteenths stay exact.
+  /// A projected peer top has no local part and uses the full block height.
   private long walkingHeight(Position at) {
     var cell = cells.get(at);
-    return at.y() * 16 + (cell == null ? 16 : RoadMaterials.walkingHeight(cell.state()));
+    long height = cell == null ? 32 : (long) (2 * RoadMaterials.walkingHeight(cell.state()));
+    return at.y() * 32 + height;
   }
 
   /// A clear wins over the capture. Where the road leaves a cell alone, what stands there stays.
@@ -384,7 +385,13 @@ final class RoadCheck {
           unknown = neighbor;
         }
       } else if (RoadWater.feedsSide(side, direction.name())) {
-        return flowing(at);
+        var flow = sideFlow(at, neighbor, side);
+        if (flow.enters()) {
+          return flowing(at);
+        }
+        if (unknown == null) {
+          unknown = flow.missing();
+        }
       }
     }
     if (unknown != null) {
@@ -392,6 +399,50 @@ final class RoadCheck {
       return true;
     }
     return false;
+  }
+
+  private record Flow(boolean enters, Position missing) {}
+
+  /// A non-source stream that can continue down a water hole does not also spill sideways. When it
+  /// spreads into a new cell below, three adjacent sources can still send it sideways.
+  private Flow sideFlow(Position at, Position neighbor, BlockState side) {
+    if ("0".equals(waterLevel(side))) {
+      return new Flow(true, null);
+    }
+    var below = new Position(neighbor.x(), neighbor.y() - 1, neighbor.z());
+    var floor = finished(below);
+    if (floor == null) {
+      return new Flow(false, below);
+    }
+    if (!RoadWater.openFromAbove(floor)) {
+      return new Flow(true, null);
+    }
+    if (waterLevel(floor) != null) {
+      return new Flow(false, null);
+    }
+    if (!RoadMaterials.washesAway(floor) && !RoadWater.canReceive(floor)) {
+      return new Flow(true, null);
+    }
+    return fedByThreeSources(at, neighbor);
+  }
+
+  /// The dry target already rules out one side. All of the other three must be sources.
+  private Flow fedByThreeSources(Position at, Position neighbor) {
+    Position unknown = null;
+    for (var direction : DIRECTIONS) {
+      var side =
+          new Position(neighbor.x() + direction.dx(), neighbor.y(), neighbor.z() + direction.dz());
+      if (side.equals(at)) {
+        continue;
+      }
+      var state = finished(side);
+      if (state == null) {
+        unknown = side;
+      } else if (!"0".equals(waterLevel(state))) {
+        return new Flow(false, null);
+      }
+    }
+    return new Flow(unknown == null, unknown);
   }
 
   private boolean flowing(Position at) {

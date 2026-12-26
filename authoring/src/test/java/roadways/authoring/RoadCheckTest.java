@@ -582,6 +582,7 @@ class RoadCheckTest {
   void flowingWaterFeedsAnOpeningOnlyWithStrengthLeftOrFromAbove() {
     var at = withdrawal();
     var side = new Position(7, 64, 6);
+    capture.put(above(side, -1), block("stone"));
     capture.put(side, new BlockState("minecraft:water", Map.of("level", "7")));
     passes();
 
@@ -594,6 +595,43 @@ class RoadCheckTest {
 
     capture.put(above(at, 1), new BlockState("minecraft:water", Map.of("level", "8")));
     stopped("Water would flow", at, "kit");
+  }
+
+  @Test
+  void theMiddleOfAContainedFallDoesNotSpreadSideways() {
+    var at = withdrawal();
+    var side = new Position(7, 64, 6);
+    var falling = new BlockState("minecraft:water", Map.of("level", "8"));
+    capture.put(side, falling);
+    capture.put(above(side, -1), falling);
+    capture.put(above(side, 1), WATER);
+    passes();
+
+    capture.put(above(side, -1), block("stone"));
+    stopped("Water would flow", at, "kit");
+
+    capture.put(above(side, -1), new BlockState("minecraft:stone_slab", Map.of("type", "top")));
+    stopped("Water would flow", at, "kit");
+
+    capture.put(above(side, -1), new BlockState("minecraft:stone_slab", Map.of("type", "bottom")));
+    passes();
+  }
+
+  @Test
+  void threeNeighboringSourcesCanFeedAnOpeningWhileWaterFalls() {
+    var at = withdrawal();
+    var side = new Position(7, 64, 6);
+    capture.put(side, new BlockState("minecraft:water", Map.of("level", "8")));
+    capture.put(above(side, -1), AIR);
+    capture.put(new Position(6, 64, 6), WATER);
+    capture.put(new Position(8, 64, 6), WATER);
+    passes();
+
+    capture.put(new Position(7, 64, 5), WATER);
+    stopped("Water would flow", at, "kit");
+
+    missing = above(side, -1);
+    stopped("capture is missing", missing, "line");
   }
 
   @Test
@@ -1016,6 +1054,94 @@ class RoadCheckTest {
 
     own = Set.of();
     stopped("outside its own work", MIDDLE, "line");
+  }
+
+  @Test
+  void wallsFencesAndGatesStandOneAndAHalfBlocksHigh() {
+    for (var id : List.of("stone_brick_wall", "oak_fence", "oak_fence_gate")) {
+      var barrier = part(SpatialClass.SURFACE, "step", block(id));
+      parts.put(MIDDLE, barrier);
+      passes();
+
+      parts.remove(MIDDLE);
+      parts.put(above(MIDDLE, 1), barrier);
+      stopped("step by more than one", above(MIDDLE, 1), "line");
+      parts.remove(above(MIDDLE, 1));
+    }
+  }
+
+  @Test
+  void aWallWithoutAPostOrArmsHasNoSurface() {
+    var empty = new BlockState("minecraft:stone_brick_wall", Map.of("up", "false"));
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "paving", empty));
+    stopped("lane surface breaks", MIDDLE, "type");
+
+    var arm = new BlockState("minecraft:stone_brick_wall", Map.of("up", "false", "east", "low"));
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "paving", arm));
+    passes();
+  }
+
+  @Test
+  void upperAndLowerShapesHaveDifferentWalkingHeights() {
+    assertEquals(24, RoadMaterials.walkingHeight(block("oak_fence")));
+    assertEquals(24, RoadMaterials.walkingHeight(block("stone_brick_wall")));
+    assertEquals(24, RoadMaterials.walkingHeight(block("oak_fence_gate")));
+    assertEquals(13, RoadMaterials.walkingHeight(block("end_portal_frame")));
+    assertEquals(
+        16,
+        RoadMaterials.walkingHeight(
+            new BlockState("minecraft:end_portal_frame", Map.of("eye", "true"))));
+    assertEquals(15, RoadMaterials.walkingHeight(block("honey_block")));
+    assertEquals(9, RoadMaterials.walkingHeight(block("stonecutter")));
+    assertEquals(1, RoadMaterials.walkingHeight(block("white_carpet")));
+    assertEquals(
+        14, RoadMaterials.walkingHeight(new BlockState("minecraft:snow", Map.of("layers", "8"))));
+    assertEquals(16, RoadMaterials.walkingHeight(new BlockState("other:wall", Map.of())));
+  }
+
+  @Test
+  void aWallAndACarpetAtTheSameYStillHaveDifferentWalkingHeights() {
+    parts.put(START, part(SpatialClass.SURFACE, "paving", block("stone_brick_wall")));
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "paving", block("white_carpet")));
+    stopped("step by more than one", START, "line");
+  }
+
+  @Test
+  void horizontalChainsKeepTheirHalfSixteenthAtTheOneBlockLimit() {
+    var chain = new BlockState("minecraft:chain", Map.of("axis", "x", "waterlogged", "false"));
+    parts.put(START, part(SpatialClass.SURFACE, "paving", chain));
+    var upper = above(MIDDLE, 1);
+    parts.put(upper, part(SpatialClass.SURFACE, "paving", block("stonecutter")));
+    passes();
+
+    var lantern = new BlockState("minecraft:lantern", Map.of("hanging", "true"));
+    parts.put(upper, part(SpatialClass.SURFACE, "paving", lantern));
+    stopped("step by more than one", upper, "line");
+
+    parts.put(START, part(SpatialClass.SURFACE, "paving", block("stonecutter")));
+    parts.put(upper, part(SpatialClass.SURFACE, "paving", chain));
+    stopped("step by more than one", upper, "line");
+    assertEquals(9.5, RoadMaterials.walkingHeight(chain));
+    assertEquals(16, RoadMaterials.walkingHeight(block("chain")));
+  }
+
+  @Test
+  void aGrindstoneHasALowerTopOnlyWhenMountedOnAWall() {
+    for (var face : List.of("wall", "floor", "ceiling")) {
+      var state = new BlockState("minecraft:grindstone", Map.of("face", face));
+      assertEquals(face.equals("wall") ? 14 : 16, RoadMaterials.walkingHeight(state));
+    }
+  }
+
+  @Test
+  void aKnownThinSurfaceCanBeWalkedOnButItsHeightStillMatters() {
+    for (var id : List.of("honey_block", "stonecutter", "cake", "repeater")) {
+      parts.put(START, part(SpatialClass.SURFACE, "paving", block(id)));
+      passes();
+      parts.put(above(MIDDLE, 1), PAVING);
+      stopped("step by more than one", above(MIDDLE, 1), "line");
+      parts.remove(above(MIDDLE, 1));
+    }
   }
 
   @Test

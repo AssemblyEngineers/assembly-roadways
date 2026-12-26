@@ -39,6 +39,23 @@ final class RoadWater {
     return level != null && !level.equals("7") && openFace(state, opposite(towardSource));
   }
 
+  /// A hole below a stream can already hold water or admit the next fall. A slab or a closed
+  /// trapdoor across the top of that cell keeps the water from entering from above.
+  static boolean openFromAbove(BlockState state) {
+    var id = state.block();
+    if (id.endsWith("_slab")) {
+      return state.property("type", "bottom").equals("bottom");
+    }
+    if (id.endsWith("_stairs")) {
+      return state.property("half", "bottom").equals("bottom");
+    }
+    if (id.endsWith("_trapdoor")) {
+      return state.property("open", "false").equals("true")
+          || state.property("half", "bottom").equals("bottom");
+    }
+    return !VanillaTraits.leaves().contains(id) && !id.equals("minecraft:mangrove_roots");
+  }
+
   /// Water can fall from any level. A waterlogged part can hold it back with a closed underside.
   static boolean feedsBelow(BlockState state) {
     if (RoadCheck.waterLevel(state) == null) {

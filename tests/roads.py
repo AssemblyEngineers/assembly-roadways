@@ -331,6 +331,40 @@ class Roads(unittest.TestCase):
         self.solve()
         self.plan()
 
+    def test_a_wall_across_a_climb_rises_more_than_one_block(self):
+        self.road([[12, 65, 20], [35, 66, 20]], 3, "narrow")
+        design = self.site / "narrow.ae"
+        for paint in ("railing", "asphalt", "step"):
+            with self.subTest(paint=paint):
+                design.write_text("road_type narrow { step = " + paint +
+                                  " strips = [{ name = lane use = drive paint = asphalt }] }\n")
+                if paint == "railing":
+                    self.assertIn("more than one block", self.solve(stop=True))
+                else:
+                    self.solve()
+
+    def test_withdrawal_beside_a_contained_fall_and_its_foot(self):
+        self.road([[12, 65, 20], [35, 65, 20]], 1, "narrow")
+        (self.site / "narrow.ae").write_text(
+            "road_type narrow { strips = [{ name = lane use = drive paint = asphalt }] }\n")
+        self.solve()
+        self.build(self.plan())
+        self.road([], 1, "narrow", extra="remove = yes")
+        capture = self.capture()
+        for y in range(65, 69):
+            put(capture, (20, y, 19), "water", level="0" if y == 68 else "8")
+            for x, z in ((19, 19), (21, 19), (20, 18), (20, 20)):
+                if y != 65 or z != 20:
+                    put(capture, (x, y, z), "dirt")
+        self.save(capture)
+        self.assertIn("Water would flow into this cell", self.solve(stop=True))
+
+        # Extending the fall below deck level carries the water past the opening.
+        put(capture, (20, 64, 19), "water", level="8")
+        self.save(capture)
+        self.solve()
+        self.plan()
+
     def test_a_sponge_must_not_drain_the_water_beside_the_road(self):
         registry = terrain.registry()
         for name in ("sponge", "wet_sponge"):
