@@ -1,0 +1,10 @@
+tasks.register('proofTest', Exec) {
+    group = 'verification'
+    description = 'Plan the empty fixture over every proof terrain.'
+    dependsOn 'fixtureSite'
+    commandLine 'python3', '-E', '-B', '-m', 'proof.plan',
+        rootProject.runtimeDirectory, rootProject.fixtureDirectory.get().asFile
+    workingDir 'tests'
+}
+
+tasks.check { dependsOn 'proofTest' }
