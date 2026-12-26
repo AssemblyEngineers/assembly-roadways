@@ -70,6 +70,7 @@ final class JunctionMarks {
       int direction,
       boolean fromRight) {
     Use travel = drive(road) ? Use.DRIVE : Use.WALK;
+    boolean selected = false;
     for (int i = 0; i < mark.deep(); i++) {
       limit.poll();
       int station = first + i * direction;
@@ -77,9 +78,28 @@ final class JunctionMarks {
       for (var source : band(road, station)) {
         limit.poll();
         var column = surface.get(source.at());
-        var result = section.paint(column, mark);
+        long index = section.selected(column, mark);
+        selected |= index >= 0;
+        var result = section.paint(column, mark, index);
         surface.put(result.at(), result);
       }
+    }
+    if (travel == Use.DRIVE && !selected) {
+      var at = road.stations().get(first);
+      throw JunctionOutline.stop(
+          limit.name(),
+          at,
+          "Mark "
+              + mark.name().text()
+              + " has no selected lanes on road "
+              + road.name().text()
+              + " at ("
+              + at.x()
+              + ", "
+              + at.y()
+              + ", "
+              + at.z()
+              + "). Change the setback (back) to reach the lanes.");
     }
     if (mark.up() == 1) {
       step(surface, road, travel, first - direction);
@@ -112,14 +132,22 @@ final class JunctionMarks {
           strips.stream().filter(strip -> strip.use() == travel).mapToLong(Strip::width).sum());
     }
 
-    Column paint(Column column, Mark mark) {
+    /// Count selected offsets before the pattern or later marks can hide their paint.
+    long selected(Column column, Mark mark) {
+      if (column.strip().use() != travel) {
+        return -1;
+      }
+      long index = index(column.offset());
+      return mark.entering() && width > 1 && index >= width / 2 ? -1 : index;
+    }
+
+    Column paint(Column column, Mark mark, long index) {
       if (column.strip().use() != travel) {
         return travel == Use.DRIVE && !mark.entering() && insideCrossing(column.offset())
             ? column.marked(mark.up(), Optional.empty())
             : column;
       }
-      long index = index(column.offset());
-      if (mark.entering() && width > 1 && index >= width / 2) {
+      if (index < 0) {
         return column;
       }
       var paint =
