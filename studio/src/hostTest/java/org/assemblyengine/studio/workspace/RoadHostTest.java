@@ -41,6 +41,36 @@ class RoadHostTest {
   }
 
   @Test
+  void opensTheRoadForRepairAfterDamageToTheAcceptedDetail() throws Exception {
+    try (var window = new RoadWindow(temporary, Theme.DARK)) {
+      draw(window, true);
+      solve(window, true);
+    }
+    var detail = temporary.resolve("site/data/solved/road_1.detail");
+    byte[] bytes = Files.readAllBytes(detail);
+    bytes[bytes.length - 1] ^= 1;
+    Files.write(detail, bytes);
+    try (var window = new RoadWindow(temporary, Theme.DARK, true)) {
+      SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("road_1"));
+      window.choose("Inspector", "view.inspector");
+      window.await(
+          () ->
+              find(
+                      window.view,
+                      JTextArea.class,
+                      area -> area.getText().contains("damaged or unreadable"))
+                  != null,
+          "a damaged solution");
+      assertTrue(edt(() -> window.view.unavailableReason(action("type")) == null));
+      assertTrue(edt(() -> window.view.unavailableReason(action("solve")) == null));
+      assertFalse(
+          edt(() ->
+              find(window.view, JTextArea.class, area -> area.getText().contains("Steepest climb"))
+                  != null));
+    }
+  }
+
+  @Test
   void reopensTheSavedBendWithoutTheLiveSolveReport() throws Exception {
     String grade;
     try (var window = new RoadWindow(temporary, Theme.DARK)) {

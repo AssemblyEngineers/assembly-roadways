@@ -54,7 +54,15 @@ record RoadSelection(
                 ? Optional.<CrossSection>empty()
                 : CrossSection.of(type.block(), width);
         var state = element.solved().get("detail");
-        var saved = readSaved(files, element.id(), fields, state);
+        Saved saved = null;
+        try {
+          saved = readSaved(files, element.id(), fields, state);
+        } catch (InterruptedException cancelled) {
+          throw cancelled;
+        } catch (Exception unreadable) {
+          // Preflight checks the envelope. The road remains editable if its detail is damaged.
+          state = SolveState.INVALID;
+        }
         return new RoadSelection(element.id(), file, text, fields, type, section, state, saved);
       }
     }

@@ -154,6 +154,8 @@ public final class RoadwaysStudio implements StudioModule {
     if (!reading || road != null && !road.name().equals(element.id())) {
       road = null;
       inspector.showRoad(null, types);
+    } else {
+      inspector.loadingTypes();
     }
     publish();
     var files = context.siteFiles();
