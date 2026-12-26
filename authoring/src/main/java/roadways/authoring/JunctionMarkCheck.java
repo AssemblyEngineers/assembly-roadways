@@ -1,0 +1,316 @@
+package roadways.authoring;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.space.Position;
+import roadways.authoring.JunctionOutline.Arm;
+import roadways.authoring.JunctionOutline.Column;
+import roadways.authoring.JunctionStyle.Mark;
+import roadways.authoring.RoadDeck.Strip;
+import roadways.authoring.RoadDeck.Use;
+
+/// Replay the transverse design from the road's walked offsets. The outline supplies the winning
+/// source strip and arm geometry. Its marked heights, replacement paints and steps are evidence.
+final class JunctionMarkCheck {
+  /// Independently computed layers of one winning strip.
+  static final class Surface {
+    final Column source;
+    long rise;
+    Name paint;
+    boolean step;
+    boolean travel;
+    long formationTop;
+
+    Surface(Column source, Use route) {
+      this.source = source;
+      rise = source.strip().up();
+      step = source.original().flatMap(RoadDeck.Column::step).isPresent();
+      travel = source.strip().use() == route;
+    }
+
+    long top() {
+      return source.at().y() + rise + (step ? 1 : 0);
+    }
+
+    Name paintAt(long y) {
+      if (step && y == top()) {
+        return source.road().stepRole();
+      }
+      if (paint != null && y == source.at().y() + rise) {
+        return paint;
+      }
+      return source.strip().paint();
+    }
+
+    boolean matches() {
+      var at = source.at();
+      var expectedStep = step ? Optional.of(new Position(at.x(), top(), at.z())) : Optional.empty();
+      return source.rise() == rise
+          && source.paint().equals(Optional.ofNullable(paint))
+          && source.step().equals(expectedStep);
+    }
+  }
+
+  /// Nominal widths count offsets even if a slant gives the station no cell at one of them.
+  record Section(List<Strip> strips, Use route, long first, long last, long width) {
+    static Section read(RoadDeck road, int station, Use route) {
+      var strips = road.stripsAt(station);
+      long first = Long.MAX_VALUE;
+      long last = Long.MIN_VALUE;
+      long width = 0;
+      for (var strip : strips) {
+        if (strip.use() == route && strip.width() > 0) {
+          first = Math.min(first, strip.offset());
+          last = Math.max(last, strip.offset() + strip.width() - 1);
+          width += strip.width();
+        }
+      }
+      return new Section(strips, route, first, last, width);
+    }
+
+    /// Count only travel offsets. The near side is the high end for a right-hand arrival along the
+    /// written line and the low end for the same arrival against it.
+    long index(long offset, boolean fromLeft) {
+      long before = 0;
+      for (var strip : strips) {
+        if (strip.use() == route) {
+          before += Math.clamp(offset - strip.offset(), 0, strip.width());
+        }
+      }
+      return fromLeft ? before : width - 1 - before;
+    }
+
+    /// The curb opens only if there is a walk beyond it. Leave the outer verge alone.
+    boolean opens(Strip strip) {
+      if (strip.use() == route || route == Use.WALK) {
+        return strip.use() == route;
+      }
+      if (strip.use() == Use.WALK || strip.offset() >= first && strip.offset() <= last) {
+        return true;
+      }
+      for (var walk : strips) {
+        if (walk.use() == Use.WALK
+            && walk.width() > 0
+            && (strip.offset() < first
+                ? walk.offset() < strip.offset()
+                : walk.offset() > strip.offset())) {
+          return true;
+        }
+      }
+      return false;
+    }
+  }
+
+  private final JunctionOutline outline;
+  private final JunctionLimit limit;
+  private final Map<Position, Surface> surfaces = new LinkedHashMap<>();
+  private final Map<RoadDeck, Use> routes = new HashMap<>();
+  private final Map<RoadDeck, Map<Integer, List<RoadDeck.Column>>> stations = new HashMap<>();
+
+  JunctionMarkCheck(JunctionOutline outline, JunctionLimit limit) {
+    this.outline = outline;
+    this.limit = limit;
+    for (var arm : outline.arms()) {
+      routes.computeIfAbsent(arm.road(), JunctionMarkCheck::route);
+    }
+    for (var column : outline.columns()) {
+      limit.poll();
+      var surface = new Surface(column, routes.get(column.road()));
+      if (surfaces.put(column.at(), surface) != null || !routes.containsKey(column.road())) {
+        throw fail(column.at(), "The junction has a duplicate or unknown source column.");
+      }
+    }
+  }
+
+  private static Use route(RoadDeck road) {
+    return road.strips().stream().anyMatch(s -> s.use() == Use.DRIVE) ? Use.DRIVE : Use.WALK;
+  }
+
+  /// Shared bands belong to the core. All other marks start from a fixed arm edge.
+  Map<Position, Surface> check() {
+    var style = outline.style();
+    if (!style.marks().isEmpty() || !style.parts().isEmpty()) {
+      for (var arm : outline.arms()) {
+        requireExtent(arm);
+      }
+      for (var mark : style.marks()) {
+        if (routes.size() == 1 && !mark.entering()) {
+          shared(mark);
+        } else {
+          for (var arm : outline.arms()) {
+            if (!mark.entering() || routes.get(arm.road()) == Use.DRIVE) {
+              band(arm.road(), arm.station(mark.back()), arm.direction(), mark, nearLeft(arm));
+            }
+          }
+        }
+      }
+    }
+
+    for (var surface : surfaces.values()) {
+      limit.poll();
+      checkStep(surface);
+      if (!surface.matches()) {
+        throw fail(surface.source.at(), "The junction mark, rise or step differs from the design.");
+      }
+      surface.formationTop = surface.top();
+    }
+    return surfaces;
+  }
+
+  /// Right-hand traffic arrives on the written left when the arm runs out along the line.
+  boolean nearLeft(Arm arm) {
+    return (arm.direction() > 0) == (outline.style().driveOn() == 0);
+  }
+
+  private void requireExtent(Arm arm) {
+    int extent = 0;
+    for (var mark : outline.style().marks()) {
+      limit.poll();
+      if (mark.entering() ? routes.get(arm.road()) == Use.DRIVE : routes.size() > 1) {
+        extent = Math.max(extent, mark.back() + mark.deep() - 1 + mark.up());
+      }
+    }
+    for (var part : outline.style().parts()) {
+      limit.poll();
+      extent = Math.max(extent, part.back());
+    }
+    if (arm.extent() != extent
+        || arm.station(extent + 1) < 0
+        || arm.station(extent + 1) >= arm.road().stations().size()) {
+      throw fail(outline.center(), "The junction has a wrong or incomplete arm extension.");
+    }
+    for (int back = 1; back <= extent; back++) {
+      requireStation(arm.road(), arm.station(back));
+    }
+  }
+
+  /// Use the closest station with earlier ties, independently of either arm's direction.
+  private void shared(Mark mark) {
+    var road = outline.arms().getFirst().road();
+    var walk = road.stations();
+    int center = 0;
+    for (int i = 1; i < walk.size(); i++) {
+      limit.poll();
+      if (JunctionOutline.distance(walk.get(i), outline.center())
+          < JunctionOutline.distance(walk.get(center), outline.center())) {
+        center = i;
+      }
+    }
+    int first = center - (mark.deep() - 1) / 2;
+    int last = first + mark.deep() - 1;
+    for (var arm : outline.arms()) {
+      if (arm.direction() < 0
+          ? arm.edge() > first - mark.back()
+          : arm.edge() < last + mark.back()) {
+        throw fail(outline.center(), "The shared mark lacks its core reserve.");
+      }
+    }
+    for (int station = first - mark.back(); station <= last + mark.back(); station++) {
+      requireStation(road, station);
+    }
+    band(road, first, 1, mark, true);
+  }
+
+  /// Check the original cells, rather than trusting an output that omits a whole offset or station.
+  private void requireStation(RoadDeck road, int station) {
+    for (var source : station(road, station)) {
+      var surface = surfaces.get(source.at());
+      if (surface == null
+          || !surface.source.road().name().equals(road.name())
+          || !surface.source.original().equals(Optional.of(source))
+          || !source.strip().equals(surface.source.strip())
+          || source.station() != surface.source.station()
+          || source.offset() != surface.source.offset()) {
+        throw fail(source.at(), "The junction omits or changes a source column in a marked band.");
+      }
+    }
+  }
+
+  List<RoadDeck.Column> station(RoadDeck road, int station) {
+    limit.poll();
+    if (station < 0 || station >= road.stations().size()) {
+      throw fail(outline.center(), "The junction band runs past the road.");
+    }
+    var byStation = stations.computeIfAbsent(road, this::index);
+    return byStation.getOrDefault(station, List.of());
+  }
+
+  private Map<Integer, List<RoadDeck.Column>> index(RoadDeck road) {
+    var result = new HashMap<Integer, List<RoadDeck.Column>>();
+    for (var column : road.columns()) {
+      limit.poll();
+      result.computeIfAbsent(column.station(), _ -> new ArrayList<>()).add(column);
+    }
+    return result;
+  }
+
+  Section section(RoadDeck road, int station) {
+    return Section.read(road, station, routes.get(road));
+  }
+
+  private void band(RoadDeck road, int first, int direction, Mark mark, boolean fromLeft) {
+    for (int i = 0; i < mark.deep(); i++) {
+      int at = first + i * direction;
+      var section = section(road, at);
+      for (var source : station(road, at)) {
+        limit.poll();
+        paint(surfaces.get(source.at()), section, mark, fromLeft);
+      }
+    }
+    if (mark.up() == 1) {
+      lowSide(road, first - direction);
+      lowSide(road, first + mark.deep() * direction);
+    }
+  }
+
+  private static void paint(Surface surface, Section section, Mark mark, boolean fromLeft) {
+    var strip = surface.source.strip();
+    if (!mark.entering() && section.opens(strip)) {
+      surface.rise = mark.up();
+      surface.step = false;
+      surface.travel |= section.route() == Use.DRIVE && strip.use() == Use.EDGE;
+    }
+    if (strip.use() != section.route()) {
+      return;
+    }
+    long index = section.index(surface.source.offset(), fromLeft);
+    long count = mark.entering() ? Math.max(1, section.width() / 2) : section.width();
+    if (index < count && index % (mark.on() + mark.off()) < mark.on()) {
+      surface.paint = mark.paint();
+    }
+  }
+
+  private void lowSide(RoadDeck road, int at) {
+    for (var source : station(road, at)) {
+      limit.poll();
+      var surface = surfaces.get(source.at());
+      if (source.strip().use() == routes.get(road) && surface.rise == 0) {
+        surface.step = true;
+      }
+    }
+  }
+
+  /// A neighboring drive strip can add a step independently of the marked band.
+  private void checkStep(Surface surface) {
+    if (surface.source.strip().use() != Use.DRIVE) {
+      return;
+    }
+    for (var side : JunctionOutline.sides(surface.source.at())) {
+      var neighbor = surfaces.get(side);
+      if (neighbor != null
+          && neighbor.source.strip().use() == Use.DRIVE
+          && neighbor.rise == surface.rise + 1) {
+        surface.step = true;
+      }
+    }
+  }
+
+  private RoadDeck.Refusal fail(Position at, String reason) {
+    return JunctionOutline.stop(outline.name(), at, reason);
+  }
+}
