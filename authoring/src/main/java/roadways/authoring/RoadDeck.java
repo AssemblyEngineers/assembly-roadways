@@ -86,7 +86,7 @@ public final class RoadDeck {
     List<Position> plan = band.stream().map(Path.BandCell::at).toList();
     int[] nearest = SteppedHeights.stationsOf(line.walk(), plan);
     var deck = new SteppedHeights.Deck(plan, nearest, width);
-    stations = line.place(deck, width, plan);
+    stations = line.place(deck, width);
     columns = columns(line, band, nearest);
   }
 

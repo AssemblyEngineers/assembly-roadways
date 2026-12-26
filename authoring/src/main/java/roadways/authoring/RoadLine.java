@@ -341,7 +341,7 @@ record RoadLine(
   }
 
   /// Place the steps once, using the same deck and corner stations as a carrier.
-  List<Position> place(SteppedHeights.Deck deck, long width, List<Position> plan) {
+  List<Position> place(SteppedHeights.Deck deck, long width) {
     int[] at = cornerStations.stream().mapToInt(Integer::intValue).toArray();
     long[] heights = SteppedHeights.place(walk, corners, at, List.of(deck), 1);
     if (heights == null) {
@@ -363,15 +363,15 @@ record RoadLine(
       stations.add(cell);
     }
 
-    checkReturns(stations, width, plan);
+    checkReturns(stations, width);
     return List.copyOf(stations);
   }
 
-  /// A run ends where the line passes through a corner. Rounded corners belong to the same run.
-  private List<Integer> runEnds() {
+  /// A grade point on a straight leg does not split the sweep into two passes.
+  private List<Integer> turnEnds() {
     var ends = new ArrayList<Integer>();
     for (int i = 1; i < corners.size() - 1; i++) {
-      if (radii.get(i) == 0 || !turn(corners, i)) {
+      if (turn(corners, i)) {
         ends.add(i);
       }
     }
@@ -379,9 +379,29 @@ record RoadLine(
     return ends;
   }
 
-  /// Check exact revisits even inside a single run. For the deck, only a column in the whole band
-  /// and in the bands of two non-neighboring runs can be covered twice.
-  private void checkReturns(List<Position> stations, long width, List<Position> plan) {
+  /// If each axis advances only toward the end, the line cannot double back. This includes straight
+  /// stretches and turns through a quadrant in either direction. A zero total on an axis requires
+  /// every leg to stay level on that axis.
+  private boolean monotone() {
+    Position start = corners.getFirst();
+    Position end = corners.getLast();
+    int xDirection = Long.compare(end.x(), start.x());
+    int zDirection = Long.compare(end.z(), start.z());
+    for (int i = 1; i < corners.size(); i++) {
+      Position from = corners.get(i - 1);
+      Position to = corners.get(i);
+      int x = Long.compare(to.x(), from.x());
+      int z = Long.compare(to.z(), from.z());
+      if ((x != 0 && x != xDirection) || (z != 0 && z != zDirection)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Exact revisits conflict even inside a single leg. Elsewhere a return requires two
+  /// non-neighboring stretches of the actual swept deck to cover the same column.
+  private void checkReturns(List<Position> stations, long width) {
     if (corners.stream().allMatch(corner -> corner.y() == corners.getFirst().y())) {
       return;
     }
@@ -396,64 +416,20 @@ record RoadLine(
       }
     }
 
-    List<Integer> ends = runEnds();
+    if (monotone()) {
+      return;
+    }
+    List<Integer> ends = turnEnds();
     if (ends.size() >= 3) {
-      var visits = new HashMap<Position, Visit>();
-      for (Position column : plan) {
-        visits.put(column, null);
-      }
-      int from = 0;
-      for (int run = 0; run < ends.size(); run++) {
-        int to = ends.get(run);
-        checkRun(stations, width, visits, run, from, to);
-        from = to;
-      }
-    }
-    if (corners.size() >= 4 && ends.size() < corners.size() - 1) {
-      checkRoundedPasses(stations, width);
+      checkPasses(stations, width, ends);
     }
   }
 
-  /// A run's square ends can extend past the whole deck. Use only the covered columns, with heights
-  /// taken from the nearest station of this run, including its two ends.
-  private void checkRun(
-      List<Position> stations, long width, Map<Position, Visit> visits, int run, int from, int to) {
-    List<Path.BandCell> band;
-    try {
-      var sectionRadii = new ArrayList<>(radii.subList(from, to + 1));
-      sectionRadii.set(0, 0L);
-      sectionRadii.set(sectionRadii.size() - 1, 0L);
-      var section = new Line(corners.subList(from, to + 1), sectionRadii);
-      band = section.cells(width);
-    } catch (IllegalArgumentException unfit) {
-      throw new Refusal(
-          new StopSubject(road, WIDTH),
-          between(corners.get(from), corners.get(to)),
-          "The width "
-              + width
-              + " cannot be laid on the run from corner "
-              + (from + 1)
-              + " to "
-              + (to + 1)
-              + ". "
-              + unfit.getMessage()
-              + ".");
-    }
-
-    var columns = new ArrayList<Position>();
-    for (Path.BandCell cell : band) {
-      if (visits.containsKey(cell.at())) {
-        columns.add(cell.at());
-      }
-    }
-    checkVisits(stations, visits, run, from, to, columns);
-  }
-
-  /// Rounded legs have no square ends. Use the actual offset walks, so an arc cannot claim columns
-  /// past its tangent or beyond the ends of the road.
-  private void checkRoundedPasses(List<Position> stations, long width) {
+  /// Follow each full offset in travel order. A corner cuts off the offset of the preceding leg, so
+  /// an independent square-ended band would include columns it never actually walks.
+  private void checkPasses(List<Position> stations, long width, List<Integer> ends) {
     var legs = new ArrayList<LinkedHashSet<Position>>();
-    for (int i = 1; i < corners.size(); i++) {
+    for (int i = 0; i < ends.size(); i++) {
       legs.add(new LinkedHashSet<>());
     }
     for (long offset = -(width / 2); offset <= width / 2; offset++) {
@@ -466,21 +442,56 @@ record RoadLine(
             around(),
             "The deck cannot be walked at offset " + offset + ". " + unfit.getMessage() + ".");
       }
+      // Both ends of the road still have an offset when a tight U folds it down to one cell.
+      legs.getFirst().add(cells.getFirst().at());
       int start = 0;
-      for (int i = 1; i < corners.size(); i++) {
+      for (int i = 0; i < ends.size(); i++) {
+        int corner = ends.get(i);
         int end =
-            i == corners.size() - 1 ? cells.size() - 1 : offsetCorner(cells, offset, i, start);
-        for (int j = start; j <= end; j++) {
-          legs.get(i - 1).add(cells.get(j).at());
+            i == ends.size() - 1 ? cells.size() - 1 : offsetCorner(cells, offset, corner, start);
+        // The inside offset can collapse an entire leg. Count each occurrence once, even
+        // when two consecutive turns land on the same cell of this offset.
+        for (int j = start; j < end; j++) {
+          legs.get(i).add(cells.get(j).at());
+        }
+        if (i > 0 && i + 1 < ends.size() && end == start) {
+          Position at = cells.get(start).at();
+          if (foldedAcross(at, ends.get(i - 1), corner)) {
+            legs.get(i - 1).add(at);
+            legs.get(i + 1).add(at);
+          }
         }
         start = end;
       }
+      legs.getLast().add(cells.getLast().at());
     }
 
     var visits = new HashMap<Position, Visit>();
+    int from = 0;
     for (int i = 0; i < legs.size(); i++) {
-      checkVisits(stations, visits, i, i, i + 1, List.copyOf(legs.get(i)));
+      int to = ends.get(i);
+      checkVisits(stations, visits, i, from, to, List.copyOf(legs.get(i)));
+      from = to;
     }
+  }
+
+  /// When an offset folds a middle leg away, the cell at the fold can belong to both arms of a U.
+  /// Require opposing parallel arms and the same signed offset from both. An ordinary inside corner
+  /// also collapses cells but has only one pass through its turn.
+  private boolean foldedAcross(Position at, int first, int second) {
+    Position a = corners.get(first);
+    Position b = corners.get(second);
+    Position before = corners.get(first - 1);
+    Position after = corners.get(second + 1);
+    long dx = a.x() - before.x();
+    long dz = a.z() - before.z();
+    long nextX = after.x() - b.x();
+    long nextZ = after.z() - b.z();
+    if (dx * nextZ != dz * nextX || dx * nextX + dz * nextZ >= 0) {
+      return false;
+    }
+    // The common normal through the cell bisects the two parallel lines.
+    return dx * (2 * at.z() - a.z() - b.z()) == dz * (2 * at.x() - a.x() - b.x());
   }
 
   /// Locate a corner along an offset rather than on a later pass near the same corner. The prefix

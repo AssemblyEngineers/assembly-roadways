@@ -134,6 +134,57 @@ final class RoadLimitsTest {
   }
 
   @Test
+  void splittingAStraightApproachOnTheSameGradeKeepsEveryColumn() {
+    var type = type(remainder("lane", 0));
+    var start = new Position(0, 62, 0);
+    var bend = new Position(18, 65, 0);
+    var end = new Position(18, 65, 18);
+    var unsplit = RoadDeck.lay(road(13, List.of(start, bend, end)), type);
+    var split = RoadDeck.lay(road(13, List.of(start, new Position(12, 64, 0), bend, end)), type);
+
+    assertEquals(unsplit.stations(), split.stations());
+    assertEquals(unsplit.columns(), split.columns());
+  }
+
+  @Test
+  void aGradeChangeBeforeATurnDoesNotCreateAReturn() {
+    var line = List.of(START, END, new Position(18, 65, 0), new Position(18, 65, 18));
+    var deck = RoadDeck.lay(road(13, line), type(remainder("lane", 0)));
+
+    assertEquals(List.of(0, 12, 18, 36), deck.cornerStations());
+    assertEquals(64, deck.stations().get(12).y());
+    assertEquals(65, deck.stations().get(18).y());
+  }
+
+  @Test
+  void twoTurnsInOneContinuingBendDoNotOverlapAtTheInsideEdge() {
+    var line = List.of(START, END, new Position(16, 65, 4), new Position(16, 65, 22));
+    var deck = RoadDeck.lay(road(13, line), type(remainder("lane", 0)));
+
+    assertEquals(List.of(0, 12, 20, 38), deck.cornerStations());
+    assertEquals(line.getLast(), deck.stations().getLast());
+  }
+
+  @Test
+  void aWideMonotoneBendKeepsItsSingleSweepInEveryQuadrant() {
+    var type = type(remainder("lane", 0));
+    for (int x : List.of(-1, 1)) {
+      for (int z : List.of(-1, 1)) {
+        var line =
+            List.of(
+                START,
+                new Position(24 * x, 64, 0),
+                new Position(27 * x, 65, 3 * z),
+                new Position(27 * x, 65, 27 * z));
+        var deck = RoadDeck.lay(road(15, line), type);
+        assertEquals(List.of(0, 24, 30, 54), deck.cornerStations());
+        assertEquals(line.getLast(), deck.stations().getLast());
+        assertTrue(deck.columns().stream().anyMatch(c -> c.step().isPresent()));
+      }
+    }
+  }
+
+  @Test
   void reportsTheTurnWhereTheWalkUndoesTooManySteps() {
     var line = List.of(START, END, new Position(0, 64, 1));
     Stop stop = refused(road(1, line), type(remainder("lane", 0)), "line", "corner 2");
@@ -179,6 +230,17 @@ final class RoadLimitsTest {
     Stop stop = refused(road(7, line), type, "line", "another height");
     assertEquals(new Box(new Position(0, 64, 3), new Position(0, 65, 3)), stop.box());
     assertEquals(5, RoadDeck.lay(road(5, line), type).width());
+  }
+
+  @Test
+  void aFoldedOffsetCanCoverBothArmsEvenWhenTheEndsAreStaggered() {
+    var type = type(remainder("lane", 0));
+    for (int end : List.of(-1, 1)) {
+      var line =
+          List.of(START, new Position(4, 64, 0), new Position(4, 65, 6), new Position(end, 65, 6));
+      Stop stop = refused(road(7, line), type, "line", "another height");
+      assertEquals(3, stop.box().min().z());
+    }
   }
 
   @Test
