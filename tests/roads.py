@@ -296,7 +296,7 @@ class Roads(unittest.TestCase):
             reads = cells
         return reads
 
-    def test_junction_summary(self):
+    def test_road_junction_summary(self):
         self.road([[16, 65, 40], [78, 65, 40]], 13, "std_street", name="west")
         self.road([[40, 65, 12], [40, 65, 78]], 13, "std_street")
         (self.site / "corners.ae").write_text("junction_type rounded { corner = 4 }\n")
