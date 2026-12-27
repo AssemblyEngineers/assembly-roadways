@@ -86,6 +86,10 @@ final class JunctionOutlineFit {
           joinsFit(intervals) ? rounding.changes(arms, at -> fits(at, trial, intervals)) : null;
       if (changes != null && extensions.extend(arms, intervals, decks)) {
         var surface = surface(intervals, changes, arms);
+        if (surface == null) {
+          radius++;
+          continue;
+        }
         var outline = new JunctionOutline(junction, center, radius, arms, surface, style);
         new JunctionOutlineConnection(junction, meeting, intervals, outline, limit).check();
         return outline;
@@ -275,7 +279,9 @@ final class JunctionOutlineFit {
       }
     }
     surface.putAll(changes);
-    new JunctionMarks(style, meeting, limit).paint(arms, surface);
+    if (!new JunctionMarks(style, meeting, limit).paint(arms, surface)) {
+      return null;
+    }
     checkSurface(surface);
     limit.layers(surface.values());
     return surface;

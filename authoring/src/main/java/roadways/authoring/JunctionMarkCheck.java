@@ -1,5 +1,6 @@
 package roadways.authoring;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -279,6 +280,54 @@ final class JunctionMarkCheck {
               + first
               + ".");
     }
+    if (!mark.entering() && routes.get(road) == Use.DRIVE) {
+      checkAccess(road, first, direction, mark);
+    }
+  }
+
+  /// Start on each walk and follow face-connected openings until a drive cell is reached. The
+  /// station list alone can claim a walk that is missing from a slanted band.
+  private void checkAccess(RoadDeck road, int first, int direction, Mark mark) {
+    var missing = new LinkedHashSet<Name>();
+    var remaining = new LinkedHashSet<Position>();
+    for (int i = 0; i < mark.deep(); i++) {
+      int station = first + i * direction;
+      for (var strip : road.stripsAt(station)) {
+        limit.poll();
+        if (strip.use() == Use.WALK && strip.width() > 0) {
+          missing.add(strip.name());
+        }
+      }
+      for (var source : station(road, station)) {
+        limit.poll();
+        if (surfaces.get(source.at()).crossing) {
+          remaining.add(source.at());
+        }
+      }
+    }
+    while (!remaining.isEmpty() && !missing.isEmpty()) {
+      var reached = new LinkedHashSet<Name>();
+      var queue = new ArrayDeque<Position>();
+      queue.add(remaining.iterator().next());
+      boolean drive = false;
+      while (!queue.isEmpty()) {
+        limit.poll();
+        var at = queue.removeFirst();
+        if (!remaining.remove(at)) {
+          continue;
+        }
+        var strip = surfaces.get(at).source.strip();
+        drive |= strip.use() == Use.DRIVE;
+        reached.add(strip.name());
+        queue.addAll(JunctionOutline.sides(at));
+      }
+      if (drive) {
+        missing.removeAll(reached);
+      }
+    }
+    if (!missing.isEmpty()) {
+      throw fail(road.stations().get(first), "The crossing does not reach every walk on this arm.");
+    }
   }
 
   /// Report selection before applying the pattern. A gap still counts as part of the band.
@@ -288,7 +337,7 @@ final class JunctionMarkCheck {
       surface.crossing = true;
       surface.rise = mark.up();
       surface.step = false;
-      surface.travel |= section.route() == Use.DRIVE && strip.use() == Use.EDGE;
+      surface.travel = true;
     }
     if (strip.use() != section.route()) {
       return false;

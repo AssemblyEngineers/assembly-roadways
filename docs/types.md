@@ -943,9 +943,16 @@ leaves the walks and median intact. For a raised arm mark, count the low
 stations immediately before and after its band, including the edge at 0 if
 the band starts at 1.
 
+On a slant, follow shared faces across the whole marked band. Each sidewalk
+must connect to the drive surface through the opening. If an arm misses a
+walk, try a larger core. A shared band stays centered and stops if it misses
+a walk. Change its depth or position to reach the other side.
+
 Check the space above every opened walk and curb, including any block a
 keeper would restore. Leave at least one air block there, or the full
 `clear_over_road` height if greater.
+Stand posts outside the opening. A part above a crossing must leave this
+clearance over the walks and curbs as well as the lanes.
 
 Where a later mark changes the rise, take the steps from the finished
 travel heights. A flat mark covering an earlier raised band removes the

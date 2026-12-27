@@ -139,6 +139,16 @@ class Marked(Junctions):
         expected = set()
         origins = set()
         arrows = []
+        heights = {}
+        if shape == SHAPES[2]:
+            for owner in ("west", "lane", "meeting"):
+                if owner == "meeting":
+                    cells = answer.cells
+                else:
+                    cells, _ = roads.handover(solved_payload(self.site, owner, "detail"))
+                for (x, y, z), (action, _, _) in cells.items():
+                    if action == 0:
+                        heights[x, z] = max(heights.get((x, z), y), y)
         for stations, bands, edge, direction, near in self.arms(answer, shape, side):
             def station(back):
                 return edge + direction * back
@@ -147,8 +157,10 @@ class Marked(Junctions):
             x0, _, z0 = stations[station(4)]
             turn = VECTORS.index((x - x0, z - z0))
             dx, dz = VECTORS[turn]
+            crossing_cells = {}
             for back in range(1, 4):
                 band = bands[station(back)]
+                crossing_cells.update(band)
                 lanes = {at for at, strip in band.items() if strip == "lanes"}
                 self.assertTrue(lanes)
                 before = len(expected)
@@ -161,6 +173,21 @@ class Marked(Junctions):
                     self.assertEqual(len(lanes), 7)
                     expected.update(p for p in lanes if ((p[0] - 48) * dz - (p[2] - 48) * dx) % 2)
                 self.assertGreater(len(expected), before, (stations[station(back)], back))
+
+            if shape == SHAPES[2]:
+                # Follow the real completed cells, including any layers left to the road.
+                level = {at: strip for at, strip in crossing_cells.items()
+                         if heights[at[0], at[2]] == at[1]}
+                pending = [at for at in level if at in expected]
+                reached = set()
+                while pending:
+                    x, y, z = pending.pop()
+                    strip = level.pop((x, y, z), None)
+                    if strip is not None:
+                        reached.add(strip)
+                        pending.extend((x + dx, y, z + dz) for dx, dz in VECTORS)
+                self.assertTrue({"walk_left", "walk_right"} <= reached,
+                                (stations[station(1)], reached))
 
             if signals:
                 band = bands[station(5)]
@@ -205,7 +232,7 @@ class Marked(Junctions):
                         crossing(self, [[48, 65, 80], [48, 65, end]], ends=(16, 80))
                     for kind in TYPES:
                         self.design(kind)
-                        if kind == TYPES[0]:
+                        if kind == TYPES[0] or shape == SHAPES[2]:
                             self.stale(["lane", "west", "meeting"])
                         else:
                             self.solve_junction()
@@ -395,8 +422,17 @@ junction_type raised_crossing {
                 self.stale([*names, "meeting"])
                 self.settled([*names, "meeting"])
 
+    def test_marked_part_cannot_occupy_the_opened_walk(self):
+        self.road([[16, 65, 48], [80, 65, 48]], 21, "std_avenue", name="west")
+        self.road([[48, 65, 80], [48, 65, 16]], 21, "std_avenue")
+        self.junction(["west", "lane"], BASE, corner=4, design="""
+  marks = [{ name = crossing back = 1 deep = 1 paint = line }]
+  parts = [{ part = sign_post back = 1 side = both }]
+""")
+        self.assertIn("obstructs the travel clearance", self.solve_junction(stop=True))
+
     def test_marked_projecting_post_uses_the_former_walk_layer_once(self):
-        """The new post takes the opened curb and its neighbor, formerly two raised walk cells."""
+        """A new post can take two former raised layers on an unmarked walk."""
         (self.site / "promenade.ae").write_text("""
 road_type promenade {
   strips = [
@@ -419,13 +455,13 @@ road_type promenade {
         kit.write_text(KIT.read_text().replace(
             "{ at = [0, 3, 0] role = face }",
             "{ at = [0, 3, 0] role = face },\n    { at = [0, 0, 1] role = curb }"))
-        # Use the far side so the extra cell points outward onto the walk, clear of the lanes.
+        # Lower the walks in the road type while the original pavement is still built.
+        promenade = self.site / "promenade.ae"
+        promenade.write_text(promenade.read_text().replace("up = 1", "up = 0"))
         self.junction(names, BASE, corner=4, extra='kit = "kits/project.aekit"', design="""
   marks = [{ name = crossing back = 1 deep = 3 paint = line }]
-  parts = [{ part = sign_post back = 1 side = far }]
+  parts = [{ part = sign_post back = 4 side = far }]
 """)
-        refusal = self.solve("lane", stop=True)
-        self.assertIn("Solve junction meeting first", refusal)
         self.solve_junction()
         for name in names:
             self.solve(name)

@@ -82,6 +82,22 @@ final class JunctionMarksTest {
   }
 
   @Test
+  void aSharedCrossingCannotEndAtTheCurbWithoutAWalk() {
+    var road = street("street", new Position(0, 64, 7), new Position(15, 64, 7));
+    var sparse =
+        road.tapered(
+            road.columns().stream()
+                .filter(c -> Math.abs(c.at().x() - 7) > 1 || c.at().z() > 2)
+                .toList(),
+            RoadTapers.Profiles.NONE);
+    var refusal =
+        assertThrows(
+            Refusal.class,
+            () -> outline(new JunctionStyle(List.of(CROSSING), List.of(), 0), 0, sparse));
+    assertTrue(refusal.getMessage().contains("walk"));
+  }
+
+  @Test
   void anEmptyStyleKeepsTheSitesTrafficSide() {
     for (int side : List.of(0, 1)) {
       var style = JunctionStyle.read(type(Map.of("corner", 4L)), CENTER, SITE, () -> side);

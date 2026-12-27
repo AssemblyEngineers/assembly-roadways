@@ -65,7 +65,8 @@ final class JunctionFit {
   }
 
   private static boolean travel(JunctionOutline.Column column) {
-    return column.strip().use() == Use.DRIVE
+    return column.opened()
+        || column.strip().use() == Use.DRIVE
         || column.strip().use() == Use.WALK
             && column.road().strips().stream().noneMatch(s -> s.use() == Use.DRIVE);
   }

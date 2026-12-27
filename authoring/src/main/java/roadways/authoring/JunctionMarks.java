@@ -1,12 +1,15 @@
 package roadways.authoring;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.authoring.JunctionOutline.Arm;
 import roadways.authoring.JunctionOutline.Column;
@@ -30,9 +33,9 @@ final class JunctionMarks {
   }
 
   /// On one road a shared mark counts once from the written left, even for left-hand traffic.
-  void paint(List<Arm> arms, Map<Position, Column> surface) {
+  boolean paint(List<Arm> arms, Map<Position, Column> surface) {
     if (style.marks().isEmpty()) {
-      return;
+      return true;
     }
     for (var column : surface.values()) {
       limit.poll();
@@ -49,11 +52,22 @@ final class JunctionMarks {
         var approach = meeting.approaches().getFirst();
         int first = JunctionExtensions.start(approach.anchor(), mark);
         apply(surface, approach.road().deck(), mark, first, 1, false);
+        if (!access(surface, approach.road().deck(), mark, first, 1)) {
+          throw JunctionOutline.stop(
+              limit.name(),
+              approach.road().deck().stations().get(first),
+              "Mark "
+                  + mark.name().text()
+                  + " cannot reach both walks. Change its depth or position.");
+        }
       } else {
         for (var arm : arms) {
           if (!mark.entering() || drive(arm.road())) {
             boolean fromRight = (arm.direction() < 0) == (style.driveOn() == 0);
             apply(surface, arm.road(), mark, arm.station(mark.back()), arm.direction(), fromRight);
+            if (!access(surface, arm.road(), mark, arm.station(mark.back()), arm.direction())) {
+              return false;
+            }
           }
         }
       }
@@ -61,6 +75,48 @@ final class JunctionMarks {
     for (var boundary : boundaries) {
       step(surface, boundary);
     }
+    return true;
+  }
+
+  /// A diagonal station may have a curb but no walk on one side. Follow actual opened faces over
+  /// the whole band, counting every walk that the road supplies on those stations.
+  private boolean access(
+      Map<Position, Column> surface, RoadDeck road, Mark mark, int first, int direction) {
+    if (mark.entering() || !drive(road)) {
+      return true;
+    }
+    var walks = new LinkedHashSet<Name>();
+    var open = new LinkedHashMap<Position, Column>();
+    var queue = new ArrayDeque<Position>();
+    for (int i = 0; i < mark.deep(); i++) {
+      int station = first + i * direction;
+      for (var strip : road.stripsAt(station)) {
+        limit.poll();
+        if (strip.use() == Use.WALK && strip.width() > 0) {
+          walks.add(strip.name());
+        }
+      }
+      for (var source : band(road, station)) {
+        limit.poll();
+        var column = surface.get(source.at());
+        if (column.strip().use() == Use.DRIVE) {
+          queue.add(column.at());
+        } else if (column.opened()) {
+          open.put(column.at(), column);
+        }
+      }
+    }
+    while (!walks.isEmpty() && !queue.isEmpty()) {
+      limit.poll();
+      for (var side : JunctionOutline.sides(queue.removeFirst())) {
+        var column = open.remove(side);
+        if (column != null) {
+          walks.remove(column.strip().name());
+          queue.add(side);
+        }
+      }
+    }
+    return walks.isEmpty();
   }
 
   /// A raised crossing contributes a step only if the inside of its band still rises after the last

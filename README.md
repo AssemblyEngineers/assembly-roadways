@@ -188,6 +188,11 @@ walk or edge beyond the lanes on its side at that station. If the side is
 empty, or a mark finds no selected lanes anywhere in its band, change `back`
 to reach a different station.
 
+An all-lane crossing must reach each sidewalk through face-connected, opened
+cells. For an arm the solver can grow the core to reach both walks. For a
+shared band, change its depth or position if it misses a sidewalk. Place
+posts outside the opening and keep the same clearance over its walks and curbs.
+
 With just one road, `std_crosswalk` puts one shared band across the middle
 of the block. The solver counts stations along the walked line, including bends.
 For example, try this on the street `west` alone before adding `lane` and `market`.

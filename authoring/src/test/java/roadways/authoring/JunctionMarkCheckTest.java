@@ -53,6 +53,48 @@ final class JunctionMarkCheckTest {
   }
 
   @Test
+  void rejectsACompleteStationTableThatLacksOneWalkAtTheCrossing() {
+    var center = new Position(0, 0, 0);
+    var name = new Name("crossing");
+    var full =
+        RoadDeck.lay(
+            RoadMembers.road(3, List.of(new Position(-4, 0, 0), new Position(4, 0, 0))),
+            RoadMembers.type(
+                RoadMembers.strip("left", 2, 1),
+                RoadMembers.remainder("lane", 0),
+                RoadMembers.strip("right", 2, 1)));
+    var road =
+        full.tapered(
+            full.columns().stream().filter(c -> !c.at().equals(new Position(0, 0, 1))).toList(),
+            RoadTapers.Profiles.NONE);
+    var line = new Name("line");
+    var mark = new Mark(new Name("crossing"), 1, 1, false, 1, 0, line, 0);
+    var surface = new LinkedHashMap<Position, Column>();
+    for (var source : road.columns()) {
+      var at = source.at();
+      if (Math.abs(at.x()) > 1) {
+        continue;
+      }
+      var column = Column.from(road, source);
+      if (at.x() == 0) {
+        column = column.marked(0, at.z() == 0 ? Optional.of(line) : Optional.empty());
+      }
+      surface.put(at, column);
+    }
+    var outline =
+        new JunctionOutline(
+            name,
+            center,
+            1,
+            List.of(new Arm(road, 3, -1), new Arm(road, 5, 1)),
+            surface,
+            new JunctionStyle(List.of(mark), List.of(), 0));
+    var checker = new JunctionMarkCheck(outline, new JunctionLimit(name, center, () -> false));
+    var failure = assertThrows(RoadDeck.Refusal.class, checker::check);
+    assertEquals("The crossing does not reach every walk on this arm.", failure.getMessage());
+  }
+
+  @Test
   void requiresTheLastLowStepBeforeTheRoadClimbsOutsideTheArm() {
     checkApproach(true);
     var failure = assertThrows(RoadDeck.Refusal.class, () -> checkApproach(false));
