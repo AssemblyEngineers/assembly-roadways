@@ -254,6 +254,11 @@ public final class RoadDeck {
     return radii;
   }
 
+  /// The radii written in a road or plan, one per inner corner.
+  List<Long> innerRadii() {
+    return radii.subList(1, radii.size() - 1);
+  }
+
   /// The station of each corner.
   public List<Integer> cornerStations() {
     return cornerStations;

@@ -61,7 +61,7 @@ record RouteComparison(RouteMeasure straight, Option ground, Option shorter) {
           + selected.failure().getMessage()
           + " "
           + describe(alternative, "The available road is ")
-          + " Change or remove choice and solve again.";
+          + "\nChange or remove choice and solve again.";
     }
     if (!distinct()) {
       return describe(selected.line(), "The road is ");
@@ -70,14 +70,14 @@ record RouteComparison(RouteMeasure straight, Option ground, Option shorter) {
     var second = shorter.line();
     String summary =
         describe(first, description(first, second, true) + ". It is ")
-            + " "
+            + "\n"
             + describe(second, description(second, first, false) + ". It is ");
     if (selected == null) {
       return summary
-          + " Set choice = follow_ground for the first road or choice = favor_shorter for the second, then solve again.";
+          + "\nSet choice = follow_ground for the first road or choice = favor_shorter for the second, then solve again.";
     }
     return summary
-        + (choice == 0 ? " The first road is selected." : " The second road is selected.");
+        + (choice == 0 ? "\nThe first road is selected." : "\nThe second road is selected.");
   }
 
   private static String description(RouteMeasure line, RouteMeasure other, boolean first) {
@@ -114,6 +114,7 @@ record RouteComparison(RouteMeasure straight, Option ground, Option shorter) {
     return first ? "The first road" : "The second road";
   }
 
+  /// Keep the two copyable members together under the figures for their road.
   private static String describe(RouteMeasure line, String opening) {
     return opening
         + line.length()
@@ -124,6 +125,9 @@ record RouteComparison(RouteMeasure straight, Option ground, Option shorter) {
         + " blocks on bridges. "
         + "Its steepest grade is "
         + line.gradeText()
-        + ".";
+        + ".\nline = "
+        + RoadLine.cornerText(line.deck().corners())
+        + "\nradius = "
+        + line.deck().innerRadii();
   }
 }

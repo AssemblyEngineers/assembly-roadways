@@ -349,7 +349,11 @@ class RouteSolverTest {
     assertEquals(new Name("custom"), line.type());
     assertEquals(13, line.width());
     assertEquals(
-        "The road is 224 blocks long, with an estimated 0 blocks in tunnel and 0 blocks on bridges. Its steepest grade is 0.00%.",
+        """
+        The road is 224 blocks long, with an estimated 0 blocks in tunnel and 0 blocks on bridges. Its steepest grade is 0.00%.
+        line = [[0, 65, 0], [224, 65, 0]]
+        radius = []\
+        """,
         result.summary());
     assertFalse(result.summary().contains("choice"));
     assertTrue(result.edits().isEmpty());
@@ -359,7 +363,7 @@ class RouteSolverTest {
   }
 
   @Test
-  void aChosenRoadThatBecomesUnavailableNeedsAnotherDecision() {
+  void aChosenRoadThatBecomesUnavailableNeedsAnotherDecision() throws Exception {
     site.type = RouteFixture.type(6, new Rational(0, 1));
     site.height = (x, z) -> x >= 84 && x <= 140 && Math.abs(z) < 36 ? 90 : 64;
     site.members.put("choice", 1);
@@ -374,7 +378,10 @@ class RouteSolverTest {
     assertTrue(stopped.summary().contains("chosen line is unavailable"), stopped.summary());
     assertTrue(stopped.summary().contains("The available road is "));
     site.members.remove("choice");
-    assertInstanceOf(Solution.class, site.solve());
+    var available = assertInstanceOf(Solution.class, site.solve());
+    var line = PlanWriter.read(available.data()).lines().getFirst();
+    assertEquals(List.of(members(line)), offered(stopped.summary()));
+    assertEquals(List.of(members(line)), offered(available.summary()));
   }
 
   @Test
@@ -393,6 +400,10 @@ class RouteSolverTest {
     var first = PlanWriter.read(ground.data()).lines().getFirst();
     var second = PlanWriter.read(shorter.data()).lines().getFirst();
     assertNotEquals(first.corners(), second.corners());
+    var expected = List.of(members(first), members(second));
+    assertEquals(expected, offered(preview.summary()));
+    assertEquals(expected, offered(ground.summary()));
+    assertEquals(expected, offered(shorter.summary()));
     assertTrue(ground.summary().contains("first road is selected"));
     assertTrue(shorter.summary().contains("second road is selected"));
 
@@ -409,6 +420,23 @@ class RouteSolverTest {
             < 0);
   }
 
+  /// Compare the review with the saved plan independently of the road editor's formatter.
+  private static String members(RoadPlan.Line line) {
+    var corners = line.corners().stream().map(p -> List.of(p.x(), p.y(), p.z())).toList();
+    return "line = " + corners + "\nradius = " + line.radii();
+  }
+
+  private static List<String> offered(String summary) {
+    var rows = summary.lines().toList();
+    var offers = new java.util.ArrayList<String>();
+    for (int i = 0; i < rows.size(); i++) {
+      if (rows.get(i).startsWith("line = ")) {
+        offers.add(rows.get(i) + "\n" + rows.get(i + 1));
+      }
+    }
+    return offers;
+  }
+
   @Test
   void aNegativeDirectionAndIntermediateHeightArePreservedExactly() throws Exception {
     site.members.put(
@@ -417,6 +445,7 @@ class RouteSolverTest {
     site.members.put("choice", 0);
     var result = assertInstanceOf(Solution.class, site.solve());
     var line = PlanWriter.read(result.data()).lines().getFirst();
+    assertEquals(List.of(members(line)), offered(result.summary()));
     var deck =
         RoadDeck.proposed(new Name("ridge"), line.width(), site.type, line.corners(), line.radii());
 

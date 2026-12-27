@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
@@ -33,6 +34,13 @@ record RoadLine(
   private static final Name WIDTH = new Name("width");
   private static final Name MIN_RADIUS = new Name("min_radius");
   private static final Name MAX_GRADE = new Name("max_grade");
+
+  /// Write a road's line value in design order for an edit or a review.
+  static String cornerText(List<Position> corners) {
+    return corners.stream()
+        .map(p -> "[" + p.x() + ", " + p.y() + ", " + p.z() + "]")
+        .collect(Collectors.joining(", ", "[", "]"));
+  }
 
   /// Read the limits even when the road is straight or level. A written zero overrides the type.
   static RoadLine read(Element road, Element type) {

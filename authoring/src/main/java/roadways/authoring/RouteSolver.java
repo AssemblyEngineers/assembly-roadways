@@ -52,8 +52,9 @@ final class RouteSolver implements Solver {
     }
     var deck = selected.line().deck();
     var type = new PlanWriter.Input(request.type.name(), route.digestOf(RouteRequest.TYPE));
-    var inner = deck.radii().subList(1, deck.radii().size() - 1);
-    var line = new RoadPlan.Line(RoadPlan.MAIN, request.width, type.name(), deck.corners(), inner);
+    var line =
+        new RoadPlan.Line(
+            RoadPlan.MAIN, request.width, type.name(), deck.corners(), deck.innerRadii());
     var plan =
         new PlanWriter.Plan(
             route.name(),

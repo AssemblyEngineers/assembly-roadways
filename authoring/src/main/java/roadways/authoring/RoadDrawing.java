@@ -3,7 +3,6 @@ package roadways.authoring;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.stream.Collectors;
 import org.assemblyengine.authoring.api.Edit;
 import org.assemblyengine.authoring.api.GestureInput;
 import org.assemblyengine.authoring.api.HandlePoint;
@@ -141,11 +140,7 @@ final class RoadDrawing implements Session {
 
   private Proposal proposal() {
     var edits = new ArrayList<Edit>();
-    String line =
-        corners.stream()
-            .map(p -> "[" + p.x() + ", " + p.y() + ", " + p.z() + "]")
-            .collect(Collectors.joining(", ", "[", "]"));
-    edits.add(new Edit(RoadTool.LINE, line));
+    edits.add(new Edit(RoadTool.LINE, RoadLine.cornerText(corners)));
     if (writtenRadii || !radii.isEmpty()) {
       edits.add(new Edit(RoadTool.RADIUS, radii.toString()));
     }

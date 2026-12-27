@@ -82,6 +82,31 @@ class Routes(unittest.TestCase):
         self.assertIn("second road is selected", shorter["summary"])
         self.assertNotEqual(payload, solved_payload(self.site, "valley", "solved"))
 
+    def test_review_members_can_be_copied_into_a_road(self):
+        preview = self.solve(stopped=True)
+        rows = preview["summary"].splitlines()
+        lines = [i for i, row in enumerate(rows) if row.startswith("line = ")]
+        self.assertEqual(len(lines), 2)
+
+        # Clear the ground below both decks so this checks the members independently of cut work.
+        self.capture["chunks"] = [
+            terrain.chunk(*chunk["chunk"], lambda x, z: (48, None))
+            for chunk in self.capture["chunks"]
+        ]
+        self.save()
+        for i in lines:
+            members = "\n".join(rows[i:i + 2])
+            self.design.write_text(f"road valley {{\n{members}\ntype = std_street width = 13\n}}\n")
+            self.solve_road("valley")
+
+    def test_two_point_review_accepts_an_empty_radius_list(self):
+        report = self.solve(line="[[16, 65, 96], [48, 65, 96]]")
+        members = "\n".join(report["summary"].splitlines()[-2:])
+        self.assertEqual(members, "line = [[16, 65, 96], [48, 65, 96]]\nradius = []")
+        self.solution.unlink()
+        self.design.write_text(f"road valley {{\n{members}\ntype = std_street width = 13\n}}\n")
+        self.solve_road("valley")
+
     def test_a_named_road_must_reach_the_end_of_the_route(self):
         west = self.site / "west.ae"
         west.write_text("road west { line = [[16, 65, 12], [16, 65, 128]] width = 7 type = std_lane }\n")

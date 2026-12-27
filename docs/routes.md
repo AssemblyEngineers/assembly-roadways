@@ -76,15 +76,29 @@ deck needs clearance.
 
 Run both searches on every solve. Compare the best valid line for each
 preference. When the lines differ in the way they travel or the structures
-they need, give both descriptions in the same order. For example, one search
-over a ridge might give this review.
+they need, give both descriptions in the same order. Under each description,
+show the `line` and `radius` members for that road, even in the first preview.
+For example, a search across a lake can offer a 152-block detour with no
+bridges or an 88-block crossing with 50 blocks on bridges.
 
-* The longer road goes around the hill. It is 260 blocks long, with an
-  estimated 20 blocks in tunnel and 0 blocks on bridges. Its steepest
-  grade is 11.54%.
-* The shorter road goes through the hill. It is 244 blocks long, with an
-  estimated 95 blocks in tunnel and 0 blocks on bridges. Its steepest
-  grade is 6.45%.
+The detour goes around the lake.
+
+```ae
+line = [[72, 66, 140], [64, 67, 132], [40, 67, 108], [40, 67, 84], [56, 65, 68], [72, 67, 52]]
+radius = [0, 24, 24, 0]
+```
+
+The crossing runs straight between the same ends.
+
+```ae
+line = [[72, 66, 140], [72, 67, 52]]
+radius = []
+```
+
+To adjust a line by hand, copy both members into a `road` with the route's
+`type` and `width`. The positions are the fitted corners in travel order.
+There is one radius per inner corner, including zero for a sharp corner.
+A line with just two ends has `radius = []`.
 
 Set `choice = follow_ground` for the first road or `choice = favor_shorter`
 for the second, then solve again.
@@ -102,12 +116,11 @@ The Engine returns one stopped report or one solution. It has no selector
 for competing proposals.
 
 If both searches give the same walked deck and support runs, show one line.
-For example, “The road is 304 blocks long, with an estimated 0 blocks in
-tunnel and 0 blocks on bridges. Its steepest grade is 0.00%.”
 Either choice can use it. If just one preference yields a valid line, offer
 it without requiring a choice. If the written choice is unavailable, stop
-with the reason and the other line's figures. The builder can change or
-remove `choice` and solve again. Never substitute the other line silently.
+with the reason and the other line's figures and members. The builder can
+change or remove `choice` and solve again. Never substitute the other line
+silently.
 If neither works, identify the first unreachable point and the limiting
 condition. A bounded search can fail even where a different line would fit.
 
