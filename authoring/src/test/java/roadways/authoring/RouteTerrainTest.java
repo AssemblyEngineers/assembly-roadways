@@ -22,6 +22,33 @@ class RouteTerrainTest {
   private final RouteFixture site = new RouteFixture();
 
   @Test
+  void buriedWaterAndWaterloggingBothBlockTheFittedDeck() {
+    site.height = (x, z) -> 90;
+    var at = new Position(0, 65, 0);
+    for (var state :
+        List.of(
+            new BlockState("minecraft:water", Map.of()),
+            new BlockState("minecraft:stone_brick_wall", Map.of("waterlogged", "true")))) {
+      site.changed.put(at, state);
+      var stopped =
+          org.junit.jupiter.api.Assertions.assertInstanceOf(
+              org.assemblyengine.authoring.api.Stopped.class, site.solve());
+      assertTrue(stopped.summary().contains("water"), stopped.summary());
+    }
+  }
+
+  @Test
+  void aRaisedOwnedDeckWithoutOriginalGroundStopsTheWholeSolve() {
+    var at = new Position(112, 72, 0);
+    site.changed.put(at, new BlockState("minecraft:gray_concrete", Map.of()));
+    site.builders.put(at, new Builder(new Name("ridge_road"), true));
+    var stopped =
+        org.junit.jupiter.api.Assertions.assertInstanceOf(
+            org.assemblyengine.authoring.api.Stopped.class, site.solve());
+    assertTrue(stopped.summary().contains("ridge_road changed this column"), stopped.summary());
+  }
+
+  @Test
   void aBuiltDeckAndLaterFillUseTheOriginalColumn() throws Exception {
     site.bounds = new Box(new Position(0, -1, -1), new Position(1, 1, 1));
     site.members.put("through", List.of(new Position(0, 0, 0), new Position(1, 0, 0)));

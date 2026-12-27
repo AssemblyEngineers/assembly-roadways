@@ -78,11 +78,15 @@ final class RouteTerrain implements RouteSurface {
     var key = new Position(x, 0, z);
     boolean recorded = ground != null && ground.hasColumn(key);
     var first = catalog == null ? null : catalog.surveys.get(key);
+    var evidence = new ArrayList<Position>();
     int water = NONE;
     int bearing = NONE;
     for (long y = ceiling; y >= floor; y--) {
       var at = new Position(x, y, z);
       BlockState state = original(at, recorded);
+      if (!recorded && !RoadCheck.air(state)) {
+        evidence.add(at);
+      }
       if (RoadCheck.waterLevel(state) != null) {
         water = Math.max(water, (int) y);
       }
@@ -93,7 +97,11 @@ final class RouteTerrain implements RouteSurface {
       }
     }
     if (!recorded) {
-      verifyUnrecorded(key, bearing);
+      int y = bearing == NONE ? floor : bearing;
+      if (y < ceiling) {
+        evidence.add(new Position(x, y + 1L, z));
+      }
+      verifyUnrecorded(evidence);
     }
     if (first != null && (first.height() != bearing || first.water() != (water != NONE))) {
       throw missingOriginal(key, "the first survey and the original column disagree");
@@ -103,13 +111,7 @@ final class RouteTerrain implements RouteSurface {
 
   /// A fitted earthwork can leave a new bearing block or clear the layer immediately above it. A
   /// downstream owner is evidence of a change, never evidence of the earlier state.
-  private void verifyUnrecorded(Position key, int bearing) {
-    int y = bearing == NONE ? floor : bearing;
-    var cells = new ArrayList<Position>();
-    cells.add(new Position(key.x(), y, key.z()));
-    if (y < ceiling) {
-      cells.add(new Position(key.x(), y + 1L, key.z()));
-    }
+  private void verifyUnrecorded(List<Position> cells) {
     var builders = problem.builders(cells);
     for (var cell : cells) {
       var owner = builders.get(cell);
@@ -155,6 +157,12 @@ final class RouteTerrain implements RouteSurface {
     for (long y = low; y <= high; y++) {
       var at = new Position(x, y, z);
       var state = original(at, recorded);
+      if (!recorded && !RoadCheck.air(state) && natural.kindOf(state) == NaturalGround.Kind.NONE) {
+        verifyUnrecorded(List.of(at));
+      }
+      if (RoadCheck.waterLevel(state) != null) {
+        throw new Obstruction(at, "water occupies the deck or clearance");
+      }
       if (blockEntity(at)) {
         throw new Obstruction(at, "a block entity occupies the deck or clearance");
       }

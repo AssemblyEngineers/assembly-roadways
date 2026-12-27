@@ -21,8 +21,15 @@ final class RouteGrid {
   private final RouteWeights weights;
   private int states;
   private int transitions;
+  private final int limit;
 
   RouteGrid(RouteRequest request, RouteSurface terrain, RouteWeights weights) {
+    this(request, terrain, weights, MAX_TRANSITIONS);
+  }
+
+  /// A smaller budget exercises the same refusal without allocating a large site.
+  RouteGrid(RouteRequest request, RouteSurface terrain, RouteWeights weights, int limit) {
+    this.limit = limit;
     this.request = request;
     this.terrain = terrain;
     this.weights = weights;
@@ -195,24 +202,25 @@ final class RouteGrid {
         if (height < low || height > high || Math.abs(finish.y() - height) > remaining * rises) {
           continue;
         }
-        if (++transitions > MAX_TRANSITIONS) {
-          throw request.fail(
-              index, finish, "the search exceeds 67,108,864 transitions. Split the route");
-        }
-        if ((transitions & 1023) == 0) {
-          request.poll();
-        }
         long cost = section.price(y, rise);
-        if (cost >= 0) {
-          int to = state(slot, height, section.heading, rise);
-          improve(section, first, rise, cost, to);
-        }
+        int to = state(slot, height, section.heading, rise);
+        improve(section, first, rise, cost, to);
       }
     }
 
     private void improve(Section section, int first, int rise, long cost, int to) {
       for (int i = first; i < first + stride; i++) {
         if (costs[i] == UNREACHED) {
+          continue;
+        }
+        if (++transitions > limit) {
+          throw request.fail(
+              index, finish, "the search exceeds " + limit + " transitions. Split the route");
+        }
+        if ((transitions & 1023) == 0) {
+          request.poll();
+        }
+        if (cost < 0) {
           continue;
         }
         long candidate = costs[i] + cost;
@@ -239,7 +247,7 @@ final class RouteGrid {
         }
       }
       if (costs[best] == UNREACHED) {
-        throw request.blocked(index, blocked, reason);
+        throw request.blocked(blocked.equals(start) ? index - 1 : index, blocked, reason);
       }
       var points = new ArrayList<Position>();
       for (int layer = steps; layer >= 0; layer--) {
@@ -323,6 +331,9 @@ final class RouteGrid {
         long cost =
             RouteWeights.LENGTH * (run + Math.abs(change)) + weights.climb() * Math.abs(rise);
         int prior = support(0, y);
+        if (prior < 0) {
+          return -1;
+        }
         int last = 0;
         for (int i = 1; i <= run; i++) {
           int height = y + rounded(rise * i, run);

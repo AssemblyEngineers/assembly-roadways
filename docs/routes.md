@@ -87,7 +87,10 @@ binding, checksums, height interval and [ground records](formats.md#saved-roads-
 Use the first survey at a recorded station and the verified original runs
 in a recorded column. Check captured changes against saved evidence and
 ownership where needed. A road's deck, fill or cut must never become a new
-hill or valley. On untouched columns use the capture. Stop on missing or
+hill or valley. On unrecorded columns check ownership of the bearing, the layer immediately
+above it and each observed non-air state above the bearing. A downstream
+owner without a matching original stops the search. On untouched columns
+use the capture. Stop on missing or
 contradictory evidence for changed ground. The pinned Engine has no
 `firstBlocks` query. An owner name alone cannot recover the ground beneath
 an earthwork or a structure outside the recorded columns.
@@ -132,14 +135,19 @@ Fit the longest viable chord from each anchor, with at most three blocks
 of lateral error and 1.25 blocks of height error at intermediate samples.
 Also try keeping the changes in heading and grade. Preserve each `through`
 point as an exact anchor. A turn at such a point must still meet the radius
-limit. Use radius zero for a straight change of grade. Try common turn
+limit. On a right-angle turn between axis-aligned legs, try a diagonal
+through the exact point with rounded approaches on both sides. The
+point itself stays on a straight run. Use radius zero for a straight
+change of grade. Try common turn
 radii 24, 16, 12, 8 and 6 in descending order, skipping values below the
 type minimum. Include the minimum itself, even when it exceeds 24.
 
 Lay the complete [walk and deck](types.md#corners-and-heights) for each fit.
 Check the actual station heights, grades, steps, width, corner radii,
 clearance, water, boundaries and exclusions. Keep the center at least
-two blocks above water and the outer columns above water. Verify that the
+two blocks above water and the outer columns above water.
+Check the actual deck, pin and clearance for water and waterlogging
+even when a rock layer hides a wet cell below the surface. Verify that the
 walk reaches every required x, y, z in order. Reject a bridge wider than 33 blocks.
 Keep the widest passing radius for each fit. Compare the two fits with
 the direct line between successive points when it passes the same checks.
@@ -171,7 +179,7 @@ corner stations, displayed as a percentage rounded to two decimal places.
 
 Bound each solve before allocating. Allow at most 4,096 blocks of total
 horizontal travel between requested points, 8,388,608 grid states across
-the legs per preference, 67,108,864 transition checks per preference,
+the legs per preference, 67,108,864 attempted transitions from individual predecessor states per preference,
 524,288 surveyed columns and 16,777,216 block-state reads. Bound the
 fitted walk to 8,192 stations and the deck to 262,144 columns, within
 the ordinary road and Engine limits. Stop on exhaustion with the point,

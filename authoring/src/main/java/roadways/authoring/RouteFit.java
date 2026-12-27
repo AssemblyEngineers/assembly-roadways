@@ -13,6 +13,7 @@ final class RouteFit {
   private final RouteEndpoints endpoints;
   private final List<Long> radii = new ArrayList<>();
   private RouteRequest.Failure failure;
+  private RouteMeasure rounded;
 
   RouteFit(RouteRequest request, RouteSurface terrain, RouteEndpoints endpoints) {
     this.request = request;
@@ -28,7 +29,11 @@ final class RouteFit {
 
   /// The direct baseline is only eligible when it meets the same limits as a found line.
   RouteMeasure direct() {
-    return fit(request.points);
+    var straight = fit(request.points);
+    if (straight == null && request.radius > 0 && request.points.size() > 2) {
+      rounded = aroundAnchors();
+    }
+    return straight;
   }
 
   RouteRequest.Failure failure() {
@@ -45,7 +50,53 @@ final class RouteFit {
         && chords.cost(weights).multiply(100).compareTo(runs.cost(weights).multiply(101)) <= 0) {
       fitted = chords;
     }
-    return better(fitted, direct, weights);
+    return better(better(fitted, rounded, weights), direct, weights);
+  }
+
+  /// On a right-angle change of direction, pass straight through the exact anchor on the diagonal.
+  /// Round the approach and departure outside the anchor, at the same elevation.
+  private RouteMeasure aroundAnchors() {
+    for (long radius : radii) {
+      if (radius == 0 || radius > request.length / 4) {
+        continue;
+      }
+      var points = new ArrayList<Position>();
+      points.add(request.points.getFirst());
+      for (int i = 1; i < request.points.size() - 1; i++) {
+        var p = request.points.get(i);
+        if (RoadLine.turn(request.points, i)) {
+          approach(points, request.points.get(i - 1), p, request.points.get(i + 1), radius);
+        } else {
+          points.add(p);
+        }
+      }
+      points.add(request.points.getLast());
+      if (points.size() > request.points.size()) {
+        var candidate = fit(points);
+        if (candidate != null) {
+          return candidate;
+        }
+      }
+    }
+    return null;
+  }
+
+  private static void approach(List<Position> points, Position a, Position p, Position b, long d) {
+    long ax = Long.signum(p.x() - a.x());
+    long az = Long.signum(p.z() - a.z());
+    long bx = Long.signum(b.x() - p.x());
+    long bz = Long.signum(b.z() - p.z());
+    if (ax * bx + az * bz != 0
+        || Math.abs(ax) + Math.abs(az) != 1
+        || Math.abs(bx) + Math.abs(bz) != 1) {
+      points.add(p);
+      return;
+    }
+    points.add(new Position(p.x() - 2 * d * ax, p.y(), p.z() - 2 * d * az));
+    points.add(new Position(p.x() - d * (ax + bx), p.y(), p.z() - d * (az + bz)));
+    points.add(p);
+    points.add(new Position(p.x() + d * (ax + bx), p.y(), p.z() + d * (az + bz)));
+    points.add(new Position(p.x() + 2 * d * bx, p.y(), p.z() + 2 * d * bz));
   }
 
   /// Reuse the first candidate on a complete tie, keeping chord fit ahead of runs and direct.
@@ -193,9 +244,9 @@ final class RouteFit {
   }
 
   private void rejected(Position at, String reason) {
-    int closest = 1;
+    int closest = 0;
     long distance = Long.MAX_VALUE;
-    for (int i = 1; i < request.points.size(); i++) {
+    for (int i = 0; i < request.points.size(); i++) {
       var point = request.points.get(i);
       long candidate = Math.abs(point.x() - at.x()) + Math.abs(point.z() - at.z());
       if (candidate < distance) {

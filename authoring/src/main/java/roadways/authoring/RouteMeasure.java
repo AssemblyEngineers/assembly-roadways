@@ -193,11 +193,11 @@ record RouteMeasure(
             edgeFlags++;
           }
         }
-        check(column, low, high);
+        check(column, low, high, ground.water() != RouteSurface.NONE);
       }
     }
 
-    private void check(RoadDeck.Column column, long low, long high) {
+    private void check(RoadDeck.Column column, long low, long high, boolean wetEdge) {
       var at = column.at();
       String reason = request.exclusion(at.x(), low, high, at.z());
       if (reason == null) {
@@ -207,7 +207,10 @@ record RouteMeasure(
         throw new Rejected(at, reason);
       }
       try {
-        terrain.check((int) at.x(), (int) at.z(), (int) low, (int) high);
+        // A flagged wet edge is an estimate for a separate support. Inspect the deck and
+        // clearance, leaving the water beneath it for the carrier check.
+        long occupied = wetEdge ? at.y() : low;
+        terrain.check((int) at.x(), (int) at.z(), (int) occupied, (int) high);
       } catch (RouteTerrain.Obstruction obstruction) {
         throw new Rejected(obstruction.at, obstruction.getMessage());
       }

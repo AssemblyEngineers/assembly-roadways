@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.ByteBuffer;
@@ -23,6 +24,37 @@ import roadways.RoadPlan;
 /// Exercise the actual solver entry point, including previews, checks and repeated solves.
 class RouteSolverTest {
   private final RouteFixture site = new RouteFixture();
+
+  @Test
+  void aRoundedApproachPassesThroughAnExactRightAngleWaypoint() throws Exception {
+    var point = new Position(96, 65, 0);
+    site.members.put("through", List.of(new Position(0, 65, 0), point, new Position(96, 65, 96)));
+    var result = assertInstanceOf(Solution.class, site.solve());
+    var line = PlanWriter.read(result.data()).lines().getFirst();
+    var deck =
+        RoadDeck.proposed(new Name("ridge"), line.width(), site.type, line.corners(), line.radii());
+    assertTrue(deck.stations().contains(point));
+    assertTrue(line.radii().stream().anyMatch(radius -> radius >= 6));
+    assertTrue(line.radii().stream().allMatch(radius -> radius == 0 || radius >= 6));
+  }
+
+  @Test
+  void theFirstBlockedDeckCellNamesPointOne() {
+    site.protections.add(new Box(new Position(0, 65, 0), new Position(0, 65, 0)));
+    var result = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(result.summary().contains("Point 1"), result.summary());
+    assertEquals(0, result.stops().getFirst().subject().orElseThrow().row().orElseThrow());
+  }
+
+  @Test
+  void theTransitionBudgetCountsIncomingStatesSeparately() throws Exception {
+    var problem = site.problem();
+    var request = new RouteRequest(problem, site);
+    var grid = new RouteGrid(request, new RouteTerrain(request, problem), RouteWeights.GROUND, 10);
+    var failure = assertThrows(RouteRequest.Failure.class, grid::search);
+    assertTrue(failure.getMessage().contains("10 transitions"));
+    assertFalse(failure.recoverable);
+  }
 
   @Test
   void aFlatRoadNeedsNoChoiceAndProducesStableBytes() throws Exception {
