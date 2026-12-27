@@ -15,6 +15,14 @@ PACK = Path("packs/vanilla-1.20.1/vanilla-1.20.1.jar")
 MODULES = {"cli", "engine", "extension-api", "authoring", "authoring-api", "world",
            "sync-protocol", "canonical-json", "lsp", "workspace", "serve"}
 
+# These are the APIs declared by each pinned component's own manifest.
+# A new dependency revision needs its own reviewed entry, even if its APIs stay the same.
+COMPONENT_APIS = {
+    ("earthworks", "0.1.4"): ("0.5.25", "0.2.7", "2.0.0"),
+    ("urban_infrastructure", "f2246b8da8f34f1fad064cd7a23a6327b59dea59"):
+        ("0.5.25", "0.2.11", "2.2.0"),
+}
+
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -92,20 +100,25 @@ def validate_sources(engine, studio, infrastructure, pin=PIN):
             raise ValueError(f"Urban Infrastructure disagrees on {key}")
 
 
-def validate_components(earthworks, infrastructure):
+def validate_components(earthworks, infrastructure, pin=PIN):
     """Check each installed component against the API levels of its pinned release."""
-    roadways = json.loads((ROOT / "component.json").read_bytes())
-    versions = [
-        (earthworks, PIN["earthworks"], "0.2.7", "2.0.0"),
-        (infrastructure, infrastructure_version(PIN), roadways["authoring"]["api"], "2.2.0"),
+    components = [
+        (earthworks, "earthworks", pin["earthworks"], pin["earthworks"]),
+        (infrastructure, "urban_infrastructure", pin["urbanInfrastructure"], infrastructure_version(pin)),
     ]
-    for jar, version, authoring, studio in versions:
+    for jar, name, revision, version in components:
+        if (name, revision) not in COMPONENT_APIS:
+            raise ValueError(f"Unknown API levels for {name} at {revision}")
+        extension, authoring, studio = COMPONENT_APIS[name, revision]
         with ZipFile(jar) as archive:
             manifest = archive.read("META-INF/MANIFEST.MF").decode().splitlines()
-            if "Implementation-Version: " + version not in manifest:
+            versions = [line for line in manifest if line.startswith("Implementation-Version:")]
+            if versions != ["Implementation-Version: " + version]:
                 raise ValueError(f"Expected {jar.name} at {version}")
             descriptor = json.loads(archive.read("component.json"))
-            if descriptor["api"] != "0.5.25":
+            if descriptor["id"] != name:
+                raise ValueError(f"Expected component {name} in {jar.name}")
+            if descriptor["api"] != extension:
                 raise ValueError(f"Extension API mismatch in {jar.name}")
             for part, api in (("authoring", authoring), ("studio", studio)):
                 if descriptor[part]["api"] != api:

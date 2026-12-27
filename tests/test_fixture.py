@@ -18,26 +18,35 @@ class Pins(unittest.TestCase):
             earth = Path(folder) / "earthworks.jar"
             urban = Path(folder) / "urban-infrastructure.jar"
 
-            def component(path, version, authoring, studio):
+            def component(path, name, version, extension, authoring, studio):
                 with ZipFile(path, "w") as jar:
                     jar.writestr("META-INF/MANIFEST.MF", f"Implementation-Version: {version}\n")
                     jar.writestr("component.json", json.dumps({
-                        "api": "0.5.25", "authoring": {"api": authoring}, "studio": {"api": studio},
+                        "id": name, "api": extension, "authoring": {"api": authoring}, "studio": {"api": studio},
                     }))
 
-            component(earth, PIN["earthworks"], "0.2.7", "2.0.0")
-            component(urban, infrastructure_version(PIN), "0.2.11", "2.2.0")
+            earth_pin = ("earthworks", PIN["earthworks"], "0.5.25", "0.2.7", "2.0.0")
+            urban_pin = ("urban_infrastructure", infrastructure_version(PIN), "0.5.25", "0.2.11", "2.2.0")
+            component(earth, *earth_pin)
+            component(urban, *urban_pin)
             validate_components(earth, urban)
-            component(urban, infrastructure_version(PIN), "0.2.11", "2.1.0")
-            with self.assertRaisesRegex(ValueError, "studio API mismatch in urban-infrastructure"):
-                validate_components(earth, urban)
-            component(urban, infrastructure_version(PIN), "0.2.10", "2.2.0")
-            with self.assertRaisesRegex(ValueError, "authoring API mismatch in urban-infrastructure"):
-                validate_components(earth, urban)
-            component(urban, infrastructure_version(PIN), "0.2.11", "2.2.0")
-            component(earth, PIN["earthworks"], "0.2.11", "2.0.0")
-            with self.assertRaisesRegex(ValueError, "authoring API mismatch in earthworks"):
-                validate_components(earth, urban)
+            for path, pinned in ((earth, earth_pin), (urban, urban_pin)):
+                for index, field in enumerate(("Expected component", "Expected", "Extension API",
+                                               "authoring API", "studio API")):
+                    with self.subTest(path=path, field=field):
+                        wrong = list(pinned)
+                        wrong[index] = ("other", "0.0.0", "0.5.26", "0.2.12", "2.2.1")[index]
+                        component(path, *wrong)
+                        with self.assertRaisesRegex(ValueError, field):
+                            validate_components(earth, urban)
+                component(path, *pinned)
+
+            # The staged artifact name uses only eight characters. Require the full source pin.
+            other = PIN["urbanInfrastructure"][:8] + "0" * 32
+            with self.assertRaisesRegex(ValueError, "Unknown API levels for urban_infrastructure"):
+                validate_components(earth, urban, {**PIN, "urbanInfrastructure": other})
+            with self.assertRaisesRegex(ValueError, "Unknown API levels for earthworks"):
+                validate_components(earth, urban, {**PIN, "earthworks": "0.1.5"})
 
     def test_installation_detects_changed_and_unlisted_jars(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -6,15 +6,14 @@ import sys
 
 from capture import planned_cells
 from fixture_java import fixture_runtime
-from roads import LEGACY_FILES, Roads
-from runtime import PIN, sha, validate_runtime
+from roads import LEGACY_ENGINE, LEGACY_FILES, LEGACY_PACK, Roads
+from runtime import sha, validate_runtime
 
 REVISION = "4a1b594c50ad20bc9c273be2881e6cf8166a50cd"
-ENGINE = "f8a2aaee2e65e1613f35838e6cf8bea31e39b045"
 
 
 def archive(runtime, fixture, output):
-    pack = validate_runtime(runtime, {**PIN, "revision": ENGINE})
+    pack = validate_runtime(runtime, {"revision": LEGACY_ENGINE, "vanillaSha256": LEGACY_PACK})
     lock = json.loads((fixture / "ae.lock").read_bytes())
     for name, digest in lock["components"].items():
         jar = fixture / ".ae/components" / (digest[7:] + ".jar")
@@ -42,7 +41,7 @@ def archive(runtime, fixture, output):
             detail, _, host, _, _ = case.payloads("lake_walk")
             if not detail.startswith(b"AERD\x02\0\0\0\x06") or not host.startswith(b"AEUI\x04"):
                 raise ValueError("Expected the old road detail and host")
-            proof = {"revision": REVISION, "engine": ENGINE, "lock": lock, "kit": kit,
+            proof = {"revision": REVISION, "engine": LEGACY_ENGINE, "lock": lock, "kit": kit,
                      "built": case.snapshot}
             output.mkdir(parents=True)
             for relative in LEGACY_FILES:

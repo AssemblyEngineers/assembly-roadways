@@ -17,10 +17,12 @@ from capture import planned_cells, repack, save, save_capture
 from fixture import build_snapshot
 from gate_engine import accept_offer
 from proof import terrain
-from runtime import ROOT, sha
+from runtime import PIN, ROOT, sha
 
 
 LEGACY = ROOT / "docs/fixtures/v4/road"
+LEGACY_ENGINE = "f8a2aaee2e65e1613f35838e6cf8bea31e39b045"
+LEGACY_PACK = "6e8ff446edd5e4865a86b431d252c118888e618480ece42beeefbd1a28fc579d"
 LEGACY_FILES = (
     "data/solved/lake_walk.detail", "data/solved/lake_walk.formation", "data/solved/lake_walk.solved",
     "data/stores/roadways/ground.aer", "data/stores/roadways/ground.aeground",
@@ -224,8 +226,10 @@ class Roads(unittest.TestCase):
         for name, digest in lock["components"].items():
             jar = self.site / ".ae/components" / (digest[7:] + ".jar")
             self.assertEqual(digest, "sha256:" + sha(jar), name)
-        for name in ("earthworks", "vanilla_1_20_1"):
-            self.assertEqual(lock["components"][name], old["lock"]["components"][name])
+        self.assertEqual(old["engine"], LEGACY_ENGINE)
+        self.assertEqual(old["lock"]["components"]["vanilla_1_20_1"], "sha256:" + LEGACY_PACK)
+        self.assertEqual(lock["components"]["vanilla_1_20_1"], "sha256:" + PIN["vanillaSha256"])
+        self.assertEqual(lock["components"]["earthworks"], old["lock"]["components"]["earthworks"])
         for name in ("roadways", "urban_infrastructure"):
             self.assertNotEqual(lock["components"][name], old["lock"]["components"][name])
         library = self.site / ".ae/libraries" / lock["libraries"]["roadways"][7:]
@@ -2550,6 +2554,70 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                     self.assertEqual(cells[at][2], (target, {}))
                 if name == keeper:
                     self.assertEqual(claims[at], (0, ("minecraft:tall_grass", {"half": half})))
+
+    def test_sidewalk_restores_snow_and_its_grass(self):
+        """A raised walk replaces both cells in one plan and holds both original states."""
+        registry = terrain.registry()
+        # Use the vanilla 1.20.1 registry traits, including the support below a snow layer.
+        layers = [str(n) for n in range(1, 9)]
+        registry["blocks"]["minecraft:snow"] = {
+            "mod": "minecraft",
+            "states": {"default": {"layers": "1"}, "properties": {"layers": layers}},
+            "traits": {
+                "block_entity": False, "replaceable": True,
+                "support": [{"direction": "down", "when": {}}],
+                "sturdy": [
+                    {"faces": ["down"], "when": {"layers": n}} for n in layers[:-1]
+                ] + [{"faces": ["down", "up", "north", "south", "west", "east"],
+                      "when": {"layers": "8"}}],
+            },
+        }
+        original = self.capture()
+        grass, snow = (36, 64, 34), (36, 65, 34)
+        put(original, grass, "grass_block", snowy="true")
+        put(original, snow, "snow", layers="1")
+        self.registry, self.snapshot = save_capture(self.site, registry, original)
+        self.road([[16, 64, 40], [44, 64, 40]], 15, "std_street")
+        expected = {grass: ("minecraft:grass_block", {"snowy": "true"}),
+                    snow: ("minecraft:snow", {"layers": "1"})}
+        paving = {"block": "minecraft:smooth_stone", "properties": {}}
+
+        def check_claims(holding):
+            cells, claims = handover(self.payloads("lane")[0], allow_removed=bool(holding))
+            for at, state in expected.items():
+                self.assertEqual(claims[at], (holding, state))
+                self.assertEqual(cells[at][2], state if holding else ("minecraft:smooth_stone", {}))
+
+        def build(before, after):
+            plan = self.plan()
+            changes = [cell for cell in planned_cells(plan) if tuple(cell["at"]) in expected]
+            self.assertEqual([tuple(cell["at"]) for cell in changes], [grass, snow])
+            for cell in changes:
+                at = tuple(cell["at"])
+                self.assertEqual(cell["kind"], "write")
+                self.assertEqual(cell["from"], before(at))
+                self.assertEqual(cell["to"], after(at))
+            self.build(plan)
+            capture = self.capture()
+            for at in expected:
+                self.assertEqual(read(capture, at), after(at))
+            check = run(self.ae, self.site, "index", "diff", "--snapshot", self.snapshot)[-1]
+            self.assertEqual(check["verdict"], "agrees", check)
+
+        self.solve()
+        check_claims(0)
+        build(lambda at: read(original, at), lambda at: paving)
+        self.solve()
+        check_claims(0)
+        self.settled(["lane"])
+
+        self.road([], 15, "std_street", extra="remove = yes")
+        self.stale(["lane"])
+        check_claims(1)
+        build(lambda at: paving, lambda at: read(original, at))
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+        self.solve()
+        self.settled(["lane"])
 
     def test_flat_lane_holds_a_pair_above_its_deck(self):
         original = self.planted_lane()
