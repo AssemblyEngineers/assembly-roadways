@@ -24,10 +24,11 @@ def fixture_suites():
     from marked import Marked
     from roads import Roads
     from roundabouts import Roundabouts
+    from routes import Routes
     from tapers import Tapers
 
     return {Roads: None, Tapers: None, Junctions: None, Marked: "junctions",
-            Roundabouts: "roundabouts", Grid: None}
+            Roundabouts: "roundabouts", Grid: None, Routes: None}
 
 
 def cases(suite):

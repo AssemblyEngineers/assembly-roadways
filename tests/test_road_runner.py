@@ -23,6 +23,7 @@ import marked
 import roads
 from road_runner import RoadLoader, RoadRunner, cases, fixture_suites, run, run_fixtures, split
 import roundabouts
+import routes
 import tapers
 
 
@@ -183,6 +184,7 @@ class Selection(unittest.TestCase):
             (marked, marked.Marked, "test_marked_"),
             (roundabouts, roundabouts.Roundabouts, "test_roundabout_"),
             (grid, grid.Grid, "test_"),
+            (routes, routes.Routes, "test_"),
         )
         full = []
         for module, cls, prefix in standalone:
@@ -243,10 +245,13 @@ class Selection(unittest.TestCase):
 
     def test_pooled_aliases_and_class_selection(self):
         loader = RoadLoader(suites=fixture_suites())
-        case = roads.Roads("test_partial_capture")
-        for name in ("test_partial_capture", "Roads.test_partial_capture",
-                     "roads.Roads.test_partial_capture", "__main__.Roads.test_partial_capture"):
-            self.assertEqual(list(cases(loader.loadTestsFromName(name))), [case])
+        for cls, method in ((roads.Roads, "test_partial_capture"), (routes.Routes, "test_review_and_repeat")):
+            case = cls(method)
+            short = f"{cls.__name__}.{method}"
+            for name in (method, short, case.id(), "__main__." + short):
+                self.assertEqual(list(cases(loader.loadTestsFromName(name))), [case])
+        self.assertEqual(list(cases(loader.loadTestsFromName("Routes"))),
+                         list(cases(loader.loadTestsFromTestCase(routes.Routes))))
         self.assertEqual(list(cases(loader.loadTestsFromName("roundabouts.Roundabouts"))),
                          list(cases(loader.loadTestsFromTestCase(roundabouts.Roundabouts))))
         with self.assertRaisesRegex(ValueError, "Unknown.*test_marked_library"):

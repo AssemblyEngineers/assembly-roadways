@@ -8,7 +8,6 @@ import unittest
 
 from ae import ROAD_MEMBERS, ROAD_STORE, accept, run, solved_payload
 from capture import planned_cells, save_capture
-from fixture_java import fixture_runtime
 from proof import terrain
 from roads import columns, handover
 
@@ -502,6 +501,6 @@ road_type border {{
 
 
 if __name__ == "__main__":
-    runtime, Routes.fixture = (Path(arg).resolve() for arg in sys.argv[1:3])
-    with fixture_runtime(runtime) as Routes.runtime:
-        unittest.main(argv=[sys.argv[0], *sys.argv[3:]])
+    from road_runner import run_fixtures
+
+    run_fixtures(sys.argv, "routes")

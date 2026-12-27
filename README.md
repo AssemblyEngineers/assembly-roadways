@@ -744,9 +744,9 @@ setting no cells. A high pass without earthwork gives `AE4091` on the unsupporte
 upper road. The task runs during `check`.
 
 With no selection, `roadTest` and `check` run roads, tapers, junctions, marked
-junctions, roundabouts and grids in one worker pool. Each suite runs the methods
-declared on its own test class. The five individual tasks below remain available
-for local runs. Use `-x roadTest` to omit all six suites from `check`.
+junctions, roundabouts, grids and routes in one worker pool. Each suite runs the
+methods declared on its own test class. The six individual tasks below remain
+available for local runs. Use `-x roadTest` to omit all seven suites from `check`.
 To reproduce the two Verify road jobs separately, run
 
 ```sh
@@ -780,7 +780,7 @@ For example, run two cases in order with
   -ProadTests=Roads.test_partial_capture,Roads.test_repeat_lowered_road_before_apply
 ```
 
-The offline fixture, road, taper, junction, grid and terrain checks use a
+The offline fixture, road, taper, junction, grid, route and terrain checks use a
 temporary copy of the Engine launcher. After clearing inherited Java options
 and the classpath, it sets `-XX:TieredStopAtLevel=1` for short-lived CLI processes
 and solver workers.
@@ -861,6 +861,11 @@ solved columns and placed parts.
 Run `./gradlew --max-workers=4 gridTest` to survey and build a six by six street
 grid on level and rolling terrain. It checks all 36 crossings in each offline
 capture and the result of bending, deleting and restyling streets before building.
+
+Run `./gradlew --max-workers=4 routeTest` to review and plan routes in private
+offline sites. The cases check route choices, protected ground and the drive
+and walk connections to named roads. Use `-ProadTests=Routes` with `roadTest`
+to run the same cases in the shared worker pool.
 
 The helper `build_snapshot` in `tests/fixture.py` takes the runtime, private fixture site,
 original snapshot id and an unblocked, unstaged plan with writes. It returns the new

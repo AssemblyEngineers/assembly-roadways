@@ -53,7 +53,7 @@ tasks.register('fixtureTests', Exec) {
 }
 tasks.register('roadTest', Exec) {
     group = 'verification'
-    description = 'Check roads, tapers, junctions, marked junctions, roundabouts and grids in private offline sites.'
+    description = 'Check roads, tapers, junctions, marked junctions, roundabouts, grids and routes in private offline sites.'
     dependsOn 'fixtureSite'
     commandLine python + ['tests/roads.py', runtime, site.get().asFile]
     def workers = providers.gradleProperty('roadWorkers').getOrElse('2').toInteger()
@@ -114,5 +114,5 @@ tasks.register('roundaboutTest', Exec) {
                           layout.buildDirectory.dir('roundabouts').get().asFile]
 }
 tasks.check {
-    dependsOn 'fixtureTests', 'fixtureTest', 'roadTest', 'routeTest'
+    dependsOn 'fixtureTests', 'fixtureTest', 'roadTest'
 }
