@@ -61,7 +61,11 @@ final class JunctionOutlineConnection {
       var first = travel.iterator().next();
       var connected = reach(first);
       if (connected.isEmpty()) {
-        throw failure(first, "The travel surface at " + first + " cannot reach any arm.");
+        throw failure(
+            first,
+            "The travel surface at "
+                + RoadDeck.Refusal.coordinates(first)
+                + " cannot reach any arm.");
       }
       for (var arm : connected) {
         connections.computeIfAbsent(arm, _ -> new HashSet<>()).addAll(connected);
@@ -123,7 +127,7 @@ final class JunctionOutlineConnection {
             "The travel surface on road "
                 + arm.road().name().text()
                 + " is cut off at "
-                + at
+                + RoadDeck.Refusal.coordinates(at)
                 + ".");
       }
     }

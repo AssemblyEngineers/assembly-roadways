@@ -234,7 +234,7 @@ final class RoadHistory {
             && !catalog.entries.containsKey(above)
             && RoadHandover.plantPair(upper.predecessor(), lower.predecessor()),
         "Cannot verify both halves of the earlier plant clear at "
-            + coordinates(at)
+            + Refusal.coordinates(at)
             + ". Check the saved roads and ground record.");
     if (lower.predecessor().equals(captured(at)) && upper.predecessor().equals(captured(above))) {
       return false;
@@ -270,7 +270,7 @@ final class RoadHistory {
             && !problem.builders(positions).containsKey(at)
             && cell.target().equals(captured(at)),
         "Cannot verify the earlier plant clear at "
-            + coordinates(at)
+            + Refusal.coordinates(at)
             + ". Check the capture, receipts and ground record.");
   }
 
@@ -336,7 +336,7 @@ final class RoadHistory {
               "Road "
                   + builder.text()
                   + " is missing at "
-                  + observation.getKey()
+                  + Refusal.coordinates(observation.getKey())
                   + ". Restore the element and complete the handover first.");
           return true;
         });
@@ -414,7 +414,13 @@ final class RoadHistory {
       throw new Refusal(
           new StopSubject(road.name(), new Name(junction ? "at" : "line")),
           at,
-          "The capture misses " + at + " for " + kind() + " " + road.name().text() + ".");
+          "The capture misses "
+              + Refusal.coordinates(at)
+              + " for "
+              + kind()
+              + " "
+              + road.name().text()
+              + ".");
     }
   }
 
@@ -583,7 +589,11 @@ final class RoadHistory {
       var writer = unclaimedClears.get(at);
       if (writer != null) {
         throw new IllegalArgumentException(
-            "Solve " + writer + " first to check its earlier clear at " + coordinates(at) + ".");
+            "Solve "
+                + writer
+                + " first to check its earlier clear at "
+                + Refusal.coordinates(at)
+                + ".");
       }
       if (entry != null
           && !entry.keeper().equals(road.name())
@@ -607,10 +617,6 @@ final class RoadHistory {
             : Optional.of(ground.subset(selection, true).encode(catalog.anchor));
     selected = history(catalog.anchor, bytes);
     return selected;
-  }
-
-  private static String coordinates(Position at) {
-    return "(" + at.x() + ", " + at.y() + ", " + at.z() + ")";
   }
 
   /// Discard a finished attempt before clearing additional stranded vegetation. Reopen the accepted
@@ -757,7 +763,11 @@ final class RoadHistory {
     if (handover != null) {
       require(
           prior.keeper().equals(road.name()),
-          "Solve " + prior.keeper().text() + " first to release the old ground at " + at + ".");
+          "Solve "
+              + prior.keeper().text()
+              + " first to release the old ground at "
+              + Refusal.coordinates(at)
+              + ".");
       var witness = handover.witnesses().remove(at);
       if (restorations.containsKey(at)
           && (original.equals(new BlockState("minecraft:air", Map.of()))

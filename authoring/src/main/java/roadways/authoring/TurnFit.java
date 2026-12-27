@@ -170,7 +170,7 @@ record TurnFit(TurnMove move, int source, int target, RoadDeck deck, int leave, 
                 + " at the same level. Separating the decks along an axis needs "
                 + separation(other.deck)
                 + " blocks at "
-                + column.at()
+                + RoadDeck.Refusal.coordinates(column.at())
                 + ".");
       }
       boolean above = move.level() > other.move.level();
@@ -186,7 +186,7 @@ record TurnFit(TurnMove move, int source, int target, RoadDeck deck, int leave, 
                 + ". The upper turn needs "
                 + missing
                 + (missing == 1 ? " more block of height at " : " more blocks of height at ")
-                + column.at()
+                + RoadDeck.Refusal.coordinates(column.at())
                 + ".");
       }
       clear(move, column, peer, limits.clearance(), deck.name(), other.deck.name());
@@ -231,7 +231,7 @@ record TurnFit(TurnMove move, int source, int target, RoadDeck deck, int leave, 
               + " and "
               + second.text()
               + " at "
-              + high.at()
+              + RoadDeck.Refusal.coordinates(high.at())
               + ".");
     }
   }

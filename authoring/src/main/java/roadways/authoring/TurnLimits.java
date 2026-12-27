@@ -52,7 +52,13 @@ record TurnLimits(Element type, long width, int clearance, Box site, long radius
                 outside(at.z(), site.min().z(), site.max().z()),
                 outside(at.y(), site.min().y(), site.max().y())));
     if (missing > 0) {
-      throw move.stop(at, "needs " + missing + " more blocks inside the site at " + at + ".");
+      throw move.stop(
+          at,
+          "needs "
+              + missing
+              + " more blocks inside the site at "
+              + RoadDeck.Refusal.coordinates(at)
+              + ".");
     }
   }
 

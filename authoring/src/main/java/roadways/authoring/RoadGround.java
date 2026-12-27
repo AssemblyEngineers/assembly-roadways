@@ -204,7 +204,7 @@ final class RoadGround {
                 + " would hang "
                 + reason(support)
                 + " at "
-                + at
+                + Refusal.coordinates(at)
                 + ". Move the meeting or change its standing limits.");
       }
       stations.put(at, found);
@@ -286,7 +286,7 @@ final class RoadGround {
               + " inside its taper. Move the "
               + (corner == 0 ? "first" : "last")
               + " end at "
-              + point
+              + Refusal.coordinates(point)
               + " so the taper stands on the ground.");
     }
     if (support != 3 && deck.width() > 33) {

@@ -495,7 +495,7 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
               + " needs room over "
               + low.deck.name().text()
               + " at "
-              + own.at()
+              + Refusal.coordinates(own.at())
               + ". Raise "
               + high.deck.name().text()
               + " by "

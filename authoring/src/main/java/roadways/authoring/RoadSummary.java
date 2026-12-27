@@ -18,7 +18,7 @@ final class RoadSummary {
         new StringBuilder("Junction ")
             .append(name.text())
             .append(". Meeting at ")
-            .append(outline.center())
+            .append(RoadDeck.Refusal.coordinates(outline.center()))
             .append(". Core radius ")
             .append(blocks(outline.radius()))
             .append(". Arms ")

@@ -628,7 +628,11 @@ record RoadLine(
     return new Refusal(
         new StopSubject(road, LINE),
         between(from, to),
-        "The line cannot keep steps to one block between " + from + " and " + to + ".");
+        "The line cannot keep steps to one block between "
+            + Refusal.coordinates(from)
+            + " and "
+            + Refusal.coordinates(to)
+            + ".");
   }
 
   /// The extent of the written line for a failure involving the whole deck.

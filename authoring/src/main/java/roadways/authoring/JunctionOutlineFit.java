@@ -112,7 +112,7 @@ final class JunctionOutlineFit {
               "The ring cuts into the extension of road "
                   + arm.road().name().text()
                   + " at "
-                  + column.at()
+                  + RoadDeck.Refusal.coordinates(column.at())
                   + ".");
         }
       }
@@ -278,7 +278,7 @@ final class JunctionOutlineFit {
             + " "
             + reason
             + " at "
-            + at
+            + RoadDeck.Refusal.coordinates(at)
             + " for junction "
             + junction.text()
             + ".");
@@ -352,7 +352,10 @@ final class JunctionOutlineFit {
   /// changes as soon as one misses the core. Do not charge an oversized trial to the final answer.
   private boolean fits(Position at, long radius, Map<RoadDeck, Interval> intervals) {
     if (!JunctionOutline.inside(site, at)) {
-      throw JunctionOutline.stop(junction, at, "A rounded corner leaves the site at " + at + ".");
+      throw JunctionOutline.stop(
+          junction,
+          at,
+          "A rounded corner leaves the site at " + RoadDeck.Refusal.coordinates(at) + ".");
     }
     if (!inside(at, radius) || !free(at, intervals)) {
       return false;
@@ -439,7 +442,9 @@ final class JunctionOutlineFit {
       checkStep(column, surface);
       if (layout != null && layout.lane(at) && surface.get(at).top() != center.y()) {
         throw JunctionOutline.stop(
-            junction, at, "The circulating lane must stay flush at " + at + ".");
+            junction,
+            at,
+            "The circulating lane must stay flush at " + RoadDeck.Refusal.coordinates(at) + ".");
       }
       if (surface.get(at).top() > site.max().y()) {
         throw fail(column.road(), at, "raises a step outside the site");

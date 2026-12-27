@@ -326,7 +326,7 @@ final class JunctionOutline {
                     + " and "
                     + name.text()
                     + " touch at "
-                    + at
+                    + Refusal.coordinates(at)
                     + ". Move them apart or design one meeting.");
           }
         }
@@ -361,7 +361,7 @@ final class JunctionOutline {
                     + " meets junction "
                     + name.text()
                     + " at "
-                    + at
+                    + Refusal.coordinates(at)
                     + ". Add it to roads or move it away.");
           }
         } else if (own != null) {
@@ -389,7 +389,7 @@ final class JunctionOutline {
               + " and junction "
               + name.text()
               + " need clearance at "
-              + own.at()
+              + Refusal.coordinates(own.at())
               + ". Raise "
               + high
               + " by "

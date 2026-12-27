@@ -238,7 +238,8 @@ final class JunctionRingLayout {
     if (mouths.putIfAbsent(at, arm) != null
         || JunctionOutline.sides(at).stream()
             .anyMatch(side -> mouths.containsKey(side) && !mouths.get(side).equals(arm))) {
-      throw new NoFit("The ring mouths overlap or touch at " + at + ".");
+      throw new NoFit(
+          "The ring mouths overlap or touch at " + RoadDeck.Refusal.coordinates(at) + ".");
     }
   }
 

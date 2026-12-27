@@ -68,7 +68,7 @@ final class JunctionFittings {
             "Part "
                 + request.name().text()
                 + " has an occupied or out-of-bounds origin at "
-                + at
+                + RoadDeck.Refusal.coordinates(at)
                 + ".");
       }
     }

@@ -213,7 +213,7 @@ final class RoadSolver implements Solver {
             new StopSubject(deck.name(), new Name("line")),
             at,
             "The road needs a pin below its deck and a column within the host range at "
-                + at
+                + RoadDeck.Refusal.coordinates(at)
                 + ".");
       }
       cells += top - at.y() + 1;

@@ -53,7 +53,7 @@ public final class RoadDeck {
       stop = new Stop(reason, place, subject);
     }
 
-    /// Show the location in design order in the reason accompanying a stop.
+    /// Show the location in design order in a summary or stop reason.
     static String coordinates(Position at) {
       return "(" + at.x() + ", " + at.y() + ", " + at.z() + ")";
     }
@@ -333,7 +333,11 @@ public final class RoadDeck {
         throw new Refusal(
             new StopSubject(name, LINE, i),
             corner,
-            "Corner " + (i + 1) + " of line is outside the site at " + corner + ".");
+            "Corner "
+                + (i + 1)
+                + " of line is outside the site at "
+                + Refusal.coordinates(corner)
+                + ".");
       }
     }
     // A short diagonal can fit its cells inside a site narrower than its declared width.
@@ -351,7 +355,7 @@ public final class RoadDeck {
         throw new Refusal(
             new StopSubject(name, WIDTH),
             at,
-            "The deck at width " + width + " leaves the site at " + at + ".");
+            "The deck at width " + width + " leaves the site at " + Refusal.coordinates(at) + ".");
       }
       Position paint = new Position(at.x(), at.y() + column.strip().up(), at.z());
       if (!inside(site, paint)) {
@@ -361,7 +365,7 @@ public final class RoadDeck {
             "The strip "
                 + column.strip().name().text()
                 + " rises outside the site at "
-                + paint
+                + Refusal.coordinates(paint)
                 + ".");
       }
       if (column.step().isPresent() && !inside(site, column.step().get())) {
@@ -369,7 +373,7 @@ public final class RoadDeck {
         throw new Refusal(
             new StopSubject(typeName, STEP),
             step,
-            "The step role leaves the site at " + step + ".");
+            "The step role leaves the site at " + Refusal.coordinates(step) + ".");
       }
     }
   }
@@ -476,9 +480,9 @@ public final class RoadDeck {
               + other.name().text()
               + " makes a lane step of more than one block "
               + "between "
-              + at
+              + Refusal.coordinates(at)
               + " and "
-              + beside
+              + Refusal.coordinates(beside)
               + ".");
     }
     return raise + rise;
@@ -499,7 +503,7 @@ public final class RoadDeck {
           "The strip "
               + strip.name().text()
               + " and its step exceed the height range at "
-              + at
+              + Refusal.coordinates(at)
               + ".");
     }
   }

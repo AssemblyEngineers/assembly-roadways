@@ -657,7 +657,9 @@ final class GroundCatalog {
     }
     require(
         pending.values().stream().noneMatch(rows -> rows.containsKey(at)),
-        "A road still lists " + at + ". Solve the former writer before releasing it.");
+        "A road still lists "
+            + RoadDeck.Refusal.coordinates(at)
+            + ". Solve the former writer before releasing it.");
     entries.remove(at);
     observed.remove(at);
   }

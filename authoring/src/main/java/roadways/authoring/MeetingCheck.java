@@ -479,7 +479,7 @@ final class MeetingCheck {
                 + " to clear the railing of "
                 + lower.road().text()
                 + " at "
-                + rail
+                + RoadDeck.Refusal.coordinates(rail)
                 + ".");
       }
       long needed = lowerTop.y() + clear + 1 - upper.base().y();

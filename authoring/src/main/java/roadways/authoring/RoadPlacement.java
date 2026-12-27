@@ -62,7 +62,11 @@ record RoadPlacement(
           || block.part().isEmpty()
           || block.state().block().equals("minecraft:air")) {
         throw new IllegalArgumentException(
-            "The role " + entry.getValue().tag() + " must lay a block at " + entry.getKey() + ".");
+            "The role "
+                + entry.getValue().tag()
+                + " must lay a block at "
+                + RoadDeck.Refusal.coordinates(entry.getKey())
+                + ".");
       }
       states.put(entry.getKey(), block.state());
     }

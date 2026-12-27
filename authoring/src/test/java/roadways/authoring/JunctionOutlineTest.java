@@ -317,7 +317,10 @@ final class JunctionOutlineTest {
             () ->
                 JunctionOutline.lay(
                     CROSSING, CENTER, names, 4, List.of(east, south, unnamed), SITE, 4));
-    assertTrue(close.getMessage().contains("unnamed"));
+    assertEquals(
+        "Road unnamed meets junction meeting at (7, 64, -10). Add it to roads or move it away.",
+        close.stop().reason());
+    assertEquals(at(7, -10), close.stop().box().min());
 
     var outline =
         JunctionOutline.lay(CROSSING, CENTER, names, 4, List.of(high, east, south), SITE, 4);

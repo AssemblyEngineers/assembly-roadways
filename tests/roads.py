@@ -296,15 +296,31 @@ class Roads(unittest.TestCase):
             reads = cells
         return reads
 
+    def test_junction_summary(self):
+        self.road([[16, 65, 40], [78, 65, 40]], 13, "std_street", name="west")
+        self.road([[40, 65, 12], [40, 65, 78]], 13, "std_street")
+        (self.site / "corners.ae").write_text("junction_type rounded { corner = 4 }\n")
+        (self.site / "meeting.ae").write_text(
+            "junction meeting { roads = [west, lane] at = [40, 65, 40] type = rounded }\n")
+        summary = self.stale(["lane", "west", "meeting"])["meeting"]
+        self.assertTrue(summary.startswith(
+            "Junction meeting. Meeting at (40, 65, 40). Core radius 10 blocks. Arms 4."), summary)
+        self.assertNotIn("Position[", summary)
+
+    def test_deck_outside_site(self):
+        self.road([[12, 65, 2], [25, 65, 2]])
+        self.assertEqual("The deck at width 7 leaves the site at (12, 65, -1).", self.solve(stop=True))
+
     def test_partial_capture(self):
         capture = self.capture()
         capture["box"].update(cx=0, count_x=1)
         capture["chunks"] = [c for c in capture["chunks"] if c["chunk"][0] == 0]
         self.save(capture)
-        for x in (15, 16):
+        for x, missing_y in ((15, 65), (16, 120)):
             with self.subTest(x=x):
                 self.road([[x, 65, 16], [x, 65, 39]])
-                self.assertIn("capture misses Position[x=16", self.solve(stop=True))
+                self.assertEqual(f"The capture misses (16, {missing_y}, 16) for road lane.",
+                                 self.solve(stop=True))
 
     def test_partial_capture_may_miss_a_disjoint_road_but_not_a_withdrawal(self):
         self.road([[12, 65, 12], [25, 65, 12]])
@@ -318,7 +334,7 @@ class Roads(unittest.TestCase):
         self.solve("west")
         self.assertEqual(self.payloads("west"), before)
         self.road([], extra="remove = yes")
-        self.assertIn("capture misses Position[x=12, y=65, z=9]", self.solve(stop=True))
+        self.assertEqual("The capture misses (12, 65, 9) for road lane.", self.solve(stop=True))
         self.assertEqual(self.payloads("west"), before)
 
     def test_handwritten_bridge(self):
@@ -1845,7 +1861,8 @@ class Roads(unittest.TestCase):
                                 self.solve("high")
                             stop = self.solve("low", stop=True)
                             self.assertIn("Raise high by 1 block to clear the railing of low", stop)
-                            self.assertIn(f"y={rail_y}", stop)
+                            self.assertIn(f", {rail_y}, ", stop)
+                            self.assertNotIn("Position[", stop)
                             continue
                         for name in order + order:
                             self.solve(name)
@@ -4920,7 +4937,9 @@ road_type narrow {
         put(capture, (15, 66, 12), "tall_grass", half="upper")
         self.save(capture)
         self.road([[12, 66, 12], [25, 66, 12]])
-        self.assertIn("only the top of minecraft:tall_grass", self.solve(stop=True))
+        self.assertEqual(
+            "The road covers only the top of minecraft:tall_grass at (15, 66, 12). Raise or lower the line.",
+            self.solve(stop=True))
 
     def test_limits_and_missing_kit_role(self):
         self.road([[12, 80, 12], [25, 80, 12]])

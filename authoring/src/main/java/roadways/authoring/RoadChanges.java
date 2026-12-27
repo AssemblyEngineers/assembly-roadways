@@ -121,7 +121,8 @@ final class RoadChanges {
       var at = restore.cell();
       if (writes.put(at, new Write(2, "restore", restore.predecessor(), restore.original()))
           != null) {
-        throw stop(at, "The " + kind + " would both write and restore " + at + ".");
+        throw stop(
+            at, "The " + kind + " would both write and restore " + Refusal.coordinates(at) + ".");
       }
     }
   }
@@ -393,7 +394,7 @@ final class RoadChanges {
               + " covers only the top of "
               + clear.predecessor().block()
               + " at "
-              + above
+              + Refusal.coordinates(above)
               + ". Raise or lower the line.");
     }
     boolean pair =
@@ -543,7 +544,8 @@ final class RoadChanges {
       full.verifyPermission(at);
       var guard = full.requireGuard(at, write.target());
       if (!guard.predecessor().equals(write.predecessor())) {
-        throw stop(at, "The guard for " + at + " differs from the captured block.");
+        throw stop(
+            at, "The guard for " + Refusal.coordinates(at) + " differs from the captured block.");
       }
       var builder = builders.get(at);
       if (replacesClear(at, write)) {

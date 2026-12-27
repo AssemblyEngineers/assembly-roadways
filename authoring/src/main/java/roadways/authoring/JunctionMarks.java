@@ -169,7 +169,7 @@ final class JunctionMarks {
                 + " has no selected lanes on road "
                 + road.name().text()
                 + " at "
-                + at
+                + RoadDeck.Refusal.coordinates(at)
                 + ".");
       }
       throw JunctionOutline.stop(

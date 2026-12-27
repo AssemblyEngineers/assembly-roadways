@@ -472,6 +472,7 @@ final class RoadLimitsTest {
     var failure = assertThrows(Refusal.class, () -> deck.requireWithin(shortSite));
     assertEquals(new Name("step"), failure.stop().subject().orElseThrow().member());
     assertEquals(new Position(5, 66, -1), failure.stop().box().min());
+    assertEquals("The step role leaves the site at (5, 66, -1).", failure.stop().reason());
   }
 
   @Test
@@ -502,6 +503,7 @@ final class RoadLimitsTest {
     var failure = assertThrows(Refusal.class, () -> deck.requireWithin(narrow));
     assertEquals(new Name("width"), failure.stop().subject().orElseThrow().member());
     assertEquals(new Position(0, 64, -1), failure.stop().box().min());
+    assertEquals("The deck at width 3 leaves the site at (0, 64, -1).", failure.stop().reason());
   }
 
   /// A stop identifies the member and the affected place for the solve report.
