@@ -118,6 +118,9 @@ street keeps both original halves and clears them while the lane lays its deck.
 Check both guards in the joint plan, apply it, recapture and solve stale roads
 again. Moving the mouth away restores the walk. Removing both roads returns
 the grass to its soil.
+For tall grass above an edge, set `clear_over_road` to at least 2. With only
+one block of clearance, the join can stop when the street is accepted but
+still unbuilt.
 
 If you withdraw the street first, the lane keeps the plant clear and takes over
 its ground record. This includes both halves of tall grass cleared above the
@@ -157,10 +160,17 @@ then the new name again. The new lane takes the original ground record and
 keeps the upper half of a two-block plant clear when its deck covers the lower
 half. The solver checks the saved pair and the builder index under the clear.
 
-If the winning road already has an accepted change of paint, you can set
+When the old deck covered the lower half of a two-block plant and the new
+road changes the paint, apply the paint change and recapture the site before
+setting `remove = yes` on the old road. Otherwise both roads may stop for
+missing builder evidence at the upper half.
+
+For a paint change alone, you can set
 `remove = yes` on the former keeper before applying that change. Solve the
 former keeper first, then the winner. Keep both names through the handover.
-Review the plan, apply it and check the result before deleting the old name.
+Review the plan, apply it and check the result. Recapture the site and solve
+the winner again against the new paint before deleting the old road and its
+three solved files.
 
 The [road and type contract](docs/types.md) gives each member's units, limits and
 defaults, the settings for cut and fill, and examples of nine road types. It also

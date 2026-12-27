@@ -2450,10 +2450,11 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
     def test_move_over_a_pair_above_the_deck(self):
         self.join_planted_walk(moving=True, above=True)
 
-    def planted_lane(self):
+    def planted_lane(self, columns=(40,)):
         original = self.capture()
-        for y, half in ((65, "lower"), (66, "upper")):
-            put(original, (40, y, 35), "tall_grass", half=half)
+        for x in columns:
+            for y, half in ((65, "lower"), (66, "upper")):
+                put(original, (x, y, 35), "tall_grass", half=half)
         registry = terrain.registry()
         registry["blocks"]["minecraft:grass"] = registry["blocks"]["minecraft:air"]
         put(original, (46, 65, 35), "grass")
@@ -2461,9 +2462,9 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.road([[40, 64, 12], [40, 64, 40]])
         return original
 
-    def check_original_pair(self, writer, keeper, raised=False):
+    def check_original_pair(self, writer, keeper, raised=False, x=40):
         for y, half in ((65, "lower"), (66, "upper")):
-            at = (40, y, 35)
+            at = (x, y, 35)
             for name in ("lane", "west"):
                 if not (self.site / (name + ".ae")).exists():
                     continue
@@ -2493,7 +2494,8 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             self.assertEqual(read(self.capture(), at), read(original, at))
 
     def test_departing_lane_passes_both_held_halves_to_its_successor(self):
-        original = self.planted_lane()
+        columns = (37, 40, 43)
+        original = self.planted_lane(columns)
         self.solve()
         self.build(self.plan())
         self.road([], extra="remove = yes")
@@ -2501,14 +2503,16 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.solve("west")
         self.solve()
         self.solve("west")
-        self.check_original_pair("west", "west")
+        for x in columns:
+            self.check_original_pair("west", "west", x=x)
         self.settled(["lane", "west"])
         self.road([], name="west", extra="remove = yes")
         self.stale(["lane", "west"])
         self.build(self.plan(["lane"]))
-        for y in range(64, 67):
-            pos = (40, y, 35)
-            self.assertEqual(read(self.capture(), pos), read(original, pos))
+        for x in columns:
+            for y in range(64, 67):
+                pos = (x, y, 35)
+                self.assertEqual(read(self.capture(), pos), read(original, pos))
 
     def move_from_pair_to_grass(self, order=None):
         original = self.planted_lane()
@@ -2892,9 +2896,15 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.check_successor("west", "east", at, read(original, at), "gray_concrete", "stone_bricks")
         self.build(self.checked_plan(["west"]))
         self.assertEqual(read(self.capture(), at)["block"], "minecraft:stone_bricks")
+        self.solve("east")
+        (self.site / "west.ae").unlink()
+        for member in ROAD_MEMBERS:
+            (self.site / "data/solved" / ("west." + member)).unlink()
+        self.solve("east")
+        self.settled(["east"])
         self.road([], name="east", extra="remove = yes")
-        self.stale(["east", "west"])
-        self.build(self.checked_plan(["west"]))
+        self.solve("east")
+        self.build(self.checked_plan())
         self.assertEqual(read(self.capture(), at), read(original, at))
 
     def test_street_leaves_immediately_after_clearing_a_pair_above_the_lane(self):
@@ -2903,9 +2913,10 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         original = self.capture()
         original["chunks"] = [terrain.chunk(*chunk["chunk"], lambda x, z: (66, None))
                               for chunk in original["chunks"]]
-        low, high = (74, 67, 137), (74, 68, 137)
-        put(original, low, "tall_grass", half="lower")
-        put(original, high, "tall_grass", half="upper")
+        pairs = [((x, 67, 137), (x, 68, 137)) for x in (71, 74, 77)]
+        for low, high in pairs:
+            put(original, low, "tall_grass", half="lower")
+            put(original, high, "tall_grass", half="upper")
         self.save(original)
         self.road([[46, 66, 142], [86, 66, 142]], 13, "std_street", name="high_street")
         self.solve("high_street")
@@ -2915,15 +2926,19 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.road([[74, 66, 120], [74, 66, 142]], name="pond_lane")
         names = ["high_street", "pond_lane"]
         self.stale(names)
-        self.check_successor("pond_lane", "high_street", low, read(original, low), "smooth_stone", "air")
-        self.check_successor("pond_lane", "high_street", high, read(original, high), "air", "air")
+        for low, high in pairs:
+            self.check_successor("pond_lane", "high_street", low, read(original, low), "smooth_stone", "air")
+            self.check_successor("pond_lane", "high_street", high, read(original, high), "air", "air")
         self.build(self.checked_plan())
         self.road([], name="high_street", extra="remove = yes")
         self.stale(names)
-        self.check_successor("high_street", "pond_lane", low, read(original, low), "air", "air")
-        self.check_successor("high_street", "pond_lane", high, read(original, high), "air", "air")
+        for low, high in pairs:
+            self.check_successor("high_street", "pond_lane", low, read(original, low), "air", "air")
+            self.check_successor("high_street", "pond_lane", high, read(original, high), "air", "air")
         self.build(self.checked_plan())
-        self.assertEqual(read(self.capture(), low)["block"], "minecraft:air")
+        for pair in pairs:
+            for at in pair:
+                self.assertEqual(read(self.capture(), at)["block"], "minecraft:air")
         self.road([], name="pond_lane", extra="remove = yes")
         self.stale(names)
         self.build(self.checked_plan(["high_street"]))
@@ -3222,7 +3237,10 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
     def test_unbuilt_plant_clear_repeated_after_keeper(self):
         self.return_shared_plant("std_lane", [], ["lane", "west", "lane"])
 
-    def return_shared_plant(self, kind, warnings, unbuilt_order=None):
+    def test_keeper_leaves_after_the_winner_builds_both_halves(self):
+        self.return_shared_plant("std_lane", [], ["west", "lane"], keeper_leaves_first=True)
+
+    def return_shared_plant(self, kind, warnings, unbuilt_order=None, keeper_leaves_first=False):
         capture = self.capture()
         put(capture, (40, 65, 37), "tall_grass", half="lower")
         put(capture, (40, 66, 37), "tall_grass", half="upper")
@@ -3237,9 +3255,16 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.build(self.plan(warnings))
         self.assertEqual(read(self.capture(), (40, 66, 37))["block"], "minecraft:air")
         self.road([], name="west", extra="remove = yes")
+        if keeper_leaves_first:
+            self.solve("lane")
+            self.solve("west")
+            self.solve("lane")
+            for at, paint in [((40, 65, 37), "gray_concrete"), ((40, 66, 37), "air")]:
+                self.check_successor("west", "lane", at, read(capture, at), paint, paint)
+            self.build(self.checked_plan())
         self.road([], extra="remove = yes")
         self.stale(["lane", "west"])
-        self.build(self.plan())
+        self.build(self.plan(["west"] if keeper_leaves_first else []))
         for height in (65, 66):
             self.assertEqual(read(self.capture(), (40, height, 37)), read(capture, (40, height, 37)))
 

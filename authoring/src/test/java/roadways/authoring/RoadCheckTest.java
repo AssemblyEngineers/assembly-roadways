@@ -5696,6 +5696,32 @@ class RoadCheckTest {
   }
 
   @Test
+  void aSurvivingWriterCanTakeBothOriginalsOnlyWithItsIndexedPlacement() {
+    var street = new Name("street");
+    var high = passingPlant(street, false);
+    var bottom = witnesses.get(MIDDLE).original();
+    var top = witnesses.get(high).original();
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            street, targetName, bottom, PAVING.content(), bottom, null, null, null, null, false));
+    witnesses.put(
+        high,
+        new RoadMeeting.Witness(street, targetName, top, AIR, top, null, null, null, null, false));
+    builders.put(MIDDLE, new Builder(targetName, false));
+    passes();
+
+    builders.clear();
+    stopped("ground record belongs to street", high, "line");
+    builders.put(MIDDLE, new Builder(targetName, false));
+    guardedClears.put(high, top);
+    stopped("ground record belongs to street", high, "line");
+    guardedClears.put(high, AIR);
+    removedPeers.clear();
+    stopped("ground record belongs to street", MIDDLE, "line");
+  }
+
+  @Test
   void anAlreadyTransferredUpperClearStillNeedsItsLiveLowerPlacement() {
     var high = passingPlant(targetName, false);
     passes();

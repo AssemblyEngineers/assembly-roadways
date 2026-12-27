@@ -564,8 +564,8 @@ final class HandoverCheck {
         && indexedBase(base, deck);
   }
 
-  /// The winner either covers the lower half itself or holds both clears above its deck. Require
-  /// the same prior writer on the pair and a claim for each original, even on an unchanged cell.
+  /// The winner either covers the lower half itself or holds both clears above its deck. Even when
+  /// only the keeper changes, require a claim for each original and an indexed placement.
   private boolean takingPair(Position at, RoadMeeting.Witness witness) {
     var low =
         witness.original().property("half", "").equals("lower")
@@ -581,7 +581,7 @@ final class HandoverCheck {
       return takingRaisedPair(high, upper);
     }
     if (!matchingPair(lower, upper)
-        || !meeting.departing(upper.writer())
+        || !passingPair(lower, upper)
         || lower.retired()
         || !heldClaim(low, lower)
         || !vacantUpperHalf(high, upper)) {
@@ -594,6 +594,15 @@ final class HandoverCheck {
           && indexedPlacement(low, lower);
     }
     return takingRaisedPair(low, lower, upper);
+  }
+
+  /// If the first keeper leaves after a joint build, the winner may already have written both
+  /// halves. A different surviving writer cannot supply the clear.
+  private boolean passingPair(RoadMeeting.Witness lower, RoadMeeting.Witness upper) {
+    return meeting.departing(upper.writer())
+        || meeting.departing(upper.keeper())
+            && road.equals(upper.writer())
+            && road.equals(lower.writer());
   }
 
   /// Both vacant halves must belong to the same clear over an independently verified deck.

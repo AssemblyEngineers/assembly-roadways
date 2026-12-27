@@ -79,7 +79,7 @@ final class RoadHandover {
     index(participants.junctions(), participants.junctionTypes());
     retainUpperLayers(meetings, relevant, placed);
     RoadRailings.reservePeers(meetings, peerTypes, history, relevant, coverage);
-    retainPlantClears(relevant, history);
+    retainPlantClears(relevant, history, pairRooms(meetings, relevant, clearance));
 
     for (var at : relevant) {
       var entry = catalog.entries.get(at);
@@ -246,8 +246,25 @@ final class RoadHandover {
         && !clearances.containsKey(at);
   }
 
+  /// Vegetation can be cleared over an edge or sidewalk even where travel needs no headroom. Index
+  /// just the two-block clears that could change hands.
+  private Map<Name, Set<Position>> pairRooms(
+      RoadMeetings meetings, Set<Position> relevant, int clearance) {
+    var plants =
+        relevant.stream()
+            .filter(at -> passing(catalog.entries.get(at)))
+            .filter(at -> ground.original(at).properties().containsKey("half"))
+            .toList();
+    var rooms = new HashMap<Name, Set<Position>>();
+    meetings
+        .vegetationRooms(plants, clearance)
+        .forEach((name, room) -> rooms.put(name, new HashSet<>(room.triggers())));
+    return rooms;
+  }
+
   /// An upper half held clear belongs to the continuing lower placement, even before apply.
-  private void retainPlantClears(Set<Position> relevant, RoadHistory history) {
+  private void retainPlantClears(
+      Set<Position> relevant, RoadHistory history, Map<Name, Set<Position>> rooms) {
     for (var at : relevant) {
       var entry = catalog.entries.get(at);
       var original = ground.original(at);
@@ -266,7 +283,7 @@ final class RoadHandover {
         continue;
       }
       if (original.property("half", "").equals("lower") && passing(entry)) {
-        retainRaisedPair(at, entry, winner);
+        retainRaisedPair(at, entry, winner, rooms.getOrDefault(winner, Set.of()));
       }
       if (original.property("half", "").equals("upper")
           && retainsPair(at, entry, winner, history)) {
@@ -276,8 +293,8 @@ final class RoadHandover {
   }
 
   /// A walk can leave both halves vacant above a lane. Pass them together and only through the same
-  /// winner's clearance, with no intervening placement at either elevation.
-  private void retainRaisedPair(Position at, Entry entry, Name winner) {
+  /// winner's vegetation room, with no intervening placement at either elevation.
+  private void retainRaisedPair(Position at, Entry entry, Name winner, Set<Position> room) {
     var above = new Position(at.x(), at.y() + 1, at.z());
     var upper = catalog.entries.get(above);
     if (upper == null
@@ -285,8 +302,8 @@ final class RoadHandover {
         || !passing(upper)
         || coverage.containsKey(at)
         || coverage.containsKey(above)
-        || !inClearance(at, winner)
-        || !inClearance(above, winner)) {
+        || !room.contains(at)
+        || !room.contains(above)) {
       return;
     }
     if (heldPair(
@@ -296,11 +313,6 @@ final class RoadHandover {
       coverage.put(at, winner);
       coverage.put(above, winner);
     }
-  }
-
-  private boolean inClearance(Position at, Name winner) {
-    var clearance = clearances.get(at);
-    return clearance != null && winner.equals(clearance.road());
   }
 
   private boolean passing(Entry entry) {
