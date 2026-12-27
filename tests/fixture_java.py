@@ -23,7 +23,9 @@ RUNTIMES = {}
 
 
 def java_environment():
-    return {name: value for name, value in os.environ.items() if name not in OPTIONS}
+    # javac reads an additional variable outside the installed launcher's reset.
+    excluded = (*OPTIONS, "JDK_JAVAC_OPTIONS")
+    return {name: value for name, value in os.environ.items() if name not in excluded}
 
 
 def reuse_host():

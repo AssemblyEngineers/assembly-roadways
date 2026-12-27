@@ -30,16 +30,18 @@ class Selection(unittest.TestCase):
                                 + 'root=$(dirname "$0")\n'
                                 + f'exec "$root/jdk/bin/java" {MAIN} "$@"\n')
             launcher.chmod(0o700)
-            (binaries / "javac").write_text("#!/bin/sh\nexit 0\n")
+            (binaries / "javac").write_text('#!/bin/sh\ntest -z "${JDK_JAVAC_OPTIONS+x}"\n')
             (binaries / "java").write_text(
                 '#!/bin/sh\nprintf "%s\\n" "$JDK_JAVA_OPTIONS" "$@"\n')
             for executable in binaries.iterdir():
                 executable.chmod(0o700)
 
-            with patch.dict(os.environ, {"ROAD_JAVA_HOST": "warm"}, clear=True):
+            with patch.dict(os.environ, {"ROAD_JAVA_HOST": "warm", "JDK_JAVAC_OPTIONS": "--release 17"},
+                            clear=True):
                 with fixture_runtime(runtime) as private:
                     host = subprocess.check_output([private / "offline", "plan"], text=True)
                     direct = subprocess.check_output([private / "ae", "solve"], text=True)
+                self.assertEqual(os.environ["JDK_JAVAC_OPTIONS"], "--release 17")
             self.assertEqual(host.splitlines()[0], "-XX:TieredStopAtLevel=1")
             self.assertEqual(host.splitlines().count("-XX:TieredStopAtLevel=4"), 1)
             self.assertEqual(direct.splitlines(), ["-XX:TieredStopAtLevel=1", *MAIN.split(), "solve"])
