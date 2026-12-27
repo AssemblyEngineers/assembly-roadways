@@ -39,8 +39,16 @@ final class RoadFiles {
   /// Require a current host for a new solution. Only a history read can use an earlier host.
   static Formation.Decoded verify(RoadDetail detail, ByteBuffer solved, ByteBuffer formation)
       throws LoweringRefusal {
-    return verify(detail, solved, formation, false);
+    return verify(detail, solved, formation, false).formation();
   }
+
+  /// A route needs the host's spatial classes to distinguish a railing from a raised surface.
+  static Solved verifyHost(RoadDetail detail, ByteBuffer solved, ByteBuffer formation)
+      throws LoweringRefusal {
+    return verify(detail, solved, formation, false).host();
+  }
+
+  private record Verified(Formation.Decoded formation, Solved host) {}
 
   /// Reopen a saved set against its own inputs, even after a design or component change.
   static void verifyHistory(RoadDetail detail, ByteBuffer solved, ByteBuffer formation)
@@ -56,7 +64,7 @@ final class RoadFiles {
     }
   }
 
-  private static Formation.Decoded verify(
+  private static Verified verify(
       RoadDetail detail, ByteBuffer solved, ByteBuffer formation, boolean history)
       throws LoweringRefusal {
     ByteBuffer settings =
@@ -72,16 +80,17 @@ final class RoadFiles {
     if (detail.followsDigest() != null) {
       inputs.with(new Name("follows"), ByteBuffer.wrap(detail.followsDigest()));
     }
+    Solved host = null;
     if (history && solved.remaining() > 4 && solved.get(solved.position() + 4) == 4) {
       verifyLegacy(solved, inputs, formation);
     } else {
-      var host = Solved.read(solved.duplicate(), StructureRoles.ALL, inputs, formation.duplicate());
+      host = Solved.read(solved.duplicate(), StructureRoles.ALL, inputs, formation.duplicate());
       RoadForms.requireHost(detail, host);
       verifyLanes(detail, host);
     }
     var decoded = Formation.decode(formation.duplicate());
     verifyFormation(detail, decoded);
-    return decoded;
+    return new Verified(decoded, host);
   }
 
   /// Match the runs to the highest guarded placement in each winning drive column. The rows are

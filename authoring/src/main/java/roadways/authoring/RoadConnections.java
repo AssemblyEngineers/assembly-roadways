@@ -5,9 +5,11 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.authoring.RoadCheck.WalkingSurface;
 
 /// Travel through a meeting uses the actual band, whether the other road is a peer or a named
 /// input. Check each connected overlap independently.
@@ -22,6 +24,36 @@ final class RoadConnections {
   /// A wall or fence extends beyond its cell even when its strip has no raise.
   static boolean walkableBlock(BlockState state) {
     return RoadLanes.bearing(state) && RoadMaterials.walkingHeight(state) <= 16;
+  }
+
+  /// Sidewalks meet at a change of owner. Walk-only roads meet outside the shared footprint, where
+  /// each side belongs to just one road.
+  static boolean walkingFace(
+      boolean sidewalks, boolean guarded, boolean walkOnly, boolean separate) {
+    return sidewalks ? !guarded : walkOnly && separate;
+  }
+
+  /// Each face of a crossing must reach the surface that survives there. An exposed rail closes its
+  /// own column, but an open approach cannot rely on a detour around a steep face.
+  static boolean meetsApproach(
+      Position at,
+      WalkingSurface crossing,
+      Predicate<Position> approach,
+      Predicate<Position> guarded,
+      Function<Position, WalkingSurface> surface) {
+    if (crossing == null) {
+      return false;
+    }
+    for (var next : RoadLanes.neighbors(at)) {
+      if (!approach.test(next) || guarded.test(next)) {
+        continue;
+      }
+      var other = surface.apply(next);
+      if (other == null || !crossing.meets(other)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   record ShortEnd(Position at, boolean local) {}

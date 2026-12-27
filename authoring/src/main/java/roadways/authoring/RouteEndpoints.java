@@ -1,6 +1,7 @@
 package roadways.authoring;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -8,9 +9,11 @@ import java.util.TreeMap;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.SpatialClass;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.RoadDetail;
+import urban_infrastructure.Solved;
 
 /// A route can directly name a road but cannot look up that road's type transitively. The saved
 /// deck gives the actual columns and heights, including its taper and the layers that it won.
@@ -19,17 +22,21 @@ final class RouteEndpoints {
       Name name,
       Map<Position, RoadDetail.Column> columns,
       Map<Position, RoadDetail.Cell> tops,
-      RoadDetail detail,
+      Set<Position> rails,
+      boolean hanging,
       boolean drives) {
     long top(Position key) {
       var cell = tops.get(key);
-      return cell == null ? columns.get(key).at().y() : cell.at().y();
+      return cell == null
+          ? columns.get(key).at().y()
+          : cell.at().y() + (rails.contains(key) ? 1 : 0);
     }
   }
 
   private final RouteRequest request;
   private final List<PlanWriter.Input> inputs = new ArrayList<>();
   private final TreeMap<String, Deck> roads = new TreeMap<>();
+  private final Map<Position, List<RoadMeetings.Face>> faces = new TreeMap<>();
   private final RoadTapers tapers = new RoadTapers();
 
   RouteEndpoints(RouteRequest request, Problem problem) throws LoweringRefusal {
@@ -71,17 +78,20 @@ final class RouteEndpoints {
     }
     var detail = RoadDetail.read(road.dataFile(RoadDetail.DETAIL));
     detail.requireCurrent(road);
-    RoadFiles.verify(detail, road.dataFile(RoadDetail.SOLVED), road.dataFile(RoadDetail.FORMATION));
+    var host =
+        RoadFiles.verifyHost(
+            detail, road.dataFile(RoadDetail.SOLVED), road.dataFile(RoadDetail.FORMATION));
     if (detail.removed() || detail.clearance() != request.settings.clearance()) {
       throw new IllegalArgumentException("The named road needs a current deck.");
     }
     var columns = new TreeMap<Position, RoadDetail.Column>();
     var tops = new TreeMap<Position, RoadDetail.Cell>();
+    var bodies = railBodies(host);
     for (var column : detail.columns()) {
       columns.put(GroundWire.column(column.at()), column);
     }
     for (var cell : detail.cells()) {
-      if (cell.action() == 0) {
+      if (cell.action() == 0 && !bodies.contains(cell.at())) {
         tops.merge(GroundWire.column(cell.at()), cell, (a, b) -> a.at().y() >= b.at().y() ? a : b);
       }
     }
@@ -90,7 +100,32 @@ final class RouteEndpoints {
       tapers.index(continuation.band());
     }
     boolean drives = detail.columns().stream().anyMatch(column -> column.use() == 0);
-    return new Deck(road.name(), columns, tops, detail, drives);
+    boolean hanging = detail.stations().stream().anyMatch(station -> station.support() != 0);
+    var rails = new HashSet<Position>();
+    for (var body : bodies) {
+      rails.add(GroundWire.column(body));
+    }
+    for (var entry : tops.entrySet()) {
+      var key = entry.getKey();
+      var face = new RoadMeetings.Face(columns.get(key).at().y(), entry.getValue().at().y());
+      faces.computeIfAbsent(key, _ -> new ArrayList<>()).add(face);
+    }
+    return new Deck(road.name(), columns, tops, rails, hanging, drives);
+  }
+
+  /// A kit can paint a wall on the deck. Only the host identifies separate railing bodies.
+  private static Set<Position> railBodies(Solved host) {
+    var bodies = new HashSet<Position>();
+    for (var cell : host.cells()) {
+      if (cell.part() != null && cell.part().role().spatialClass() == SpatialClass.BODY) {
+        bodies.add(cell.at());
+      }
+    }
+    return bodies;
+  }
+
+  Map<Position, List<RoadMeetings.Face>> faces() {
+    return faces;
   }
 
   /// Use only the named continuations. Check the resulting deck against the saved meetings below.

@@ -210,7 +210,7 @@ class Routes(unittest.TestCase):
         self.assertIn("32 blocks in tunnel", report["summary"])
         self.ordinary(higher)
 
-    def connection(self, line, width, kind, ends, reason=None, expected_findings=()):
+    def connection(self, line, width, kind, ends, reason=None, expected_findings=(), refresh=None):
         """Compare the route with an ordinary road on the same written line."""
         (self.site / "middle.ae").write_text(
             f"road middle {{ line = {line} width = {width} type = {kind} }}\n")
@@ -218,6 +218,10 @@ class Routes(unittest.TestCase):
         (self.site / "middle.ae").unlink()
         if reason:
             self.assertIn(reason, road["report"]["summary"])
+        if refresh:
+            # The comparison road opened rails. Restore the named road's current solution
+            # after removing that design, before planning the route alone.
+            accept(self.site, self.solve_road(refresh), refresh, ROAD_MEMBERS, store=ROAD_STORE)
         route = self.solve(ends, stopped=reason is not None, line=line, road_type=kind, width=width,
                            expected_findings=expected_findings)
         if reason:
@@ -302,6 +306,62 @@ road_type border {{
                                 "the walk" if rise else None,
                                 expected_findings=[("path", "AE4091", "built_in_air"),
                                                    ("path", "AE4173", "uncarried")])
+
+    def test_a_sidewalk_cannot_carry_a_hanging_path_across_a_mixed_street(self):
+        self.named("path", "[[40, 72, 40], [64, 72, 40]]", 3, "std_path")
+        self.connection("[[40, 72, 40], [40, 72, 64]]", 13, "std_street", "start_road = path", "the walk")
+
+    def test_the_walk_must_meet_the_surviving_approach_in_both_directions(self):
+        for reverse in (False, True):
+            for raise_by in (1, 0):
+                with self.subTest(reverse=reverse, raise_by=raise_by):
+                    self.setUp()
+                    (self.site / "path_type.ae").write_text(
+                        "road_type path_type { max_grade = 0 strips = ["
+                        f"{{ name = run use = walk up = {raise_by} paint = surface }}] }}\n")
+                    path = "[[40, 71, 40], [64, 71, 40]]"
+                    lane = "[[40, 70, 40], [40, 70, 64]]"
+                    reason = "the walk" if raise_by else None
+                    if reverse:
+                        self.named("lane", lane, 7, "std_lane")
+                        self.connection(path, 3, "path_type", "start_road = lane", reason,
+                                        expected_findings=[("lane", "AE4091", "built_in_air")])
+                    else:
+                        self.named("path", path, 3, "path_type")
+                        self.connection(lane, 7, "std_lane", "start_road = path choice = favor_shorter", reason,
+                                        expected_findings=[("path", "AE4091", "built_in_air"),
+                                                           ("path", "AE4173", "uncarried")])
+
+    def test_a_hanging_station_farther_along_the_path_keeps_its_approach_open(self):
+        for end in (112, 64):
+            with self.subTest(end=end):
+                self.setUp()
+                self.border("edge up = 1", "edge up = 1")
+                self.named("path", f"[[40, 65, 40], [{end}, 65, 40]]", 3, "std_path")
+                self.connection("[[40, 65, 40], [40, 65, 64]]", 7, "border",
+                                "start_road = path", "the walk" if end == 112 else None)
+
+    def test_a_saved_slab_changes_the_finished_height_of_the_walk(self):
+        for lane_y in (72, 71):
+            with self.subTest(lane_y=lane_y):
+                self.setUp()
+                (self.site / "slab.ae").write_text(
+                    "road_type slab { strips = [{ name = run use = walk paint = step }] }\n")
+                self.named("path", "[[40, 71, 40], [64, 71, 40]]", 3, "slab")
+                self.connection(f"[[40, {lane_y}, 40], [40, {lane_y}, 64]]", 7, "std_lane",
+                                "start_road = path choice = favor_shorter", "the walk" if lane_y == 72 else None,
+                                expected_findings=[("path", "AE4091", "built_in_air"),
+                                                   ("path", "AE4173", "uncarried")])
+
+    def test_a_hanging_path_can_cross_flush_edges_and_keep_its_open_passage(self):
+        line = "[[40, 72, 40], [64, 72, 40]]"
+        (self.site / "middle.ae").write_text(
+            f"road middle {{ line = {line} width = 3 type = std_path }}\n")
+        self.named("lane", "[[40, 72, 12], [40, 72, 64]]", 7, "std_lane")
+        self.connection(line, 3, "std_path", "start_road = lane choice = favor_shorter",
+                        refresh="lane",
+                        expected_findings=[("lane", "AE4091", "built_in_air"),
+                                           ("lane", "AE4173", "uncarried")])
 
     def meeting(self, clearance, west, east, keeper=None):
         """The named roads share only the column at (32, 96), halfway along the route."""

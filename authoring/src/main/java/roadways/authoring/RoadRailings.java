@@ -64,15 +64,19 @@ final class RoadRailings {
   }
 
   /// Check a proposed deck before a following road and its kit exist. Use the ordinary exposed
-  /// rims, room and walk checks, with no other roads assumed to open the edges.
-  static Set<Position> exposedRails(RoadDeck deck, Element type, List<Integer> support) {
+  /// rims, room and walk checks. Only verified named surfaces can open an edge.
+  static Set<Position> exposedRails(
+      RoadDeck deck,
+      Element type,
+      List<Integer> support,
+      Map<Position, List<RoadMeetings.Face>> faces) {
     boolean tunnels = type.has(TUNNEL) && type.choice(TUNNEL) == 1;
     if (support.stream().allMatch(code -> code == 0)) {
       return Set.of();
     }
     var rails = new HashSet<Position>();
     if (support.stream().anyMatch(code -> needsRail(code, tunnels))) {
-      var geometry = new Rim(deck, Map.of());
+      var geometry = new Rim(deck, faces);
       for (var column : deck.ownedColumns()) {
         if (needsRail(support.get(column.station()), tunnels) && geometry.rails(column)) {
           requireRoom(deck, column);

@@ -931,7 +931,7 @@ final class MeetingCheck {
     var top = winner.top();
     var states = evidence.surfaces().get(winner.road());
     var state = states.get(top);
-    if (state == null || !RoadLanes.bearing(state) || RoadMaterials.walkingHeight(state) > 16) {
+    if (state == null || !RoadConnections.walkableBlock(state)) {
       return false;
     }
     var rail = new Position(top.x(), top.y() + 1, top.z());
@@ -996,12 +996,13 @@ final class MeetingCheck {
   /// Sidewalks on mixed roads meet wherever their owners change. Other approaches inside a shared
   /// footprint are checked as crossings by the walk-only road.
   private boolean walkingFace(Deck local, Deck peer) {
-    if (local.strip().walk() && peer.strip().walk() && !walkOnly(local) && !walkOnly(peer)) {
-      return !guardedWalk(local);
-    }
-    return (walkOnly(local) || walkOnly(peer))
-        && !winners.containsKey(plan(peer.base()))
-        && !approaches.get(peer.road()).containsKey(plan(local.base()));
+    boolean sidewalks =
+        local.strip().walk() && peer.strip().walk() && !walkOnly(local) && !walkOnly(peer);
+    boolean separate =
+        !winners.containsKey(plan(peer.base()))
+            && !approaches.get(peer.road()).containsKey(plan(local.base()));
+    return RoadConnections.walkingFace(
+        sidewalks, guardedWalk(local), walkOnly(local) || walkOnly(peer), separate);
   }
 
   private boolean walkOnly(Deck deck) {
@@ -1125,29 +1126,28 @@ final class MeetingCheck {
       Deck peer,
       Predicate<Position> clearAbove,
       BiPredicate<Position, BlockState> clearRail) {
-    var surface = travelSurface(winner);
-    if (surface == null) {
-      return false;
-    }
-    for (var next : RoadLanes.neighbors(plan(winner.base()))) {
-      var neighbor = approaches.get(peer.road()).get(next);
-      if (neighbor == null
-          || !neighbor.strip().walk()
-          || neighbor.strip().group() != peer.strip().group()) {
-        continue;
-      }
-      var approach = projected(next, neighbor);
-      if (guardedWalk(approach) || guardedPeer(approach, clearRail)) {
-        continue;
-      }
-      var other = approach.road().equals(road) ? travelSurface(approach) : peerWalk(approach);
-      if (other == null
-          || !surface.meets(other)
-          || !approach.road().equals(road) && !clearAbove.test(other.at())) {
-        return false;
-      }
-    }
-    return true;
+    var neighbors = approaches.get(peer.road());
+    return RoadConnections.meetsApproach(
+        plan(winner.base()),
+        travelSurface(winner),
+        next -> {
+          var neighbor = neighbors.get(next);
+          return neighbor != null
+              && neighbor.strip().walk()
+              && neighbor.strip().group() == peer.strip().group();
+        },
+        next -> {
+          var approach = projected(next, neighbors.get(next));
+          return guardedWalk(approach) || guardedPeer(approach, clearRail);
+        },
+        next -> {
+          var approach = projected(next, neighbors.get(next));
+          if (approach.road().equals(road)) {
+            return travelSurface(approach);
+          }
+          var other = peerWalk(approach);
+          return other != null && clearAbove.test(other.at()) ? other : null;
+        });
   }
 
   /// Find the route whose headroom contains this layer, including a separate passing deck or a peer

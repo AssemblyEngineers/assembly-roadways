@@ -57,8 +57,11 @@ reach a drive surface, and each drive strip in a taper must have an opening
 to the continuation. Check the drive approaches on both sides of a meeting,
 including where a drive takes over an edge. A hanging walk on either road
 needs a usable crossing. Use the named road's saved blocks to check bearing
-and walking height. A proposed road has no kit yet, so check its strip
-raises and steps. The following road checks the actual paint, any rail
+and walking height. A hanging station anywhere on a named road brings its
+standing approaches into the check. Compare every open face with the surface
+that remains there after the crossing, including the path beyond the last
+shared column. A proposed road has no kit yet, so use the nominal top of
+each strip and the occupied layer of a step. The following road checks the actual paint, any rail
 openings and the finished surfaces. A separate crossing above or below another
 deck needs clearance.
 

@@ -207,7 +207,7 @@ record RouteMeasure(
     private Set<Position> rails() {
       var codes = support.stream().map(Measurement::roadSupport).toList();
       try {
-        return RoadRailings.exposedRails(deck, request.type, codes);
+        return RoadRailings.exposedRails(deck, request.type, codes, endpoints.faces());
       } catch (RoadDeck.Refusal refused) {
         var at = refused.stop().box().min();
         for (var column : deck.columns()) {
