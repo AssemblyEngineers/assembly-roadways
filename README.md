@@ -717,8 +717,11 @@ its pinned commit and runs `./gradlew assemble` with the published APIs.
 
 It restores or installs the pinned Engine runtime, runs `./gradlew spotlessCheck javaQuality`
 and checks that the Checkstyle report covers every tracked Java file. The `checks` job runs
-`./gradlew build -x roadTest`. The `roads-1` and `roads-2` jobs each run one part of
-`roadTest` on the same commit.
+`./gradlew build -x roadTest`. Branch pushes and manual runs also run `roads-1` and
+`roads-2`, each with one part of `roadTest` on the same commit. A push to `main` runs
+only `checks`. First get all three jobs green on the exact branch commit, then
+fast-forward `main` to it. A merge commit or a direct change on `main` would bypass
+the road tests.
 
 Run Studio host discovery, screenshots and live sandbox gates separately. Verify leaves
 those checks to manual runs.
@@ -837,7 +840,7 @@ installed launcher's 6 GiB default and the same override. The host uses
 Each solve starts a separate solver process that inherits tier 1 through
 `JDK_JAVA_OPTIONS`. The fixture closes its hosts at exit. A lost
 response or timeout fails the command and the next call starts a fresh host.
-GitHub runs on `refs/heads/main` use the installed launcher with standard
+Manual GitHub runs on `refs/heads/main` use the installed launcher with standard
 optimization for every command and run the receipt helper separately.
 
 Local runs use a fresh process per call by default. Set `ROAD_JAVA_HOST=warm`
