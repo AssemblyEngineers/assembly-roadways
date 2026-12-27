@@ -213,6 +213,10 @@ class Meeting:
             state = after.at(base)
             if state["block"] not in blocks or state["properties"]:
                 raise ValueError(f"Wrong surface at {base}")
+            if self.kind == "taper" and use == 0:
+                expected = LINE if z == 40 and x < 40 and (x - 16) % 6 < 3 else ASPHALT
+                if state["block"] != expected:
+                    raise ValueError(f"Wrong taper marking at {base}")
             markings += state["block"] == LINE
             top = self.height + int(use == 2)
             if after.at((x, top, z)) != state:

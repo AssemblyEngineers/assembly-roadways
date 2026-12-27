@@ -50,7 +50,10 @@ def build(meeting, initial):
         block = ASPHALT if use == 0 else WALK if use == 2 else EDGE
         if use == 1 and winner == "west" and meeting.kind != "ramp":
             block = CURB
-        if use == 0 and winner == "west" and (x, z) in ((16, 40), (16, 18)):
+        if meeting.kind == "taper" and (x in (16, 17, 18, 22, 23, 24, 28, 29, 30, 34, 35, 36)
+                                       and z == 40):
+            block = LINE
+        elif use == 0 and winner == "west" and (x, z) in ((16, 40), (16, 18)):
             block = LINE
         for y in range(meeting.height, 65):
             put(capture, (x, y, z), AIR)
@@ -140,15 +143,24 @@ class MeetingTest(unittest.TestCase):
         radii = [max(z - 40 for x, z in meeting.footprint()["west"] if x == row)
                  for row in range(40, 31, -1)]
         self.assertEqual(radii, [3, 3, 4, 4, 5, 5, 5, 6, 6])
-        # At the halfway station the two inner boundaries round to the right.
+        # At the halfway station both drive boundaries round toward the center.
         west = meeting.footprint()["west"]
-        self.assertEqual([west[36, z] for z in range(35, 46)], [2, 2, 1, 0, 0, 0, 0, 0, 0, 1, 2])
+        self.assertEqual([west[36, z] for z in range(35, 46)], [2, 2, 1, 0, 0, 0, 0, 0, 1, 2, 2])
         self.assertEqual([west[38, z] for z in range(36, 45)], [2, 1, 0, 0, 0, 0, 0, 1, 2])
-        for at in ((40, 66, 37), (36, 65, 37)):
+        for at in ((40, 66, 37), (36, 65, 43)):
             put(built, at, WALK)
             with self.assertRaises(ValueError):
                 meeting.surface(built)
             put(built, at, AIR["block"] if at[1] == 66 else CURB)
+
+    def test_taper_rejects_a_shifted_last_block_even_with_the_right_paint_count(self):
+        meeting = Meeting("taper")
+        built, _, _ = build(meeting, flat())
+        self.assertEqual(meeting.surface(built)["markings"], 12)
+        put(built, (36, 65, 40), ASPHALT)
+        put(built, (36, 65, 41), LINE)
+        with self.assertRaisesRegex(ValueError, "Wrong taper marking"):
+            meeting.surface(built)
 
     def test_ground_returns_on_fill_and_in_cut_including_beyond_the_deck(self):
         initial = flat()

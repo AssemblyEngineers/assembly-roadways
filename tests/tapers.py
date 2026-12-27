@@ -83,6 +83,90 @@ road_type narrow {
         self.assertNotIn((40, 66, 37), blocks)
         self.assertEqual(blocks[32, 66, 34], "minecraft:smooth_stone")
 
+    def test_taper_walk_narrowing(self):
+        self.check_walk("right", False, (16, 17, 18, 22, 23, 24, 28, 29, 30, 34, 35, 36))
+
+    def test_taper_walk_widening(self):
+        self.check_walk("left", True, (16, 20, 21, 22, 26, 27, 28, 32, 33, 34, 38, 39))
+
+    def check_walk(self, hand, reverse, dashes):
+        """Check the walk's actual coordinates, including the unpainted meeting mouth."""
+        site = self.site / "site.ae"
+        site.write_text(site.read_text().replace("95, 120, 95", "143, 120, 143"))
+        (self.site / "settings.ae").write_text(f"settings roadways {{ drive_on = {hand} }}\n")
+        street = [[16, 65, 104], [40, 65, 104]]
+        lane = [[40, 65, 104], [64, 65, 104]]
+        self.road(street[::-1] if reverse else street, 13, "std_street", name="taper_west")
+        self.road(lane[::-1] if reverse else lane, 7, "std_lane", name="taper_lane")
+        self.stale(["taper_lane", "taper_west"])
+        blocks = {tuple(c["at"]): c["to"]["block"] for c in planned_cells(self.plan())}
+        self.assertEqual({at for at, block in blocks.items() if block == "minecraft:white_concrete"},
+                         {(x, 65, 104) for x in dashes})
+        for x in range(16, 65):
+            radius = 6 if x <= 33 else 5 if x <= 36 else 4 if x <= 38 else 3
+            drive = 3 if x <= 35 else 2
+            self.assertEqual({z for a, y, z in blocks if a == x and y == 65},
+                             set(range(104 - radius, 105 + radius)))
+            for z in range(104 - radius, 105 + radius):
+                offset = abs(z - 104)
+                if offset <= drive:
+                    role = "white_concrete" if z == 104 and x in dashes else "gray_concrete"
+                elif offset == drive + 1:
+                    role = "polished_andesite" if x <= 40 else "light_gray_concrete"
+                else:
+                    role = "smooth_stone"
+                self.assertEqual(blocks[x, 65, z], "minecraft:" + role, (x, z))
+            walks = {z for a, y, z in blocks if a == x and y == 66}
+            self.assertEqual(walks,
+                             {z for z in range(104 - radius, 105 + radius) if abs(z - 104) > drive + 1})
+            if x > 16 and walks:
+                for step in (-1, 1):
+                    self.assertTrue(any((z - 104) * step > 0 and (x - 1, 66, z) in blocks
+                                        for z in walks), (x, step))
+
+    def test_taper_fractional_lines_follow_their_own_strip(self):
+        (self.site / "custom.ae").write_text("""
+road_type main {
+  strips = [
+    { name = foot use = walk width = 1 paint = sidewalk up = 1 },
+    { name = inner use = edge width = 2 paint = curb },
+    { name = track use = drive paint = asphalt },
+    { name = outer use = edge width = 3 paint = edge }
+  ]
+  lines = [
+    { on_strip = track at = 1/4 paint = amber },
+    { on_strip = track at = 1/2 paint = line }
+  ]
+}
+road_type narrow {
+  strips = [
+    { name = left use = edge width = 2 paint = edge },
+    { name = way use = drive paint = asphalt },
+    { name = right use = edge width = 1 paint = edge }
+  ]
+}
+""")
+        self.road([[12, 65, 40], [32, 65, 40]], 7, "std_lane", name="west")
+        self.road([[32, 65, 40], [56, 65, 40]], 13, "main", name="middle")
+        self.road([[56, 65, 40], [76, 65, 40]], 7, "narrow", name="east")
+        self.stale(["east", "middle", "west"])
+        blocks = {tuple(c["at"]): c["to"]["block"] for c in planned_cells(self.plan())}
+        # The west boundaries mirror each other despite the extra left strip. At the east
+        # end the right edge stays wider. The six-column drive at x=52 takes its right middle.
+        for x in range(33, 56):
+            center = 41 if x in (50, 51, 52, 54, 55) else 40
+            quarter = 40 if x in (54, 55) else 39
+            self.assertEqual({z for a, y, z in blocks if a == x and y == 65
+                              and blocks[a, y, z] == "minecraft:white_concrete"}, {center})
+            self.assertEqual({z for a, y, z in blocks if a == x and y == 65
+                              and blocks[a, y, z] == "minecraft:yellow_concrete"}, {quarter})
+        self.assertEqual(blocks[36, 65, 37], "minecraft:polished_andesite")
+        self.assertEqual(blocks[36, 65, 43], "minecraft:light_gray_concrete")
+        self.assertEqual([blocks[52, 65, z] for z in range(38, 44)],
+                         ["minecraft:gray_concrete", "minecraft:yellow_concrete",
+                          "minecraft:gray_concrete", "minecraft:white_concrete",
+                          "minecraft:gray_concrete", "minecraft:gray_concrete"])
+
     def test_taper_avenue_to_street(self):
         design = {
             "west": ([[16, 65, 40], [40, 65, 40]], 21, "std_avenue"),

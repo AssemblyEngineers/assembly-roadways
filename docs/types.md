@@ -395,11 +395,16 @@ names, paint and raises. Work out the widths at the joint as follows.
    individual widths.
 
 Starting at the negative joint half-width, add these widths to locate each
-boundary. Interpolate each interior boundary from its joint offset to its
-full offset by d/L, rounding to the nearest integer with halves toward the
-right. A boundary belongs to the strip on its right. Omit zero-width strips.
-Markings use the current strip width and first offset, with the pattern still
-counting from the road's first station.
+boundary. A boundary belongs to the strip on its right. Interpolate each
+interior boundary from its joint offset to its full offset by d/L and round
+to the nearest integer.
+
+Two boundaries mirror each other when their offsets add to 1 at the joint
+and also at full width. On a tie, round both boundaries of such a pair toward
+the centerline. All other ties go to the right.
+Omit zero-width strips. Markings use the current strip width and first offset,
+with the pattern still counting from the road's first station. A marking at
+`1/2` stays on the road's centerline when its strip is centered at both ends.
 
 A drive strip that narrows away still needs a route to the continuing lanes
 or another drive opening. A raised median and a sidewalk can enclose a strip
@@ -408,7 +413,11 @@ that the strip connects. Separate carriageways that continue through the taper
 can stay divided.
 
 A 13-wide `std_street` meeting a 7-wide `std_lane` has widths 0, 1, 5, 1, 0
-at the joint. The sidewalks close and the curbs continue. A 21-wide
+at the joint. The sidewalks close and the curbs continue. Halfway through
+the eight-step taper the drive boundaries at -2½ and 3½ round to -2 and 3.
+The five drive columns run from -2 through 2. Each sidewalk has two columns
+here and shares an offset with the sidewalk at the next station on either side.
+A 21-wide
 `std_avenue` meeting a 13-wide `std_street` has widths 2, 5, 0, 4, 2.
 The median closes and the two carriageways meet. The street supplies its own
 curbs wherever its columns win.

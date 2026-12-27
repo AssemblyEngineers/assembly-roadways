@@ -12,6 +12,7 @@ import roadways.authoring.RoadDeck.Use;
 final class TaperProfile {
   private final List<Strip> full;
   private final long[] joint;
+  private final boolean[] roundLeft;
   private final int length;
 
   TaperProfile(RoadDeck wide, RoadDeck narrow, boolean reverse, int length) {
@@ -19,6 +20,25 @@ final class TaperProfile {
     this.length = length;
     List<Strip> other = reverse ? narrow.strips().reversed() : narrow.strips();
     joint = boundaries(full, other, narrow.width());
+    roundLeft = mirroredBoundaries();
+  }
+
+  /// Half-open boundaries reflected about offset zero sum to one. Find pairs in the full section
+  /// from the outside in, then check the same pair at the joint. The two sides may have different
+  /// numbers of strips, so matching by index alone would miss some pairs.
+  private boolean[] mirroredBoundaries() {
+    boolean[] paired = new boolean[full.size()];
+    int right = full.size() - 1;
+    for (int left = 1; left < right; left++) {
+      long opposite = 1 - full.get(left).offset();
+      while (right > left && full.get(right).offset() > opposite) {
+        right--;
+      }
+      if (left < right && full.get(right).offset() == opposite) {
+        paired[right] = joint[left] + joint[right] == 1;
+      }
+    }
+    return paired;
   }
 
   /// The travel envelope includes any interior median. A path can have only walks, and a type with
@@ -108,8 +128,8 @@ final class TaperProfile {
     }
   }
 
-  /// Move the outer edges symmetrically. The inner boundaries take the nearest offset with halves
-  /// toward the right. Zero-width strips disappear, including their paint and slots.
+  /// Move the outer edges symmetrically. Round mirrored inner boundaries inward on a tie.
+  /// Zero-width strips disappear, including their paint and slots.
   List<Strip> at(int distance) {
     long radius =
         -joint[0] + ((-full.getFirst().offset() + joint[0]) * distance + length / 2) / length;
@@ -127,9 +147,11 @@ final class TaperProfile {
     return result;
   }
 
+  /// The left boundary of a pair and all unpaired boundaries still take the rightward tie.
   private long boundary(int index, int distance) {
     long first = joint[index];
     long last = full.get(index).offset();
-    return first + Math.floorDiv((last - first) * distance + length / 2, length);
+    int bias = roundLeft[index] ? (length - 1) / 2 : length / 2;
+    return first + Math.floorDiv((last - first) * distance + bias, length);
   }
 }

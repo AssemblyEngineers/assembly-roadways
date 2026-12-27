@@ -2121,11 +2121,11 @@ class RoadCheckTest {
         }
       }
     }
-    // The middle cell belongs to west alone. Every move to the street shares a face.
+    // The first cell belongs to west alone. Every move to the street shares a face.
     var path =
-        List.of(new Position(36, 65, 44), new Position(36, 65, 43), new Position(37, 65, 43));
+        List.of(new Position(36, 65, 42), new Position(37, 65, 42), new Position(38, 65, 42));
     assertTrue(westDrives.containsAll(path));
-    assertTrue(reported.stream().noneMatch(column -> column.at().equals(path.get(1))));
+    assertTrue(reported.stream().noneMatch(column -> column.at().equals(path.getFirst())));
     assertEquals(PAVING, parts.get(new Position(38, 65, 43)));
     passes();
   }
@@ -2135,9 +2135,9 @@ class RoadCheckTest {
     var westDrives = new HashSet<Position>();
     // Half-width and half-open drive intervals from the joint to the full avenue.
     int[][] sections = {
-      {6, -4, 1, 1, 5}, {7, -4, 1, 1, 6}, {7, -5, 1, 1, 6},
-      {8, -5, 0, 1, 7}, {8, -6, 0, 2, 7}, {9, -6, 0, 2, 8},
-      {9, -7, 0, 2, 8}, {10, -7, -1, 2, 9}, {10, -8, -1, 2, 9}
+      {6, -4, 1, 1, 5}, {7, -4, 1, 1, 5}, {7, -5, 1, 1, 6},
+      {8, -5, 0, 1, 6}, {8, -6, 0, 2, 7}, {9, -6, 0, 2, 7},
+      {9, -7, 0, 2, 8}, {10, -7, -1, 2, 8}, {10, -8, -1, 2, 9}
     };
     for (var cell : diagonal(west, 21)) {
       var section = sections[Math.min(8, 48 - cell.station())];
@@ -2253,7 +2253,7 @@ class RoadCheckTest {
         "cddsddc",
         "wcddsddcw",
         "wcdddddcw",
-        "wwcddddddcw",
+        "wwcdddddcww",
         "wcdddddddcw",
         "wcdddsdddcw",
         "wwcdddsdddcww",
@@ -2296,13 +2296,13 @@ class RoadCheckTest {
         straightDeck(-2, 6, 6, 6));
     rows(
         "wwlllllrrrrww",
-        "wwwlllllrrrrrww",
+        "wwwlllllrrrrwww",
         "wwllllllrrrrrww",
-        "wwwlllllmrrrrrrww",
+        "wwwlllllmrrrrrwww",
         "wwllllllmmrrrrrww",
-        "wwwllllllmmrrrrrrww",
+        "wwwllllllmmrrrrrwww",
         "wwlllllllmmrrrrrrww",
-        "wwwllllllmmmrrrrrrrww",
+        "wwwllllllmmmrrrrrrwww",
         "wwlllllllmmmrrrrrrrww");
     passes();
 

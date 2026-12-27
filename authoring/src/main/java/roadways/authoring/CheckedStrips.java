@@ -3,6 +3,7 @@ package roadways.authoring;
 import java.math.BigInteger;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -215,15 +216,11 @@ final class CheckedStrips {
     }
   }
 
-  /// Round the two edges symmetrically. Interior ties go to the right even on the left side.
+  /// Reflect the right edge and any interior boundaries paired at both ends of the taper.
   Section section(long[] joint, int distance, int length) {
     long[] boundaries = full;
     if (joint != null) {
-      boundaries = new long[full.length];
-      for (int i = 1; i < full.length; i++) {
-        boundaries[i] = joint[i] + rounded((full[i] - joint[i]) * distance, length);
-      }
-      boundaries[0] = 1 - boundaries[full.length - 1];
+      boundaries = interpolate(joint, distance, length);
     }
 
     var starts = new TreeMap<Long, RoadLanes.Strip>();
@@ -242,6 +239,24 @@ final class CheckedStrips {
       }
     }
     return new Section(-boundaries[0], starts, marks);
+  }
+
+  /// Work from left to right so a mirrored pair shares one rounded position. A full-width boundary
+  /// has at most one opposite because every written strip has positive width.
+  private long[] interpolate(long[] joint, int distance, int length) {
+    long[] boundaries = new long[full.length];
+    int last = full.length - 1;
+    for (int i = 1; i <= last; i++) {
+      int opposite = full[i] > 0 ? Arrays.binarySearch(full, 1 - full[i]) : -1;
+      if (opposite > 0 && joint[i] + joint[opposite] == 1) {
+        boundaries[i] = 1 - boundaries[opposite];
+      } else {
+        long weighted = joint[i] * (length - distance) + full[i] * distance;
+        boundaries[i] = rounded(weighted, length);
+      }
+    }
+    boundaries[0] = 1 - boundaries[last];
+    return boundaries;
   }
 
   private static long rounded(long numerator, long denominator) {
