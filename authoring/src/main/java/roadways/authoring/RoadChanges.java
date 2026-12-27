@@ -39,6 +39,7 @@ final class RoadChanges {
   private final Set<Position> room = new TreeSet<>(RoadSolver.ORDER);
   private final Set<Position> built;
   private final Set<Position> byPeer = new TreeSet<>(RoadSolver.ORDER);
+  private final Set<Position> felled = new TreeSet<>(RoadSolver.ORDER);
 
   RoadChanges(
       Problem problem,
@@ -267,6 +268,13 @@ final class RoadChanges {
       return;
     }
     var removals = VegetationClearing.plan(problem, room, built::contains);
+    felled.clear();
+    for (var clear : removals) {
+      var block = clear.predecessor().block();
+      if (VanillaTraits.logs().contains(block) || VanillaTraits.leaves().contains(block)) {
+        felled.add(clear.cell());
+      }
+    }
     byPeer.clear();
     if ((!meetings.others().isEmpty() || !meetings.activeJunctions().isEmpty())
         && !removals.isEmpty()) {
@@ -427,7 +435,7 @@ final class RoadChanges {
     while (room.contains(root)) {
       var support = history.captured(root);
       boolean stem = RoadMaterials.upwardFoliage(support);
-      if (!stem && !RoadMaterials.plantSupport(ground, support)) {
+      if (!stem && (felled.contains(root) || !RoadMaterials.plantSupport(ground, support))) {
         return false;
       }
       if (targets.containsKey(root)) {
@@ -455,6 +463,7 @@ final class RoadChanges {
     var upper = new Position(lower.x(), lower.y() + 1, lower.z());
     var soil = new Position(lower.x(), lower.y() - 1, lower.z());
     return room.contains(soil)
+        && !felled.contains(soil)
         && upper.y() <= problem.bounds().max().y()
         && !targets.containsKey(soil)
         && !targets.containsKey(lower)

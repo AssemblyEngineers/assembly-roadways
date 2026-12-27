@@ -81,13 +81,16 @@ final class RoadMaterials {
   }
 
   /// Preserve a plant on a dry standing block even if the road has no permission to take that
-  /// block. The tree pass accounts for logs and leaves separately.
+  /// block. A site can declare a log or leaf as ground. Actual tree removals still belong to the
+  /// vegetation pass.
   static boolean plantSupport(NaturalGround ground, BlockState state) {
     var kind = ground.kindOf(state);
     return RoadCheck.waterLevel(state) == null
-        && !VanillaTraits.logs().contains(state.block())
-        && !VanillaTraits.leaves().contains(state.block())
-        && (kind == NaturalGround.Kind.SOIL || kind == NaturalGround.Kind.ROCK || bearsLane(state));
+        && (kind == NaturalGround.Kind.SOIL
+            || kind == NaturalGround.Kind.ROCK
+            || !VanillaTraits.logs().contains(state.block())
+                && !VanillaTraits.leaves().contains(state.block())
+                && bearsLane(state));
   }
 
   /// A dry single-cell plant has no attached parts, water or saved state to reconcile.

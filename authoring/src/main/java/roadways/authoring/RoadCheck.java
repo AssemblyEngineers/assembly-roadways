@@ -715,7 +715,38 @@ final class RoadCheck {
 
   /// Only the earthwork can decide whether this column is inside its areas.
   private boolean standingOverCut(Position at, BlockState state) {
-    return handover != null && RoadMaterials.growsOnSoil(state) && handover.standingOverCut(at);
+    if (handover == null) {
+      return false;
+    }
+    if (RoadMaterials.growsOnSoil(state)) {
+      return handover.standingOverCut(at);
+    }
+    return switch (state.property("half", "")) {
+      case "lower" -> pairOverCut(at);
+      case "upper" -> pairOverCut(new Position(at.x(), at.y() - 1, at.z()));
+      default -> false;
+    };
+  }
+
+  /// A complete dry pair can stay for Earthworks to take with the cut. The road writes neither
+  /// half. Require the exact supporting soil and a pin covering the whole pair.
+  private boolean pairOverCut(Position lower) {
+    var upper = new Position(lower.x(), lower.y() + 1, lower.z());
+    var low = observe(lower);
+    var high = observe(upper);
+    if (low == null || high == null || !RoadHandover.plantPair(high, low)) {
+      return false;
+    }
+    var base = handover.pairCutBase(lower, upper);
+    var support = new Position(lower.x(), lower.y() - 1, lower.z());
+    var soil = observe(support);
+    return base != null
+        && pinsClearance(upper, base)
+        && !cells.containsKey(support)
+        && claimAt(support) == null
+        && soil != null
+        && natural.kindOf(soil) == NaturalGround.Kind.SOIL
+        && fittedCut(support, soil, null);
   }
 
   /// A cell left to the other road must be cleared by that handover.
@@ -1069,17 +1100,14 @@ final class RoadCheck {
       var below = new Position(at.x(), at.y() - 1, at.z());
       if (entry.getValue().part().isPresent()
           || !air(entry.getValue().state())
-          || claimAt(at) != null
-          || cells.containsKey(below)) {
+          || claimAt(at) != null) {
         continue;
       }
       var plant = observe(at);
       if (!RoadMaterials.upwardFoliage(plant)) {
         continue;
       }
-      var soil = observe(below);
-      if (soil != null
-          && (RoadMaterials.plantSupport(natural, soil) || RoadMaterials.upwardFoliage(soil))) {
+      if (needsPlantKeeper(below)) {
         stop(
             at,
             location,
@@ -1089,6 +1117,19 @@ final class RoadCheck {
         return;
       }
     }
+  }
+
+  /// Fresh paving underneath a plant needs a keeper for the clear. During withdrawal a yielding
+  /// restoration can instead strand a plant that appeared after the road was built.
+  private boolean needsPlantKeeper(Position below) {
+    var support = cells.get(below);
+    if (support != null) {
+      return support.part().isPresent()
+          && support.part().orElseThrow().role().spatialClass() != SpatialClass.EARTH;
+    }
+    var soil = observe(below);
+    return soil != null
+        && (RoadMaterials.plantSupport(natural, soil) || RoadMaterials.upwardFoliage(soil));
   }
 
   /// A fitted earthwork records the plant when it cuts the soil. The new pin must cover both

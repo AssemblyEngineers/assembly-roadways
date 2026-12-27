@@ -3005,6 +3005,30 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.build(self.plan())
         self.assertEqual(self.capture()["chunks"], original["chunks"])
 
+    def test_site_declared_log_support_keeps_the_mushroom_above_the_curb(self):
+        registry = terrain.registry()
+        registry["blocks"]["minecraft:brown_mushroom"] = registry["blocks"]["minecraft:air"]
+        (self.site / "ground.ae").write_text(
+            'settings earthworks { extra_natural = [{ block = "minecraft:oak_log" }] }\n')
+        original = self.capture()
+        put(original, (36, 66, 35), "oak_log", axis="y")
+        put(original, (36, 67, 35), "brown_mushroom")
+        self.registry, self.snapshot = save_capture(self.site, registry, original)
+        self.road([[16, 64, 40], [44, 64, 40]], 15, "std_street")
+        self.solve()
+        cells, claims = handover(self.payloads("lane")[0])
+        for y in (66, 67):
+            self.assertIsNone(cells.get((36, y, 35)))
+            self.assertIsNone(claims.get((36, y, 35)))
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), (36, 67, 35)), read(original, (36, 67, 35)))
+        self.solve()
+        self.settled(["lane"])
+        self.road([], extra="remove = yes")
+        self.solve()
+        self.build(self.plan())
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
     def test_a_non_natural_support_over_the_curb_stops_before_a_plant_clear(self):
         original = self.curb_rise({36: "brown_mushroom"})
         put(original, (36, 65, 35), "air")
@@ -3168,6 +3192,50 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.road(line, 15, "std_street", extra="remove = yes")
         self.stale(names)
         self.build(self.plan(["grade"]))
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
+    def test_a_fitted_drive_cut_returns_both_halves_of_tall_grass(self):
+        self.fitted_pair_cut(15, "std_street")
+
+    def test_a_fitted_walk_cut_returns_both_halves_of_tall_grass(self):
+        self.fitted_pair_cut(1, "std_path")
+
+    def fitted_pair_cut(self, width, kind):
+        original = self.capture()
+        put(original, (36, 64, 40), "dirt")
+        put(original, (36, 65, 40), "grass_block", snowy="false")
+        put(original, (36, 66, 40), "tall_grass", half="lower")
+        put(original, (36, 67, 40), "tall_grass", half="upper")
+        self.save(original)
+        (self.site / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,72] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
+        names = ["lane", "grade"]
+        self.road([[16, 64, 40], [44, 64, 40]], width, kind)
+        summary = self.stale(names)
+        self.assertIn("vegetation removed 2", summary["grade"])
+        cells, claims = handover(self.payloads("lane")[0])
+        plan = self.plan()
+        changes = {tuple(cell["at"]): cell for cell in planned_cells(plan)}
+        for y in (65, 66, 67):
+            at = (36, y, 40)
+            self.assertIsNone(cells.get(at))
+            self.assertIsNone(claims.get(at))
+            self.assertEqual(changes[at]["kind"], "clear")
+            self.assertEqual(changes[at]["from"], read(original, at))
+        self.build(plan)
+        self.solve()
+        self.stale(["grade"])
+        self.settled(names)
+        self.road([], extra="remove = yes")
+        self.stale(names)
+        plan = self.plan()
+        changes = {tuple(cell["at"]): cell for cell in planned_cells(plan)}
+        for y in (65, 66, 67):
+            at = (36, y, 40)
+            self.assertEqual(changes[at]["owner"]["element"], "grade")
+            self.assertEqual(changes[at]["to"], read(original, at))
+        self.build(plan)
         self.assertEqual(self.capture()["chunks"], original["chunks"])
 
     def test_a_fitted_curb_cut_returns_grass_and_a_flower_after_each_move(self):

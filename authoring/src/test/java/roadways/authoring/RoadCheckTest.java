@@ -2537,6 +2537,67 @@ class RoadCheckTest {
   }
 
   @Test
+  void aFittedPairNeedsBothDryHalvesAndTheWholePinOnUnclaimedSoil() {
+    report("road");
+    var lower = above(MIDDLE, 2);
+    var upper = above(MIDDLE, 3);
+    var grass = new BlockState("minecraft:tall_grass", Map.of("half", "lower"));
+    var head = new BlockState("minecraft:tall_grass", Map.of("half", "upper"));
+    capture.put(above(MIDDLE, 1), block("grass_block"));
+    capture.put(lower, grass);
+    capture.put(upper, head);
+    fitted = List.of(new Name("grade"));
+    rows = List.of(new Formation.Row(2, 7, 63, 4, 0));
+    passes();
+
+    rows = List.of(new Formation.Row(2, 7, 63, 3, 0));
+    stopped("blocks the lane", lower, "type");
+    rows = List.of(new Formation.Row(2, 7, 63, 4, 0));
+    capture.put(upper, AIR);
+    stopped("blocks the lane", lower, "type");
+    capture.put(upper, new BlockState("minecraft:large_fern", Map.of("half", "upper")));
+    stopped("blocks the lane", lower, "type");
+    capture.put(upper, head);
+    builders.put(upper, new Builder(new Name("house"), true));
+    stopped("blocks the lane", lower, "type");
+    builders.clear();
+    own = Set.of(lower);
+    stopped("blocks the lane", lower, "type");
+    own = Set.of();
+    claims = List.of(claim(upper, head, Formation.Holding.HELD));
+    stopped("blocks the lane", lower, "type");
+    claims = List.of();
+    data = upper;
+    stopped("blocks the lane", lower, "type");
+    data = null;
+    capture.put(above(MIDDLE, 1), AIR);
+    stopped("blocks the lane", lower, "type");
+  }
+
+  @Test
+  void aClearAboveFreshPavingNeedsItsOwnClaim() {
+    report("road");
+    var at = above(MIDDLE, 1);
+    var soil = block("grass_block");
+    capture.put(MIDDLE, soil);
+    clears.add(new Form.Clear(new Box(at, at)));
+    claims = List.of(claim(MIDDLE, soil, Formation.Holding.HELD));
+    for (var plant :
+        List.of(block("grass"), new BlockState("minecraft:oak_sapling", Map.of("stage", "0")))) {
+      capture.put(at, plant);
+      guardedClears.put(at, plant);
+      stopped("Cannot give back the plant", at, "line");
+    }
+    capture.put(at, block("grass"));
+    guardedClears.put(at, block("grass"));
+    claims =
+        List.of(
+            claim(MIDDLE, soil, Formation.Holding.HELD),
+            claim(at, block("grass"), Formation.Holding.HELD));
+    passes();
+  }
+
+  @Test
   void aPlantOnDrySupportCannotBeClearedWithoutAKeeper() {
     report("road");
     strips = List.of(strip("bank", 1, 0));
