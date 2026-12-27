@@ -23,6 +23,16 @@ COMPONENT_APIS = {
         ("0.5.25", "0.2.11", "2.2.0"),
 }
 
+# Each reviewed pair names the source runtime recorded by the staged Infrastructure
+# commit. Other pairs must agree on the runtime and installer.
+INFRASTRUCTURE_RUNTIMES = {
+    ("b645510bd4975e19b3a48a891fa1974e2615238f", "f2246b8da8f34f1fad064cd7a23a6327b59dea59"): {
+        "revision": "f2224567b6f70e974b3b684e4ce1921be243d602",
+        "studioInstaller": "e6c44427bbc59944e1d3be420c771784ffee166a",
+        "vanillaSha256": "6e8ff446edd5e4865a86b431d252c118888e618480ece42beeefbd1a28fc579d",
+    },
+}
+
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -95,8 +105,12 @@ def validate_sources(engine, studio, infrastructure, pin=PIN):
     if installer.read_text().strip() != pin["revision"]:
         raise ValueError("Studio installer points at a different Engine")
     upstream = json.loads((infrastructure / "gradle/engine-runtime.json").read_bytes())
+    pair = pin["revision"], pin["urbanInfrastructure"]
+    expected = {**pin, **INFRASTRUCTURE_RUNTIMES.get(pair, {})}
+    if pair in INFRASTRUCTURE_RUNTIMES:
+        expected["path"] = str(Path(pin["path"]).with_name(expected["revision"]))
     for key in ("revision", "studioInstaller", "earthworks", "vanillaSha256", "path"):
-        if upstream[key] != pin[key]:
+        if upstream[key] != expected[key]:
             raise ValueError(f"Urban Infrastructure disagrees on {key}")
 
 

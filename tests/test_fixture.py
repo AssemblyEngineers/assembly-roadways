@@ -94,7 +94,7 @@ class Pins(unittest.TestCase):
         version = PIN["earthworks"]
         self.assertEqual(infrastructure_version({"urbanInfrastructure": version}), version)
 
-    def test_installer_and_upstream_must_agree_on_one_engine(self):
+    def test_installer_and_upstream_must_match_their_exact_revisions(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             engine, studio, infrastructure = (root / name for name in ("engine", "studio", "ui"))
@@ -103,20 +103,39 @@ class Pins(unittest.TestCase):
             installer.write_text(PIN["revision"] + "\n")
             upstream = infrastructure / "gradle/engine-runtime.json"
             upstream.parent.mkdir(parents=True)
-            upstream.write_text(json.dumps(PIN))
+            source = {
+                "revision": "f2224567b6f70e974b3b684e4ce1921be243d602",
+                "studioInstaller": "e6c44427bbc59944e1d3be420c771784ffee166a",
+                "earthworks": "0.1.4",
+                "vanillaSha256": "6e8ff446edd5e4865a86b431d252c118888e618480ece42beeefbd1a28fc579d",
+            }
+            source["path"] = str(Path(PIN["path"]).with_name(source["revision"]))
+            upstream.write_text(json.dumps(source))
             heads = {engine: PIN["revision"], studio: PIN["studioInstaller"],
                      infrastructure: PIN["urbanInfrastructure"]}
             with patch("runtime.subprocess.check_output", side_effect=lambda args, **_: heads[args[2]]):
                 validate_sources(engine, studio, infrastructure)
                 with self.assertRaisesRegex(ValueError, "studioInstaller"):
                     validate_sources(engine, studio, infrastructure, {**PIN, "studioInstaller": "0" * 40})
-                installer.write_text("0" * 40)
+                installer.write_text(source["revision"])
                 with self.assertRaisesRegex(ValueError, "Studio installer"):
                     validate_sources(engine, studio, infrastructure)
                 installer.write_text(PIN["revision"])
-                upstream.write_text(json.dumps({**PIN, "revision": "0" * 40}))
-                with self.assertRaisesRegex(ValueError, "Infrastructure disagrees"):
-                    validate_sources(engine, studio, infrastructure)
+                for key in source:
+                    with self.subTest(key=key):
+                        upstream.write_text(json.dumps({**source, key: "0" * 40}))
+                        with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on " + key):
+                            validate_sources(engine, studio, infrastructure)
+                # A different commit cannot inherit the exception for this source runtime.
+                upstream.write_text(json.dumps(source))
+                heads[infrastructure] = "a" * 40
+                with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on revision"):
+                    validate_sources(engine, studio, infrastructure, {**PIN, "urbanInfrastructure": "a" * 40})
+                heads[infrastructure] = PIN["urbanInfrastructure"]
+                heads[engine] = "b" * 40
+                installer.write_text(heads[engine])
+                with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on revision"):
+                    validate_sources(engine, studio, infrastructure, {**PIN, "revision": heads[engine]})
 
 
 class Replay(unittest.TestCase):

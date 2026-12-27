@@ -503,6 +503,13 @@ The [offline upgrade test](docs/fixtures/v4/README.md) reopens a built path
 with its original receipt and ownership index. It checks the two held plant
 halves, a zero-write repeat and the original ground after withdrawal.
 
+The Engine upgrade changes the vanilla pack. Install the pack from the same
+runtime as the worker and plan again on a fresh capture. The offline sidewalk
+test replaces a snow layer and its supporting grass block in one plan, then
+checks the original `snowy=true` grass and the layer after withdrawal. The
+solver still uses the saved Roadways ground history for the first block at
+each position.
+
 ## Checks on a finished road
 
 Before proposing a solution the solver asks the Engine to lower the finished forms.
@@ -583,13 +590,18 @@ or `build`. The `assemble` task builds the component without a runtime. The buil
 
 | Repository | Packages |
 | --- | --- |
-| Assembly Engine | `extension-api:0.5.25`, `authoring-api:0.2.11` |
+| Assembly Engine | `extension-api:0.5.26`, `authoring-api:0.2.12` |
 | Assembly Studio | `studio-api:2.2.1`, `studio-testkit:2.2.1` (tests only) |
 | Earthworks | `earthworks-authoring:0.1.4`, `earthworks:0.1.4` (offline site) |
 | Urban Infrastructure | `urban-infrastructure:0.0.0-f2246b8d`, `urban-infrastructure-authoring:0.0.0-f2246b8d` |
 
 Urban Infrastructure has no published packages yet. Stage both jars and their Maven metadata
 locally. The version identifies the source revision used for this build.
+
+Earthworks 0.1.4 and Urban Infrastructure f2246b8d both declare extension API
+0.5.25. Their authoring APIs are 0.2.7 and 0.2.11 respectively. The offline
+fixture checks each component against its own manifest and loads both with
+Roadways and the pinned Engine.
 
 The `urbanInfrastructure` pin selects both the version and the repository. A full commit
 uses the local staging folder and version `0.0.0-` followed by its first eight characters.
@@ -631,8 +643,9 @@ test libraries in both modes.
 
 To prepare the directory from source, use the following commands from a fresh Roadways
 checkout. Each build stages packages in its own checkout. The final build uses the combined
-repository. Earthworks 0.1.4 itself builds against authoring API 0.2.7 and Studio API 2.0.0.
-Stage these first from separate worktrees, then stage the current APIs for Roadways.
+repository. Earthworks 0.1.4 builds against Studio API 2.0.0.
+Stage the Engine and Studio APIs for Earthworks and Urban Infrastructure
+from separate worktrees, then stage the current APIs for Roadways.
 Earthworks needs the older Studio testkit only for its own tests. Urban Infrastructure
 builds against Studio 2.2.0. Roadways requires Studio 2.2.1 for safe directory listing.
 
@@ -645,12 +658,14 @@ stage_sources() {
   git clone "https://github.com/AssemblyEngineers/$1.git" "$sources/$1"
   git -C "$sources/$1" checkout --detach "$2"
 }
-stage_sources assembly-engine f2224567b6f70e974b3b684e4ce1921be243d602
+stage_sources assembly-engine b645510bd4975e19b3a48a891fa1974e2615238f
 stage_sources assembly-studio 1c05f3892db32a3698f9d709aa205c7a11f6eab8
 stage_sources assembly-earthworks a0c3342b19a07b001dbb4b143f80ebf743af0b57
 stage_sources assembly-urban-infrastructure f2246b8da8f34f1fad064cd7a23a6327b59dea59
 git -C "$sources/assembly-engine" worktree add --detach "$sources/earthworks-engine" \
   1b225d8047dc5c65b13a851f097a88a23624b4f0
+git -C "$sources/assembly-engine" worktree add --detach "$sources/infrastructure-engine" \
+  f2224567b6f70e974b3b684e4ce1921be243d602
 git -C "$sources/assembly-studio" worktree add --detach "$sources/earthworks-studio" \
   ae387f3a399f6bd1e91e95625b2bec723359d9fc
 git -C "$sources/assembly-studio" worktree add --detach "$sources/infrastructure-studio" \
@@ -667,11 +682,12 @@ stage_apis() {
 stage_apis earthworks-engine/engine publishAllPublicationsToStagingRepository
 stage_apis earthworks-studio :studio-api:publishAllPublicationsToStagingRepository
 stage_apis assembly-earthworks -PapiRepository="$maven" publishAllPublicationsToStagingRepository
-stage_apis assembly-engine/engine publishAllPublicationsToStagingRepository
+stage_apis infrastructure-engine/engine publishAllPublicationsToStagingRepository
 stage_apis infrastructure-studio publishAllPublicationsToStagingRepository
 stage_apis assembly-studio publishAllPublicationsToStagingRepository
 stage_apis assembly-urban-infrastructure -PapiRepository="$maven" -Pversion=0.0.0-f2246b8d \
   publishAllPublicationsToStagingRepository
+stage_apis assembly-engine/engine publishAllPublicationsToStagingRepository
 export ORG_GRADLE_PROJECT_apiRepository="$maven"
 ./gradlew --max-workers=4 spotlessCheck javaQuality build
 ```
@@ -696,8 +712,14 @@ those checks to manual runs.
 The [runtime pin](gradle/engine-runtime.json) names the Engine and Studio installer commits,
 the vanilla pack digest, the Earthworks version and the Urban Infrastructure commit.
 From the Roadways root, run these commands to get fresh source checkouts and install the
-runtime. The installer checks the source revisions, Studio's Engine selection and the
-runtime pin in Urban Infrastructure before starting Gradle.
+runtime. The installer checks the source revisions and requires Studio to select the
+Roadways Engine revision. It checks the source runtime recorded by Urban Infrastructure
+f2246b8d against its own earlier Engine f2224567 and pack, and requires both projects
+to use Earthworks 0.1.4.
+
+The Studio installer pin is pending. Studio e6c44427 selects f2224567 by default.
+Until Studio selects b645510b, use an existing verified b645510b runtime with
+`AE_RUNTIME`. The provisioning check rejects the earlier Studio selection.
 
 ```sh
 set -e
@@ -909,7 +931,7 @@ clones of one revision and compare their `build/libs/roadways.jar` files with `c
 
 ## Install in a site
 
-Use an Engine runtime that accepts extension API 0.5.25 and authoring API 0.2.11. Set
+Use the pinned Engine runtime with extension API 0.5.26 and authoring API 0.2.12. Set
 `AE_RUNTIME` to its directory and `ROADWAYS_JAR`, `EARTHWORKS_JAR` and
 `URBAN_INFRASTRUCTURE_JAR` to absolute paths to the component jars. From a new site
 directory, install the three components and the vanilla physics pack together.
