@@ -307,6 +307,45 @@ class RoadCheckTest {
   }
 
   @Test
+  void reclaimingReturnedPetalsNeedsBothOriginalsTheWithdrawalAndItsLiveKeeper() {
+    report("road");
+    var at = above(MIDDLE, 1);
+    var soil = block("grass_block");
+    var petals =
+        new BlockState("minecraft:pink_petals", Map.of("facing", "west", "flower_amount", "3"));
+    var upper =
+        new RoadMeeting.Witness(
+            targetName, null, petals, petals, AIR, null, null, null, null, true);
+    var lower =
+        new RoadMeeting.Witness(
+            targetName, null, soil, soil, PAVING.content(), null, null, null, null, false);
+    witnesses.put(at, upper);
+    witnesses.put(MIDDLE, lower);
+    capture.put(at, petals);
+    capture.put(MIDDLE, soil);
+    clears.add(new Form.Clear(new Box(at, at)));
+    guardedClears.put(at, petals);
+    claims =
+        List.of(
+            claim(MIDDLE, soil, Formation.Holding.HELD), claim(at, petals, Formation.Holding.HELD));
+    own = Set.of(at, MIDDLE);
+    stopped("give back", at, "line");
+    plants = new RoadEvidence.PlantHistory(true, Map.of(), Map.of(at, petals));
+    passes();
+    own = Set.of(MIDDLE);
+    stopped("give back", at, "line");
+    own = Set.of(at, MIDDLE);
+    guardedClears.clear();
+    stopped("give back", at, "line");
+    guardedClears.put(at, petals);
+    capture.put(MIDDLE, block("dirt"));
+    stopped("give back", at, "line");
+    capture.put(MIDDLE, soil);
+    builders.put(at, new Builder(new Name("house"), false));
+    stopped("give back", at, "line");
+  }
+
+  @Test
   void aFittedPlantClearNeedsTheLiveBuilderAndExactGuardWithinThePin() {
     report("road");
     var at = above(MIDDLE, 2);

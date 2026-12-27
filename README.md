@@ -373,7 +373,7 @@ withdrawal. Where the road gave back air and the earthwork restored a plant,
 the solver also checks the withdrawal's exact guard on the former paving.
 
 On a climb, a plant cleared immediately above a curb or sidewalk step stays in the
-road's ground record. If the deck rises into a cleared grass or flower cell, the
+road's ground record. If the deck rises into cleared grass, a flower or a patch of pink petals, the
 keeper can return the original soil below it in the same edit. The old paving must
 still match the saved block and the ownership index. On the way down, the keeper
 checks the returned soil against the saved column and clears its own paving while

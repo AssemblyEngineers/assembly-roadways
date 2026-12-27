@@ -104,6 +104,26 @@ record RoadMeeting(
           && RoadMaterials.rootedPlant(ground, original, lower.original());
     }
 
+    /// A newly applied withdrawal returned the patch over its own original soil. Both saved writes
+    /// must still describe that restoration, with the clear and former paving as predecessors.
+    boolean restoredPetalsBy(Name road, Witness lower, BlockState restored, NaturalGround ground) {
+      return retired
+          && RoadMaterials.petals(original)
+          && original.equals(restored)
+          && restoredBy(road)
+          && witnessed.equals(new BlockState("minecraft:air", Map.of()))
+          && lower != null
+          && !lower.retired()
+          && lower.restoredBy(road)
+          && RoadMaterials.bearsLane(lower.witnessed())
+          && RoadCheck.waterLevel(lower.witnessed()) == null
+          && RoadMaterials.rootedPlant(ground, original, lower.original());
+    }
+
+    private boolean restoredBy(Name road) {
+      return road.equals(keeper) && writer == null && target.equals(original) && direct();
+    }
+
     private boolean direct() {
       return applied == null
           && observedBuilder == null

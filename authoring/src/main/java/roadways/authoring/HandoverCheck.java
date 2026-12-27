@@ -149,7 +149,7 @@ final class HandoverCheck {
     if (claim == null
         || claim.holding() != Formation.Holding.HELD
         || !directWrite(upper)
-        || !RoadMaterials.simplePlant(upper.original())
+        || !RoadMaterials.growsOnSoil(upper.original())
         || !RoadLanes.bearing(upper.target())
         || !upper.target().equals(captured(at))
         || !RoadCheck.air(cell.state())
@@ -346,7 +346,22 @@ final class HandoverCheck {
     return clearancePlant(witness.original(), lower)
         || witness.holdsPetals(road, lower, acceptedClears.get(at), ground)
             && solidPlacement(below)
-            && heldClaim(below, lower);
+            && heldClaim(below, lower)
+        || restoredPetals(at, witness, below, lower);
+  }
+
+  /// A road-owned restoration needs its live index answer, exact new clear and both held originals.
+  private boolean restoredPetals(
+      Position at, RoadMeeting.Witness upper, Position below, RoadMeeting.Witness lower) {
+    if (!upper.restoredPetalsBy(road, lower, plants.returnedPetals().get(at), ground)
+        || !meeting.guardedVegetation(at, upper.original())
+        || !solidPlacement(below)
+        || !heldClaim(below, lower)
+        || !lower.original().equals(captured(below))) {
+      return false;
+    }
+    var positions = List.of(at, below);
+    return problem.ownBlocks(positions).contains(at) && problem.builders(positions).isEmpty();
   }
 
   /// A departing keeper can pass a vacant single plant only with the still indexed deck below.
@@ -692,7 +707,6 @@ final class HandoverCheck {
     if (!directWrite(upper)
         || !directWrite(lower)
         || !upper.matchesClearGuard(acceptedClears.get(at))
-        || !RoadMaterials.simplePlant(upper.original())
         || restoration == null
         || RoadCheck.air(restoration.state())
         || !restores(below, restoration)

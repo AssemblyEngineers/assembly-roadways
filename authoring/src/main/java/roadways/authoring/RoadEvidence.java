@@ -16,12 +16,41 @@ final class RoadEvidence {
 
   /// A withdrawal releases the road's claims. Before an unapplied proposal can be revised, its
   /// exact guard must still describe the standing plant and the keeper's original.
-  record PlantHistory(boolean withdrawn, Map<Position, BlockState> guards) {
+  record PlantHistory(
+      boolean withdrawn,
+      Map<Position, BlockState> guards,
+      Map<Position, BlockState> returnedPetals) {
+    PlantHistory(boolean withdrawn, Map<Position, BlockState> guards) {
+      this(withdrawn, guards, Map.of());
+    }
+
     static PlantHistory of(SavedParticipant prior) {
       if (prior == null) {
         return new PlantHistory(false, Map.of());
       }
-      return new PlantHistory(prior.removed(), plantGuards(prior.cells()));
+      return new PlantHistory(prior.removed(), plantGuards(prior.cells()), returnedPetals(prior));
+    }
+
+    /// A giving-back claim and its guarded restoration must describe the same complete patch.
+    private static Map<Position, BlockState> returnedPetals(SavedParticipant prior) {
+      if (!prior.removed()) {
+        return Map.of();
+      }
+      var claims = new LinkedHashMap<Position, BlockState>();
+      for (var claim : prior.claims()) {
+        if (claim.holding() == 1 && RoadMaterials.petals(claim.original())) {
+          claims.put(claim.at(), claim.original());
+        }
+      }
+      var restored = new LinkedHashMap<Position, BlockState>();
+      for (var cell : prior.cells()) {
+        if (cell.action() == 2
+            && cell.target().equals(claims.get(cell.at()))
+            && cell.predecessor().equals(new BlockState("minecraft:air", Map.of()))) {
+          restored.put(cell.at(), cell.target());
+        }
+      }
+      return restored;
     }
 
     boolean permits(Position at, BlockState plant, RoadMeeting.Witness witness, Name road) {

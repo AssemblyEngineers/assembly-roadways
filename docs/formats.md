@@ -200,6 +200,11 @@ If the road still has a giving-back claim for air at the plant's position,
 verify the keeper's action-2 guard against the exact former paving. The new
 capture and fitted builder must confirm the standing plant. Only after the
 history releases the air restoration may the road hold the plant's original.
+When the road itself returned pink petals, verify the giving-back claim and
+the withdrawal's air guard against the live patch, its keeper and the soil
+below. Keep the complete facing and flower count in the new claim and clear
+guard. A rise into that clear or a descent over the restored soil uses the same
+indexed paving and soil checks as a single flower.
 
 For tall grass at (66, 67, 137) and (66, 68, 137) above a lane at y = 66,
 record a guarded air write and a held claim for each half. When a raised walk

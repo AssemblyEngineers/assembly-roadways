@@ -174,7 +174,7 @@ final class RoadChanges {
         || upper == null
         || !upper.retired()
         || !directWrite(upper)
-        || !RoadMaterials.simplePlant(upper.original())
+        || !RoadMaterials.growsOnSoil(upper.original())
         || !upper.target().equals(current)
         || !RoadMaterials.bearsLane(current)
         || !built.contains(at)) {
@@ -197,18 +197,31 @@ final class RoadChanges {
   /// full state after the clear has been applied.
   private boolean retainsUpperClear(Position at, RoadMeeting.Witness witness) {
     var below = new Position(at.x(), at.y() - 1, at.z());
-    if (witness == null || !witness.target().equals(AIR) || !targets.containsKey(below)) {
+    if (witness == null || !targets.containsKey(below)) {
       return false;
     }
     if (kind.equals("road")
         && placement.parts().containsKey(below)
-        && witness.holdsPetals(
-            name, handover.witnesses().get(below), history.acceptedClears().get(at), ground)) {
+        && keepsPetals(at, witness, below)) {
       return true;
     }
-    return !witness.retired()
+    return witness.target().equals(AIR)
+        && !witness.retired()
         && (witness.original().property("half", "").equals("upper")
             || handover.passingClear(at, witness));
+  }
+
+  /// The vegetation pass skips an indexed restoration. Reclaim its exact plant only with a live
+  /// answer for this keeper and the soil that the new deck is about to replace.
+  private boolean keepsPetals(Position at, RoadMeeting.Witness upper, Position below) {
+    var lower = handover.witnesses().get(below);
+    if (upper.holdsPetals(name, lower, history.acceptedClears().get(at), ground)) {
+      return true;
+    }
+    return upper.restoredPetalsBy(name, lower, history.plants().returnedPetals().get(at), ground)
+        && built.contains(at)
+        && upper.original().equals(history.captured(at))
+        && lower.original().equals(history.captured(below));
   }
 
   /// A previous raised layer can stand in the new road's clearance until its keeper retires it.
@@ -555,7 +568,6 @@ final class RoadChanges {
     return directWrite(upper)
         && directWrite(lower)
         && upper.matchesClearGuard(history.acceptedClears().get(at))
-        && RoadMaterials.simplePlant(upper.original())
         && RoadMaterials.rootedPlant(ground, upper.original(), lower.original())
         && restoresBase(lower, restore);
   }

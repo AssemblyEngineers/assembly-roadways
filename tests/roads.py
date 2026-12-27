@@ -1439,12 +1439,27 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         for at in plants:
             self.assertEqual(read(self.capture(), at), read(original, at))
 
-    def planted_rise(self):
-        """Build a level lane, then raise it into the grass it cleared."""
+    def place_petals(self, registry, original, at):
+        registry["blocks"]["minecraft:pink_petals"] = {
+            "mod": "minecraft",
+            "states": {
+                "default": {"facing": "north", "flower_amount": "1"},
+                "properties": {"facing": ["north", "south", "west", "east"],
+                               "flower_amount": ["1", "2", "3", "4"]},
+            },
+            "traits": {"block_entity": False, "support": [{"direction": "down", "when": {}}]},
+        }
+        put(original, at, "pink_petals", facing="west", flower_amount="3")
+
+    def planted_rise(self, petals=False):
+        """Build a level lane, then raise it into the plant it cleared."""
         registry = terrain.registry()
         registry["blocks"]["minecraft:grass"] = registry["blocks"]["minecraft:air"]
         original = self.capture()
-        put(original, (40, 65, 35), "grass")
+        if petals:
+            self.place_petals(registry, original, (40, 65, 35))
+        else:
+            put(original, (40, 65, 35), "grass")
         self.registry, self.snapshot = save_capture(self.site, registry, original)
         self.road([[40, 64, 12], [40, 64, 40]])
         self.solve()
@@ -1453,10 +1468,19 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         return original
 
     def test_raise_into_a_plant_clear_and_return_its_soil(self):
-        original = self.planted_rise()
+        self.raise_into_plant_clear(petals=False)
+
+    def test_raise_into_a_petal_clear_and_return_its_soil(self):
+        self.raise_into_plant_clear(petals=True)
+
+    def raise_into_plant_clear(self, petals):
+        original = self.planted_rise(petals)
         plant, soil = (40, 65, 35), (40, 64, 35)
         cells, claims = handover(self.payloads("lane")[0])
-        self.assertEqual(cells[plant], (1, ("minecraft:grass", {}), ("minecraft:air", {})))
+        state = read(original, plant)
+        predecessor = (state["block"], state["properties"])
+        self.assertEqual(cells[plant], (1, predecessor, ("minecraft:air", {})))
+        self.assertEqual(claims[plant], (0, predecessor))
         self.solve()
         raised, held = handover(self.payloads("lane")[0])
         self.assertEqual(raised[plant], (0, ("minecraft:air", {}), cells[soil][2]))
@@ -1470,6 +1494,10 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
 
         self.road([[40, 64, 12], [40, 64, 40]])
         self.solve()
+        descended, held = handover(self.payloads("lane")[0])
+        self.assertEqual(descended[plant], (1, cells[soil][2], ("minecraft:air", {})))
+        self.assertEqual(held[plant], claims[plant])
+        self.assertEqual(held[soil], claims[soil])
         self.build(self.plan())
         self.road([[40, 65, 12], [40, 65, 40]])
         self.solve()
@@ -1896,16 +1924,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         if petals:
             registry = terrain.registry()
             registry["blocks"]["minecraft:azure_bluet"] = registry["blocks"]["minecraft:air"]
-            registry["blocks"]["minecraft:pink_petals"] = {
-                "mod": "minecraft",
-                "states": {
-                    "default": {"facing": "north", "flower_amount": "1"},
-                    "properties": {"facing": ["north", "south", "west", "east"],
-                                   "flower_amount": ["1", "2", "3", "4"]},
-                },
-                "traits": {"block_entity": False, "support": [{"direction": "down", "when": {}}]},
-            }
-            put(original, grass, "pink_petals", facing="west", flower_amount="3")
+            self.place_petals(registry, original, grass)
             self.registry, self.snapshot = save_capture(self.site, registry, original)
         names = ["lane", "grade"]
         cut = [[16, 63, 40], [44, 65, 40]]
@@ -1949,7 +1968,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                 restored = next(c for c in planned_cells(plan) if tuple(c["at"]) == at)
                 self.assertEqual(restored["owner"]["element"], owner)
                 self.assertEqual(restored["to"], read(original, at))
-            self.assertEqual(apply(plan, settle=owner != "grade" or not petals),
+            self.assertEqual(apply(plan, settle=not petals),
                              [read(original, at) for at in positions])
 
         withdraw("grade")
@@ -1990,6 +2009,16 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             self.assertEqual(handover(self.payloads("lane")[0]), (cells, claims))
         self.assertEqual(apply(self.plan()), built)
         withdraw("lane")
+        if petals:
+            # This time the lane returned the plant and still has its giving-back claim.
+            cells, claims = draw(deck)
+            state = read(original, grass)
+            patch = (state["block"], state["properties"])
+            self.assertEqual(cells[grass], (1, patch, ("minecraft:air", {})))
+            self.assertEqual(claims[grass], (0, patch))
+            self.assertEqual(claims[positions[2]], (0, ("minecraft:grass_block", {"snowy": "false"})))
+            self.assertEqual(apply(self.plan()), built)
+            withdraw("lane")
 
     def test_climbing_bend_and_fitted_earthwork(self):
         def street(middle):
