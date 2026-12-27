@@ -4,9 +4,9 @@ on:
   push:
   workflow_dispatch:
 
-# Keep every run on main. On other branches only the latest push needs a result.
+# Only the latest Verify run on each ref needs a result.
 concurrency:
-  group: verify-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  group: verify-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
