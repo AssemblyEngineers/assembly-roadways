@@ -28,6 +28,60 @@ class JunctionGeometryTest {
   }
 
   @Test
+  void suggestsTheLowerStationForAdjoiningEndsInEitherOrderAndDirection() throws Exception {
+    for (boolean horizontal : List.of(true, false)) {
+      var start = horizontal ? "[-25, 64, 0]" : "[0, 64, -25]";
+      var end = horizontal ? "[25, 64, 0]" : "[0, 64, 25]";
+      var next = horizontal ? "[1, 64, 0]" : "[0, 64, 1]";
+      var origin = "[0, 64, 0]";
+      for (var before : List.of(start + ", " + origin, origin + ", " + start)) {
+        for (var after : List.of(next + ", " + end, end + ", " + next)) {
+          var first = deck("short", 3, before);
+          var second = deck("touching", 3, after);
+          var expected = Optional.of(new Coordinate(0, 64, 0));
+          assertEquals(expected, RoadLine.crossing(List.of(first, second)));
+          assertEquals(expected, RoadLine.crossing(List.of(second, first)));
+        }
+      }
+    }
+  }
+
+  @Test
+  void usesTheTransverseContactAtASplitThroughRoad() throws Exception {
+    var west = deck("west", 7, "[-40, 64, 0], [0, 64, 0]");
+    var east = deck("east", 7, "[0, 64, 0], [40, 64, 0]");
+    var stem = deck("stem", 3, "[0, 64, 40], [0, 64, 4]");
+    var expected = Optional.of(new Coordinate(0, 64, 3));
+    for (var roads :
+        List.of(
+            List.of(west, east, stem),
+            List.of(west, stem, east),
+            List.of(east, west, stem),
+            List.of(east, stem, west),
+            List.of(stem, west, east),
+            List.of(stem, east, west))) {
+      assertEquals(expected, RoadLine.crossing(roads));
+    }
+  }
+
+  @Test
+  void leavesParallelStretchesAndSeparateSeamsForManualPlacement() throws Exception {
+    var west = deck("west", 3, "[-25, 64, 0], [0, 64, 0]");
+    var parallel = deck("parallel", 3, "[-25, 64, 3], [0, 64, 3]");
+    var overlap = deck("overlap", 3, "[-1, 64, 0], [25, 64, 0]");
+    var offset = deck("offset", 3, "[1, 64, 1], [25, 64, 1]");
+    var loop =
+        deck(
+            "loop",
+            3,
+            "[1, 64, 0], [25, 64, 0], [25, 64, 10], [-35, 64, 10], [-35, 64, 0], [-26, 64, 0]");
+    for (var other : List.of(parallel, overlap, offset, loop)) {
+      assertTrue(RoadLine.crossing(List.of(west, other)).isEmpty());
+      assertTrue(RoadLine.crossing(List.of(other, west)).isEmpty());
+    }
+  }
+
+  @Test
   void findsTheSideContactOfAPathEndingAtTheWideDeck() throws Exception {
     var divided = deck("divided", 7, "[-40, 64, 0], [40, 64, 0]");
     var branch = deck("branch", 3, "[0, 64, 4], [0, 64, 40]");

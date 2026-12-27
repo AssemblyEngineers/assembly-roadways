@@ -101,19 +101,30 @@ final class RoadContacts {
   }
 
   /// Prefer a verified centerline crossing. For a T that ends at the edge of a deck, use the
-  /// closest contact column to the projected centerline crossing. A parallel stretch or several
-  /// different projections leave the place for the builder.
+  /// closest contact column to the projected centerline crossing. A split through road can also
+  /// have an end-to-end seam. Its transverse approach fixes the place along that seam.
   private static Optional<Coordinate> suggestion(List<Contact> group, Optional<Coordinate> center) {
     if (center.isPresent()) {
       return center.filter(point -> group.stream().anyMatch(contact -> contact.contains(point)));
     }
     Coordinate meeting = null;
+    Coordinate seam = null;
     for (var contact : group) {
+      if (contact.first.horizontal == contact.second.horizontal) {
+        var point = contact.seam();
+        if (point == null || seam != null && !seam.equals(point)) return Optional.empty();
+        seam = point;
+        continue;
+      }
       var point = contact.project();
-      if (point == null || meeting != null && !meeting.equals(point)) return Optional.empty();
+      if (meeting != null && !meeting.equals(point)) return Optional.empty();
       meeting = point;
     }
-    return Optional.ofNullable(meeting);
+    if (meeting == null) return Optional.ofNullable(seam);
+    for (var contact : group) {
+      if (!contact.contains(meeting)) return Optional.empty();
+    }
+    return Optional.of(meeting);
   }
 
   /// Inclusive column range on a single axis.
@@ -143,6 +154,10 @@ final class RoadContacts {
 
     long nearest(long value) {
       return Math.clamp(value, low, high);
+    }
+
+    long middle() {
+      return (low + high) / 2;
     }
   }
 
@@ -206,13 +221,27 @@ final class RoadContacts {
       return first.height.low == point.y() && (across.contains(point) || along.contains(point));
     }
 
+    /// Only collinear ends sharing a single station or adjacent stations give one seam. Choose the
+    /// smaller station in plan, independently of road order and the direction of travel.
+    Coordinate seam() {
+      boolean horizontal = first.horizontal;
+      var a = horizontal ? first.x : first.z;
+      var b = horizontal ? second.x : second.z;
+      long lateral = (horizontal ? first.z : first.x).middle();
+      if (lateral != (horizontal ? second.z : second.x).middle()) return null;
+      long end = Math.min(a.high, b.high);
+      long start = Math.max(a.low, b.low);
+      if (start < end || start - end > 1) return null;
+      return horizontal
+          ? new Coordinate(end, first.height.low, lateral)
+          : new Coordinate(lateral, first.height.low, end);
+    }
+
     Coordinate project() {
-      if (first.horizontal == second.horizontal) return null;
       var east = first.horizontal ? first : second;
       var north = first.horizontal ? second : first;
-      long centerX = (north.x.low + north.x.high) / 2;
-      long centerZ = (east.z.low + east.z.high) / 2;
-      return new Coordinate(along.x.nearest(centerX), first.height.low, across.z.nearest(centerZ));
+      return new Coordinate(
+          along.x.nearest(north.x.middle()), first.height.low, across.z.nearest(east.z.middle()));
     }
   }
 }
