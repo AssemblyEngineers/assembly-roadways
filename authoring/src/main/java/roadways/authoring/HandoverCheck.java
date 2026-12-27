@@ -346,7 +346,11 @@ final class HandoverCheck {
           at,
           "Only " + witness.keeper().text() + " can restore this layer. Solve the keeper again.");
     }
-    boolean duplicateClear = claim == null && cells.containsKey(at) && plantClear(at, witness);
+    boolean duplicateClear =
+        claim == null
+            && cells.containsKey(at)
+            && plantClear(at, witness)
+            && !continuesForeignClear(at, witness);
     if (duplicateClear
         || claim != null
             && !(meeting.departing(witness.keeper())
@@ -359,6 +363,27 @@ final class HandoverCheck {
               + ". Let that road keep its claim and solve both roads again.");
     }
     return null;
+  }
+
+  /// A returning walk can take the write while the lane keeps both originals. Recheck the placement
+  /// over the lower clear, or the walk's own installed layer on a repeated solve.
+  private boolean continuesForeignClear(Position high, RoadMeeting.Witness upper) {
+    if (!"upper".equals(upper.original().property("half", ""))
+        || meeting.departing(upper.keeper())) {
+      return false;
+    }
+    var low = otherHalf(high, upper.original());
+    var lower = witnesses.get(low);
+    if (!matchingClear(lower, upper)
+        || !upper.witnessed().equals(upper.original()) && !upper.witnessed().equals(upper.target())
+        || !heldByKeeper(low, lower)
+        || !vacantClear(high, upper)) {
+      return false;
+    }
+    if (RoadCheck.air(lower.target())) {
+      return coversUpperClear(low, captured(low), lower) && unclaimed(low);
+    }
+    return road.equals(lower.writer()) && indexedPlacement(low, lower);
   }
 
   /// A departing keeper passes a rail only above its own continuing, held base. An unbuilt proposal

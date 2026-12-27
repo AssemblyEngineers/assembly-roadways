@@ -5833,6 +5833,51 @@ class RoadCheckTest {
   }
 
   @Test
+  void aReturningWalkCanWriteTheClearWhileTheLaneKeepsBothOriginals() {
+    var lane = new Name("street");
+    var high = passingPlant(lane, true);
+    var low = above(MIDDLE, 1);
+    removedPeers.clear();
+    claims = List.of();
+    strips = List.of(strip("lane", 0, 0, 1));
+    for (var at : cornersAlongLine()) {
+      parts.put(above(at, 1), PAVING);
+    }
+    clears.removeLast();
+    guardedClears.remove(low);
+    passes();
+
+    builders.clear();
+    stopped("ground record belongs to street", high, "line");
+    builders.put(MIDDLE, new Builder(lane, false));
+    own = Set.of(low);
+    stopped("ground record belongs to street", high, "line");
+    own = Set.of();
+    guardedClears.put(high, WALL);
+    stopped("ground record belongs to street", high, "line");
+    guardedClears.put(high, AIR);
+    var top = witnesses.get(high).original();
+    witnesses.put(
+        high,
+        new RoadMeeting.Witness(lane, targetName, top, AIR, AIR, null, null, null, null, false));
+    stopped("ground record belongs to street", high, "line");
+
+    var bottom = witnesses.get(low).original();
+    witnesses.put(
+        low,
+        new RoadMeeting.Witness(
+            lane, targetName, bottom, PAVING.content(), AIR, null, null, null, null, false));
+    capture.put(low, PAVING.content());
+    own = Set.of(low);
+    passes();
+    own = Set.of();
+    stopped("ground record belongs to street", high, "line");
+    own = Set.of(low);
+    capture.put(high, block("oak_planks"));
+    stopped("ground record belongs to street", high, "line");
+  }
+
+  @Test
   void aRaisedWalkInheritsTheDepartingLanesPairOnlyWithTheIndexedBase() {
     report("road");
     var lane = new Name("lane");
