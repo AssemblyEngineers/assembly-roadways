@@ -1439,6 +1439,58 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         for at in plants:
             self.assertEqual(read(self.capture(), at), read(original, at))
 
+    def planted_rise(self):
+        """Build a level lane, then raise it into the grass it cleared."""
+        registry = terrain.registry()
+        registry["blocks"]["minecraft:grass"] = registry["blocks"]["minecraft:air"]
+        original = self.capture()
+        put(original, (40, 65, 35), "grass")
+        self.registry, self.snapshot = save_capture(self.site, registry, original)
+        self.road([[40, 64, 12], [40, 64, 40]])
+        self.solve()
+        self.build(self.plan())
+        self.road([[40, 65, 12], [40, 65, 40]])
+        return original
+
+    def test_raise_into_a_plant_clear_and_return_its_soil(self):
+        original = self.planted_rise()
+        plant, soil = (40, 65, 35), (40, 64, 35)
+        cells, claims = handover(self.payloads("lane")[0])
+        self.assertEqual(cells[plant], (1, ("minecraft:grass", {}), ("minecraft:air", {})))
+        self.solve()
+        raised, held = handover(self.payloads("lane")[0])
+        self.assertEqual(raised[plant], (0, ("minecraft:air", {}), cells[soil][2]))
+        self.assertEqual(raised[soil], (2, cells[soil][2], cells[soil][1]))
+        self.assertEqual(held[plant], claims[plant])
+        self.assertEqual(held[soil], (1, claims[soil][1]))
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), soil), read(original, soil))
+        self.solve()
+        self.settled(["lane"])
+
+        self.road([[40, 64, 12], [40, 64, 40]])
+        self.solve()
+        self.build(self.plan())
+        self.solve()
+        self.settled(["lane"])
+        self.road([], extra="remove = yes")
+        self.solve()
+        self.build(self.plan())
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
+    def test_raising_into_a_plant_clear_needs_its_live_base(self):
+        self.planted_rise()
+        (self.site / "index").rename(self.site / "unavailable")
+        (self.site / "receipts").rename(self.site / "old_receipts")
+        self.assertIn("builder evidence", self.solve(stop=True))
+
+    def test_a_player_block_stops_the_rise_into_a_plant_clear(self):
+        self.planted_rise()
+        capture = self.capture()
+        put(capture, (40, 65, 35), "oak_planks")
+        self.save(capture)
+        self.assertIn("minecraft:oak_planks", self.solve(stop=True))
+
     def test_unbuilt_mouth_moves_across_standing_grass(self):
         original = self.build_planted_walk(moving=True, applied=False, both=True)
         self.solve()

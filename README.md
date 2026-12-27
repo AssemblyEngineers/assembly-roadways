@@ -363,7 +363,13 @@ state of each plant it clears for headroom, including the direction and flower c
 of pink petals. The fitted earthwork can return those plants on the next withdrawal.
 
 On a climb, a plant cleared immediately above a curb or sidewalk step stays in the
-road's ground record. A width change can return the plant and the soil under it to
+road's ground record. If the deck rises into a cleared grass or flower cell, the
+keeper can return the original soil below it in the same edit. The old paving must
+still match the saved block and the ownership index. On the way down, the keeper
+checks the returned soil against the saved column and clears its own paving while
+keeping the plant for a later withdrawal. Keep the receipts and index through both edits.
+
+A width change can return the plant and the soil under it to
 the fitted earthwork. If the earthwork cuts away that soil, the next solve can stop
 with "The restoration of minecraft:grass would be unsupported" at the old edge.
 This can happen after applying the width change, even when the design is unchanged.

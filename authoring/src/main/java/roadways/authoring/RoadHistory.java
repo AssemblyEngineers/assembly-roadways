@@ -422,6 +422,11 @@ final class RoadHistory {
     return new BlockState(block, Map.of());
   }
 
+  /// A held plant preserves its column even after the soil beneath it has been returned.
+  boolean matchesSavedSoil(Position at, BlockState state) {
+    return ground != null && ground.hasColumn(at) && ground.original(at).equals(state);
+  }
+
   /// A pending restoration may still show our old deck before its plan runs. Include these
   /// positions when querying ownership, even though the new footprint has withdrawn them.
   List<Position> previousPositions() {

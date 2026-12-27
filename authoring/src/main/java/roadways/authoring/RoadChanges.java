@@ -31,6 +31,7 @@ final class RoadChanges {
   private final String kind;
   private final RoadHandover handover;
   private final GroundHistory full;
+  private final NaturalGround ground;
   private final Map<Position, Write> writes = new TreeMap<>(RoadSolver.ORDER);
   private final Map<Position, BlockState> targets = new TreeMap<>(RoadSolver.ORDER);
   private final Set<Position> clears = new TreeSet<>(RoadSolver.ORDER);
@@ -51,6 +52,7 @@ final class RoadChanges {
     this.subject = subject;
     kind = subject.text().equals("at") ? "junction" : "road";
     full = history.full();
+    ground = NaturalGround.read(problem);
     this.handover = handover;
     built = new TreeSet<>(RoadSolver.ORDER);
     var prior = new TreeSet<>(RoadSolver.ORDER);
@@ -152,7 +154,7 @@ final class RoadChanges {
                 + ".");
       }
       var witness = handover.witnesses().get(at);
-      if (retainsUpperHalf(at, witness)) {
+      if (retainsUpperHalf(at, witness) || keepsPlantAboveReturnedSoil(at, witness, current)) {
         targets.putIfAbsent(at, AIR);
       }
       if (!targets.containsKey(at)
@@ -162,6 +164,33 @@ final class RoadChanges {
         targets.put(at, AIR);
       }
     }
+  }
+
+  /// A settled rise can release the soil claim. The original column still binds the plant to that
+  /// exact soil. A descending deck can clear its own paving above the new placement.
+  private boolean keepsPlantAboveReturnedSoil(
+      Position at, RoadMeeting.Witness upper, BlockState current) {
+    if (!kind.equals("road")
+        || upper == null
+        || !upper.retired()
+        || !directWrite(upper)
+        || !RoadMaterials.simplePlant(upper.original())
+        || !upper.target().equals(current)
+        || !RoadMaterials.bearsLane(current)
+        || !built.contains(at)) {
+      return false;
+    }
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var placement = targets.get(below);
+    if (placement == null
+        || !RoadMaterials.bearsLane(placement)
+        || handover.witnesses().containsKey(below)) {
+      return false;
+    }
+
+    var soil = history.captured(below);
+    return history.matchesSavedSoil(below, soil)
+        && RoadMaterials.rootedPlant(ground, upper.original(), soil);
   }
 
   /// Keep a two-block plant's upper half clear with its lower placement, whether the plant is still
@@ -196,7 +225,7 @@ final class RoadChanges {
               + " needs builder evidence for "
               + before.block()
               + " at "
-              + at
+              + Refusal.coordinates(at)
               + ". Check the index and the saved roads, then solve again.");
     }
     return false;
@@ -270,7 +299,7 @@ final class RoadChanges {
             "The restoration of "
                 + replacements.get(at).block()
                 + " would be unsupported at "
-                + at
+                + Refusal.coordinates(at)
                 + ".");
       }
       var before = history.captured(at);
@@ -279,7 +308,15 @@ final class RoadChanges {
       }
       String block = before.block();
       if (!VanillaTraits.foliage().contains(block) || !room.add(at)) {
-        throw stop(at, "The " + kind + " would leave " + block + " unsupported at " + at + ".");
+        throw stop(
+            at,
+            "The "
+                + kind
+                + " would leave "
+                + block
+                + " unsupported at "
+                + Refusal.coordinates(at)
+                + ".");
       }
       expanded = true;
     }
@@ -332,8 +369,7 @@ final class RoadChanges {
     var own = problem.ownBlocks(positions);
     var builders = problem.builders(positions);
     var fits = problem.namedBy(new Name("fits"));
-    var ground = NaturalGround.read(problem);
-    checkRestoredClearance(fits, ground);
+    checkRestoredClearance(fits);
     verifyClearTransfers();
     for (var entry : writes.entrySet()) {
       var at = entry.getKey();
@@ -358,7 +394,7 @@ final class RoadChanges {
           var kind = ground.kindOf(write.predecessor());
           if (kind == NaturalGround.Kind.ROCK
               || kind == NaturalGround.Kind.SOIL
-              || clearsFittedPlant(at, write, ground, own)) {
+              || clearsFittedPlant(at, write, own)) {
             continue;
           }
         }
@@ -386,8 +422,7 @@ final class RoadChanges {
 
   /// The earthwork can return a plant that the road only cleared for headroom. Require the
   /// vegetation pass to have selected this exact original without a competing road claim.
-  private boolean clearsFittedPlant(
-      Position at, Write write, NaturalGround ground, Set<Position> own) {
+  private boolean clearsFittedPlant(Position at, Write write, Set<Position> own) {
     if (!kind.equals("road")
         || !clears.contains(at)
         || !room.contains(at)
@@ -434,8 +469,8 @@ final class RoadChanges {
         && !witness.original().equals(AIR);
   }
 
-  /// The cleared upper half has no builder. Require a positive answer for the actual placement
-  /// below it, from the same ownership query as the other final guards.
+  /// The cleared cell has no builder. Require a positive answer for the paving below it, whether
+  /// the road keeps that layer or gives back the soil as it rises.
   private boolean coversPlantClear(
       Position at, Write write, Set<Position> own, Map<Position, Builder> builders) {
     if (own.contains(at) || builders.containsKey(at) || !RoadMaterials.bearsLane(write.target())) {
@@ -447,6 +482,10 @@ final class RoadChanges {
       return false;
     }
     var witness = handover.witnesses().get(at);
+    var lower = handover.witnesses().get(below);
+    if (lower != null && lower.retired()) {
+      return own.contains(below) && restoresPlantSoil(at, witness, below, lower);
+    }
     if (witness.original().property("half", "").equals("lower")) {
       var above = new Position(at.x(), at.y() + 1, at.z());
       var clear = writes.get(above);
@@ -462,9 +501,51 @@ final class RoadChanges {
         at, below, writes.get(below), builder == null ? name : builder.element());
   }
 
+  /// A rising deck can occupy a saved plant clear as the keeper gives back its soil. The exact
+  /// former paving must still stand. A pending restoration or a transfer cannot supply that proof.
+  private boolean restoresPlantSoil(
+      Position at, RoadMeeting.Witness upper, Position below, RoadMeeting.Witness lower) {
+    if (!kind.equals("road")
+        || !handover.covered(at)
+        || upper.retired()
+        || !upper.original().equals(history.original(at))
+        || !lower.original().equals(history.original(below))) {
+      return false;
+    }
+
+    var restore = writes.get(below);
+    return directWrite(upper)
+        && directWrite(lower)
+        && (upper.witnessed().equals(upper.original()) || upper.witnessed().equals(AIR))
+        && RoadMaterials.simplePlant(upper.original())
+        && RoadMaterials.rootedPlant(ground, upper.original(), lower.original())
+        && restoresBase(lower, restore);
+  }
+
+  private boolean restoresBase(RoadMeeting.Witness lower, Write restore) {
+    return restore != null
+        && restore.action() == 2
+        && restore.target().equals(lower.original())
+        && restore.predecessor().equals(lower.target())
+        && RoadMaterials.bearsLane(lower.target())
+        && RoadCheck.waterLevel(lower.target()) == null;
+  }
+
+  /// Only the keeper's own direct write can anchor an edit that changes the deck height.
+  private boolean directWrite(RoadMeeting.Witness witness) {
+    return name.equals(witness.keeper())
+        && name.equals(witness.writer())
+        && witness.applied() == null
+        && witness.transferredFrom() == null
+        && witness.successor() == null
+        && witness.transferredState() == null
+        && witness.observedBuilder() == null
+        && witness.settled() == null;
+  }
+
   /// Judge the resulting clearance, including an upper layer another keeper has to restore. A
   /// fitted earthwork may take dry ground within the winning road's formation.
-  private void checkRestoredClearance(List<Name> fits, NaturalGround ground) {
+  private void checkRestoredClearance(List<Name> fits) {
     for (var entry : handover.witnesses().entrySet()) {
       var at = entry.getKey();
       var witness = entry.getValue();
@@ -534,7 +615,7 @@ final class RoadChanges {
             + " cannot replace "
             + before.block()
             + " at "
-            + at
+            + Refusal.coordinates(at)
             + " without builder evidence. Check the ownership index and the saved roads, then solve again.");
   }
 

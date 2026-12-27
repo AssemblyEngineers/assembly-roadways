@@ -4478,6 +4478,49 @@ class RoadCheckTest {
   }
 
   @Test
+  void raisingIntoAClearNeedsTheExactRestorationAndItsIndexedPredecessor() {
+    report("road");
+    var below = above(MIDDLE, -1);
+    var soil = new BlockState("minecraft:grass_block", Map.of("snowy", "false"));
+    var grass = block("grass");
+    var earth = new Role(new RoleName("roadways:earth"), SpatialClass.EARTH, Scope.UNSCOPED);
+    parts.put(below, Part.earth(earth, "restore", soil, Firmness.YIELDING));
+    capture.put(below, PAVING.content());
+    witnesses.put(
+        below,
+        new RoadMeeting.Witness(
+            targetName, targetName, soil, PAVING.content(), soil, null, null, null, null, true));
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            targetName, targetName, grass, AIR, grass, null, null, null, null, false));
+    claims =
+        List.of(
+            claim(MIDDLE, grass, Formation.Holding.HELD),
+            claim(below, soil, Formation.Holding.GIVING_BACK));
+    own = Set.of(below);
+    passes();
+
+    own = Set.of();
+    stopped("Cannot verify", below, "line");
+    own = Set.of(below);
+    builders.put(below, new Builder(new Name("house"), false));
+    stopped("built by house", below, "line");
+    builders.clear();
+    capture.put(below, WALL);
+    stopped("Cannot verify", below, "line");
+    capture.put(below, PAVING.content());
+    parts.remove(below);
+    stopped("Cannot verify", MIDDLE, "line");
+    parts.put(below, Part.earth(earth, "restore", soil, Firmness.YIELDING));
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            targetName, targetName, grass, AIR, WALL, null, null, null, null, false));
+    stopped("Cannot verify", MIDDLE, "line");
+  }
+
+  @Test
   void aPriorClearIsNotPermissionToPaveOverTheVacantCell() {
     report("road");
     var road = new Name("road");

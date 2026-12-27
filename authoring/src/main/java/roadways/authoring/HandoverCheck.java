@@ -1,6 +1,7 @@
 package roadways.authoring;
 
 import earthworks.authoring.Formation;
+import earthworks.authoring.NaturalGround;
 import earthworks.authoring.VanillaTraits;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +22,7 @@ import org.assemblyengine.extension.api.space.Position;
 /// History identifies the old participants. Only the Engine can identify a live builder.
 final class HandoverCheck {
   private final Problem problem;
+  private final NaturalGround ground;
   private final Name road;
   private final MeetingCheck meeting;
   private final Map<Position, RoadMeeting.Witness> witnesses;
@@ -36,6 +38,7 @@ final class HandoverCheck {
       Function<Position, Formation.Claim> claims,
       BiPredicate<Position, Position> fittedPlantRelease) {
     this.problem = problem;
+    this.ground = NaturalGround.read(problem);
     this.road = problem.element().name();
     this.meeting = meeting;
     this.witnesses = evidence.witnesses();
@@ -124,7 +127,43 @@ final class HandoverCheck {
           && RoadCheck.air(cell.state())
           && holdsClearance(at, witness, claim, cell);
     }
-    return cell == null || restores(at, cell) || continuesPlantClear(at, witness, claim);
+    return cell == null
+        || restores(at, cell)
+        || continuesPlantClear(at, witness, claim)
+        || holdsAboveReturnedSoil(at, witness, claim, cell);
+  }
+
+  /// On descent, the lower claim may have been released after the soil was restored. The new
+  /// placement must hold that exact soil. Only the keeper's indexed former paving can be cleared.
+  private boolean holdsAboveReturnedSoil(
+      Position at, RoadMeeting.Witness upper, Formation.Claim claim, LoweredCell cell) {
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    if (claim == null
+        || claim.holding() != Formation.Holding.HELD
+        || !directWrite(upper)
+        || !RoadMaterials.simplePlant(upper.original())
+        || !RoadLanes.bearing(upper.target())
+        || !upper.target().equals(captured(at))
+        || !RoadCheck.air(cell.state())
+        || cell.part().isPresent()
+        || !meeting.guardedClear(at)
+        || !holdsReturnedSoil(below, upper.original())) {
+      return false;
+    }
+
+    var positions = List.of(at, below);
+    var own = problem.ownBlocks(positions);
+    return own.contains(at) && problem.builders(positions).isEmpty();
+  }
+
+  private boolean holdsReturnedSoil(Position below, BlockState plant) {
+    var base = claims.apply(below);
+    return !witnesses.containsKey(below)
+        && solidPlacement(below)
+        && base != null
+        && base.holding() == Formation.Holding.HELD
+        && base.original().equals(captured(below))
+        && RoadMaterials.rootedPlant(ground, plant, base.original());
   }
 
   /// When an unbuilt deck drops below its former plant clear, the original can still stand in the
@@ -587,8 +626,10 @@ final class HandoverCheck {
     }
     var below = new Position(at.x(), at.y() - 1, at.z());
     var lower = witnesses.get(below);
+    if (lower != null && lower.retired()) {
+      return raisesOverRestoration(at, upper, below, lower);
+    }
     if (lower == null
-        || lower.retired()
         || !heldByKeeper(below, lower)
         || !upper.keeper().equals(lower.keeper())
         || !solidPlacement(below)) {
@@ -598,6 +639,43 @@ final class HandoverCheck {
         upper.writer().equals(lower.writer()) && plantPair(upper.original(), lower.original());
     boolean held = upper.writer().equals(upper.keeper()) && clearancePlant(upper.original(), lower);
     return (paired || held || coversLowerHalf(at, upper)) && indexedBase(below, lower);
+  }
+
+  /// A rising road may replace a single cleared plant while returning the original soil below.
+  /// Check the lowered restoration and the live builder of its predecessor independently.
+  private boolean raisesOverRestoration(
+      Position at, RoadMeeting.Witness upper, Position below, RoadMeeting.Witness lower) {
+    var restoration = cells.get(below);
+    if (!directWrite(upper)
+        || !directWrite(lower)
+        || !(upper.witnessed().equals(upper.original()) || upper.witnessed().equals(upper.target()))
+        || !RoadMaterials.simplePlant(upper.original())
+        || restoration == null
+        || !restores(below, restoration)
+        || !captured(below).equals(lower.target())
+        || !RoadLanes.bearing(lower.target())
+        || RoadCheck.waterLevel(lower.target()) != null) {
+      return false;
+    }
+
+    var positions = List.of(at, below);
+    var own = problem.ownBlocks(positions);
+    return own.contains(below)
+        && !own.contains(at)
+        && problem.builders(positions).isEmpty()
+        && RoadMaterials.rootedPlant(ground, upper.original(), lower.original());
+  }
+
+  /// The owner must have written this layer directly, without a debt or transfer.
+  private boolean directWrite(RoadMeeting.Witness witness) {
+    return road.equals(witness.keeper())
+        && road.equals(witness.writer())
+        && witness.applied() == null
+        && witness.observedBuilder() == null
+        && witness.settled() == null
+        && witness.transferredFrom() == null
+        && witness.successor() == null
+        && witness.transferredState() == null;
   }
 
   /// A returning walk may cover the lower clear only while the upper remains held and empty.
