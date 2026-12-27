@@ -97,6 +97,18 @@ class RouteSolverTest {
   }
 
   @Test
+  void aBridgeRailingMustFitTheHostEvenInsideATallerSite() {
+    bridge();
+    site.bounds = new Box(new Position(0, 2040, -3), new Position(16, 2055, 3));
+    site.members.put("through", List.of(new Position(0, 2047, 0), new Position(16, 2047, 0)));
+    var stopped = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(stopped.summary().contains("railing exceeds the host height"), stopped.summary());
+
+    site.members.put("through", List.of(new Position(0, 2046, 0), new Position(16, 2046, 0)));
+    assertInstanceOf(Solution.class, site.solve());
+  }
+
+  @Test
   void aBridgeCannotClearRockAboveItsDriveWithAStandingPin() {
     bridge();
     site.height = (x, z) -> z == 1 ? 67 : 60;

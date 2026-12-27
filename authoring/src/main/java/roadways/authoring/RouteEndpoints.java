@@ -20,6 +20,7 @@ final class RouteEndpoints {
   private final RouteRequest request;
   private final List<PlanWriter.Input> inputs = new ArrayList<>();
   private final TreeMap<String, Deck> roads = new TreeMap<>();
+  private final RoadTapers tapers = new RoadTapers();
 
   RouteEndpoints(RouteRequest request, Problem problem) throws LoweringRefusal {
     this.request = request;
@@ -74,7 +75,16 @@ final class RouteEndpoints {
         tops.merge(GroundWire.column(cell.at()), cell.at().y(), Math::max);
       }
     }
+    var continuation = new RouteContinuation(request, road, detail, columns);
+    if (continuation.narrowerEnd()) {
+      tapers.index(continuation.band());
+    }
     return new Deck(road.name(), columns, tops);
+  }
+
+  /// Use only the named continuations. Check the resulting deck against the saved meetings below.
+  RoadDeck taper(RoadDeck deck) {
+    return tapers.apply(deck);
   }
 
   List<PlanWriter.Input> inputs() {

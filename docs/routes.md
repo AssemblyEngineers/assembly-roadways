@@ -38,6 +38,20 @@ Keep the written point exact. Reject a missing, removed, unsolved or mismatched
 road, including a road following this route. A route reads only the roads it
 names. Ordinary road solves check other meetings when the road follows the plan.
 
+At a shared written end with the same height and opposite terminal legs,
+apply the [ordinary taper rules](types.md#where-roads-meet) if the proposed
+road is wider. Use its type's taper length and keep the taper on standing
+ground. Check the actual narrowed band, with its shifted strips and steps,
+against the boxes, protections and named roads. The full band must first fit
+the site and host ranges.
+
+For the same type, use its strips at the named road's written width. For
+another type, check the saved band against the full written walk. Each offset
+must show a consistent strip so the solver can recover the widths and uses
+without reading another type. If the saved band is clipped or ambiguous,
+stop only when a fit needs that continuation. A crossing still uses the saved
+deck. A wider named road checks its own taper when it solves again.
+
 ## Choosing a line
 
 Run both searches on every solve. Compare the best valid line for each
@@ -151,7 +165,8 @@ Lay the complete [walk and deck](types.md#corners-and-heights) for each fit.
 Check the actual station heights, grades, steps, width, corner radii,
 clearance, water, boundaries and exclusions. Keep the center at least
 two blocks above water and the outer columns above water.
-Check the actual deck, pin and clearance for water and waterlogging
+Leave room for a layer below every deck base inside the site, including a
+hanging deck. Check the actual deck, pin and clearance for water and waterlogging
 even when a rock layer hides a wet cell below the surface. For a standing
 column, verify every cell between the bearing and pin, including air
 above open water. The pin itself must stay dry. A hanging column has no

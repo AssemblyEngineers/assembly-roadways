@@ -191,6 +191,13 @@ final class RoadSolver implements Solver {
     }
 
     var deck = RoadDeck.lay(road, type);
+    requireBuildable(deck, type, bounds);
+    return deck;
+  }
+
+  /// The full band must fit the host even when a taper will clip its edges. Every base needs room
+  /// below it in the site. Only standing columns actually receive a formation pin.
+  static void requireBuildable(RoadDeck deck, Element type, Box bounds) {
     deck.requireWithin(bounds);
     RoadSurface.validateMarks(type, deck);
     long cells = 0;
@@ -203,7 +210,7 @@ final class RoadSolver implements Solver {
           || Math.abs(at.x()) > Solved.MAX_COORDINATE
           || Math.abs(at.z()) > Solved.MAX_COORDINATE) {
         throw new RoadDeck.Refusal(
-            new StopSubject(road.name(), new Name("line")),
+            new StopSubject(deck.name(), new Name("line")),
             at,
             "The road needs a pin below its deck and a column within the host range at "
                 + at
@@ -212,12 +219,11 @@ final class RoadSolver implements Solver {
       cells += top - at.y() + 1;
       if (cells > Solved.MAX_BYTES / 20) {
         throw new RoadDeck.Refusal(
-            new StopSubject(road.name(), width),
+            new StopSubject(deck.name(), new Name("width")),
             at,
             "The host file exceeds 16 MiB. Split the road.");
       }
     }
-    return deck;
   }
 
   private List<Name> slots(RoadDeck deck) {

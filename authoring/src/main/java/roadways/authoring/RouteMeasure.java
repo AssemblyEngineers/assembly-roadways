@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Set;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.authoring.RouteSurface.Column;
+import urban_infrastructure.Solved;
 
 /// Actual walked distances and original-ground volumes. These values also supply the comparison
 /// with the straight line and the later following-road review.
@@ -143,8 +144,8 @@ record RouteMeasure(
         }
         var ground = column(at);
         int kind = ground.support(at.y(), request.settings);
-        if (kind == 1 && request.width > 33) {
-          throw reject(at, support.size(), "a bridge can carry at most 33 blocks of width");
+        if (kind != 0) {
+          requireCarrierRoom(kind, ground);
         }
         if (!support.isEmpty()) {
           if (kind != 0 && prior != kind) {
@@ -164,6 +165,22 @@ record RouteMeasure(
       if (next != request.points.size()) {
         throw new Rejected(request.points.get(next), "the fitted walk misses this point", next);
       }
+    }
+
+    /// Keep the ordinary road's station and reason, but report the destination of this leg.
+    private void requireCarrierRoom(int kind, Column ground) {
+      int station = support.size();
+      try {
+        int code = ground.water() != RouteSurface.NONE ? 2 : roadSupport(kind);
+        RoadGround.requireCarrierRoom(deck, station, code);
+      } catch (RoadDeck.Refusal refused) {
+        throw reject(refused.stop().box().min(), station, refused.getMessage());
+      }
+    }
+
+    /// RoadGround reserves code 2 for water and code 3 for a tunnel.
+    private static int roadSupport(int kind) {
+      return kind == 2 ? 3 : kind;
     }
 
     private Column column(Position at) {
@@ -188,8 +205,7 @@ record RouteMeasure(
 
     /// Preserve the railing's station even if a nearby waypoint is on the previous leg.
     private Set<Position> rails() {
-      // RoadGround reserves code 2 for water and code 3 for a tunnel.
-      var codes = support.stream().map(code -> code == 2 ? 3 : code).toList();
+      var codes = support.stream().map(Measurement::roadSupport).toList();
       try {
         return RoadRailings.exposedRails(deck, request.type, codes);
       } catch (RoadDeck.Refusal refused) {
@@ -220,6 +236,9 @@ record RouteMeasure(
         long top = column.top();
         if (!rails.isEmpty() && rails.contains(new Position(at.x(), top + 1, at.z()))) {
           top++;
+          if (top > Solved.MAX_HEIGHT) {
+            throw reject(at, column.station(), "the railing exceeds the host height range");
+          }
         }
         long high = top + request.settings.clearance();
         if (kind == 0) {

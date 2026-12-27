@@ -268,7 +268,7 @@ final class RoadGround {
   }
 
   /// A tapered approach must stand. The bridge limit applies to the full written deck.
-  private void requireCarrierRoom(RoadDeck deck, int station, int support) {
+  static void requireCarrierRoom(RoadDeck deck, int station, int support) {
     Position at = deck.stations().get(station);
     var end = deck.taperedEnd(station);
     if (end.isPresent()) {

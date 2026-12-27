@@ -10,7 +10,7 @@ from ae import ROAD_MEMBERS, ROAD_STORE, accept, run, solved_payload
 from capture import planned_cells, save_capture
 from fixture_java import fixture_runtime
 from proof import terrain
-from roads import columns
+from roads import columns, handover
 
 
 class Routes(unittest.TestCase):
@@ -57,7 +57,7 @@ class Routes(unittest.TestCase):
             self.assertEqual(event["event"], "finished", event)
             findings = [(f["name"], f["code"], f["cause"]) for f in event["findings"]]
             self.assertCountEqual(findings, [*expected_findings, ("valley", "AE5007", "sets_no_cells")], event)
-            if "start_road" not in extra:
+            if "start_road" not in extra and "end_road" not in extra:
                 self.assertFalse(planned_cells(self.site / event["path"]))
         return result["report"]
 
@@ -98,11 +98,117 @@ class Routes(unittest.TestCase):
         self.assertIn("does not meet road west", report["summary"])
         self.assertEqual(saved, self.solution.read_bytes())
 
-    def solve_road(self, name):
+    def solve_road(self, name, stopped=False):
         event = run(self.ae, self.site, "solve", name, "--component", "roadways",
-                    "--solver", "road", *self.inputs)[-1]
-        self.assertEqual(event["result"]["outcome"], "done", event)
+                    "--solver", "road", *self.inputs, expect=int(stopped))[-1]
+        self.assertEqual(event["result"]["outcome"], "stopped" if stopped else "done", event)
         return event["result"]
+
+    def narrow_site(self, height=lambda x, z: 64):
+        """Keep a nine-block corridor so the route cannot turn away from a continuation."""
+        site = self.site / "site.ae"
+        site.write_text(site.read_text().replace("[0, -64, 0]", "[0, 39, 92]")
+                        .replace("[255, 120, 191]", "[255, 120, 100]"))
+        self.capture["chunks"] = [
+            terrain.chunk(*chunk["chunk"], lambda x, z: (height(x, z), None))
+            for chunk in self.capture["chunks"]
+        ]
+        self.save()
+
+    def continuation(self, taper=8, other_type=False, clipped=False):
+        (self.site / "types.ae").write_text(
+            "settings urban_infrastructure { clear_over_road = 0 }\n"
+            f"road_type raised {{ max_grade = 0 taper = {taper} strips = ["
+            "{ name = left use = edge width = 1 up = 1 paint = curb }, "
+            "{ name = lane use = drive paint = asphalt }, "
+            "{ name = right use = edge width = 1 up = 1 paint = curb }] }\n"
+            "road_type narrow { max_grade = 0 strips = ["
+            "{ name = lane use = drive paint = asphalt }, "
+            "{ name = verge use = edge width = 1 paint = edge }] }\n")
+        kind = "narrow" if other_type else "raised"
+        if clipped:
+            (self.site / "tail.ae").write_text(
+                f"road tail {{ line = [[0, 65, 96], [4, 65, 96]] width = 3 type = {kind} }}\n")
+        (self.site / "west.ae").write_text(
+            f"road west {{ line = [[4, 65, 96], [16, 65, 96]] width = 5 type = {kind} }}\n")
+        if clipped:
+            accept(self.site, self.solve_road("tail"), "tail", ROAD_MEMBERS, store=ROAD_STORE)
+        accept(self.site, self.solve_road("west"), "west", ROAD_MEMBERS, store=ROAD_STORE)
+
+    def ordinary(self, line, stopped=False):
+        (self.site / "east.ae").write_text(f"road east {{ line = {line} width = 9 type = raised }}\n")
+        result = self.solve_road("east", stopped)
+        if stopped:
+            return result["report"]["summary"]
+        accept(self.site, result, "east", ROAD_MEMBERS, store=ROAD_STORE)
+        return handover(solved_payload(self.site, "east", "detail"))[0]
+
+    def test_taper_checks_the_shifted_raised_edge(self):
+        self.narrow_site()
+        self.continuation()
+        line = "[[16, 65, 96], [48, 65, 96]]"
+        report = self.solve("start_road = west avoid = [{ box = { min = [17, 66, 98] "
+                            "max = [17, 66, 98] } }]", stopped=True, line=line, road_type="raised", width=9)
+        self.assertIn("box 1 in avoid", report["summary"])
+        self.assertFalse(self.solution.exists())
+        cells = self.ordinary(line)
+        self.assertEqual(cells[17, 66, 98][0], 0)
+        self.assertNotIn((17, 65, 100), cells)
+
+    def test_taper_leaves_the_clipped_band_free(self):
+        self.narrow_site()
+        self.continuation()
+        line = "[[16, 65, 96], [48, 65, 96]]"
+        self.solve("start_road = west avoid = [{ box = { min = [17, 65, 100] "
+                   "max = [17, 65, 100] } }]", line=line, road_type="raised", width=9)
+        self.assertNotIn((17, 65, 100), self.ordinary(line))
+
+    def test_taper_matches_the_reversed_end_of_another_type(self):
+        self.narrow_site()
+        self.continuation(other_type=True)
+        line = "[[48, 65, 96], [16, 65, 96]]"
+        report = self.solve("end_road = west avoid = [{ box = { min = [17, 66, 98] "
+                            "max = [17, 66, 98] } }]", stopped=True, line=line, road_type="raised", width=9)
+        self.assertIn("box 1 in avoid", report["summary"])
+        cells = self.ordinary(line)
+        self.assertEqual(cells[17, 66, 98][0], 0)
+        self.assertNotIn((17, 66, 94), cells)
+
+    def test_taper_needs_a_known_bare_profile_only_for_a_continuation(self):
+        self.narrow_site()
+        self.continuation(other_type=True, clipped=True)
+        report = self.solve("start_road = west", stopped=True, line="[[16, 65, 96], [48, 65, 96]]",
+                            road_type="raised", width=9)
+        self.assertIn("full strip layout of road west", report["summary"])
+        self.assertFalse(self.solution.exists())
+        # A crossing needs only the saved deck, even if a different road clipped its far end.
+        self.solve("start_road = west", line="[[16, 65, 96], [16, 65, 100]]", road_type="raised", width=9)
+
+    def test_taper_needs_enough_length_and_standing_ground(self):
+        line = "[[16, 65, 96], [48, 65, 96]]"
+        for taper, height, reason in ((1, 64, "taper of at least 2 blocks"),
+                                     (8, 80, "inside its taper")):
+            with self.subTest(reason=reason):
+                self.setUp()
+                self.narrow_site(lambda x, z: 64 if x <= 16 else height)
+                self.continuation(taper)
+                report = self.solve("start_road = west", stopped=True, line=line, road_type="raised", width=9)
+                self.assertIn(reason, report["summary"])
+                self.assertIn(reason, self.ordinary(line, stopped=True))
+
+    def test_the_host_requires_room_below_a_tunnel_deck(self):
+        self.narrow_site()
+        (self.site / "types.ae").write_text(
+            "road_type raised { max_grade = 0 strips = [{ name = lane use = drive paint = asphalt }] }\n")
+        floor = "[[16, 39, 96], [48, 39, 96]]"
+        report = self.solve(stopped=True, line=floor, road_type="raised", width=9)
+        self.assertIn("pin below", report["summary"])
+        self.assertIn("pin below", self.ordinary(floor, stopped=True))
+        (self.site / "east.ae").unlink()
+        higher = "[[16, 40, 96], [48, 40, 96]]"
+        report = self.solve(line=higher, road_type="raised", width=9)
+        self.assertIn("32 blocks in tunnel", report["summary"])
+        self.ordinary(higher)
 
     def meeting(self, clearance, west, east, keeper=None):
         """The named roads share only the column at (32, 96), halfway along the route."""

@@ -253,14 +253,17 @@ final class RouteFit {
     }
     request.poll();
     var deck = RoadDeck.proposed(request.route.name(), request.width, request.type, corners, inner);
-    deck.requireWithin(request.bounds);
-    RoadSurface.validateMarks(request.type, deck);
+    RoadSolver.requireBuildable(deck, request.type, request.bounds);
     if (deck.columns().size() > RouteRequest.MAX_COLUMNS
         || deck.stations().size() > RouteRequest.MAX_STATIONS) {
       throw new RouteMeasure.Rejected(
           corners.getLast(), "the fitted deck exceeds the search limits");
     }
-    return RouteMeasure.read(request, terrain, endpoints, deck);
+    var tapered = endpoints.taper(deck);
+    if (tapered != deck) {
+      tapered.requireWithin(request.bounds);
+    }
+    return RouteMeasure.read(request, terrain, endpoints, tapered);
   }
 
   private void rejected(Position at, String reason) {

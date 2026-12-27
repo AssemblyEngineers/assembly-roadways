@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Position;
@@ -23,7 +24,25 @@ final class RoadTapers {
   private static final Name TAPER = new Name("taper");
   private final Map<Position, List<End>> ends = new HashMap<>();
 
-  private record End(RoadDeck deck, boolean first) {
+  /// Only the written ends, strip widths and bare footprint of a continuation affect the taper.
+  /// Resolve the strips only for a selected continuation, never for a crossing.
+  record Band(
+      Name name,
+      long width,
+      List<Position> corners,
+      Supplier<List<TaperProfile.Span>> strips,
+      Iterable<Position> footprint) {
+    static Band of(RoadDeck deck) {
+      return new Band(
+          deck.name(),
+          deck.width(),
+          deck.corners(),
+          () -> TaperProfile.spans(deck.strips()),
+          () -> deck.columns().stream().map(Column::at).iterator());
+    }
+  }
+
+  private record End(Band deck, boolean first) {
     Position point() {
       return first ? deck.corners().getFirst() : deck.corners().getLast();
     }
@@ -45,18 +64,20 @@ final class RoadTapers {
     }
   }
 
+  RoadTapers() {}
+
   RoadTapers(RoadDeck target, List<RoadDeck> peers) {
     if (target != null) {
-      index(target);
+      index(Band.of(target));
     }
     for (RoadDeck peer : peers) {
       if (target == null || !peer.name().equals(target.name())) {
-        index(peer);
+        index(Band.of(peer));
       }
     }
   }
 
-  private void index(RoadDeck deck) {
+  void index(Band deck) {
     for (boolean first : List.of(true, false)) {
       End end = new End(deck, first);
       ends.computeIfAbsent(end.point(), _ -> new ArrayList<>()).add(end);
@@ -67,7 +88,7 @@ final class RoadTapers {
   /// by name so the selected cross section is independent of peer ordering.
   private End continuation(End end) {
     End best = null;
-    for (End other : ends.get(end.point())) {
+    for (End other : ends.getOrDefault(end.point(), List.of())) {
       if (other.deck.name().equals(end.deck.name())
           || other.deck.width() >= end.deck.width()
           || !end.continues(other)) {
@@ -84,8 +105,9 @@ final class RoadTapers {
   }
 
   RoadDeck apply(RoadDeck deck) {
-    End start = continuation(new End(deck, true));
-    End finish = continuation(new End(deck, false));
+    var band = Band.of(deck);
+    End start = continuation(new End(band, true));
+    End finish = continuation(new End(band, false));
     if (start == null && finish == null) {
       return deck;
     }
@@ -126,7 +148,19 @@ final class RoadTapers {
   }
 
   private static TaperProfile profile(RoadDeck deck, End other, boolean first, int length) {
-    return other == null ? null : new TaperProfile(deck, other.deck, other.first == first, length);
+    if (other == null) {
+      return null;
+    }
+    var strips = other.deck.strips().get();
+    if (strips.isEmpty()) {
+      throw new Refusal(
+          new StopSubject(deck.name(), LINE),
+          other.point(),
+          "Cannot verify the full strip layout of road "
+              + other.deck.name().text()
+              + " for this taper. Choose a continuation with a complete saved band.");
+    }
+    return new TaperProfile(deck, strips, other.deck.width(), other.first == first, length);
   }
 
   private record Lengths(int start, int finish) {}
@@ -325,8 +359,8 @@ final class RoadTapers {
 
   private static void include(Set<Position> covered, End other) {
     if (other != null) {
-      for (Column column : other.deck.columns()) {
-        covered.add(plan(column));
+      for (Position at : other.deck.footprint()) {
+        covered.add(new Position(at.x(), 0, at.z()));
       }
     }
   }

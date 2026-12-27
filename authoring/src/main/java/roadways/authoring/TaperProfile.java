@@ -15,11 +15,18 @@ final class TaperProfile {
   private final boolean[] roundLeft;
   private final int length;
 
-  TaperProfile(RoadDeck wide, RoadDeck narrow, boolean reverse, int length) {
+  /// A narrower road supplies only the ordered uses and widths, never its paint or raises.
+  record Span(Use use, long width) {}
+
+  static List<Span> spans(List<Strip> strips) {
+    return strips.stream().map(strip -> new Span(strip.use(), strip.width())).toList();
+  }
+
+  TaperProfile(RoadDeck wide, List<Span> narrow, long width, boolean reverse, int length) {
     full = wide.strips();
     this.length = length;
-    List<Strip> other = reverse ? narrow.strips().reversed() : narrow.strips();
-    joint = boundaries(full, other, narrow.width());
+    List<Span> other = reverse ? narrow.reversed() : narrow;
+    joint = boundaries(spans(full), other, width);
     roundLeft = tieDirections();
   }
 
@@ -62,9 +69,9 @@ final class TaperProfile {
   /// The travel envelope includes any interior median. A path can have only walks, and a type with
   /// no walk or drive can still use its edges as a surface.
   private record Envelope(Use travel, int first, int last) {
-    static Envelope of(List<Strip> strips) {
+    static Envelope of(List<Span> strips) {
       Use travel = Use.EDGE;
-      for (Strip strip : strips) {
+      for (Span strip : strips) {
         if (strip.use() == Use.DRIVE) {
           travel = Use.DRIVE;
           break;
@@ -87,7 +94,7 @@ final class TaperProfile {
 
   /// Retain at most the matching width in each part of the profile. Allocate the rest to the travel
   /// strips in proportion to their full widths, rounding cumulative boundaries once.
-  private static long[] boundaries(List<Strip> wide, List<Strip> narrow, long width) {
+  private static long[] boundaries(List<Span> wide, List<Span> narrow, long width) {
     var a = Envelope.of(wide);
     var b = Envelope.of(narrow);
     long[] sizes = new long[wide.size()];
@@ -123,8 +130,8 @@ final class TaperProfile {
   /// Pair occurrences of each use from the same side. The right exterior starts at the right verge.
   /// Unmatched strips have zero width at the joint.
   private static void match(
-      List<Strip> wide,
-      List<Strip> narrow,
+      List<Span> wide,
+      List<Span> narrow,
       long[] sizes,
       int from,
       int to,
@@ -133,12 +140,12 @@ final class TaperProfile {
       boolean reverse) {
     var widths = new EnumMap<Use, ArrayDeque<Long>>(Use.class);
     for (int i = start; i < end; i++) {
-      Strip strip = narrow.get(reverse ? end - 1 - (i - start) : i);
+      Span strip = narrow.get(reverse ? end - 1 - (i - start) : i);
       widths.computeIfAbsent(strip.use(), _ -> new ArrayDeque<>()).add(strip.width());
     }
     for (int i = from; i < to; i++) {
       int index = reverse ? to - 1 - (i - from) : i;
-      Strip strip = wide.get(index);
+      Span strip = wide.get(index);
       var available = widths.get(strip.use());
       if (available != null && !available.isEmpty()) {
         sizes[index] = Math.min(strip.width(), available.removeFirst());
