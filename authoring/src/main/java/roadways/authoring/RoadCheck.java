@@ -647,7 +647,8 @@ final class RoadCheck {
       return pinsClearance(at, base) && fittedCut(at, state, cell);
     }
     if (problem.element().name().equals(returning.keeper())) {
-      return keeperLeavesRoom(at, returning, base, false);
+      return keeperLeavesRoom(at, returning, base, false)
+          || !fitted.isEmpty() && handover.unbuiltGround(at, returning);
     }
     return foreignLeavesRoom(at, state, base);
   }
@@ -681,7 +682,7 @@ final class RoadCheck {
       return null;
     }
     var road = problem.element().name();
-    if (!road.equals(witness.keeper()) && handover.sharedPaving(top, before, witness)) {
+    if (handover.sharedPaving(top, before, witness)) {
       return witness.original();
     }
     var claim = claimAt(top);

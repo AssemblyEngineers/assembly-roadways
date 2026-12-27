@@ -229,6 +229,17 @@ final class HandoverCheck {
     return witness.unbuiltBy(road);
   }
 
+  /// A losing keeper can leave untouched soil to the winner's fitted cut. The winner checks its
+  /// pin. The old walk must never have been built, and the original must still stand unclaimed.
+  boolean unbuiltGround(Position at, RoadMeeting.Witness witness) {
+    return unbuilt(witness)
+        && claims.apply(at) == null
+        && !cells.containsKey(at)
+        && witness.original().equals(captured(at))
+        && unclaimed(at)
+        && !problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z());
+  }
+
   /// A winning deck can replace the lower half of a standing pair while the original road keeps
   /// both halves. Its old proposal may have cleared the top or paved a raised walk over it.
   boolean clearsKeptPair(Position at, Position below, BlockState plant) {
@@ -1104,12 +1115,21 @@ final class HandoverCheck {
         || name.equals(lower.transferredFrom()) && transfer(below, before, lower);
   }
 
-  /// A peer's current paint or a still indexed predecessor can hide the original ground.
+  /// The keeper and the indexed writer can differ. Either participant can see the other's installed
+  /// paving, even while its replacement is still only a proposal.
   boolean sharedPaving(Position at, BlockState before, RoadMeeting.Witness witness) {
-    var builder = problem.builders(List.of(at)).get(at);
-    return builder != null
-        && RoadLanes.bearing(before)
-        && provesBuilder(at, before, witness, builder);
+    if (!RoadLanes.bearing(before)) {
+      return false;
+    }
+    var positions = List.of(at);
+    var builder = problem.builders(positions).get(at);
+    if (builder != null) {
+      return provesBuilder(at, before, witness, builder);
+    }
+    return !road.equals(witness.keeper())
+        && road.equals(witness.writer())
+        && before.equals(witness.target())
+        && problem.ownBlocks(positions).contains(at);
   }
 
   /// An indexed clear can leave no builder on air. Only its keeper may restore the original over

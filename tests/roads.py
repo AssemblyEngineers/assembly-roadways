@@ -3479,6 +3479,52 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertEqual(read(self.capture(), (36, 65, 35))["block"], "minecraft:smooth_stone")
         self.road(line, 15, "std_street", name=winner)
 
+    def test_repainted_walk_cannot_bury_a_shared_curb(self):
+        line = [[16, 64, 40], [44, 64, 40]]
+        for widened in ("east", "west"):
+            for order in permutations(("east", "west")):
+                with self.subTest(widened=widened, order=order):
+                    self.setUp()
+                    self.curb_rise({36: None})
+                    self.road(line, 13, "std_street", name="west")
+                    self.solve("west")
+                    self.build(self.plan())
+                    kit = self.site / "data/kits/other.aekit"
+                    kit.parent.mkdir(parents=True, exist_ok=True)
+                    plain = (ROOT / "library/data/kits/plain.aekit").read_text()
+                    kit.write_text(plain.replace("minecraft:smooth_stone", "minecraft:stone_bricks"))
+                    extra = 'kit = "kits/other.aekit"'
+                    self.road(line, 13, "std_street", name="east", extra=extra)
+                    self.solve("east")
+                    self.solve("west")
+                    self.build(self.plan(["west"]))
+                    self.assertEqual(read(self.capture(), (36, 65, 35))["block"], "minecraft:stone_bricks")
+                    self.road(line, 15, "std_street", name=widened, extra=extra if widened == "east" else "")
+                    for name in order:
+                        # When west widens, it owns both the curb and the returning soil.
+                        if widened == "west" and name == "east":
+                            self.assertIn("Check the handover with west", self.solve(name))
+                            continue
+                        reason = self.solve(name, stop=True)
+                        self.assertIn("minecraft:grass_block covers the road at (36, 65, 35)", reason)
+
+    def test_unbuilt_shared_curb_leaves_the_original_soil_to_its_fit(self):
+        line = [[16, 64, 40], [44, 64, 40]]
+        for order in permutations(("west", "east")):
+            with self.subTest(order=order):
+                self.setUp()
+                self.curb_rise({36: None})
+                self.road(line, 13, "std_street", name="west")
+                self.solve("west")
+                self.road(line, 15, "std_street", name="east")
+                self.fit_shared_curb()
+                for name in order:
+                    self.assertIn("Needs an earthwork.", self.solve(name))
+                self.stale(["grade"])
+                self.build(self.plan(["west"]))
+                self.assertEqual(read(self.capture(), (36, 64, 35))["block"], "minecraft:polished_andesite")
+                self.assertEqual(read(self.capture(), (36, 65, 35))["block"], "minecraft:air")
+
     def test_shared_curb_with_clear_air_above_it(self):
         original = self.capture()
         self.shared_curb("west", "east")
@@ -3495,12 +3541,15 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.build(self.plan())
         self.assertEqual(self.capture()["chunks"], original["chunks"])
 
-    def test_fitted_shared_curb_calls_out_the_returned_soil(self):
-        original = self.curb_rise({36: None})
-        self.shared_curb("west", "east")
+    def fit_shared_curb(self):
         (self.site / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,56] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [west, east] }\n")
+
+    def test_fitted_shared_curb_calls_out_the_returned_soil(self):
+        original = self.curb_rise({36: None})
+        self.shared_curb("west", "east")
+        self.fit_shared_curb()
         names = ["east", "west", "grade"]
         for name in names[:2]:
             summary = self.solve(name)
