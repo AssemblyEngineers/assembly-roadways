@@ -15,10 +15,35 @@ from unittest.mock import patch
 
 from ae import run
 from fixture import build_snapshot
-from fixture_java import CLEAR, fixture_runtime, offline_host, reuse_host
+from fixture_java import CLEAR, MAIN, fixture_runtime, offline_host, reuse_host
 
 
 class Selection(unittest.TestCase):
+    def test_only_the_host_command_overrides_the_solver_compiler(self):
+        with tempfile.TemporaryDirectory() as folder:
+            runtime = Path(folder).resolve()
+            binaries = runtime / "jdk/bin"
+            binaries.mkdir(parents=True)
+            (runtime / "lib").mkdir()
+            launcher = runtime / "ae"
+            launcher.write_text("#!/bin/sh\n" + CLEAR
+                                + 'root=$(dirname "$0")\n'
+                                + f'exec "$root/jdk/bin/java" {MAIN} "$@"\n')
+            launcher.chmod(0o700)
+            (binaries / "javac").write_text("#!/bin/sh\nexit 0\n")
+            (binaries / "java").write_text(
+                '#!/bin/sh\nprintf "%s\\n" "$JDK_JAVA_OPTIONS" "$@"\n')
+            for executable in binaries.iterdir():
+                executable.chmod(0o700)
+
+            with patch.dict(os.environ, {"ROAD_JAVA_HOST": "warm"}, clear=True):
+                with fixture_runtime(runtime) as private:
+                    host = subprocess.check_output([private / "offline", "plan"], text=True)
+                    direct = subprocess.check_output([private / "ae", "solve"], text=True)
+            self.assertEqual(host.splitlines()[0], "-XX:TieredStopAtLevel=1")
+            self.assertEqual(host.splitlines().count("-XX:TieredStopAtLevel=4"), 1)
+            self.assertEqual(direct.splitlines(), ["-XX:TieredStopAtLevel=1", *MAIN.split(), "solve"])
+
     def test_github_ref_wins_over_local_comparison(self):
         for ref, mode, expected in (
                 ("refs/heads/main", "warm", False),

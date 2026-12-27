@@ -62,6 +62,8 @@ def prepare_host(private, launcher):
     for package in ("apply.fidelity", "apply.server", "index", "ownership", "plan.directory",
                     "reader", "receipt", "registry"):
         options.append(f"--add-exports {engine}/{engine}.{package}={CLI}")
+    # Override tier 1 on the host command line only. Solver children inherit JDK_JAVA_OPTIONS.
+    options.append("-XX:TieredStopAtLevel=4")
     options.append(f"-m {CLI}/{CLI}.OfflineHost")
     host = private / "offline"
     host.write_text(launcher.replace(MAIN, " ".join(options)))

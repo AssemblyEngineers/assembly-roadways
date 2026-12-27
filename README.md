@@ -739,11 +739,14 @@ For example, run two cases in order with
 
 The offline fixture, road, taper, junction, grid and terrain checks use a
 temporary copy of the Engine launcher. After clearing inherited Java options
-and the classpath, it sets `-XX:TieredStopAtLevel=1` for the CLI and its workers.
+and the classpath, it sets `-XX:TieredStopAtLevel=1` for short-lived CLI processes
+and solver workers.
 On GitHub Actions branches other than `main`, each active Python test worker
 reuses one JVM for offline commands and receipt recording. The host uses the
-installed module path and the launcher's plan heap limit. Each solve still
-starts its own solver process. The fixture closes its hosts at exit. A lost
+installed module path and the launcher's plan heap limit. Its command line sets
+`-XX:TieredStopAtLevel=4` for standard compilation over the life of the host.
+Each solve starts a separate solver process that inherits tier 1 through
+`JDK_JAVA_OPTIONS`. The fixture closes its hosts at exit. A lost
 response or timeout fails the command and the next call starts a fresh host.
 GitHub runs on `refs/heads/main` use the installed launcher with standard
 optimization for every command and run the receipt helper separately.
