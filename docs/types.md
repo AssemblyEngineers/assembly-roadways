@@ -45,7 +45,7 @@ road market_street {
 ```
 
 The two sidewalks and two curbs take 6 blocks. The remaining 7 go to `lanes`. Its middle
-column gets three stations of paint followed by three without paint. The sidewalks rise
+column gets three blocks of paint followed by three without paint. The sidewalks rise
 one block above the deck. The road uses the plain kit and the type's grade and curve limits.
 
 ## Reading the tables
@@ -228,14 +228,28 @@ a slot without a place at a station.
 | `on_strip` | Strip | Painted lines | Name | - | Required | One strip defined by this type. |
 | `at` | Across strip | Painted lines | Number | Fraction of width | Required | 0 through 1 inclusive, from the left edge to the right edge. |
 | `paint` | Line role | Painted lines | Name | - | Required | One kit role for the visible top of a marked column. |
-| `on` | Painted length | Painted lines | Integer | Stations | 1 | At least 1. Consecutive painted stations. |
-| `off` | Gap length | Painted lines | Integer | Stations | 0 | At least 0. Consecutive unpainted stations. Zero makes a solid line. |
+| `on` | Painted length | Painted lines | Integer | Blocks | 1 | At least 1. Length of a painted run in plan. |
+| `off` | Gap length | Painted lines | Integer | Blocks | 0 | At least 0. Length of a gap in plan. Zero makes a solid line. |
 
 In a strip of width w, count columns from 0 at the left. Multiply `at` by w minus one
-and round to the nearest integer, with halves going right. The first station starts the
-painted run. Count through gaps and crossings, so a line resumes at the same point in
-the pattern. A marking replaces the top paint. Where two markings reach the same cell,
-the later one in the list wins. Leave out paint where another road's lanes cross.
+and round to the nearest integer, with halves going right. Follow that offset in travel
+order. Count from zero at its first column in the full band. Where a neighboring offset
+takes a column, continue along the walk. From each sample, take two perpendicular steps
+as one diagonal if the destination belongs to the offset. Keep a written sharp corner on
+the centerline. Otherwise take one face step. Only the sampled columns receive paint.
+At a taper use the current strip's fraction and the full walk of its selected offset.
+Columns added to close notches and holes between walks carry the strip's own paint.
+
+Count one block per face step and 1.414213562373 blocks per diagonal. Take the whole
+part of the cumulative distance at each sample and divide it by `on + off`. Paint
+when the remainder is less than `on`. A three-on, three-off stripe at 45 degrees
+paints the first three diagonal samples, skips two and paints two more.
+The first seven samples fall in blocks 0, 1, 2, 4, 5, 7 and 8.
+The deck still carries every face step.
+
+Count through gaps and crossings, so a line resumes at the same point in the pattern.
+A marking replaces the top paint. Where two markings reach the same cell, the later one
+in the list wins. Leave out paint where another road's lanes cross.
 
 The step role sits on the low side of a rise or fall, across the full step including
 the edges. The plain kit uses a slab. The railing role stands along both outer edges

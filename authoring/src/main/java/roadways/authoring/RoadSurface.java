@@ -3,6 +3,7 @@ package roadways.authoring;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import org.assemblyengine.authoring.api.StopSubject;
@@ -35,18 +36,16 @@ public final class RoadSurface {
   public record Cell(Position at, Name role, BlockState block) {}
 
   private record Mark(Name paint, Rational at, long on, long off) {
-    boolean covers(Column column) {
-      Strip strip = column.strip();
-      return covers(column.station())
-          && column.offset() == strip.offset() + across(at, strip.width());
+    long offset(Strip strip) {
+      return strip.offset() + across(at, strip.width());
     }
 
-    /// A period longer than the station index is still in its first run or gap.
-    boolean covers(int station) {
-      if (station < on) {
+    /// Only add the two lengths when their sum fits inside the measured run.
+    boolean covers(int distance) {
+      if (distance < on) {
         return true;
       }
-      return off <= station - on && station % (on + off) < on;
+      return off <= distance - on && distance % (on + off) < on;
     }
   }
 
@@ -172,6 +171,7 @@ public final class RoadSurface {
 
   private List<Cell> cells() {
     var cells = new ArrayList<Cell>();
+    var samples = samples();
     for (Column column : deck.ownedColumns()) {
       Position at = column.at();
       Strip strip = column.strip();
@@ -180,20 +180,38 @@ public final class RoadSurface {
         cells.add(cell(place, strip.paint()));
       }
       var top = new Position(at.x(), at.y() + strip.up(), at.z());
-      cells.add(cell(top, visible(column)));
+      cells.add(cell(top, visible(column, samples.get(column.at()))));
       column.step().ifPresent(step -> cells.add(cell(step, deck.stepRole())));
     }
     return List.copyOf(cells);
   }
 
-  /// The last active marking wins. The pattern counts stations even where an offset is absent.
-  private Name visible(Column column) {
+  /// Only walk offsets used by a marking, even if many lines overlap in a narrow section.
+  private Map<Position, RoadPaint.Sample> samples() {
+    if (marks.isEmpty()) {
+      return Map.of();
+    }
+    var offsets = new LinkedHashSet<Long>();
+    var seen = new LinkedHashSet<Strip>();
+    for (Column column : deck.columns()) {
+      Strip strip = column.strip();
+      if (seen.add(strip)) {
+        for (Mark mark : marks.getOrDefault(strip.name(), List.of())) {
+          offsets.add(mark.offset(strip));
+        }
+      }
+    }
+    return RoadPaint.measure(deck, offsets);
+  }
+
+  /// The last active marking wins. Suppress crossings only after measuring the complete stripe.
+  private Name visible(Column column, RoadPaint.Sample sample) {
     Name role = column.strip().paint();
-    if (deck.crossed(column)) {
+    if (sample == null || sample.offset() != column.offset() || deck.crossed(column)) {
       return role;
     }
     for (Mark mark : marks.getOrDefault(column.strip().name(), List.of())) {
-      if (mark.covers(column)) {
+      if (column.offset() == mark.offset(column.strip()) && mark.covers(sample.distance())) {
         role = mark.paint();
       }
     }

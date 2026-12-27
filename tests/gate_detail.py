@@ -5,8 +5,8 @@ import re
 import struct
 from zlib import crc32
 
-# Do not accept a saved road from before the taper solve.
-REVISION = 6
+# Expect the solver that measures longitudinal paint in blocks.
+REVISION = 7
 
 
 @dataclass(frozen=True)

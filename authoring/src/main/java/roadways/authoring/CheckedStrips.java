@@ -30,7 +30,7 @@ final class CheckedStrips {
     }
   }
 
-  private record Mark(Rational fraction, long on, long off, String paint) {
+  record Mark(Rational fraction, long on, long off, String paint) {
     /// Compare the exact fraction even for a denominator close to the largest integer.
     long offset(long width) {
       var numerator =
@@ -39,11 +39,11 @@ final class CheckedStrips {
       return numerator.add(denominator.shiftRight(1)).divide(denominator).longValueExact();
     }
 
-    boolean active(int station) {
-      if (station < on) {
+    boolean active(int distance) {
+      if (distance < on) {
         return true;
       }
-      return off <= station && station % (on + off) < on;
+      return off <= distance - on && distance % (on + off) < on;
     }
   }
 
@@ -207,19 +207,16 @@ final class CheckedStrips {
     return spans.stream().anyMatch(span -> !span.marks().isEmpty());
   }
 
-  /// The section at a station includes only nonempty strips. A restored column takes the nearest
-  /// surviving offset, including its marking if present.
-  record Section(long half, TreeMap<Long, RoadLanes.Strip> starts, Map<Long, String> marks) {
+  /// Keep the ordered candidates until the offset walk gives the actual distance at this column.
+  record Section(long half, TreeMap<Long, RoadLanes.Strip> starts, Map<Long, List<Mark>> marks) {
     RoadLanes.Strip at(long across) {
       long offset = Math.clamp(across, -half, half);
-      var strip = starts.floorEntry(offset).getValue();
-      var mark = marks.get(offset);
-      return mark == null ? strip : strip.marked(mark);
+      return starts.floorEntry(offset).getValue();
     }
   }
 
   /// Round the two edges symmetrically. Interior ties go to the right even on the left side.
-  Section section(int station, long[] joint, int distance, int length) {
+  Section section(long[] joint, int distance, int length) {
     long[] boundaries = full;
     if (joint != null) {
       boundaries = new long[full.length];
@@ -230,7 +227,7 @@ final class CheckedStrips {
     }
 
     var starts = new TreeMap<Long, RoadLanes.Strip>();
-    var marks = new LinkedHashMap<Long, String>();
+    var marks = new LinkedHashMap<Long, List<Mark>>();
     for (int i = 0; i < spans.size(); i++) {
       long start = boundaries[i];
       long size = boundaries[i + 1] - start;
@@ -240,9 +237,8 @@ final class CheckedStrips {
       var span = spans.get(i);
       starts.put(start, span.strip());
       for (var mark : span.marks()) {
-        if (mark.active(station)) {
-          marks.put(start + mark.offset(size), mark.paint());
-        }
+        long offset = start + mark.offset(size);
+        marks.computeIfAbsent(offset, _ -> new ArrayList<>()).add(mark);
       }
     }
     return new Section(-boundaries[0], starts, marks);

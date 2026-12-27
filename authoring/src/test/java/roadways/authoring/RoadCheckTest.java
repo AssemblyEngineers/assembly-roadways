@@ -2110,7 +2110,9 @@ class RoadCheckTest {
       reported.add(new RoadMeeting.Column(at, lost ? new Name("west") : targetName));
       if (!lost) {
         var part = drive ? PAVING : part(SpatialClass.EDGE, "paving", WALL);
-        if (cell.offset() == 0 && cell.station() % 6 < 3) {
+        // Only even stations are on the diagonal. Measure from the joint in plan.
+        int distance = (int) (Math.sqrt(2) * (at.x() - joint.x()));
+        if (cell.offset() == 0 && at.x() == at.z() && distance % 6 < 3) {
           part = part(SpatialClass.SURFACE, "stripe", WALL);
         }
         parts.put(at, part);

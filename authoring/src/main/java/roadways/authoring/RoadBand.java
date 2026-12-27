@@ -307,6 +307,7 @@ final class RoadBand {
     var stations = SteppedHeights.stationsOf(walk, band.stream().map(Path.BandCell::at).toList());
     var sections = new CheckedStrips.Section[walk.size()];
     var outside = new LinkedHashMap<Position, RoadLanes.Strip>();
+    var paint = new CheckedPaint();
     for (int i = 0; i < band.size(); i++) {
       var cell = band.get(i);
       int station = stations[i];
@@ -316,6 +317,7 @@ final class RoadBand {
       var section = sections[station];
       indexApproach(cell.at(), station, walk.size() - 1 - station);
       var strip = section.at(cell.across());
+      paint.offer(cell, section);
       if (Math.abs(cell.across()) <= section.half()) {
         kept.put(cell.at(), strip);
       } else {
@@ -325,6 +327,7 @@ final class RoadBand {
     if (tapered()) {
       closeNotches(kept, outside);
     }
+    paint.apply(line.path(), band, kept);
     return kept;
   }
 
@@ -345,12 +348,12 @@ final class RoadBand {
 
   private CheckedStrips.Section section(int station, int fromLast) {
     if (start != null && station < start.length) {
-      return strips.section(station, start.joint, station, start.length);
+      return strips.section(start.joint, station, start.length);
     }
     if (finish != null && fromLast < finish.length) {
-      return strips.section(station, finish.joint, fromLast, finish.length);
+      return strips.section(finish.joint, fromLast, finish.length);
     }
-    return strips.section(station, null, 0, 0);
+    return strips.section(null, 0, 0);
   }
 
   /// Restoring a cell can expose another three-sided hole. Revisit only its discarded neighbors.

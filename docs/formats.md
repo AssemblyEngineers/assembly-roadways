@@ -49,13 +49,14 @@ bytes. The writer reads back its answer before proposing it.
 ## Road detail, AERD 1 and 2
 
 Read the fields below in order. The first four bytes are ASCII `AERD`, followed by version
-byte 1 or 2 and solver revision integer 1 through 6. New solves write version 2, revision 6.
+byte 1 or 2 and solver revision integer 1 through 7. New solves write version 2, revision 7.
 Version 2 adds the corner station list and its checksum coverage. Revision 2 settles
 meetings. Revision 3 requires room above the walks of roads with no drive strip.
 Revision 4 preserves the first keeper when roads exchange blocks.
 Revision 5 narrows wider approaches at a shared end.
 Revision 6 keeps single plants and matching dry pairs cleared immediately above a winning deck.
-Read earlier revisions for history and drawings. A plan requires revision 6 and
+Revision 7 measures painted lines in blocks along the stripe and skips stair elbows.
+Read earlier revisions for history and drawings. A plan requires revision 7 and
 treats older revisions as stale. Advance the revision when a solver changes its answer
 for identical inputs. A different wire layout needs a new format version and a fixture.
 

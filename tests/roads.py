@@ -4,6 +4,7 @@ from collections import defaultdict
 from io import BytesIO
 from itertools import permutations
 import json
+import math
 from pathlib import Path
 import shutil
 import struct
@@ -33,7 +34,7 @@ def read_columns(stream, allow_removed=False):
     def token():
         return stream.read(stream.read(1)[0]).decode("ascii")
 
-    if stream.read(5) != b"AERD\x02" or word() != 6 or token() != "road":
+    if stream.read(5) != b"AERD\x02" or word() != 7 or token() != "road":
         raise AssertionError("Expected a meeting detail")
     name = token()
     removed = stream.read(1)
@@ -415,11 +416,44 @@ class Roads(unittest.TestCase):
         self.solve()
         self.settled(["lane"])
 
+    def test_painted_lines_in_plan_distance(self):
+        """Read the actual kit blocks, including distance through the crossing in the walk."""
+        (self.site / "site.ae").write_text(
+            'site roads { language = 1 uses = ["earthworks", "urban_infrastructure", "roadways"] '
+            'dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] max = [159, 120, 159] } }\n')
+        (self.site / "custom.ae").write_text(
+            "road_type custom { strips = [{ name = run use = drive paint = asphalt }] "
+            "lines = [{ on_strip = run at = 5/6 paint = line on = 3 off = 3 }] }\n")
+        self.road([[80, 65, 82], [128, 65, 130]], 13, "std_street", name="slant_west")
+        self.road([[82, 65, 124], [124, 65, 82]], 7, "std_lane", name="slant_lane")
+        self.road([[60, 65, 60], [12, 65, 12]], 13, "std_street", name="reverse")
+        self.road([[12, 65, 80], [24, 65, 92]], 7, "custom", name="offset")
+        self.road([[12, 65, 108], [24, 65, 114]], 13, "std_street", name="shallow")
+        self.road([[12, 65, 136], [30, 65, 136], [30, 65, 154]], 13,
+                  "std_street", radius=[6], name="turn")
+        self.road([[48, 65, 142], [65, 65, 142]], 13, "std_street", name="straight")
+        for name in ("slant_lane", "slant_west", "reverse", "offset", "shallow", "turn", "straight"):
+            self.solve(name)
+
+        painted = {tuple(c["at"]) for c in planned_cells(self.plan())
+                   if c["to"]["block"] == "minecraft:white_concrete"}
+        # The lane crosses the west centerline where x + z = 206. The drive half-width is 2.
+        expected = {(80 + n, 65, 82 + n) for n in range(49)
+                    if int(n * math.sqrt(2)) % 6 < 3 and abs(2 * n - 44) > 3}
+        expected.update((60 - n, 65, 60 - n) for n in range(49) if int(n * math.sqrt(2)) % 6 < 3)
+        expected.update((11 + n, 65, 82 + n) for n in (0, 1, 2, 5, 6, 9, 10))
+        expected.update((12 + n, 65, 108 + (n + 1) // 2) for n in (0, 1, 2, 5, 6, 7, 10, 11, 12))
+        expected.update((12 + n, 65, 136) for n in range(14) if n % 6 < 3)
+        expected.update({(26, 65, 137), (29, 65, 139)})
+        expected.update((30, 65, 140 + n) for n in range(15) if int(14 + 4 * math.sqrt(2) + n) % 6 < 3)
+        expected.update((48 + n, 65, 142) for n in range(18) if n % 6 < 3)
+        self.assertEqual(painted, expected)
+
     def test_saves_the_exact_corner_stations_of_a_rounded_approach(self):
         self.road([[14, 64, 50], [50, 66, 50], [80, 66, 71]], radius=[20])
         self.assertIn("Steepest climb 2/37", self.solve())
         detail = solved_payload(self.site, "lane", "detail")
-        self.assertEqual(detail[:9], b"AERD\x02\x00\x00\x00\x06")
+        self.assertEqual(detail[:9], b"AERD\x02\x00\x00\x00\x07")
         # The lane header has no followed plan. Its 88 stations each take 18 bytes.
         self.assertEqual(detail[237:241], (88).to_bytes(4))
         start = 241 + 88 * 18

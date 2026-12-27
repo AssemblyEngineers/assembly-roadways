@@ -8,6 +8,7 @@ import static roadways.authoring.RoadMembers.type;
 
 import java.lang.reflect.Proxy;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -33,6 +34,107 @@ final class RoadSurfaceTest {
   private static final Name STEP = new Name("half");
   private static final Name RAIL = new Name("fence");
   private static final Set<Name> ROLES = Set.of(BASE, DASH, DOT, STEP, RAIL);
+
+  @Test
+  void threeBlockDashesFollowTheDiagonalInBothDirections() {
+    var type = painted(mark(DASH, new Rational(1, 2), 3, 3));
+    var line = List.of(new Position(80, 65, 82), new Position(128, 65, 130));
+    for (var travel : List.of(line, line.reversed())) {
+      var start = travel.getFirst();
+      int direction = start.x() == 80 ? 1 : -1;
+      var expected = new HashSet<Position>();
+      for (int n = 0; n <= 48; n++) {
+        if ((int) (n * Math.sqrt(2)) % 6 < 3) {
+          expected.add(new Position(start.x() + direction * n, 67, start.z() + direction * n));
+        }
+      }
+
+      assertStripe(RoadMembers.road(13, travel), type, expected);
+    }
+  }
+
+  @Test
+  void anotherOffsetCanHaveOnlyTheOtherHalfOfTheStair() {
+    var type = painted(mark(DASH, new Rational(5, 6), 3, 3));
+    var line = List.of(new Position(0, 64, 0), new Position(12, 64, 12));
+    var expected = new HashSet<Position>();
+    for (int n : List.of(0, 1, 2, 5, 6, 9, 10)) {
+      expected.add(new Position(n - 1, 66, n + 2));
+    }
+
+    assertStripe(RoadMembers.road(7, line), type, expected);
+  }
+
+  @Test
+  void shallowerAndSteeperSlopesCarryBothFaceAndDiagonalLengths() {
+    var type = painted(mark(DASH, new Rational(1, 2), 3, 3));
+    for (boolean steep : List.of(false, true)) {
+      var start = new Position(0, 64, 0);
+      var end = steep ? new Position(6, 64, 12) : new Position(12, 64, 6);
+      var expected = new HashSet<Position>();
+      for (int major : List.of(0, 1, 2, 5, 6, 7, 10, 11, 12)) {
+        int minor = (major + 1) / 2;
+        expected.add(steep ? new Position(minor, 66, major) : new Position(major, 66, minor));
+      }
+      assertStripe(RoadMembers.road(3, List.of(start, end)), type, expected);
+    }
+  }
+
+  @Test
+  void solidPaintKeepsTheWrittenCornerAtTheEndOfAStair() {
+    var type = painted(mark(DASH, new Rational(1, 2), 1, 0));
+    var line = List.of(new Position(0, 64, 0), new Position(6, 64, 6), new Position(12, 64, 6));
+    var expected = new HashSet<Position>();
+    for (int x = 0; x <= 12; x++) {
+      expected.add(new Position(x, 66, Math.min(x, 6)));
+    }
+
+    assertStripe(RoadMembers.road(3, line), type, expected);
+  }
+
+  @Test
+  void aRoundedTurnJoinsItsLegsWithoutRestartingTheDash() {
+    var type = painted(mark(DASH, new Rational(1, 2), 3, 3));
+    var line = List.of(new Position(0, 64, 0), new Position(18, 64, 0), new Position(18, 64, 18));
+    var expected = new HashSet<Position>();
+    // After 13 faces the walk takes a diagonal, a face and three diagonals.
+    for (int i = 0; i <= 14; i++) {
+      if (i <= 13 && i % 6 < 3) {
+        expected.add(new Position(i, 66, 0));
+      }
+      if ((int) (14 + 4 * Math.sqrt(2) + i) % 6 < 3) {
+        expected.add(new Position(18, 66, 4 + i));
+      }
+    }
+    expected.add(new Position(14, 66, 1));
+    expected.add(new Position(17, 66, 3));
+
+    assertStripe(RoadMembers.road(3, line, 6L), type, expected);
+  }
+
+  /// Compare both independent readers to explicit top cells. Every deck column still has a top.
+  private static void assertStripe(Element members, Element type, Set<Position> expected) {
+    var road = road(ROLES, members);
+    var deck = RoadDeck.lay(road, type);
+    var cells = RoadSurface.paint(road, type, deck);
+    var painted = new HashSet<Position>();
+    for (var cell : cells) {
+      if (cell.role().equals(DASH)) {
+        painted.add(cell.at());
+      }
+    }
+    assertEquals(expected, painted);
+    assertEquals(3 * deck.columns().size(), cells.size());
+
+    var footprint = new RoadBand(members, type).footprint();
+    var checked = new HashSet<Position>();
+    footprint.forEach((at, strip) -> {
+      if (DASH.text().equals(strip.marking())) {
+        checked.add(new Position(at.x(), deck.stations().getFirst().y() + strip.raise(), at.z()));
+      }
+    });
+    assertEquals(expected, checked);
+  }
 
   @Test
   void paintReplacesOnlyTheTopOfARaisedStripAndTheStepSitsAboveIt() {
@@ -231,7 +333,10 @@ final class RoadSurfaceTest {
   /// A six-station run rises once. The kit supplies only the requested names.
   private static Element road(Collection<Name> roles) {
     var line = List.of(new Position(0, 64, 0), new Position(6, 65, 0));
-    var members = RoadMembers.road(3, line);
+    return road(roles, RoadMembers.road(3, line));
+  }
+
+  private static Element road(Collection<Name> roles, Element members) {
     var kit =
         (Kit)
             Proxy.newProxyInstance(

@@ -84,6 +84,7 @@ public final class RoadDeck {
   private final List<Long> radii;
   private final List<Integer> cornerStations;
   private final List<Position> stations;
+  private final List<Column> fullColumns;
   private final List<Column> columns;
   private final Map<Position, RoadMeetings.Decision> meetings;
   private final List<Column> owned;
@@ -122,6 +123,7 @@ public final class RoadDeck {
     var deck = new SteppedHeights.Deck(plan, nearest, width);
     stations = line.place(deck, width);
     columns = columns(band, nearest);
+    fullColumns = columns;
     meetings = Map.of();
     owned = columns;
   }
@@ -144,6 +146,7 @@ public final class RoadDeck {
     radii = bare.radii;
     cornerStations = bare.cornerStations;
     stations = bare.stations;
+    fullColumns = bare.fullColumns;
     this.columns = columns;
     this.meetings = meetings;
     owned = meetings.isEmpty() ? columns : columns.stream().filter(this::owns).toList();
@@ -249,6 +252,15 @@ public final class RoadDeck {
   /// The deck in plan order, including the outer strips and their steps.
   public List<Column> columns() {
     return columns;
+  }
+
+  /// Measure the stripe against the walk that supplied this band, before any taper or losses.
+  Path path() {
+    return line.line().path();
+  }
+
+  List<Column> fullColumns() {
+    return fullColumns;
   }
 
   /// Resolve tapers with the other roads' bare decks, then settle shared columns. The returned deck

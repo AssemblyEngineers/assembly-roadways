@@ -138,7 +138,7 @@ final class RoadType {
             Member.optional(new Name("on"), Member.Type.INTEGER)
                 .withPresentation(
                     Declarations.facts(LINES, "Painted length", "Length of each painted run.")
-                        .unit("stations")
+                        .unit("blocks")
                         .minimum(1)
                         .defaultValue(1)
                         .build()),
@@ -148,7 +148,7 @@ final class RoadType {
                             LINES,
                             "Gap length",
                             "Length between painted runs. Zero gives a solid line.")
-                        .unit("stations")
+                        .unit("blocks")
                         .minimum(0)
                         .defaultValue(0)
                         .build()));
