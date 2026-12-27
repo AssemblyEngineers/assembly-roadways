@@ -57,6 +57,7 @@ class RoadCheckTest {
   private final Map<Position, Part> parts = new LinkedHashMap<>();
   private final List<Form> clears = new ArrayList<>();
   private final Map<Position, BlockState> capture = new LinkedHashMap<>();
+  private final Map<String, BlockState> defaults = new LinkedHashMap<>();
   private static final Box BOUNDS = new Box(new Position(0, -64, 0), new Position(31, 319, 31));
   private final Map<Position, BlockState> declared = new LinkedHashMap<>();
   private final Map<Position, Builder> builders = new LinkedHashMap<>();
@@ -2424,6 +2425,31 @@ class RoadCheckTest {
   }
 
   @Test
+  void onlyAVerifiedRailCanOccupyTheGroundAboveAHangingEdge() {
+    width = 3;
+    strips = List.of(strip("north", 1, 1), strip("lane", 0, 1), strip("south", 1, 1));
+    reported = new ArrayList<>();
+    var hanging = new LinkedHashMap<Position, Integer>();
+    for (var at : cornersAlongLine()) {
+      for (int z = 6; z <= 8; z++) {
+        var base = new Position(at.x(), at.y(), z);
+        reported.add(new RoadMeeting.Column(base, targetName));
+        hanging.put(base, 1);
+        if (z != 7) {
+          parts.put(base, part(SpatialClass.EDGE, "paving", WALL));
+        }
+      }
+    }
+    var edge = new Position(2, 64, 6);
+    var rail = above(edge, 1);
+    capture.put(edge, block("dirt"));
+    parts.put(rail, part(SpatialClass.BODY, "railing", block("stone")));
+    assertEquals(List.of(), checkHanging(hanging));
+    parts.put(rail, part(SpatialClass.BODY, "other", block("stone")));
+    assertTrue(checkHanging(hanging).getFirst().reason().contains("exposed hanging edge"));
+  }
+
+  @Test
   void aWalkAllowsOnlyTheCutReservedForItsFittedEarthwork() {
     strips = List.of(strip("trail", 2, 0));
     parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
@@ -2534,6 +2560,38 @@ class RoadCheckTest {
     passes();
     builders.put(above, new Builder(new Name("house"), true));
     stopped("covers the road", above, "type");
+  }
+
+  @Test
+  void aFreshSinglePlantNeedsItsExactDefaultAndNoPriorKeeperOrBuilder() {
+    report("road");
+    var at = above(MIDDLE, 2);
+    var plant = block("brown_mushroom");
+    capture.put(at, plant);
+    capture.put(above(MIDDLE, 1), block("grass_block"));
+    fitted = List.of(new Name("grade"));
+    rows = List.of(new Formation.Row(2, 7, 63, 3, 0));
+    stopped("blocks the lane", at, "type");
+    defaults.put(plant.block(), plant);
+    passes();
+    rows = List.of(new Formation.Row(2, 7, 63, 2, 0));
+    stopped("blocks the lane", at, "type");
+    rows = List.of(new Formation.Row(2, 7, 63, 3, 0));
+    builders.put(at, new Builder(new Name("grade"), true));
+    stopped("blocks the lane", at, "type");
+    builders.clear();
+    own = Set.of(at);
+    stopped("blocks the lane", at, "type");
+    own = Set.of();
+    claims = List.of(claim(at, plant, Formation.Holding.HELD));
+    stopped("blocks the lane", at, "type");
+    claims = List.of();
+    var sapling = new BlockState("minecraft:oak_sapling", Map.of("stage", "0"));
+    defaults.put(sapling.block(), sapling);
+    capture.put(at, sapling);
+    stopped("blocks the lane", at, "type");
+    capture.put(at, block("oak_sapling"));
+    stopped("blocks the lane", at, "type");
   }
 
   @Test
@@ -6142,6 +6200,7 @@ class RoadCheckTest {
                   };
               case "setting" -> setting(((Name) args[1]).text());
               case "world" -> world();
+              case "defaultBlockState" -> Optional.ofNullable(defaults.get(args[0]));
               case "builders" -> builders;
               case "namedBy" -> {
                 assertEquals(new Name("fits"), args[0]);

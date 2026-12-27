@@ -384,15 +384,7 @@ class Roads(unittest.TestCase):
         for option in ("no", "yes"):
             with self.subTest(railings=option):
                 self.setUp()
-                (self.site / "type.ae").write_text(f"""road_type bore {{
-  tunnel_railings = {option}
-  strips = [
-    {{ name = one use = edge width = 1 paint = edge }},
-    {{ name = run use = drive paint = asphalt }},
-    {{ name = two use = edge width = 1 paint = edge }}
-  ]
-}}
-""")
+                self.tunnel_type(option)
                 self.road([[20, 54, 40], [35, 54, 40]], 7, "bore")
                 self.assertIn("through high ground at stations 0 to 15", self.solve())
                 self.check_unclaimed("stations 0 to 15", 16 * 7)
@@ -401,6 +393,35 @@ class Roads(unittest.TestCase):
                          if target[0] == "minecraft:stone_brick_wall"}
                 expected = {(x, 55, z) for x in range(20, 36) for z in (37, 43)}
                 self.assertEqual(rails, expected if option == "yes" else set())
+
+    def tunnel_type(self, option):
+        (self.site / "type.ae").write_text(f"""road_type bore {{
+  tunnel_railings = {option}
+  strips = [
+    {{ name = one use = edge width = 1 paint = edge }},
+    {{ name = run use = drive paint = asphalt }},
+    {{ name = two use = edge width = 1 paint = edge }}
+  ]
+}}
+""")
+
+    def test_tunnel_rails_may_use_stone_or_dirt(self):
+        plain = (Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_text()
+        for material in ("stone", "dirt"):
+            with self.subTest(material=material):
+                self.setUp()
+                self.tunnel_type("yes")
+                kit = self.site / "data/kits/rails.aekit"
+                kit.parent.mkdir(parents=True)
+                kit.write_text(plain.replace("kit plain", "kit rails")
+                               .replace("minecraft:stone_brick_wall", "minecraft:" + material))
+                self.road([[20, 54, 40], [35, 54, 40]], 7, "bore", extra='kit = "kits/rails.aekit"')
+                self.assertIn("through high ground at stations 0 to 15", self.solve())
+                self.check_unclaimed("stations 0 to 15", 16 * 7)
+                cells, _ = handover(self.payloads("lane")[0])
+                for x in range(20, 36):
+                    for z in (37, 43):
+                        self.assertEqual(cells[x, 55, z][2][0], "minecraft:" + material)
 
     def test_bored_tunnel_claims_a_road_through_rock(self):
         self.road([[20, 52, 40], [35, 52, 40]], 7, "std_lane")
@@ -3207,18 +3228,33 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         put(original, (36, 66, 40), "tall_grass", half="lower")
         put(original, (36, 67, 40), "tall_grass", half="upper")
         self.save(original)
+        self.check_fitted_plants(width, kind, original, [(36, y, 40) for y in (65, 66, 67)], 2)
+
+    def test_a_fitted_drive_cut_returns_mushrooms_and_azaleas(self):
+        registry = terrain.registry()
+        original = self.capture()
+        positions = []
+        for x, plant in [(36, "brown_mushroom"), (38, "flowering_azalea"), (40, "azalea")]:
+            registry["blocks"]["minecraft:" + plant] = registry["blocks"]["minecraft:air"]
+            put(original, (x, 64, 40), "dirt")
+            put(original, (x, 65, 40), "grass_block", snowy="false")
+            put(original, (x, 66, 40), plant)
+            positions.extend([(x, 65, 40), (x, 66, 40)])
+        self.registry, self.snapshot = save_capture(self.site, registry, original)
+        self.check_fitted_plants(15, "std_street", original, positions, 3)
+
+    def check_fitted_plants(self, width, kind, original, positions, plant_count):
         (self.site / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,72] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
         names = ["lane", "grade"]
         self.road([[16, 64, 40], [44, 64, 40]], width, kind)
         summary = self.stale(names)
-        self.assertIn("vegetation removed 2", summary["grade"])
+        self.assertIn(f"vegetation removed {plant_count}", summary["grade"])
         cells, claims = handover(self.payloads("lane")[0])
         plan = self.plan()
         changes = {tuple(cell["at"]): cell for cell in planned_cells(plan)}
-        for y in (65, 66, 67):
-            at = (36, y, 40)
+        for at in positions:
             self.assertIsNone(cells.get(at))
             self.assertIsNone(claims.get(at))
             self.assertEqual(changes[at]["kind"], "clear")
@@ -3231,8 +3267,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.stale(names)
         plan = self.plan()
         changes = {tuple(cell["at"]): cell for cell in planned_cells(plan)}
-        for y in (65, 66, 67):
-            at = (36, y, 40)
+        for at in positions:
             self.assertEqual(changes[at]["owner"]["element"], "grade")
             self.assertEqual(changes[at]["to"], read(original, at))
         self.build(plan)

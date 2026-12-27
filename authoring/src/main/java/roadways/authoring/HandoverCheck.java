@@ -209,21 +209,17 @@ final class HandoverCheck {
         && fittedPlantRelease.test(at, base);
   }
 
-  /// A fitted cut can take a fresh pair only when both halves belong to the same winning room.
-  /// Neither an earlier keeper nor a built block can supply a missing half.
-  Position pairCutBase(Position lower, Position upper) {
-    var base = meeting.localRoomBase(lower);
-    if (base == null || !base.equals(meeting.localRoomBase(upper))) {
+  /// A fresh standing plant can be left to a cut only in the winning room. A prior keeper, live
+  /// builder or proposed write needs its own independent evidence.
+  Position freshCutBase(Position at) {
+    var base = meeting.localRoomBase(at);
+    if (base == null
+        || witnesses.containsKey(at)
+        || claims.apply(at) != null
+        || cells.containsKey(at)
+        || !unclaimed(at)
+        || problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z())) {
       return null;
-    }
-    for (var at : List.of(lower, upper)) {
-      if (witnesses.containsKey(at)
-          || claims.apply(at) != null
-          || cells.containsKey(at)
-          || !unclaimed(at)
-          || problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z())) {
-        return null;
-      }
     }
     return base;
   }

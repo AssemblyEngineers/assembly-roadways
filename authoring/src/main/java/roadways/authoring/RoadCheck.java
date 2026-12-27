@@ -580,6 +580,9 @@ final class RoadCheck {
       if (at.y() > problem.bounds().max().y()) {
         continue;
       }
+      if (election.railBase(at) != null) {
+        continue;
+      }
       var cell = cells.get(at);
       var state = cell == null ? captured(at) : cell.state();
       if (state == null) {
@@ -721,6 +724,13 @@ final class RoadCheck {
     if (RoadMaterials.growsOnSoil(state)) {
       return handover.standingOverCut(at);
     }
+    if (!fitted.isEmpty()
+        && RoadMaterials.simplePlant(state)
+        && RoadMaterials.upwardFoliage(state)
+        && natural.kindOf(state) == NaturalGround.Kind.VEGETATION
+        && problem.defaultBlockState(state.block()).filter(state::equals).isPresent()) {
+      return freshPlantCut(at, at);
+    }
     return switch (state.property("half", "")) {
       case "lower" -> pairOverCut(at);
       case "upper" -> pairOverCut(new Position(at.x(), at.y() - 1, at.z()));
@@ -737,11 +747,19 @@ final class RoadCheck {
     if (low == null || high == null || !RoadHandover.plantPair(high, low)) {
       return false;
     }
-    var base = handover.pairCutBase(lower, upper);
+    return freshPlantCut(lower, upper);
+  }
+
+  /// Only a standing original can be left to the fitted cut. Check both ends of the plant's
+  /// occupied range, including a single cell, against the same winning room and pin.
+  private boolean freshPlantCut(Position lower, Position upper) {
+    var base = handover.freshCutBase(lower);
+    if (base == null || !lower.equals(upper) && !base.equals(handover.freshCutBase(upper))) {
+      return false;
+    }
     var support = new Position(lower.x(), lower.y() - 1, lower.z());
     var soil = observe(support);
-    return base != null
-        && pinsClearance(upper, base)
+    return pinsClearance(upper, base)
         && !cells.containsKey(support)
         && claimAt(support) == null
         && soil != null
