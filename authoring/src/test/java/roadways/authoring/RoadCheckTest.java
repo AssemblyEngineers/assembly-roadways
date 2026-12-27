@@ -2985,6 +2985,43 @@ class RoadCheckTest {
   }
 
   @Test
+  void aTaperCannotUseAPeerRailHeldByAnotherBuilderAsAnOpening() {
+    laneAndWalk(false);
+    var path = new Name("path");
+    var top = new Position(4, 65, 7);
+    var rail = above(top, 1);
+    var wall = block("stone_brick_wall");
+    peerSurfaces.put(path, Map.of(top, WALL, rail, wall));
+    capture.put(rail, wall);
+    builders.put(rail, new Builder(new Name("other"), false));
+    var witness =
+        new RoadMeeting.Witness(path, path, AIR, wall, wall, wall, null, null, null, true);
+    var meeting =
+        new RoadMeeting(
+            reported,
+            peerDecks,
+            peerSurfaces,
+            guardedClears,
+            witnesses,
+            peerSteps,
+            acceptedClears,
+            savedSoils::get,
+            plants,
+            guardedPlants,
+            soilReleases,
+            Map.of(),
+            false,
+            Map.of(path, Set.of(new Position(4, 64, 7))),
+            Map.of(rail, witness));
+    var forms = List.<Form>of(new Form.Cells(parts));
+    var formation = new Formation.Decoded(rows, List.of(), claims);
+    var stops = RoadCheck.check(problem(forms), forms, declared, formation, meeting).stops();
+    assertEquals(1, stops.size(), stops.toString());
+    assertTrue(stops.getFirst().reason().contains("The walk cannot meet the lane"));
+    assertEquals(new Box(top, top), stops.getFirst().box());
+  }
+
+  @Test
   void aWalkCannotOpenAnIsolatedTurnLaneBehindTheMedian() {
     sealedDrive(false);
     peerRoads.clear();

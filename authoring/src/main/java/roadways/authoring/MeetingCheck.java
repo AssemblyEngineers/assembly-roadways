@@ -1304,7 +1304,10 @@ final class MeetingCheck {
 
   /// The completed travel pass knows which railings close a walk. Check the mixed approaches then,
   /// with the same drive flood as an ordinary taper.
-  Stop walkTapers(Predicate<Position> clearAbove, BooleanSupplier cancelled) {
+  Stop walkTapers(
+      Predicate<Position> clearAbove,
+      BiPredicate<Position, Name> openingRail,
+      BooleanSupplier cancelled) {
     if (taperPartners.isEmpty()) {
       return null;
     }
@@ -1313,7 +1316,7 @@ final class MeetingCheck {
         continue;
       }
       var openings = new HashSet<Position>();
-      var failure = walkOpenings(zone, openings, clearAbove, cancelled);
+      var failure = walkOpenings(zone, openings, clearAbove, openingRail, cancelled);
       if (failure == null) {
         failure = driveOpening(zone, openings);
       }
@@ -1330,6 +1333,7 @@ final class MeetingCheck {
       RoadBand.Approach zone,
       Set<Position> openings,
       Predicate<Position> clearAbove,
+      BiPredicate<Position, Name> openingRail,
       BooleanSupplier cancelled) {
     var path = lanes.hasDrive() ? zone.partner() : road;
     var lane = lanes.hasDrive() ? road : zone.partner();
@@ -1353,7 +1357,7 @@ final class MeetingCheck {
           continue;
         }
         first = walk.top();
-        if (walkableFace(walk, drive, clearAbove)) {
+        if (walkableFace(walk, drive, clearAbove, openingRail)) {
           openings.add(next);
         }
       }
@@ -1373,10 +1377,14 @@ final class MeetingCheck {
   }
 
   /// Use lowered paint for the target and the accepted or provisional surface of its partner.
-  private boolean walkableFace(Deck walk, Deck drive, Predicate<Position> clearAbove) {
+  private boolean walkableFace(
+      Deck walk,
+      Deck drive,
+      Predicate<Position> clearAbove,
+      BiPredicate<Position, Name> openingRail) {
     return lanes.hasDrive()
-        ? joinsWalk(drive, walk, clearAbove)
-        : joinsWalk(walk, drive, clearAbove);
+        ? joinsWalk(drive, walk, clearAbove, openingRail)
+        : joinsWalk(walk, drive, clearAbove, openingRail);
   }
 
   /// Start at each designed drive in this approach, then follow actual winners. A road through a

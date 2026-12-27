@@ -263,7 +263,7 @@ final class RoadCheck {
       var failure =
           election.walkFaces(this::crossingClear, this::clearRail, this::openingRail, cancelled);
       if (failure == null) {
-        failure = election.walkTapers(this::crossingClear, cancelled);
+        failure = election.walkTapers(this::crossingClear, this::openingRail, cancelled);
       }
       if (failure == null) {
         failure = election.walkCrossings(hanging, this::crossingClear, this::clearRail, cancelled);
