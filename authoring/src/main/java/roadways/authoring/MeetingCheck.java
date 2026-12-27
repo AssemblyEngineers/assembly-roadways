@@ -1785,7 +1785,9 @@ final class MeetingCheck {
       var previous = evidence.witnesses().get(at);
       if (state == null
           && previous != null
+          && previous.writer() != null
           && !deck.road().equals(previous.writer())
+          && RoadLanes.bearing(previous.target())
           && roadExists(previous.keeper())) {
         continue;
       }

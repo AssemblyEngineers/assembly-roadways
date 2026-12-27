@@ -138,6 +138,14 @@ final class JunctionCheckTest {
     stopped("impassable");
     surface.remove(ENTRY);
     stopped("missing");
+    var torch = block("torch");
+    witnesses.put(
+        ENTRY,
+        new RoadMeeting.Witness(WEST, MEETING, DIRT, torch, DIRT, torch, null, null, null, false));
+    stopped("missing or impassable");
+    witnesses.put(
+        ENTRY, new RoadMeeting.Witness(WEST, null, AIR, AIR, STONE, STONE, null, null, null, true));
+    stopped("missing or impassable");
     witnesses.put(
         ENTRY,
         new RoadMeeting.Witness(WEST, MEETING, DIRT, STONE, DIRT, STONE, null, null, null, false));
