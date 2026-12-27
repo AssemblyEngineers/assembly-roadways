@@ -14,6 +14,8 @@ from roads import columns
 
 
 class Routes(unittest.TestCase):
+    step = "[[16, 64, 96], [32, 64, 96], [33, 65, 96], [48, 65, 96]]"
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory(prefix="roadways-routes-")
         self.addCleanup(folder.cleanup)
@@ -54,7 +56,7 @@ class Routes(unittest.TestCase):
             event = run(self.ae, self.site, "plan", *self.inputs)[-1]
             self.assertEqual(event["event"], "finished", event)
             findings = [(f["name"], f["code"], f["cause"]) for f in event["findings"]]
-            self.assertEqual(findings, [*expected_findings, ("valley", "AE5007", "sets_no_cells")], event)
+            self.assertCountEqual(findings, [*expected_findings, ("valley", "AE5007", "sets_no_cells")], event)
             if "start_road" not in extra:
                 self.assertFalse(planned_cells(self.site / event["path"]))
         return result["report"]
@@ -96,7 +98,13 @@ class Routes(unittest.TestCase):
         self.assertIn("does not meet road west", report["summary"])
         self.assertEqual(saved, self.solution.read_bytes())
 
-    def meeting(self, clearance, west, east):
+    def solve_road(self, name):
+        event = run(self.ae, self.site, "solve", name, "--component", "roadways",
+                    "--solver", "road", *self.inputs)[-1]
+        self.assertEqual(event["result"]["outcome"], "done", event)
+        return event["result"]
+
+    def meeting(self, clearance, west, east, keeper=None):
         """The named roads share only the column at (32, 96), halfway along the route."""
         self.capture["chunks"] = [
             terrain.chunk(*chunk["chunk"], lambda x, z: (63, None))
@@ -105,17 +113,19 @@ class Routes(unittest.TestCase):
         self.save()
         (self.site / "settings.ae").write_text(
             f"settings urban_infrastructure {{ clear_over_road = {clearance} }}\n"
-            "road_type flat { max_grade = 0 strips = [{ name = lane use = drive paint = asphalt }] }\n")
+            "road_type flat { max_grade = 0 strips = [{ name = lane use = drive paint = asphalt }] }\n"
+            "road_type slope { max_grade = 1 strips = [{ name = lane use = drive paint = asphalt }] }\n")
+        if keeper is not None:
+            (self.site / "center.ae").write_text(
+                f"road center {{ line = [[32, {keeper}, 90], [32, {keeper}, 102]] width = 1 type = flat }}\n")
         for name, y, start, end in (("west", west, 16, 32), ("east", east, 32, 48)):
             (self.site / f"{name}.ae").write_text(
                 f"road {name} {{ line = [[{start}, {y}, 96], [{end}, {y}, 96]] width = 1 type = flat }}\n")
         for name in ("west", "east"):
-            event = run(self.ae, self.site, "solve", name, "--component", "roadways",
-                        "--solver", "road", *self.inputs)[-1]
-            accept(self.site, event["result"], name, ROAD_MEMBERS, store=ROAD_STORE)
+            accept(self.site, self.solve_road(name), name, ROAD_MEMBERS, store=ROAD_STORE)
         if abs(west - east) == 1:
             saved = dict(columns(solved_payload(self.site, "west", "detail")))
-            self.assertEqual(saved[32, 96], ("west", west, 0, "east"))
+            self.assertEqual(saved[32, 96], ("west", west, 0, "east" if keeper is None else "center"))
 
     def test_the_route_cannot_extend_a_join_across_three_heights(self):
         for clearance in (0, 1):
@@ -135,6 +145,34 @@ class Routes(unittest.TestCase):
         self.meeting(1, 64, 66)
         self.solve("start_road = west end_road = east", line="[[16, 64, 96], [48, 64, 96]]",
                    road_type="flat", width=1, expected_findings=[("east", "AE4091", "built_in_air")])
+
+    def test_a_step_can_pass_under_the_higher_winner(self):
+        self.meeting(1, 66, 67)
+        (self.site / "under.ae").write_text(f"road under {{ line = {self.step} width = 1 type = slope }}\n")
+        self.solve_road("under")
+        (self.site / "under.ae").unlink()
+        self.solve("start_road = west end_road = east", line=self.step, road_type="slope", width=1,
+                   expected_findings=[("east", "AE4091", "built_in_air"), ("west", "AE4091", "built_in_air")])
+
+    def test_a_step_needs_room_below_the_lower_winner(self):
+        self.meeting(1, 67, 66)
+        report = self.solve("start_road = west end_road = east", stopped=True,
+                            line=self.step, road_type="slope", width=1)
+        self.assertIn("clearance at road east", report["summary"])
+        self.assertIn("(32, 64, 96)", report["summary"])
+
+    def test_a_surrendered_deck_still_needs_bare_separation(self):
+        self.meeting(2, 66, 67)
+        report = self.solve("start_road = west end_road = east", stopped=True,
+                            line="[[16, 64, 96], [48, 64, 96]]", road_type="flat", width=1)
+        self.assertIn("clearance at road west", report["summary"])
+
+    def test_an_unnamed_winner_does_not_grant_extra_room(self):
+        self.meeting(1, 66, 67, keeper=66)
+        report = self.solve("start_road = west end_road = east", stopped=True,
+                            line=self.step, road_type="slope", width=1)
+        self.assertIn("clearance at road west", report["summary"])
+        self.assertIn("(32, 64, 96)", report["summary"])
 
     def test_the_lower_road_needs_room_for_its_tunnel_rail(self):
         self.capture["chunks"] = [

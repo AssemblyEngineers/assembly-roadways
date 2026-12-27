@@ -14,7 +14,8 @@ import roadways.RoadDetail;
 /// A route can directly name a road but cannot look up that road's type transitively. The saved
 /// deck gives the actual columns and heights, including its taper and the layers that it won.
 final class RouteEndpoints {
-  private record Deck(Name name, Map<Position, Position> bases, Map<Position, Long> tops) {}
+  private record Deck(
+      Name name, Map<Position, RoadDetail.Column> columns, Map<Position, Long> tops) {}
 
   private final RouteRequest request;
   private final List<PlanWriter.Input> inputs = new ArrayList<>();
@@ -47,7 +48,7 @@ final class RouteEndpoints {
           "solve the active road " + name.text() + " first and verify its saved deck");
     }
     var deck = roads.get(name.text());
-    if (!deck.bases.containsKey(GroundWire.column(point))) {
+    if (!deck.columns.containsKey(GroundWire.column(point))) {
       throw request.fail(index, point, "the point does not meet road " + name.text());
     }
   }
@@ -63,18 +64,17 @@ final class RouteEndpoints {
     if (detail.removed() || detail.clearance() != request.settings.clearance()) {
       throw new IllegalArgumentException("The named road needs a current deck.");
     }
-    var bases = new TreeMap<Position, Position>();
+    var columns = new TreeMap<Position, RoadDetail.Column>();
     var tops = new TreeMap<Position, Long>();
     for (var column : detail.columns()) {
-      var at = column.at();
-      bases.put(GroundWire.column(at), at);
+      columns.put(GroundWire.column(column.at()), column);
     }
     for (var cell : detail.cells()) {
       if (cell.action() == 0) {
         tops.merge(GroundWire.column(cell.at()), cell.at().y(), Math::max);
       }
     }
-    return new Deck(road.name(), bases, tops);
+    return new Deck(road.name(), columns, tops);
   }
 
   List<PlanWriter.Input> inputs() {
@@ -92,13 +92,21 @@ final class RouteEndpoints {
       }
     }
     for (var deck : roads.values()) {
-      var other = deck.bases.get(key);
-      if (other == null || Math.abs(at.y() - other.y()) <= 1) {
+      var saved = deck.columns.get(key);
+      if (saved == null) {
         continue;
       }
+      var other = saved.at();
+      long gap = Math.abs(at.y() - other.y());
+      if (gap <= 1) {
+        continue;
+      }
+      // Every base needs separation. Only the winning deck needs room for the finished layers.
       long top = at.y() < other.y() ? proposedTop : deck.tops.getOrDefault(key, other.y());
       long high = Math.max(at.y(), other.y());
-      if (high - top <= request.settings.clearance()) {
+      if (gap <= request.settings.clearance()
+          || high - top <= request.settings.clearance()
+              && !surrenderedToNamedRoad(deck, saved, key)) {
         long needed = top + request.settings.clearance() + 1;
         return "the deck lacks clearance at road "
             + deck.name.text()
@@ -109,18 +117,36 @@ final class RouteEndpoints {
     return null;
   }
 
+  /// A third road or junction is outside the route's inputs. Only omit a surface when the other
+  /// named deck confirms that it won this column at joining height.
+  private boolean surrenderedToNamedRoad(Deck deck, RoadDetail.Column saved, Position key) {
+    var owner = roads.get(saved.winner().text());
+    if (owner == null || owner == deck) {
+      return false;
+    }
+    var winner = owner.columns.get(key);
+    return winner != null
+        && winner.winner().equals(owner.name)
+        && Math.abs(winner.at().y() - saved.at().y()) <= 1;
+  }
+
   /// With at most two named roads, only three distinct consecutive heights can form a join wider
   /// than one block. Include surrendered columns, as the follower groups all decks.
   private String joinConflict(Position at, Position key) {
     var first = roads.firstEntry().getValue();
     var second = roads.lastEntry().getValue();
-    var a = first.bases.get(key);
-    var b = second.bases.get(key);
-    if (a == null || b == null || a.y() == b.y() || a.y() == at.y() || b.y() == at.y()) {
+    var a = first.columns.get(key);
+    var b = second.columns.get(key);
+    if (a == null || b == null) {
       return null;
     }
-    long low = Math.min(at.y(), Math.min(a.y(), b.y()));
-    long high = Math.max(at.y(), Math.max(a.y(), b.y()));
+    long firstY = a.at().y();
+    long secondY = b.at().y();
+    if (firstY == secondY || firstY == at.y() || secondY == at.y()) {
+      return null;
+    }
+    long low = Math.min(at.y(), Math.min(firstY, secondY));
+    long high = Math.max(at.y(), Math.max(firstY, secondY));
     if (high - low != 2) {
       return null;
     }
