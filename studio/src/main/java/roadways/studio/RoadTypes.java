@@ -1,5 +1,8 @@
 package roadways.studio;
 
+import java.io.IOException;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.NotDirectoryException;
 import java.util.ArrayDeque;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -24,7 +27,8 @@ final class RoadTypes implements Contributions.ElementPictures {
   /// Read only design files. A library's text is read from its locked directory, never from jars.
   static RoadTypes read(SiteFiles files) throws Exception {
     var types = new RoadTypes();
-    types.scan(files, "");
+    var site = files.list("");
+    types.scan(files, "", site);
     String lock;
     try {
       lock = files.readText("ae.lock");
@@ -34,29 +38,63 @@ final class RoadTypes implements Contributions.ElementPictures {
     var libraries = LIBRARIES.matcher(lock);
     if (libraries.find()) {
       var hashes = HASH.matcher(libraries.group(1));
-      while (hashes.find()) {
+      var locked = new TreeSet<String>();
+      if (!hashes.find()) return types;
+      var metadata = children(files, site, ".ae");
+      var folders = children(files, metadata, ".ae/libraries");
+      do {
         String folder = ".ae/libraries/" + hashes.group(1);
-        types.scan(files, folder);
-      }
+        if (locked.add(folder)) types.scan(files, folder, children(files, folders, folder));
+      } while (hashes.find());
     }
     return types;
   }
 
+  /// Follow only a listed child. The testkit returns paths of nested files directly, so those
+  /// entries can also be consumed without listing their inferred parents.
+  private static List<String> children(SiteFiles files, List<String> entries, String child)
+      throws Exception {
+    if (entries.contains(child)) return listDirectory(files, child);
+    return entries.stream().filter(entry -> entry.startsWith(child + "/")).toList();
+  }
+
+  /// Studio 2.2.0 checks the file type before opening it. Only its specific refusal is evidence of
+  /// a non-regular entry. A zero limit bounds the read even for large files. Listing a regular file
+  /// can close another thread's handle (JDK-8392711).
+  private static List<String> listDirectory(SiteFiles files, String path) throws Exception {
+    try {
+      files.readBytes(path, 0);
+      return List.of();
+    } catch (IOException failure) {
+      if (!nonRegular(failure)) return List.of();
+    } catch (IllegalArgumentException refused) {
+      return List.of();
+    }
+
+    try {
+      return files.list(path);
+    } catch (NotDirectoryException | NoSuchFileException missing) {
+      return List.of();
+    }
+  }
+
+  private static boolean nonRegular(IOException failure) {
+    return failure.getClass() == IOException.class
+        && "A regular site file is required".equals(failure.getMessage())
+        && failure.getCause() == null
+        && failure.getSuppressed().length == 0;
+  }
+
   /// Apply the Engine's directory rules relative to the site or each library root. A hidden file
   /// can be a design, and only the site's own site.ae is reserved.
-  private void scan(SiteFiles files, String root) throws Exception {
+  private void scan(SiteFiles files, String root, List<String> rootEntries) throws Exception {
     var pending = new ArrayDeque<String>();
     var visited = new TreeSet<String>();
     pending.add(root);
     while (!pending.isEmpty()) {
       String parent = pending.removeFirst();
       String prefix = parent.isEmpty() ? "" : parent + "/";
-      List<String> entries;
-      try {
-        entries = files.list(parent);
-      } catch (java.nio.file.NotDirectoryException | java.nio.file.NoSuchFileException missing) {
-        continue;
-      }
+      var entries = parent.equals(root) ? rootEntries : listDirectory(files, parent);
       for (String entry : entries) {
         if (Thread.interrupted()) throw new InterruptedException();
         // Studio resolves links before listing. A canonical child outside this directory
@@ -65,10 +103,9 @@ final class RoadTypes implements Contributions.ElementPictures {
           continue;
         String relative = root.isEmpty() ? entry : entry.substring(root.length() + 1);
         if (skip(relative, root.isEmpty())) continue;
-        if (entry.endsWith(".ae")) {
-          readEntry(files, entry, !root.isEmpty(), pending);
-        } else if (entry.indexOf('/', prefix.length()) < 0
-            && !entry.substring(prefix.length()).startsWith(".")) {
+
+        if (entry.endsWith(".ae") && !readEntry(files, entry, !root.isEmpty())) continue;
+        if (entry.indexOf('/', prefix.length()) < 0 && !entry.startsWith(".", prefix.length())) {
           pending.add(entry);
         }
       }
@@ -84,21 +121,21 @@ final class RoadTypes implements Contributions.ElementPictures {
     return ancestors.startsWith(".") || ancestors.contains("/.");
   }
 
-  /// A directory can itself end in .ae. Only descend if Studio can list it.
-  private void readEntry(SiteFiles files, String entry, boolean shipped, ArrayDeque<String> pending)
-      throws Exception {
+  /// A directory can itself end in .ae. Return true only when the entry warrants a separate
+  /// directory check. Never turn an unreadable design into a listing.
+  private boolean readEntry(SiteFiles files, String entry, boolean shipped) throws Exception {
     String text;
     try {
       text = shipped ? files.readText(entry) : files.readDesignText(entry);
     } catch (IllegalArgumentException refused) {
       // Studio lists confined aliases but refuses a design link to a non-design target.
-      if (!shipped && "A design file is required.".equals(refused.getMessage())) return;
+      if (!shipped && "A design file is required.".equals(refused.getMessage())) return false;
       throw refused;
-    } catch (java.io.IOException unreadable) {
-      pending.add(entry);
-      return;
+    } catch (IOException unreadable) {
+      return nonRegular(unreadable);
     }
     add(entry, text, shipped);
+    return false;
   }
 
   private void add(String file, String text, boolean shipped) {

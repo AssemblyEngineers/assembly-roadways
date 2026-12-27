@@ -8,6 +8,8 @@ import java.awt.Component;
 import java.awt.Container;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
+import java.nio.charset.MalformedInputException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -15,6 +17,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.AbstractButton;
 import javax.swing.JComboBox;
 import javax.swing.JPanel;
@@ -31,6 +34,8 @@ import org.assemblyengine.studio.testkit.FakeStudioContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /// The actions and picture provider against the public Studio testkit.
 class RoadwaysStudioTest {
@@ -170,20 +175,7 @@ class RoadwaysStudioTest {
                 library + "/site.ae",
                 TYPE + "\nbridge market_copy_3 {}"));
     try {
-      var catalog = new java.util.concurrent.atomic.AtomicReference<RoadTypes>();
-      onUi(() -> {
-        var site = files.siteFiles();
-        files
-            .background()
-            .submit(
-                () -> RoadTypes.read(site),
-                catalog::set,
-                failure -> {
-                  throw new AssertionError(failure);
-                });
-      });
-      files.runBackgroundTasks();
-      var types = catalog.get();
+      var types = readCatalog(files, null);
       assertEquals(
           List.of("dot_file", "nested_type", "district_type", "market_copy", "market"),
           types.names());
@@ -221,38 +213,143 @@ class RoadwaysStudioTest {
     }
   }
 
+  /// Read the catalog through the testkit's background service, with optional host directory rules.
+  private static RoadTypes readCatalog(FakeStudioContext context, StrictSite strict)
+      throws Exception {
+    var catalog = new AtomicReference<RoadTypes>();
+    onUi(() -> {
+      SiteFiles files = strict == null ? context.siteFiles() : strict.wrap(context.siteFiles());
+      context
+          .background()
+          .submit(
+              () -> RoadTypes.read(files),
+              catalog::set,
+              failure -> {
+                throw new AssertionError(failure);
+              });
+    });
+    context.runBackgroundTasks();
+    return catalog.get();
+  }
+
   @Test
   void ignoresRepeatedAndOutOfDirectoryEntriesFromLinkedDirectories() throws Exception {
-    String hash = "b".repeat(64);
-    String library = ".ae/libraries/" + hash;
-    var listed = new java.util.HashSet<String>();
+    String library = ".ae/libraries/" + "a".repeat(64);
+    var site =
+        new StrictSite(
+            Map.of(
+                "",
+                List.of(".ae", "ae.lock", "district.ae", "district.ae"),
+                "district.ae",
+                List.of("district.ae/again.ae", "district.ae/valid.ae"),
+                "district.ae/again.ae",
+                List.of("district.ae/again.ae", "outside.ae"),
+                ".ae",
+                List.of(".ae/libraries"),
+                ".ae/libraries",
+                List.of(library),
+                library,
+                List.of("a.ae", library + "/shared.ae")),
+            Map.of());
     var files =
-        (SiteFiles)
-            Proxy.newProxyInstance(
-                SiteFiles.class.getClassLoader(),
-                new Class<?>[] {SiteFiles.class},
-                (_, method, arguments) -> {
-                  String path = (String) arguments[0];
-                  if (method.getName().equals("list")) {
-                    assertTrue(listed.add(path), "Repeated listing: " + path);
-                    if (path.isEmpty()) return List.of("district.ae", "district.ae");
-                    if (path.equals("district.ae"))
-                      return List.of("district.ae/again.ae", "district.ae/valid.ae");
-                    if (path.equals("district.ae/again.ae"))
-                      return List.of("district.ae/again.ae", "outside.ae");
-                    if (path.equals(library)) return List.of("a.ae", library + "/shared.ae");
-                    throw new AssertionError(path);
-                  }
-                  if (path.equals("ae.lock"))
-                    return "{\"libraries\":{\"shared\":\"sha256:" + hash + "\"}}";
-                  if (path.equals("district.ae/valid.ae")) return TYPE;
-                  if (path.equals(library + "/shared.ae")) return TYPE.replace("market", "shared");
-                  if (path.equals("district.ae") || path.equals("district.ae/again.ae"))
-                    throw new IOException(path);
-                  throw new AssertionError(path);
-                });
-    assertEquals(List.of("market", "shared"), RoadTypes.read(files).names());
-    assertEquals(java.util.Set.of("", "district.ae", "district.ae/again.ae", library), listed);
+        new FakeStudioContext(
+            "dark",
+            Map.of(
+                "ae.lock",
+                "{\"libraries\":{\"shared\":\"sha256:" + "a".repeat(64) + "\"}}",
+                "district.ae/valid.ae",
+                TYPE,
+                "outside.ae",
+                TYPE.replace("market", "outside"),
+                "a.ae",
+                TYPE.replace("market", "wrong"),
+                library + "/shared.ae",
+                TYPE.replace("market", "shared")));
+    try {
+      assertEquals(List.of("market", "shared"), readCatalog(files, site).names());
+      assertEquals(
+          List.of("", "district.ae", "district.ae/again.ae", ".ae", ".ae/libraries", library),
+          site.listed());
+    } finally {
+      onUi(files::close);
+    }
+  }
+
+  @Test
+  void readsEffectiveNestedDesignsWithoutListingFilesOrAmbiguousFailures() throws Exception {
+    String library = ".ae/libraries/" + "a".repeat(64);
+    var site =
+        new StrictSite(
+            Map.of(
+                "",
+                List.of(
+                    ".ae",
+                    ".hidden.ae",
+                    "ae.lock",
+                    "alias.ae",
+                    "bad.ae",
+                    "data",
+                    "district",
+                    "empty",
+                    "notes",
+                    "site.ae",
+                    "unreadable"),
+                "district",
+                List.of("district/.types.ae", "district/large", "district/site.ae"),
+                ".ae",
+                List.of(".ae/libraries"),
+                ".ae/libraries",
+                List.of(library, ".ae/libraries/" + "b".repeat(64)),
+                library,
+                List.of(library + "/bad.ae", library + "/notes", library + "/roads.ae")),
+            Map.of(
+                "alias.ae",
+                new IllegalArgumentException("A design file is required."),
+                "bad.ae",
+                new MalformedInputException(1),
+                "unreadable",
+                new IOException("Unreadable"),
+                "district/large",
+                new AccessDeniedException("district/large"),
+                library + "/bad.ae",
+                new IOException("Unreadable design"),
+                library + "/notes",
+                new IOException("The file exceeds the byte limit.")));
+    onUi(() -> context.setDesignBuffer("district/.types.ae", TYPE.replace("market", "draft")));
+    var types = readCatalog(context, site);
+    assertEquals(List.of("draft", "market"), types.names());
+    assertTrue(types.source("market").shipped());
+    assertEquals(List.of("", "district", ".ae", ".ae/libraries", library), site.listed());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {".ae", ".ae/libraries", ".ae/libraries/hash"})
+  void stopsBeforeListingAFileOnTheLockedLibraryPath(String blocked) throws Exception {
+    String library = ".ae/libraries/" + "a".repeat(64);
+    String file = blocked.replace(".ae/libraries/hash", library);
+    var path = List.of("", ".ae", ".ae/libraries", library);
+    var directories = new java.util.HashMap<String, List<String>>();
+    directories.put("", List.of(".ae", "ae.lock"));
+    if (!file.equals(".ae")) directories.put(".ae", List.of(".ae/libraries"));
+    if (file.equals(library)) directories.put(".ae/libraries", List.of(library));
+    var site =
+        new StrictSite(
+            directories, Map.of(file, new IOException("The file exceeds the byte limit.")));
+    assertTrue(readCatalog(context, site).names().isEmpty());
+    assertEquals(path.subList(0, path.indexOf(file)), site.listed());
+  }
+
+  @Test
+  void skipsLibraryAliasesOutsideTheListedParentWithoutGuessingPaths() throws Exception {
+    var site =
+        new StrictSite(
+            Map.of(
+                "", List.of(".ae", "ae.lock"),
+                ".ae", List.of(".ae/libraries"),
+                ".ae/libraries", List.of("different-folder")),
+            Map.of());
+    assertTrue(readCatalog(context, site).names().isEmpty());
+    assertEquals(List.of("", ".ae", ".ae/libraries"), site.listed());
   }
 
   @Test

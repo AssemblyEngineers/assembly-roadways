@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
 import java.awt.Container;
+import java.io.IOException;
+import java.nio.charset.MalformedInputException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +28,25 @@ import org.junit.jupiter.api.Test;
 class GridSurveyTest {
   private static final Jobs.Box BOX =
       new Jobs.Box(new Jobs.Cell(11, 50, 11), new Jobs.Cell(123, 80, 123));
+  private static final String LIBRARY = ".ae/libraries/" + "a".repeat(64);
+  private final StrictSite site =
+      new StrictSite(
+          Map.of(
+              "",
+              List.of(".ae", "ae.lock", "bad.ae", "empty", "local.ae", "notes"),
+              ".ae",
+              List.of(".ae/libraries"),
+              ".ae/libraries",
+              List.of(LIBRARY),
+              LIBRARY,
+              List.of(LIBRARY + "/broken.ae", LIBRARY + "/folder.ae", LIBRARY + "/manifest"),
+              LIBRARY + "/folder.ae",
+              List.of(LIBRARY + "/folder.ae/.roads.ae")),
+          Map.of(
+              "bad.ae",
+              new MalformedInputException(1),
+              LIBRARY + "/broken.ae",
+              new IOException("Unreadable design")));
   private final FakeStudioContext context =
       new FakeStudioContext(
           "dark",
@@ -34,14 +55,22 @@ class GridSurveyTest {
               "road_type market {}\nroad sample {}",
               "ae.lock",
               "{\"libraries\":{\"roadways\":\"sha256:" + "a".repeat(64) + "\"}}",
-              ".ae/libraries/" + "a".repeat(64) + "/roads.ae",
+              "empty",
+              "",
+              "notes",
+              "A file without a suffix",
+              LIBRARY + "/manifest",
+              "Library metadata",
+              LIBRARY + "/folder.ae/.roads.ae",
               "road_type std_lane {}\nroad_type std_street {}\nroad_type harbor {}"));
   private final RoadwaysStudio module = new RoadwaysStudio();
 
   @BeforeEach
   void start() throws Exception {
-    onUi(() -> module.start(context));
+    onUi(() -> module.start(site.wrap(context)));
     context.runBackgroundTasks();
+    assertEquals(
+        List.of("", ".ae", ".ae/libraries", LIBRARY, LIBRARY + "/folder.ae"), site.listed());
   }
 
   @AfterEach
@@ -342,7 +371,7 @@ class GridSurveyTest {
       ask();
       assertEquals("17", fields().getFirst().getText());
       module.close();
-      module.start(context);
+      module.start(site.wrap(context));
     });
     context.runBackgroundTasks();
     onUi(() -> {
@@ -358,7 +387,7 @@ class GridSurveyTest {
       ask();
       module.close();
       assertTrue(context.openQuestion().isEmpty());
-      module.start(context);
+      module.start(site.wrap(context));
     });
     context.runBackgroundTasks();
     onUi(() -> {

@@ -805,6 +805,12 @@ Use ordinary design files for local types. Studio can read links inside the site
 and gives locked definitions precedence, but its file API cannot identify every
 link or show the original path. Keep linked aliases out of the design folders.
 
+With Studio 2.2.0, Roadways checks each directory candidate with a zero-byte read
+before listing it. This avoids a JDK-8392711 double close that can interrupt a save.
+The catalog skips unreadable designs and directories when Studio gives an ambiguous
+read error. The check and listing are separate calls, so replacing a directory with
+a file between them can still trigger the bug.
+
 The Inspector shows the strips from left to right, the effective limits and the
 accepted road's length and stretches. The last solve stays labeled when the road
 changes. Current results show the tightest curve and steepest climb. If the saved
