@@ -3014,8 +3014,11 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertEqual(len(writes), len(set(writes)))
         return path
 
-    def standing_street(self, moving=False):
+    def standing_street(self, moving=False, clearance=None):
         """Accept the walk over both lane edges and the drive, optionally with a mouth to the west."""
+        if clearance is not None:
+            (self.site / "settings.ae").write_text(
+                f"settings urban_infrastructure {{ clear_over_road = {clearance} }}\n")
         site = self.site / "site.ae"
         site.write_text(site.read_text().replace("95, 120, 95", "159, 120, 159"))
         capture = self.capture()
@@ -3034,8 +3037,8 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.road([[74, 66, 120], [74, 66, 142]], name="pond_lane")
         return capture
 
-    def join_standing_street(self, order, moving=False):
-        original = self.standing_street(moving)
+    def join_standing_street(self, order, moving=False, clearance=None):
+        original = self.standing_street(moving, clearance)
         names = ["high_street", "pond_lane"]
         if order:
             for name in order:
@@ -3097,6 +3100,13 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
     def test_standing_stale(self):
         self.join_standing_street(None)
 
+    def test_standing_custom_clearance(self):
+        for clearance in (1, 2):
+            for order in (["high_street", "pond_lane"], ["pond_lane", "high_street"], None):
+                with self.subTest(clearance=clearance, order=order):
+                    self.setUp()
+                    self.join_standing_street(order, clearance=clearance)
+
     def test_standing_moved_street_first(self):
         self.join_standing_street(["high_street", "pond_lane"], moving=True)
 
@@ -3107,18 +3117,24 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.join_standing_street(None, moving=True)
 
     def test_standing_changed_half_stops_the_join(self):
-        capture = self.standing_street()
-        put(capture, (74, 68, 137), "tall_grass", half="lower")
-        self.save(capture)
-        self.solve("pond_lane", stop=True)
-        self.solve("high_street", stop=True)
+        for clearance in (None, 1):
+            with self.subTest(clearance=clearance):
+                self.setUp()
+                capture = self.standing_street(clearance=clearance)
+                put(capture, (74, 68, 137), "tall_grass", half="lower")
+                self.save(capture)
+                self.solve("pond_lane", stop=True)
+                self.solve("high_street", stop=True)
 
     def test_standing_player_block_stops_the_join(self):
-        capture = self.standing_street()
-        put(capture, (74, 67, 137), "oak_planks")
-        self.save(capture)
-        self.solve("pond_lane", stop=True)
-        self.solve("high_street", stop=True)
+        for clearance, y in ((None, 67), (1, 68)):
+            with self.subTest(clearance=clearance, y=y):
+                self.setUp()
+                capture = self.standing_street(clearance=clearance)
+                put(capture, (74, y, 137), "oak_planks")
+                self.save(capture)
+                self.solve("pond_lane", stop=True)
+                self.solve("high_street", stop=True)
 
     def test_standing_missing_history_stops_the_join(self):
         self.standing_street()

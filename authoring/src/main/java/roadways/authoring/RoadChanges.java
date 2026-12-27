@@ -517,13 +517,12 @@ final class RoadChanges {
         || half.equals("upper") && leavesStandingPair(below, at);
   }
 
-  /// The vegetation search covers edges as well as travel strips. Leave both halves to the keeper
-  /// only over our actual placement and inside the same room, whichever half the search visits.
+  /// The lower half must be in our room over an actual placement. The upper half can stand beyond
+  /// that room when the keeper has guarded both halves of the same plant.
   private boolean leavesStandingPair(Position lower, Position upper) {
     var base = new Position(lower.x(), lower.y() - 1, lower.z());
     if (!placement.parts().containsKey(base)
         || !room.contains(lower)
-        || !room.contains(upper)
         || targets.containsKey(lower)
         || targets.containsKey(upper)
         || !handover.leavesStandingPair(lower, upper, history)) {
