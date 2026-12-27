@@ -8,6 +8,7 @@ import java.awt.Component;
 import java.awt.Container;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
+import java.nio.ByteBuffer;
 import java.nio.charset.MalformedInputException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.zip.CRC32;
 import javax.swing.AbstractButton;
 import javax.swing.JComboBox;
 import javax.swing.JPanel;
@@ -667,20 +669,27 @@ class RoadwaysStudioTest {
     }
   }
 
+  private static byte[] fixtureDetail(String directory) throws IOException {
+    String hex = Files.readString(Path.of("../docs/fixtures", directory, "detail.hex"));
+    return HexFormat.of().parseHex(hex.replaceAll("\\s+", ""));
+  }
+
   private static byte[] solvedFile() throws IOException {
-    String hex = Files.readString(Path.of("../docs/fixtures/v1/detail.hex"));
-    byte[] detail = HexFormat.of().parseHex(hex.replaceAll("\\s+", ""));
+    return envelope(fixtureDetail("v1"));
+  }
+
+  private static byte[] envelope(byte[] detail) {
     byte[] context =
         "{\"bounds\":[[0,0,0],[1,1,1]],\"groups\":[],\"member\":\"detail\",\"protections\":[]}"
             .getBytes(java.nio.charset.StandardCharsets.US_ASCII);
-    var file = java.nio.ByteBuffer.allocate(13 + context.length + detail.length);
+    var file = ByteBuffer.allocate(13 + context.length + detail.length);
     file.put("AEJOBDAT".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
     file.put((byte) 1).putInt(context.length).put(context).put(detail);
     return file.array();
   }
 
   @Test
-  void readsTheAcceptedStationsAndNeverMeasuresStaleCorners() throws Exception {
+  void readsTheAcceptedStations() throws Exception {
     byte[] file = solvedFile();
     onUi(() -> context.setBinaryFile("data/solved/lane.detail", file));
     select(Workspace.SolveState.CURRENT);
@@ -690,8 +699,87 @@ class RoadwaysStudioTest {
     assertEquals(
         new RoadMeasurements("none", "0/1"),
         RoadMeasurements.of(Design.blocks(ROAD).getFirst().fields(), saved).orElseThrow());
+  }
+
+  @Test
+  void keepsTheLastStretchesAndHidesMeasurementsUntilTheEditedRoadIsSolved() throws Exception {
+    String bend =
+        """
+        road lane {
+          line = [[0, 0, 0], [12, 0, 0], [12, 0, 12]]
+          radius = [4]
+          width = 3
+          type = market
+        }
+        """;
+    byte[] flat = solvedBend(0);
+    onUi(() -> {
+      context.setDesignBuffer("roads.ae", bend);
+      context.setBinaryFile("data/solved/lane.detail", flat);
+    });
+    select(Workspace.SolveState.CURRENT);
+    String stretch =
+        "Stations 0 to 24. Stands on ground within the fill and cut limits. Ground at 0.";
+    onUi(() -> {
+      var lines = inspectorLines();
+      assertTrue(lines.contains("Tightest curve 4 blocks · Steepest climb 0/1"));
+      assertTrue(lines.contains(stretch));
+      context.setDesignBuffer("roads.ae", bend.replace("[12, 0, 12]", "[12, 2, 12]"));
+    });
+
     select(Workspace.SolveState.STALE);
+    onUi(() -> {
+      var lines = inspectorLines();
+      assertTrue(lines.contains("Last solve, before your changes"));
+      assertTrue(lines.contains("Length 24 blocks"));
+      assertTrue(lines.contains(stretch));
+      assertFalse(
+          lines.stream()
+              .anyMatch(
+                  text -> text.contains("Tightest curve") || text.contains("Steepest climb")));
+      assertTrue(context.runAction("solve-stale").isEmpty());
+      assertEquals(1, context.outOfDateSolves());
+    });
+
+    // The testkit records the request. Supply the accepted detail and the host's new state.
+    byte[] climbed = solvedBend(2);
+    onUi(() -> context.setBinaryFile("data/solved/lane.detail", climbed));
+    select(Workspace.SolveState.CURRENT);
+    onUi(() -> {
+      var lines = inspectorLines();
+      assertFalse(lines.contains("Last solve, before your changes"));
+      assertTrue(lines.contains("Tightest curve 4 blocks · Steepest climb 2/12"));
+      assertTrue(lines.contains(stretch));
+    });
     assertTrue(context.actionFailures().isEmpty());
+  }
+
+  private List<String> inspectorLines() {
+    return descendants(inspector, JTextArea.class).stream().map(JTextArea::getText).toList();
+  }
+
+  /// Keep the v2 lane header and supply the station prefix the Inspector reads for a right turn.
+  private static byte[] solvedBend(int rise) throws IOException {
+    byte[] fixture = fixtureDetail("v2/road");
+    var detail = ByteBuffer.allocate(fixture.length);
+    // The lane station count starts at byte 237. Each step adds one block east or south.
+    detail.put(fixture, 0, 237);
+    int[] east = {
+      0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11, 11, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12
+    };
+    detail.putInt(east.length);
+    for (int station = 0; station < east.length; station++) {
+      int x = east[station];
+      int y = rise * Math.max(0, station - 12) / 12;
+      detail.putInt(x).putInt(station - x).putInt(y).putInt(0).putShort((short) 0);
+    }
+    detail.putInt(3).putInt(0).putInt(12).putInt(24);
+    // The Inspector skips the five sections after the corners.
+    for (int section = 0; section < 5; section++) detail.putInt(0);
+    var checksum = new CRC32();
+    checksum.update(detail.array(), 0, detail.position());
+    detail.putInt((int) checksum.getValue());
+    return envelope(java.util.Arrays.copyOf(detail.array(), detail.position()));
   }
 
   @Test
@@ -724,12 +812,11 @@ class RoadwaysStudioTest {
 
   @Test
   void readsEarlierSolverRevisionsAndRefusesUnknownOnes() throws Exception {
-    String hex = Files.readString(Path.of("../docs/fixtures/v2/road/detail.hex"));
-    byte[] bytes = HexFormat.of().parseHex(hex.replaceAll("\\s+", ""));
-    var data = java.nio.ByteBuffer.wrap(bytes);
+    byte[] bytes = fixtureDetail("v2/road");
+    var data = ByteBuffer.wrap(bytes);
     for (int revision = 0; revision <= 9; revision++) {
       data.putInt(5, revision);
-      var checksum = new java.util.zip.CRC32();
+      var checksum = new CRC32();
       checksum.update(bytes, 0, bytes.length - 4);
       data.putInt(bytes.length - 4, (int) checksum.getValue());
       if (revision >= 1 && revision <= 8) {
@@ -743,13 +830,12 @@ class RoadwaysStudioTest {
 
   @Test
   void readsVersionTwoIndicesAndChecksThemBeforeMeasuring() throws Exception {
-    String hex = Files.readString(Path.of("../docs/fixtures/v2/road/detail.hex"));
-    byte[] bytes = HexFormat.of().parseHex(hex.replaceAll("\\s+", ""));
-    var data = java.nio.ByteBuffer.wrap(bytes);
+    byte[] bytes = fixtureDetail("v2/road");
+    var data = ByteBuffer.wrap(bytes);
     assertEquals(List.of(0, 1), RoadDetail.read(data.duplicate(), "lane").cornerStations());
     for (int value : List.of(-1, 0, 2, Integer.MAX_VALUE)) {
       data.putInt(285, value);
-      var checksum = new java.util.zip.CRC32();
+      var checksum = new CRC32();
       checksum.update(bytes, 0, bytes.length - 4);
       data.putInt(bytes.length - 4, (int) checksum.getValue());
       org.junit.jupiter.api.Assertions.assertThrows(
