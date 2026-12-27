@@ -312,7 +312,7 @@ road_type raised {
                     self.stale(["lane", "west", "meeting"])
                 self.verify(["lane", "west"], self.plan())
 
-    def test_junctions_share_a_road(self):
+    def test_junction_pair_shares_a_road(self):
         (self.site / "custom.ae").write_text(
             "road_type single { strips = [{ name = run use = drive paint = asphalt }] }\n")
         self.road([[16, 65, 40], [78, 65, 40]], 1, "single", name="west")
