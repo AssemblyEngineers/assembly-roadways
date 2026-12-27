@@ -1,0 +1,28 @@
+package roadways.authoring;
+
+/// A column of original terrain. The grid and the fitted deck share the same observations.
+interface RouteSurface {
+  int NONE = Integer.MIN_VALUE;
+
+  /// The original bearing and water surface.
+  record Column(int ground, int water) {
+    /// The support at a given deck height. Water takes priority over high or low ground.
+    int support(long height, RoadSettings settings) {
+      if (water != NONE || ground == NONE || height - ground > settings.fill()) {
+        return 1;
+      }
+      return ground - height > settings.cut() ? 2 : 0;
+    }
+
+    /// A wet column needs room for the road above the water.
+    boolean submerged(long height) {
+      return water != NONE && height < (long) water + 2;
+    }
+  }
+
+  /// The caller checks site bounds before asking for a column.
+  Column column(int x, int z);
+
+  /// Validate occupied cells and the space to be cleared on the actual deck.
+  void check(int x, int z, int low, int high);
+}

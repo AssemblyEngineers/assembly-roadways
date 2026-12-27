@@ -1,0 +1,122 @@
+package roadways;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.lang.reflect.Proxy;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.zip.CRC32;
+import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Setting;
+import org.assemblyengine.extension.api.lowering.LoweringRefusal;
+import org.assemblyengine.extension.api.space.Position;
+import org.junit.jupiter.api.Test;
+
+/// The two published AERP fixtures exercise both owners and historical proposals.
+class RoadPlanTest {
+  static ByteBuffer fixture(String kind) throws IOException {
+    var text = Files.readString(Path.of("../docs/fixtures/v1", kind + ".plan.hex"));
+    return ByteBuffer.wrap(HexFormat.of().parseHex(text.replaceAll("\\s", "")));
+  }
+
+  @Test
+  void readsTheSingleLineAndTheInterchangeHistory() throws Exception {
+    var route = RoadPlan.read(fixture("route"));
+    var line = route.lines().getFirst();
+
+    assertTrue(route.route());
+    assertEquals(new Name("ridge"), route.owner());
+    assertEquals(RoadPlan.MAIN, line.name());
+    assertEquals(7, line.width());
+    assertEquals(List.of(16L, 16L), line.radii());
+    assertEquals(new Position(-64, 64, -80), line.corners().getFirst());
+    assertEquals(new Name("ridge_road"), route.proposals().getFirst().road());
+
+    var interchange = RoadPlan.read(fixture("interchange"));
+    assertEquals(List.of(new Name("route_3"), new Name("mill_road")), interchange.inputs());
+    assertEquals(2, interchange.lines().size());
+    assertEquals(4, interchange.proposals().size());
+    assertEquals(new Name("second_right"), interchange.proposals().get(2).line());
+    assertEquals(new Name("orchard_exit"), interchange.proposals().getLast().road());
+  }
+
+  @Test
+  void refusesDamagedOrInconsistentPayloads() throws Exception {
+    reject(fixture("route").put(4, (byte) 2));
+    reject(fixture("route").putInt(5, 2));
+    reject(fixture("route").putInt(155, 2));
+    reject(fixture("route").putInt(164, 8));
+    reject(fixture("route").putInt(231, 3));
+    reject(fixture("route").putInt(235, -1));
+    reject(fixture("route").putInt(243, Integer.MAX_VALUE));
+    assertThrows(LoweringRefusal.class, () -> RoadPlan.read(fixture("route").limit(200)));
+    assertThrows(LoweringRefusal.class, () -> RoadPlan.read(fixture("route").put(15, (byte) 'x')));
+  }
+
+  private static void reject(ByteBuffer bytes) {
+    var crc = new CRC32();
+    crc.update(bytes.array(), 0, bytes.limit() - 4);
+    bytes.putInt(bytes.limit() - 4, (int) crc.getValue());
+    assertThrows(LoweringRefusal.class, () -> RoadPlan.read(bytes));
+  }
+
+  @Test
+  void aCurrentRouteOwnsNoBlocksAndRejectsAnOutdatedPlan() throws Exception {
+    var lowerer = Route.declaration().lowerer();
+    assertEquals(List.of(), lowerer.lower(route(fixture("route"))));
+
+    var prior = fixture("route").put(22, (byte) 5);
+    var crc = new CRC32();
+    crc.update(prior.array(), 0, prior.limit() - 4);
+    prior.putInt(prior.limit() - 4, (int) crc.getValue());
+    assertEquals(
+        "stale_solution",
+        assertThrows(LoweringRefusal.class, () -> lowerer.lower(route(prior))).getMessage());
+  }
+
+  static Element route(ByteBuffer bytes) {
+    return (Element)
+        Proxy.newProxyInstance(
+            Element.class.getClassLoader(),
+            new Class<?>[] {Element.class},
+            (_, method, args) ->
+                switch (method.getName()) {
+                  case "name" -> new Name("ridge");
+                  case "has" -> args[0].equals(new Name("solved")) && bytes != null;
+                  case "dataFile" -> bytes;
+                  case "digest" -> digest(6);
+                  case "digestOf" -> digest(7);
+                  case "element" -> new Name("std_lane");
+                  case "setting" -> setting((Name) args[0]);
+                  case "integer" -> 7L;
+                  case "positions" -> List.of(new Position(-64, 64, -80), new Position(72, 70, 0));
+                  default -> throw new AssertionError(method);
+                });
+  }
+
+  private static ByteBuffer digest(int value) {
+    var bytes = new byte[32];
+    java.util.Arrays.fill(bytes, (byte) value);
+    return ByteBuffer.wrap(bytes);
+  }
+
+  private static Setting setting(Name name) {
+    return (Setting)
+        Proxy.newProxyInstance(
+            Setting.class.getClassLoader(),
+            new Class<?>[] {Setting.class},
+            (_, method, _) ->
+                switch (method.getName()) {
+                  case "choiceOrDefault" -> 0;
+                  case "integerOrDefault" -> name.text().equals("max_fill") ? 6L : 8L;
+                  default -> throw new AssertionError(method);
+                });
+  }
+}

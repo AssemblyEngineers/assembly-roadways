@@ -214,6 +214,11 @@ final class GroundFile {
         "existing clear at " + position);
   }
 
+  /// A stored column only answers queries in the height interval it originally recorded.
+  boolean covers(long floor, long ceiling) {
+    return minY == floor && maxY == ceiling;
+  }
+
   /// A single saved layer preserves the runs for the entire column, including its bearing soil.
   boolean hasColumn(Position at) {
     return columns.containsKey(column(at));

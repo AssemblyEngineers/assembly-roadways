@@ -1,0 +1,240 @@
+package roadways.authoring;
+
+import earthworks.authoring.NaturalGround;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.assemblyengine.authoring.api.Problem;
+import org.assemblyengine.authoring.api.Stop;
+import org.assemblyengine.authoring.api.StoreName;
+import org.assemblyengine.extension.api.lowering.LoweringRefusal;
+import org.assemblyengine.extension.api.space.BlockState;
+import org.assemblyengine.extension.api.space.Box;
+import org.assemblyengine.extension.api.space.Position;
+
+/// Read only the accepted shared ground records. Opening a road's writable history would also read
+/// the road peers and prepare a handover, neither of which belongs to a route.
+final class RouteTerrain implements RouteSurface {
+  private static final int MAX_COLUMNS = 524288;
+  private static final int MAX_READS = 16777216;
+  private final RouteRequest request;
+  private final Problem problem;
+  private final NaturalGround natural;
+  private final Map<Long, Column> columns = new HashMap<>();
+  private final GroundCatalog catalog;
+  private final GroundFile ground;
+  private final int floor;
+  private final int ceiling;
+  private int reads;
+
+  RouteTerrain(RouteRequest request, Problem problem) throws LoweringRefusal {
+    this.request = request;
+    this.problem = problem;
+    natural = NaturalGround.read(problem);
+    floor = Math.toIntExact(request.bounds.min().y());
+    ceiling = Math.toIntExact(request.bounds.max().y());
+    var index = problem.storeFile(StoreName.parse("ground.aer"));
+    var history = problem.storeFile(StoreName.parse("ground.aeground"));
+    if (index.isPresent() != history.isPresent()) {
+      throw new IllegalArgumentException(
+          "Restore both ground.aer and ground.aeground before searching.");
+    }
+    if (index.isEmpty()) {
+      catalog = null;
+      ground = null;
+      return;
+    }
+    catalog = GroundCatalog.read(index.get(), history.get());
+    ground = GroundFile.read(history.get(), catalog.anchor);
+    catalog.verify(ground);
+    if (!ground.covers(floor, ceiling)) {
+      throw new IllegalArgumentException(
+          "The saved ground has different height bounds. Restore the matching capture and ground files.");
+    }
+  }
+
+  @Override
+  public Column column(int x, int z) {
+    long key = ((long) x << 32) | (z & 0xffffffffL);
+    var known = columns.get(key);
+    if (known != null) {
+      return known;
+    }
+    if (columns.size() >= MAX_COLUMNS) {
+      throw exhausted(x, z, "surveyed columns", MAX_COLUMNS);
+    }
+    var found = survey(x, z);
+    columns.put(key, found);
+    if ((columns.size() & 255) == 0) {
+      request.progress();
+    }
+    return found;
+  }
+
+  /// The first station survey takes precedence over later earthwork. A retained column also records
+  /// the original runs across the whole height, including a former edge or a moved deck.
+  private Column survey(int x, int z) {
+    var key = new Position(x, 0, z);
+    boolean recorded = ground != null && ground.hasColumn(key);
+    var first = catalog == null ? null : catalog.surveys.get(key);
+    int water = NONE;
+    int bearing = NONE;
+    for (long y = ceiling; y >= floor; y--) {
+      var at = new Position(x, y, z);
+      BlockState state = original(at, recorded);
+      if (RoadCheck.waterLevel(state) != null) {
+        water = Math.max(water, (int) y);
+      }
+      var kind = natural.kindOf(state);
+      if (kind == NaturalGround.Kind.ROCK || kind == NaturalGround.Kind.SOIL) {
+        bearing = (int) y;
+        break;
+      }
+    }
+    if (!recorded) {
+      verifyUnrecorded(key, bearing);
+    }
+    if (first != null && (first.height() != bearing || first.water() != (water != NONE))) {
+      throw missingOriginal(key, "the first survey and the original column disagree");
+    }
+    return new Column(bearing, water);
+  }
+
+  /// A fitted earthwork can leave a new bearing block or clear the layer immediately above it. A
+  /// downstream owner is evidence of a change, never evidence of the earlier state.
+  private void verifyUnrecorded(Position key, int bearing) {
+    int y = bearing == NONE ? floor : bearing;
+    var cells = new ArrayList<Position>();
+    cells.add(new Position(key.x(), y, key.z()));
+    if (y < ceiling) {
+      cells.add(new Position(key.x(), y + 1L, key.z()));
+    }
+    var builders = problem.builders(cells);
+    for (var cell : cells) {
+      var owner = builders.get(cell);
+      if (owner != null && owner.followsTarget()) {
+        throw missingOriginal(
+            cell, owner.element().text() + " changed this column without an original record");
+      }
+    }
+  }
+
+  /// A witness can still show the old state until a build. A different block must have a recorded
+  /// explanation before a saved original can hide it.
+  private BlockState original(Position at, boolean recorded) {
+    BlockState captured = captured(at);
+    if (!recorded) {
+      return captured;
+    }
+    BlockState prior = ground.original(at);
+    if (prior.equals(captured)) {
+      return prior;
+    }
+    var write = ground.write(at);
+    if (write != null
+        && (captured.equals(write.target())
+            || captured.equals(write.witness())
+            || captured.equals(write.applied()))) {
+      return prior;
+    }
+    var builder = problem.builders(List.of(at)).get(at);
+    if (builder != null
+        && builder.followsTarget()
+        && (RoadCheck.air(captured) || natural.kindOf(captured) != NaturalGround.Kind.NONE)) {
+      return prior;
+    }
+    throw missingOriginal(at, "the captured block differs from the saved ground");
+  }
+
+  /// The full deck must have a known, clear vertical interval. A known block entity is a physical
+  /// obstruction even where its block would otherwise count as natural.
+  @Override
+  public void check(int x, int z, int low, int high) {
+    boolean recorded = ground != null && ground.hasColumn(new Position(x, 0, z));
+    for (long y = low; y <= high; y++) {
+      var at = new Position(x, y, z);
+      var state = original(at, recorded);
+      if (blockEntity(at)) {
+        throw new Obstruction(at, "a block entity occupies the deck or clearance");
+      }
+      if (natural.kindOf(state) == NaturalGround.Kind.NONE
+          && !RoadCheck.air(state)
+          && !RoadCheck.openWater(state)) {
+        throw new Obstruction(at, "a " + state.block() + " occupies the deck or clearance");
+      }
+    }
+  }
+
+  private boolean blockEntity(Position at) {
+    try {
+      return problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z());
+    } catch (IllegalStateException missing) {
+      throw missing(at);
+    }
+  }
+
+  /// One candidate can fail on an obstruction. Unknown evidence always stops the search.
+  static final class Obstruction extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+    final transient Position at;
+
+    Obstruction(Position at, String reason) {
+      super(reason);
+      this.at = at;
+    }
+  }
+
+  private BlockState captured(Position at) {
+    if (++reads > MAX_READS) {
+      throw exhausted((int) at.x(), (int) at.z(), "snapshot reads", MAX_READS);
+    }
+    if ((reads & 1023) == 0) {
+      request.poll();
+    }
+    try {
+      return problem.world().blockState((int) at.x(), (int) at.y(), (int) at.z());
+    } catch (IllegalStateException missing) {
+      throw missing(at);
+    }
+  }
+
+  private RouteRequest.Failure missing(Position at) {
+    var box = columnBox(at);
+    String message =
+        "The snapshot misses "
+            + RoadDeck.Refusal.coordinates(at)
+            + ". Fetch the box from "
+            + RoadDeck.Refusal.coordinates(box.min())
+            + " to "
+            + RoadDeck.Refusal.coordinates(box.max())
+            + " and solve again.";
+    return new RouteRequest.Failure(new Stop(message, box));
+  }
+
+  private RouteRequest.Failure missingOriginal(Position at, String why) {
+    return new RouteRequest.Failure(
+        new Stop(
+            "Cannot verify the original ground at "
+                + RoadDeck.Refusal.coordinates(at)
+                + " because "
+                + why
+                + ". Restore the matching ground files and capture before solving again.",
+            columnBox(at)));
+  }
+
+  private Box columnBox(Position at) {
+    return new Box(new Position(at.x(), floor, at.z()), new Position(at.x(), ceiling, at.z()));
+  }
+
+  private RouteRequest.Failure exhausted(int x, int z, String unit, int limit) {
+    return new RouteRequest.Failure(
+        new Stop(
+            "The search reached its limit of "
+                + limit
+                + " "
+                + unit
+                + ". Split the route and solve the shorter parts.",
+            columnBox(new Position(x, floor, z))));
+  }
+}

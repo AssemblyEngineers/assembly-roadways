@@ -22,6 +22,7 @@ public final class Engine implements Component {
     registry.elementKind(Junction.declaration());
     registry.elementKind(InterchangeType.declaration());
     registry.elementKind(Interchange.declaration());
+    registry.elementKind(Route.declaration());
   }
 
   /// The site's traffic side and the limits for standing on fill or in a cut.

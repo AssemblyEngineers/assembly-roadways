@@ -1,0 +1,187 @@
+package roadways.authoring;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HexFormat;
+import java.util.List;
+import org.assemblyengine.authoring.api.Solution;
+import org.assemblyengine.authoring.api.Stopped;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
+import org.assemblyengine.extension.api.space.Box;
+import org.assemblyengine.extension.api.space.Position;
+import org.junit.jupiter.api.Test;
+import roadways.RoadPlan;
+
+/// Exercise the actual solver entry point, including previews, checks and repeated solves.
+class RouteSolverTest {
+  private final RouteFixture site = new RouteFixture();
+
+  @Test
+  void aFlatRoadNeedsNoChoiceAndProducesStableBytes() throws Exception {
+    var result = assertInstanceOf(Solution.class, site.solve());
+    var plan = PlanWriter.read(result.data());
+    var line = plan.lines().getFirst();
+
+    assertEquals(RoadPlan.MAIN, line.name());
+    assertEquals(site.members.get("through"), line.corners());
+    assertEquals(List.of(), line.radii());
+    assertEquals(new Name("custom"), line.type());
+    assertEquals(13, line.width());
+    assertTrue(result.summary().contains("0 blocks in tunnel and 0 blocks on bridges"));
+    assertTrue(result.summary().contains("0.00%"));
+    assertFalse(result.summary().contains("choice"));
+    assertTrue(result.edits().isEmpty());
+    assertTrue(result.storeFiles().isEmpty());
+    assertTrue(site.progress.size() > 2);
+    assertEquals(result.data(), assertInstanceOf(Solution.class, site.solve()).data());
+  }
+
+  @Test
+  void aRidgeOffersBothLinesWithoutWritingAnythingUntilTheBuilderChooses() throws Exception {
+    site.height = (x, z) -> x >= 84 && x <= 140 && Math.abs(z) < 36 ? 90 : 64;
+    var preview = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(preview.summary().contains("choice = follow_ground"), preview.summary());
+    assertTrue(preview.summary().contains("choice = favor_shorter"));
+    assertEquals(2, preview.summary().split("steepest grade", -1).length - 1);
+    assertTrue(preview.stops().isEmpty());
+
+    site.members.put("choice", 0);
+    var ground = assertInstanceOf(Solution.class, site.solve());
+    site.members.put("choice", 1);
+    var shorter = assertInstanceOf(Solution.class, site.solve());
+    var first = PlanWriter.read(ground.data()).lines().getFirst();
+    var second = PlanWriter.read(shorter.data()).lines().getFirst();
+    assertNotEquals(first.corners(), second.corners());
+    assertTrue(ground.summary().contains("first road is selected"));
+    assertTrue(shorter.summary().contains("second road is selected"));
+
+    var problem = site.problem();
+    var request = new RouteRequest(problem, site);
+    var comparison =
+        RouteComparison.search(
+            request, new RouteTerrain(request, problem), new RouteEndpoints(request, problem));
+    var line = comparison.ground().line();
+    assertTrue(line.length() > comparison.shorter().line().length());
+    assertTrue(line.tunnel() < comparison.shorter().line().tunnel());
+    assertTrue(
+        line.cost(RouteWeights.GROUND).compareTo(comparison.straight().cost(RouteWeights.GROUND))
+            < 0);
+  }
+
+  @Test
+  void aNegativeDirectionAndIntermediateHeightArePreservedExactly() throws Exception {
+    site.members.put(
+        "through",
+        List.of(new Position(224, 65, 0), new Position(112, 68, 0), new Position(0, 65, 0)));
+    site.members.put("choice", 0);
+    var result = assertInstanceOf(Solution.class, site.solve());
+    var line = PlanWriter.read(result.data()).lines().getFirst();
+    var deck =
+        RoadDeck.proposed(new Name("ridge"), line.width(), site.type, line.corners(), line.radii());
+
+    assertTrue(deck.stations().contains(new Position(112, 68, 0)));
+    assertEquals(new Position(224, 65, 0), deck.stations().getFirst());
+    assertEquals(new Position(0, 65, 0), deck.stations().getLast());
+  }
+
+  @Test
+  void aProtectedOuterEdgeAndAnAvoidBoxCannotBeIgnored() {
+    site.protections.add(new Box(new Position(224, 65, 6), new Position(224, 65, 6)));
+    var blocked = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(blocked.summary().contains("protection"), blocked.summary());
+    site.protections.clear();
+    site.avoid(new Box(new Position(224, 69, 6), new Position(224, 69, 6)));
+    var avoid = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(avoid.summary().contains("avoid"), avoid.summary());
+  }
+
+  @Test
+  void missingTerrainStopsBothAlternativesWithTheBoxToFetch() {
+    site.missing = new Position(2, 97, 6);
+    var result = assertInstanceOf(Stopped.class, site.solve());
+
+    assertTrue(result.summary().contains("Fetch the box"));
+    assertEquals(
+        new Box(new Position(2, 40, 6), new Position(2, 100, 6)), result.stops().getFirst().box());
+  }
+
+  @Test
+  void anImpossibleGradeReportsThePointAndTheLimit() {
+    site.type = RouteFixture.type(0, new Rational(0, 1));
+    site.members.put("through", List.of(new Position(0, 65, 0), new Position(224, 66, 0)));
+    var result = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(result.summary().contains("Point 2"), result.summary());
+    assertTrue(result.summary().contains("grade"), result.summary());
+  }
+
+  @Test
+  void aCancellationDuringTheSearchLeavesNoOffer() {
+    site.cancelAfter = 12;
+    var result = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(result.summary().contains("canceled"));
+    assertEquals(12, site.progress.size());
+  }
+
+  @Test
+  void aNewSearchKeepsThePreviousProposalEvenWhenTheTypeChanges() throws Exception {
+    String bytes = Files.readString(Path.of("../docs/fixtures/v1/route.plan.hex"));
+    site.members.put(
+        "solved", ByteBuffer.wrap(HexFormat.of().parseHex(bytes.replaceAll("\\s", ""))));
+    var result = assertInstanceOf(Solution.class, site.solve());
+    var plan = PlanWriter.read(result.data());
+    assertEquals(new Name("ridge_road"), plan.proposals().getFirst().road());
+    assertEquals(1, plan.proposals().size());
+    assertTrue(result.edits().isEmpty());
+  }
+
+  @Test
+  void aLongRouteKeepsTheFullDeckAndBoundedSnapshotReads() throws Exception {
+    site.bounds = new Box(new Position(0, -64, 0), new Position(2031, 319, 191));
+    site.height = (x, z) -> surface(x) - (wet(x) ? 6 : 0);
+    site.water = (x, z) -> wet(x) ? surface(x) - 2 : -64;
+    site.members.put("through", List.of(new Position(16, 69, 96), new Position(2016, 71, 96)));
+    site.members.put("choice", 0);
+
+    var result = assertInstanceOf(Solution.class, site.solve());
+    var line = PlanWriter.read(result.data()).lines().getFirst();
+    var deck =
+        RoadDeck.proposed(new Name("ridge"), line.width(), site.type, line.corners(), line.radii());
+    assertEquals(2001, deck.stations().size());
+    assertEquals(new Position(2016, 71, 96), deck.stations().getLast());
+    assertTrue(site.reads < 16777216);
+  }
+
+  private static int surface(int x) {
+    int valley = 64 - Math.max(0, 16 - Math.abs(x % 256 - 128) / 4);
+    return valley + Math.abs(x % 96 - 48) / 12 + 2;
+  }
+
+  private static boolean wet(int x) {
+    return (x - 16) % 256 >= 24 && (x - 16) % 256 < 40;
+  }
+
+  @Test
+  void aLongerRequestStopsBeforeReadingTerrain() {
+    site.bounds = new Box(new Position(-8, 40, -112), new Position(5000, 100, 112));
+    site.members.put("through", List.of(new Position(0, 65, 0), new Position(4097, 65, 0)));
+
+    var stopped = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(stopped.summary().contains("4,096-block search limit"));
+    assertEquals(0, site.reads);
+  }
+
+  @Test
+  void aMissingHistoryFileStopsInsteadOfGuessingAtOriginalGround() {
+    site.stores.put("ground.aer", ByteBuffer.allocate(32));
+    var result = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(result.summary().contains("Restore both ground.aer and ground.aeground"));
+  }
+}

@@ -1,0 +1,101 @@
+package roadways.authoring;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import org.assemblyengine.authoring.api.Problem;
+import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.lowering.LoweringRefusal;
+import org.assemblyengine.extension.api.space.Position;
+import roadways.RoadDetail;
+
+/// A route can directly name a road but cannot look up that road's type transitively. The saved
+/// deck gives the actual columns and heights, including its taper and the layers that it won.
+final class RouteEndpoints {
+  private record Deck(Name name, Map<Position, Position> bases, Map<Position, Long> tops) {}
+
+  private final RouteRequest request;
+  private final List<PlanWriter.Input> inputs = new ArrayList<>();
+  private final Map<String, Deck> roads = new TreeMap<>();
+
+  RouteEndpoints(RouteRequest request, Problem problem) throws LoweringRefusal {
+    this.request = request;
+    read(problem, new Name("start_road"), 0);
+    read(problem, new Name("end_road"), request.points.size() - 1);
+    inputs.sort(java.util.Comparator.comparing(input -> input.name().text()));
+  }
+
+  /// A road named at both ends contributes one input digest and must meet both points.
+  private void read(Problem problem, Name member, int index) throws LoweringRefusal {
+    if (!request.route.has(member)) {
+      return;
+    }
+    var name = request.route.element(member);
+    var point = request.points.get(index);
+    var road = problem.named(name);
+    try {
+      if (!roads.containsKey(name.text())) {
+        roads.put(name.text(), deck(road));
+        inputs.add(new PlanWriter.Input(name, request.route.digestOf(member)));
+      }
+    } catch (IllegalArgumentException | IllegalStateException | LoweringRefusal invalid) {
+      throw request.fail(
+          index,
+          point,
+          "solve the active road " + name.text() + " first and verify its saved deck");
+    }
+    var deck = roads.get(name.text());
+    if (!deck.bases.containsKey(GroundWire.column(point))) {
+      throw request.fail(index, point, "the point does not meet road " + name.text());
+    }
+  }
+
+  private Deck deck(Element road) throws LoweringRefusal {
+    var follows = new Name("follows");
+    if (road.has(follows) && road.element(follows).equals(request.route.name())) {
+      throw new IllegalArgumentException("A follower cannot be an input to its own route.");
+    }
+    var detail = RoadDetail.read(road.dataFile(RoadDetail.DETAIL));
+    detail.requireCurrent(road);
+    RoadFiles.verify(detail, road.dataFile(RoadDetail.SOLVED), road.dataFile(RoadDetail.FORMATION));
+    if (detail.removed() || detail.clearance() != request.settings.clearance()) {
+      throw new IllegalArgumentException("The named road needs a current deck.");
+    }
+    var bases = new TreeMap<Position, Position>();
+    var tops = new TreeMap<Position, Long>();
+    for (var column : detail.columns()) {
+      var at = column.at();
+      bases.put(GroundWire.column(at), at);
+    }
+    for (var cell : detail.cells()) {
+      if (cell.action() == 0) {
+        tops.merge(GroundWire.column(cell.at()), cell.at().y(), Math::max);
+      }
+    }
+    return new Deck(road.name(), bases, tops);
+  }
+
+  List<PlanWriter.Input> inputs() {
+    return inputs;
+  }
+
+  /// Check every shared column, including the outer edges of a slanted approach.
+  String conflict(RoadDeck.Column column) {
+    var at = column.at();
+    var key = GroundWire.column(at);
+    for (var deck : roads.values()) {
+      var other = deck.bases.get(key);
+      if (other == null || Math.abs(at.y() - other.y()) <= 1) {
+        continue;
+      }
+      long top = at.y() < other.y() ? column.top() : deck.tops.getOrDefault(key, other.y());
+      long high = Math.max(at.y(), other.y());
+      if (high - top <= request.settings.clearance()) {
+        return "the deck lacks clearance at road " + deck.name.text();
+      }
+    }
+    return null;
+  }
+}

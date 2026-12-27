@@ -1,0 +1,85 @@
+package roadways.authoring;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.zip.CRC32;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.lowering.LoweringRefusal;
+import org.junit.jupiter.api.Test;
+import roadways.RoadPlan;
+
+/// A reader and writer must preserve both kinds' historical proposals exactly.
+class PlanWriterTest {
+  private static ByteBuffer fixture(String kind) throws IOException {
+    var text = Files.readString(Path.of("../docs/fixtures/v1", kind + ".plan.hex"));
+    return ByteBuffer.wrap(HexFormat.of().parseHex(text.replaceAll("\\s", "")));
+  }
+
+  @Test
+  void bothOwnersRoundTrip() throws Exception {
+    for (String kind : List.of("route", "interchange")) {
+      var bytes = fixture(kind);
+      var plan = PlanWriter.read(bytes);
+      var pattern =
+          plan.route()
+              ? null
+              : new PlanWriter.Input(plan.pattern(), ByteBuffer.wrap(plan.patternDigest()));
+      var type = new PlanWriter.Input(plan.type(), ByteBuffer.wrap(plan.typeDigest()));
+      var inputs = new java.util.ArrayList<PlanWriter.Input>();
+      for (int i = 0; i < plan.inputs().size(); i++) {
+        inputs.add(
+            new PlanWriter.Input(plan.inputs().get(i), ByteBuffer.wrap(plan.inputDigest(i))));
+      }
+      var settings = new RoadSettings(plan.side(), plan.fill(), plan.cut(), plan.clearance());
+      var written =
+          new PlanWriter.Plan(
+              plan.owner(),
+              ByteBuffer.wrap(plan.design()),
+              settings,
+              pattern,
+              type,
+              inputs,
+              plan.lines(),
+              plan.proposals());
+
+      assertEquals(bytes, PlanWriter.write(written));
+    }
+  }
+
+  @Test
+  void aValidChecksumCannotHideAChangedSetting() throws Exception {
+    var bytes = fixture("route").put(96, (byte) 5);
+    var checksum = new CRC32();
+    checksum.update(bytes.array(), 0, bytes.limit() - 4);
+    bytes.putInt(bytes.limit() - 4, (int) checksum.getValue());
+
+    assertThrows(LoweringRefusal.class, () -> PlanWriter.read(bytes));
+  }
+
+  @Test
+  void arbitraryHistoryCannotIntroduceAnUnknownRouteLine() throws Exception {
+    var bytes = fixture("route");
+    var plan = PlanWriter.read(bytes);
+    var type = new PlanWriter.Input(plan.type(), ByteBuffer.wrap(plan.typeDigest()));
+    var proposal = new RoadPlan.Proposal(new Name("side"), new Name("lane"));
+    var changed =
+        new PlanWriter.Plan(
+            plan.owner(),
+            ByteBuffer.wrap(plan.design()),
+            new RoadSettings(0, 6, 8, 4),
+            null,
+            type,
+            List.of(),
+            plan.lines(),
+            List.of(proposal));
+
+    assertThrows(LoweringRefusal.class, () -> PlanWriter.write(changed));
+  }
+}

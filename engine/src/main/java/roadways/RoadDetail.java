@@ -316,7 +316,7 @@ public final class RoadDetail {
 
   /// Compare the inputs available to the lowerer. The authoring worker also verifies the settings
   /// digest and the foreign clearance, which is tracked as a solver setting read.
-  void requireCurrent(Element road) throws LoweringRefusal {
+  public void requireCurrent(Element road) throws LoweringRefusal {
     if (revision != REVISION) {
       throw new LoweringRefusal("stale_solution");
     }

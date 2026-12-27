@@ -1,0 +1,148 @@
+package roadways.authoring;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.util.Arrays;
+import java.util.List;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.lowering.LoweringRefusal;
+import roadways.RoadPlan;
+import urban_infrastructure.Solved;
+
+/// The shared AERP 1 writer. Its caller supplies the accepted design digest and ordered inputs.
+final class PlanWriter {
+  /// A directly named input and its Engine digest.
+  record Input(Name name, ByteBuffer digest) {}
+
+  /// The pattern is absent on a route. A caller can retain prior proposals or append new ones.
+  record Plan(
+      Name owner,
+      ByteBuffer design,
+      RoadSettings settings,
+      Input pattern,
+      Input type,
+      List<Input> inputs,
+      List<RoadPlan.Line> lines,
+      List<RoadPlan.Proposal> proposals) {}
+
+  private PlanWriter() {}
+
+  /// Check the settings digest in authoring, where SHA-256 is available.
+  static RoadPlan read(ByteBuffer bytes) throws LoweringRefusal {
+    var plan = RoadPlan.read(bytes);
+    var settings = RoadFiles.settings(plan.side(), plan.fill(), plan.cut(), plan.clearance());
+    if (!Arrays.equals(plan.settings(), RoadFiles.digest(settings))) {
+      throw new LoweringRefusal(
+          "The road plan has a damaged settings digest. Restore the matching file.");
+    }
+    return plan;
+  }
+
+  /// Bound the whole answer before allocating the output. Read it back before proposing it.
+  static ByteBuffer write(Plan plan) throws LoweringRefusal {
+    checkSize(plan);
+    var writer = new RoadWriter("Road plan");
+    try {
+      header(writer, plan);
+      writer.out.writeInt(plan.inputs().size());
+      for (var input : plan.inputs()) {
+        input(writer, input);
+      }
+      writer.out.writeInt(plan.lines().size());
+      for (var line : plan.lines()) {
+        line(writer, line);
+      }
+      writer.out.writeInt(plan.proposals().size());
+      for (var proposal : plan.proposals()) {
+        writer.token(proposal.line().text());
+        writer.token(proposal.road().text());
+      }
+      var bytes = writer.finish();
+      read(bytes);
+      return bytes;
+    } catch (IOException impossible) {
+      throw new UncheckedIOException(impossible);
+    }
+  }
+
+  private static void header(RoadWriter writer, Plan plan) throws IOException {
+    writer.out.writeInt(0x41455250);
+    writer.out.writeByte(1);
+    writer.out.writeInt(1);
+    writer.token(plan.pattern() == null ? "route" : "interchange");
+    writer.token(plan.owner().text());
+    writer.digest(plan.design());
+    var settings = plan.settings().bytes();
+    writer.out.write(RoadFiles.digest(settings));
+    writer.out.write(settings.array());
+    writer.out.writeBoolean(plan.pattern() != null);
+    if (plan.pattern() != null) {
+      input(writer, plan.pattern());
+    }
+    input(writer, plan.type());
+  }
+
+  private static void input(RoadWriter writer, Input input) throws IOException {
+    writer.token(input.name().text());
+    writer.digest(input.digest());
+  }
+
+  private static void line(RoadWriter writer, RoadPlan.Line line) throws IOException {
+    writer.token(line.name().text());
+    writer.out.writeInt(line.width());
+    writer.token(line.type().text());
+    var corners = line.corners();
+    writer.out.writeInt(corners.size());
+    for (var point : corners) {
+      writer.position(point);
+    }
+    var radii = line.radii();
+    writer.out.writeInt(radii.size());
+    for (long radius : radii) {
+      writer.out.writeInt(Math.toIntExact(radius));
+    }
+  }
+
+  private static void checkSize(Plan plan) {
+    long size =
+        9
+            + (plan.pattern() == null ? 6 : 12)
+            + tokenSize(plan.owner())
+            + 32
+            + 32
+            + 24
+            + 1
+            + 32
+            + tokenSize(plan.type().name())
+            + 12
+            + 4;
+    if (plan.pattern() != null) {
+      size += 32 + tokenSize(plan.pattern().name());
+    }
+    for (var input : plan.inputs()) {
+      size += 32 + tokenSize(input.name());
+    }
+    for (var line : plan.lines()) {
+      size +=
+          tokenSize(line.name())
+              + 12
+              + tokenSize(line.type())
+              + 12L * line.corners().size()
+              + 4L * line.radii().size();
+    }
+    for (var proposal : plan.proposals()) {
+      size += tokenSize(proposal.line()) + tokenSize(proposal.road());
+    }
+    if (size > Solved.MAX_BYTES) {
+      throw new IllegalArgumentException("The road plan exceeds 16 MiB. Split the route or site.");
+    }
+  }
+
+  private static int tokenSize(Name name) {
+    if (name.text().length() > 255) {
+      throw new IllegalArgumentException("The plan name " + name.text() + " exceeds 255 bytes.");
+    }
+    return 1 + name.text().length();
+  }
+}

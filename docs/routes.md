@@ -1,0 +1,208 @@
+# Routes
+
+A `route` finds one road through a set of points. It owns no blocks. The
+builder can compare a longer way around a hill with a shorter way through it
+before saving the line. The [road plan](formats.md#road-plans-aerp-1) holds
+one line, `main`. The ordinary road that follows it handles construction.
+
+## Design example, version 1
+
+This example uses the `market` type from [the street example](types.md#a-street).
+The points are in x, y, z order. The box keeps the road out of a garden.
+
+```ae
+route orchard {
+  through = [[24, 65, 32], [144, 68, 32], [224, 65, 96]]
+  type = market
+  width = 13
+  avoid = [
+    { box = { min = [72, 60, 24] max = [88, 82, 40] } }
+  ]
+}
+```
+
+| Member | Meaning |
+| --- | --- |
+| `through` | Required positions in travel order. Give 2 to 64 distinct columns inside the site. Each y is the exact deck height. |
+| `type` | Required `road_type`. Use its strips, markings, `min_radius` and `max_grade`, including their defaults. |
+| `width` | Required positive odd integer in blocks. The full width must fit the type and site as for a [road](types.md#road). |
+| `avoid` | Optional list of up to 64 records, each with one required `box`. Omission means no extra exclusions. |
+| `start_road`, `end_road` | Optional direct references to active roads at the first and last points respectively. |
+| `choice` | Optional choice of `follow_ground` or `favor_shorter`. Leave it out for the first search. |
+| `solved` | Implicit AERP 1 plan. The Engine supplies the file. |
+
+Name a road at an end to join it or pass over or under it. The point must
+share a deck column in plan with that road. Check the actual heights and
+clearance across the overlap under the [meeting rules](types.md#where-roads-meet).
+Keep the written point exact. Reject a missing, removed, unsolved or mismatched
+road, including a road following this route. A route reads only the roads it
+names. Ordinary road solves check other meetings when the road follows the plan.
+
+## Choosing a line
+
+Run both searches on every solve. Compare the best valid line for each
+preference. When the lines differ in the way they travel or the structures
+they need, give both descriptions in the same order. For example, one search
+over a ridge might give this review.
+
+* The longer road goes around the hill. It is 260 blocks long, with an
+  estimated 20 blocks in tunnel and 0 blocks on bridges. Its steepest
+  grade is 11.54%.
+* The shorter road goes through the hill. It is 244 blocks long, with an
+  estimated 95 blocks in tunnel and 0 blocks on bridges. Its steepest
+  grade is 6.45%.
+
+Set `choice = follow_ground` for the first road or `choice = favor_shorter`
+for the second, then solve again.
+
+Use the actual differences. A shorter line may cross a valley on a bridge.
+Report the estimates even when they are zero. The road and structure solves
+check the real spans, supports, portals and clearance before building.
+
+If both lines are distinct and `choice` is absent, stop with the comparison
+and instructions to set `choice` and solve again. This preview writes nothing.
+With a choice, show both results and identify the selected line in the normal
+review. The builder can refuse the offer, change the member and solve again.
+The Engine returns one stopped report or one solution. It has no selector
+for competing proposals.
+
+If both searches give the same walked deck and support runs, show one line.
+Either choice can use it. If just one preference yields a valid line, offer
+it without requiring a choice. If the written choice is unavailable, stop
+with the reason and the other line's figures. The builder can change or
+remove `choice` and solve again. Never substitute the other line silently.
+If neither works, identify the first unreachable point and the limiting
+condition. A bounded search can fail even where a different line would fit.
+
+## Ground and exclusions
+
+Use the stored snapshot and the [road settings](types.md#settings). Read
+tracked block states, including waterlogging. Find the first rock or soil
+from above using Earthworks' natural ground rules. Record water above that
+bearing, including water in plants. Keep the original ground for the whole
+search, including candidates away from the last line.
+
+Read the shared `ground.aer` and `ground.aeground` files together. Verify their
+binding, checksums, height interval and [ground records](formats.md#saved-roads-junctions-and-ground).
+Use the first survey at a recorded station and the verified original runs
+in a recorded column. Check captured changes against saved evidence and
+ownership where needed. A road's deck, fill or cut must never become a new
+hill or valley. On untouched columns use the capture. Stop on missing or
+contradictory evidence for changed ground. The pinned Engine has no
+`firstBlocks` query. An owner name alone cannot recover the ground beneath
+an earthwork or a structure outside the recorded columns.
+
+If a required cell is missing, stop the whole search and give the inclusive
+box to fetch, at least the missing column over the needed height range.
+Unknown ground cannot be priced as air or treated as a reason to choose the
+other route. Cache observations for this solve only.
+
+Keep each candidate inside the inclusive site bounds. Check all three axes
+against every `avoid` box and the protections returned for the route.
+Reserve the full deck, including edges, raised strips, steps, the standing
+pin and required clearance. Include the cut or fill between a standing pin
+and its bearing surface. A blocked edge rules out the line even when the
+center is clear. Check again after fitting. The Engine supplies protections
+for the target alone. The road and later construction plans must check their
+own exclusions, including any protection that allows the route alone.
+
+## Search and fitting
+
+Search successive pairs of points in order. Start with a forward grid along
+the larger horizontal displacement, using x on a tie. Use steps of about
+eight blocks, 25 lateral slots at eight-block spacing and a height range
+from 16 below the lower end to 16 above the higher end, clipped to the site.
+Allow the last step to reach the exact destination. Follow the direct
+course with the grid when the lateral displacement exceeds its reach.
+Keep heading and previous rise in the state. Price changes of heading and
+grade, vertical travel, standing cut and fill, and hanging spans. Use the
+type's grade to restrict rises. Check every transition against the limits
+and sample across the width. The grid estimates the cost of a bend.
+Use longer steps for gentler grades. For routes over 512 blocks, sample
+the center just before the end of each step and the center and sides at
+its end. Check every fitted column regardless of the sampling interval.
+
+Keep the first equal-cost arrival in fixed order by layer, lateral slot,
+height, heading and rise, with increasing values within each. Use checked
+integer or exact rational arithmetic for the search, comparisons and ties.
+Keep the same order across machines. Time and memory availability never
+decide which line wins.
+
+Fit the longest viable chord from each anchor, with at most three blocks
+of lateral error and 1.25 blocks of height error at intermediate samples.
+Also try keeping the changes in heading and grade. Preserve each `through`
+point as an exact anchor. A turn at such a point must still meet the radius
+limit. Use radius zero for a straight change of grade. Try common turn
+radii 24, 16, 12, 8 and 6 in descending order, skipping values below the
+type minimum. Include the minimum itself, even when it exceeds 24.
+
+Lay the complete [walk and deck](types.md#corners-and-heights) for each fit.
+Check the actual station heights, grades, steps, width, corner radii,
+clearance, water, boundaries and exclusions. Keep the center at least
+two blocks above water and the outer columns above water. Verify that the
+walk reaches every required x, y, z in order. Reject a bridge wider than 33 blocks.
+Keep the widest passing radius for each fit. Compare the two fits with
+the direct line between successive points when it passes the same checks.
+Use the lowest fitted cost for each preference. Prefer a wider chord over
+a run fit when its cost is within 1% of the run. A cheaper direct line
+still wins. Break ties by wider curves, fewer corners, then chord fit,
+run fit and direct line in that order.
+
+## Costs and limits
+
+The weights are fixed. Designers choose a line and can adjust the points,
+type and exclusions. Compare scores only within one preference.
+
+| Preference | Length | Cut | Fill | Vertical travel | Bridge | Tunnel | Turn | Grade change | Span start |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `follow_ground` | 20 | 5 | 5 | 12 | 80 | 100 | 65 | 24 | 180 |
+| `favor_shorter` | 20 | 1 | 1 | 20 | 2 | 3 | 90 | 40 | 40 |
+
+Length counts walked intervals, including the individual axis steps on a
+diagonal. Classify each interval at its destination using the road's
+standing limits. Water or low ground calls for a bridge. High ground calls
+for a tunnel. Count the starts of contiguous runs of each kind. Measure cut
+and fill in standing columns to one block below the deck, and divide each
+volume by the road width for scoring. Count side columns that need
+separate support for the later road review. Count turns, sum the absolute rises and
+falls, and count changes between adjacent signed grades. Multiply
+each quantity by its weight and add. Use the steepest absolute grade between
+corner stations, displayed as a percentage rounded to two decimal places.
+
+Bound each solve before allocating. Allow at most 4,096 blocks of total
+horizontal travel between requested points, 8,388,608 grid states across
+the legs per preference, 67,108,864 transition checks per preference,
+524,288 surveyed columns and 16,777,216 block-state reads. Bound the
+fitted walk to 8,192 stations and the deck to 262,144 columns, within
+the ordinary road and Engine limits. Stop on exhaustion with the point,
+the limit and a suggestion to split the route. Never return a partial
+answer or call exhaustion an impossible grade.
+
+Report completed work during ground reads, search layers, fitting and
+deck checks. Poll for cancellation between these units and within long
+loops. A canceled solve leaves no proposal. For an unreachable point,
+give its index and coordinates, the blocking constraint and the place
+where it applied. Distinguish a failed fit from a blocked search.
+
+## Saving and review
+
+Declare digest reads through `type`, `start_road` and `end_road`. Use only
+directly named inputs. Check the named roads' saved decks against their
+members, type digests, settings and companion files. A route never asks
+for road peers or for roads naming it through `follows`. The Engine would
+then refuse a proposal for a new follower.
+
+Write [AERP 1](formats.md#road-plans-aerp-1) with the route's design digest,
+settings, type and distinct named road inputs in name order. Save only
+the selected corners, radii, width and type under `main`. Validate the
+previous plan before retaining its proposal history. The route search
+adds no road or history entry. The following-road work handles the first
+proposal and later edits. The review uses the same figures as the search. A shared ground read
+adds a store fingerprint to the Engine's review, with no files to replace.
+On this pin the plan reports the nonblocking `AE5007 sets_no_cells` warning
+for the route because it owns no cells.
+
+Solve the named roads first. Check the plan and its dependencies against
+the same capture before accepting a change. A readable saved payload alone
+cannot establish freshness. Follow the [plan freshness rules](formats.md#when-a-follower-may-use-a-line)
+before using the line on a road.

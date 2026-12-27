@@ -1,0 +1,119 @@
+"""Exercise route review and planning in an offline site with the pinned Engine."""
+
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import unittest
+
+from ae import ROAD_MEMBERS, ROAD_STORE, accept, run, solved_payload
+from capture import planned_cells, save_capture
+from fixture_java import fixture_runtime
+from proof import terrain
+
+
+class Routes(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="roadways-routes-")
+        self.addCleanup(folder.cleanup)
+        self.site = Path(folder.name).resolve()
+        shutil.copytree(self.fixture, self.site, dirs_exist_ok=True)
+        for name in ("first.ae", "second.ae"):
+            (self.site / name).unlink()
+        (self.site / "site.ae").write_text(
+            'site roads { language = 1 uses = ["earthworks", "urban_infrastructure", "roadways"] '
+            'dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] max = [255, 120, 191] } }\n')
+        self.ae = self.runtime / "ae"
+        self.design = self.site / "valley.ae"
+        self.solution = self.site / "data/solved/valley.solved"
+        self.capture = terrain.capture("valley")
+        self.save()
+
+    def save(self):
+        registry, snapshot = save_capture(self.site, terrain.registry(), self.capture)
+        self.inputs = ("--registry", registry, "--snapshot", snapshot)
+
+    def solve(self, extra="", stopped=False):
+        self.design.write_text(
+            "route valley { through = [[16, 65, 96], [240, 65, 96]] "
+            f"type = std_street width = 13 {extra} }}\n")
+        event = run(self.ae, self.site, "solve", "valley", "--component", "roadways",
+                    "--solver", "route", *self.inputs, expect=int(stopped))[-1]
+        result = event["result"]
+        self.assertIsNotNone(result, event)
+        if stopped:
+            self.assertEqual(result["outcome"], "stopped", event)
+            self.assertIsNone(result["edit"])
+            self.assertFalse(result["files"])
+        else:
+            self.assertEqual(result["outcome"], "done", event)
+            changes = result["edit"]["documentChanges"]
+            self.assertEqual([c["kind"] for c in changes], ["solvedFile", "solverStore"], changes)
+            accept(self.site, result, "valley", "solved", store=("roadways", ()))
+            event = run(self.ae, self.site, "plan", *self.inputs)[-1]
+            self.assertEqual(event["event"], "finished", event)
+            findings = [(f["name"], f["code"], f["cause"]) for f in event["findings"]]
+            self.assertEqual(findings, [("valley", "AE5007", "sets_no_cells")], event)
+            if "start_road" not in extra:
+                self.assertFalse(planned_cells(self.site / event["path"]))
+        return result["report"]
+
+    def test_review_and_repeat(self):
+        preview = self.solve(stopped=True)
+        self.assertFalse(self.solution.exists())
+        self.assertIn("choice = follow_ground", preview["summary"])
+        self.assertIn("choice = favor_shorter", preview["summary"])
+        self.assertIn("0 blocks on bridges", preview["summary"])
+        self.assertIn("87 blocks on bridges", preview["summary"])
+        self.assertEqual(preview["summary"].count("steepest grade"), 2)
+
+        ground = self.solve("choice = follow_ground")
+        self.assertIn("first road is selected", ground["summary"])
+        first = self.solution.read_bytes()
+        payload = solved_payload(self.site, "valley", "solved")
+        self.assertTrue(payload.startswith(b"AERP\x01"))
+        self.assertEqual(payload.count(b"\x04main"), 1)
+        self.assertEqual(ground, self.solve("choice = follow_ground"))
+        self.assertEqual(first, self.solution.read_bytes())
+
+        shorter = self.solve("choice = favor_shorter")
+        self.assertIn("second road is selected", shorter["summary"])
+        self.assertNotEqual(payload, solved_payload(self.site, "valley", "solved"))
+
+    def test_a_named_road_must_reach_the_end_of_the_route(self):
+        west = self.site / "west.ae"
+        west.write_text("road west { line = [[16, 65, 12], [16, 65, 128]] width = 7 type = std_lane }\n")
+        event = run(self.ae, self.site, "solve", "west", "--component", "roadways",
+                    "--solver", "road", *self.inputs)[-1]
+        accept(self.site, event["result"], "west", ROAD_MEMBERS, store=ROAD_STORE)
+        report = self.solve("choice = follow_ground start_road = west")
+        self.assertIn("first road is selected", report["summary"])
+        self.assertIn(b"\x04west", solved_payload(self.site, "valley", "solved"))
+
+        saved = self.solution.read_bytes()
+        report = self.solve("choice = follow_ground end_road = west", stopped=True)
+        self.assertIn("does not meet road west", report["summary"])
+        self.assertEqual(saved, self.solution.read_bytes())
+
+    def test_missing_ground_stops_the_search(self):
+        chunk = next(c for c in self.capture["chunks"] if c["chunk"] == [8, 6])
+        chunk.clear()
+        chunk.update({"chunk": [8, 6], "status": "ungenerated"})
+        self.save()
+        report = self.solve(stopped=True)
+        self.assertIn("Fetch the box", report["summary"])
+        self.assertTrue(report["stops"])
+        self.assertFalse(self.solution.exists())
+
+    def test_a_protected_edge_stops_even_with_a_clear_center(self):
+        (self.site / "garden.ae").write_text(
+            "protection garden { box = { min = [240, 65, 102] max = [240, 65, 102] } }\n")
+        report = self.solve(stopped=True)
+        self.assertIn("protection", report["summary"])
+        self.assertFalse(self.solution.exists())
+
+
+if __name__ == "__main__":
+    runtime, Routes.fixture = (Path(arg).resolve() for arg in sys.argv[1:3])
+    with fixture_runtime(runtime) as Routes.runtime:
+        unittest.main(argv=[sys.argv[0], *sys.argv[3:]])

@@ -1,0 +1,116 @@
+package roadways.authoring;
+
+/// A review has up to two alternatives and a shared direct baseline. A failed preference retains
+/// the reason so a previously chosen line can never silently switch to the other one.
+record RouteComparison(RouteMeasure straight, Option ground, Option shorter) {
+  record Option(RouteMeasure line, RouteRequest.Failure failure) {}
+
+  static RouteComparison search(
+      RouteRequest request, RouteSurface terrain, RouteEndpoints endpoints) {
+    var fit = new RouteFit(request, terrain, endpoints);
+    var straight = fit.direct();
+    var ground = option(request, terrain, fit, straight, RouteWeights.GROUND);
+    var shorter = option(request, terrain, fit, straight, RouteWeights.SHORTER);
+    if (ground.line() == null && shorter.line() == null) {
+      throw ground.failure();
+    }
+    return new RouteComparison(straight, ground, shorter);
+  }
+
+  private static Option option(
+      RouteRequest request,
+      RouteSurface terrain,
+      RouteFit fit,
+      RouteMeasure straight,
+      RouteWeights weights) {
+    var grid = new RouteGrid(request, terrain, weights);
+    try {
+      var line = fit.best(grid.search(), weights, straight);
+      return new Option(line, line == null ? fit.failure() : null);
+    } catch (RouteRequest.Failure failure) {
+      if (!failure.recoverable) {
+        throw failure;
+      }
+      return new Option(straight, straight == null ? failure : null);
+    }
+  }
+
+  boolean distinct() {
+    return ground.line() != null
+        && shorter.line() != null
+        && !ground.line().sameRoad(shorter.line());
+  }
+
+  /// A single line needs no prompt. A written choice is binding even when the other is available.
+  Option select(int choice) {
+    if (choice < 0 && distinct()) {
+      return null;
+    }
+    if (choice == 1 || choice < 0 && ground.line() == null) {
+      return shorter;
+    }
+    return ground;
+  }
+
+  String review(int choice) {
+    var selected = select(choice);
+    if (selected != null && selected.line() == null) {
+      var alternative = choice == 0 ? shorter.line() : ground.line();
+      return "The chosen line is unavailable. "
+          + selected.failure().getMessage()
+          + " "
+          + describe(alternative, "The available road")
+          + " Change or remove choice and solve again.";
+    }
+    if (!distinct()) {
+      return describe(selected.line(), "The road");
+    }
+    var first = ground.line();
+    var second = shorter.line();
+    String summary =
+        describe(first, description(first, second, true))
+            + " "
+            + describe(second, description(second, first, false));
+    if (selected == null) {
+      return summary
+          + " Set choice = follow_ground for the first road or choice = favor_shorter for the second, then solve again.";
+    }
+    return summary
+        + (choice == 0 ? " The first road is selected." : " The second road is selected.");
+  }
+
+  private static String description(RouteMeasure line, RouteMeasure other, boolean first) {
+    if (line.tunnel() < other.tunnel() && line.length() > other.length()) {
+      return "The longer road goes around the hill";
+    }
+    if (line.tunnel() > other.tunnel() && line.length() < other.length()) {
+      return "The shorter road goes through the hill";
+    }
+    if (line.bridge() < other.bridge()) {
+      return "This road needs less bridge work";
+    }
+    if (line.bridge() > other.bridge()) {
+      return "This road needs more bridge work";
+    }
+    if (line.length() != other.length()) {
+      return line.length() < other.length() ? "This road is shorter" : "This road is longer";
+    }
+    return first
+        ? "The first road takes a different course"
+        : "The second road takes another course";
+  }
+
+  private static String describe(RouteMeasure line, String description) {
+    return description
+        + ". It is "
+        + line.length()
+        + " blocks long, with an estimated "
+        + line.tunnel()
+        + " blocks in tunnel and "
+        + line.bridge()
+        + " blocks on bridges. "
+        + "Its steepest grade is "
+        + line.gradeText()
+        + ".";
+  }
+}
