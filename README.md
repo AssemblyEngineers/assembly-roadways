@@ -452,6 +452,9 @@ A raised sidewalk can also cover cleared pink petals while the same road keeps t
 paving below. The solver checks the saved clear, the original soil and the indexed
 lower block. Lowering the sidewalk clears the upper block again. Withdrawing either
 layout returns the original soil and the patch with its saved direction and flower count.
+After accepting a raised sidewalk over a cleared plant, review and apply that plan
+and recapture the site before solving again. Repeating the solve on the old capture
+can stop at the air above the paving for lack of builder evidence.
 
 A width change can return the plant and the soil under it to
 the fitted earthwork. If the earthwork cuts away that soil, the next solve can stop
