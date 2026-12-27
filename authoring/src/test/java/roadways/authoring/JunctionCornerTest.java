@@ -70,6 +70,8 @@ final class JunctionCornerTest {
     var pair = JunctionCornerPoint.cross(0, 0, 6, 0, 4, -1);
     assertFalse(pair.within(0, 0, 0, 0, 4));
     assertFalse(pair.within(6, 6, 0, 0, 4));
+    assertFalse(pair.within(0, 0, 1, 1, 4));
+    assertTrue(pair.within(0, 0, -1, -1, 4));
     assertTrue(pair.within(2, 2, -2, -2, 4));
     assertFalse(pair.within(2, 2, 2, 2, 4));
   }

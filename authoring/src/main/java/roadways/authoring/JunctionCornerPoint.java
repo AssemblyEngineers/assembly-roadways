@@ -35,6 +35,12 @@ final class JunctionCornerPoint {
   }
 
   record Point(Term x, Term z, BigInteger divisor, BigInteger radical) {
+    /// Compare with a grid coordinate without rounding the free axis of a line or arc crossing.
+    int compare(boolean vertical, long coordinate) {
+      Term value = vertical ? x : z;
+      return value.minus(divisor.multiply(BigInteger.valueOf(coordinate))).sign(radical);
+    }
+
     /// Test the open radius around a closed rectangle, which can also be a single point.
     boolean within(long left, long right, long north, long south, long radius) {
       Term dx = difference(x, left, right);
