@@ -212,6 +212,127 @@ class Junctions(roads.Roads):
                 self.stale([*names, "meeting"])
                 self.settled([*names, "meeting"])
 
+    def raised_walk(self):
+        registry = roads.terrain.registry()
+        registry["blocks"]["minecraft:torch"] = {
+            "mod": "minecraft", "traits": {"block_entity": False},
+            "states": {"default": {}, "properties": {}},
+        }
+        self.registry, self.snapshot = roads.save_capture(
+            self.site, registry, roads.terrain.capture("level"))
+        kit = self.site / "data/kits/local.aekit"
+        kit.parent.mkdir(parents=True)
+        plain = (Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_text()
+        kit.write_text(plain.replace("minecraft:bricks", "minecraft:torch"))
+        (self.site / "custom.ae").write_text("""
+road_type raised {
+  strips = [{ name = run use = walk up = 1 paint = surface }]
+  lines = [{ on_strip = run at = 0 paint = asphalt }]
+}
+""")
+        self.road([[40, 64, 12], [40, 64, 78]], 1, "raised", extra='kit = "kits/local.aekit"')
+        return kit, plain
+
+    def test_junction_checks_an_accepted_peer_below_the_walk(self):
+        kit, plain = self.raised_walk()
+        self.solve()
+        cells, _ = roads.handover(solved_payload(self.site, "lane", "detail"))
+        self.assertEqual(cells[40, 64, 38][2][0], "minecraft:torch")
+        self.assertEqual(cells[40, 65, 38][2][0], "minecraft:gray_concrete")
+        self.road([[16, 64, 40], [78, 64, 40]], 1, "raised", name="west")
+        self.junction(["west", "lane"], at=(40, 64, 40), corner=0)
+        problem = "The approach of lane has a missing or impassable layer."
+        self.assertEqual(self.solve_junction(stop=True), problem)
+        self.assertEqual(self.solve("west", stop=True), problem)
+        self.assertIn("cannot carry traffic", self.solve(stop=True))
+        # Changing the far end invalidates that saved paint even at the same contact.
+        self.road([[40, 64, 12], [40, 64, 79]], 1, "raised", extra='kit = "kits/local.aekit"')
+        self.assertNotIn("junction approach layers", self.solve("west"))
+        kit.write_text(plain)
+        self.solve()
+        self.solve("west")
+        self.solve_junction()
+        plan = {tuple(cell["at"]): cell for cell in planned_cells(self.plan())}
+        for height in (64, 65):
+            self.assertEqual(plan[40, height, 38]["owner"]["element"], "lane")
+        self.assertEqual(plan[40, 64, 38]["to"]["block"], "minecraft:bricks")
+        self.assertEqual(plan[40, 65, 38]["to"]["block"], "minecraft:gray_concrete")
+
+    def test_junction_repairs_a_shared_kit_in_either_order(self):
+        for order in (["lane", "west"], ["west", "lane"], None):
+            with self.subTest(order=order):
+                self.setUp()
+                kit, plain = self.raised_walk()
+                self.solve()
+                self.road([[16, 64, 40], [78, 64, 40]], 1, "raised", name="west",
+                          extra='kit = "kits/local.aekit"')
+                self.solve("west")
+                self.junction(["west", "lane"], at=(40, 64, 40), corner=0)
+                for name in ("lane", "west"):
+                    self.assertIn("cannot carry traffic", self.solve(name, stop=True))
+                kit.write_text(plain)
+                if order:
+                    first, second = order
+                    self.assertIn(f"junction approach layers on {second}.", self.solve(first))
+                    self.assertEqual(self.solve_junction(stop=True),
+                                     f"The approach of {second} has a missing or impassable layer.")
+                    self.assertNotIn("junction approach layers", self.solve(second))
+                    self.solve_junction()
+                else:
+                    self.stale(["lane", "west", "meeting"])
+                plan = {tuple(c["at"]): c for c in planned_cells(self.plan())}
+                for at, name in (((40, 64, 38), "lane"), ((38, 64, 40), "west")):
+                    self.assertEqual(plan[at]["owner"]["element"], name)
+                    self.assertEqual(plan[at]["to"]["block"], "minecraft:bricks")
+
+    def test_junction_reopens_both_approaches_in_either_order(self):
+        for order in (["lane", "west"], ["west", "lane"], None):
+            with self.subTest(order=order):
+                self.setUp()
+                (self.site / "custom.ae").write_text(
+                    "road_type single { strips = [{ name = run use = drive paint = asphalt }] }\n")
+                self.road([[40, 65, 12], [40, 65, 78]], 1, "single")
+                self.road([[16, 65, 40], [78, 65, 40]], 1, "single", name="west")
+                self.junction(["west", "lane"], corner=3)
+                self.assertNotIn("junction approach layers", self.solve())
+                self.solve("west")
+                for name, at in (("lane", (40, 65, 38)), ("west", (38, 65, 40))):
+                    saved = solved_payload(self.site, name, "detail")
+                    self.assertEqual(dict(roads.columns(saved))[at[0], at[2]][3], "meeting")
+                    self.assertNotIn(at, roads.handover(saved)[0])
+                self.junction(["west", "lane"], corner=0)
+                self.assertEqual(self.solve_junction(stop=True),
+                                 "The approach of lane has a missing or impassable layer.")
+                if order:
+                    first, second = order
+                    self.assertIn(f"junction approach layers on {second}.", self.solve(first))
+                    self.assertNotIn("junction approach layers", self.solve(second))
+                    self.solve_junction()
+                else:
+                    self.stale(["lane", "west", "meeting"])
+                self.verify(["lane", "west"], self.plan())
+
+    def test_junctions_share_a_road(self):
+        (self.site / "custom.ae").write_text(
+            "road_type single { strips = [{ name = run use = drive paint = asphalt }] }\n")
+        self.road([[16, 65, 40], [78, 65, 40]], 1, "single", name="west")
+        for x, name in ((40, "lane"), (64, "east")):
+            self.road([[x, 65, 12], [x, 65, 78]], 1, "single", name=name)
+        self.junction(["west", "lane"], corner=0)
+        (self.site / "second.ae").write_text(
+            "junction second { roads = [west, east] at = [64, 65, 40] type = rounded }\n")
+        names = ["east", "lane", "west", "meeting", "second"]
+        self.stale(names)
+        path = self.plan()
+        writers = {tuple(c["at"]): c["owner"]["element"] for c in planned_cells(path)}
+        for center, junction in ((40, "meeting"), (64, "second")):
+            self.assertEqual(writers[center, 65, 40], junction)
+            for x in (center - 2, center + 2):
+                self.assertEqual(writers[x, 65, 40], "west")
+        self.build(path)
+        self.stale(names)
+        self.settled(names)
+
     def test_junction_crossing_and_tee(self):
         for stem in (False, True):
             with self.subTest(stem=stem):

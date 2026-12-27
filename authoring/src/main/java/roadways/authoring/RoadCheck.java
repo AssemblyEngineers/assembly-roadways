@@ -33,9 +33,10 @@ import roadways.JunctionDetail;
 final class RoadCheck {
   /// The first cell that needs a cut for travel, in clearance check order. A fit records only that
   /// a design element names this one, even if its areas miss that cell.
-  record Result(List<Stop> stops, boolean hasFit, Position firstCut) {
+  record Result(
+      List<Stop> stops, boolean hasFit, Position firstCut, List<String> pendingApproaches) {
     Result(List<Stop> stops) {
-      this(stops, false, null);
+      this(stops, false, null, List.of());
     }
 
     boolean requiresCut() {
@@ -201,7 +202,8 @@ final class RoadCheck {
     check.surfaces(lanes, meeting, election, junction, cancelled);
     check.changes(declaredWaterChanges, junction);
     check.rootedClears();
-    return new Result(List.copyOf(check.stops), !check.fitted.isEmpty(), check.firstCut);
+    var pending = election == null ? List.<String>of() : election.pendingApproaches();
+    return new Result(List.copyOf(check.stops), !check.fitted.isEmpty(), check.firstCut, pending);
   }
 
   /// A junction checks the opened strips as well as travel. An ordinary road checks the full travel

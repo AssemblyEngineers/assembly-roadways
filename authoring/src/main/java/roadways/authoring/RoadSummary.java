@@ -49,6 +49,12 @@ final class RoadSummary {
             .append(".");
     summary.append(ground.spans());
     ground(summary, ground, check, "road");
+    if (!check.pendingApproaches().isEmpty()) {
+      summary
+          .append(" Missing or impassable junction approach layers on ")
+          .append(String.join(", ", check.pendingApproaches()))
+          .append(". Solve those roads again before planning.");
+    }
 
     var surviving = new HashSet<Name>();
     for (var column : deck.ownedColumns()) {

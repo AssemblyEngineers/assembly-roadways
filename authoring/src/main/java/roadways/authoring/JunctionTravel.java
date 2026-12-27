@@ -22,6 +22,7 @@ final class JunctionTravel {
   private final Name target;
   private final Map<Position, Deck> travel = new LinkedHashMap<>();
   private final Map<Position, Set<Arm>> contacts = new HashMap<>();
+  private boolean repairing;
 
   JunctionTravel(MeetingCheck election, CheckedJunctions junctions, Name target) {
     this.election = election;
@@ -29,8 +30,7 @@ final class JunctionTravel {
     this.target = target;
   }
 
-  /// A junction checks each arm. The road that solves later checks its own lowered approach against
-  /// the same current outline, even if the junction has no accepted surface yet.
+  /// Check the lowered approach and every accepted peer layer against the same current outline.
   Stop check() {
     for (var outline : junctions.outlines()) {
       if (target.equals(outline.name())
@@ -52,19 +52,32 @@ final class JunctionTravel {
       if (!deck.travel()) {
         continue;
       }
-      var failure = election.travelFailure(deck);
+      var failure = election.travelFailure(deck, false);
       if (failure != null) {
         return failure;
       }
       travel.put(column.at(), deck);
     }
+    repairing = false;
+    var failure = mouths(outline, true);
+    if (failure == null) {
+      failure = mouths(outline, false);
+    }
+    return failure == null ? connections(outline.arms()) : failure;
+  }
+
+  /// Verify the target's repair before considering a wait for another arm of this same junction.
+  private Stop mouths(JunctionOutline outline, boolean local) {
     for (var arm : outline.arms()) {
+      if (target.equals(arm.road().name()) != local) {
+        continue;
+      }
       var failure = mouth(arm, outline);
       if (failure != null) {
         return failure;
       }
     }
-    return connections(outline.arms());
+    return null;
   }
 
   /// A slanted or tapered approach can meet the outline at several stations. Follow every original
@@ -102,11 +115,12 @@ final class JunctionTravel {
     if (outside == null || outside.junction()) {
       return election.stop(at, "The junction has no road approach for " + name.text() + ".");
     }
-    if (junctions.target() || name.equals(target)) {
-      var failure = election.travelFailure(outside);
-      if (failure != null) {
-        return failure;
-      }
+    var failure = election.travelFailure(outside, repairing);
+    if (failure != null) {
+      return failure;
+    }
+    if (target.equals(name) && election.repairsApproach(outside)) {
+      repairing = true;
     }
     boolean open = false;
     for (var side : sides) {

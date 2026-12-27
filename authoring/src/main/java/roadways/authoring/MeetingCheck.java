@@ -87,6 +87,7 @@ final class MeetingCheck {
   private final Map<Name, Element> roadPeers = new LinkedHashMap<>();
   private final Set<Name> driveRoads = new HashSet<>();
   private final Set<Name> taperPartners = new HashSet<>();
+  private final Set<String> pendingApproaches = new LinkedHashSet<>();
   private final long clear;
 
   MeetingCheck(
@@ -1731,19 +1732,49 @@ final class MeetingCheck {
     return RoadCheck.walkingSurface(top, state, states.get(below));
   }
 
-  /// Check all layers of an accepted winning approach. A new winner can still await the handover
-  /// from the previous writer. Only a current accepted layer can contribute fractional height.
-  Stop travelFailure(Deck deck) {
+  /// Check each bearing layer. Only the local deck can use the current lowered cells.
+  Stop travelFailure(Deck deck, boolean repairing) {
     if (!needsClearance(deck)) {
       return stop(deck.base(), "A border cuts off this junction approach.");
     }
     if (deck.road().equals(road)) {
-      var top = cells.get(deck.top());
-      if (top == null || !RoadLanes.bearing(top.state())) {
-        return stop(deck.top(), "The junction travel surface has a gap or cannot carry traffic.");
-      }
-      return null;
+      return localTravelFailure(deck);
     }
+    return peerTravelFailure(deck, repairing);
+  }
+
+  private Stop localTravelFailure(Deck deck) {
+    for (long y = deck.base().y(); y <= deck.top().y(); y++) {
+      var at = new Position(deck.base().x(), y, deck.base().z());
+      var layer = cells.get(at);
+      if (layer == null || !RoadLanes.bearing(layer.state())) {
+        return stop(at, "The junction travel surface has a gap or cannot carry traffic.");
+      }
+    }
+    return null;
+  }
+
+  /// A verified previous write at the same elevation can prove that this arm also needed repair.
+  boolean repairsApproach(Deck deck) {
+    if (!road.equals(deck.road())) {
+      return false;
+    }
+    for (long y = deck.base().y(); y <= deck.top().y(); y++) {
+      var at = new Position(deck.base().x(), y, deck.base().z());
+      var prior = evidence.witnesses().get(at);
+      if (prior != null
+          && road.equals(prior.writer())
+          && !RoadCheck.air(prior.target())
+          && !RoadLanes.bearing(prior.target())) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// A road can regain a layer that its last election gave away. Two roads may also need to replace
+  /// the same bad kit. A junction must still see every accepted layer of both arms.
+  private Stop peerTravelFailure(Deck deck, boolean repairing) {
     var states = evidence.surfaces().get(deck.road());
     if (states == null || deck.junction()) {
       return null;
@@ -1759,11 +1790,19 @@ final class MeetingCheck {
         continue;
       }
       if (state == null || !RoadLanes.bearing(state)) {
+        if (!junctions.target() && (state == null || repairing)) {
+          pendingApproaches.add(deck.road().text());
+          continue;
+        }
         return stop(
             at, "The approach of " + deck.road().text() + " has a missing or impassable layer.");
       }
     }
     return null;
+  }
+
+  List<String> pendingApproaches() {
+    return List.copyOf(pendingApproaches);
   }
 
   private static Position plan(Position at) {
