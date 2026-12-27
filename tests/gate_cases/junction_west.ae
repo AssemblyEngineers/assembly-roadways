@@ -1,0 +1,1 @@
+road west { line = [[8, 65, 48], [88, 65, 48]] width = 13 type = std_street }

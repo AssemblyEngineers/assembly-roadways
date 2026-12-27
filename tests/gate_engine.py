@@ -110,24 +110,28 @@ class Session:
             time.sleep(0.5)
         return self.capture()
 
-    def plan(self, capture, unchanged):
+    def plan(self, capture, unchanged, empty=()):
         """Allow only the exact no-op findings for elements expected to stand unchanged."""
         plan = self.finished("plan", *self.inputs(capture))
         directory = self.site / plan["path"]
         manifest = json.loads((directory / "manifest.json").read_bytes())
         findings = sorted((f["name"], f["code"], f["cause"]) for f in plan["findings"])
         expected = [(name, "AE5007", "nothing_written") for name in sorted(unchanged)]
-        if manifest["blocking"] or findings != expected:
+        expected.extend((name, "AE5007", "sets_no_cells") for name in empty)
+        if manifest["blocking"] or findings != sorted(expected):
             raise ValueError(f"Unexpected plan findings {findings}")
         return plan, directory
+
+    def apply(self, plan_id):
+        return self.finished("apply", plan_id, *self.server.target())["receipt_id"]
 
     def build(self, step, before, wrong):
         record = {"step": step.name, "before": before.id}
         self.result["steps"].append(record)
         for name, source in step.designs.items():
             shutil.copyfile(source, self.site / name)
-        if step.meeting:
-            record["solves"] = prepare_meeting(self, before, step.meeting)
+        if step.meeting or step.junction:
+            record["solves"] = prepare_meeting(self, before, step.meeting or step.junction)
             record["solved"] = list(record["solves"])
         elif step.solvers:
             record["solves"] = solve_roads(self, before, step.solvers)
@@ -148,14 +152,15 @@ class Session:
             previous = self.result["steps"][-2]["verified"]["settled"]["decisions"] \
                 if len(self.result["steps"]) > 1 else None
             record["decisions"] = step.meeting.decisions(self.site, before, directory, initial, previous)
+        elif step.junction:
+            record["decisions"] = step.junction.decisions(self, before, directory)
         self.checkpoint()
-        applied = self.finished("apply", plan["plan_id"], *self.server.target())
-        record["receipt"] = applied["receipt_id"]
+        record["receipt"] = self.apply(plan["plan_id"])
         self.checkpoint()
 
         after = self.settled()
         record["after"] = after.id
-        check = self.finished("check", applied["receipt_id"], "--snapshot", after.id)
+        check = self.finished("check", record["receipt"], "--snapshot", after.id)
         record["check"] = check["verdict"]
         if wrong:
             # The negative fixture changes only the expectation.
@@ -165,6 +170,8 @@ class Session:
             raise ValueError(f"World differs after {step.name}")
         if step.meeting:
             record["verified"] = verify_meeting(self, after, step.meeting)
+        elif step.junction:
+            record["verified"] = step.junction.verify(self, before, after)
         elif step.verify:
             record["verified"] = step.verify(self, after)
         self.checkpoint()

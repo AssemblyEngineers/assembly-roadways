@@ -1,0 +1,1 @@
+junction meeting { roads = [west, lane] at = [48, 65, 48] type = std_roundabout }

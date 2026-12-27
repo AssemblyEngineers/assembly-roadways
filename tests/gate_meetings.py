@@ -31,6 +31,8 @@ def stage(site, name, answer):
     if name == "grade":
         members = ("solved",)
         store = ("earthworks", ("grade/ground.aeground",))
+    elif name == "meeting":
+        members, store = ("solved", "formation"), ROAD_STORE
     else:
         members, store = ROAD_MEMBERS, ROAD_STORE
     moves = validate_offer(site, answer, name, members, name + ".ae", store)

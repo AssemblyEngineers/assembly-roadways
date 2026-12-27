@@ -139,6 +139,13 @@ def down():
     if completed and any(step.meeting and record["verified"]["settled"]["writes"] != 0
                          for step, record in zip(case.steps, result["steps"], strict=True)):
         raise ValueError("The retained meeting did not settle")
+    if completed:
+        for step, record in zip(case.steps, result["steps"], strict=True):
+            if step.junction:
+                verified = record.get("verified", {})
+                checks = ("settled", "deleted") if step.junction.kind == "withdraw" else ("settled",)
+                if any(verified.get(key, {}).get("writes") != 0 for key in checks):
+                    raise ValueError("The retained junction did not settle")
     session = Session(runtime(), server, case, result, lambda: save(path, result))
     finish(session, path, result, completed)
     print("Restored", result["restored"]["cells"], "cells. Gate", result["status"])

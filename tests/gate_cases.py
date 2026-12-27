@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ae import accept, run, solved_payload
+from gate_junctions import Junction
 from gate_roads import EXAMPLES, verify_roads
 from gate_meetings import Meeting
 from runtime import ROOT
@@ -19,6 +20,7 @@ class Step:
     solvers: tuple = ()
     unchanged: tuple = ()
     meeting: Meeting = None
+    junction: Junction = None
 
 
 @dataclass(frozen=True)
@@ -69,7 +71,34 @@ def crossing(kind, cameras, end=40):
     return meeting_case((Step("build", designs, meeting=Meeting(kind, end=end)),), cameras)
 
 
+STREETS = {"west.ae": FILES / "junction_west.ae", "lane.ae": FILES / "junction_lane.ae"}
+SIGNALS = (
+    Step("plain", STREETS, junction=Junction("plain")),
+    Step("signals", {"meeting.ae": FILES / "signals.ae"}, junction=Junction("signals")),
+)
+
+
 CASES = {
+    "signals-walk": meeting_case(SIGNALS, [
+        "Above 48 80 48, facing south and down over all four arrivals",
+        "Walk east from 24 66 48 through the stop line and stripes to 72 66 48",
+        "Walk south from 48 66 24 to 48 66 72, looking up at the four signal faces",
+    ]),
+    "signals": meeting_case(SIGNALS + (
+        Step("withdraw", {"meeting.ae": FILES / "withdraw_signals.ae"}, junction=Junction("withdraw")),
+    ), ["Above 48 80 48, facing south and down over the restored meeting",
+        "Walk east from 24 66 48 to 72 66 48 across the former stop lines"]),
+    "roundabout": meeting_case((
+        Step("roundabout", {**STREETS, "meeting.ae": FILES / "roundabout.ae"},
+             junction=Junction("roundabout")),
+    ), ["Above 48 88 48, facing south and down over the island",
+        "Walk south from 46 66 20 to the splitter, then follow the ring past the raised walk",
+        "Look west from 72 66 48 across the sign, stripes and island"]),
+    "crosswalk": meeting_case((
+        Step("crosswalk", {"lane.ae": FILES / "bend.ae", "meeting.ae": FILES / "crosswalk.ae"},
+             junction=Junction("crosswalk")),
+    ), ["Above 38 76 42, facing south and down over the bend",
+        "Walk east from 24 66 40 through the stripes and turn south toward 40 66 62"]),
     "crossing": crossing("crossing", [
         "Above 40 78 40, facing south and down toward both mouths",
         "Walk south from 40 66 20 through both curbs to 40 66 60",

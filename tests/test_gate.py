@@ -275,6 +275,30 @@ class OwnershipRecoveryTest(unittest.TestCase):
         self.assertFalse(self.private.exists())
         self.assertTrue(all(item.args == ("inspect", NAME) for item in self.docker.call_args_list))
 
+    def test_retained_junction_requires_zero_writes_after_settlement_and_deletion(self):
+        from runtime import PIN
+
+        path = self.root / self.run_id / "result.json"
+        path.parent.mkdir()
+        steps = [{"step": step.name, "check": "landed", "comparison": {"differences": []},
+                  "verified": {"settled": {"writes": 0}}} for step in CASES["signals"].steps]
+        result = {"start": "start", "status": "rollback_pending", "pin": PIN,
+                  "case": "signals", "steps": steps, "wrong": False}
+        for key in ("settled", "deleted"):
+            for value in (None, {"writes": 1}):
+                verified = {"settled": {"writes": 0}, "deleted": {"writes": 0}}
+                if value is None:
+                    del verified[key]
+                else:
+                    verified[key] = value
+                steps[-1]["verified"] = verified
+                path.write_text(json.dumps(result))
+                with self.subTest(key=key, value=value), patch("gate.reopen", return_value=(
+                        self.sandbox, self.run_id)), patch("gate.finish") as finish_gate:
+                    with self.assertRaisesRegex(ValueError, "retained junction"):
+                        down()
+                    finish_gate.assert_not_called()
+
     def test_missing_server_does_not_erase_an_unverified_rollback(self):
         self.lose_create_reply()
         server, run_id = reopen()
