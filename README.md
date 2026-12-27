@@ -637,8 +637,9 @@ open Actions, select Verify and choose Run workflow. The shared Java workflow re
 its pinned commit and runs `./gradlew assemble` with the published APIs.
 
 It restores or installs the pinned Engine runtime, runs `./gradlew spotlessCheck javaQuality`
-and checks that the Checkstyle report covers every tracked Java file. It then runs
-`./gradlew build`, including the offline fixture tests wired into `check`.
+and checks that the Checkstyle report covers every tracked Java file. The `checks` job runs
+`./gradlew build -x roadTest`. The `roads-1` and `roads-2` jobs each run one part of
+`roadTest` on the same commit.
 
 Run Studio host discovery, screenshots and live sandbox gates separately. Verify leaves
 those checks to manual runs.
@@ -705,11 +706,27 @@ roads run in all six orders. A road that loses its entire deck gives `AE5007` fo
 setting no cells. A high pass without earthwork gives `AE4091` on the unsupported
 upper road. The task runs during `check`.
 
+With no selection, `roadTest` and `check` run all road cases. To reproduce the two
+Verify road jobs separately, run
+
+```sh
+./gradlew --max-workers=4 roadTest -ProadPart=1/2
+./gradlew --max-workers=4 roadTest -ProadPart=2/2
+```
+
+Both jobs discover the same unittest cases. They use the elapsed seconds in
+`tests/road_times.json` to assign the longest cases first to the part with the
+smaller total. Names break ties and the first part wins a tie in totals. New
+cases use the median time until measured. The runner tests compare the combined
+case IDs against full discovery to catch missing or repeated cases.
+
 Road tests run up to two cases at once, capped by Gradle's `--max-workers`.
 Use `-ProadWorkers=1` for serial execution or set a different positive limit.
 Each case copies the fixture into a private directory and removes it after the
 test. Pass comma-separated unittest names to `-ProadTests` to select cases.
-Repeated names run once. For example, run two cases in order with
+Use a bare method name, `Roads.test_name` or `roads.Roads.test_name`. Repeated
+names run once. Choose either `-ProadPart` or `-ProadTests` for a run.
+For example, run two cases in order with
 
 ```sh
 ./gradlew --max-workers=4 roadTest -ProadWorkers=1 \
@@ -723,7 +740,8 @@ GitHub runs on `refs/heads/main` use the installed launcher with standard
 optimization. The test harness also clears inherited options for the direct
 Java invocation that records offline receipts.
 
-To time the same cases against one installation, set `AE_RUNTIME` to the pinned
+Set `ROAD_TEST_TIMINGS=1` to print each case ID and elapsed seconds alongside
+the unittest results. To time the same cases against one installation, set `AE_RUNTIME` to the pinned
 runtime and run from the repository root.
 
 ```sh

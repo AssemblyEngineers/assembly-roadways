@@ -60,6 +60,16 @@ tasks.register('roadTest', Exec) {
     if (workers < 1) {
         throw new GradleException('roadWorkers must be positive')
     }
+    if (providers.gradleProperty('roadPart').isPresent()) {
+        if (providers.gradleProperty('roadTests').isPresent()) {
+            throw new GradleException('roadPart cannot be combined with roadTests')
+        }
+        def part = providers.gradleProperty('roadPart').get()
+        if (!(part in ['1/2', '2/2'])) {
+            throw new GradleException('roadPart must be 1/2 or 2/2')
+        }
+        args '--part', part
+    }
     if (providers.gradleProperty('roadTests').isPresent()) {
         args providers.gradleProperty('roadTests').get().split(',') as List
     }

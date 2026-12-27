@@ -16,7 +16,8 @@ from unittest.mock import patch
 
 from fixture import build_snapshot
 from fixture_java import CLEAR, OPTIONS, fixture_runtime
-from road_runner import RoadRunner, run
+import roads
+from road_runner import RoadLoader, RoadRunner, cases, run, split
 
 
 class Launcher(unittest.TestCase):
@@ -67,6 +68,84 @@ class Launcher(unittest.TestCase):
 
 
 class Selection(unittest.TestCase):
+    def test_each_discovered_road_case_is_in_exactly_one_part(self):
+        def ids(part):
+            suite = RoadLoader(part).loadTestsFromModule(roads)
+            return [case.id() for case in cases(suite)]
+
+        full = [case.id() for case in cases(unittest.defaultTestLoader.loadTestsFromModule(roads))]
+        self.assertEqual(ids(None), full)
+        first, second = ids("1/2"), ids("2/2")
+        self.assertTrue(first and second)
+        self.assertEqual(len(full), len(set(full)))
+        self.assertCountEqual(first + second, full)
+        self.assertEqual(first, ids("1/2"))
+        self.assertEqual(second, ids("2/2"))
+
+    def test_long_cases_balance_and_new_cases_are_discovered(self):
+        class Sample(unittest.TestCase):
+            def test_long(self):
+                pass
+
+            def test_short(self):
+                pass
+
+            def test_new(self):
+                pass
+
+        suite = unittest.defaultTestLoader.loadTestsFromTestCase(Sample)
+        times = {"test_long": 9, "test_short": 3}
+        first, second = split(suite, times)
+        self.assertEqual(first, [Sample("test_long")])
+        self.assertEqual(second, [Sample("test_new"), Sample("test_short")])
+
+    def test_part_rejects_invalid_values_and_filters(self):
+        for args in ([], ["0/2"], ["3/2"], ["1/3"], ["1/2", "--part", "2/2"],
+                     ["1/2", "Roads.test_partial_capture"],
+                     ["2/2", "-k", "bridge"]):
+            with self.subTest(args=args), redirect_stderr(StringIO()), \
+                    self.assertRaises((ValueError, SystemExit)) as failure:
+                run(["roads.py", "--part", *args], module=roads)
+            if isinstance(failure.exception, SystemExit):
+                self.assertNotEqual(failure.exception.code, 0)
+
+    def test_named_cases_accept_short_and_qualified_names_across_parts(self):
+        calls = []
+
+        class Roads(unittest.TestCase):
+            def test_first(self):
+                calls.append("first")
+
+            def test_second(self):
+                calls.append("second")
+
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as status:
+            run(["roads.py", "test_second", "roads.Roads.test_first", "Roads.test_second",
+                 "__main__.Roads.test_first"], module=SimpleNamespace(Roads=Roads))
+        self.assertEqual(status.exception.code, 0)
+        self.assertEqual(calls, ["second", "first"])
+
+    def test_timing_reports_each_case_once_in_serial_and_parallel(self):
+        class Sample(unittest.TestCase):
+            def test_first(self):
+                pass
+
+            def test_second(self):
+                self.skipTest("no capture")
+
+        for workers in ("1", "2"):
+            output = StringIO()
+            with patch.dict(os.environ, ROAD_TEST_TIMINGS="1"), redirect_stderr(output), \
+                    self.assertRaises(SystemExit) as status:
+                run(["roads.py", "--workers", workers], module=SimpleNamespace(Sample=Sample))
+            self.assertEqual(status.exception.code, 0)
+            rows = [line.split("ROAD_TEST_TIME ")[1].split()
+                    for line in output.getvalue().splitlines() if "ROAD_TEST_TIME " in line]
+            self.assertCountEqual([name for name, _ in rows],
+                                  [Sample("test_first").id(), Sample("test_second").id()])
+            self.assertTrue(all(float(value) >= 0 for _, value in rows))
+            self.assertIn("skipped=1", output.getvalue())
+
     def test_stopping_drains_active_cases_without_starting_pending_ones(self):
         for interrupt in (False, True):
             with self.subTest(interrupt=interrupt):
