@@ -872,7 +872,9 @@ final class RoadHistoryTest {
             .toList();
     var pins = RoadFormation.write(deck.ownedColumns(), claims, 4);
     var inputs = RoadForms.inputs(element());
-    var host = Solved.read(files.get("solved"), StructureRoles.ALL, inputs, files.get("formation"));
+    var host =
+        Solved.read(
+            fixture("v5/road", "solved"), StructureRoles.ALL, inputs, files.get("formation"));
     var solved = SolvedWriter.write(1, inputs, pins, host.line(), host.cells());
     var ground = open().peerGround();
     var job = view(Job.class, (method, args) -> method.equals("cancelled") ? false : null);
