@@ -210,7 +210,10 @@ where the first deck stood over air. If the earthwork removes that fill during
 withdrawal, a fresh capture may show air again. Require the keeper's giving-back
 claim and exact action-2 paving guard for the dry soil. After the history releases
 that claim, verify the unowned air, new placement guard and held air in the road's
-current pin before accepting the new deck.
+current pin before accepting the new deck. If the earthwork instead returned
+a plant at that elevation, require its live builder to be a named fit that
+follows the road. Check the complete rooted plant and its new guard and hold
+the plant's original in place of the released soil.
 
 For tall grass at (66, 67, 137) and (66, 68, 137) above a lane at y = 66,
 record a guarded air write and a held claim for each half. When a raised walk

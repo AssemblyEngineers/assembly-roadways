@@ -1909,9 +1909,21 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                 self.snapshot = snapshot
 
     def test_relaying_over_air_after_a_fitted_fill_and_return(self):
+        self.relay_after_fitted_fill(plant=False)
+
+    def test_relaying_over_grass_after_a_fitted_fill_and_return(self):
+        self.relay_after_fitted_fill(plant=True)
+
+    def relay_after_fitted_fill(self, plant):
         at = (36, 65, 40)
         original = self.capture()
-        air = ("minecraft:air", {})
+        if plant:
+            registry = terrain.registry()
+            registry["blocks"]["minecraft:grass"] = registry["blocks"]["minecraft:air"]
+            put(original, at, "grass")
+            self.registry, self.snapshot = save_capture(self.site, registry, original)
+        state = read(original, at)
+        first = (state["block"], state["properties"])
         names = ["lane", "grade"]
         (self.site / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,56] } }] "
@@ -1930,9 +1942,10 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             return read(self.capture(), at)
 
         cells, claims = draw(65)
-        self.assertEqual(claims[at], (0, air))
+        self.assertEqual(claims[at], (0, first))
         paving = cells[at][2]
-        built = apply(["grade"])
+        flat_warnings = [] if plant else ["grade"]
+        built = apply(flat_warnings)
         draw(66)
         fill = apply()
         self.assertEqual(fill["block"], "minecraft:grass_block")
@@ -1945,12 +1958,17 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         cells, claims = draw(65, remove=True)
         self.assertEqual(cells[at], (2, paving, soil))
         self.assertEqual(claims[at], (1, soil))
-        self.build(self.plan())
+        plan = self.plan()
+        if plant:
+            returned = next(c for c in planned_cells(plan) if tuple(c["at"]) == at)
+            self.assertEqual(returned["owner"]["element"], "grade")
+            self.assertEqual(returned["to"], state)
+        self.build(plan)
         self.assertEqual(read(self.capture(), at), read(original, at))
         cells, claims = draw(65)
-        self.assertEqual(cells[at], (0, air, paving))
-        self.assertEqual(claims[at], (0, air))
-        self.assertEqual(apply(["grade"]), built)
+        self.assertEqual(cells[at], (0, first, paving))
+        self.assertEqual(claims[at], (0, first))
+        self.assertEqual(apply(flat_warnings), built)
         draw(65, remove=True)
         self.assertEqual(apply(["grade"]), read(original, at))
 

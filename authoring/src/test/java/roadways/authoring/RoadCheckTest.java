@@ -308,6 +308,44 @@ class RoadCheckTest {
   }
 
   @Test
+  void aReleasedSoilClaimOverGrassNeedsAFollowingFitAndExactRootedOriginal() {
+    report("road");
+    var grade = new Name("grade");
+    var soil = block("grass_block");
+    var grass = block("grass");
+    var paving = PAVING.content();
+    var prior =
+        new RoadMeeting.Witness(
+            targetName, null, soil, soil, paving, null, null, null, null, false);
+    var restore = new RoadEvidence.Restoration(soil, paving);
+    soilReleases.put(MIDDLE, new RoadEvidence.SoilRelease(restore, prior, grass, paving));
+    fitted = List.of(grade);
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    plants = new RoadEvidence.PlantHistory(true, Map.of());
+    claims = List.of(claim(MIDDLE, grass, Formation.Holding.HELD));
+    guardedPlants.put(MIDDLE, grass);
+    capture.put(MIDDLE, grass);
+    capture.put(above(MIDDLE, -1), soil);
+    builders.put(MIDDLE, new Builder(grade, true));
+    passes();
+    builders.clear();
+    stopped("released soil", MIDDLE, "line");
+    builders.put(MIDDLE, new Builder(grade, false));
+    stopped("released soil", MIDDLE, "line");
+    builders.put(MIDDLE, new Builder(new Name("house"), true));
+    stopped("released soil", MIDDLE, "line");
+    builders.put(MIDDLE, new Builder(grade, true));
+    capture.put(above(MIDDLE, -1), AIR);
+    stopped("released soil", MIDDLE, "line");
+    capture.put(above(MIDDLE, -1), soil);
+    guardedPlants.clear();
+    stopped("released soil", MIDDLE, "line");
+    guardedPlants.put(MIDDLE, grass);
+    claims = List.of(claim(MIDDLE, grass, Formation.Holding.GIVING_BACK));
+    stopped("released soil", MIDDLE, "line");
+  }
+
+  @Test
   void aReleasedSoilClaimNeedsTheExactWithdrawalAndFreshHeldAir() {
     report("road");
     fitted = List.of(new Name("grade"));

@@ -710,6 +710,7 @@ final class RoadCheck {
         && pin != null
         && at.y() > pin.topY()
         && at.y() - pin.topY() <= pin.clearAbove()
+        && (builder == null || fits(builder))
         && handover.verifiesSoilRelease(at, before, own, builder);
   }
 

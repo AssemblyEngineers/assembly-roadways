@@ -470,7 +470,7 @@ final class RoadHistory {
     for (var cell : cells) {
       var at = cell.at();
       var witness = releasedSoil.get(at);
-      if (witness != null && cell.action() == 0) {
+      if (witness != null && (cell.action() == 0 || cell.action() == 1)) {
         releases.put(
             at,
             new RoadEvidence.SoilRelease(
@@ -741,7 +741,8 @@ final class RoadHistory {
           "Solve " + prior.keeper().text() + " first to release the old ground at " + at + ".");
       var witness = handover.witnesses().remove(at);
       if (restorations.containsKey(at)
-          && original.equals(new BlockState("minecraft:air", Map.of()))) {
+          && (original.equals(new BlockState("minecraft:air", Map.of()))
+              || RoadMaterials.growsOnSoil(original))) {
         require(witness != null, "missing withdrawal evidence at " + coordinates(at));
         releasedSoil.put(at, witness);
       }

@@ -467,7 +467,8 @@ final class RoadChanges {
       return witness == null && !targets.containsKey(below);
     }
     if (!history.plants().permits(at, write.predecessor(), witness, name)
-        && !history.returnedAir(at, witness)) {
+        && !history.returnedAir(at, witness)
+        && !history.returnedSoil(at, witness, ground)) {
       return false;
     }
     if (write.action() == 0) {

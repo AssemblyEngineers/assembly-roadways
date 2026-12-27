@@ -655,20 +655,29 @@ final class HandoverCheck {
     return soilReleases.containsKey(at);
   }
 
-  /// A released soil claim still needs its exact earlier restoration and a fresh held air claim.
+  /// A released fill still needs its exact earlier restoration and a fresh held original. The new
+  /// guard covers either vacant air or a complete plant returned by the fitted earthwork.
   boolean verifiesSoilRelease(Position at, BlockState before, boolean own, Builder builder) {
     var release = soilReleases.get(at);
     return !own
-        && builder == null
         && !witnesses.containsKey(at)
-        && before.equals(new BlockState("minecraft:air", Map.of()))
         && before.equals(release.guard())
         && release.returned() != null
         && release.returned().matchesSoil(release.witness(), road, ground)
         && holdsOriginal(at, before)
-        && solidPlacement(at)
         && cells.get(at).state().equals(release.target())
-        && RoadCheck.waterLevel(release.target()) == null;
+        && RoadCheck.waterLevel(release.target()) == null
+        && matchesReleasedGround(at, before, builder);
+  }
+
+  private boolean matchesReleasedGround(Position at, BlockState before, Builder builder) {
+    if (builder == null) {
+      return before.equals(new BlockState("minecraft:air", Map.of())) && solidPlacement(at);
+    }
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    return builder.followsTarget()
+        && RoadMaterials.rootedPlant(ground, before, captured(below))
+        && holdsFittedPlant(at, before);
   }
 
   /// A changed foreign block needs the exact accepted state and an applicable live builder.
