@@ -648,8 +648,31 @@ final class RoadHandover {
         && !lower.retired()
         && lower.keeper().equals(clear.keeper())
         && answer != null
-        && lower.target().equals(answer.state())
-        && RoadMaterials.bearsLane(lower.target());
+        && RoadMaterials.bearsLane(lower.target())
+        && (lower.target().equals(answer.state())
+            || removed.contains(answer.builder())
+                && pendingRepaint(
+                    clear, lower, coverage.get(at), answer.builder(), answer.state()));
+  }
+
+  /// The departing keeper's indexed paving can still stand under the winner's pending paint. Only
+  /// the lower half of this exact pair can supply that predecessor.
+  static boolean pendingRepaint(
+      RoadMeeting.Witness upper,
+      RoadMeeting.Witness lower,
+      Name winner,
+      Name builder,
+      BlockState before) {
+    return upper.original().property("half", "").equals("upper")
+        && plantPair(upper.original(), lower.original())
+        && winner.equals(lower.writer())
+        && RoadMaterials.bearsLane(lower.target())
+        && RoadCheck.waterLevel(lower.target()) == null
+        && (builder.equals(lower.keeper())
+            || builder.equals(upper.writer()) && builder.equals(lower.observedBuilder()))
+        && lower.witnessed().equals(before)
+        && RoadMaterials.bearsLane(before)
+        && RoadCheck.waterLevel(before) == null;
   }
 
   /// Both halves must be clear together unless the lower one is under the actual deck.

@@ -161,17 +161,18 @@ then the new name again. The new lane takes the original ground record and
 keeps the upper half of a two-block plant clear when its deck covers the lower
 half. The solver checks the saved pair and the builder index under the clear.
 
-When the old deck covered the lower half of a two-block plant and the new
-road changes the paint, apply the paint change and recapture the site before
-setting `remove = yes` on the old road. Otherwise both roads may stop for
-missing builder evidence at the upper half.
+For a paint change alone, you can set `remove = yes` on the former keeper
+before applying that change. Solve the former keeper first, then the winner.
 
-For a paint change alone, you can set
-`remove = yes` on the former keeper before applying that change. Solve the
-former keeper first, then the winner. Keep both names through the handover.
-Review the plan, apply it and check the result. Recapture the site and solve
-the winner again against the new paint before deleting the old road and its
-three solved files.
+If the old deck covers the lower half of a two-block plant, solve the winner
+and then the keeper to accept the repaint. You can set `remove = yes` on
+the keeper before applying the paint. Solve both names again in either order.
+The solver checks the saved pair, the vacant upper cell and the former
+keeper's indexed paving.
+
+Keep both names through the handover. Review the plan, apply it and check
+the result. Recapture the site and solve the winner again against the new
+paint before deleting the old road and its three solved files.
 
 The [road and type contract](docs/types.md) gives each member's units, limits and
 defaults, the settings for cut and fill, and examples of nine road types. It also

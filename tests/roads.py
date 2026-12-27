@@ -3278,9 +3278,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertIn("minecraft:oak_planks", self.solve("east", stop=True))
         self.assertEqual(read(self.capture(), (20, 66, 20))["block"], "minecraft:oak_planks")
 
-    def test_keeper_leaves_before_the_winner_applies_its_new_paint(self):
-        original = self.capture()
-        at = (20, 65, 20)
+    def start_repaint(self):
         line = [[16, 65, 20], [36, 65, 20]]
         self.road(line, name="west")
         self.solve("west")
@@ -3294,6 +3292,80 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.solve("west")
         self.checked_plan(["west"])
         self.road([], name="west", extra="remove = yes")
+
+    def plant_pair(self):
+        original = self.capture()
+        low, high = (20, 65, 20), (20, 66, 20)
+        put(original, low, "tall_grass", half="lower")
+        put(original, high, "tall_grass", half="upper")
+        self.save(original)
+        return original
+
+    def repaint_pair(self, order):
+        original = self.plant_pair()
+        self.start_repaint()
+        low, high = (20, 65, 20), (20, 66, 20)
+        for name in order:
+            self.solve(name)
+        self.check_successor("west", "east", low, read(original, low), "gray_concrete", "stone_bricks")
+        self.check_successor("west", "east", high, read(original, high), "air", "air")
+        self.build(self.checked_plan(["west"]))
+        self.assertEqual(read(self.capture(), low)["block"], "minecraft:stone_bricks")
+        self.assertEqual(read(self.capture(), high)["block"], "minecraft:air")
+        self.solve("west")
+        self.solve("east")
+        self.settled(["west", "east"])
+        self.road([], name="east", extra="remove = yes")
+        self.stale(["east", "west"])
+        self.build(self.checked_plan(["west"]))
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
+    def test_repaint_pair_foreign_builder(self):
+        self.plant_pair()
+        site = self.site
+        donor = site.with_name(site.name + "-other")
+        self.addCleanup(shutil.rmtree, donor)
+        shutil.copytree(site, donor)
+        snapshot = self.snapshot
+        self.site = donor
+        self.road([[16, 65, 20], [36, 65, 20]], name="other")
+        self.solve("other")
+        self.build(self.checked_plan())
+        built = self.capture()
+        self.site, self.snapshot = site, snapshot
+        self.start_repaint()
+        self.assertEqual(self.capture(), built)
+        for name in ("index", "receipts"):
+            shutil.rmtree(site / name)
+            shutil.copytree(donor / name, site / name)
+        for name in ("east", "west"):
+            before = self.payloads(name)
+            self.assertIn("builder evidence", self.solve(name, stop=True))
+            self.assertEqual(before, self.payloads(name))
+
+    def test_repaint_pair_refuses_player_replacements(self):
+        self.plant_pair()
+        self.start_repaint()
+        built = self.capture()
+        for at in ((20, 65, 20), (20, 66, 20)):
+            with self.subTest(at=at):
+                capture = self.capture()
+                put(capture, at, "oak_planks")
+                self.save(capture)
+                for name in ("east", "west"):
+                    self.solve(name, stop=True)
+                self.save(built)
+
+    def test_repaint_pair_keeper_first(self):
+        self.repaint_pair(["west", "east"])
+
+    def test_repaint_pair_winner_first(self):
+        self.repaint_pair(["east", "west"])
+
+    def test_keeper_leaves_before_the_winner_applies_its_new_paint(self):
+        original = self.capture()
+        at = (20, 65, 20)
+        self.start_repaint()
         self.solve("west")
         self.solve("east")
         self.check_successor("west", "east", at, read(original, at), "gray_concrete", "stone_bricks")

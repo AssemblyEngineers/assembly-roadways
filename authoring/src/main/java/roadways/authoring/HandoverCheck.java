@@ -606,9 +606,21 @@ final class HandoverCheck {
     if (!RoadCheck.air(lower.target())) {
       // The winner may have repainted the lower half while the first keeper still wrote the clear.
       return (upper.writer().equals(lower.writer()) || road.equals(lower.writer()))
-          && indexedPlacement(low, lower);
+          && (indexedPlacement(low, lower) || indexedRepaint(low, lower, upper));
     }
     return takingRaisedPair(low, lower, upper);
+  }
+
+  /// Only the winning road can take the pair over a still standing predecessor. Check the departing
+  /// builder again against this capture and the proposed dry deck.
+  private boolean indexedRepaint(
+      Position low, RoadMeeting.Witness lower, RoadMeeting.Witness upper) {
+    var builder = indexedBuilder(low);
+    return builder != null
+        && meeting.departing(builder)
+        && solidPlacement(low)
+        && RoadCheck.waterLevel(cells.get(low).state()) == null
+        && RoadHandover.pendingRepaint(upper, lower, road, builder, captured(low));
   }
 
   /// If the first keeper leaves after a joint build, the winner may already have written both
@@ -1100,20 +1112,26 @@ final class HandoverCheck {
     if (!before.equals(lower.target()) || !RoadLanes.bearing(before)) {
       return false;
     }
-    var positions = List.of(below);
-    var builder = problem.builders(positions).get(below);
-    var own = problem.ownBlocks(positions).contains(below);
-    if (builder != null && own && !road.equals(builder.element())) {
-      return false;
-    }
-    var name = builder == null ? own ? road : null : builder.element();
-    if (name == null || !meeting.roadExists(name)) {
+    var name = indexedBuilder(below);
+    if (name == null) {
       return false;
     }
     return name.equals(lower.writer())
         || name.equals(lower.keeper())
         || name.equals(lower.observedBuilder()) && before.equals(lower.witnessed())
         || name.equals(lower.transferredFrom()) && transfer(below, before, lower);
+  }
+
+  /// Resolve the live owner only when the two index views agree and the road still exists.
+  private Name indexedBuilder(Position below) {
+    var positions = List.of(below);
+    var builder = problem.builders(positions).get(below);
+    var own = problem.ownBlocks(positions).contains(below);
+    if (builder != null && own && !road.equals(builder.element())) {
+      return null;
+    }
+    var name = builder == null ? own ? road : null : builder.element();
+    return name != null && meeting.roadExists(name) ? name : null;
   }
 
   /// The keeper and the indexed writer can differ. Either participant can see the other's installed
