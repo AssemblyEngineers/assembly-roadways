@@ -354,6 +354,12 @@ stops the solve. When a road moves, the history restores the ground it covered,
 including a log under a deck block or a plant that can stand again. The other blocks
 of a felled tree stay gone. A house in the way stops the solve and names the block.
 
+On a climb, a plant cleared immediately above a curb or sidewalk step stays in the
+road's ground record. A width change can return the plant and the soil under it to
+the fitted earthwork. If the earthwork cuts away that soil, the next solve can stop
+with "The restoration of minecraft:grass would be unsupported" at the old edge.
+This can happen after applying the width change, even when the design is unchanged.
+
 A move or removal can leave a plant unsupported on the old deck. The solver clears
 that plant with a guard on the block it saw. On removal, these clears belong only
 to the road detail and its footprint. The withdrawn host stays empty and the clears

@@ -3793,6 +3793,67 @@ class RoadCheckTest {
   }
 
   @Test
+  void aHeldPlantAboveASidewalkNeedsTheActualLowSideStepAndItsGuard() {
+    width = 3;
+    strips = List.of(strip("walk", 2, 1, 1), strip("lane", 0, 0));
+    corners = List.of(START, above(END, 1));
+    parts.clear();
+    reported = new ArrayList<>();
+    var walk = part(SpatialClass.EDGE, "paving", WALL);
+    for (int x = 1; x <= 3; x++) {
+      for (int z = 6; z <= 8; z++) {
+        var at = new Position(x, x == 3 ? 65 : 64, z);
+        reported.add(new RoadMeeting.Column(at, targetName));
+        parts.put(at, z == 6 ? walk : PAVING);
+        if (z == 6) {
+          parts.put(above(at, 1), walk);
+        } else if (x == 2) {
+          parts.put(above(at, 1), part(SpatialClass.SURFACE, "step", block("stone_slab")));
+        }
+      }
+    }
+    var step = new Position(2, 66, 6);
+    var slab = part(SpatialClass.EDGE, "step", block("stone_slab"));
+    parts.put(step, slab);
+    capture.put(step, block("dirt"));
+    witnesses.put(step, held("road", "road", slab.content(), false));
+    var clear = above(step, 1);
+    var plant = block("azure_bluet");
+    capture.put(clear, plant);
+    clears.add(new Form.Clear(new Box(clear, clear)));
+    guardedClears.put(clear, plant);
+    witnesses.put(
+        clear,
+        new RoadMeeting.Witness(
+            targetName, targetName, plant, AIR, plant, null, null, null, null, true));
+    claims =
+        List.of(
+            claim(step, block("dirt"), Formation.Holding.HELD),
+            claim(clear, plant, Formation.Holding.HELD));
+    passes();
+
+    guardedClears.put(clear, block("grass"));
+    stopped("recorded original", clear, "line");
+    guardedClears.put(clear, plant);
+    capture.put(clear, WALL);
+    stopped("recorded original", clear, "line");
+    capture.put(clear, plant);
+    parts.put(step, part(SpatialClass.EDGE, "paving", slab.content()));
+    stopped("recorded original", clear, "line");
+    parts.put(step, part(SpatialClass.SURFACE, "step", slab.content()));
+    stopped("recorded original", clear, "line");
+    parts.put(step, slab);
+    var support = above(step, -1);
+    parts.remove(support);
+    stopped("recorded original", clear, "line");
+    parts.put(support, walk);
+    var beside = new Position(3, 65, 6);
+    reported.remove(new RoadMeeting.Column(beside, targetName));
+    reported.add(new RoadMeeting.Column(above(beside, -1), targetName));
+    stopped("recorded original", clear, "line");
+  }
+
+  @Test
   void aRetirementCannotCoverAWinnersBaseOrItsActualStep() {
     builtStreet();
     witnesses.put(MIDDLE, held("street", "street", WALL, true));

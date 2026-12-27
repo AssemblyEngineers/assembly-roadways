@@ -623,13 +623,30 @@ final class MeetingCheck {
         && (!crossing || strip.paint().equals(part.tag()) || strip.step().equals(part.tag()));
   }
 
-  /// The lowered top includes the extra step on the low side of a rise. Use a peer's design height
-  /// for the nominal clearance test, independently of any accepted surface evidence.
+  /// The travel tops omit curbs and sidewalks beside a drive. Check their low-side steps against
+  /// the neighboring bare heights and the lowered parts before counting them as occupied layers.
   private Position top(Position column) {
     var winner = winners.get(column);
-    return winner.road().equals(road) && !winner.junction()
-        ? lanes.tops().getOrDefault(column, winner.top())
-        : winner.top();
+    if (!winner.road().equals(road) || winner.junction()) {
+      return winner.top();
+    }
+    var travel = lanes.tops().get(column);
+    if (travel != null) {
+      return travel;
+    }
+    var top = winner.top();
+    if (winner.step()
+        || winner.strip().drive()
+        || !surface(cells.get(top), winner.strip(), false)) {
+      return top;
+    }
+    for (var side : RoadLanes.neighbors(column)) {
+      var beside = records.get(side);
+      if (beside != null && beside.at().y() == winner.base().y() + 1) {
+        return stepTop(winner, top);
+      }
+    }
+    return top;
   }
 
   /// The independent junction check has verified these additional cells against the actual kit.
@@ -723,9 +740,16 @@ final class MeetingCheck {
   /// A local walk can have its own step even though the drive tops omit this strip.
   private Position clearanceTop(Deck deck) {
     var top = top(plan(deck.base()));
-    if (!road.equals(deck.road()) || deck.junction() || deck.strip().drive()) {
+    if (!road.equals(deck.road())
+        || deck.junction()
+        || deck.strip().drive()
+        || !top.equals(deck.top())) {
       return top;
     }
+    return stepTop(deck, top);
+  }
+
+  private Position stepTop(Deck deck, Position top) {
     var step = new Position(top.x(), top.y() + 1, top.z());
     var cell = cells.get(step);
     return surface(cell, deck.strip(), false)
