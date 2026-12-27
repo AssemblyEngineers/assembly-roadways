@@ -925,8 +925,8 @@ final class MeetingCheck {
     return true;
   }
 
-  /// A path can approach a sidewalk across a shared face without losing any columns. Judge the
-  /// actual winning layers on both sides, including raised sidewalk paint.
+  /// Walks can meet across a shared face without losing any columns, including sidewalks alongside
+  /// drives. Judge the finished layers on both sides of the opening.
   Stop walkFaces(
       Predicate<Position> clearAbove,
       BiPredicate<Position, BlockState> clearRail,
@@ -968,9 +968,17 @@ final class MeetingCheck {
         && !approaches.get(peer.road()).containsKey(plan(local.base()))
         && Math.abs(local.base().y() - peer.base().y()) <= 1
         && winsAmongPeers(peer, nearby)
-        && (walkOnly(local) || walkOnly(peer))
+        && walkingFace(local, peer)
         && (evidence.hangingRoute()
             || evidence.peerHanging().getOrDefault(peer.road(), Set.of()).contains(peer.base()));
+  }
+
+  /// A walk-only approach can meet a lane or border. Two streets can also meet on their sidewalks,
+  /// even though neither uses those strips for driving.
+  private boolean walkingFace(Deck local, Deck peer) {
+    return walkOnly(local)
+        || walkOnly(peer)
+        || local.strip().walk() && peer.strip().walk() && !guardedWalk(local);
   }
 
   private boolean walkOnly(Deck deck) {

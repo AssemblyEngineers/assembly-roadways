@@ -1970,6 +1970,62 @@ class RoadCheckTest {
   }
 
   @Test
+  void sidewalksBesideDrivesMeasureTheirOwnPaintAndHeadroom() {
+    width = 3;
+    strips = List.of(strip("lane", 0, 2), strip("walk", 2, 1));
+    parts.clear();
+    var columns = new ArrayList<RoadMeeting.Column>();
+    var peerColumns = new ArrayList<Position>();
+    var states = new LinkedHashMap<Position, BlockState>();
+    for (var at : cornersAlongLine()) {
+      for (int z = 6; z <= 8; z++) {
+        var base = new Position(at.x(), 64, z);
+        columns.add(new RoadMeeting.Column(base, targetName));
+        parts.put(base, z == 8 ? part(SpatialClass.EDGE, "paving", WALL) : PAVING);
+        peerColumns.add(new Position(at.x(), 64, z + 3));
+      }
+      var edge = new Position(at.x(), 64, 9);
+      states.put(edge, WALL);
+      states.put(above(edge, 1), WALL);
+    }
+    var side = new Name("side");
+    peer(
+        "side",
+        3,
+        List.of(new Position(1, 64, 10), new Position(3, 64, 10)),
+        List.of(strip("walk", 2, 1, 1), strip("lane", 0, 2)),
+        peerColumns);
+    peerSurfaces.put(side, states);
+    var meeting =
+        new RoadMeeting(
+            columns,
+            peerDecks,
+            peerSurfaces,
+            guardedClears,
+            witnesses,
+            peerSteps,
+            Map.of(),
+            true,
+            Map.of());
+    var formation = new Formation.Decoded(rows, List.of(), claims);
+    var forms = List.<Form>of(new Form.Cells(parts));
+    assertEquals(
+        List.of(), RoadCheck.check(problem(forms), forms, declared, formation, meeting).stops());
+
+    var edge = new Position(2, 64, 8);
+    capture.put(above(edge, 3), WALL);
+    var stop =
+        RoadCheck.check(problem(forms), forms, declared, formation, meeting).stops().getFirst();
+    assertEquals(new Box(edge, edge), stop.box());
+    capture.clear();
+    parts.put(edge, part(SpatialClass.EDGE, "paving", block("stone_slab")));
+    forms = List.of(new Form.Cells(parts));
+    stop = RoadCheck.check(problem(forms), forms, declared, formation, meeting).stops().getFirst();
+    assertTrue(stop.reason().contains("cannot meet"));
+    assertEquals(new Box(edge, edge), stop.box());
+  }
+
+  @Test
   void aSharedFaceUsesTheFinishedWalkingHeightEvenWithoutAnOverlap() {
     strips = List.of(strip("walk", 2, 0));
     var side = new Name("side");

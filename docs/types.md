@@ -305,10 +305,11 @@ faces. A median can separate two such routes. Widen a path where the railings
 leave only diagonal gaps. At an approach or shared side, open the railing
 where the winning deck extends beyond the rim at the joining height. A walk
 that meets a sidewalk across a shared face must reach its finished top. The
-raise and any climbing step count even when the decks share no columns. A road
-sharing only the inside of a rim leaves the rail above the exposed edge.
-The winner paints it once. When a new road takes a
-railing, the first keeper retains its original claim. Solve both roads before
+same rule applies to two sidewalks on streets with drive strips. Count the
+raise, any climbing step and the height of the actual paint even when the
+decks share no columns. A road sharing only the inside of a rim leaves the
+rail above the exposed edge. The winner paints it once. When a new road
+takes a railing, the first keeper retains its original claim. Solve both roads before
 building so only the winning road supplies the guarded block.
 
 ## Where roads meet
