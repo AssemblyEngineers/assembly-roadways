@@ -35,6 +35,42 @@ class JunctionGeometryTest {
   }
 
   @Test
+  void verifiesTheUnroundedMeetingInEveryRoadOrder() throws Exception {
+    var west = line("west", "[-10, 5, 0], [11, 5, 0]");
+    var north = line("north", "[-10, 5, -7], [11, 5, 7]");
+    var south = line("south", "[-10, 5, 7], [11, 5, -7]");
+    var expected = Optional.of(new Coordinate(1, 5, 0));
+    for (var roads :
+        List.of(
+            List.of(west, north, south),
+            List.of(west, south, north),
+            List.of(north, west, south),
+            List.of(north, south, west),
+            List.of(south, west, north),
+            List.of(south, north, west))) {
+      assertEquals(expected, RoadLine.crossing(roads));
+    }
+    var throughRoundedPoint = line("offset", "[1, 5, -5], [1, 5, 5]");
+    assertTrue(RoadLine.crossing(List.of(west, north, throughRoundedPoint)).isEmpty());
+  }
+
+  @Test
+  void keepsDistinctCrossingsInTheSameBlockAmbiguous() throws Exception {
+    var west = line("west", "[-10, 5, 0], [10, 5, 0]");
+    var bend = line("bend", "[-1, 5, -4], [0, 5, 1], [1, 5, -4]");
+    assertTrue(RoadLine.crossing(List.of(west, bend)).isEmpty());
+  }
+
+  @Test
+  void handlesLargeDeterminantsAndNegativeHalfBlocks() throws Exception {
+    var west = line("west", "[-33554432, 5, 0], [33554431, 5, 0]");
+    var north = line("north", "[-33554432, 4, -33554432], [33554431, 5, 33554432]");
+    var south = line("south", "[33554431, 5, -33554432], [-33554432, 5, 33554432]");
+    assertEquals(
+        Optional.of(new Coordinate(0, 5, 0)), RoadLine.crossing(List.of(west, north, south)));
+  }
+
+  @Test
   void infersAnObliqueCrossingAndLeavesAmbiguityForTheBuilder() throws Exception {
     var west = line("west", "[-10, 5, 0], [10, 5, 0]");
     var diagonal = line("diagonal", "[10, 5, -5], [-6, 5, 5]");

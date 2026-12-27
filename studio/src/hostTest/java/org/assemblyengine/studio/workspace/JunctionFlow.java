@@ -4,6 +4,7 @@ import static org.assemblyengine.studio.workspace.RoadWindow.action;
 import static org.assemblyengine.studio.workspace.RoadWindow.edt;
 import static org.assemblyengine.studio.workspace.RoadWindow.find;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.event.MouseEvent;
@@ -87,6 +88,28 @@ final class JunctionFlow {
     choose("std_signals");
   }
 
+  /// The off-screen host supplies a scaffold without a window. Give it the same Swing peer lifetime
+  /// as a dialog to exercise the removal of the view pick on Cancel.
+  void cancelPick() throws Exception {
+    question("Junction", "junction");
+    SwingUtilities.invokeAndWait(() -> {
+      var dialog = window.question;
+      dialog.addNotify();
+      try {
+        var pick =
+            find(dialog, AbstractButton.class, button -> "Pick from view".equals(button.getText()));
+        pick.doClick(0);
+        assertTrue(window.view.view3dPane().isPickingElement());
+        find(dialog, AbstractButton.class, button -> "dialogClose".equals(button.getName()))
+            .doClick(0);
+        assertTrue(dialog.dismissed());
+      } finally {
+        dialog.removeNotify();
+      }
+      assertFalse(window.view.view3dPane().isPickingElement());
+    });
+  }
+
   private static List<String> picked(ReferenceList references) {
     var list = find(references, JList.class, items -> true);
     if (list == null) return List.of();
@@ -137,9 +160,12 @@ final class JunctionFlow {
 
   /// Go to element opens a window in Studio. Use its real picker off screen, as for the palette.
   private void selectJunction() throws Exception {
+    // A solve can close Review before Studio finishes the related editor operations.
     window.await(
         () ->
-            window.model.lsp().designCurrent()
+            !window.view.editorPanel().fileOperationBlocked()
+                && window.view.editorPanel().solveAdmission().reason() == null
+                && window.model.lsp().designCurrent()
                 && window.model.lsp().elements().stream()
                     .anyMatch(element -> element.name().equals("junction_1")),
         "the checked junction",
@@ -149,6 +175,7 @@ final class JunctionFlow {
           ElementNavigator.createPicker(
               window.model.lsp().elements(), window.view::goToElement, window.view);
       picker.search().setText("junction_1");
+      assertEquals("junction_1", picker.results().getSelectedValue().name());
       if (keyboard) {
         RoadKeys.enter(picker.search());
       } else {
@@ -169,12 +196,24 @@ final class JunctionFlow {
                 java.awt.event.MouseEvent.BUTTON1));
       }
     });
-    window.await(
-        () ->
-            "junction_1".equals(window.view.selectedElementForTest())
-                && window.view.unavailableReason(action("solve")) == null,
-        "selected junction",
-        20);
+    try {
+      window.await(
+          () ->
+              "junction_1".equals(window.view.selectedElementForTest())
+                  && window.view.unavailableReason(action("solve")) == null,
+          "selected junction",
+          20);
+    } catch (AssertionError timeout) {
+      var detail =
+          edt(() ->
+              "Selected element "
+                  + window.view.selectedElementForTest()
+                  + ", current file "
+                  + window.view.editorPanel().currentFile()
+                  + ", Solve refusal "
+                  + window.view.unavailableReason(action("solve")));
+      throw new AssertionError(detail, timeout);
+    }
   }
 
   /// A batch review requires its design files to be closed. Use the tab strip or Close tab, then
@@ -246,12 +285,33 @@ final class JunctionFlow {
 
   void roundabout() throws Exception {
     question("Type", "type");
-    choose("std_roundabout");
+    if (keyboard) changeTypeWithArrow();
+    else choose("std_roundabout");
     confirm();
     assertTrue(Files.readString(design).contains("type = std_roundabout"));
     solve();
     assertTrue(contains(solved, "ring_drive"));
     showArms();
+  }
+
+  /// Moving within the toggle group selects the new type without pressing Space.
+  private void changeTypeWithArrow() throws Exception {
+    window.await(
+        () -> !Buttons.acts(window.question.primaryButton()), "the current type is refused");
+    SwingUtilities.invokeAndWait(() -> {
+      var signals =
+          find(window.question, AbstractButton.class, tile -> "std_signals".equals(tile.getText()));
+      var roundabout =
+          find(
+              window.question,
+              AbstractButton.class,
+              tile -> "std_roundabout".equals(tile.getText()));
+      assertTrue(signals.isSelected());
+      assertFalse(roundabout.isSelected());
+      RoadWindow.key(signals, "pressed RIGHT");
+      assertTrue(roundabout.isSelected());
+      assertTrue(Buttons.acts(window.question.primaryButton()));
+    });
   }
 
   void askRemoval() throws Exception {

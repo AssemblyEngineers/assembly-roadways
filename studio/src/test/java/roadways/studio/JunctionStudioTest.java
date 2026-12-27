@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import javax.swing.AbstractButton;
 import javax.swing.JComboBox;
+import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
@@ -136,6 +137,36 @@ class JunctionStudioTest {
               }
               """),
           context.proposedChanges().getFirst().changes().getFirst());
+    });
+  }
+
+  @Test
+  void cancelReleasesTheViewportAndSearchBeforeTheNextQuestion() throws Exception {
+    select("market", "mill");
+    ui(() -> {
+      ask("junction");
+      var mount = new JPanel();
+      mount.add(dialog());
+      assertTrue(refusal().contains("meeting search"));
+      click("Pick from view");
+      assertEquals(1, context.pendingPicks().size());
+      assertTrue(context.outstandingRegistrations().contains("background task"));
+      context.cancelQuestion();
+      mount.removeAll();
+      assertTrue(context.pendingPicks().isEmpty());
+      assertFalse(context.outstandingRegistrations().contains("background task"));
+
+      ask("junction");
+      click("Pick from view");
+      assertEquals(1, context.pendingPicks().size());
+      click("Pick from view");
+      click("plaza");
+    });
+    settle();
+    ui(() -> {
+      assertEquals("", refusal());
+      context.confirmQuestion();
+      assertEquals(1, context.proposedChanges().size());
     });
   }
 

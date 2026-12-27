@@ -17,6 +17,7 @@ class JunctionHostTest {
   void changesTheCrossingAndWithdrawsIt(boolean keyboard) throws Exception {
     try (var window = RoadWindow.junction(temporary, Theme.DARK)) {
       var flow = new JunctionFlow(window, keyboard);
+      if (!keyboard) flow.cancelPick();
       flow.ask();
       flow.signals();
       flow.roundabout();

@@ -121,10 +121,11 @@ final class RoadInspector extends JPanel {
     line("Junction · " + junction.type(), "text-primary");
     types.picture(junction.type()).ifPresent(art -> addRow(new Diagram(art, tokens)));
     var at = junction.at();
-    line("Meeting point " + at.x() + ", " + at.y() + ", " + at.z(), "text-secondary");
+    if (at == null) line("Check the meeting point. Set at to [X, Y, Z].", "warning-text");
+    else line("Meeting point " + at.x() + ", " + at.y() + ", " + at.z(), "text-secondary");
     if (junction.removed()) {
       line(RoadEdits.instructions(junction), "warning-text");
-    } else {
+    } else if (at != null || !junction.arms().isEmpty()) {
       line(junction.preview() ? "Arms · Design preview" : "Arms", "text-primary");
       var arms = junction.arms();
       if (arms.isEmpty()) line("Check the meeting point and roads.", "warning-text");

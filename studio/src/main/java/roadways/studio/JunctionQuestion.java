@@ -3,6 +3,7 @@ package roadways.studio;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.awt.event.HierarchyEvent;
 import java.util.List;
 import java.util.Optional;
 import javax.swing.JComponent;
@@ -25,8 +26,9 @@ final class JunctionQuestion implements Registration {
   private final Controls.TextField name;
   private final JunctionChoices choices;
   private final boolean[] supplied = new boolean[3];
-  private Registration search = () -> {};
+  private Registration search;
   private boolean finding;
+  private boolean closed;
 
   JunctionQuestion(StudioContext context, RoadTypes types, Workspace.Selected selection) {
     this.context = context;
@@ -74,7 +76,21 @@ final class JunctionQuestion implements Registration {
     content.add(heading, row);
     choices = new JunctionChoices(context, types, null);
     content.add(choices.component(), row);
+    content.addHierarchyListener(this::mountChanged);
     locate();
+  }
+
+  /// Studio confirms after the dialog disappears and gives no callback on Cancel. Release the
+  /// viewport and the search when the dialog goes away, keeping the draft for a queued
+  /// confirmation.
+  private void mountChanged(HierarchyEvent event) {
+    if (closed) return;
+    long flags = event.getChangeFlags();
+    boolean hidden = (flags & HierarchyEvent.SHOWING_CHANGED) != 0 && !content.isShowing();
+    boolean detached =
+        (flags & HierarchyEvent.PARENT_CHANGED) != 0 && event.getChanged().getParent() == null;
+    if (hidden || detached) release();
+    else if (content.isShowing() && finding && search == null) locate();
   }
 
   private String suggestedName() {
@@ -105,7 +121,7 @@ final class JunctionQuestion implements Registration {
   /// Replace every previous guess and draft when the roads change. A late search cannot overwrite a
   /// newer selection. An ambiguous or single-road choice starts with three blank axes.
   private void locate() {
-    search.close();
+    cancelSearch();
     for (int axis = 0; axis < 3; axis++) {
       supplied[axis] = false;
       place.axis(axis).setUnset();
@@ -126,6 +142,7 @@ final class JunctionQuestion implements Registration {
   }
 
   private void located(Optional<Controls.Coordinate> at) {
+    search = null;
     finding = false;
     place.setDisabledReason(null);
     at.ifPresent(point -> {
@@ -190,7 +207,18 @@ final class JunctionQuestion implements Registration {
 
   @Override
   public void close() {
-    search.close();
+    if (closed) return;
+    closed = true;
+    release();
+  }
+
+  private void release() {
+    cancelSearch();
     roads.setPicking(false);
+  }
+
+  private void cancelSearch() {
+    if (search != null) search.close();
+    search = null;
   }
 }

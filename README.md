@@ -1374,7 +1374,7 @@ Select the junction in Site or use Go to element. To change the crossing,
 choose Type and review the new choice, then solve again. For example, replace
 `std_signals` with `std_roundabout` on a crossing with room for the ring.
 
-Use the Roadways Type action to see only junction types. Studio 2.2.0 also
+Use the Roadways Type action to see only junction types. Studio 2.2.1 also
 lists roads, bridges and other elements in the Inspector's Junction type
 field. If you save a road type there, such as `std_lane`, the solve stops.
 Choose a junction type, save and solve again.

@@ -463,6 +463,29 @@ class RoadwaysStudioTest {
   }
 
   @Test
+  void keepsSolveAndTheStopReasonWhileRepairingAJunctionPoint() throws Exception {
+    String junction = "junction gate { roads = [lane] at = [20, 65] type = plaza }";
+    var gate = new Workspace.Element("gate", Optional.of("roads.ae"));
+    String reason = "The junction needs three coordinates.";
+    onUi(() -> {
+      context.setDesignBuffer("roads.ae", ROAD + junction);
+      context.select(new Workspace.Selected(List.of(gate)));
+    });
+    settle();
+    onUi(() -> {
+      context.setFindings(
+          List.of(new Workspace.Finding("point", "error", reason, "gate", Optional.empty())));
+      var lines = descendants(inspector, JTextArea.class).stream().map(JTextArea::getText).toList();
+      assertTrue(lines.contains("Junction · plaza"));
+      assertTrue(lines.contains("Check the meeting point. Set at to [X, Y, Z]."));
+      assertTrue(lines.contains(reason));
+      assertFalse(lines.stream().anyMatch(text -> text.startsWith("Arms")));
+      assertTrue(context.actionUnavailableReason("solve").isEmpty());
+      assertTrue(context.runAction("solve").isEmpty());
+    });
+  }
+
+  @Test
   void recoversAfterMalformedRoadAndTypeValuesWithoutReselecting() throws Exception {
     String road = ROAD.replace("market", "local");
     String type = TYPE.replace("market", "local");

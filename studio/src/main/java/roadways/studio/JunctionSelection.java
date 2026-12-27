@@ -48,7 +48,7 @@ record JunctionSelection(
     var fields = block.fields();
     String type = Design.scalar(fields, "type", "Choose a junction type");
     var roads = fields.get("roads").items().stream().map(Design.Value::scalar).toList();
-    var at = RoadLine.point(fields.get("at"));
+    var at = meetingPoint(fields.get("at"));
     boolean removed = Design.scalar(fields, "remove", "no").equals("yes");
     var state = element.solved().get("solved");
     String fingerprint = null;
@@ -72,8 +72,19 @@ record JunctionSelection(
         state = SolveState.INVALID;
       }
     }
+    preview = preview && at != null;
     if (preview) arms = JunctionArms.preview(types, roads, at);
     return new JunctionSelection(
         block.name(), file, text, type, roads, at, state, fingerprint, arms, preview, removed);
+  }
+
+  /// Keep the selected junction available for a solve and its findings during a coordinate repair.
+  private static Coordinate meetingPoint(Design.Value value) {
+    if (value == null) return null;
+    try {
+      return RoadLine.point(value);
+    } catch (IllegalArgumentException invalid) {
+      return null;
+    }
   }
 }

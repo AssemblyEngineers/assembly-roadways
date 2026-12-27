@@ -4,6 +4,7 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.GridLayout;
+import java.awt.event.ItemEvent;
 import java.util.List;
 import java.util.Optional;
 import javax.swing.ButtonGroup;
@@ -43,7 +44,9 @@ final class JunctionChoices {
       group.add(tile);
       tiles.add(tile);
       tile.setSelected(name.equals(current));
-      tile.addActionListener(_ -> context.refreshActionAvailability());
+      tile.addItemListener(event -> {
+        if (event.getStateChange() == ItemEvent.SELECTED) context.refreshActionAvailability();
+      });
     }
     pane = new JScrollPane(tiles);
     pane.setBorder(null);
