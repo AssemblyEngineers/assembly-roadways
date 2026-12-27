@@ -2,6 +2,7 @@ package roadways.authoring;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -13,6 +14,7 @@ import roadways.authoring.RoadSurface.Mark;
 final class RoadConnect {
   private final Map<Position, Column> columns;
   private final Map<Position, Mark> painted;
+  private final Map<Position, Mark> connectors = new LinkedHashMap<>();
   private final Set<Position> reserved;
 
   private RoadConnect(
@@ -22,7 +24,7 @@ final class RoadConnect {
     this.reserved = reserved;
   }
 
-  /// Use the actual stripe samples in travel order. Never treat a connector as a new anchor.
+  /// Route every line against the original samples. A connector can serve several lines.
   static void join(
       Map<Position, Column> columns,
       Map<Position, RoadPaint.Sample> samples,
@@ -40,6 +42,7 @@ final class RoadConnect {
         connect.gap(mark, line.get(i - 1), line.get(i));
       }
     });
+    painted.putAll(connect.connectors);
   }
 
   private static long span(Position a, Position b) {
@@ -58,7 +61,7 @@ final class RoadConnect {
     var intermediate = new ArrayList<Position>();
     if (route(mark, from, to, first, last, intermediate)) {
       for (var at : intermediate) {
-        painted.put(at, mark);
+        connectors.merge(at, mark, (a, b) -> a.index() > b.index() ? a : b);
       }
     }
   }

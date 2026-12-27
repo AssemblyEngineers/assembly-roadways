@@ -17,6 +17,7 @@ final class CheckedConnect {
 
   private final Map<Position, Site> sites;
   private final Map<Position, RoadLanes.Strip> kept;
+  private final Map<Position, Mark> connectors = new LinkedHashMap<>();
 
   private CheckedConnect(Map<Position, Site> sites, Map<Position, RoadLanes.Strip> kept) {
     this.sites = sites;
@@ -29,7 +30,7 @@ final class CheckedConnect {
       Map<Position, Anchor> anchors,
       Map<Position, RoadLanes.Strip> kept) {
     var stripes = new LinkedHashMap<Mark, List<Position>>();
-    // Resolve competing connectors in the band order, independent of offset traversal.
+    // Find anchors in band order, independent of offset traversal.
     for (var at : kept.keySet()) {
       var anchor = anchors.get(at);
       if (anchor != null) {
@@ -50,6 +51,7 @@ final class CheckedConnect {
         check.connect(positions.get(i - 1), positions.get(i), entry.getKey());
       }
     }
+    check.connectors.forEach((at, mark) -> kept.put(at, kept.get(at).marked(mark.paint())));
   }
 
   private static long length(Position a, Position b) {
@@ -86,11 +88,19 @@ final class CheckedConnect {
             && length(first, last) == distance - 2
             && forward(a.x(), first.x(), last.x(), b.x())
             && forward(a.z(), first.z(), last.z(), b.z())) {
-          kept.put(first, kept.get(first).marked(mark.paint()));
-          kept.put(last, kept.get(last).marked(mark.paint()));
+          reserve(first, mark);
+          reserve(last, mark);
           return;
         }
       }
+    }
+  }
+
+  /// Keep connector choices separate from sampled paint until every line has been checked.
+  private void reserve(Position at, Mark mark) {
+    var previous = connectors.get(at);
+    if (previous == null || previous.index() < mark.index()) {
+      connectors.put(at, mark);
     }
   }
 

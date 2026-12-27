@@ -187,8 +187,30 @@ final class RoadSurfaceTest {
   }
 
   @Test
+  void aRepeatedSolidWinsTheConnectorWithoutAddingAnotherCell() {
+    var fraction = new Rational(3, 4);
+    var first = mark(DASH, fraction, 1, 0);
+    var type = painted(first, mark(DOT, fraction, 1, 0), first);
+    var joint = new Position(27, 65, 27);
+    var peer =
+        RoadMembers.element(
+            "peer", Map.of("width", 5L, "line", List.of(joint, new Position(39, 65, 39))));
+    var road = road(ROLES, RoadMembers.road(7, List.of(new Position(12, 65, 12), joint)));
+    var deck = RoadDeck.lay(road, type).meet(List.of(RoadDeck.lay(peer, type)), 4);
+    var painted = new LinkedHashMap<Position, Name>();
+    for (var cell : RoadSurface.paint(road, type, deck)) {
+      if (cell.role().equals(DASH) || cell.role().equals(DOT)) {
+        painted.put(cell.at(), cell.role());
+      }
+    }
+    assertEquals(15, painted.size());
+    assertEquals(DASH, painted.get(new Position(24, 67, 26)));
+    assertTrue(painted.values().stream().allMatch(DASH::equals));
+  }
+
+  @Test
   void theCheckerRejectsAConnectorThatReversesAlongTheMinorAxis() {
-    var mark = new CheckedStrips.Mark(BAND, new Rational(3, 5), 1, 0, DASH.text());
+    var mark = new CheckedStrips.Mark(BAND, new Rational(3, 5), 1, 0, DASH.text(), 0);
     var strip = new RoadLanes.Strip(0, 0, 0, "base", "step", null);
     var first = new Position(0, 0, 0);
     var last = new Position(3, 0, 1);

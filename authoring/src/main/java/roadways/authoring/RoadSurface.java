@@ -36,7 +36,7 @@ public final class RoadSurface {
   /// One block of a strip, marking or step, in the state the kit gives it.
   public record Cell(Position at, Name role, BlockState block) {}
 
-  record Mark(Name strip, Name paint, Rational at, long on, long off) {
+  record Mark(Name strip, Name paint, Rational at, long on, long off, int index) {
     long offset(Strip strip) {
       return strip.offset() + across(at, strip.width());
     }
@@ -154,7 +154,7 @@ public final class RoadSurface {
     Name paint = row.name(PAINT);
     marks
         .computeIfAbsent(strip.name(), _ -> new ArrayList<>())
-        .add(new Mark(strip.name(), paint, at, on, off));
+        .add(new Mark(strip.name(), paint, at, on, off, index));
   }
 
   private static Refusal invalid(Element type, Position start, int row, Name field, String reason) {

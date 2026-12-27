@@ -254,27 +254,46 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         self.assertEqual(blocks[25, 65, 26], "minecraft:white_concrete")
 
     def test_taper_solid_stripe_connects_adjacent_offsets(self):
-        (self.site / "custom.ae").write_text("""
-road_type main {
-  strips = [{ name = run use = drive paint = asphalt }]
-  lines = [{ on_strip = run at = 3/4 paint = line }]
-}
-road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
+        self.check_solid_connectors([("3/4", "line")], "white")
+
+    def test_taper_same_fraction_solids_share_a_connector(self):
+        self.check_solid_connectors([("3/4", "line"), ("3/4", "amber")], "yellow")
+
+    def test_taper_distinct_fractions_round_to_the_same_connector(self):
+        self.check_solid_connectors([("3/4", "line"), ("4/5", "amber")], "yellow")
+
+    def test_taper_repeated_solid_wins_the_shared_connector(self):
+        self.check_solid_connectors([("3/4", "line"), ("3/4", "amber"), ("3/4", "line")], "white")
+
+    def check_solid_connectors(self, markings, color):
+        """Both travel directions use the same 15 cells as the single-stripe control."""
+        lines = ", ".join(f"{{ on_strip = run at = {at} paint = {paint} }}" for at, paint in markings)
+        (self.site / "custom.ae").write_text(f"""
+road_type main {{
+  strips = [{{ name = run use = drive paint = asphalt }}]
+  lines = [{lines}]
+}}
+road_type narrow {{ strips = [{{ name = run use = drive paint = asphalt }}] }}
 """)
         self.road([[12, 65, 12], [27, 65, 27]], 7, "main", name="forward")
         self.road([[27, 65, 27], [39, 65, 39]], 5, "narrow", name="east")
         self.road([[80, 65, 80], [65, 65, 65]], 7, "main", name="reverse")
         self.road([[65, 65, 65], [53, 65, 53]], 5, "narrow", name="west")
-        self.stale(["east", "forward", "reverse", "west"])
-        blocks = {tuple(c["at"]): c["to"]["block"] for c in planned_cells(self.plan())}
+        names = ["east", "forward", "reverse", "west"]
+        self.stale(names)
+        plan = self.plan()
+        blocks = {tuple(c["at"]): c["to"]["block"] for c in planned_cells(plan)}
         expected = set()
         for start, direction in ((12, 1), (80, -1)):
             expected.update((start + direction * (n - 1), 65, start + direction * (n + 2))
                             for n in range(13))
             expected.add((start + direction * 13, 65, start + direction * 15))
             expected.add((start + direction * 12, 65, start + direction * 14))
-        self.assertEqual({at for at, block in blocks.items()
-                          if block == "minecraft:white_concrete"}, expected)
+        actual = {at: block for at, block in blocks.items() if block != "minecraft:gray_concrete"}
+        self.assertEqual(actual, {at: f"minecraft:{color}_concrete" for at in expected})
+        self.build(plan)
+        self.stale(names)
+        self.settled(names)
 
     def test_taper_solid_stripe_widens_on_a_slant(self):
         (self.site / "custom.ae").write_text("""
