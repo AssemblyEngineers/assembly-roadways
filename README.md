@@ -112,11 +112,12 @@ Moving the lane away restores the walk. Withdrawing both roads returns the plant
 when its original ground can support it.
 
 You can also accept the street and leave its plan unapplied before adding or
-moving the lane. If tall grass still stands above the deck at the new mouth,
-solve both roads in either order or use `solve --stale`. The street keeps both
-original halves and clears them while the lane lays its deck. Check both guards
-in the joint plan, apply it, recapture and solve stale roads again. Moving the
-mouth away restores the walk. Removing both roads returns the grass to its soil.
+moving the lane. If tall grass still stands above the drive or either edge at
+the new mouth, solve both roads in either order or use `solve --stale`. The
+street keeps both original halves and clears them while the lane lays its deck.
+Check both guards in the joint plan, apply it, recapture and solve stale roads
+again. Moving the mouth away restores the walk. Removing both roads returns
+the grass to its soil.
 
 If you withdraw the street first, the lane keeps the plant clear and takes over
 its ground record. Solve both roads before planning the withdrawal.

@@ -495,16 +495,32 @@ final class RoadChanges {
         || half.equals("upper") && leavesStandingPair(below, at);
   }
 
-  /// The vegetation search can reach either half of a standing pair. The street that proposed the
-  /// raised walk keeps both clears when the lane now lays the deck immediately below them.
+  /// The vegetation search covers edges as well as travel strips. Leave both halves to the keeper
+  /// only over our actual placement and inside the same room, whichever half the search visits.
   private boolean leavesStandingPair(Position lower, Position upper) {
     var base = new Position(lower.x(), lower.y() - 1, lower.z());
-    if (!targets.containsKey(base) || !handover.leavesStandingPair(lower, upper, history)) {
+    if (!placement.parts().containsKey(base)
+        || !room.contains(lower)
+        || !room.contains(upper)
+        || targets.containsKey(lower)
+        || targets.containsKey(upper)
+        || !handover.leavesStandingPair(lower, upper, history)) {
+      return false;
+    }
+    var pair = List.of(lower, upper);
+    if (!problem.ownBlocks(pair).isEmpty()
+        || !problem.builders(pair).isEmpty()
+        || hasBlockEntity(lower)
+        || hasBlockEntity(upper)) {
       return false;
     }
     byPeer.add(lower);
     byPeer.add(upper);
     return true;
+  }
+
+  private boolean hasBlockEntity(Position at) {
+    return problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z());
   }
 
   /// The full accepted record, never a peer's footprint, authorizes the actual predecessor.

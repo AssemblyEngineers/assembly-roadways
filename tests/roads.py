@@ -2624,14 +2624,15 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         return path
 
     def standing_street(self, moving=False):
-        """Accept the walk above a standing pair, optionally with a mouth eight blocks west."""
+        """Accept the walk over both lane edges and the drive, optionally with a mouth to the west."""
         site = self.site / "site.ae"
         site.write_text(site.read_text().replace("95, 120, 95", "159, 120, 159"))
         capture = self.capture()
         capture["chunks"] = [terrain.chunk(*chunk["chunk"], lambda x, z: (66, None))
                              for chunk in capture["chunks"]]
-        put(capture, (74, 67, 137), "tall_grass", half="lower")
-        put(capture, (74, 68, 137), "tall_grass", half="upper")
+        for x in (71, 74, 77):
+            put(capture, (x, 67, 137), "tall_grass", half="lower")
+            put(capture, (x, 68, 137), "tall_grass", half="upper")
         self.save(capture)
         self.road([[46, 66, 142], [86, 66, 142]], 13, "std_street", name="high_street")
         if moving:
@@ -2652,36 +2653,44 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             self.stale(names)
         street, claims = handover(self.payloads("high_street")[0])
         lane, foreign = handover(self.payloads("pond_lane")[0])
-        base = (74, 66, 137)
-        soil = read(original, base)
-        self.assertEqual(claims[base], (0, (soil["block"], soil["properties"])))
-        self.assertNotIn(base, street)
-        self.assertNotIn(base, foreign)
-        self.assertEqual(lane[base], (0, (soil["block"], soil["properties"]),
-                                      ("minecraft:gray_concrete", {})))
-        for y, half in ((67, "lower"), (68, "upper")):
-            at = (74, y, 137)
-            plant = ("minecraft:tall_grass", {"half": half})
-            self.assertEqual(claims[at], (0, plant))
-            self.assertEqual(street[at], (1, plant, ("minecraft:air", {})))
-            self.assertNotIn(at, lane)
-            self.assertNotIn(at, foreign)
+        decks = {71: "minecraft:light_gray_concrete", 74: "minecraft:gray_concrete",
+                 77: "minecraft:light_gray_concrete"}
         path = self.checked_plan()
         writes = {tuple(cell["at"]): cell for cell in planned_cells(path) if cell["kind"] != "confirm"}
-        for y in (66, 67, 68):
-            at = (74, y, 137)
-            self.assertEqual(writes[at]["from"], read(original, at))
-            self.assertEqual(writes[at]["kind"], "write" if y == 66 else "clear")
+        for x, paint in decks.items():
+            base = (x, 66, 137)
+            soil = read(original, base)
+            ground = (soil["block"], soil["properties"])
+            self.assertEqual(claims[base], (0, ground))
+            self.assertNotIn(base, street)
+            self.assertNotIn(base, foreign)
+            self.assertEqual(lane[base], (0, ground, (paint, {})))
+            for y, half in ((67, "lower"), (68, "upper")):
+                at = (x, y, 137)
+                plant = ("minecraft:tall_grass", {"half": half})
+                self.assertEqual(claims[at], (0, plant))
+                self.assertEqual(street[at], (1, plant, ("minecraft:air", {})))
+                self.assertNotIn(at, lane)
+                self.assertNotIn(at, foreign)
+            for y in (66, 67, 68):
+                at = (x, y, 137)
+                self.assertEqual(writes[at]["from"], read(original, at))
+                self.assertEqual(writes[at]["kind"], "write" if y == 66 else "clear")
         self.build(path)
-        self.assertEqual(read(self.capture(), base)["block"], "minecraft:gray_concrete")
-        for y in (67, 68):
-            self.assertEqual(read(self.capture(), (74, y, 137))["block"], "minecraft:air")
+        built = self.capture()
+        for x, paint in decks.items():
+            self.assertEqual(read(built, (x, 66, 137))["block"], paint)
+            for y in (67, 68):
+                self.assertEqual(read(built, (x, y, 137))["block"], "minecraft:air")
         self.stale(names)
         self.settled(names)
         self.road([[66, 66, 120], [66, 66, 142]], name="pond_lane")
         self.stale(names)
         self.build(self.checked_plan())
-        self.assertEqual(read(self.capture(), (74, 67, 137))["block"], "minecraft:smooth_stone")
+        returned = self.capture()
+        for x in decks:
+            self.assertEqual(read(returned, (x, 67, 137))["block"], "minecraft:smooth_stone")
+            self.assertEqual(read(returned, (x, 68, 137))["block"], "minecraft:air")
         for name in names:
             self.road([], name=name, extra="remove = yes")
         self.stale(names)
