@@ -719,6 +719,10 @@ Both jobs discover the same unittest cases. They use the elapsed seconds in
 smaller total. Names break ties and the first part wins a tie in totals. New
 cases use the median time until measured. The runner tests compare the combined
 case IDs against full discovery to catch missing or repeated cases.
+The initial times came from installed runs with three workers on macOS,
+using Java 25 and the branch compiler settings. To update them, run
+`ROAD_TEST_TIMINGS=1 ./gradlew --max-workers=4 roadTest -ProadWorkers=3`
+and record the seconds by method name. Times only affect scheduling.
 
 Road tests run up to two cases at once, capped by Gradle's `--max-workers`.
 Use `-ProadWorkers=1` for serial execution or set a different positive limit.
