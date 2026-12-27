@@ -229,6 +229,44 @@ final class HandoverCheck {
     return witness.unbuiltBy(road);
   }
 
+  /// A winning deck can replace the lower half of a standing pair while the original road keeps
+  /// both halves. Its old proposal may have cleared the top or paved a raised walk over it.
+  boolean clearsKeptPair(Position at, Position below, BlockState plant) {
+    var upper = witnesses.get(at);
+    var lower = witnesses.get(below);
+    return upper != null
+        && lower != null
+        && upper.original().equals(plant)
+        && keepsStandingPair(at, below, upper, lower)
+        && claims.apply(below) == null
+        && solidPlacement(below)
+        && meeting.roadRoomBase(at) != null
+        && meeting.guardedClear(at)
+        && meeting.guardedVegetation(at, plant)
+        && meeting.guardedVegetation(below, lower.original())
+        && unclaimed(at)
+        && unclaimed(below);
+  }
+
+  private boolean keepsStandingPair(
+      Position at, Position below, RoadMeeting.Witness upper, RoadMeeting.Witness lower) {
+    var keeper = upper.keeper();
+    return !road.equals(keeper)
+        && !meeting.departing(keeper)
+        && meeting.joins(below, keeper)
+        && !upper.retired()
+        && !lower.retired()
+        && upper.unbuiltBy(keeper)
+        && lower.unbuiltBy(keeper)
+        && plantPair(upper.original(), lower.original())
+        && RoadLanes.bearing(lower.target())
+        && RoadCheck.waterLevel(lower.target()) == null
+        && (clearRecord(upper, false)
+            || meeting.joins(at, keeper)
+                && RoadLanes.bearing(upper.target())
+                && RoadCheck.waterLevel(upper.target()) == null);
+  }
+
   /// A repeated solve can still need the upper clear while the lower half is under the deck. Keep
   /// this exception separate from restoration so it never authorizes a foreign replacement.
   private boolean continuesPlantClear(

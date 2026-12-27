@@ -2656,6 +2656,45 @@ class RoadCheckTest {
   }
 
   @Test
+  void anUnbuiltPeerMustKeepBothHalvesOfThePairUnderTheWinningDeck() {
+    crossing("west", 1, 0, 0, 64);
+    report("road");
+    var west = new Name("west");
+    var at = above(MIDDLE, 1);
+    var lower = new BlockState("minecraft:tall_grass", Map.of("half", "lower"));
+    var upper = new BlockState("minecraft:tall_grass", Map.of("half", "upper"));
+    capture.put(MIDDLE, lower);
+    capture.put(at, upper);
+    clears.add(new Form.Clear(new Box(at, at)));
+    guardedClears.put(at, upper);
+    var base =
+        new RoadMeeting.Witness(west, west, lower, WALL, lower, null, null, null, null, false);
+    var head =
+        new RoadMeeting.Witness(west, west, upper, AIR, upper, null, null, null, null, false);
+    witnesses.put(at, head);
+    stopped("Cannot give back the plant", at, "line");
+    witnesses.put(MIDDLE, base);
+    passes();
+
+    witnesses.put(
+        at, new RoadMeeting.Witness(west, west, upper, WALL, upper, null, null, null, null, false));
+    stopped("Cannot give back the plant", at, "line");
+    witnesses.put(
+        at, new RoadMeeting.Witness(west, west, upper, AIR, upper, AIR, null, null, null, false));
+    stopped("Cannot give back the plant", at, "line");
+    witnesses.put(at, head);
+    guardedClears.clear();
+    stopped("Cannot give back the plant", at, "line");
+    guardedClears.put(at, upper);
+    var fern = new BlockState("minecraft:large_fern", Map.of("half", "lower"));
+    capture.put(MIDDLE, fern);
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(west, west, fern, WALL, fern, null, null, null, null, false));
+    stopped("Cannot give back the plant", at, "line");
+  }
+
+  @Test
   void aPlantOnDrySupportCannotBeClearedWithoutAKeeper() {
     report("road");
     strips = List.of(strip("bank", 1, 0));

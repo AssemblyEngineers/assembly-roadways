@@ -1125,7 +1125,7 @@ final class RoadCheck {
       if (!RoadMaterials.upwardFoliage(plant)) {
         continue;
       }
-      if (needsPlantKeeper(below)) {
+      if (needsPlantKeeper(below) && !handover.clearsKeptPair(at, below, plant)) {
         stop(
             at,
             location,
