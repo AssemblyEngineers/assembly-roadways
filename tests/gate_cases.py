@@ -81,13 +81,13 @@ SIGNALS = (
 CASES = {
     "signals-walk": meeting_case(SIGNALS, [
         "Above 48 80 48, facing south and down over all four arrivals",
-        "Walk east from 24 66 48 through the stop line and stripes to 72 66 48",
+        "Walk east from 24 66 49 through the stop line and stripes to 72 66 49",
         "Walk south from 48 66 24 to 48 66 72, looking up at the four signal faces",
     ]),
     "signals": meeting_case(SIGNALS + (
         Step("withdraw", {"meeting.ae": FILES / "withdraw_signals.ae"}, junction=Junction("withdraw")),
     ), ["Above 48 80 48, facing south and down over the restored meeting",
-        "Walk east from 24 66 48 to 72 66 48 across the former stop lines"]),
+        "Walk east from 24 66 49 to 72 66 49 across the former stop lines"]),
     "roundabout": meeting_case((
         Step("roundabout", {**STREETS, "meeting.ae": FILES / "roundabout.ae"},
              junction=Junction("roundabout")),
