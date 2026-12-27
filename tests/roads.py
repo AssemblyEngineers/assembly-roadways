@@ -2899,17 +2899,107 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         for at in plants:
             self.assertEqual(read(final, at), read(original, at))
 
-    def test_widening_an_unbuilt_street_without_a_fit_keeps_the_plant_claim(self):
-        at = (36, 66, 35)
+    def curb_rise(self, plants):
+        """On a width 15 street the curb at z = 35 is one block below the raised soil."""
         original = self.capture()
         for index, chunk in enumerate(original["chunks"]):
             if chunk["chunk"] == [2, 2]:
                 original["chunks"][index] = terrain.chunk(
-                    2, 2, lambda x, z: (65 if (x, z) == (36, 35) else 64, None))
+                    2, 2, lambda x, z: (65 if z == 35 and x in plants else 64, None))
         registry = terrain.registry()
-        registry["blocks"]["minecraft:grass"] = registry["blocks"]["minecraft:air"]
-        put(original, at, "grass")
+        for x, plant in plants.items():
+            registry["blocks"]["minecraft:" + plant] = registry["blocks"]["minecraft:air"]
+            put(original, (x, 66, 35), plant)
         self.registry, self.snapshot = save_capture(self.site, registry, original)
+        return original
+
+    def test_fresh_street_cannot_bury_a_curb_under_planted_soil_without_a_fit(self):
+        original = self.curb_rise({36: "grass"})
+        self.road([[16, 64, 40], [44, 64, 40]], 15, "std_street")
+        for _ in range(2):
+            reason = self.solve(stop=True)
+            self.assertIn("minecraft:grass_block covers the road at (36, 65, 35)", reason)
+            self.assertIn("Fit an earthwork", reason)
+            self.assertEqual(read(self.capture(), (36, 66, 35)), read(original, (36, 66, 35)))
+
+    def test_a_flower_over_a_gap_above_the_curb_stays_on_its_soil(self):
+        original = self.curb_rise({36: "azure_bluet"})
+        put(original, (36, 65, 35), "air")
+        put(original, (36, 66, 35), "grass_block", snowy="false")
+        put(original, (36, 67, 35), "azure_bluet")
+        self.save(original)
+        self.road([[16, 64, 40], [44, 64, 40]], 15, "std_street")
+        self.solve()
+        cells, claims = handover(self.payloads("lane")[0])
+        for y in (66, 67):
+            self.assertNotIn((36, y, 35), cells)
+            self.assertNotIn((36, y, 35), claims)
+        self.build(self.plan())
+        self.solve()
+        self.settled(["lane"])
+        self.road([], extra="remove = yes")
+        self.solve()
+        self.build(self.plan())
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
+    def test_a_fitted_curb_cut_returns_grass_and_a_flower_after_each_move(self):
+        plants = {36: "grass", 38: "azure_bluet"}
+        original = self.curb_rise(plants)
+        (self.site / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,72] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
+        names = ["lane", "grade"]
+        for z, removed in [(40, False), (56, False), (40, False), (40, True)]:
+            self.road([[16, 64, z], [44, 64, z]], 15, "std_street",
+                      extra="remove = yes" if removed else "")
+            summary = self.stale(names)
+            cut = z == 40 and not removed
+            if cut:
+                self.assertIn("Needs an earthwork.", summary["lane"])
+                cells, claims = handover(self.payloads("lane")[0])
+                for x, plant in plants.items():
+                    at = (x, 66, 35)
+                    self.assertEqual(cells[at], (1, ("minecraft:" + plant, {}), ("minecraft:air", {})))
+                    self.assertNotIn(at, claims)
+                    self.assertNotIn((x, 65, 35), cells)
+            plan = self.plan()
+            changes = {tuple(cell["at"]): cell for cell in planned_cells(plan)}
+            self.build(plan)
+            current = self.capture()
+            for x in plants:
+                for y in (65, 66):
+                    at = (x, y, 35)
+                    if cut:
+                        self.assertEqual(read(current, at)["block"], "minecraft:air")
+                    else:
+                        self.assertEqual(changes[at]["owner"]["element"], "grade")
+                        self.assertEqual(read(current, at), read(original, at))
+            self.solve()
+            self.stale(["grade"])
+            self.settled(names)
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
+    def test_a_player_block_over_a_fitted_curb_is_not_a_plant_clear(self):
+        capture = self.curb_rise({36: "grass"})
+        (self.site / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,56] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
+        self.road([[16, 64, 40], [44, 64, 40]], 15, "std_street")
+        self.stale(["lane", "grade"])
+        first = self.payloads("lane")
+        put(capture, (36, 66, 35), "bricks")
+        self.save(capture)
+        event = run(self.ae, self.site, "plan", *self.inputs, expect=1)[-1]
+        self.assertEqual(event["event"], "refused")
+        reason = self.solve(stop=True)
+        self.assertIn("minecraft:bricks", reason)
+        self.assertIn("(36, 66, 35)", reason)
+        self.assertEqual(self.payloads("lane"), first)
+        self.assertEqual(read(self.capture(), (36, 66, 35))["block"], "minecraft:bricks")
+
+    def test_widening_an_unbuilt_street_without_a_fit_keeps_the_plant_claim(self):
+        at = (36, 66, 35)
+        self.curb_rise({36: "grass"})
         line = [[16, 64, 40], [44, 64, 40]]
         self.road(line, 13, "std_street")
         self.solve()

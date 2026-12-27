@@ -751,12 +751,28 @@ final class MeetingCheck {
         && at.y() <= top(column).y();
   }
 
+  /// Only the strip's own finished top can be buried. A lost column belongs to the winner.
+  Map<Position, Position> borderTops() {
+    var tops = new LinkedHashMap<Position, Position>();
+    winners.forEach((column, winner) -> {
+      if (road.equals(winner.road()) && !winner.junction() && !needsClearance(winner)) {
+        tops.put(top(column), winner.base());
+      }
+    });
+    return tops;
+  }
+
   /// The road clears above every strip it lays, including curbs and walks beside a drive. Require
   /// the actual winning surface and its step before counting the room above it.
   Position roadRoomBase(Position at) {
+    return junctions.target() ? null : localRoomBase(at);
+  }
+
+  /// A fresh plant clear can belong to the winner of either kind of deck.
+  Position localRoomBase(Position at) {
     var column = plan(at);
     var winner = winners.get(column);
-    if (winner == null || winner.junction() || !road.equals(winner.road())) {
+    if (winner == null || !road.equals(winner.road())) {
       return null;
     }
     var top = top(column);

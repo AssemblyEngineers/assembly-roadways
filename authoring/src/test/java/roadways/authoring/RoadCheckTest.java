@@ -2457,6 +2457,60 @@ class RoadCheckTest {
   }
 
   @Test
+  void soilAgainstAnEdgeNeedsACutButADetachedOverhangCanStay() {
+    report("road");
+    strips = List.of(strip("bank", 1, 0));
+    parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
+    var soil = above(MIDDLE, 1);
+    capture.put(soil, block("grass_block"));
+    passes();
+    capture.put(MIDDLE, block("dirt"));
+    stopped("covers the road", soil, "type");
+
+    fitted = List.of(new Name("grade"));
+    rows = List.of(new Formation.Row(2, 7, 64, 5, 0));
+    stopped("covers the road", soil, "type");
+    rows = List.of(new Formation.Row(2, 7, 63, 2, 0));
+    passes();
+    builders.put(soil, new Builder(new Name("house"), true));
+    stopped("covers the road", soil, "type");
+    builders.clear();
+    data = soil;
+    stopped("covers the road", soil, "type");
+
+    fitted = List.of();
+    data = null;
+    capture.remove(soil);
+    capture.put(above(soil, 1), block("grass_block"));
+    capture.put(above(soil, 2), block("azure_bluet"));
+    passes();
+  }
+
+  @Test
+  void aFreshClearAboveUntouchedSoilNeedsTheExactPlantGuardAndAPinForBothLayers() {
+    report("road");
+    strips = List.of(strip("bank", 1, 0));
+    parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
+    var plant = above(MIDDLE, 2);
+    var flower = block("azure_bluet");
+    capture.put(MIDDLE, block("dirt"));
+    capture.put(above(plant, -1), block("grass_block"));
+    capture.put(plant, flower);
+    clears.add(new Form.Clear(new Box(plant, plant)));
+    fitted = List.of(new Name("grade"));
+    rows = List.of(new Formation.Row(2, 7, 63, 2, 0));
+    guardedClears.put(plant, flower);
+    stopped("Cannot give back the plant", plant, "line");
+
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    passes();
+    guardedClears.clear();
+    stopped("Cannot give back the plant", plant, "line");
+    guardedClears.put(plant, block("grass"));
+    stopped("Cannot give back the plant", plant, "line");
+  }
+
+  @Test
   void anIntentionalMedianSeparatesTwoContinuousLanes() {
     width = 3;
     strips = List.of(strip("west", 0, 1), strip("median", 1, 1), strip("east", 0, 0));

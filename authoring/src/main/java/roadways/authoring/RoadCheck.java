@@ -189,14 +189,24 @@ final class RoadCheck {
         return new Result(List.of(failure), false);
       }
     }
-    if (junction == null) {
-      check.travel(lanes, election, cancelled);
-    } else {
-      check.clearance(
-          election.clearanceTops(), lanes, "junction travel surface", election, cancelled);
-    }
+    check.surfaces(lanes, election, junction, cancelled);
     check.changes(declaredWaterChanges, junction);
+    check.rootedClears(meeting, election);
     return new Result(List.copyOf(check.stops), check.requiresCut);
+  }
+
+  /// A junction checks the opened strips as well as travel. An ordinary road checks the full travel
+  /// clearance and the soil directly covering a border separately.
+  private void surfaces(
+      RoadLanes lanes, MeetingCheck election, JunctionDetail junction, BooleanSupplier cancelled) {
+    if (junction != null) {
+      clearance(election.clearanceTops(), lanes, "junction travel surface", election, cancelled);
+      return;
+    }
+    travel(lanes, election, cancelled);
+    if (election != null && stops.isEmpty()) {
+      buriedStrips(election, cancelled);
+    }
   }
 
   private void connected(RoadLanes lanes) {
@@ -549,6 +559,48 @@ final class RoadCheck {
   private boolean pinsClearance(Position at, Position base) {
     var pin = pins.get(new Position(at.x(), 0, at.z()));
     return pin != null && pin.topY() == base.y() - 1 && at.y() - pin.topY() <= pin.clearAbove();
+  }
+
+  /// A curb or a walk beside a drive can carry decoration. A rise through its finished top still
+  /// buries the strip and needs a cut, even if there is no plant on that ground.
+  private void buriedStrips(MeetingCheck election, BooleanSupplier cancelled) {
+    for (var entry : election.borderTops().entrySet()) {
+      var top = entry.getKey();
+      var at = new Position(top.x(), top.y() + 1, top.z());
+      if (cancelled.getAsBoolean()) {
+        stop(at, location, "The road clearance check was canceled.");
+        return;
+      }
+      if (at.y() > problem.bounds().max().y()) {
+        continue;
+      }
+      var cell = cells.get(at);
+      var state = cell == null ? captured(at) : cell.state();
+      if (state == null) {
+        return;
+      }
+      if (!dryGround(state) || cell == null && tunnelCut(top, at, state)) {
+        continue;
+      }
+      var original = captured(top);
+      if (original == null) {
+        return;
+      }
+      if (!dryGround(original)) {
+        continue;
+      }
+      if (!pinsClearance(at, entry.getValue()) || !fittedCut(at, state, cell)) {
+        stop(
+            at,
+            TYPE,
+            state.block()
+                + " covers the road at "
+                + RoadDeck.Refusal.coordinates(at)
+                + ". Fit an earthwork to cut the ground or adjust the line.");
+        return;
+      }
+      requiresCut = true;
+    }
   }
 
   /// A clear wins over the capture. Where the road leaves a cell alone, what stands there stays.
@@ -964,6 +1016,39 @@ final class RoadCheck {
   private boolean rootedPlant(Position at, BlockState before) {
     var below = new Position(at.x(), at.y() - 1, at.z());
     return RoadMaterials.rootedPlant(natural, before, observe(below));
+  }
+
+  /// An ordinary clear has no keeper. A plant above untouched soil can leave the road's history
+  /// only when the fitted earthwork can cut that soil and take the plant with it.
+  private void rootedClears(RoadMeeting meeting, MeetingCheck election) {
+    if (election == null || !stops.isEmpty()) {
+      return;
+    }
+    for (var entry : cells.entrySet()) {
+      var at = entry.getKey();
+      var below = new Position(at.x(), at.y() - 1, at.z());
+      if (entry.getValue().part().isPresent()
+          || !air(entry.getValue().state())
+          || claimAt(at) != null
+          || meeting.witnesses().containsKey(at)
+          || cells.containsKey(below)) {
+        continue;
+      }
+      var plant = observe(at);
+      if (!rootedPlant(at, plant)) {
+        continue;
+      }
+      var base = election.localRoomBase(at);
+      if (base == null || !handover.guardedPlantClear(at, plant) || !fittedPlantRelease(at, base)) {
+        stop(
+            at,
+            location,
+            "Cannot give back the plant at "
+                + RoadDeck.Refusal.coordinates(at)
+                + ". Fit an earthwork to cut the soil beneath it or leave it in place.");
+        return;
+      }
+    }
   }
 
   /// A fitted earthwork records the plant when it cuts the soil. The new pin must cover both

@@ -32,6 +32,7 @@ final class RoadChanges {
   private final RoadHandover handover;
   private final GroundHistory full;
   private final NaturalGround ground;
+  private final List<Name> fits;
   private final Map<Position, Write> writes = new TreeMap<>(RoadSolver.ORDER);
   private final Map<Position, BlockState> targets = new TreeMap<>(RoadSolver.ORDER);
   private final Set<Position> clears = new TreeSet<>(RoadSolver.ORDER);
@@ -53,6 +54,7 @@ final class RoadChanges {
     kind = subject.text().equals("at") ? "junction" : "road";
     full = history.full();
     ground = NaturalGround.read(problem);
+    fits = problem.namedBy(new Name("fits"));
     this.handover = handover;
     built = new TreeSet<>(RoadSolver.ORDER);
     var prior = new TreeSet<>(RoadSolver.ORDER);
@@ -386,6 +388,9 @@ final class RoadChanges {
       }
       return;
     }
+    if (leavesRootedPlant(clear, below)) {
+      return;
+    }
     clears.add(at);
     writes.put(at, new Write(1, "clear", clear.predecessor(), AIR));
   }
@@ -398,13 +403,21 @@ final class RoadChanges {
             && RoadMaterials.rootedPlant(ground, clear.predecessor(), history.captured(below));
   }
 
+  /// Leave a plant on untouched soil above a border. The finished deck check still requires a cut
+  /// if that soil covers the strip or blocks a travel surface.
+  private boolean leavesRootedPlant(VegetationClearing.Clear clear, Position below) {
+    return fits.isEmpty()
+        && !handover.witnesses().containsKey(clear.cell())
+        && room.contains(below)
+        && RoadMaterials.rootedPlant(ground, clear.predecessor(), history.captured(below));
+  }
+
   /// The full accepted record, never a peer's footprint, authorizes the actual predecessor.
   private void verify() {
     var positions = List.copyOf(writes.keySet());
     var own = problem.ownBlocks(positions);
     var builders = problem.builders(positions);
-    var fits = problem.namedBy(new Name("fits"));
-    checkRestoredClearance(fits);
+    checkRestoredClearance();
     verifyClearTransfers();
     for (var entry : writes.entrySet()) {
       var at = entry.getKey();
@@ -603,7 +616,7 @@ final class RoadChanges {
 
   /// Judge the resulting clearance, including an upper layer another keeper has to restore. A
   /// fitted earthwork may take dry ground within the winning road's formation.
-  private void checkRestoredClearance(List<Name> fits) {
+  private void checkRestoredClearance() {
     for (var entry : handover.witnesses().entrySet()) {
       var at = entry.getKey();
       var witness = entry.getValue();
