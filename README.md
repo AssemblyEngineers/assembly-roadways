@@ -508,8 +508,12 @@ side, or leave a solid bank. Capture the outlets too so the check can tell
 which route is shorter.
 The check may stop a safe change if the only competing outlet would have
 to fill a dry waterloggable block first. It needs an open route with both
-faces open at the drop. Keep a solid bank or give the stream a clear
-downhill outlet.
+faces open at the drop. In Minecraft 1.20.1, a dry top slab between two
+sources over a pool can fill before the lane opens. Level-one water in
+the same spot can become a source. Either change can leave the lane as
+the only outlet. The check also rules out a stream if a missing neighbor
+could supply the second source. Keep a solid bank or give the stream a
+clear downhill outlet, such as a contained fall.
 
 If the Engine refuses the forms, check the named cause, the kit blocks and that the
 line fits inside the site at full width. If a block is missing from the capture,

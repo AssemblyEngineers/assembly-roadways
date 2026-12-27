@@ -4356,17 +4356,39 @@ road_type narrow {
             for z in (17, 18, 19):
                 put(capture, (x, 65, z), "dirt")
         put(capture, (20, 65, 19), "polished_andesite_slab", type="top", waterlogged="true")
-        put(capture, (20, 65, 18), "polished_andesite_slab", type="bottom", waterlogged="false")
         put(capture, (20, 64, 18), "water", level="0")
         for x in (19, 21):
             put(capture, (x, 65, 18), "water", level="0")
         for x in (18, 22):
             put(capture, (x, 65, 18), "water", level="1")
             put(capture, (x, 64, 18), "water", level="8")
-        self.save(capture)
-        self.assertIn("Water would flow into this cell", self.solve(stop=True))
-        self.assertEqual(self.payloads("lane"), saved)
+        # A wet top slab or a new source can occupy the outlet before the lane opens.
+        for block, properties in (
+                ("polished_andesite_slab", {"type": "bottom", "waterlogged": "false"}),
+                ("polished_andesite_slab", {"type": "top", "waterlogged": "false"}),
+                ("polished_andesite_slab", {"type": "top", "waterlogged": "true"}),
+                ("water", {"level": "0"}),
+                ("water", {"level": "1"})):
+            with self.subTest(block=block, properties=properties):
+                put(capture, (20, 65, 18), block, **properties)
+                self.save(capture)
+                self.assertIn("Water would flow into this cell", self.solve(stop=True))
+                self.assertEqual(self.payloads("lane"), saved)
 
+        # The contained fall remains open with solid sides and no competing sources.
+        for x in (18, 19, 21, 22):
+            put(capture, (x, 65, 18), "stone")
+        for x in (18, 22):
+            put(capture, (x, 64, 18), "stone")
+        put(capture, (20, 65, 18), "water", level="1")
+        put(capture, (20, 64, 18), "water", level="8")
+        self.save(capture)
+        self.solve()
+        plan = self.plan()
+        clear, = [cell for cell in planned_cells(plan) if cell["at"] == [20, 65, 20]]
+        self.assertEqual(clear["kind"], "clear")
+        self.build(plan)
+        self.assertEqual(read(self.capture(), (20, 65, 20))["block"], "minecraft:air")
 
     def test_a_sponge_must_not_drain_the_water_beside_the_road(self):
         registry = terrain.registry()

@@ -1415,7 +1415,7 @@ final class RoadCheck {
   /// apply to an opening in the dry bank and to a newly exposed face on the wet side.
   private Flow spreadIntoDry(Position at, Position from, BlockState water) {
     var flow = sideFlow(at, from, water);
-    if (flow.enters() && RoadSlope.diverted(from, water, at, this::finished)) {
+    if (flow.enters() && RoadSlope.diverted(from, water, at, this::finished, this::mayFormSource)) {
       return new Flow(false, null);
     }
     return flow;
@@ -1535,6 +1535,13 @@ final class RoadCheck {
       }
     }
     return new Flow(false, unknown);
+  }
+
+  /// A route through a stream must still work after its next tick. Missing evidence can hide
+  /// another source, so it cannot establish a diversion either.
+  private boolean mayFormSource(Position at, BlockState target) {
+    var source = sourceFormation(at, target);
+    return source.enters() || source.missing() != null;
   }
 
   /// Count the known sources and the unknown open sides that could still supply one. An unknown

@@ -1161,7 +1161,52 @@ class RoadCheckTest {
         new BlockState("minecraft:stone_slab", Map.of("waterlogged", "false", "type", "top")));
     stopped("Water would flow", at, "kit");
 
+    // The game wets the top slab and turns level one into a source before the lane opens.
+    capture.put(slab, wetTop);
+    stopped("Water would flow", at, "kit");
+    capture.put(slab, WATER);
+    stopped("Water would flow", at, "kit");
     capture.put(slab, new BlockState("minecraft:water", Map.of("level", "1")));
+    stopped("Water would flow", at, "kit");
+
+    // The measured control has a contained fall below and solid banks on both sides.
+    capture.put(new Position(6, 64, 5), WALL);
+    capture.put(new Position(8, 64, 5), WALL);
+    capture.put(above(slab, -1), new BlockState("minecraft:water", Map.of("level", "8")));
+    passes();
+  }
+
+  @Test
+  void aMissingSideCanHideTheSecondSourceAtAnOutlet() {
+    var at = withdrawal();
+    var outlet = new Position(7, 64, 5);
+    capture.put(new Position(7, 64, 6), WATER);
+    capture.put(outlet, new BlockState("minecraft:water", Map.of("level", "1")));
+    capture.put(above(outlet, -1), WATER);
+    missing = new Position(6, 64, 5);
+    stopped("Water would flow", at, "kit");
+
+    // A falling cell cannot support a new source even with an unknown neighbor.
+    capture.put(above(outlet, -1), new BlockState("minecraft:water", Map.of("level", "8")));
+    passes();
+  }
+
+  @Test
+  void aStreamFurtherAlongTheCompetingRouteCanBecomeASource() {
+    var at = withdrawal();
+    var outlet = new Position(7, 64, 4);
+    capture.put(new Position(7, 64, 6), WATER);
+    capture.put(new Position(7, 64, 5), AIR);
+    capture.put(new Position(7, 63, 5), WALL);
+    capture.put(new Position(6, 64, 5), WALL);
+    capture.put(new Position(8, 64, 5), WALL);
+    capture.put(outlet, new BlockState("minecraft:water", Map.of("level", "2")));
+    capture.put(above(outlet, -1), WATER);
+    capture.put(new Position(6, 64, 4), WATER);
+    capture.put(new Position(8, 64, 4), WATER);
+    stopped("Water would flow", at, "kit");
+
+    capture.put(new Position(8, 64, 4), WALL);
     passes();
   }
 

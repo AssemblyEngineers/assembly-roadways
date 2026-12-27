@@ -3,6 +3,7 @@ package roadways.authoring;
 import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.List;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
@@ -29,16 +30,23 @@ final class RoadSlope {
   private record Step(Position at, int distance) {}
 
   private final Function<Position, BlockState> finished;
+  private final BiPredicate<Position, BlockState> mayFormSource;
 
-  private RoadSlope(Function<Position, BlockState> finished) {
+  private RoadSlope(
+      Function<Position, BlockState> finished, BiPredicate<Position, BlockState> mayFormSource) {
     this.finished = finished;
+    this.mayFormSource = mayFormSource;
   }
 
   /// An unknown cell might shorten the lane route. Only a known alternative strictly shorter than
   /// that best possible route can establish that the water stays out of the lane.
   static boolean diverted(
-      Position from, BlockState water, Position lane, Function<Position, BlockState> finished) {
-    var slope = new RoadSlope(finished);
+      Position from,
+      BlockState water,
+      Position lane,
+      Function<Position, BlockState> finished,
+      BiPredicate<Position, BlockState> mayFormSource) {
+    var slope = new RoadSlope(finished, mayFormSource);
     int shortest = slope.distance(from, lane, true);
     if (shortest == 0) {
       return false;
@@ -65,6 +73,13 @@ final class RoadSlope {
     while (!queue.isEmpty()) {
       var step = queue.remove();
       var current = finished.apply(step.at());
+      // Only a competing route needs proof. An unstable stream can become a source and close
+      // this route, but it can still shorten the lane route before that happens.
+      if (!possible
+          && RoadCheck.waterLevel(current) != null
+          && mayFormSource.test(step.at(), current)) {
+        continue;
+      }
       if (drop(step.at(), current, possible)) {
         return step.distance();
       }
