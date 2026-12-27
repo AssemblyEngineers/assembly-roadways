@@ -5,6 +5,7 @@ import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.authoring.RouteSurface.Column;
 
@@ -185,10 +186,25 @@ record RouteMeasure(
       return new Rejected(at, reason, request.points.size() - 1);
     }
 
-    private void columns() {
+    /// Preserve the railing's station even if a nearby waypoint is on the previous leg.
+    private Set<Position> rails() {
       // RoadGround reserves code 2 for water and code 3 for a tunnel.
       var codes = support.stream().map(code -> code == 2 ? 3 : code).toList();
-      var rails = RoadRailings.exposedRails(deck, request.type, codes);
+      try {
+        return RoadRailings.exposedRails(deck, request.type, codes);
+      } catch (RoadDeck.Refusal refused) {
+        var at = refused.stop().box().min();
+        for (var column : deck.columns()) {
+          if (column.at().x() == at.x() && column.at().z() == at.z()) {
+            throw reject(at, column.station(), refused.getMessage());
+          }
+        }
+        throw refused;
+      }
+    }
+
+    private void columns() {
+      var rails = rails();
       int index = 0;
       for (var column : deck.columns()) {
         if ((index++ & 255) == 0) {
@@ -201,12 +217,11 @@ record RouteMeasure(
         }
         int kind = support.get(column.station());
         long low = at.y();
-        long high = column.top() + request.settings.clearance();
-        if (request.settings.clearance() == 0
-            && !rails.isEmpty()
-            && rails.contains(new Position(at.x(), column.top() + 1, at.z()))) {
-          high++;
+        long top = column.top();
+        if (!rails.isEmpty() && rails.contains(new Position(at.x(), top + 1, at.z()))) {
+          top++;
         }
+        long high = Math.max(top, column.top() + request.settings.clearance());
         if (kind == 0) {
           long pin = at.y() - 1;
           long bearing =
@@ -219,15 +234,15 @@ record RouteMeasure(
             edgeFlags++;
           }
         }
-        check(column, low, high, ground.water() != RouteSurface.NONE);
+        check(column, top, low, high, ground.water() != RouteSurface.NONE);
       }
     }
 
-    private void check(RoadDeck.Column column, long low, long high, boolean wetEdge) {
+    private void check(RoadDeck.Column column, long top, long low, long high, boolean wetEdge) {
       var at = column.at();
       String reason = request.exclusion(at.x(), low, high, at.z());
       if (reason == null) {
-        reason = endpoints.conflict(column);
+        reason = endpoints.conflict(column, top);
       }
       if (reason != null) {
         throw reject(at, column.station(), reason);

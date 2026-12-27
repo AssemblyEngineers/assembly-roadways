@@ -67,19 +67,21 @@ final class RoadRailings {
   /// rims, room and walk checks, with no other roads assumed to open the edges.
   static Set<Position> exposedRails(RoadDeck deck, Element type, List<Integer> support) {
     boolean tunnels = type.has(TUNNEL) && type.choice(TUNNEL) == 1;
-    if (support.stream().noneMatch(code -> needsRail(code, tunnels))) {
+    if (support.stream().allMatch(code -> code == 0)) {
       return Set.of();
     }
-    var geometry = new Rim(deck, Map.of());
     var rails = new HashSet<Position>();
-    for (var column : deck.ownedColumns()) {
-      if (needsRail(support.get(column.station()), tunnels) && geometry.rails(column)) {
-        requireRoom(deck, column);
-        rails.add(above(column));
+    if (support.stream().anyMatch(code -> needsRail(code, tunnels))) {
+      var geometry = new Rim(deck, Map.of());
+      for (var column : deck.ownedColumns()) {
+        if (needsRail(support.get(column.station()), tunnels) && geometry.rails(column)) {
+          requireRoom(deck, column);
+          rails.add(above(column));
+        }
       }
     }
-    if (!rails.isEmpty() && deck.strips().stream().noneMatch(strip -> strip.use() == Use.DRIVE)) {
-      requireWalk(deck, rails);
+    if (deck.strips().stream().noneMatch(strip -> strip.use() == Use.DRIVE)) {
+      requireWalk(deck, rails, true);
     }
     return rails;
   }
@@ -142,6 +144,10 @@ final class RoadRailings {
   /// Consecutive walk strips share a route. A median separates routes, even when the open cells of
   /// one group alone could reach both terminals.
   private static void requireWalk(RoadDeck deck, Set<Position> rails) {
+    requireWalk(deck, rails, false);
+  }
+
+  private static void requireWalk(RoadDeck deck, Set<Position> rails, boolean complete) {
     var groups = new HashMap<Name, Map<Position, Column>>();
     var routes = new ArrayList<Map<Position, Column>>();
     Map<Position, Column> route = null;
@@ -164,6 +170,22 @@ final class RoadRailings {
     }
     var terminals = deck.terminals();
     for (var open : routes) {
+      if (complete && !open.isEmpty()) {
+        var surfaces = new LinkedHashMap<Position, RoadCheck.WalkingSurface>();
+        for (var entry : open.entrySet()) {
+          var column = entry.getValue();
+          var at = column.at();
+          var top = new Position(at.x(), column.top(), at.z());
+          surfaces.put(entry.getKey(), RoadCheck.WalkingSurface.pending(top));
+        }
+        var gap = RoadLanes.disconnectedWalk(surfaces, ignored -> false, () -> false);
+        if (gap != null) {
+          throw new Refusal(
+              new StopSubject(deck.name(), new Name("width")),
+              gap,
+              "The hanging walk is disconnected. Adjust the strip heights or widen the path.");
+        }
+      }
       if (!reachesEnd(open, terminals)) {
         throw new Refusal(
             new StopSubject(deck.name(), new Name("width")),

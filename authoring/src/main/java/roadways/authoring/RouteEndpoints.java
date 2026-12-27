@@ -82,7 +82,7 @@ final class RouteEndpoints {
   }
 
   /// Check every shared column, including the outer edges of a slanted approach.
-  String conflict(RoadDeck.Column column) {
+  String conflict(RoadDeck.Column column, long proposedTop) {
     var at = column.at();
     var key = GroundWire.column(at);
     for (var deck : roads.values()) {
@@ -90,10 +90,14 @@ final class RouteEndpoints {
       if (other == null || Math.abs(at.y() - other.y()) <= 1) {
         continue;
       }
-      long top = at.y() < other.y() ? column.top() : deck.tops.getOrDefault(key, other.y());
+      long top = at.y() < other.y() ? proposedTop : deck.tops.getOrDefault(key, other.y());
       long high = Math.max(at.y(), other.y());
       if (high - top <= request.settings.clearance()) {
-        return "the deck lacks clearance at road " + deck.name.text();
+        long needed = top + request.settings.clearance() + 1;
+        return "the deck lacks clearance at road "
+            + deck.name.text()
+            + ". The upper road needs a height of at least "
+            + needed;
       }
     }
     return null;

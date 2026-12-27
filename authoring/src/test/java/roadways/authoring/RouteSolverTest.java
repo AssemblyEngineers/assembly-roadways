@@ -66,6 +66,61 @@ class RouteSolverTest {
   }
 
   @Test
+  void eachHangingWalkGroupMustConnectEvenWithoutTunnelRails() {
+    site.members.put("width", 5L);
+    site.height = (x, z) -> 60;
+    site.water = (x, z) -> 63;
+    var left = RoadMembers.strip("left", 2, 2);
+    var raised =
+        RoadMembers.strip(
+            java.util.Map.of(
+                "name",
+                new Name("right"),
+                "use",
+                2,
+                "width",
+                3L,
+                "up",
+                3L,
+                "paint",
+                new Name("stone")));
+    site.type = RoadMembers.type(left, raised);
+    var bridge = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(bridge.summary().contains("disconnected"), bridge.summary());
+    site.water = (x, z) -> -64;
+    site.height = (x, z) -> 90;
+    var tunnel = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(tunnel.summary().contains("disconnected"), tunnel.summary());
+
+    site.type = RoadMembers.type(left, RoadMembers.strip("right", 2, 3));
+    assertInstanceOf(Solution.class, site.solve());
+    site.water = (x, z) -> 63;
+    site.height = (x, z) -> 60;
+    assertInstanceOf(Solution.class, site.solve());
+  }
+
+  @Test
+  void aRailingFailureNamesTheDestinationOfTheSecondLeg() {
+    site.members.put("width", 1L);
+    site.members.put(
+        "through",
+        List.of(new Position(0, 65, 0), new Position(112, 65, 0), new Position(224, 65, 0)));
+    site.type =
+        RoadMembers.type(
+            java.util.Map.of(
+                "max_grade",
+                new Rational(0, 1),
+                "strips",
+                List.of(RoadMembers.remainder("path", 2))));
+    site.height = (x, z) -> x == 120 ? 60 : 64;
+    site.water = (x, z) -> x == 120 ? 63 : -64;
+    var result = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(result.summary().contains("Point 3"), result.summary());
+    assertTrue(result.summary().contains("railings"), result.summary());
+    assertEquals(2, result.stops().getFirst().subject().orElseThrow().row().orElseThrow());
+  }
+
+  @Test
   void buriedWaterInTheSecondLegNamesItsDestination() {
     site.type = RouteFixture.type(6, new Rational(0, 1));
     site.height = (x, z) -> 90;
@@ -175,6 +230,25 @@ class RouteSolverTest {
     assertTrue(result.storeFiles().isEmpty());
     assertTrue(site.progress.size() > 2);
     assertEquals(result.data(), assertInstanceOf(Solution.class, site.solve()).data());
+  }
+
+  @Test
+  void aChosenRoadThatBecomesUnavailableNeedsAnotherDecision() {
+    site.type = RouteFixture.type(6, new Rational(0, 1));
+    site.height = (x, z) -> x >= 84 && x <= 140 && Math.abs(z) < 36 ? 90 : 64;
+    site.members.put("choice", 1);
+    var original = assertInstanceOf(Solution.class, site.solve());
+    site.members.put("solved", original.data());
+    site.changed.put(
+        new Position(112, 65, 0),
+        new org.assemblyengine.extension.api.space.BlockState(
+            "minecraft:water", java.util.Map.of()));
+
+    var stopped = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(stopped.summary().contains("chosen line is unavailable"), stopped.summary());
+    assertTrue(stopped.summary().contains("available road"));
+    site.members.remove("choice");
+    assertInstanceOf(Solution.class, site.solve());
   }
 
   @Test

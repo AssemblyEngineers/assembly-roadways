@@ -153,7 +153,11 @@ two blocks above water and the outer columns above water.
 Check the actual deck, pin and clearance for water and waterlogging
 even when a rock layer hides a wet cell below the surface. Verify that the
 walk reaches every required x, y, z in order. Reject a bridge wider than 33 blocks.
-Apply the road's exposed railing and walking checks. A hanging edge needs
+Apply the road's exposed railing and walking checks. Include the railing
+in the height of the lower deck at a crossing. On a hanging road with no
+drive strip, all usable cells of each adjacent group of walk strips must
+connect to one another and reach both ends, even in an unrailed tunnel.
+A hanging edge needs
 room for the rail and a usable travel surface. Tunnels use the type's
 `tunnel_railings` setting. A narrow path can still stand on dry ground.
 Keep the widest passing radius for each fit. Compare the two fits with

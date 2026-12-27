@@ -33,10 +33,10 @@ class Routes(unittest.TestCase):
         registry, snapshot = save_capture(self.site, terrain.registry(), self.capture)
         self.inputs = ("--registry", registry, "--snapshot", snapshot)
 
-    def solve(self, extra="", stopped=False):
+    def solve(self, extra="", stopped=False, line="[[16, 65, 96], [240, 65, 96]]",
+              road_type="std_street", width=13):
         self.design.write_text(
-            "route valley { through = [[16, 65, 96], [240, 65, 96]] "
-            f"type = std_street width = 13 {extra} }}\n")
+            f"route valley {{ through = {line} type = {road_type} width = {width} {extra} }}\n")
         event = run(self.ae, self.site, "solve", "valley", "--component", "roadways",
                     "--solver", "route", *self.inputs, expect=int(stopped))[-1]
         result = event["result"]
@@ -94,6 +94,28 @@ class Routes(unittest.TestCase):
         report = self.solve("choice = follow_ground end_road = west", stopped=True)
         self.assertIn("does not meet road west", report["summary"])
         self.assertEqual(saved, self.solution.read_bytes())
+
+    def test_the_lower_road_needs_room_for_its_tunnel_rail(self):
+        self.capture["chunks"] = [
+            terrain.chunk(*chunk["chunk"], lambda x, z: (64, None))
+            for chunk in self.capture["chunks"]
+        ]
+        self.save()
+        (self.site / "upper.ae").write_text(
+            "settings roadways { max_cut = 0 }\n"
+            "road upper { line = [[16, 65, 12], [16, 65, 128]] width = 7 type = std_lane }\n"
+            "road_type lower { max_grade = 0 tunnel_railings = yes strips = ["
+            "{ name = left use = edge width = 1 paint = edge }, "
+            "{ name = lane use = drive paint = asphalt }, "
+            "{ name = right use = edge width = 1 paint = edge }] }\n")
+        event = run(self.ae, self.site, "solve", "upper", "--component", "roadways",
+                    "--solver", "road", *self.inputs)[-1]
+        accept(self.site, event["result"], "upper", ROAD_MEMBERS, store=ROAD_STORE)
+        report = self.solve("start_road = upper", stopped=True,
+                            line="[[16, 60, 96], [240, 60, 96]]", road_type="lower", width=7)
+        self.assertIn("clearance at road upper", report["summary"])
+        self.assertIn("height of at least 66", report["summary"])
+        self.assertFalse(self.solution.exists())
 
     def test_missing_ground_stops_the_search(self):
         chunk = next(c for c in self.capture["chunks"] if c["chunk"] == [8, 6])

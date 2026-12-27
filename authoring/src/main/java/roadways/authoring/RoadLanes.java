@@ -419,7 +419,7 @@ final class RoadLanes {
   }
 
   /// Each group needs one connected component, including all of its usable pockets.
-  private static Position disconnectedWalk(
+  static Position disconnectedWalk(
       Map<Position, RoadCheck.WalkingSurface> open,
       Predicate<Position> lost,
       BooleanSupplier cancelled) {
