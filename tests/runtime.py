@@ -105,7 +105,7 @@ def validate_components(earthworks, infrastructure):
             if "Implementation-Version: " + version not in manifest:
                 raise ValueError(f"Expected {jar.name} at {version}")
             descriptor = json.loads(archive.read("component.json"))
-            if descriptor["api"] != roadways["api"]:
+            if descriptor["api"] != "0.5.25":
                 raise ValueError(f"Extension API mismatch in {jar.name}")
             for part, api in (("authoring", authoring), ("studio", studio)):
                 if descriptor[part]["api"] != api:

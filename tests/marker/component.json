@@ -1,6 +1,6 @@
 {
   "id": "roadways_fixture",
-  "api": "0.5.25",
+  "api": "0.5.26",
   "entry": "fixture.marker.Markers",
   "exports": [],
   "requires": ["roadways"],

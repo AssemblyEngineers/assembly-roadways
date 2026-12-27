@@ -80,7 +80,7 @@ allprojects {
 
 apply from: 'gradle/java-quality.gradle'
 
-ext.extensionApi = 'org.assemblyengine:extension-api:0.5.25'
+ext.extensionApi = 'org.assemblyengine:extension-api:0.5.26'
 ext.authoringApi = 'org.assemblyengine:authoring-api:0.2.11'
 ext.studioApi = 'org.assemblyengine:studio-api:2.2.1'
 ext.studioTestkit = 'org.assemblyengine:studio-testkit:2.2.1'
