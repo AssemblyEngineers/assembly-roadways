@@ -123,9 +123,8 @@ final class RoadChanges {
     }
   }
 
-  /// A road must have room for all its layers and the space above them. A built obstruction in that
-  /// space cannot be cut away by an earthwork. The road's own old layer can be retired.
-  private void findRoom(int clearance) {
+  /// Include the occupied layers, the railing above a finished step and the requested clearance.
+  private void collectRoom(int clearance) {
     for (var column : placement.columns()) {
       Position at = column.at();
       long top = placement.formationTop(column);
@@ -137,6 +136,11 @@ final class RoadChanges {
         room.add(new Position(at.x(), y, at.z()));
       }
     }
+  }
+
+  /// A built obstruction cannot be cut away by an earthwork. The road's own old layer can retire.
+  private void findRoom(int clearance) {
+    collectRoom(clearance);
     for (Position at : room) {
       BlockState current = history.captured(at);
       String original = full.originalBlock(at);
