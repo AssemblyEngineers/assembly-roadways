@@ -2487,6 +2487,32 @@ class RoadCheckTest {
   }
 
   @Test
+  void onlyAnIndexedStoneBankWithItsOriginalOverhangMayUseHeldAir() {
+    report("road");
+    strips = List.of(strip("bank", 1, 0));
+    var stone = block("stone");
+    parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", stone));
+    var above = above(MIDDLE, 1);
+    capture.put(MIDDLE, stone);
+    capture.put(above, stone);
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            targetName, targetName, AIR, stone, AIR, null, null, null, null, false));
+    claims = List.of(claim(MIDDLE, AIR, Formation.Holding.HELD));
+    savedSoils.put(above, stone);
+    stopped("covers the road", above, "type");
+
+    own = Set.of(MIDDLE);
+    passes();
+    savedSoils.put(above, AIR);
+    stopped("covers the road", above, "type");
+    savedSoils.put(above, stone);
+    capture.put(above, block("dirt"));
+    stopped("covers the road", above, "type");
+  }
+
+  @Test
   void aFreshClearAboveUntouchedSoilNeedsTheExactPlantGuardAndAPinForBothLayers() {
     report("road");
     strips = List.of(strip("bank", 1, 0));

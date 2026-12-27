@@ -406,10 +406,33 @@ final class RoadChanges {
   /// Leave a plant on untouched soil above a border. The finished deck check still requires a cut
   /// if that soil covers the strip or blocks a travel surface.
   private boolean leavesRootedPlant(VegetationClearing.Clear clear, Position below) {
-    return fits.isEmpty()
-        && !handover.witnesses().containsKey(clear.cell())
-        && room.contains(below)
-        && RoadMaterials.rootedPlant(ground, clear.predecessor(), history.captured(below));
+    if (!fits.isEmpty()
+        || handover.witnesses().containsKey(clear.cell())
+        || !room.contains(below)) {
+      return false;
+    }
+    var plant = clear.predecessor();
+    if (!plant.property("half", "").isEmpty()) {
+      var lower = plant.property("half", "").equals("upper") ? below : clear.cell();
+      return leavesRootedPair(lower);
+    }
+    return RoadMaterials.rootedPlant(ground, plant, history.captured(below));
+  }
+
+  /// Both halves must be standing over untouched soil, with neither half nor the soil taken by the
+  /// deck. Check the same three positions whichever half Earthworks visits first.
+  private boolean leavesRootedPair(Position lower) {
+    var upper = new Position(lower.x(), lower.y() + 1, lower.z());
+    var soil = new Position(lower.x(), lower.y() - 1, lower.z());
+    return room.contains(soil)
+        && upper.y() <= problem.bounds().max().y()
+        && !targets.containsKey(soil)
+        && !targets.containsKey(lower)
+        && !targets.containsKey(upper)
+        && !handover.witnesses().containsKey(lower)
+        && !handover.witnesses().containsKey(upper)
+        && ground.kindOf(history.captured(soil)) == NaturalGround.Kind.SOIL
+        && RoadHandover.plantPair(history.captured(upper), history.captured(lower));
   }
 
   /// The full accepted record, never a peer's footprint, authorizes the actual predecessor.

@@ -1408,7 +1408,7 @@ class Roads(unittest.TestCase):
         for y in range(70, 74):
             self.assertEqual(cells[28, y, 42]["kind"], "clear")
 
-    def test_a_custom_walk_checks_above_its_raised_marking_but_not_the_bank(self):
+    def towpath(self, extra=""):
         (self.site / "towpath.ae").write_text("""road_type towpath {
   strips = [
     { name = bank use = edge width = 1 up = 1 paint = planter },
@@ -1417,11 +1417,15 @@ class Roads(unittest.TestCase):
   lines = [{ on_strip = path at = 1/2 paint = line }]
 }
 """)
-        self.road([[12, 65, 20], [35, 65, 20]], 3, "towpath")
+        self.road([[12, 65, 20], [35, 65, 20]], 3, "towpath", extra=extra)
         capture = self.capture()
         put(capture, (20, 67, 19), "stone")
         put(capture, (20, 71, 21), "stone")
         self.save(capture)
+        return capture
+
+    def test_a_custom_walk_checks_above_its_raised_marking_but_not_the_bank(self):
+        capture = self.towpath()
         self.solve()
         cells = {tuple(c["at"]): c for c in planned_cells(self.plan())}
         self.assertEqual(cells[20, 66, 21]["to"]["block"], "minecraft:white_concrete")
@@ -1429,6 +1433,22 @@ class Roads(unittest.TestCase):
         put(capture, (20, 70, 21), "stone")
         self.save(capture)
         self.assertIn("blocks the walk within clear_over_road", self.solve(stop=True))
+
+    def test_stone_bank_under_an_isolated_block_settles_after_apply(self):
+        kit = self.site / "data/kits/bank.aekit"
+        kit.parent.mkdir(parents=True)
+        kit.write_text((Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit")
+                       .read_text().replace("minecraft:green_concrete", "minecraft:stone"))
+        self.towpath('kit = "kits/bank.aekit"')
+        self.solve()
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), (20, 66, 19))["block"], "minecraft:stone")
+        self.solve()
+        self.settled(["lane"])
+        changed = self.capture()
+        put(changed, (20, 67, 19), "dirt")
+        self.save(changed)
+        self.assertIn("minecraft:dirt covers the road at (20, 67, 19)", self.solve(stop=True))
 
     def test_log_deck_beside_a_tree(self):
         kit = self.site / "data/kits/logs.aekit"
@@ -2940,6 +2960,26 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.road([], extra="remove = yes")
         self.solve()
         self.build(self.plan())
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
+    def test_tall_grass_over_a_gap_above_the_curb_keeps_both_halves(self):
+        original = self.capture()
+        put(original, (36, 66, 35), "grass_block", snowy="false")
+        put(original, (36, 67, 35), "tall_grass", half="lower")
+        put(original, (36, 68, 35), "tall_grass", half="upper")
+        self.save(original)
+        for z, removed in [(40, False), (56, False), (40, False), (40, True)]:
+            self.road([[16, 64, z], [44, 64, z]], 15, "std_street",
+                      extra="remove = yes" if removed else "")
+            self.solve()
+            cells, claims = handover(self.payloads("lane")[0], allow_removed=removed)
+            for y in (67, 68):
+                self.assertIsNone(cells.get((36, y, 35)))
+                self.assertIsNone(claims.get((36, y, 35)))
+            self.build(self.plan())
+            current = self.capture()
+            for y in (66, 67, 68):
+                self.assertEqual(read(current, (36, y, 35)), read(original, (36, y, 35)))
         self.assertEqual(self.capture()["chunks"], original["chunks"])
 
     def test_a_fitted_curb_cut_returns_grass_and_a_flower_after_each_move(self):

@@ -189,7 +189,7 @@ final class RoadCheck {
         return new Result(List.of(failure), false);
       }
     }
-    check.surfaces(lanes, election, junction, cancelled);
+    check.surfaces(lanes, meeting, election, junction, cancelled);
     check.changes(declaredWaterChanges, junction);
     check.rootedClears(meeting, election);
     return new Result(List.copyOf(check.stops), check.requiresCut);
@@ -198,14 +198,18 @@ final class RoadCheck {
   /// A junction checks the opened strips as well as travel. An ordinary road checks the full travel
   /// clearance and the soil directly covering a border separately.
   private void surfaces(
-      RoadLanes lanes, MeetingCheck election, JunctionDetail junction, BooleanSupplier cancelled) {
+      RoadLanes lanes,
+      RoadMeeting meeting,
+      MeetingCheck election,
+      JunctionDetail junction,
+      BooleanSupplier cancelled) {
     if (junction != null) {
       clearance(election.clearanceTops(), lanes, "junction travel surface", election, cancelled);
       return;
     }
     travel(lanes, election, cancelled);
     if (election != null && stops.isEmpty()) {
-      buriedStrips(election, cancelled);
+      buriedStrips(meeting, election, cancelled);
     }
   }
 
@@ -563,7 +567,7 @@ final class RoadCheck {
 
   /// A curb or a walk beside a drive can carry decoration. A rise through its finished top still
   /// buries the strip and needs a cut, even if there is no plant on that ground.
-  private void buriedStrips(MeetingCheck election, BooleanSupplier cancelled) {
+  private void buriedStrips(RoadMeeting meeting, MeetingCheck election, BooleanSupplier cancelled) {
     for (var entry : election.borderTops().entrySet()) {
       var top = entry.getKey();
       var at = new Position(top.x(), top.y() + 1, top.z());
@@ -586,7 +590,7 @@ final class RoadCheck {
       if (original == null) {
         return;
       }
-      if (!dryGround(original)) {
+      if (!dryGround(original) || isolatedOverBank(meeting, top, original, at, state)) {
         continue;
       }
       if (!pinsClearance(at, entry.getValue()) || !fittedCut(at, state, cell)) {
@@ -601,6 +605,25 @@ final class RoadCheck {
       }
       requiresCut = true;
     }
+  }
+
+  /// A stone deck can look like ground after apply. Require the indexed placement, its matching
+  /// held air and the same isolated block above it in the original column.
+  private boolean isolatedOverBank(
+      RoadMeeting meeting, Position top, BlockState before, Position above, BlockState state) {
+    var witness = meeting.witnesses().get(top);
+    var claim = claimAt(top);
+    return witness != null
+        && !witness.retired()
+        && problem.element().name().equals(witness.writer())
+        && before.equals(witness.target())
+        && claim != null
+        && claim.holding() == Formation.Holding.HELD
+        && air(claim.original())
+        && claim.original().equals(witness.original())
+        && state.equals(meeting.savedSoil().apply(above))
+        && problem.ownBlocks(List.of(top)).contains(top)
+        && !problem.builders(List.of(top)).containsKey(top);
   }
 
   /// A clear wins over the capture. Where the road leaves a cell alone, what stands there stays.
