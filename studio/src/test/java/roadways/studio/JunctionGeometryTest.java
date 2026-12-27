@@ -1,0 +1,78 @@
+package roadways.studio;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Optional;
+import org.assemblyengine.studio.api.Controls.Coordinate;
+import org.junit.jupiter.api.Test;
+
+/// Check the crossing suggestion separately from the worker's accepted core.
+class JunctionGeometryTest {
+  private static RoadLine line(String name, String points) {
+    var block = Design.blocks("road " + name + " { line = [" + points + "] }").getFirst();
+    return RoadLine.of(block).orElseThrow();
+  }
+
+  @Test
+  void countsSharedEndpointsOnceAndChecksEveryPickedRoad() throws Exception {
+    var west = line("west", "[-10, 5, 0], [0, 5, 0], [10, 5, 0]");
+    var south = line("south", "[0, 5, 10], [0, 5, 0]");
+    var bend = line("bend", "[6, 5, 6], [-6, 5, -6]");
+    var offset = line("offset", "[2, 5, -10], [2, 5, 10]");
+    assertEquals(
+        Optional.of(new Coordinate(0, 5, 0)), RoadLine.crossing(List.of(west, south, bend)));
+    assertTrue(RoadLine.crossing(List.of(west, south, offset)).isEmpty());
+    assertTrue(RoadLine.crossing(List.of(west)).isEmpty());
+  }
+
+  @Test
+  void infersAnObliqueCrossingAndLeavesAmbiguityForTheBuilder() throws Exception {
+    var west = line("west", "[-10, 5, 0], [10, 5, 0]");
+    var diagonal = line("diagonal", "[10, 5, -5], [-6, 5, 5]");
+    var two = line("two", "[-6, 5, -6], [0, 5, 6], [6, 5, -6]");
+    var overlap = line("overlap", "[-4, 5, 0], [4, 5, 0]");
+    var overpass = line("overpass", "[0, 12, 10], [0, 12, -10]");
+    assertEquals(Optional.of(new Coordinate(2, 5, 0)), RoadLine.crossing(List.of(west, diagonal)));
+    for (var other : List.of(two, overlap, overpass)) {
+      assertTrue(RoadLine.crossing(List.of(west, other)).isEmpty());
+    }
+  }
+
+  private static byte[] file(int version, String name) throws Exception {
+    var path = Path.of("../docs/fixtures/v" + version + "/junction/" + name + ".hex");
+    var payload = HexFormat.of().parseHex(Files.readString(path).replaceAll("\\s+", ""));
+    var file = ByteBuffer.allocate(13 + payload.length);
+    file.put("AEJOBDAT".getBytes(StandardCharsets.US_ASCII));
+    file.put((byte) 1).putInt(0).put(payload);
+    return file.array();
+  }
+
+  @Test
+  void readsBothAcceptedCoreVersionsAndChecksTheRoadsAndWithdrawal() throws Exception {
+    for (int version : List.of(1, 2)) {
+      var bytes = file(version, "solved");
+      var roads = List.of("west");
+      assertEquals(
+          new JunctionArms(new Coordinate(0, 0, 0), 1),
+          JunctionArms.core(bytes, "meeting", roads, false));
+      assertNull(JunctionArms.core(file(version, "removed"), "meeting", roads, true));
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> JunctionArms.core(bytes, "meeting", List.of("east"), false));
+      assertThrows(
+          IllegalArgumentException.class, () -> JunctionArms.core(bytes, "meeting", roads, true));
+      bytes[bytes.length - 1] ^= 1;
+      assertThrows(
+          IllegalArgumentException.class, () -> JunctionArms.core(bytes, "meeting", roads, false));
+    }
+  }
+}

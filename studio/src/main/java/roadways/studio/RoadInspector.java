@@ -15,6 +15,7 @@ import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
 import javax.swing.text.View;
 import org.assemblyengine.studio.api.Contributions.Picture;
+import org.assemblyengine.studio.api.Contributions.SolveStanding;
 import org.assemblyengine.studio.api.Jobs;
 import org.assemblyengine.studio.api.StudioContext;
 import org.assemblyengine.studio.api.Tokens;
@@ -29,6 +30,8 @@ final class RoadInspector extends JPanel {
   private final Tokens tokens;
   private final RoadSolves solves;
   private RoadSelection road;
+  private JunctionSelection junction;
+  private RoadTypes types;
   private TypeEditor editor;
   private int page;
   private String notice;
@@ -43,12 +46,22 @@ final class RoadInspector extends JPanel {
   }
 
   void showRoad(RoadSelection selected, RoadTypes types) {
+    junction = null;
     if (road == null || selected == null || !road.name().equals(selected.name())) {
       page = 0;
       notice = null;
     }
     if (editor != null && !editor.rebase(selected, types)) editor = null;
     road = selected;
+    refresh();
+  }
+
+  void showJunction(JunctionSelection selected, RoadTypes types) {
+    if (junction == null || !junction.name().equals(selected.name())) page = 0;
+    this.types = types;
+    junction = selected;
+    road = null;
+    editor = null;
     refresh();
   }
 
@@ -89,7 +102,8 @@ final class RoadInspector extends JPanel {
 
   void refresh() {
     removeAll();
-    setVisible(road != null);
+    setVisible(road != null || junction != null);
+    if (junction != null) showMeeting();
     if (road != null) {
       surface();
       if (editor != null) {
@@ -101,6 +115,45 @@ final class RoadInspector extends JPanel {
     }
     revalidate();
     repaint();
+  }
+
+  private void showMeeting() {
+    line("Junction · " + junction.type(), "text-primary");
+    types.picture(junction.type()).ifPresent(art -> addRow(new Diagram(art, tokens)));
+    var at = junction.at();
+    line("Meeting point " + at.x() + ", " + at.y() + ", " + at.z(), "text-secondary");
+    if (junction.removed()) {
+      line(RoadEdits.instructions(junction), "warning-text");
+    } else {
+      line(junction.preview() ? "Arms · Design preview" : "Arms", "text-primary");
+      var arms = junction.arms();
+      if (arms.isEmpty()) line("Check the meeting point and roads.", "warning-text");
+      else showArms(arms);
+    }
+    for (var finding : context.findings().current(junction.name())) {
+      if (!finding.pendingSolve()) line(finding.message(), "warning-text");
+    }
+    boolean reported = reports(junction.name());
+    if (junction.state() == SolveState.INVALID) {
+      line("The saved junction is damaged or unreadable. Solve again.", "warning-text");
+    } else if (!reported) {
+      var standing = solves.standing(junction);
+      String status =
+          standing == SolveStanding.STOPPED
+              ? "Solve stopped. Run Solve again to see the reason."
+              : standing.label();
+      line(status, "text-secondary");
+    }
+  }
+
+  /// Keep the section short for meetings with many arms.
+  private void showArms(List<String> arms) {
+    page = Math.min(page, (arms.size() - 1) / PAGE);
+    int first = page * PAGE;
+    int last = Math.min(arms.size(), first + PAGE);
+    for (String arm : arms.subList(first, last)) line(arm, "text-secondary");
+    if (first > 0) button("Previous arms", () -> changePage(-1));
+    if (last < arms.size()) button("Next arms", () -> changePage(1));
   }
 
   private void surface() {
@@ -122,21 +175,26 @@ final class RoadInspector extends JPanel {
     line(label, "text-secondary");
   }
 
-  private void outcome() {
-    var stops = solves.stops(road.name());
+  private boolean reports(String name) {
+    var stops = solves.stops(name);
     for (var stop : stops) {
       line(stop.reason(), "warning-text");
       button("Show stop", () -> frame(stop.box()));
     }
-    String failure = solves.failure(road.name());
+    String failure = solves.failure(name);
     if (failure != null) line(failure, "warning-text");
+    return !stops.isEmpty() || failure != null;
+  }
+
+  private void outcome() {
+    boolean reported = reports(road.name());
     if (road.state() == SolveState.INVALID) {
       line(
           "The saved road is damaged or unreadable. Solve again or restore its matching solution and ground record.",
           "warning-text");
     } else if (road.saved() != null) {
       saved(road.saved());
-    } else if (stops.isEmpty() && failure == null) {
+    } else if (!reported) {
       line(solves.standing(road).label(), "text-secondary");
     }
   }
@@ -296,23 +354,35 @@ final class RoadInspector extends JPanel {
     @Override
     protected void paintComponent(Graphics graphics) {
       super.paintComponent(graphics);
-      var canvas = (Graphics2D) graphics.create();
+      int width =
+          picture.width() == picture.height() ? Math.min(getWidth(), getHeight()) : getWidth();
+      var canvas = graphics.create((getWidth() - width) / 2, 0, width, getHeight());
       try {
-        for (var stroke : picture.strokes()) {
-          var path = new Path2D.Double();
-          for (var point : stroke.points()) {
-            double x = point.x() * getWidth() / picture.width();
-            double y = getHeight() - point.y() * getHeight() / picture.height();
-            if (path.getCurrentPoint() == null) path.moveTo(x, y);
-            else path.lineTo(x, y);
-          }
-          canvas.setColor(tokens.color(stroke.colorToken()));
-          if (stroke.filled()) canvas.fill(path);
-          else canvas.draw(path);
-        }
+        draw(canvas, picture, tokens, width, getHeight());
       } finally {
         canvas.dispose();
       }
+    }
+  }
+
+  /// Draw the artwork supplied to Studio at the size of the current Inspector or type tile.
+  static void draw(Graphics graphics, Picture picture, Tokens tokens, int width, int height) {
+    var canvas = (Graphics2D) graphics.create();
+    try {
+      for (var stroke : picture.strokes()) {
+        var path = new Path2D.Double();
+        for (var point : stroke.points()) {
+          double x = point.x() * width / picture.width();
+          double y = height - point.y() * height / picture.height();
+          if (path.getCurrentPoint() == null) path.moveTo(x, y);
+          else path.lineTo(x, y);
+        }
+        canvas.setColor(tokens.color(stroke.colorToken()));
+        if (stroke.filled()) canvas.fill(path);
+        else canvas.draw(path);
+      }
+    } finally {
+      canvas.dispose();
     }
   }
 }

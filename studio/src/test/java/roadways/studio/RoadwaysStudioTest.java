@@ -110,11 +110,12 @@ class RoadwaysStudioTest {
     SwingUtilities.invokeAndWait(action);
   }
 
+  /// A second design change during a scan can schedule a new catalog before reading the selection.
   private void settle() throws Exception {
-    context.runBackgroundTasks();
-    onUi(() -> {});
-    context.runBackgroundTasks();
-    onUi(() -> {});
+    for (int batch = 0; batch < 3; batch++) {
+      context.runBackgroundTasks();
+      onUi(() -> {});
+    }
   }
 
   private void select(Workspace.SolveState state) throws Exception {
@@ -127,7 +128,7 @@ class RoadwaysStudioTest {
   void offersTheCommandsAndRunsTheSelectedKitAndSolvers() throws Exception {
     onUi(() -> {
       assertEquals(
-          List.of("street-grid", "type", "kit", "solve", "solve-stale"),
+          List.of("junction", "street-grid", "type", "take-out", "kit", "solve", "solve-stale"),
           context.actions().stream().map(Contributions.Action::id).toList());
       assertTrue(context.actionUnavailableReason("solve").isPresent());
       assertTrue(context.pictures("road", "type"));

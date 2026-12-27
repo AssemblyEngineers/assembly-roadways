@@ -10,7 +10,7 @@ import org.assemblyengine.studio.api.Jobs;
 import org.assemblyengine.studio.api.Registration;
 import org.assemblyengine.studio.api.Workspace.SolveState;
 
-/// One road solve at a time. The host owns the preview and review. Keep its data handle alive
+/// One Roadways solve at a time. The host owns the preview and review. Keep its data handle alive
 /// through the decision. Studio reports whether each retained stop still applies.
 final class RoadSolves implements Registration {
   private record Summary(String fingerprint, String text) {}
@@ -18,9 +18,8 @@ final class RoadSolves implements Registration {
   /// A missing member state means Studio has yet to report it. Only an explicit ABSENT observation
   /// establishes that an incoming file is new.
   private record SavedVersion(SolveState state, String fingerprint) {
-    static SavedVersion of(RoadSelection road) {
-      return new SavedVersion(
-          road.state(), road.saved() == null ? null : road.saved().fingerprint());
+    static SavedVersion of(SolveTarget road) {
+      return new SavedVersion(road.state(), road.fingerprint());
     }
 
     boolean known() {
@@ -52,10 +51,10 @@ final class RoadSolves implements Registration {
     return !pending.isEmpty();
   }
 
-  void start(RoadSelection road) {
+  void start(SolveTarget road) {
     if (busy()) return;
     String name = road.name();
-    var job = jobs.start(Jobs.Request.forElement("road", name, true));
+    var job = jobs.start(Jobs.Request.forElement(road.kind(), name, true));
     target = name;
     active = job;
     previous = SavedVersion.of(road);
@@ -165,7 +164,7 @@ final class RoadSolves implements Registration {
 
   /// Batch solves expose no job handle. A different accepted current envelope supersedes the
   /// failure. The old solution can still be current after a failed retry or a cancelled preview.
-  void observed(RoadSelection road) {
+  void observed(SolveTarget road) {
     if (road == null) return;
     var version = SavedVersion.of(road);
     if (!version.known()) return;
@@ -186,7 +185,7 @@ final class RoadSolves implements Registration {
     return failure == null ? null : failure.message();
   }
 
-  SolveStanding standing(RoadSelection road) {
+  SolveStanding standing(SolveTarget road) {
     String name = road.name();
     if (active != null && name.equals(target)) return SolveStanding.SOLVING;
     if (failure(name) != null) return SolveStanding.FAILED;

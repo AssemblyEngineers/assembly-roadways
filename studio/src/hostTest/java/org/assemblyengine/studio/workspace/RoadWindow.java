@@ -28,6 +28,7 @@ import org.assemblyengine.studio.ui.DialogScaffold;
 /// The installed Studio workspace, on an isolated fixture with its own preferences and capture.
 final class RoadWindow implements AutoCloseable {
   final Path site;
+  final DemoSite model;
   final WorkspaceView view;
   final List<String> modules = new ArrayList<>();
   DialogScaffold question;
@@ -44,10 +45,32 @@ final class RoadWindow implements AutoCloseable {
     return new RoadWindow(temporary, theme, false, true);
   }
 
+  /// Use the same offline capture as the grid test and the four-arm streets in the ring proof.
+  static RoadWindow junction(Path temporary, Theme theme) throws Exception {
+    var site = temporary.resolve("site");
+    install(site, true);
+    Files.writeString(
+        site.resolve("roads.ae"),
+        """
+        road west {
+          line = [[8, 65, 48], [88, 65, 48]]
+          width = 13
+          type = std_street
+        }
+
+        road north {
+          line = [[48, 65, 8], [48, 65, 88]]
+          width = 13
+          type = std_street
+        }
+        """);
+    return new RoadWindow(temporary, theme, true, true);
+  }
+
   private RoadWindow(Path temporary, Theme theme, boolean reopen, boolean grid) throws Exception {
     site = temporary.resolve("site");
     if (!reopen) install(site, grid);
-    var model = DemoSite.openLocal(site);
+    model = DemoSite.openLocal(site);
     var preferences =
         new StudioPreferences(
             temporary.resolve(

@@ -21,7 +21,18 @@ record RoadSelection(
     RoadTypes.Source type,
     Surface surface,
     SolveState state,
-    Saved saved) {
+    Saved saved)
+    implements SolveTarget {
+  @Override
+  public String kind() {
+    return "road";
+  }
+
+  @Override
+  public String fingerprint() {
+    return saved == null ? null : saved.fingerprint();
+  }
+
   /// Only display-ready values cross to the Inspector. Keep a usable type reference when a
   /// different field is malformed so that the builder can still open and repair the type.
   record Surface(

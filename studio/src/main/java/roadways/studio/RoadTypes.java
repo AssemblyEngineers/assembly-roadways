@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 import org.assemblyengine.studio.api.Contributions;
 import org.assemblyengine.studio.api.SiteFiles;
 
-/// Road type choices in a site's effective design and its locked libraries.
+/// Roads and type choices in the effective design and locked libraries.
 final class RoadTypes implements Contributions.ElementPictures {
   private static final Pattern LIBRARIES = Pattern.compile("\"libraries\"\\s*:\\s*\\{([^{}]*)}");
   private static final Pattern HASH = Pattern.compile("\"sha256:([0-9a-f]{64})\"");
@@ -22,6 +22,10 @@ final class RoadTypes implements Contributions.ElementPictures {
 
   private final TreeSet<String> occupied = new TreeSet<>();
   private final Map<String, Source> sources = new LinkedHashMap<>();
+  private final Map<String, RoadLine> roads = new LinkedHashMap<>();
+  private final Map<String, Source> targets = new LinkedHashMap<>();
+  private final TreeSet<String> ambiguous = new TreeSet<>();
+  private final Map<String, Source> junctions = new LinkedHashMap<>();
   private final Map<String, Contributions.Picture> pictures = new LinkedHashMap<>();
 
   /// Read only design files. A library's text is read from its locked directory, never from jars.
@@ -140,7 +144,23 @@ final class RoadTypes implements Contributions.ElementPictures {
   private void add(String file, String text, boolean shipped) {
     for (var block : Design.blocks(text)) {
       if (block.kind().equals("settings")) continue;
-      occupied.add(block.name());
+      if (!occupied.add(block.name())) ambiguous.add(block.name());
+      if (block.kind().equals("road") || block.kind().equals("junction")) {
+        targets.put(block.name(), new Source(file, text, block, shipped));
+      }
+      if (block.kind().equals("road")) {
+        RoadLine.of(block).ifPresent(line -> roads.put(line.name(), line));
+        continue;
+      }
+      if (block.kind().equals("junction_type")) {
+        var previous = junctions.get(block.name());
+        if (previous == null || shipped && !previous.shipped()) {
+          junctions.put(block.name(), new Source(file, text, block, shipped));
+          pictures.remove(block.name());
+          JunctionPicture.of(block).ifPresent(picture -> pictures.put(block.name(), picture));
+        }
+        continue;
+      }
       if (!block.kind().equals("road_type")) continue;
       var source = new Source(file, text, block, shipped);
       // Studio may read a site alias to a locked library. Only the library declaration
@@ -151,6 +171,41 @@ final class RoadTypes implements Contributions.ElementPictures {
       pictures.remove(block.name());
       CrossSection.of(block, 0).ifPresent(section -> pictures.put(block.name(), section.picture()));
     }
+  }
+
+  boolean hasRoads() {
+    return roads.keySet().stream().anyMatch(name -> !ambiguous.contains(name));
+  }
+
+  boolean hasJunctionTypes() {
+    return junctions.keySet().stream().anyMatch(name -> !ambiguous.contains(name));
+  }
+
+  List<String> roadNames() {
+    return roads.keySet().stream().filter(name -> !ambiguous.contains(name)).toList();
+  }
+
+  RoadLine line(String name) {
+    return ambiguous.contains(name) ? null : roads.get(name);
+  }
+
+  List<String> junctionNames() {
+    return junctions.keySet().stream().filter(name -> !ambiguous.contains(name)).toList();
+  }
+
+  Source junctionType(String name) {
+    return junctions.get(name);
+  }
+
+  /// Reject an ambiguous or locked target before preparing a change to its whole document.
+  Source editable(SolveTarget target) {
+    var source = targets.get(target.name());
+    if (source == null
+        || source.shipped()
+        || ambiguous.contains(target.name())
+        || !source.file().equals(target.file())
+        || !source.text().equals(target.text())) return null;
+    return source;
   }
 
   boolean occupied(String name) {
@@ -180,7 +235,7 @@ final class RoadTypes implements Contributions.ElementPictures {
 
   @Override
   public boolean pictures(String kind, String member) {
-    return kind.equals("road") && member.equals("type");
+    return (kind.equals("road") || kind.equals("junction")) && member.equals("type");
   }
 
   @Override

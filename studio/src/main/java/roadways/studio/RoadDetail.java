@@ -38,6 +38,11 @@ record RoadDetail(List<Station> stations, List<Integer> cornerStations) {
 
   /// Read an Engine envelope, whose context is private to the Engine.
   static RoadDetail fromFile(byte[] file, String road) {
+    return read(payload(file), road);
+  }
+
+  /// Strip the common envelope and check the payload checksum before inspecting either kind.
+  static ByteBuffer payload(byte[] file) {
     var data = ByteBuffer.wrap(file);
     for (byte expected : ENVELOPE) {
       if (data.get() != expected) throw damaged();
@@ -46,7 +51,7 @@ record RoadDetail(List<Station> stations, List<Integer> cornerStations) {
     int context = data.getInt();
     if (context < 0 || context > data.remaining()) throw damaged();
     data.position(data.position() + context);
-    return read(data.slice(), road);
+    return data.slice();
   }
 
   static RoadDetail read(ByteBuffer data, String road) {
@@ -106,7 +111,7 @@ record RoadDetail(List<Station> stations, List<Integer> cornerStations) {
     return List.copyOf(indices);
   }
 
-  private static void checkChecksum(ByteBuffer data) {
+  static void checkChecksum(ByteBuffer data) {
     int end = data.remaining() - Integer.BYTES;
     if (end < 0 || data.remaining() > MAX_PAYLOAD) throw damaged();
     var checksum = new CRC32();
@@ -161,13 +166,13 @@ record RoadDetail(List<Station> stations, List<Integer> cornerStations) {
     if (distance != 1 || Math.abs(current.y() - previous.y()) > 1) throw damaged();
   }
 
-  private static boolean flag(ByteBuffer data) {
+  static boolean flag(ByteBuffer data) {
     int value = data.get();
     if (value != 0 && value != 1) throw damaged();
     return value == 1;
   }
 
-  private static String name(ByteBuffer data) {
+  static String name(ByteBuffer data) {
     byte[] bytes = new byte[Byte.toUnsignedInt(data.get())];
     data.get(bytes);
     String name = new String(bytes, StandardCharsets.US_ASCII);

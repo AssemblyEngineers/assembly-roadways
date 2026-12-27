@@ -15,6 +15,7 @@ import org.assemblyengine.studio.api.Workspace;
 public final class RoadwaysStudio implements StudioModule {
   private final ArrayDeque<Registration> registrations = new ArrayDeque<>();
   private Registration read = () -> {};
+  private Registration catalog = () -> {};
   private Registration pictures = () -> {};
   private StudioContext context;
   private RoadSolves solves;
@@ -22,6 +23,12 @@ public final class RoadwaysStudio implements StudioModule {
   private RoadInspector inspector;
   private RoadTypes types = new RoadTypes();
   private RoadSelection road;
+  private JunctionSelection junction;
+  private Registration question = () -> {};
+  private Registration findings = () -> {};
+  private JunctionQuestion draft;
+  private long revision;
+  private boolean loading;
   private boolean reading;
   private boolean readFailed;
 
@@ -36,14 +43,13 @@ public final class RoadwaysStudio implements StudioModule {
       inspector = new RoadInspector(context, solves);
       registrations.push(
           context.inspector(
-              new Contributions.InspectorSection("road-facts", "Road", () -> inspector)));
+              new Contributions.InspectorSection("road-facts", "Roadways", () -> inspector)));
       registrations.push(context.tokens().listen(inspector::refresh));
       registrations.push(context.checkpointStore("data/stores/roadways"));
       registerActions();
       registrations.push(context.selection().listen(this::read));
-      registrations.push(
-          context.siteFiles().listenDesignChanges(() -> read(context.selection().current())));
-      read(context.selection().current());
+      registrations.push(context.siteFiles().listenDesignChanges(this::designChanged));
+      designChanged();
     } catch (RuntimeException | Error failure) {
       close();
       throw failure;
@@ -63,6 +69,13 @@ public final class RoadwaysStudio implements StudioModule {
                 Optional::empty,
                 true)));
     action(
+        "junction",
+        "Junction",
+        "Pick one or more roads, choose a meeting point and select a junction type.",
+        "layers",
+        this::junctionReason,
+        this::askJunction);
+    action(
         "street-grid",
         "Street grid",
         "Set the spacing and road types, then draw an empty box to survey for new streets.",
@@ -72,10 +85,17 @@ public final class RoadwaysStudio implements StudioModule {
     action(
         "type",
         "Type",
-        "Choose a road type, open the current type or copy it from a locked library.",
+        "Choose a junction type, or open, change or copy a road type.",
         "layers",
         this::typeReason,
-        () -> inspector.openType(types));
+        this::openType);
+    action(
+        "take-out",
+        "Take out",
+        "Mark a road or junction for removal. Solve and apply under its current name before deleting.",
+        "close",
+        this::takeOutReason,
+        this::takeOut);
     action(
         "kit",
         "Kit",
@@ -86,10 +106,10 @@ public final class RoadwaysStudio implements StudioModule {
     action(
         "solve",
         "Solve",
-        "Solve the selected road and review the proposed work.",
+        "Solve the selected road or junction and review the proposed work.",
         "solve",
-        this::solveReason,
-        () -> solves.start(road));
+        this::targetReason,
+        () -> solves.start(target()));
     action(
         "solve-stale",
         "Solve stale",
@@ -102,7 +122,15 @@ public final class RoadwaysStudio implements StudioModule {
             new Contributions.ToolbarGroup(
                 "roads",
                 "Roadways",
-                List.of("road", "street-grid", "type", "kit", "solve", "solve-stale"))));
+                List.of(
+                    "road",
+                    "junction",
+                    "street-grid",
+                    "type",
+                    "kit",
+                    "solve",
+                    "solve-stale",
+                    "take-out"))));
   }
 
   private void action(
@@ -131,11 +159,126 @@ public final class RoadwaysStudio implements StudioModule {
         : Optional.empty();
   }
 
-  private Optional<String> solveReason() {
-    return roadReason().or(this::busyReason);
+  private SolveTarget target() {
+    return road == null ? junction : road;
+  }
+
+  private Optional<String> targetReason() {
+    if (reading) return Optional.of("Wait for the selected element to load.");
+    if (readFailed) return Optional.of("Check the selected element and its design files.");
+    if (target() == null) return Optional.of("Select one road or junction first.");
+    return busyReason();
+  }
+
+  private Optional<String> junctionReason() {
+    if (loading) return Optional.of("Wait for Studio to read the roads and junction types.");
+    if (!types.hasRoads()) return Optional.of("Add an active road first.");
+    if (!types.hasJunctionTypes()) return Optional.of("Add a junction type first.");
+    return busyReason();
+  }
+
+  private Optional<String> takeOutReason() {
+    return editableReason().or(() -> RoadEdits.takeOutReason(types.editable(target())));
+  }
+
+  private Optional<String> editableReason() {
+    return targetReason()
+        .or(() ->
+            types.editable(target()) == null
+                ? Optional.of("Choose one local road or junction with a unique name.")
+                : Optional.empty());
+  }
+
+  private void askJunction() {
+    if (junctionReason().isPresent()) return;
+    closeQuestion();
+    var next = new JunctionQuestion(context, types, context.selection().current());
+    draft = next;
+    long opened = revision;
+    question =
+        context.ask(
+            new Contributions.Question(
+                "Junction",
+                next.content(),
+                "Review junction",
+                () -> checkRevision(opened).or(this::junctionReason).or(next::refusal),
+                () -> {
+                  if (checkRevision(opened).isEmpty()
+                      && junctionReason().isEmpty()
+                      && next.refusal().isEmpty()) context.proposedEdits().review(next.proposal());
+                  next.close();
+                  draft = null;
+                }));
+  }
+
+  private Optional<String> checkRevision(long opened) {
+    if (revision != opened) return Optional.of("The design changed. Reopen the question.");
+    return Optional.empty();
+  }
+
+  private Optional<String> checkTarget(SolveTarget selected, long opened) {
+    if (selected != target()) return Optional.of("The selection changed. Reopen the question.");
+    return checkRevision(opened).or(this::targetReason);
+  }
+
+  private void takeOut() {
+    if (takeOutReason().isPresent()) return;
+    closeQuestion();
+    var selected = target();
+    long opened = revision;
+    question =
+        context.ask(
+            new Contributions.Question(
+                "Take out " + selected.name(),
+                RoadEdits.explanation(context, selected),
+                "Review removal",
+                () -> checkTarget(selected, opened).or(this::takeOutReason),
+                () -> {
+                  if (checkTarget(selected, opened).isEmpty()) {
+                    context.proposedEdits().review(RoadEdits.takeOut(types.editable(selected)));
+                  }
+                }));
+  }
+
+  private void openType() {
+    if (junction == null) {
+      inspector.openType(types);
+      return;
+    }
+    closeQuestion();
+    var selected = junction;
+    long opened = revision;
+    var choices = new JunctionChoices(context, types, selected.type());
+    question =
+        context.ask(
+            new Contributions.Question(
+                "Junction type",
+                choices.component(),
+                "Review type",
+                () ->
+                    checkTarget(selected, opened)
+                        .or(() -> choices.refusal(selected.roads().size()))
+                        .or(() ->
+                            selected.type().equals(choices.choice())
+                                ? Optional.of("Choose a different junction type.")
+                                : Optional.empty()),
+                () -> {
+                  if (checkTarget(selected, opened).isEmpty()) {
+                    context
+                        .proposedEdits()
+                        .review(RoadEdits.type(types.editable(selected), choices.choice()));
+                  }
+                }));
+  }
+
+  private void closeQuestion() {
+    question.close();
+    if (draft != null) draft.close();
+    draft = null;
   }
 
   private Optional<String> typeReason() {
+    if (junction != null) return editableReason();
     return roadReason()
         .or(() ->
             road.type() == null
@@ -163,56 +306,98 @@ public final class RoadwaysStudio implements StudioModule {
     kit().ifPresent(name -> context.runHostAction("kit.open", name));
   }
 
-  /// Suppress callbacks from a superseded selection. Read effective buffers and locked libraries on
-  /// the background executor, then publish the picture provider only when changed.
+  /// Selection and solved-member notifications can arrive together, particularly after a batch
+  /// review. Scan the site once per design revision and read the latest selection from that scan.
+  private void designChanged() {
+    revision++;
+    if (!loading) scan();
+    read(context.selection().current());
+  }
+
+  private void scan() {
+    loading = true;
+    long requested = revision;
+    var files = context.siteFiles();
+    catalog =
+        context
+            .background()
+            .submit(
+                () -> RoadTypes.read(files),
+                next -> {
+                  if (requested != revision) {
+                    scan();
+                    return;
+                  }
+                  loading = false;
+                  if (!types.samePictures(next)) {
+                    var previous = pictures;
+                    pictures = context.pictures(next);
+                    previous.close();
+                  }
+                  types = next;
+                  read(context.selection().current());
+                },
+                failure -> {
+                  if (requested != revision) scan();
+                  else unavailable();
+                });
+  }
+
+  /// A superseded selection cannot publish observations for the next element.
   private void read(Workspace.Selected selection) {
     read.close();
     readFailed = false;
+    findings.close();
     var elements = selection.elements();
     var element = elements.size() == 1 ? elements.getFirst() : null;
     reading = element != null && element.file().isPresent();
-    if (!reading || road != null && !road.name().equals(element.id())) {
+    if (!reading || target() != null && !target().name().equals(element.id())) {
+      junction = null;
       road = null;
       inspector.showRoad(null, types);
     } else {
       inspector.loadingTypes();
     }
     publish();
+    if (!reading || loading) return;
     var files = context.siteFiles();
+    var snapshot = types;
     read =
         context
             .background()
             .submit(
-                () -> RoadTypes.read(files), next -> load(next, element), failure -> unavailable());
-  }
-
-  private void load(RoadTypes next, Workspace.Element element) {
-    if (!types.samePictures(next)) {
-      var previous = pictures;
-      pictures = context.pictures(next);
-      previous.close();
-    }
-    types = next;
-    context.refreshActionAvailability();
-    if (!reading) return;
-    var files = context.siteFiles();
-    read =
-        context
-            .background()
-            .submit(
-                () -> RoadSelection.read(files, element, next),
-                selected -> {
-                  reading = false;
-                  road = selected;
-                  solves.observed(selected);
-                  inspector.showRoad(road, types);
-                  publish();
+                () -> {
+                  var selected = RoadSelection.read(files, element, snapshot);
+                  return selected == null
+                      ? JunctionSelection.read(files, element, snapshot)
+                      : selected;
                 },
+                this::selected,
                 failure -> unavailable());
   }
 
+  private void selected(SolveTarget selected) {
+    reading = false;
+    road = selected instanceof RoadSelection current ? current : null;
+    junction = selected instanceof JunctionSelection current ? current : null;
+    solves.observed(selected);
+    if (junction == null) {
+      inspector.showRoad(road, types);
+    } else {
+      inspector.showJunction(junction, types);
+      findings = context.findings().listen(junction.name(), _ -> inspector.refresh());
+    }
+    publish();
+  }
+
   private void unavailable() {
+    if (loading) {
+      types = new RoadTypes();
+      pictures.close();
+    }
+    loading = false;
     readFailed = reading;
+    junction = null;
     reading = false;
     road = null;
     inspector.showRoad(null, types);
@@ -221,7 +406,7 @@ public final class RoadwaysStudio implements StudioModule {
 
   private void publish() {
     var status =
-        Optional.ofNullable(road)
+        Optional.ofNullable(target())
             .map(selected ->
                 new Contributions.SolveStatus(
                     selected.name(),
@@ -237,10 +422,14 @@ public final class RoadwaysStudio implements StudioModule {
   @Override
   public void close() {
     read.close();
+    catalog.close();
+    findings.close();
+    closeQuestion();
     pictures.close();
     while (!registrations.isEmpty()) registrations.pop().close();
     if (context != null) context.publishSolveStatus(Optional.empty());
     context = null;
+    junction = null;
     road = null;
     types = new RoadTypes();
   }

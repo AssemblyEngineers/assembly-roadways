@@ -1357,6 +1357,49 @@ changes. Current results show the tightest curve and steepest climb. If the save
 detail is damaged or unreadable, the Inspector offers recovery steps and keeps Type
 and Solve available.
 
+## Add a junction in Studio
+
+Use Junction in the Roadways toolbar or command palette. Add roads by name or
+choose Pick from view. Studio starts with any active roads you selected. Pick
+one road for a midblock crossing or several for a meeting. When the written
+center lines meet once at a common height, Studio fills in the meeting point.
+Enter or adjust X, Y and Z for a different place, an ambiguous crossing or a
+single road. The solver checks the actual deck and finds the fitted center.
+
+Name the junction and choose a type from the pictures. The pictures show the
+settings of local and locked types. Save your designs and review the new
+`<name>.ae` file. Close the design tabs for the junction and its roads before
+accepting the Solve stale review. Studio runs that batch from the saved files.
+Select the junction in Site or use Go to element. To change the crossing,
+choose Type and review the new choice, then solve again. For example, replace
+`std_signals` with `std_roundabout` on a crossing with room for the ring.
+
+Use the Roadways Type action to see only junction types. Studio 2.2.0 also
+lists roads, bridges and other elements in the Inspector's Junction type
+field. If you save a road type there, such as `std_lane`, the solve stops.
+Choose a junction type, save and solve again.
+
+The Inspector shows the type, the meeting point and each arm with its road.
+Design preview shows the written approaches until Studio can read a current
+junction core and the corresponding road walks. Solve a selected junction to
+see its stop reasons and use Show stop to locate a reported box. If the report
+is no longer available, rerun Solve for the selected junction.
+
+## Take out a road or junction in Studio
+
+Select a road or junction and choose Take out. Review the change to
+`remove = yes`. A road leaves its meetings. Removing a junction gives the
+roads back the plain meeting. Remaining roads take over shared columns and
+ground returns where nothing else covers it.
+
+Keep the element under its current name. Use Solve stale, review the results
+and apply the removal. Verify the restored ground and the handover to any
+remaining roads. Only then delete the element and archive its solution files
+outside `data/solved/`. Keep the shared ground store. See the
+[road removal steps](docs/types.md#road) and
+[junction removal steps](docs/types.md#junction) for the files and the order
+of a rename.
+
 ## Survey a grid in Studio
 
 Choose Street grid in the Roadways toolbar or command palette. Enter the names of

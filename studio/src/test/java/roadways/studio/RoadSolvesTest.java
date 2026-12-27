@@ -6,10 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import javax.swing.SwingUtilities;
 import org.assemblyengine.studio.api.Background;
 import org.assemblyengine.studio.api.Contributions.SolveStanding;
+import org.assemblyengine.studio.api.Controls.Coordinate;
 import org.assemblyengine.studio.api.Jobs;
 import org.assemblyengine.studio.api.Registration;
 import org.assemblyengine.studio.api.Workspace.SolveState;
@@ -19,6 +21,55 @@ import org.junit.jupiter.api.Test;
 class RoadSolvesTest {
   private Job job;
   private final RoadSolves solves = new RoadSolves(request -> job = new Job(), null, () -> {});
+
+  @Test
+  void targetsTheJunctionAndRetiresTheStopWhenItsDesignChanges() throws Exception {
+    var requested = new AtomicReference<Jobs.Request>();
+    var age = new AtomicReference<>(Jobs.StopAge.CURRENT);
+    var jobs =
+        new Jobs() {
+          @Override
+          public OwnedJob start(Request request) {
+            requested.set(request);
+            job = new Job();
+            return job;
+          }
+
+          @Override
+          public Optional<StopAge> latestStop(String name) {
+            return Optional.of(age.get());
+          }
+        };
+    var runner = new RoadSolves(jobs, null, () -> {});
+    var selected =
+        new JunctionSelection(
+            "gate",
+            "town.ae",
+            "",
+            "plaza",
+            List.of("west"),
+            new Coordinate(0, 65, 0),
+            SolveState.ABSENT,
+            null,
+            List.of(),
+            true,
+            false);
+    var cell = new Jobs.Cell(0, 65, 0);
+    var stop = new Jobs.Stop("The road ends before the crossing.", new Jobs.Box(cell, cell));
+    SwingUtilities.invokeAndWait(() -> {
+      runner.start(selected);
+      assertEquals(Jobs.Request.forElement("junction", "gate", true), requested.get());
+      job.listener.accept(
+          new Jobs.Update(
+              "stopped", "", 1, Optional.of(new Jobs.Report("Meeting", List.of(stop)))));
+      assertEquals(List.of(stop), runner.stops("gate"));
+      assertEquals(SolveStanding.STOPPED, runner.standing(selected));
+      age.set(Jobs.StopAge.EARLIER);
+      assertEquals(List.of(), runner.stops("gate"));
+      assertEquals(SolveStanding.NEEDS_SOLVE, runner.standing(selected));
+    });
+    SwingUtilities.invokeAndWait(runner::close);
+  }
 
   @Test
   void distinguishesAFirstObservationFromANewBatchResult() throws Exception {
