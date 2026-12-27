@@ -956,28 +956,6 @@ final class RoadHistoryTest {
     history.save(detail, Map.of()).forEach(file -> files.put(file.name().path(), file.data()));
   }
 
-  /// Encode the three companion payloads with their ordinary input digests and checksums.
-  private ByteBuffer writeWithdrawal(
-      Map<Position, RoadWriter.Write> writes, List<Formation.Claim> claims) {
-    var pins = RoadFormation.write(List.of(), claims, 4);
-    var host = SolvedWriter.write(1, RoadForms.inputs(element()), pins, null, List.of());
-    var detail =
-        RoadWriter.write(
-            element(),
-            null,
-            RoadFiles.settings(0, 6, 8, 4),
-            host,
-            pins,
-            null,
-            writes,
-            claims,
-            List.of());
-    files.put("detail", detail);
-    files.put("formation", pins);
-    files.put("solved", host);
-    return detail;
-  }
-
   @Test
   void readsAcceptedLayersOnlyForCurrentPeerDesigns() throws IOException {
     load();
