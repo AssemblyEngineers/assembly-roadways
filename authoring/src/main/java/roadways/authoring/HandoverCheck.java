@@ -494,14 +494,14 @@ final class HandoverCheck {
     return meeting.covers(below) && continuedPlant(at, witness, below);
   }
 
-  /// The lower placement of a held patch must still carry the same keeper's original soil.
+  /// The lower placement of a held cover must still carry the same keeper's original soil.
   private boolean continuedPlant(Position at, RoadMeeting.Witness witness, Position below) {
     var lower = witnesses.get(below);
     return clearancePlant(witness.original(), lower)
-        || witness.holdsPetals(road, lower, acceptedClears.get(at), ground)
+        || witness.holdsCover(road, lower, acceptedClears.get(at), ground)
             && solidPlacement(below)
             && heldClaim(below, lower)
-        || witness.retiresPetalPaving(road, lower, ground)
+        || witness.retiresCoverPaving(road, lower, ground)
             && indexedBase(at, witness)
             && indexedPlacement(below, lower)
             && heldClaim(below, lower)
@@ -963,11 +963,12 @@ final class HandoverCheck {
     return coversOverPlacement(at, upper, below, lower);
   }
 
-  /// A complete petal patch needs the keeper's exact accepted guard and dry paving at both levels.
+  /// A cover with properties needs the keeper's exact accepted guard and dry paving at both levels.
   private boolean coversOverPlacement(
       Position at, RoadMeeting.Witness upper, Position below, RoadMeeting.Witness lower) {
-    if (RoadMaterials.PINK_PETALS.equals(upper.original().block())) {
-      return upper.coversPetals(road, lower, acceptedClears.get(at), ground)
+    if (RoadMaterials.PINK_PETALS.equals(upper.original().block())
+        || RoadMaterials.SNOW.equals(upper.original().block())) {
+      return upper.coversClear(road, lower, acceptedClears.get(at), ground)
           && RoadCheck.waterLevel(cells.get(at).state()) == null
           && indexedPlacement(below, lower);
     }

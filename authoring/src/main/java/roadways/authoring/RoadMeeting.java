@@ -121,18 +121,15 @@ record RoadMeeting(
           && direct();
     }
 
-    /// Repeated solves keep a complete patch over the same keeper's paving and exact saved soil.
-    boolean holdsPetals(Name road, Witness lower, BlockState guard, NaturalGround ground) {
-      return RoadCheck.air(target)
-          && matchesClearGuard(guard)
-          && ownsPetalColumn(road, lower, ground);
+    /// Repeated solves keep the exact cover over the same keeper's paving and saved soil.
+    boolean holdsCover(Name road, Witness lower, BlockState guard, NaturalGround ground) {
+      return RoadCheck.air(target) && matchesClearGuard(guard) && ownsCover(road, lower, ground);
     }
 
-    /// The keeper must have written both layers directly. The patch and original soil must still
-    /// agree.
-    private boolean ownsPetalColumn(Name road, Witness lower, NaturalGround ground) {
-      return RoadMaterials.petals(original)
-          && road.equals(keeper)
+    /// The keeper must have written both layers directly. Compare the complete cover to the
+    /// original soil, including the snow mark on grass.
+    private boolean ownsCover(Name road, Witness lower, NaturalGround ground) {
+      return road.equals(keeper)
           && road.equals(writer)
           && direct()
           && lower != null
@@ -140,18 +137,20 @@ record RoadMeeting(
           && road.equals(lower.keeper())
           && road.equals(lower.writer())
           && lower.direct()
-          && RoadMaterials.rootedPlant(ground, original, lower.original());
+          && (RoadMaterials.petals(original)
+                  && RoadMaterials.rootedPlant(ground, original, lower.original())
+              || RoadMaterials.snowOnGrass(ground, original, lower.original()));
     }
 
     /// A raised layer can consume this clear only over the same keeper's continuing dry paving.
-    boolean coversPetals(Name road, Witness lower, BlockState guard, NaturalGround ground) {
-      return !retired && holdsPetals(road, lower, guard, ground) && dryPaving(lower.target());
+    boolean coversClear(Name road, Witness lower, BlockState guard, NaturalGround ground) {
+      return !retired && holdsCover(road, lower, guard, ground) && dryPaving(lower.target());
     }
 
     /// On descent the keeper retires its own upper paving while retaining the patch over the base.
-    boolean retiresPetalPaving(Name road, Witness lower, NaturalGround ground) {
+    boolean retiresCoverPaving(Name road, Witness lower, NaturalGround ground) {
       return retired
-          && ownsPetalColumn(road, lower, ground)
+          && ownsCover(road, lower, ground)
           && dryPaving(target)
           && dryPaving(lower.target());
     }

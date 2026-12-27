@@ -204,8 +204,7 @@ final class RoadChanges {
         && RoadMaterials.rootedPlant(ground, upper.original(), soil);
   }
 
-  /// Keep the upper half of a pair or a held patch over its lower placement. A patch retains its
-  /// full state after the clear has been applied.
+  /// Keep a two-block plant's upper half or a held cover over its lower placement.
   private boolean retainsUpperClear(Position at, RoadMeeting.Witness witness) {
     var below = new Position(at.x(), at.y() - 1, at.z());
     if (witness == null || !targets.containsKey(below)) {
@@ -213,7 +212,7 @@ final class RoadChanges {
     }
     if (kind.equals("road")
         && placement.parts().containsKey(below)
-        && keepsPetals(at, witness, below)) {
+        && keepsCover(at, witness, below)) {
       return true;
     }
     return witness.target().equals(AIR)
@@ -222,14 +221,16 @@ final class RoadChanges {
             || handover.passingClear(at, witness));
   }
 
-  /// The vegetation pass skips an indexed restoration. Reclaim its exact plant only with a live
-  /// answer for this keeper and the soil that the new deck is about to replace.
-  private boolean keepsPetals(Position at, RoadMeeting.Witness upper, Position below) {
+  /// Retain the keeper's cover when the clear still stands or the sidewalk is coming down.
+  private boolean keepsCover(Position at, RoadMeeting.Witness upper, Position below) {
     var lower = handover.witnesses().get(below);
-    if (upper.holdsPetals(name, lower, history.acceptedClears().get(at), ground)) {
+    if (upper.holdsCover(name, lower, history.acceptedClears().get(at), ground)) {
+      if (RoadMaterials.SNOW.equals(upper.original().block())) {
+        verifySnowClear(at, upper, below, lower);
+      }
       return true;
     }
-    if (upper.retiresPetalPaving(name, lower, ground)) {
+    if (upper.retiresCoverPaving(name, lower, ground)) {
       return built.contains(at)
           && built.contains(below)
           && upper.target().equals(history.captured(at))
@@ -240,6 +241,19 @@ final class RoadChanges {
         && built.contains(at)
         && upper.original().equals(history.captured(at))
         && lower.original().equals(history.captured(below));
+  }
+
+  /// A snow clear needs the original pair or vacant headroom over indexed paving. A new layer on
+  /// the built road can have the same thickness as the first one.
+  private void verifySnowClear(
+      Position at, RoadMeeting.Witness upper, Position below, RoadMeeting.Witness lower) {
+    var before = history.captured(at);
+    var base = history.captured(below);
+    boolean standing = upper.original().equals(before) && lower.original().equals(base);
+    boolean cleared = before.equals(AIR) && lower.target().equals(base) && built.contains(below);
+    if (!standing && !cleared) {
+      throw missingBuilder(at, before);
+    }
   }
 
   /// A previous raised layer can stand in the new road's clearance until its keeper retires it.
@@ -420,12 +434,26 @@ final class RoadChanges {
     writes.put(at, new Write(1, "clear", clear.predecessor(), AIR));
   }
 
-  /// A complete patch of petals has properties, but still occupies one rooted cell above paving.
+  /// A clear of snow needs the exact standing pair. Snow on built pavement cannot establish a new
+  /// original for an earlier clear.
   private boolean holdsSinglePlant(VegetationClearing.Clear clear, Position below) {
-    return RoadMaterials.simplePlant(clear.predecessor())
-        || kind.equals("road")
-            && placement.parts().containsKey(below)
-            && RoadMaterials.rootedPlant(ground, clear.predecessor(), history.captured(below));
+    var plant = clear.predecessor();
+    if (RoadMaterials.simplePlant(plant)) {
+      return true;
+    }
+    if (!kind.equals("road") || !placement.parts().containsKey(below)) {
+      return false;
+    }
+    var soil = history.captured(below);
+    return RoadMaterials.rootedPlant(ground, plant, soil)
+        || standingSnow(clear.cell(), plant, below, soil);
+  }
+
+  /// Compare both captured states to the first ground before recording a new snow clear.
+  private boolean standingSnow(Position at, BlockState snow, Position below, BlockState soil) {
+    return RoadMaterials.snowOnGrass(ground, snow, soil)
+        && snow.equals(history.original(at))
+        && soil.equals(history.original(below));
   }
 
   /// Leave a plant on untouched soil above a border. The finished deck check still requires a cut
@@ -455,15 +483,7 @@ final class RoadChanges {
         return false;
       }
       if (targets.containsKey(root)) {
-        throw stop(
-            clear.cell(),
-            "The "
-                + kind
-                + " cannot give back "
-                + plant.block()
-                + " at "
-                + Refusal.coordinates(clear.cell())
-                + ". Move the line to leave its support intact.");
+        throw cannotReturn(clear.cell(), plant);
       }
       if (!stem) {
         return true;
@@ -547,6 +567,7 @@ final class RoadChanges {
         throw stop(
             at, "The guard for " + Refusal.coordinates(at) + " differs from the captured block.");
       }
+      verifySnow(at, write);
       var builder = builders.get(at);
       if (replacesClear(at, write)) {
         if (coversPlantClear(at, write, own, builders)) {
@@ -585,6 +606,24 @@ final class RoadChanges {
                 + ".");
       }
       verifyUnclaimed(at, write, own.contains(at), !fits.isEmpty());
+    }
+  }
+
+  /// A raised walk or step can replace snow directly, bypassing the vegetation clear. A layer
+  /// already suspended in air is not a new falling block, so check its support explicitly.
+  private void verifySnow(Position at, Write write) {
+    var snow = write.predecessor();
+    if (!snow.block().equals(RoadMaterials.SNOW) || snow.equals(write.target())) {
+      return;
+    }
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var soil = history.captured(below);
+    if (RoadCheck.air(soil)
+        || RoadCheck.openWater(soil)
+        || (soil.block().equals("minecraft:grass_block")
+                || history.original(below).block().equals("minecraft:grass_block"))
+            && !standingSnow(at, snow, below, soil)) {
+      throw cannotReturn(at, snow);
     }
   }
 
@@ -677,9 +716,10 @@ final class RoadChanges {
     if (lower != null && lower.retired()) {
       return own.contains(below) && restoresPlantSoil(at, witness, below, lower);
     }
-    if (RoadMaterials.PINK_PETALS.equals(witness.original().block())) {
+    if (RoadMaterials.PINK_PETALS.equals(witness.original().block())
+        || RoadMaterials.SNOW.equals(witness.original().block())) {
       return (builder == null || name.equals(builder.element()))
-          && coversPetals(at, witness, below, lower);
+          && coversClear(at, witness, below, lower);
     }
     return keepsOtherHalf(at, witness, own, builders)
         && handover.coversPlantClear(
@@ -706,11 +746,11 @@ final class RoadChanges {
 
   /// The former clear has no builder. Both new layers must belong to this road, and the indexed
   /// lower predecessor must match the accepted placement even if it will be repainted.
-  private boolean coversPetals(
+  private boolean coversClear(
       Position at, RoadMeeting.Witness upper, Position below, RoadMeeting.Witness lower) {
     return kind.equals("road")
         && handover.winsBoth(at, below)
-        && upper.coversPetals(name, lower, history.acceptedClears().get(at), ground)
+        && upper.coversClear(name, lower, history.acceptedClears().get(at), ground)
         && dryPlacement(at)
         && dryPlacement(below)
         && lower.target().equals(writes.get(below).predecessor())
@@ -834,6 +874,18 @@ final class RoadChanges {
         && history.original(at).equals(AIR)
         && history.returnedSoil(at, witness, ground)
         && dryPlacement(at);
+  }
+
+  private Refusal cannotReturn(Position at, BlockState plant) {
+    return stop(
+        at,
+        "The "
+            + kind
+            + " cannot give back "
+            + plant.block()
+            + " at "
+            + Refusal.coordinates(at)
+            + ". Move the line to leave its support intact.");
   }
 
   private Refusal missingBuilder(Position at, BlockState before) {

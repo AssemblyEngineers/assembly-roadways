@@ -9,6 +9,7 @@ import org.assemblyengine.extension.api.space.BlockState;
 /// retain their declared use. A block can hold water up without providing a walking surface.
 final class RoadMaterials {
   static final String PINK_PETALS = "minecraft:pink_petals";
+  static final String SNOW = "minecraft:snow";
 
   private static final Set<String> CROPS =
       Set.of(
@@ -146,6 +147,22 @@ final class RoadMaterials {
       case PINK_PETALS -> petals(plant);
       default -> false;
     };
+  }
+
+  /// A complete snow layer can be held with the grass the game marked beneath it. Keep the exact
+  /// thickness in the guard and the claim, even when the layer fills the cell.
+  static boolean snowOnGrass(NaturalGround ground, BlockState snow, BlockState below) {
+    return snow.block().equals(SNOW)
+        && snow.properties().size() == 1
+        && switch (snow.property("layers", "")) {
+          case "1", "2", "3", "4", "5", "6", "7", "8" -> true;
+          default -> false;
+        }
+        && ground.kindOf(snow) == NaturalGround.Kind.VEGETATION
+        && below != null
+        && below.block().equals("minecraft:grass_block")
+        && below.properties().size() == 1
+        && below.property("snowy", "").equals("true");
   }
 
   /// A patch of petals occupies one cell. Its direction and flower count are both part of the guard

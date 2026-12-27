@@ -2555,8 +2555,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                 if name == keeper:
                     self.assertEqual(claims[at], (0, ("minecraft:tall_grass", {"half": half})))
 
-    def test_sidewalk_restores_snow_and_its_grass(self):
-        """A raised walk replaces both cells in one plan and holds both original states."""
+    def snow_registry(self):
         registry = terrain.registry()
         # Use the vanilla 1.20.1 registry traits, including the support below a snow layer.
         layers = [str(n) for n in range(1, 9)]
@@ -2572,6 +2571,118 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                       "when": {"layers": "8"}}],
             },
         }
+        return registry
+
+    def test_path_moves_off_snow_and_returns_each_layer_count(self):
+        original = self.capture()
+        for x, layers in ((14, "1"), (15, "8")):
+            put(original, (x, 64, 12), "grass_block", snowy="true")
+            put(original, (x, 65, 12), "snow", layers=layers)
+        self.registry, self.snapshot = save_capture(self.site, self.snow_registry(), original)
+        self.road([[12, 64, 12], [15, 64, 12]], 1, "std_path")
+        self.check_snow_build(original, [(14, 12), (15, 12)])
+        self.road([[12, 64, 16], [15, 64, 16]], 1, "std_path")
+        self.check_snow_return(original, [(14, 12), (15, 12)])
+
+    def test_path_refuses_snow_without_its_marked_grass(self):
+        original = self.capture()
+        put(original, (14, 65, 12), "snow", layers="3")
+        self.registry, self.snapshot = save_capture(self.site, self.snow_registry(), original)
+        self.road([[12, 64, 12], [15, 64, 12]], 1, "std_path")
+        self.assertIn("cannot give back minecraft:snow at (14, 65, 12)", self.solve(stop=True))
+
+    def test_raised_sidewalk_refuses_snow_over_unmarked_grass(self):
+        original = self.capture()
+        put(original, (36, 65, 34), "snow", layers="3")
+        self.registry, self.snapshot = save_capture(self.site, self.snow_registry(), original)
+        self.road([[16, 64, 40], [44, 64, 40]], 15, "std_street")
+        self.assertIn("cannot give back minecraft:snow at (36, 65, 34)", self.solve(stop=True))
+
+    def test_path_refuses_unsupported_snow_in_the_deck(self):
+        original = self.capture()
+        put(original, (14, 64, 12), "air")
+        put(original, (14, 65, 12), "snow", layers="3")
+        self.registry, self.snapshot = save_capture(self.site, self.snow_registry(), original)
+        self.road([[12, 65, 12], [15, 65, 12]], 1, "std_path")
+        self.assertIn("cannot give back minecraft:snow at (14, 65, 12)", self.solve(stop=True))
+
+    def test_a_fit_alone_cannot_clear_snow_above_a_bank(self):
+        original = self.capture()
+        put(original, (36, 64, 40), "dirt")
+        put(original, (36, 65, 40), "grass_block", snowy="true")
+        put(original, (36, 66, 40), "snow", layers="3")
+        self.registry, self.snapshot = save_capture(self.site, self.snow_registry(), original)
+        (self.site / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,72] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
+        self.road([[16, 64, 40], [44, 64, 40]], 15, "std_street")
+        self.assertIn("minecraft:snow blocks the lane within clear_over_road", self.solve(stop=True))
+
+    def test_path_does_not_clear_new_snow_over_its_own_paving(self):
+        original = self.capture()
+        put(original, (14, 64, 12), "grass_block", snowy="true")
+        put(original, (14, 65, 12), "snow", layers="3")
+        self.registry, self.snapshot = save_capture(self.site, self.snow_registry(), original)
+        self.road([[12, 64, 12], [15, 64, 12]], 1, "std_path")
+        self.solve()
+        self.build(self.plan())
+        self.solve()
+        for layers in ("4", "3"):
+            with self.subTest(layers=layers):
+                capture = self.capture()
+                put(capture, (14, 65, 12), "snow", layers=layers)
+                self.save(capture)
+                self.assertIn("minecraft:snow at (14, 65, 12)", self.solve(stop=True))
+
+    def test_street_returns_snow_on_its_curb_and_drive(self):
+        original = self.capture()
+        for z, layers in ((35, "4"), (40, "2")):
+            put(original, (36, 64, z), "grass_block", snowy="true")
+            put(original, (36, 65, z), "snow", layers=layers)
+        self.registry, self.snapshot = save_capture(self.site, self.snow_registry(), original)
+        self.road([[16, 64, 40], [44, 64, 40]], 15, "std_street")
+        self.check_snow_build(original, [(36, 35), (36, 40)])
+        self.road([], 15, "std_street", extra="remove = yes")
+        self.check_snow_return(original, [(36, 35), (36, 40)])
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
+    def check_snow_build(self, original, columns):
+        self.solve()
+        for built in (False, True):
+            cells, claims = handover(self.payloads("lane")[0])
+            for x, z in columns:
+                for y in (64, 65):
+                    at = (x, y, z)
+                    state = read(original, at)
+                    self.assertEqual(claims[at], (0, (state["block"], state["properties"])))
+                self.assertEqual(cells[x, 65, z][2], ("minecraft:air", {}))
+            if not built:
+                self.build(self.plan())
+                self.solve()
+        self.settled(["lane"])
+
+    def check_snow_return(self, original, columns):
+        self.solve()
+        cells, claims = handover(self.payloads("lane")[0], allow_removed=True)
+        for x, z in columns:
+            for y in (64, 65):
+                at = (x, y, z)
+                state = read(original, at)
+                expected = state["block"], state["properties"]
+                self.assertEqual(claims[at], (1, expected))
+                self.assertEqual(cells[at][2], expected)
+        self.build(self.plan())
+        capture = self.capture()
+        for x, z in columns:
+            for y in (64, 65):
+                at = (x, y, z)
+                self.assertEqual(read(capture, at), read(original, at))
+        self.solve()
+        self.settled(["lane"])
+
+    def test_sidewalk_restores_snow_and_its_grass(self):
+        """A raised walk replaces both cells in one plan and holds both original states."""
+        registry = self.snow_registry()
         original = self.capture()
         grass, snow = (36, 64, 34), (36, 65, 34)
         put(original, grass, "grass_block", snowy="true")

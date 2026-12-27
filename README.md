@@ -421,6 +421,20 @@ the solve stops before clearing the sapling. Move the line to keep its support.
 The road can still hold and return ordinary flowers and flowering azalea above
 the paving.
 
+When the deck replaces grass marked `snowy=true`, the road keeps the grass and
+the snow above it together. It records the exact layer count from 1 through 8.
+A path or curb clears the snow above the paving. A raised sidewalk can occupy
+that cell too. Moving or withdrawing the road returns both original states.
+
+If the capture shows snow on `snowy=false` grass or without support, move the
+line or correct the ground and capture it again. The game sets the snow mark
+when it places snow, so a return could change unmarked grass. A fresh layer on
+built paving can also stop the solve, even at the original thickness. Check the
+site and the ownership index before clearing it and capturing again.
+Snow on a bank above the deck can still block the lane even with a fitted cut.
+Adjust the line or height to leave the bank intact, or grade the bank separately
+and capture the result before solving the road.
+
 The surface can hide a cavity under a thin roof. The review checks the pin in both the
 saved column and the current capture. If either shows missing support, it names the first
 place to check. Fill any gap below the deck or move the road. A surface grade can leave
