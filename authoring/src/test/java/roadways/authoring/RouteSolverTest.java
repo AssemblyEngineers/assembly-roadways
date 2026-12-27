@@ -26,6 +26,72 @@ class RouteSolverTest {
   private final RouteFixture site = new RouteFixture();
 
   @Test
+  void aNarrowPathCanStandButCannotCarryRailingsOverWater() {
+    site.type = RoadMembers.type(RoadMembers.remainder("path", 2));
+    site.members.put("width", 1L);
+    assertInstanceOf(Solution.class, site.solve());
+
+    site.height = (x, z) -> 60;
+    site.water = (x, z) -> 63;
+    var result = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(result.summary().contains("railings"), result.summary());
+
+    site.members.put("width", 3L);
+    assertInstanceOf(Solution.class, site.solve());
+  }
+
+  @Test
+  void aDriveOnlyDeckNeedsSeparateRailingStripsOverWater() {
+    site.type = RoadMembers.type(RoadMembers.remainder("drive", 0));
+    site.height = (x, z) -> 60;
+    site.water = (x, z) -> 63;
+    var result = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(result.summary().contains("railings"), result.summary());
+
+    site.type = RouteFixture.type(6, new Rational(1, 8));
+    assertInstanceOf(Solution.class, site.solve());
+  }
+
+  @Test
+  void theTunnelSettingControlsWhetherTheNarrowPathNeedsRails() {
+    site.height = (x, z) -> 90;
+    site.members.put("width", 1L);
+    var strip = RoadMembers.remainder("path", 2);
+    site.type = RoadMembers.type(strip);
+    assertInstanceOf(Solution.class, site.solve());
+
+    site.type = RoadMembers.type(java.util.Map.of("strips", List.of(strip), "tunnel_railings", 1));
+    var result = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(result.summary().contains("railings"), result.summary());
+  }
+
+  @Test
+  void buriedWaterInTheSecondLegNamesItsDestination() {
+    site.type = RouteFixture.type(6, new Rational(0, 1));
+    site.height = (x, z) -> 90;
+    site.members.put(
+        "through",
+        List.of(new Position(0, 65, 0), new Position(112, 65, 0), new Position(224, 65, 0)));
+    site.changed.put(
+        new Position(120, 65, 0),
+        new org.assemblyengine.extension.api.space.BlockState(
+            "minecraft:water", java.util.Map.of()));
+    var result = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(result.summary().contains("Point 3"), result.summary());
+    assertTrue(result.summary().contains("water"), result.summary());
+    assertEquals(2, result.stops().getFirst().subject().orElseThrow().row().orElseThrow());
+  }
+
+  @Test
+  void aShortSteepLegReportsTheGradeRatherThanDiscardedLateralMoves() {
+    site.bounds = new Box(new Position(0, 40, -6), new Position(16, 100, 6));
+    site.members.put("through", List.of(new Position(0, 65, 0), new Position(16, 70, 0)));
+    var result = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(result.summary().contains("grade"), result.summary());
+    assertFalse(result.summary().contains("bounds"));
+  }
+
+  @Test
   void aRoundedApproachPassesThroughAnExactRightAngleWaypoint() throws Exception {
     var point = new Position(96, 65, 0);
     site.members.put("through", List.of(new Position(0, 65, 0), point, new Position(96, 65, 96)));

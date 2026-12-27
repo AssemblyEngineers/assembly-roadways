@@ -99,10 +99,16 @@ record RouteMeasure(
   static final class Rejected extends RuntimeException {
     private static final long serialVersionUID = 1L;
     final transient Position at;
+    final int point;
 
     Rejected(Position at, String reason) {
+      this(at, reason, -1);
+    }
+
+    Rejected(Position at, String reason, int point) {
       super(reason);
       this.at = at;
+      this.point = point;
     }
   }
 
@@ -137,7 +143,7 @@ record RouteMeasure(
         var ground = column(at);
         int kind = ground.support(at.y(), request.settings);
         if (kind == 1 && request.width > 33) {
-          throw new Rejected(at, "a bridge can carry at most 33 blocks of width");
+          throw reject(at, support.size(), "a bridge can carry at most 33 blocks of width");
         }
         if (!support.isEmpty()) {
           if (kind != 0 && prior != kind) {
@@ -155,19 +161,34 @@ record RouteMeasure(
         }
       }
       if (next != request.points.size()) {
-        throw new Rejected(request.points.get(next), "the fitted walk misses this point");
+        throw new Rejected(request.points.get(next), "the fitted walk misses this point", next);
       }
     }
 
     private Column column(Position at) {
       var ground = terrain.column((int) at.x(), (int) at.z());
       if (ground.submerged(at.y())) {
-        throw new Rejected(at, "the deck needs at least two blocks above the water");
+        throw reject(at, support.size(), "the deck needs at least two blocks above the water");
       }
       return ground;
     }
 
+    /// Map a finished station to the destination of its leg. At an exact anchor the anchor itself
+    /// is the destination, including point one at the start.
+    private Rejected reject(Position at, int station, String reason) {
+      for (int point = 0; point < request.points.size(); point++) {
+        int anchor = deck.corners().indexOf(request.points.get(point));
+        if (anchor >= 0 && deck.cornerStations().get(anchor) >= station) {
+          return new Rejected(at, reason, point);
+        }
+      }
+      return new Rejected(at, reason, request.points.size() - 1);
+    }
+
     private void columns() {
+      // RoadGround reserves code 2 for water and code 3 for a tunnel.
+      var codes = support.stream().map(code -> code == 2 ? 3 : code).toList();
+      var rails = RoadRailings.exposedRails(deck, request.type, codes);
       int index = 0;
       for (var column : deck.columns()) {
         if ((index++ & 255) == 0) {
@@ -176,11 +197,16 @@ record RouteMeasure(
         var at = column.at();
         var ground = terrain.column((int) at.x(), (int) at.z());
         if (ground.water() != RouteSurface.NONE && at.y() <= ground.water()) {
-          throw new Rejected(at, "the outer deck would be submerged in water");
+          throw reject(at, column.station(), "the outer deck would be submerged in water");
         }
         int kind = support.get(column.station());
         long low = at.y();
         long high = column.top() + request.settings.clearance();
+        if (request.settings.clearance() == 0
+            && !rails.isEmpty()
+            && rails.contains(new Position(at.x(), column.top() + 1, at.z()))) {
+          high++;
+        }
         if (kind == 0) {
           long pin = at.y() - 1;
           long bearing =
@@ -204,7 +230,7 @@ record RouteMeasure(
         reason = endpoints.conflict(column);
       }
       if (reason != null) {
-        throw new Rejected(at, reason);
+        throw reject(at, column.station(), reason);
       }
       try {
         // A flagged wet edge is an estimate for a separate support. Inspect the deck and
@@ -212,7 +238,7 @@ record RouteMeasure(
         long occupied = wetEdge ? at.y() : low;
         terrain.check((int) at.x(), (int) at.z(), (int) occupied, (int) high);
       } catch (RouteTerrain.Obstruction obstruction) {
-        throw new Rejected(obstruction.at, obstruction.getMessage());
+        throw reject(obstruction.at, column.station(), obstruction.getMessage());
       }
     }
 

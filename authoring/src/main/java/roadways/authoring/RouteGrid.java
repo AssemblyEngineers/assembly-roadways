@@ -88,6 +88,10 @@ final class RouteGrid {
       high =
           Math.toIntExact(Math.min(request.bounds.max().y(), Math.max(start.y(), finish.y()) + 16));
       rises = Math.min(3, Math.max(1, allowedRise(spacing)));
+      if (Math.abs(finish.y() - start.y()) > (long) steps * rises) {
+        throw request.blocked(
+            index, finish, "the grade allows too little height change over this leg");
+      }
       stride = 3 * (2 * rises + 1);
       long layer = SLOTS * ((long) high - low + 1) * stride;
       long total = layer * (steps + 1);

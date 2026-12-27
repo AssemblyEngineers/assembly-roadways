@@ -206,7 +206,12 @@ final class RouteFit {
       } catch (RoadDeck.Refusal bad) {
         rejected(bad.stop().box().min(), bad.getMessage());
       } catch (RouteMeasure.Rejected bad) {
-        rejected(bad.at, bad.getMessage());
+        if (bad.point >= 0) {
+          failure =
+              request.fail(bad.point, bad.at, "the fitted road failed because " + bad.getMessage());
+        } else {
+          rejected(bad.at, bad.getMessage());
+        }
       } catch (IllegalArgumentException bad) {
         rejected(corners.getLast(), bad.getMessage());
       }

@@ -152,6 +152,9 @@ two blocks above water and the outer columns above water.
 Check the actual deck, pin and clearance for water and waterlogging
 even when a rock layer hides a wet cell below the surface. Verify that the
 walk reaches every required x, y, z in order. Reject a bridge wider than 33 blocks.
+Apply the road's exposed railing and walking checks. A hanging edge needs
+room for the rail and a usable travel surface. Tunnels use the type's
+`tunnel_railings` setting. A narrow path can still stand on dry ground.
 Keep the widest passing radius for each fit. Compare the two fits with
 the direct line between successive points when it passes the same checks.
 Use the lowest fitted cost for each preference. Prefer a wider chord over
@@ -192,7 +195,8 @@ answer or call exhaustion an impossible grade.
 Report completed work during ground reads, search layers, fitting and
 deck checks. Poll for cancellation between these units and within long
 loops. A canceled solve leaves no proposal. For an unreachable point,
-give its index and coordinates, the blocking constraint and the place
+give the destination of the failed leg, or the exact blocked point.
+Report its index and coordinates, the blocking constraint and the place
 where it applied. Distinguish a failed fit from a blocked search.
 
 ## Saving and review

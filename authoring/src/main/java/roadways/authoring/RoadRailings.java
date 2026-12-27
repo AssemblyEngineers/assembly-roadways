@@ -63,6 +63,27 @@ final class RoadRailings {
     return result;
   }
 
+  /// Check a proposed deck before a following road and its kit exist. Use the ordinary exposed
+  /// rims, room and walk checks, with no other roads assumed to open the edges.
+  static Set<Position> exposedRails(RoadDeck deck, Element type, List<Integer> support) {
+    boolean tunnels = type.has(TUNNEL) && type.choice(TUNNEL) == 1;
+    if (support.stream().noneMatch(code -> needsRail(code, tunnels))) {
+      return Set.of();
+    }
+    var geometry = new Rim(deck, Map.of());
+    var rails = new HashSet<Position>();
+    for (var column : deck.ownedColumns()) {
+      if (needsRail(support.get(column.station()), tunnels) && geometry.rails(column)) {
+        requireRoom(deck, column);
+        rails.add(above(column));
+      }
+    }
+    if (!rails.isEmpty() && deck.strips().stream().noneMatch(strip -> strip.use() == Use.DRIVE)) {
+      requireWalk(deck, rails);
+    }
+    return rails;
+  }
+
   /// Confirm a successor's upper layer from its exact winning base, offset walk and first survey.
   /// The earlier keeper retains the claim. Only the successor resolves kit paint.
   static void reservePeers(
