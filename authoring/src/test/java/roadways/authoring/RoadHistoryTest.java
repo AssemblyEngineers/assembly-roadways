@@ -926,6 +926,11 @@ final class RoadHistoryTest {
             switch (method) {
               case "name" -> new Name("street");
               case "digest" -> digest(ownType);
+              case "count" -> 2;
+              case "record" ->
+                  (int) args[1] == 0
+                      ? RoadMembers.strip("curb", 1, 1)
+                      : RoadMembers.remainder("lanes", 0);
               case "has" -> false;
               default -> throw new AssertionError(method);
             });

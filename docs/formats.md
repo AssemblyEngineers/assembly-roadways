@@ -178,7 +178,12 @@ Slot names are the edge and walk strips, including a median, in name order. Poin
 in increasing station order, with 0 north, 1 east, 2 south and 3 west. Include only
 the places that the road offers, omitting losses, crossing lanes, junction outlines
 and tapers too narrow for the slot. AERD lists every eligible strip once, even
-when its point count is zero. The station, column, step and slot lists are the drawing
+when its point count is zero. A taper can remove every column of a declared strip.
+Keep its name and zero points. A slot with places requires winning columns of that
+strip. The reader rejects duplicate names, missing observed edge or walk strips,
+drive names and slots on a withdrawn road. The worker compares the complete ordered
+list with the type when writing and when reopening history for the same type digest.
+The station, column, step and slot lists are the drawing
 data. Studio may draw the last accepted answer while it is stale. It reads the same
 validated records and derives no new geometry from the current design. On removal these
 four lists are empty. The cells and claims can still contain restorations and debts.

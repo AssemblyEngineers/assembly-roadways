@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HexFormat;
@@ -30,6 +31,66 @@ final class RoadFormsTest {
     crc.update(bytes.array(), 0, bytes.limit() - 4);
     bytes.putInt(bytes.limit() - 4, (int) crc.getValue());
     return RoadDetail.read(bytes);
+  }
+
+  /// Replace just the slots in the two-station fixture with empty declarations.
+  private static ByteBuffer slots(String... names) throws IOException {
+    var bytes = fixture();
+    var result = ByteBuffer.allocate(bytes.limit() + 64);
+    result.put(bytes.limit(bytes.limit() - 51));
+    result.putInt(names.length);
+    for (String name : names) {
+      result.put((byte) name.length());
+      result.put(name.getBytes(StandardCharsets.US_ASCII));
+      result.putInt(0);
+    }
+    result.putInt(0);
+    return result.flip();
+  }
+
+  @Test
+  void retainsAnEmptySlotWithoutAColumnOrExtraForm() throws IOException, LoweringRefusal {
+    var detail = read(slots("curb", "walk"));
+    assertEquals("walk", detail.slots().get(1).name().text());
+    assertEquals(List.of(), detail.slots().get(1).points());
+    assertEquals(RoadForms.forms(read(fixture())), RoadForms.forms(detail));
+  }
+
+  @Test
+  void refusesMissingObservedStripsDriveNamesAndBadOrder() throws IOException {
+    for (var names :
+        List.of(
+            List.of("walk"),
+            List.of("curb", "lanes"),
+            List.of("curb", "curb"),
+            List.of("walk", "curb"))) {
+      var bytes = slots(names.toArray(String[]::new));
+      assertThrows(LoweringRefusal.class, () -> read(bytes));
+    }
+  }
+
+  @Test
+  void refusesAPlaceOnAnUnobservedStrip() throws IOException {
+    var bytes = slots("curb", "walk");
+    bytes.position(bytes.limit() - 8);
+    bytes.limit(bytes.capacity());
+    // A point above a real curb cannot belong to the absent walk.
+    bytes.putInt(1).putInt(0).putInt(0).putInt(-1).putInt(1).put((byte) 1).putInt(0);
+    bytes.flip();
+    assertThrows(LoweringRefusal.class, () -> read(bytes));
+  }
+
+  @Test
+  void refusesADeclarationOnAWithdrawnRoad() throws IOException {
+    var bytes = fixture();
+    bytes.put(19, (byte) 1);
+    bytes.position(237);
+    for (int i = 0; i < 6; i++) {
+      bytes.putInt(0);
+    }
+    bytes.putInt(1).put((byte) 4).putInt(0x77616c6b).putInt(0).putInt(0);
+    bytes.flip();
+    assertThrows(LoweringRefusal.class, () -> read(bytes));
   }
 
   @Test

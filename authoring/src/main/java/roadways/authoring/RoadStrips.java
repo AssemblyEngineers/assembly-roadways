@@ -1,13 +1,17 @@
 package roadways.authoring;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.TreeSet;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.RecordValue;
+import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.RoadDetail;
 import roadways.authoring.RoadDeck.Refusal;
 import roadways.authoring.RoadDeck.Strip;
 import roadways.authoring.RoadDeck.Use;
@@ -23,6 +27,26 @@ final class RoadStrips {
   private static final Name USE = new Name("use");
 
   private RoadStrips() {}
+
+  /// Check the saved declarations against all the type's strips, including those absent from the
+  /// tapered band. A withdrawn road has no declarations.
+  static void requireSlots(RoadDetail detail, Element type) throws LoweringRefusal {
+    if (detail.removed()) {
+      return;
+    }
+    var declared = new TreeSet<Name>(Comparator.comparing(Name::text));
+    for (int i = 0; i < type.count(STRIPS); i++) {
+      var row = type.record(STRIPS, i);
+      if (row.choice(USE) != Use.DRIVE.ordinal()) {
+        declared.add(row.name(NAME));
+      }
+    }
+    var saved = detail.slots().stream().map(RoadDetail.Slot::name).toList();
+    if (!saved.equals(List.copyOf(declared))) {
+      throw new LoweringRefusal(
+          "The saved slots differ from the road type. Restore the matching road files.");
+    }
+  }
 
   /// Count the fixed widths first. Subtracting from the width of the road avoids overflow even for
   /// a strip that asks for the largest integer.

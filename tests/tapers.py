@@ -1,6 +1,7 @@
 """Solve tapers through the installed Engine worker and inspect their planned blocks."""
 
 from pathlib import Path
+import struct
 import sys
 import unittest
 
@@ -11,6 +12,45 @@ import roads
 
 
 class Tapers(Junctions):
+    def test_taper_keeps_both_slots_when_an_edge_has_no_column(self):
+        for y in (64, 65):
+            with self.subTest(y=y):
+                self.setUp()
+                (self.site / "types.ae").write_text("""
+road_type short {
+  strips = [
+    { name = left use = edge width = 1 paint = edge },
+    { name = drive use = drive paint = asphalt },
+    { name = right use = edge width = 1 paint = edge }
+  ]
+}
+road_type narrow { strips = [{ name = drive use = drive paint = asphalt }] }
+""")
+                self.road([[40, y, 40], [41, y, 41]], 3, "short", name="middle")
+                self.road([[36, y, 36], [40, y, 40]], 1, "narrow", name="west")
+                self.road([[41, y, 41], [45, y, 45]], 1, "narrow", name="east")
+                self.solve("middle")
+                self.solve("west")
+                self.solve("east")
+                self.solve("middle")
+                detail, _, host, _, _ = self.payloads("middle")
+                band = dict(roads.columns(detail))
+                # The slant leaves only one of the two edge strips in the band.
+                self.assertEqual({at for at, row in band.items() if row[2] == 1}, {(39, 41), (40, 42)})
+                expected = {(39, y, 41), (40, y, 42), (40, y, 40), (40, y, 41)}
+                self.assertEqual(set(roads.handover(detail)[0]), expected)
+                self.assertEqual(detail[-27:-4], struct.pack(">i", 2) + b"\x04left" + bytes(4)
+                                 + b"\x05right" + bytes(4))
+                # The host has the two names and two sectionless declarations with zero points.
+                self.assertEqual(host[:5], b"AEUI\x05")
+                self.assertIn(struct.pack(">i", 2) + b"\x04left\x05right", host)
+                self.assertIn(struct.pack(">13i", 2, 0, 0, 1, 1, -1, 0, 1, 0, 1, 1, -1, 0), host)
+                plan = planned_cells(self.plan())
+                self.assertEqual({tuple(cell["at"]) for cell in plan if cell["owner"]["element"] == "middle"},
+                                 expected)
+                self.assertEqual({tuple(cell["at"]) for cell in plan if cell["owner"]["role"] == "roadways:edge"},
+                                 {(39, y, 41), (40, y, 42)})
+
     def test_taper_paint_below_a_climbing_step_with_a_distant_junction(self):
         self.road([[12, 64, 65], [23, 65, 76]], 13, "std_street", name="uphill")
         self.road([[23, 65, 76], [32, 65, 85]], 7, "std_lane", name="downhill")

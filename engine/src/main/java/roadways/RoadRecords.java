@@ -22,6 +22,7 @@ final class RoadRecords {
   private final TreeMap<Position, Column> columns = new TreeMap<Position, Column>();
   private final TreeMap<Position, Cell> cells = new TreeMap<Position, Cell>();
   private final TreeMap<String, Name> strips = new TreeMap<String, Name>();
+  private final TreeMap<String, Name> drives = new TreeMap<String, Name>();
 
   RoadRecords(RoadWire wire, RoadDetail road) {
     this.wire = wire;
@@ -167,7 +168,9 @@ final class RoadRecords {
           new Column(new Position(plan.x(), height, plan.z()), station, use, strip, winner);
       road.columns.add(column);
       columns.put(plan, column);
-      if (use != 0) {
+      if (use == 0) {
+        drives.put(strip.text(), strip);
+      } else {
         strips.put(strip.text(), strip);
       }
       previous = plan;
@@ -261,24 +264,36 @@ final class RoadRecords {
     }
   }
 
+  /// A taper can remove every column of a declared strip. Its name may survive without places. The
+  /// worker checks the full declaration against the named type.
   private void slots() throws LoweringRefusal {
     int count = wire.count(6, Solved.MAX_ENTRIES);
-    if (count != strips.size()) {
+    if (count < strips.size() || road.removed() && count != 0) {
       throw RoadWire.broken("slot count");
     }
     int previous = -1;
+    int missing = strips.size();
     for (int i = 0; i < count; i++) {
       previous = wire.ordered(previous);
       Name name = wire.name();
-      if (!strips.containsKey(name.text())) {
+      if (drives.containsKey(name.text())) {
         throw RoadWire.broken("slot strip");
       }
+      if (strips.containsKey(name.text())) {
+        missing--;
+      }
       road.slots.add(new Slot(name, points(name)));
+    }
+    if (missing != 0) {
+      throw RoadWire.broken("missing slot strip");
     }
   }
 
   private ArrayList<Point> points(Name name) throws LoweringRefusal {
     int count = wire.count(17, road.stations.size());
+    if (count != 0 && !strips.containsKey(name.text())) {
+      throw RoadWire.broken("slot point");
+    }
     var points = new ArrayList<Point>();
     int previous = -1;
     for (int i = 0; i < count; i++) {

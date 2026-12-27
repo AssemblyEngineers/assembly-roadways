@@ -286,6 +286,9 @@ final class RoadHistory {
         "formation digest mismatch");
     RoadFiles.verifyHistory(
         detail, road.dataFile(RoadDetail.SOLVED), road.dataFile(RoadDetail.FORMATION));
+    if (ByteBuffer.wrap(detail.typeDigest()).equals(road.digestOf(TYPE))) {
+      RoadStrips.requireSlots(detail, type);
+    }
     return SavedParticipant.of(detail);
   }
 

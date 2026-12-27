@@ -93,6 +93,7 @@ final class RoadSolver implements Solver {
             road, deck, settings.bytes(), solved, formation, ground, writes, claims, slots);
     var accepted = RoadDetail.read(detail);
     verifyCorners(deck, accepted);
+    RoadStrips.requireSlots(accepted, type);
     ground.verify(deck, accepted);
     var verified = RoadFiles.verify(accepted, solved, formation);
     var projection =

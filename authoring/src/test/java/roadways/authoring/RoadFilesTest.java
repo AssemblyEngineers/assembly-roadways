@@ -71,6 +71,20 @@ final class RoadFilesTest {
   }
 
   @Test
+  void checksUnobservedDeclarationsAgainstTheType() throws IOException, LoweringRefusal {
+    var detail = RoadDetail.read(current("detail"));
+    var curb = RoadMembers.strip("curb", 1, 1);
+    var drive = RoadMembers.remainder("lanes", 0);
+    RoadStrips.requireSlots(detail, RoadMembers.type(drive, curb));
+    var extra = RoadMembers.strip("walk", 2, 1);
+    assertThrows(
+        LoweringRefusal.class,
+        () -> RoadStrips.requireSlots(detail, RoadMembers.type(drive, curb, extra)));
+    assertThrows(
+        LoweringRefusal.class, () -> RoadStrips.requireSlots(detail, RoadMembers.type(drive)));
+  }
+
+  @Test
   void readsAndRewritesTheVersionFiveHost() throws IOException, LoweringRefusal {
     var detail = RoadDetail.read(current("detail"));
     var solved = current("solved");
