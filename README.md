@@ -368,6 +368,9 @@ plant's exact original if it paves the cell or clears it immediately above the
 new paving. The solver checks the live builder, the plant and its soil against
 the new guards and claims. It also checks the earlier plant guard if you solve
 again before applying the plan.
+You can set `remove = no` as soon as you have a fresh capture of the applied
+withdrawal. Where the road gave back air and the earthwork restored a plant,
+the solver also checks the withdrawal's exact guard on the former paving.
 
 On a climb, a plant cleared immediately above a curb or sidewalk step stays in the
 road's ground record. If the deck rises into a cleared grass or flower cell, the

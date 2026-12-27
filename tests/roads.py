@@ -1886,10 +1886,27 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
     def test_relaying_a_street_after_moving_back_over_a_cut(self):
         self.relay_over_cut(reverse=True)
 
-    def relay_over_cut(self, reverse):
+    def test_relaying_a_street_immediately_after_withdrawal_keeps_the_petals(self):
+        self.relay_over_cut(reverse=False, petals=True)
+
+    def relay_over_cut(self, reverse, petals=False):
         grass = (35, 67, 37)
         flower = (36, 67, 37)
         original = self.climbing_ground({grass: "grass", flower: "azure_bluet"})
+        if petals:
+            registry = terrain.registry()
+            registry["blocks"]["minecraft:azure_bluet"] = registry["blocks"]["minecraft:air"]
+            registry["blocks"]["minecraft:pink_petals"] = {
+                "mod": "minecraft",
+                "states": {
+                    "default": {"facing": "north", "flower_amount": "1"},
+                    "properties": {"facing": ["north", "south", "west", "east"],
+                                   "flower_amount": ["1", "2", "3", "4"]},
+                },
+                "traits": {"block_entity": False, "support": [{"direction": "down", "when": {}}]},
+            }
+            put(original, grass, "pink_petals", facing="west", flower_amount="3")
+            self.registry, self.snapshot = save_capture(self.site, registry, original)
         names = ["lane", "grade"]
         cut = [[16, 63, 40], [44, 65, 40]]
         deck = [[16, 64, 43], [44, 66, 43]]
@@ -1901,10 +1918,11 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             self.stale(names)
             return handover(self.payloads("lane")[0], allow_removed=remove)
 
-        def apply(plan):
+        def apply(plan, settle=True):
             self.build(plan)
-            self.stale(names)
-            self.settled(names)
+            if settle:
+                self.stale(names)
+                self.settled(names)
             snapshot = self.capture()
             return [read(snapshot, at) for at in positions]
 
@@ -1931,10 +1949,11 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                 restored = next(c for c in planned_cells(plan) if tuple(c["at"]) == at)
                 self.assertEqual(restored["owner"]["element"], owner)
                 self.assertEqual(restored["to"], read(original, at))
-            self.assertEqual(apply(plan), [read(original, at) for at in positions])
+            self.assertEqual(apply(plan, settle=owner != "grade" or not petals),
+                             [read(original, at) for at in positions])
 
         withdraw("grade")
-        if not reverse:
+        if not reverse and not petals:
             self.road(deck, 13, "std_street", extra="remove = no")
             prior = self.payloads("lane")
             guard = self.site / "guard.ae"
@@ -1958,7 +1977,8 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             self.assertEqual(prior, self.payloads("lane"))
         cells, claims = draw(deck)
         for at, action in ((grass, 1), (flower, 0)):
-            plant = (read(original, at)["block"], {})
+            state = read(original, at)
+            plant = (state["block"], state["properties"])
             self.assertEqual(cells[at][:2], (action, plant))
             self.assertEqual(claims[at], (0, plant))
         self.assertEqual(cells[grass][2], ("minecraft:air", {}))

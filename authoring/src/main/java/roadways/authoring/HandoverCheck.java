@@ -337,7 +337,16 @@ final class HandoverCheck {
           && meeting.guardedClear(other)
           && (!rememberedWalk(witness) || verifiesClearedWalk(at, witness, other));
     }
-    return meeting.covers(below) && clearancePlant(witness.original(), witnesses.get(below));
+    return meeting.covers(below) && continuedPlant(at, witness, below);
+  }
+
+  /// The lower placement of a held patch must still carry the same keeper's original soil.
+  private boolean continuedPlant(Position at, RoadMeeting.Witness witness, Position below) {
+    var lower = witnesses.get(below);
+    return clearancePlant(witness.original(), lower)
+        || witness.holdsPetals(road, lower, acceptedClears.get(at), ground)
+            && solidPlacement(below)
+            && heldClaim(below, lower);
   }
 
   /// A departing keeper can pass a vacant single plant only with the still indexed deck below.
@@ -580,12 +589,16 @@ final class HandoverCheck {
     return !before.equals(witness.original());
   }
 
-  /// Only an unclaimed clear may use the fitted earthwork's live plant. A remembered layer still
-  /// needs its own keeper and transfer evidence.
+  /// An unclaimed clear leaves the supporting soil to the cut. Paving over that soil must instead
+  /// hold the plant, even if the new clear has an exact guard.
   boolean guardedPlantClear(Position at, BlockState before) {
     var cell = cells.get(at);
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var support = cells.get(below);
     return !witnesses.containsKey(at)
         && claims.apply(at) == null
+        && claims.apply(below) == null
+        && (support == null || support.part().isEmpty() && RoadCheck.air(support.state()))
         && cell.part().isEmpty()
         && RoadCheck.air(cell.state())
         && meeting.guardedClear(at)

@@ -45,6 +45,20 @@ final class RoadEvidence {
     return guards;
   }
 
+  /// A withdrawal over a former cut can return air while the fitted earthwork restores a plant.
+  /// Keep the precise predecessor of each such restoration until the next capture settles it.
+  static Map<Position, BlockState> airReturns(SavedParticipant prior) {
+    var returns = new LinkedHashMap<Position, BlockState>();
+    if (prior != null && prior.removed()) {
+      for (var cell : prior.cells()) {
+        if (cell.action() == 2 && cell.target().equals(new BlockState("minecraft:air", Map.of()))) {
+          returns.put(cell.at(), cell.predecessor());
+        }
+      }
+    }
+    return returns;
+  }
+
   static RoadMeeting meeting(
       List<RoadMeeting.Column> columns,
       List<RoadDetail.Cell> cells,

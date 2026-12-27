@@ -196,6 +196,10 @@ the named following builder, an exact plant guard and a held original.
 For a clear, also hold the supporting soil under the new paving. A repeat
 solve before apply requires the same keeper's exact earlier guard and original.
 The current winning layers and pin must still cover the proposed change.
+If the road still has a giving-back claim for air at the plant's position,
+verify the keeper's action-2 guard against the exact former paving. The new
+capture and fitted builder must confirm the standing plant. Only after the
+history releases the air restoration may the road hold the plant's original.
 
 For tall grass at (66, 67, 137) and (66, 68, 137) above a lane at y = 66,
 record a guarded air write and a held claim for each half. When a raised walk

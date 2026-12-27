@@ -124,7 +124,7 @@ final class RoadMaterials {
 
   /// A patch of petals occupies one cell. Its direction and flower count are both part of the guard
   /// and must describe a complete state.
-  private static boolean petals(BlockState plant) {
+  static boolean petals(BlockState plant) {
     return plant.block().equals("minecraft:pink_petals")
         && plant.properties().size() == 2
         && switch (plant.property("facing", "")) {

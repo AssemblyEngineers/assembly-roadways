@@ -1,5 +1,6 @@
 package roadways.authoring;
 
+import earthworks.authoring.NaturalGround;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -71,10 +72,40 @@ record RoadMeeting(
       BlockState settled) {
     /// Only the keeper's own unapplied write can leave its original in place.
     boolean unbuiltBy(Name road) {
+      return road.equals(keeper) && road.equals(writer) && original.equals(witnessed) && direct();
+    }
+
+    /// The keeper withdrew its paving to original air, with a matching action-2 guard.
+    boolean returnedAirBy(Name road, BlockState guard) {
       return road.equals(keeper)
+          && writer == null
+          && original.equals(target)
+          && original.block().equals("minecraft:air")
+          && original.properties().isEmpty()
+          && witnessed.equals(guard)
+          && RoadMaterials.bearsLane(witnessed)
+          && RoadCheck.waterLevel(witnessed) == null
+          && direct();
+    }
+
+    /// Repeated solves keep a complete patch over the same keeper's paving and exact saved soil.
+    boolean holdsPetals(Name road, Witness lower, BlockState guard, NaturalGround ground) {
+      return RoadMaterials.petals(original)
+          && road.equals(keeper)
           && road.equals(writer)
-          && original.equals(witnessed)
-          && applied == null
+          && direct()
+          && RoadCheck.air(target)
+          && matchesClearGuard(guard)
+          && lower != null
+          && !lower.retired()
+          && road.equals(lower.keeper())
+          && road.equals(lower.writer())
+          && lower.direct()
+          && RoadMaterials.rootedPlant(ground, original, lower.original());
+    }
+
+    private boolean direct() {
+      return applied == null
           && observedBuilder == null
           && settled == null
           && transferredFrom == null

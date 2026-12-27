@@ -154,7 +154,7 @@ final class RoadChanges {
                 + ".");
       }
       var witness = handover.witnesses().get(at);
-      if (retainsUpperHalf(at, witness) || keepsPlantAboveReturnedSoil(at, witness, current)) {
+      if (retainsUpperClear(at, witness) || keepsPlantAboveReturnedSoil(at, witness, current)) {
         targets.putIfAbsent(at, AIR);
       }
       if (!targets.containsKey(at)
@@ -193,15 +193,22 @@ final class RoadChanges {
         && RoadMaterials.rootedPlant(ground, upper.original(), soil);
   }
 
-  /// Keep a two-block plant's upper half clear with its lower placement, whether the plant is still
-  /// standing before apply or its upper cell is already empty.
-  private boolean retainsUpperHalf(Position at, RoadMeeting.Witness witness) {
-    return witness != null
-        && !witness.retired()
-        && witness.target().equals(AIR)
+  /// Keep the upper half of a pair or a held patch over its lower placement. A patch retains its
+  /// full state after the clear has been applied.
+  private boolean retainsUpperClear(Position at, RoadMeeting.Witness witness) {
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    if (witness == null || !witness.target().equals(AIR) || !targets.containsKey(below)) {
+      return false;
+    }
+    if (kind.equals("road")
+        && placement.parts().containsKey(below)
+        && witness.holdsPetals(
+            name, handover.witnesses().get(below), history.acceptedClears().get(at), ground)) {
+      return true;
+    }
+    return !witness.retired()
         && (witness.original().property("half", "").equals("upper")
-            || handover.passingClear(at, witness))
-        && targets.containsKey(new Position(at.x(), at.y() - 1, at.z()));
+            || handover.passingClear(at, witness));
   }
 
   /// A previous raised layer can stand in the new road's clearance until its keeper retires it.
@@ -348,7 +355,7 @@ final class RoadChanges {
             && targets.containsKey(below)
             && RoadHandover.plantPair(history.captured(above), clear.predecessor());
     if (targets.containsKey(below)
-        && (half.equals("upper") || pair || RoadMaterials.simplePlant(clear.predecessor()))) {
+        && (half.equals("upper") || pair || holdsSinglePlant(clear, below))) {
       var witness = handover.witnesses().get(at);
       if (witness != null && witness.retired() && !name.equals(witness.keeper())) {
         return;
@@ -361,6 +368,14 @@ final class RoadChanges {
     }
     clears.add(at);
     writes.put(at, new Write(1, "clear", clear.predecessor(), AIR));
+  }
+
+  /// A complete patch of petals has properties, but still occupies one rooted cell above paving.
+  private boolean holdsSinglePlant(VegetationClearing.Clear clear, Position below) {
+    return RoadMaterials.simplePlant(clear.predecessor())
+        || kind.equals("road")
+            && placement.parts().containsKey(below)
+            && RoadMaterials.rootedPlant(ground, clear.predecessor(), history.captured(below));
   }
 
   /// The full accepted record, never a peer's footprint, authorizes the actual predecessor.
@@ -436,9 +451,10 @@ final class RoadChanges {
     }
     var witness = handover.witnesses().get(at);
     if (clears.contains(at)) {
-      return witness == null;
+      return witness == null && !targets.containsKey(below);
     }
-    if (!history.plants().permits(at, write.predecessor(), witness, name)) {
+    if (!history.plants().permits(at, write.predecessor(), witness, name)
+        && !history.returnedAir(at, witness)) {
       return false;
     }
     if (write.action() == 0) {

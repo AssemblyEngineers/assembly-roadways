@@ -20,6 +20,19 @@ final class RoadChangesTest {
   private static final BlockState UPPER = plant("upper");
   private static final Write BASE = new Write(0, "walk", STONE, STONE);
 
+  @Test
+  void returningAirNeedsTheKeepersExactFormerPavingWithoutADebtOrTransfer() {
+    var restored = new Witness(KEEPER, null, AIR, AIR, STONE, null, null, null, null, false);
+    assertTrue(restored.returnedAirBy(KEEPER, STONE));
+    assertFalse(restored.returnedAirBy(WRITER, STONE));
+    assertFalse(restored.returnedAirBy(KEEPER, null));
+    assertFalse(restored.returnedAirBy(KEEPER, AIR));
+    var transfer = new Witness(KEEPER, null, AIR, AIR, STONE, null, WRITER, KEEPER, STONE, false);
+    assertFalse(transfer.returnedAirBy(KEEPER, STONE));
+    var ongoing = new Witness(KEEPER, KEEPER, AIR, AIR, STONE, null, null, null, null, false);
+    assertFalse(ongoing.returnedAirBy(KEEPER, STONE));
+  }
+
   private static BlockState plant(String half) {
     return new BlockState("minecraft:tall_grass", Map.of("half", half));
   }

@@ -392,7 +392,12 @@ class RoadCheckTest {
     var held = claim(at, grass, Formation.Holding.HELD);
     claims = List.of(held);
     stopped("built by grade", at, "line");
-    claims = List.of(claim(MIDDLE, soil, Formation.Holding.HELD), held);
+    var base = claim(MIDDLE, soil, Formation.Holding.HELD);
+    claims = List.of(base);
+    stopped("built by grade", at, "line");
+    claims = List.of();
+    stopped("built by grade", at, "line");
+    claims = List.of(base, held);
     passes();
     capture.put(MIDDLE, block("dirt"));
     stopped("built by grade", at, "line");

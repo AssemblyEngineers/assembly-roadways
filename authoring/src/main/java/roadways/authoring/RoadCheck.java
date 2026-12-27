@@ -710,7 +710,11 @@ final class RoadCheck {
         || !rootedPlant(at, before)) {
       return false;
     }
-    return handover.guardedPlantClear(at, before) || handover.holdsFittedPlant(at, before);
+    if (handover.holdsFittedPlant(at, before)) {
+      return true;
+    }
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    return handover.guardedPlantClear(at, before) && fittedCut(below, observe(below), null);
   }
 
   private boolean rootedPlant(Position at, BlockState before) {

@@ -72,6 +72,7 @@ final class RoadHistory {
   private final GroundHistory full;
   private final Map<Position, BlockState> acceptedClears;
   private final RoadEvidence.PlantHistory plants;
+  private final Map<Position, BlockState> airReturns;
   private final Map<Position, String> unclaimedClears = new TreeMap<>(GroundWire.ORDER);
   private final Set<Position> selection = new TreeSet<>(GroundWire.ORDER);
   private final Set<Position> writes = new TreeSet<>(GroundWire.ORDER);
@@ -131,6 +132,7 @@ final class RoadHistory {
     var prior = verifyMembers();
     acceptedClears = prior == null ? Map.of() : RoadEvidence.guardedClears(prior.cells());
     plants = RoadEvidence.PlantHistory.of(prior);
+    airReturns = RoadEvidence.airReturns(prior);
     checkPeers();
     if (prior != null && !junction && recoverClears(prior)) {
       bytes = Optional.of(ground.encode(catalog.anchor));
@@ -439,6 +441,16 @@ final class RoadHistory {
   /// Only the verified previous detail can establish a withdrawal or an unapplied plant guard.
   RoadEvidence.PlantHistory plants() {
     return plants;
+  }
+
+  /// Earthworks has released this giving-back record in the capture, but its old witness remains
+  /// until the new claim is checked. Match the precise former paving against the withdrawal.
+  boolean returnedAir(Position at, RoadMeeting.Witness witness) {
+    var entry = catalog.entries.get(at);
+    return witness != null
+        && entry != null
+        && entry.holding() == 1
+        && witness.returnedAirBy(road.name(), airReturns.get(at));
   }
 
   /// A pending restoration may still show our old deck before its plan runs. Include these
