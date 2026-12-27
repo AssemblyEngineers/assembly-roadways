@@ -3104,6 +3104,20 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertEqual(self.capture()["chunks"], original["chunks"])
 
     def test_cane_over_a_gap_above_the_curb_keeps_the_whole_stack(self):
+        self.keep_cane_stack(2, 3)
+
+    def test_cane_above_clearance_keeps_the_whole_stack(self):
+        self.keep_cane_stack(4, 3)
+
+    def test_cane_one_block_above_clearance_keeps_the_whole_stack(self):
+        self.keep_cane_stack(3, 3)
+
+    def test_cane_above_a_taller_clearance_keeps_the_whole_stack(self):
+        self.keep_cane_stack(4, 4)
+
+    def keep_cane_stack(self, height, clearance):
+        (self.site / "settings.ae").write_text(
+            f"settings urban_infrastructure {{ clear_over_road = {clearance} }}\n")
         registry = terrain.registry()
         registry["blocks"]["minecraft:sugar_cane"] = {
             "mod": "minecraft", "traits": {"block_entity": False},
@@ -3112,16 +3126,20 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         original = self.capture()
         put(original, (15, 66, 35), "water", level="0")
         put(original, (16, 66, 35), "grass_block", snowy="false")
-        for y in (67, 68):
+        for y in range(67, 67 + height):
             put(original, (16, y, 35), "sugar_cane", age="0")
         self.registry, self.snapshot = save_capture(self.site, registry, original)
         self.road([[16, 64, 40], [44, 64, 40]], 15, "std_street")
         self.solve()
         cells, claims = handover(self.payloads("lane")[0])
-        for y in (67, 68):
+        for y in range(67, 67 + height):
             self.assertIsNone(cells.get((16, y, 35)))
             self.assertIsNone(claims.get((16, y, 35)))
         self.build(self.plan())
+        current = self.capture()
+        for y in range(66, 67 + height):
+            at = (16, y, 35)
+            self.assertEqual(read(current, at), read(original, at))
         self.solve()
         self.settled(["lane"])
         self.road([], extra="remove = yes")

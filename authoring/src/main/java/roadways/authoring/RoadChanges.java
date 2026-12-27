@@ -281,9 +281,18 @@ final class RoadChanges {
       var vegetation = removals.stream().map(VegetationClearing.Clear::cell).toList();
       assignRemovals(meetings, vegetation, clearance);
     }
+    // Earthworks can follow a stem above the room. Use only its captured predecessors there.
+    var stems = new TreeMap<Position, BlockState>(RoadSolver.ORDER);
+    for (var clear : removals) {
+      if (!room.contains(clear.cell())
+          && !byPeer.contains(clear.cell())
+          && RoadMaterials.upwardFoliage(clear.predecessor())) {
+        stems.put(clear.cell(), clear.predecessor());
+      }
+    }
     for (var clear : removals) {
       if (room.contains(clear.cell()) || !byPeer.contains(clear.cell())) {
-        clear(clear);
+        clear(clear, stems);
       }
     }
   }
@@ -361,7 +370,7 @@ final class RoadChanges {
   }
 
   /// Covering the upper half cannot take the lower half of a plant out of a formation pin.
-  private void clear(VegetationClearing.Clear clear) {
+  private void clear(VegetationClearing.Clear clear, Map<Position, BlockState> stems) {
     Position at = clear.cell();
     if (targets.containsKey(at)) {
       return;
@@ -396,7 +405,7 @@ final class RoadChanges {
       }
       return;
     }
-    if (leavesRootedPlant(clear, below)) {
+    if (leavesRootedPlant(clear, below, stems)) {
       return;
     }
     clears.add(at);
@@ -413,27 +422,26 @@ final class RoadChanges {
 
   /// Leave a plant on untouched soil above a border. The finished deck check still requires a cut
   /// if that soil covers the strip or blocks a travel surface.
-  private boolean leavesRootedPlant(VegetationClearing.Clear clear, Position below) {
-    if (!room.contains(below)) {
-      return false;
-    }
+  private boolean leavesRootedPlant(
+      VegetationClearing.Clear clear, Position below, Map<Position, BlockState> stems) {
     var plant = clear.predecessor();
     if (!plant.property("half", "").isEmpty()) {
       var lower = plant.property("half", "").equals("upper") ? below : clear.cell();
-      return leavesRootedPair(lower);
+      return room.contains(below) && leavesRootedPair(lower);
     }
     if (!RoadMaterials.upwardFoliage(plant)) {
       return false;
     }
-    return leavesStandingStack(clear, below);
+    return leavesStandingStack(clear, below, stems);
   }
 
   /// Check every supporting segment, since cane and other stacked plants need the entire column.
-  private boolean leavesStandingStack(VegetationClearing.Clear clear, Position below) {
+  private boolean leavesStandingStack(
+      VegetationClearing.Clear clear, Position below, Map<Position, BlockState> stems) {
     var plant = clear.predecessor();
     var root = below;
-    while (room.contains(root)) {
-      var support = history.captured(root);
+    while (room.contains(root) || stems.containsKey(root)) {
+      var support = room.contains(root) ? history.captured(root) : stems.get(root);
       boolean stem = RoadMaterials.upwardFoliage(support);
       if (!stem && (felled.contains(root) || !RoadMaterials.plantSupport(ground, support))) {
         return false;

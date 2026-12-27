@@ -376,6 +376,10 @@ report for rows outside its areas. Plants on intact dry soil or rock above a gap
 over a curb can stay when the road needs no cut there. Drive strips and walks on roads
 without a drive strip still need the full clear height.
 
+When a second street runs lengthwise over a built street, the first can return
+soil from its sidewalk over the second street's curb. Check the overlap and
+grade the curb where the returned soil would cover it.
+
 The road leaves a sugar cane stack together when its soil and stems stay in
 place. If paving would replace the soil under a sapling with a growth stage,
 the solve stops before clearing the sapling. Move the line to keep its support.
