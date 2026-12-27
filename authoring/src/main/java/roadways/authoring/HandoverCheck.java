@@ -5,6 +5,7 @@ import earthworks.authoring.VanillaTraits;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import org.assemblyengine.authoring.api.Builder;
 import org.assemblyengine.authoring.api.LoweredCell;
@@ -25,19 +26,22 @@ final class HandoverCheck {
   private final Map<Position, RoadMeeting.Witness> witnesses;
   private final Map<Position, LoweredCell> cells;
   private final Function<Position, Formation.Claim> claims;
+  private final BiPredicate<Position, BlockState> rootedPlant;
 
   HandoverCheck(
       Problem problem,
       MeetingCheck meeting,
       RoadMeeting evidence,
       Map<Position, LoweredCell> cells,
-      Function<Position, Formation.Claim> claims) {
+      Function<Position, Formation.Claim> claims,
+      BiPredicate<Position, BlockState> rootedPlant) {
     this.problem = problem;
     this.road = problem.element().name();
     this.meeting = meeting;
     this.witnesses = evidence.witnesses();
     this.cells = cells;
     this.claims = claims;
+    this.rootedPlant = rootedPlant;
   }
 
   /// A keeper keeps the original when a different road wins. Only a departing keeper may pass that
@@ -98,7 +102,43 @@ final class HandoverCheck {
           && RoadCheck.air(cell.state())
           && holdsClearance(at, witness, claim, cell);
     }
-    return cell == null || restores(at, cell) || continuesPlantClear(at, witness, claim);
+    return cell == null
+        || restores(at, cell)
+        || continuesPlantClear(at, witness, claim)
+        || releasesStandingPlant(at, witness, claim, cell);
+  }
+
+  /// When an unbuilt deck drops below its former plant clear, the original can still stand in the
+  /// road's room. The new clear is an ordinary vegetation removal with no road claim.
+  private boolean releasesStandingPlant(
+      Position at, RoadMeeting.Witness witness, Formation.Claim claim, LoweredCell cell) {
+    var original = witness.original();
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    return claim == null
+        && unbuilt(witness)
+        && RoadCheck.air(witness.target())
+        && RoadMaterials.simplePlant(original)
+        && cell.part().isEmpty()
+        && cell.state().equals(witness.target())
+        && !meeting.covers(below)
+        && meeting.inRoadRoom(at)
+        && meeting.guardedClear(at)
+        && meeting.guardedVegetation(at, original)
+        && unclaimed(at)
+        && rootedPlant.test(at, original);
+  }
+
+  /// Only the keeper's own unapplied write can leave the original in place without a restoration.
+  boolean unbuilt(RoadMeeting.Witness witness) {
+    return road.equals(witness.keeper())
+        && road.equals(witness.writer())
+        && witness.original().equals(witness.witnessed())
+        && witness.applied() == null
+        && witness.observedBuilder() == null
+        && witness.settled() == null
+        && witness.transferredFrom() == null
+        && witness.successor() == null
+        && witness.transferredState() == null;
   }
 
   /// A repeated solve can still need the upper clear while the lower half is under the deck. Keep

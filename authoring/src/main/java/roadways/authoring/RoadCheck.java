@@ -161,7 +161,9 @@ final class RoadCheck {
               check::matchesVegetation,
               check::walkingSurface);
       election.fittings(junction);
-      check.handover = new HandoverCheck(problem, election, meeting, check.cells, check::claimAt);
+      check.handover =
+          new HandoverCheck(
+              problem, election, meeting, check.cells, check::claimAt, check::rootedPlant);
       var failure = election.check();
       if (failure == null) {
         failure = check.meetingFormation(junctions, election, formation, meeting);
@@ -318,7 +320,7 @@ final class RoadCheck {
       var original = witness.original();
       boolean local = election.writesDeck(base);
       if (road.equals(witness.keeper())) {
-        if (keeperLeavesRoom(at, original, base, local)) {
+        if (keeperLeavesRoom(at, witness, base, local)) {
           continue;
         }
       } else if (!local
@@ -340,17 +342,31 @@ final class RoadCheck {
   /// The keeper can inspect its own yielding restoration. A losing keeper has no row at this column
   /// and cannot read the winner's formation. Both roads must name a fit, and the winner
   /// independently checks its exact row before allowing this original to return.
-  private boolean keeperLeavesRoom(Position at, BlockState original, Position base, boolean local) {
+  private boolean keeperLeavesRoom(
+      Position at, RoadMeeting.Witness witness, Position base, boolean local) {
+    var original = witness.original();
     var cell = cells.get(at);
     boolean cut = dryGround(original) && !fitted.isEmpty() && (!local || pinsClearance(at, base));
     if (cell == null) {
       var claim = claimAt(at);
       var before = observe(at);
+      if (local && cut && unbuiltCut(at, witness, before)) {
+        return true;
+      }
       return before != null
           && air(before)
           && (air(original) || cut || claim != null && claim.holding() == Formation.Holding.OWED);
     }
     return air(cell.state()) || cut && yieldingRestoration(at, cell);
+  }
+
+  /// A lower deck can leave the original soil standing before the first build. Only the new road's
+  /// own pin may ask the fitted earthwork to cut this exact unclaimed block.
+  private boolean unbuiltCut(Position at, RoadMeeting.Witness witness, BlockState before) {
+    return claimAt(at) == null
+        && witness.original().equals(before)
+        && handover.unbuilt(witness)
+        && fittedCut(at, before, null);
   }
 
   /// Check the captured obstruction as well as the original. A fit must cut through the latter,
@@ -694,6 +710,10 @@ final class RoadCheck {
         || !handover.guardedPlantClear(at, before)) {
       return false;
     }
+    return rootedPlant(at, before);
+  }
+
+  private boolean rootedPlant(Position at, BlockState before) {
     var below = new Position(at.x(), at.y() - 1, at.z());
     return RoadMaterials.rootedPlant(natural, before, observe(below));
   }

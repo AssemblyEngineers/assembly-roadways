@@ -1641,14 +1641,13 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.build(self.plan())
         self.assertEqual(read(self.capture(), (20, 65, 20))["block"], "minecraft:air")
 
-    def test_climbing_street_keeps_plants_above_the_curb_and_walk_steps(self):
+    def climbing_ground(self, plants):
         registry = terrain.registry()
         original = self.capture()
         for index, chunk in enumerate(original["chunks"]):
             if chunk["chunk"] == [2, 2]:
                 original["chunks"][index] = terrain.chunk(
                     2, 2, lambda x, z: (66 if 34 <= x <= 40 and 34 <= z <= 38 else 64, None))
-        plants = {(22, 65, 36): "grass", (36, 67, 35): "azure_bluet"}
         for at, block in plants.items():
             registry["blocks"]["minecraft:" + block] = registry["blocks"]["minecraft:air"]
             put(original, at, block)
@@ -1656,6 +1655,11 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         (self.site / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,56] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
+        return original
+
+    def test_climbing_street_keeps_plants_above_the_curb_and_walk_steps(self):
+        plants = {(22, 65, 36): "grass", (36, 67, 35): "azure_bluet"}
+        original = self.climbing_ground(plants)
         line = [[16, 63, 40], [44, 65, 40]]
         names = ["lane", "grade"]
 
@@ -1694,6 +1698,51 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         final = self.capture()
         for at in plants:
             self.assertEqual(read(final, at), read(original, at))
+
+    def test_widening_an_unbuilt_street_leaves_the_plant_to_its_fit(self):
+        self.edit_unbuilt_street(15, 65)
+
+    def test_lowering_an_unbuilt_street_leaves_the_plant_to_its_fit(self):
+        self.edit_unbuilt_street(13, 64)
+
+    def edit_unbuilt_street(self, width, end):
+        at = (36, 67, 35)
+        below = (36, 66, 35)
+        original = self.climbing_ground({at: "grass"})
+        names = ["lane", "grade"]
+        grass = ("minecraft:grass", {})
+        air = ("minecraft:air", {})
+        self.road([[16, 63, 40], [44, 65, 40]], 13, "std_street")
+        self.stale(names)
+        cells, claims = handover(self.payloads("lane")[0])
+        self.assertEqual(claims[at], (0, grass))
+        self.assertEqual(cells[at], (1, grass, air))
+        self.assertEqual(cells[below][0], 0)
+
+        line = [[16, 63, 40], [44, end, 40]]
+        self.road(line, width, "std_street")
+        self.stale(names)
+        cells, claims = handover(self.payloads("lane")[0])
+        self.assertEqual(cells[at], (1, grass, air))
+        self.assertIsNone(claims.get(at))
+        self.assertIsNone(cells.get(below))
+        self.assertIsNone(claims.get(below))
+        self.solve()
+        self.stale(["grade"])
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), at)["block"], "minecraft:air")
+        self.solve()
+        self.stale(["grade"])
+        self.settled(names)
+
+        self.road(line, width, "std_street", extra="remove = yes")
+        self.stale(names)
+        plan = self.plan()
+        restored = next(cell for cell in planned_cells(plan) if tuple(cell["at"]) == at)
+        self.assertEqual(restored["owner"]["element"], "grade")
+        self.build(plan)
+        for position in (below, at):
+            self.assertEqual(read(self.capture(), position), read(original, position))
 
     def test_relaying_a_street_clears_the_grass_returned_by_its_fitted_earthwork(self):
         at = (36, 67, 38)

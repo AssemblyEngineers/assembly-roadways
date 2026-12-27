@@ -712,11 +712,7 @@ final class RoadHistory {
       var bytes = ground == null ? encoded : proposal.encode(detail);
       catalog.replace(detail, accepted, ownType(), stations);
       var digest = RoadFiles.digest(detail);
-      for (var at : selection) {
-        if (fresh.write(at) == null) {
-          catalog.release(at);
-        }
-      }
+      release(accepted, fresh);
       updates.forEach((at, entry) -> {
         var current = entry;
         if (handover != null && selection.contains(at)) {
@@ -733,6 +729,22 @@ final class RoadHistory {
     } catch (LoweringRefusal | IllegalArgumentException bad) {
       throw new IllegalArgumentException(
           "Cannot save ground for " + road.name().text() + ". " + bad.getMessage(), bad);
+    }
+  }
+
+  /// A previously held plant can now be an ordinary clear. Its new footprint still lists the cell,
+  /// but the finished history has released the unbuilt placement and its claim.
+  private void release(SavedParticipant accepted, GroundFile fresh) {
+    var clears = new TreeMap<Position, RoadDetail.Cell>(GroundWire.ORDER);
+    for (var cell : accepted.cells()) {
+      if (cell.action() == 1 && selection.contains(cell.at())) {
+        clears.put(cell.at(), cell);
+      }
+    }
+    for (var at : selection) {
+      if (fresh.write(at) == null) {
+        catalog.release(at, road.name(), clears.get(at), ground);
+      }
     }
   }
 

@@ -626,9 +626,24 @@ final class GroundCatalog {
         .anyMatch(row -> !row.getKey().equals(road.text()) && row.getValue().containsKey(at));
   }
 
-  void release(Position at) {
+  void release(Position at, Name road, RoadDetail.Cell clear, GroundFile previous) {
     var entry = entries.get(at);
-    require(entry.writer == null || !lists(entry.writer, at), "writer still lists " + at);
+    if (entry.writer != null && lists(entry.writer, at)) {
+      require(
+          road.equals(entry.writer)
+              && road.equals(entry.keeper)
+              && entry.holding == 0
+              && entry.transfer == null
+              && !observed.containsKey(at)
+              && clear != null
+              && AIR.equals(entry.target)
+              && AIR.equals(clear.target())
+              && RoadMaterials.simplePlant(clear.predecessor())
+              && clear.predecessor().equals(previous.original(at))
+              && clear.predecessor().equals(previous.write(at).witness())
+              && previous.write(at).applied() == null,
+          "writer still lists " + at);
+    }
     require(
         pending.values().stream().noneMatch(rows -> rows.containsKey(at)),
         "A road still lists " + at + ". Solve the former writer before releasing it.");

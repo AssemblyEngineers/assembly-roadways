@@ -3754,6 +3754,40 @@ class RoadCheckTest {
   }
 
   @Test
+  void anUnbuiltLayerLeavesTheExactSoilToItsOwnFittedCut() {
+    report("road");
+    var at = above(MIDDLE, 1);
+    var soil = block("dirt");
+    capture.put(at, soil);
+    witnesses.put(at, held("road", "road", WALL, true));
+    stopped("blocks the lane", at, "type");
+
+    fitted = List.of(new Name("grade"));
+    rows = List.of(new Formation.Row(2, 7, 63, 1, 0));
+    stopped("blocks the lane", at, "type");
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    passes();
+
+    capture.put(at, block("grass_block"));
+    stopped("blocks the lane", at, "type");
+    capture.put(at, soil);
+    builders.put(at, new Builder(new Name("house"), false));
+    stopped("blocks the lane", at, "type");
+    builders.clear();
+    own = Set.of(at);
+    stopped("blocks the lane", at, "type");
+    own = Set.of();
+    claims = List.of(claim(at, soil, Formation.Holding.HELD));
+    stopped("blocks the lane", at, "type");
+    claims = List.of();
+    witnesses.put(
+        at,
+        new RoadMeeting.Witness(
+            targetName, targetName, soil, WALL, soil, WALL, null, null, null, true));
+    stopped("blocks the lane", at, "type");
+  }
+
+  @Test
   void anIncomingLaneNeedsBothSavedHalvesAboveItsDeck() {
     var street = builtStreet();
     var lower = above(MIDDLE, 1);
@@ -3955,6 +3989,93 @@ class RoadCheckTest {
     claims = List.of(claim(upper, plant, Formation.Holding.HELD));
     parts.remove(MIDDLE);
     stopped("gap or the wrong surface", MIDDLE, "line");
+  }
+
+  @Test
+  void anUnbuiltPlantClearCanBecomeAnOrdinaryClearAboveTheLowerDeck() {
+    report("road");
+    var at = above(MIDDLE, 2);
+    var below = above(at, -1);
+    var soil = block("grass_block");
+    var grass = block("grass");
+    var prior =
+        new RoadMeeting.Witness(
+            targetName, targetName, grass, AIR, grass, null, null, null, null, true);
+    witnesses.put(at, prior);
+    witnesses.put(
+        below,
+        new RoadMeeting.Witness(
+            targetName, targetName, soil, WALL, soil, null, null, null, null, true));
+    fitted = List.of(new Name("grade"));
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    capture.put(below, soil);
+    capture.put(at, grass);
+    clears.add(new Form.Clear(new Box(at, at)));
+    guardedClears.put(at, grass);
+    passes();
+
+    guardedClears.clear();
+    stopped("recorded original", at, "line");
+    guardedClears.put(at, block("azure_bluet"));
+    stopped("recorded original", at, "line");
+    guardedClears.put(at, grass);
+    capture.put(below, AIR);
+    stopped("recorded original", at, "line");
+    capture.put(below, soil);
+    capture.put(at, AIR);
+    stopped("recorded original", at, "line");
+    capture.put(at, grass);
+    clearHeight = 1;
+    stopped("recorded original", at, "line");
+    clearHeight = 2;
+    own = Set.of(at);
+    stopped("recorded original", at, "line");
+    own = Set.of();
+    builders.put(at, new Builder(new Name("house"), false));
+    stopped("recorded original", at, "line");
+    builders.clear();
+    claims = List.of(claim(at, grass, Formation.Holding.HELD));
+    stopped("recorded original", at, "line");
+  }
+
+  @Test
+  void onlyTheUnbuiltKeepersOwnClearCanReleaseTheStandingPlant() {
+    report("road");
+    fitted = List.of(new Name("grade"));
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    var at = above(MIDDLE, 2);
+    var grass = block("grass");
+    capture.put(above(at, -1), block("grass_block"));
+    capture.put(at, grass);
+    clears.add(new Form.Clear(new Box(at, at)));
+    guardedClears.put(at, grass);
+    var other = new Name("street");
+    witnesses.put(
+        at,
+        new RoadMeeting.Witness(
+            targetName, other, grass, AIR, grass, null, null, null, null, true));
+    stopped("recorded original", at, "line");
+    witnesses.put(
+        at,
+        new RoadMeeting.Witness(
+            targetName, targetName, grass, AIR, AIR, null, null, null, null, true));
+    stopped("recorded original", at, "line");
+    witnesses.put(
+        at,
+        new RoadMeeting.Witness(
+            targetName, targetName, grass, WALL, grass, null, null, null, null, true));
+    stopped("recorded original", at, "line");
+    witnesses.put(
+        at,
+        new RoadMeeting.Witness(
+            targetName, targetName, grass, AIR, grass, null, other, targetName, AIR, true));
+    stopped("recorded original", at, "line");
+    witnesses.put(
+        at,
+        new RoadMeeting.Witness(
+            targetName, targetName, grass, AIR, grass, null, null, null, null, true));
+    data = at;
+    stopped("holding data", at, "line");
   }
 
   @Test
