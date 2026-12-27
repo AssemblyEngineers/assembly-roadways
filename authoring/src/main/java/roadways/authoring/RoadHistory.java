@@ -70,6 +70,7 @@ final class RoadHistory {
   private final GroundCatalog catalog;
   private final GroundFile ground;
   private final GroundHistory full;
+  private final Map<Position, BlockState> acceptedClears;
   private final Map<Position, String> unclaimedClears = new TreeMap<>(GroundWire.ORDER);
   private final Set<Position> selection = new TreeSet<>(GroundWire.ORDER);
   private final Set<Position> writes = new TreeSet<>(GroundWire.ORDER);
@@ -127,6 +128,7 @@ final class RoadHistory {
       catalog.verify(ground);
     }
     var prior = verifyMembers();
+    acceptedClears = prior == null ? Map.of() : RoadEvidence.guardedClears(prior.cells());
     checkPeers();
     if (prior != null && !junction && recoverClears(prior)) {
       bytes = Optional.of(ground.encode(catalog.anchor));
@@ -425,6 +427,11 @@ final class RoadHistory {
   /// A held plant preserves its column even after the soil beneath it has been returned.
   boolean matchesSavedSoil(Position at, BlockState state) {
     return ground != null && ground.hasColumn(at) && ground.original(at).equals(state);
+  }
+
+  /// The keeper's verified previous detail, including the paving guard on a recent descent.
+  Map<Position, BlockState> acceptedClears() {
+    return acceptedClears;
   }
 
   /// A pending restoration may still show our old deck before its plan runs. Include these

@@ -34,12 +34,13 @@ final class RoadEvidence {
         history.surfaces(peers.keySet(), types),
         guardedClears(cells),
         handover.reviewWitnesses(),
-        steps);
+        steps,
+        history.acceptedClears());
   }
 
   /// Lowering omits guards. Retain the exact predecessor of each clear in the saved answer so the
   /// independent check can verify vegetation above a neighboring surface.
-  private static Map<Position, BlockState> guardedClears(List<RoadDetail.Cell> cells) {
+  static Map<Position, BlockState> guardedClears(List<RoadDetail.Cell> cells) {
     var clears = new LinkedHashMap<Position, BlockState>();
     for (var cell : cells) {
       if (cell.action() == 1

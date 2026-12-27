@@ -146,7 +146,7 @@ final class RoadChanges {
             (kind.equals("road") ? "Road " : "Junction ")
                 + name.text()
                 + " needs clear space at "
-                + at
+                + Refusal.coordinates(at)
                 + ". Move the "
                 + current.block()
                 + " or the "
@@ -516,7 +516,7 @@ final class RoadChanges {
     var restore = writes.get(below);
     return directWrite(upper)
         && directWrite(lower)
-        && (upper.witnessed().equals(upper.original()) || upper.witnessed().equals(AIR))
+        && upper.matchesClearGuard(history.acceptedClears().get(at))
         && RoadMaterials.simplePlant(upper.original())
         && RoadMaterials.rootedPlant(ground, upper.original(), lower.original())
         && restoresBase(lower, restore);

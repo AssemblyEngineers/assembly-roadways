@@ -82,6 +82,7 @@ class RoadCheckTest {
   private final Map<Name, List<Position>> peerDecks = new LinkedHashMap<>();
   private final Map<Name, Map<Position, BlockState>> peerSurfaces = new LinkedHashMap<>();
   private final Map<Position, BlockState> guardedClears = new LinkedHashMap<>();
+  private final Map<Position, BlockState> acceptedClears = new LinkedHashMap<>();
   private final Set<Name> removedPeers = new HashSet<>();
   private long peerMinRadius;
   private boolean peerOverrides;
@@ -4518,6 +4519,15 @@ class RoadCheckTest {
         new RoadMeeting.Witness(
             targetName, targetName, grass, AIR, WALL, null, null, null, null, false));
     stopped("Cannot verify", MIDDLE, "line");
+    acceptedClears.put(MIDDLE, PAVING.content());
+    stopped("Cannot verify", MIDDLE, "line");
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            targetName, targetName, grass, AIR, PAVING.content(), null, null, null, null, false));
+    passes();
+    acceptedClears.clear();
+    stopped("Cannot verify", MIDDLE, "line");
   }
 
   @Test
@@ -4968,7 +4978,13 @@ class RoadCheckTest {
                     declared,
                     new Formation.Decoded(rows, List.of(), claims),
                     new RoadMeeting(
-                        reported, peerDecks, peerSurfaces, guardedClears, witnesses, peerSteps))
+                        reported,
+                        peerDecks,
+                        peerSurfaces,
+                        guardedClears,
+                        witnesses,
+                        peerSteps,
+                        acceptedClears))
                 .stops()
             : rows.isEmpty() && claims.isEmpty()
                 ? RoadCheck.check(problem(forms), forms, declared)

@@ -26,6 +26,7 @@ final class HandoverCheck {
   private final Name road;
   private final MeetingCheck meeting;
   private final Map<Position, RoadMeeting.Witness> witnesses;
+  private final Map<Position, BlockState> acceptedClears;
   private final Map<Position, LoweredCell> cells;
   private final Function<Position, Formation.Claim> claims;
   private final BiPredicate<Position, Position> fittedPlantRelease;
@@ -42,6 +43,7 @@ final class HandoverCheck {
     this.road = problem.element().name();
     this.meeting = meeting;
     this.witnesses = evidence.witnesses();
+    this.acceptedClears = evidence.acceptedClears();
     this.cells = cells;
     this.claims = claims;
     this.fittedPlantRelease = fittedPlantRelease;
@@ -648,7 +650,7 @@ final class HandoverCheck {
     var restoration = cells.get(below);
     if (!directWrite(upper)
         || !directWrite(lower)
-        || !(upper.witnessed().equals(upper.original()) || upper.witnessed().equals(upper.target()))
+        || !upper.matchesClearGuard(acceptedClears.get(at))
         || !RoadMaterials.simplePlant(upper.original())
         || restoration == null
         || !restores(below, restoration)

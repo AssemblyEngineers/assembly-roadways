@@ -10,14 +10,26 @@ import org.assemblyengine.extension.api.space.Position;
 /// Positions are at deck height before any strip raises. Peer entries carry no ownership decisions.
 /// Surfaces contain accepted non-air layers by writer and exact position for matching designs.
 /// Guarded clears contain the exact predecessor of each finished clear, by position. Witnesses
-/// describe earlier handovers.
+/// describe earlier handovers. Accepted clears come from this keeper's previous verified detail.
 record RoadMeeting(
     List<Column> columns,
     Map<Name, List<Position>> peers,
     Map<Name, Map<Position, BlockState>> surfaces,
     Map<Position, BlockState> guardedClears,
     Map<Position, Witness> witnesses,
-    Map<Name, List<Position>> peerSteps) {
+    Map<Name, List<Position>> peerSteps,
+    Map<Position, BlockState> acceptedClears) {
+  /// A meeting without a previous keeper detail has no accepted clear guards.
+  RoadMeeting(
+      List<Column> columns,
+      Map<Name, List<Position>> peers,
+      Map<Name, Map<Position, BlockState>> surfaces,
+      Map<Position, BlockState> guardedClears,
+      Map<Position, Witness> witnesses,
+      Map<Name, List<Position>> peerSteps) {
+    this(columns, peers, surfaces, guardedClears, witnesses, peerSteps, Map.of());
+  }
+
   /// A newly drawn meeting has no accepted layers, handover witnesses or prior steps.
   RoadMeeting(List<Column> columns, Map<Name, List<Position>> peers) {
     this(columns, peers, Map.of(), Map.of(), Map.of(), Map.of());
@@ -41,6 +53,16 @@ record RoadMeeting(
       boolean retired,
       Name observedBuilder,
       BlockState settled) {
+    /// After an immediate descent, the accepted clear still guards on the former paving. Require
+    /// the keeper's exact action-1 predecessor as well as the saved ground guard.
+    boolean matchesClearGuard(BlockState acceptedGuard) {
+      return witnessed.equals(original)
+          || witnessed.equals(target)
+          || witnessed.equals(acceptedGuard)
+              && RoadMaterials.bearsLane(witnessed)
+              && RoadCheck.waterLevel(witnessed) == null;
+    }
+
     /// An observed builder belongs only to the exact witnessed or verified settled state.
     Witness(
         Name keeper,
