@@ -35,7 +35,8 @@ final class RoadEvidence {
         guardedClears(cells),
         handover.reviewWitnesses(),
         steps,
-        history.acceptedClears());
+        history.acceptedClears(),
+        history::savedSoil);
   }
 
   /// Lowering omits guards. Retain the exact predecessor of each clear in the saved answer so the

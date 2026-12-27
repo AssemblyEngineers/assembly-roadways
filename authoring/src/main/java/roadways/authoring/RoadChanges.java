@@ -189,7 +189,7 @@ final class RoadChanges {
     }
 
     var soil = history.captured(below);
-    return history.matchesSavedSoil(below, soil)
+    return soil.equals(history.savedSoil(below))
         && RoadMaterials.rootedPlant(ground, upper.original(), soil);
   }
 

@@ -425,8 +425,8 @@ final class RoadHistory {
   }
 
   /// A held plant preserves its column even after the soil beneath it has been returned.
-  boolean matchesSavedSoil(Position at, BlockState state) {
-    return ground != null && ground.hasColumn(at) && ground.original(at).equals(state);
+  BlockState savedSoil(Position at) {
+    return ground != null && ground.hasColumn(at) ? ground.original(at) : null;
   }
 
   /// The keeper's verified previous detail, including the paving guard on a recent descent.

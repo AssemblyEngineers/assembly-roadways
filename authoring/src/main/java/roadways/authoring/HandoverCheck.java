@@ -27,6 +27,7 @@ final class HandoverCheck {
   private final MeetingCheck meeting;
   private final Map<Position, RoadMeeting.Witness> witnesses;
   private final Map<Position, BlockState> acceptedClears;
+  private final Function<Position, BlockState> savedSoil;
   private final Map<Position, LoweredCell> cells;
   private final Function<Position, Formation.Claim> claims;
   private final BiPredicate<Position, Position> fittedPlantRelease;
@@ -44,6 +45,7 @@ final class HandoverCheck {
     this.meeting = meeting;
     this.witnesses = evidence.witnesses();
     this.acceptedClears = evidence.acceptedClears();
+    this.savedSoil = evidence.savedSoil();
     this.cells = cells;
     this.claims = claims;
     this.fittedPlantRelease = fittedPlantRelease;
@@ -165,6 +167,7 @@ final class HandoverCheck {
         && base != null
         && base.holding() == Formation.Holding.HELD
         && base.original().equals(captured(below))
+        && base.original().equals(savedSoil.apply(below))
         && RoadMaterials.rootedPlant(ground, plant, base.original());
   }
 
@@ -653,6 +656,7 @@ final class HandoverCheck {
         || !upper.matchesClearGuard(acceptedClears.get(at))
         || !RoadMaterials.simplePlant(upper.original())
         || restoration == null
+        || RoadCheck.air(restoration.state())
         || !restores(below, restoration)
         || !captured(below).equals(lower.target())
         || !RoadLanes.bearing(lower.target())

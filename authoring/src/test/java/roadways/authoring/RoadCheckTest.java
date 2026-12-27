@@ -83,6 +83,7 @@ class RoadCheckTest {
   private final Map<Name, Map<Position, BlockState>> peerSurfaces = new LinkedHashMap<>();
   private final Map<Position, BlockState> guardedClears = new LinkedHashMap<>();
   private final Map<Position, BlockState> acceptedClears = new LinkedHashMap<>();
+  private final Map<Position, BlockState> savedSoils = new LinkedHashMap<>();
   private final Set<Name> removedPeers = new HashSet<>();
   private long peerMinRadius;
   private boolean peerOverrides;
@@ -4500,6 +4501,10 @@ class RoadCheckTest {
             claim(MIDDLE, grass, Formation.Holding.HELD),
             claim(below, soil, Formation.Holding.GIVING_BACK));
     own = Set.of(below);
+    stopped("Cannot verify", MIDDLE, "line");
+    acceptedClears.put(MIDDLE, WALL);
+    stopped("Cannot verify", MIDDLE, "line");
+    acceptedClears.put(MIDDLE, grass);
     passes();
 
     own = Set.of();
@@ -4513,7 +4518,28 @@ class RoadCheckTest {
     capture.put(below, PAVING.content());
     parts.remove(below);
     stopped("Cannot verify", MIDDLE, "line");
+    clears.add(new Form.Clear(new Box(below, below)));
+    claims =
+        List.of(
+            claim(MIDDLE, grass, Formation.Holding.HELD),
+            claim(below, soil, Formation.Holding.OWED));
+    stopped("Cannot verify", MIDDLE, "line");
+    clears.clear();
+    claims =
+        List.of(
+            claim(MIDDLE, grass, Formation.Holding.HELD),
+            claim(below, soil, Formation.Holding.GIVING_BACK));
     parts.put(below, Part.earth(earth, "restore", soil, Firmness.YIELDING));
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            targetName, targetName, grass, AIR, AIR, null, null, null, null, false));
+    acceptedClears.clear();
+    stopped("Cannot verify", MIDDLE, "line");
+    acceptedClears.put(MIDDLE, WALL);
+    stopped("Cannot verify", MIDDLE, "line");
+    acceptedClears.put(MIDDLE, AIR);
+    passes();
     witnesses.put(
         MIDDLE,
         new RoadMeeting.Witness(
@@ -4528,6 +4554,38 @@ class RoadCheckTest {
     passes();
     acceptedClears.clear();
     stopped("Cannot verify", MIDDLE, "line");
+  }
+
+  @Test
+  void descendingOverReturnedSoilNeedsTheExactSavedColumn() {
+    report("road");
+    var upper = above(MIDDLE, 1);
+    var soil = new BlockState("minecraft:grass_block", Map.of("snowy", "false"));
+    var grass = block("grass");
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(
+            targetName, targetName, grass, PAVING.content(), grass, null, null, null, null, true));
+    own = Set.of(upper);
+    capture.put(upper, PAVING.content());
+    guardedClears.put(upper, PAVING.content());
+    clears.add(new Form.Clear(new Box(upper, upper)));
+    capture.put(MIDDLE, soil);
+    claims =
+        List.of(
+            claim(upper, grass, Formation.Holding.HELD),
+            claim(MIDDLE, soil, Formation.Holding.HELD));
+    stopped("recorded original", upper, "line");
+    savedSoils.put(MIDDLE, soil);
+    passes();
+
+    var dirt = block("dirt");
+    capture.put(MIDDLE, dirt);
+    claims =
+        List.of(
+            claim(upper, grass, Formation.Holding.HELD),
+            claim(MIDDLE, dirt, Formation.Holding.HELD));
+    stopped("recorded original", upper, "line");
   }
 
   @Test
@@ -4984,7 +5042,8 @@ class RoadCheckTest {
                         guardedClears,
                         witnesses,
                         peerSteps,
-                        acceptedClears))
+                        acceptedClears,
+                        savedSoils::get))
                 .stops()
             : rows.isEmpty() && claims.isEmpty()
                 ? RoadCheck.check(problem(forms), forms, declared)
