@@ -772,7 +772,7 @@ final class RoadHistory {
       if (restorations.containsKey(at)
           && (original.equals(new BlockState("minecraft:air", Map.of()))
               || RoadMaterials.growsOnSoil(original))) {
-        require(witness != null, "missing withdrawal evidence at " + coordinates(at));
+        require(witness != null, "missing withdrawal evidence at " + Refusal.coordinates(at));
         releasedSoil.put(at, witness);
       }
     }
