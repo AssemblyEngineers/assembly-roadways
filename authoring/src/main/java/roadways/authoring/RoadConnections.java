@@ -10,6 +10,7 @@ import java.util.function.Predicate;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.authoring.RoadCheck.WalkingSurface;
+import roadways.authoring.RoadDeck.Column;
 
 /// Travel through a meeting uses the actual band, whether the other road is a peer or a named
 /// input. Check each connected overlap independently.
@@ -24,6 +25,15 @@ final class RoadConnections {
   /// A wall or fence extends beyond its cell even when its strip has no raise.
   static boolean walkableBlock(BlockState state) {
     return RoadLanes.bearing(state) && RoadMaterials.walkingHeight(state) <= 16;
+  }
+
+  /// A proposal has no kit. Use the nominal top of a full strip and the occupied layer of a step,
+  /// whose actual shape the following road will determine.
+  static WalkingSurface proposedTop(Column own) {
+    var top = new Position(own.at().x(), own.top(), own.at().z());
+    return own.step().isPresent()
+        ? WalkingSurface.pending(top)
+        : new WalkingSurface(top, (top.y() + 1) * 32);
   }
 
   /// Sidewalks meet at a change of owner. Walk-only roads meet outside the shared footprint, where

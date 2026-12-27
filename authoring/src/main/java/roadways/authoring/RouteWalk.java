@@ -39,7 +39,7 @@ final class RouteWalk {
       if (!walkingFace(key, next, walking)) {
         continue;
       }
-      var here = proposedTop(own);
+      var here = RoadConnections.proposedTop(own);
       var there = namedTop(next);
       if (there == null || !here.meets(there)) {
         blocked(own);
@@ -140,14 +140,7 @@ final class RouteWalk {
     if (!RoadConnections.walkableCrossing(travel, false, walk, own.top() != own.at().y())) {
       return null;
     }
-    return proposedTop(own);
-  }
-
-  private static WalkingSurface proposedTop(Column own) {
-    var top = new Position(own.at().x(), own.top(), own.at().z());
-    return own.step().isPresent()
-        ? WalkingSurface.pending(top)
-        : new WalkingSurface(top, (top.y() + 1) * 32);
+    return RoadConnections.proposedTop(own);
   }
 
   /// The verified top excludes rail bodies. Use the actual bearing block, including a slab, and

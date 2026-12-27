@@ -55,7 +55,9 @@ deck. A wider named road checks its own taper when it solves again.
 Check each connected overlap separately. A lane ending on a sidewalk must
 reach a drive surface, and each drive strip in a taper must have an opening
 to the continuation. Check the drive approaches on both sides of a meeting,
-including where a drive takes over an edge. A hanging walk on either road
+including the adjacent stations where the grades diverge or a drive takes
+over an edge. Use the saved walking height of each named drive surface,
+including a slab. A hanging walk on either road
 needs a usable crossing. Use the named road's saved blocks to check bearing
 and walking height. A hanging station anywhere on a named road brings its
 standing approaches into the check. Compare every open face with the surface

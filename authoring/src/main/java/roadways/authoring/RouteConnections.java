@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.RoadDetail;
+import roadways.authoring.RoadCheck.WalkingSurface;
 import roadways.authoring.RoadConnections.Passage;
 import roadways.authoring.RoadDeck.Column;
 import roadways.authoring.RoadDeck.Use;
@@ -94,11 +95,13 @@ final class RouteConnections {
     if (!drive(key) && !drive(peer, key)) {
       return;
     }
+    // The shared column already established the join. An approach a block farther along
+    // can rise away from it, so its own base height cannot exempt the face from this check.
     for (var next : RoadLanes.neighbors(key)) {
-      if (drive(key) && drive(peer, next) && joins(local.get(key), peer.columns().get(next))) {
+      if (drive(key) && drive(peer, next)) {
         step(peer, key, next);
       }
-      if (drive(peer, key) && drive(next) && joins(local.get(next), peer.columns().get(key))) {
+      if (drive(peer, key) && drive(next)) {
         step(peer, next, key);
       }
     }
@@ -108,7 +111,12 @@ final class RouteConnections {
   /// or the other type's rank can still affect the winner.
   private void step(Deck peer, Position localKey, Position peerKey) {
     var own = local.get(localKey);
-    if (Math.abs(own.top() - peer.top(peerKey)) > 1) {
+    var saved = peer.tops().get(peerKey);
+    var surface =
+        saved == null
+            ? WalkingSurface.pending(peer.columns().get(peerKey).at())
+            : RoadCheck.walkingSurface(saved.at(), saved.target(), null);
+    if (!RoadConnections.proposedTop(own).meets(surface)) {
       throw new RouteMeasure.Rejected(
           own.at(),
           "the lane cannot meet road "

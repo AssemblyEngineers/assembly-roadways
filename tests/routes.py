@@ -263,6 +263,34 @@ road_type level { rank = 0 strips = [{ name = lane use = drive paint = asphalt }
         self.named("crossroad", "[[40, 65, 20], [40, 65, 60]]", 1, "raised")
         self.connection("[[16, 65, 40], [40, 65, 40]]", 1, "level", "end_road = crossroad", "one block")
 
+    def test_a_join_must_reach_the_next_station_even_when_the_ramps_diverge(self):
+        for rank, rise in ((4, 1), (0, 1), (4, 0)):
+            with self.subTest(rank=rank, rise=rise):
+                self.setUp()
+                (self.site / "types.ae").write_text(
+                    f"road_type lower {{ rank = {rank} max_grade = 1 strips = ["
+                    "{ name = lane use = drive paint = asphalt }] }\n"
+                    "road_type upper { rank = 2 max_grade = 1 strips = ["
+                    "{ name = lane use = drive paint = asphalt }] }\n")
+                self.named("crossroad", "[[16, 64, 40], [39, 64, 40], [40, 65, 40]]", 1, "lower")
+                line = f"[[40, {65 + rise}, 40], [41, {66 + rise}, 40], [64, {66 + rise}, 40]]"
+                reason = ("one block" if rank == 4 else "one step") if rise else None
+                self.connection(line, 1, "upper", "start_road = crossroad", reason)
+
+    def test_a_saved_drive_slab_changes_the_height_of_a_join(self):
+        for paint, height in (("step", 65), ("asphalt", 65), ("step", 64)):
+            with self.subTest(paint=paint, height=height):
+                self.setUp()
+                (self.site / "types.ae").write_text(
+                    "road_type lower { rank = 4 max_grade = 1 strips = ["
+                    f"{{ name = lane use = drive paint = {paint} }}] }}\n"
+                    "road_type upper { rank = 2 max_grade = 1 strips = ["
+                    "{ name = lane use = drive paint = asphalt }] }\n")
+                self.named("crossroad", "[[40, 64, 20], [40, 64, 60]]", 1, "lower")
+                line = f"[[16, {height}, 40], [40, {height}, 40]]"
+                reason = "one block" if paint == "step" and height == 65 else None
+                self.connection(line, 1, "upper", "end_road = crossroad choice = favor_shorter", reason)
+
     def border(self, left="edge", right="edge"):
         (self.site / "types.ae").write_text(f"""
 road_type border {{
