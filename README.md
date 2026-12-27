@@ -658,7 +658,7 @@ stage_sources() {
   git clone "https://github.com/AssemblyEngineers/$1.git" "$sources/$1"
   git -C "$sources/$1" checkout --detach "$2"
 }
-stage_sources assembly-engine b645510bd4975e19b3a48a891fa1974e2615238f
+stage_sources assembly-engine e5450da1360ecf7d63f7d951e5db5b5c65450079
 stage_sources assembly-studio 1c05f3892db32a3698f9d709aa205c7a11f6eab8
 stage_sources assembly-earthworks a0c3342b19a07b001dbb4b143f80ebf743af0b57
 stage_sources assembly-urban-infrastructure f2246b8da8f34f1fad064cd7a23a6327b59dea59
@@ -718,7 +718,7 @@ f2246b8d against its own earlier Engine f2224567 and pack, and requires both pro
 to use Earthworks 0.1.4.
 
 The Studio installer pin is pending. Studio e6c44427 selects f2224567 by default.
-Until Studio selects b645510b, use an existing verified b645510b runtime with
+Until Studio selects e5450da1, use an existing verified e5450da1 runtime with
 `AE_RUNTIME`. The provisioning check rejects the earlier Studio selection.
 
 ```sh

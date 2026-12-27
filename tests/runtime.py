@@ -26,7 +26,7 @@ COMPONENT_APIS = {
 # Each reviewed pair names the source runtime recorded by the staged Infrastructure
 # commit. Other pairs must agree on the runtime and installer.
 INFRASTRUCTURE_RUNTIMES = {
-    ("b645510bd4975e19b3a48a891fa1974e2615238f", "f2246b8da8f34f1fad064cd7a23a6327b59dea59"): {
+    ("e5450da1360ecf7d63f7d951e5db5b5c65450079", "f2246b8da8f34f1fad064cd7a23a6327b59dea59"): {
         "revision": "f2224567b6f70e974b3b684e4ce1921be243d602",
         "studioInstaller": "e6c44427bbc59944e1d3be420c771784ffee166a",
         "vanillaSha256": "6e8ff446edd5e4865a86b431d252c118888e618480ece42beeefbd1a28fc579d",
