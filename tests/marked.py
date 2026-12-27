@@ -345,6 +345,30 @@ junction_type raised_crossing {
                 self.assertEqual(answer.columns[x, 65, z].top, 65)
         self.land(["lane"])
 
+    def test_marked_openings_need_bearing_kit_paint(self):
+        registry = terrain.registry()
+        registry["blocks"]["minecraft:torch"] = {
+            "mod": "minecraft", "traits": {"block_entity": False},
+            "states": {"default": {}, "properties": {}},
+        }
+        self.registry, self.snapshot = roads.save_capture(self.site, registry, terrain.capture("level"))
+        self.road([[16, 65, 48], [80, 65, 48]], 13, "std_street")
+        kit = self.site / "data/kits/test.aekit"
+        kit.parent.mkdir(parents=True)
+        self.design("std_crosswalk", names=["lane"], extra='kit = "kits/test.aekit"')
+        for role, block in (("curb", "polished_andesite"), ("walk", "smooth_stone")):
+            with self.subTest(role=role):
+                kit.write_text(KIT.read_text().replace(f'"minecraft:{block}"', '"minecraft:torch"'))
+                reason = self.solve_junction(stop=True)
+                self.assertIn("opened " + role, reason)
+                self.assertIn("bearing surface", reason)
+
+        # The edges of a lane without walks remain decorative even at the crossing.
+        self.road([[16, 65, 48], [80, 65, 48]], 7, "std_lane")
+        kit.write_text(KIT.read_text().replace("minecraft:light_gray_concrete", "minecraft:torch"))
+        self.stale(["lane", "meeting"])
+        self.assertEqual(self.answer().cells[48, 65, 45][2][0], "minecraft:torch")
+
     def test_marked_opening_rejects_stone_in_capture_or_returned_by_keeper(self):
         for built in (False, True):
             with self.subTest(built=built):

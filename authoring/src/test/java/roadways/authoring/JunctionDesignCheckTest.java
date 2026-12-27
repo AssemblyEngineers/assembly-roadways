@@ -183,6 +183,16 @@ final class JunctionDesignCheckTest {
   }
 
   @Test
+  void rejectsANonBearingTopOnTheOpenedWalk() throws LoweringRefusal {
+    var top = at(0, 1, 2);
+    put(top, 2, "stone", block("torch"));
+    var failure = check();
+    assertNotNull(failure);
+    assertEquals(top, failure.box().min());
+    assertTrue(failure.reason().contains("bearing surface"), failure.reason());
+  }
+
+  @Test
   void rejectsAReversedStopLineAndPaintOnTheMiddleLane() throws LoweringRefusal {
     columns.put(STOP, columns.get(STOP).marked(0, Optional.empty()));
     columns.put(at(3, 0, 1), columns.get(at(3, 0, 1)).marked(0, Optional.of(new Name("bar"))));

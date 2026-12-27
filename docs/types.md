@@ -951,6 +951,7 @@ a walk. Change its depth or position to reach the other side.
 Check the space above every opened walk and curb, including any block a
 keeper would restore. Leave at least one air block there, or the full
 `clear_over_road` height if greater.
+The finished top of each opening must bear traffic, including any step.
 Stand posts outside the opening. A part above a crossing must leave this
 clearance over the walks and curbs as well as the lanes.
 

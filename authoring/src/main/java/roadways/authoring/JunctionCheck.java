@@ -167,6 +167,10 @@ final class JunctionCheck {
   private Stop design(JunctionOutline outline, Iterable<RoadDeck> roads) {
     var marks = new JunctionMarkCheck(outline, limit);
     columns = marks.check();
+    var obstruction = checkOpenings();
+    if (obstruction != null) {
+      return obstruction;
+    }
     var kit = problem.element().kitOrDefault(RoadSurface.KIT);
     var forms = new ArrayList<Form>();
     for (var mark : outline.style().marks()) {
@@ -195,6 +199,31 @@ final class JunctionCheck {
       return stop("The junction kit cannot lower the expected placements: " + refused.causes());
     }
     expected = ((Lowered) lowered).cells();
+    return null;
+  }
+
+  /// A crossing needs a bearing top on the opened border even though that border remains outside
+  /// the drive graph. Use the finished layer, including any step, after lowering.
+  private Stop checkOpenings() {
+    for (var surface : columns.values()) {
+      limit.poll();
+      if (!surface.crossing || surface.source.strip().use() == RoadDeck.Use.DRIVE) {
+        continue;
+      }
+      var base = surface.source.at();
+      var top = new Position(base.x(), surface.top(), base.z());
+      var cell = cells.get(top);
+      if (cell == null || !RoadLanes.bearing(cell.state())) {
+        return stop(
+            problem,
+            top,
+            "The opened "
+                + surface.source.strip().name().text()
+                + " needs a bearing surface at "
+                + RoadDeck.Refusal.coordinates(top)
+                + ". Check its kit paint.");
+      }
+    }
     return null;
   }
 
