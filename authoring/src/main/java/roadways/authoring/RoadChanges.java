@@ -210,9 +210,7 @@ final class RoadChanges {
     if (witness == null || !targets.containsKey(below)) {
       return false;
     }
-    if (kind.equals("road")
-        && placement.parts().containsKey(below)
-        && keepsCover(at, witness, below)) {
+    if (placement.parts().containsKey(below) && keepsCover(at, witness, below)) {
       return true;
     }
     return witness.target().equals(AIR)
@@ -221,7 +219,8 @@ final class RoadChanges {
             || handover.passingClear(at, witness));
   }
 
-  /// Retain the keeper's cover when the clear still stands or the sidewalk is coming down.
+  /// Both kinds retain a standing clear. Only a road can lower a sidewalk or reclaim returned
+  /// petals.
   private boolean keepsCover(Position at, RoadMeeting.Witness upper, Position below) {
     var lower = handover.witnesses().get(below);
     if (upper.holdsCover(name, lower, history.acceptedClears().get(at), ground)) {
@@ -229,6 +228,9 @@ final class RoadChanges {
         verifySnowClear(at, upper, below, lower);
       }
       return true;
+    }
+    if (!kind.equals("road")) {
+      return false;
     }
     if (upper.retiresCoverPaving(name, lower, ground)) {
       return built.contains(at)
@@ -441,7 +443,7 @@ final class RoadChanges {
     if (RoadMaterials.simplePlant(plant)) {
       return true;
     }
-    if (!kind.equals("road") || !placement.parts().containsKey(below)) {
+    if (!placement.parts().containsKey(below)) {
       return false;
     }
     var soil = history.captured(below);
@@ -887,7 +889,9 @@ final class RoadChanges {
             + plant.block()
             + " at "
             + Refusal.coordinates(at)
-            + ". Move the line to leave its support intact.");
+            + ". Move the "
+            + (kind.equals("road") ? "line" : "junction")
+            + " to leave its support intact.");
   }
 
   private Refusal missingBuilder(Position at, BlockState before) {
