@@ -2,6 +2,7 @@ package roadways.authoring;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BiPredicate;
 import org.assemblyengine.authoring.api.Stop;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Name;
@@ -14,9 +15,11 @@ import roadways.authoring.RoadCheck.WalkingSurface;
 final class WalkWarnings {
   private final List<Stop> warnings = new ArrayList<>();
   private final RoadLanes lanes;
+  private final BiPredicate<Deck, WalkingSurface> gradeStep;
 
-  WalkWarnings(RoadLanes lanes) {
+  WalkWarnings(RoadLanes lanes, BiPredicate<Deck, WalkingSurface> gradeStep) {
     this.lanes = lanes;
+    this.gradeStep = gradeStep;
   }
 
   List<Stop> warnings() {
@@ -39,9 +42,11 @@ final class WalkWarnings {
 
     var lower = a < b ? here : there;
     var higher = a < b ? there : here;
+    var lowerSurface = a < b ? first : second;
     long low = Math.min(a, b);
     long high = Math.max(a, b);
-    var at = lower.top();
+    var at = lowerSurface.at();
+    var other = a < b ? second.at() : first.at();
     var reason =
         "Walk at "
             + RoadDeck.Refusal.coordinates(at)
@@ -54,9 +59,9 @@ final class WalkWarnings {
             + " at y = "
             + WalkHeights.blocks(high)
             + " across the face toward "
-            + RoadDeck.Refusal.coordinates(higher.top())
+            + RoadDeck.Refusal.coordinates(other)
             + ". "
-            + edit(lower, high)
+            + edit(lower, lowerSurface, low, high)
             + end(lower, higher);
     warnings.add(
         new Stop(reason, new Box(at, at), new StopSubject(lower.road(), new Name("line"))));
@@ -75,20 +80,21 @@ final class WalkWarnings {
         + "].";
   }
 
-  /// A full top on the nearest layer reaches within half a block of the measured lip. Name the
-  /// exact strip and its role, even where a marking supplied the visible paint.
-  private String edit(Deck low, long high) {
-    long up = Math.floorDiv(high + 16, 32) - low.base().y() - 1;
+  /// A written raise replaces an automatic meeting step. A native grade step stays above the new
+  /// paint, so subtract its actual lip before rounding to a layer.
+  private String edit(Deck low, WalkingSurface surface, long lip, long high) {
     var strip = low.strip();
-    return "Set up = "
-        + up
-        + " on "
+    long offset = gradeStep.test(low, surface) ? lip - (low.base().y() + strip.raise()) * 32 : 32;
+    long up = Math.floorDiv(high - offset + 16, 32) - low.base().y();
+    return "For this face, copy type "
         + lanes.band(low.road()).typeName().text()
-        + " strip "
+        + " and kit for "
+        + low.road().text()
+        + " alone. In the copies set up = "
+        + up
+        + " on strip "
         + strip.name()
-        + " and use a full block for "
-        + strip.paint()
-        + ".";
+        + ", give it a new full-block paint role and remove any lines on that strip.";
   }
 
   private static String point(Position at) {

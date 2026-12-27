@@ -2077,6 +2077,94 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
                 self.assertEqual(self.solve("high").count("Warning."), int(facing == "west"))
                 self.plan()
 
+    def test_ordinary_walk_edit_is_private_and_removes_the_marking(self):
+        registry = terrain.registry()
+        registry["blocks"]["minecraft:white_carpet"] = registry["blocks"]["minecraft:air"]
+        capture = self.capture()
+        for x in range(31, 51):
+            put(capture, (x, 65, 42), "dirt")
+        self.registry, self.snapshot = save_capture(self.site, registry, capture)
+        shared = """road_type shared {
+  strips = [{ name = path use = walk up = 0 paint = surface }]
+  lines = [{ on_strip = path at = 0 paint = line on = 1 off = 1 }]
+}
+"""
+        (self.site / "type.ae").write_text(shared)
+        kits = self.site / "data/kits"
+        kits.mkdir(parents=True)
+        plain = (ROOT / "library/data/kits/plain.aekit").read_text()
+        kit = plain.replace("minecraft:white_concrete", "minecraft:white_carpet")
+        (kits / "shared.aekit").write_text(kit)
+        line = [[12, 65, 42], [30, 65, 42]]
+        self.road(line, 1, "shared", name="low", extra='kit = "kits/shared.aekit"')
+        self.road([[50, 66, 42], [31, 66, 42]], 1, "shared", name="high",
+                  extra='kit = "kits/shared.aekit"')
+        self.solve("low")
+        message = self.solve("high")
+        self.assertIn("copy type shared and kit for low alone", message)
+        self.assertIn("set up = 1 on strip path", message)
+        self.assertIn("remove any lines on that strip", message)
+        self.assertIn("y = 65.0625", message)
+        self.assertIn("y = 67", message)
+        self.apply_walk_edit(line, kit)
+        self.assertEqual((self.site / "type.ae").read_text(), shared)
+        self.assertEqual((kits / "shared.aekit").read_text(), kit)
+        cells, _ = handover(self.payloads("low")[0])
+        self.assertEqual(cells[30, 66, 42][2][0], "minecraft:bricks")
+
+    def apply_walk_edit(self, line, kit):
+        (self.site / "private.ae").write_text(
+            "road_type private_path { strips = [{ name = path use = walk up = 1 paint = join }] }\n")
+        private = kit.replace("    surface =", '    join = "minecraft:bricks"\n    surface =')
+        (self.site / "data/kits/private.aekit").write_text(private)
+        self.road(line, 1, "private_path", name="low", extra='kit = "kits/private.aekit"')
+        for name in ("low", "high", "low"):
+            self.assertNotIn("Warning.", self.solve(name))
+
+    def test_ordinary_walk_edit_keeps_a_native_grade_step(self):
+        (self.site / "type.ae").write_text(
+            "road_type raised { strips = [{ name = path use = walk up = 1 paint = step }] }\n"
+            "road_type fixed { strips = [{ name = path use = walk up = 0 paint = surface }] }\n")
+        line = [[12, 65, 42], [30, 66, 42]]
+        self.road(line, 1, "fixed", name="low")
+        self.road([[20, 66, 43], [20, 66, 60]], 1, "raised", name="high")
+        self.solve("low")
+        message = self.solve("high")
+        self.assertIn("y = 66.5", message)
+        self.assertIn("y = 67.5", message)
+        self.assertIn("set up = 1 on strip path", message)
+        plain = (ROOT / "library/data/kits/plain.aekit").read_text()
+        (self.site / "data/kits").mkdir(parents=True)
+        self.apply_walk_edit(line, plain)
+        cells, _ = handover(self.payloads("low")[0])
+        self.assertEqual(cells[20, 67, 42][2][0], "minecraft:polished_andesite_slab")
+
+    def test_ordinary_walk_obstruction_in_both_solve_orders(self):
+        for blocked in ("paint", "headroom"):
+            for order in permutations(("path", "street")):
+                with self.subTest(blocked=blocked, order=order):
+                    self.setUp()
+                    paint = "railing" if blocked == "paint" else "sidewalk"
+                    (self.site / "type.ae").write_text(f"""road_type border {{
+  strips = [
+    {{ name = left use = walk width = 1 paint = {paint} }},
+    {{ name = lane use = drive width = 1 paint = asphalt }},
+    {{ name = right use = walk paint = {paint} }}
+  ]
+}}
+""")
+                    if blocked == "headroom":
+                        capture = self.capture()
+                        put(capture, (31, 67, 42), "bricks")
+                        self.save(capture)
+                    self.road([[32, 65, 40], [32, 65, 52]], 3, "border", name="street")
+                    self.road([[12, 65, 42], [30, 65, 42]], 1, "std_path", name="path",
+                              extra="walk_ends = [[30, 65, 42], [31, 65, 42]]")
+                    if order[0] == "path":
+                        self.solve("path")
+                    expected = "paint and headroom" if blocked == "paint" else "clear space at (31, 67, 42)"
+                    self.assertIn(expected, self.solve("street", stop=True))
+
     def test_ordinary_walk_warning_and_end(self):
         for order in permutations(("low", "high")):
             with self.subTest(order=order):

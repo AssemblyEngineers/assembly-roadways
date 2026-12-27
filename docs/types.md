@@ -371,7 +371,12 @@ to an automatic step. Use a half-block
 step in either direction, including the low and high sides of bottom stairs.
 A bottom slab is half a block high. An upside-down stair, top slab or double
 slab has a full top. An ordinary walk face that needs a jump gives a warning
-in the solve report, with both heights and an edit. The first road can solve
+in the solve report, with both heights and an edit for that face. Copy the type
+and kit for the lower road alone. Set the indicated raise and a new full-block
+paint role on the named strip. Remove its painted lines so a marking cannot
+cover the new surface. A grade step stays on that strip. A fixed raise replaces
+an automatic meeting step. Check any other affected faces after the edit.
+The first road can solve
 before the other supplies its paint. Solve both to see the warning. The
 check still requires bearing, headroom, railings and a safe crossing.
 

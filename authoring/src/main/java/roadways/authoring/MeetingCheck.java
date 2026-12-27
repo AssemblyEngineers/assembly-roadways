@@ -105,7 +105,7 @@ final class MeetingCheck {
     this.road = problem.element().name();
     this.cells = cells;
     this.lanes = lanes;
-    walkWarnings = new WalkWarnings(lanes);
+    walkWarnings = new WalkWarnings(lanes, this::gradeStep);
     this.evidence = evidence;
     this.junctions = junctions;
     this.restoration = restoration;
@@ -1088,15 +1088,21 @@ final class MeetingCheck {
       return RoadCheck.WalkingSurface.pending(top);
     }
     var state = states.get(top);
-    if (state == null || !RoadConnections.walkableBlock(state)) {
+    if (state == null
+        || !RoadConnections.walkableBlock(state)
+        || occupiedAbove(top, states, retiringRail)) {
       return null;
     }
-    for (long y = top.y() + (retiringRail ? 2 : 1); y <= top.y() + Math.max(1, clear); y++) {
+    return travelSurface(winner);
+  }
+
+  private boolean occupiedAbove(Position top, Map<Position, BlockState> states, boolean retiring) {
+    for (long y = top.y() + (retiring ? 2 : 1); y <= top.y() + Math.max(1, clear); y++) {
       if (states.containsKey(new Position(top.x(), y, top.z()))) {
-        return null;
+        return true;
       }
     }
-    return travelSurface(winner);
+    return false;
   }
 
   private boolean walkableCrossing(Deck winner) {
@@ -1150,6 +1156,16 @@ final class MeetingCheck {
       }
     }
     return true;
+  }
+
+  /// The peer's grade evidence excludes optional seam steps. For the local road use the actual top,
+  /// since ordinary grades can be checked without a junction outline.
+  private boolean gradeStep(Deck deck, RoadCheck.WalkingSurface surface) {
+    if (!deck.road().equals(road)) {
+      return evidence.peerSteps().getOrDefault(deck.road(), List.of()).contains(surface.at());
+    }
+    return !meetingSteps.contains(plan(deck.base()))
+        && surface.at().y() == deck.base().y() + deck.strip().raise() + 1;
   }
 
   List<Stop> warnings() {
@@ -1254,11 +1270,9 @@ final class MeetingCheck {
     boolean retiring = retiringRail(peer, openingRail);
     var here = travelSurface(local);
     var there = peerSurface(peer, retiring);
-    if (hangingContact(peer)
-        && (here == null
-            || there == null
-            || !clearCrossing(local, clearAbove)
-            || !retiring && !clearAbove.test(there.at()))) {
+    if (here == null
+        || !clearCrossing(local, clearAbove)
+        || blockedPeerSeam(peer, there, retiring, clearAbove)) {
       return stop(
           faceTop(local),
           "The walk cannot meet " + peer.road().text() + " here. Check the paint and headroom.");
@@ -1267,6 +1281,24 @@ final class MeetingCheck {
       walkWarnings.compare(local, here, peer, there);
     }
     return null;
+  }
+
+  /// A matching peer can still lack a top here, for example after the local line moved away. Defer
+  /// its shape, but never excuse known paint or a blocked roof.
+  private boolean blockedPeerSeam(
+      Deck peer,
+      RoadCheck.WalkingSurface surface,
+      boolean retiring,
+      Predicate<Position> clearAbove) {
+    var states = evidence.surfaces().get(peer.road());
+    if (surface == null) {
+      return hangingContact(peer)
+          || states != null
+              && (states.containsKey(peer.top()) || occupiedAbove(peer.top(), states, retiring));
+    }
+    return !retiring
+        && (surface.state() != null || hangingContact(peer))
+        && !clearAbove.test(surface.at());
   }
 
   private boolean hangingContact(Deck peer) {

@@ -56,6 +56,7 @@ class RoadCheckTest {
   private static final Part PAVING = part(SpatialClass.SURFACE, "paving", block("stone_bricks"));
 
   private BlockState stepPaint = block("stone_slab");
+  private List<Position> walkEnds = List.of();
   private final Map<Position, Part> parts = new LinkedHashMap<>();
   private final List<Form> clears = new ArrayList<>();
   private final Map<Position, BlockState> capture = new LinkedHashMap<>();
@@ -2157,6 +2158,42 @@ class RoadCheckTest {
   }
 
   @Test
+  void anOrdinarySidewalkCannotHideKnownPaintOrHeadroomBehindAnEnd() {
+    strips = List.of(fixedWalk(0));
+    report("road");
+    parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
+    var side = new Name("street");
+    var line = List.of(new Position(5, 64, 6), new Position(5, 64, 8));
+    var band =
+        Line.sharp(line).cells(3).stream()
+            .map(cell -> new Position(cell.at().x(), 64, cell.at().z()))
+            .toList();
+    peer(
+        "street",
+        3,
+        line,
+        List.of(strip("one", 2, 1), strip("lane", 0, 1), strip("two", 2, 1)),
+        band);
+    var base = new Position(4, 64, 7);
+    walkEnds = List.of(END, base);
+    assertEquals(List.of(), walkCheck().stops());
+    peerSurfaces.put(side, Map.of());
+    assertEquals(List.of(), walkCheck().stops());
+
+    peerSurfaces.put(side, Map.of(base, block("stone_brick_wall")));
+    assertTrue(walkCheck().stops().getFirst().reason().contains("paint and headroom"));
+    peerSurfaces.put(side, Map.of(base, WALL, above(base, 2), WALL));
+    assertTrue(walkCheck().stops().getFirst().reason().contains("paint and headroom"));
+    peerSurfaces.put(side, Map.of(above(base, 2), WALL));
+    assertTrue(walkCheck().stops().getFirst().reason().contains("paint and headroom"));
+    peerSurfaces.put(side, Map.of(base, WALL));
+    capture.put(above(base, 2), WALL);
+    assertTrue(walkCheck().stops().getFirst().reason().contains("paint and headroom"));
+    capture.clear();
+    assertEquals(List.of(), walkCheck().stops());
+  }
+
+  @Test
   void aSharedFaceUsesTheFinishedWalkingHeightEvenWithoutAnOverlap() {
     strips = List.of(fixedWalk(0));
     var side = new Name("side");
@@ -2220,6 +2257,12 @@ class RoadCheckTest {
     var check = walkCheck();
     assertEquals(List.of(), check.stops());
     assertEquals(List.of(), check.warnings());
+    parts.put(MIDDLE, part(SpatialClass.EDGE, "paving", slab));
+    var entrance = walkCheck().warnings().getFirst();
+    assertTrue(entrance.reason().contains("set up = 1 on strip path"));
+    assertFalse(entrance.reason().contains("walk_ends"));
+    parts.put(MIDDLE, part(SpatialClass.EDGE, "paving", WALL));
+
     var stairs = new BlockState("minecraft:stone_stairs", Map.of("facing", "east"));
     stepPaint = stairs;
     parts.put(step, part(SpatialClass.EDGE, "step", stairs));
@@ -7283,9 +7326,11 @@ class RoadCheckTest {
                         return stepPaint;
                       });
               case "element" -> new Name("custom");
-              case "positions" -> corners;
+              case "positions" -> args[0].equals(new Name("walk_ends")) ? walkEnds : corners;
               case "integer" -> (long) width;
-              case "has" -> args[0].equals(new Name("remove")) && remove;
+              case "has" ->
+                  args[0].equals(new Name("remove")) && remove
+                      || args[0].equals(new Name("walk_ends")) && !walkEnds.isEmpty();
               case "choice" -> remove ? 1 : 0;
               default -> throw new AssertionError(method);
             });
