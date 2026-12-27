@@ -238,7 +238,8 @@ takes a column, continue along the walk. From each sample, take two perpendicula
 as one diagonal if the destination belongs to the offset. Keep a written sharp corner on
 the centerline. Otherwise take one face step. Only the sampled columns receive paint.
 At a taper use the current strip's fraction and the full walk of its selected offset.
-Columns added to close notches and holes between walks carry the strip's own paint.
+Columns added to close notches and holes between walks carry the strip's own paint
+unless a solid outer line needs the join described below.
 
 When a marking changes offsets, a skipped stair elbow may connect the two walks.
 Keep it if exactly one diagonal endpoint belongs to the marking and a sample of
@@ -254,6 +255,15 @@ column at the written fraction, then the earlier station and then plan order.
 Keep the original samples and reserved columns fixed while finding each join.
 When solid lines share a connector, the last one in the list supplies its paint.
 Leave other markings and crossings clear.
+
+If a solid line at `0` or `1` still has a two-step gap, use a restored notch at
+the exact midpoint of its consecutive samples when both samples and the notch
+belong to the same named strip. The notch must be on that outer edge and touch
+only those two samples of the line. Leave the strip paint where a different
+fraction also rounds to that edge, even during a dash gap. The last solid at
+the same fraction supplies the join. A restored column adds no sample and
+never advances the pattern. A bend, a longer gap or a gap with no single
+midpoint can still leave a break.
 
 Count one block per face step and 1.414213562373 blocks per diagonal. Take the whole
 part of the cumulative distance at each sample and divide it by `on + off`. Paint

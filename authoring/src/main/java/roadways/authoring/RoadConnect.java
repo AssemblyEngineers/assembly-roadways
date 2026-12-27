@@ -2,6 +2,7 @@ package roadways.authoring;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -10,18 +11,23 @@ import org.assemblyengine.extension.api.space.Position;
 import roadways.authoring.RoadDeck.Column;
 import roadways.authoring.RoadSurface.Mark;
 
-/// Bridge only short gaps where a solid stripe moves between adjacent offsets.
+/// Bridge short gaps between solid samples, including a single repaired outer notch.
 final class RoadConnect {
   private final Map<Position, Column> columns;
   private final Map<Position, Mark> painted;
   private final Map<Position, Mark> connectors = new LinkedHashMap<>();
   private final Set<Position> reserved;
+  private final Map<Position, Mark> repairs;
 
   private RoadConnect(
-      Map<Position, Column> columns, Map<Position, Mark> painted, Set<Position> reserved) {
+      Map<Position, Column> columns,
+      Map<Position, Mark> painted,
+      Set<Position> reserved,
+      Map<Position, Mark> repairs) {
     this.columns = columns;
     this.painted = painted;
     this.reserved = reserved;
+    this.repairs = repairs;
   }
 
   /// Route every line against the original samples. A connector can serve several lines.
@@ -30,16 +36,19 @@ final class RoadConnect {
       Map<Position, RoadPaint.Sample> samples,
       Map<Mark, List<Position>> lines,
       Map<Position, Mark> painted,
-      Set<Position> reserved) {
-    var connect = new RoadConnect(columns, painted, reserved);
+      Set<Position> reserved,
+      Map<Position, Mark> repairs) {
+    var connect = new RoadConnect(columns, painted, reserved, repairs);
     var travel =
         Comparator.comparingInt((Position at) -> columns.get(at).station())
             .thenComparingInt(at -> samples.get(at).distance())
             .thenComparing(Comparator.naturalOrder());
+    var outer = new HashSet<>(repairs.values());
     lines.forEach((mark, line) -> {
       line.sort(travel);
+      var anchors = outer.contains(mark) ? new HashSet<>(line) : Set.<Position>of();
       for (int i = 1; i < line.size(); i++) {
-        connect.gap(mark, line.get(i - 1), line.get(i));
+        connect.gap(mark, line.get(i - 1), line.get(i), anchors);
       }
     });
     painted.putAll(connect.connectors);
@@ -50,20 +59,45 @@ final class RoadConnect {
   }
 
   /// Limit the search to two intermediate cells. A longer jump is a separate stretch.
-  private void gap(Mark mark, Position from, Position to) {
+  private void gap(Mark mark, Position from, Position to, Set<Position> anchors) {
     long length = span(from, to);
     long first = columns.get(from).offset();
     long last = columns.get(to).offset();
-    if (length < 2 || length > 3 || Math.abs(first - last) != 1) {
+    if (length < 2 || length > 3 || Math.abs(first - last) > 1) {
       return;
     }
 
     var intermediate = new ArrayList<Position>();
-    if (route(mark, from, to, first, last, intermediate)) {
+    if (first != last && route(mark, from, to, first, last, intermediate)) {
       for (var at : intermediate) {
         connectors.merge(at, mark, (a, b) -> a.index() > b.index() ? a : b);
       }
+    } else if (length == 2 && !anchors.isEmpty()) {
+      repair(mark, from, to, anchors);
     }
+  }
+
+  /// Require the exact midpoint of a two-step gap. Another adjacent sample would turn the repair
+  /// into a spur or thicken a bend.
+  private void repair(Mark mark, Position from, Position to, Set<Position> anchors) {
+    long dx = to.x() - from.x();
+    long dz = to.z() - from.z();
+    if (dx % 2 != 0 || dz % 2 != 0) {
+      return;
+    }
+    var at = new Position(from.x() + dx / 2, 0, from.z() + dz / 2);
+    if (!mark.equals(repairs.get(at))) {
+      return;
+    }
+    for (int x = -1; x <= 1; x++) {
+      for (int z = -1; z <= 1; z++) {
+        var neighbor = new Position(at.x() + x, 0, at.z() + z);
+        if (anchors.contains(neighbor) && !neighbor.equals(from) && !neighbor.equals(to)) {
+          return;
+        }
+      }
+    }
+    connectors.put(at, mark);
   }
 
   /// Advance one step inside the rectangle, preferring the exact fraction. Backtrack only if the

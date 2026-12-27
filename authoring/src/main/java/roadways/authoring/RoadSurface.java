@@ -56,6 +56,7 @@ public final class RoadSurface {
   private final Name owner;
   private Map<Name, List<Mark>> marks;
   private final Map<Position, Column> tapered = new LinkedHashMap<>();
+  private final Map<Position, Mark> repairs = new LinkedHashMap<>();
   private final Map<Mark, List<Position>> solids = new LinkedHashMap<>();
 
   private RoadSurface(Element owner, RoadDeck deck, Position start) {
@@ -213,16 +214,40 @@ public final class RoadSurface {
       }
     }
     if (deck.tapered()) {
-      // Restored notches keep their base paint even when the clamped section matches a stripe.
+      // A repaired notch can join a solid but must never supply a new distance sample.
       for (Column original : deck.fullColumns()) {
         var at = plan(original);
         var column = tapered.get(at);
         if (column != null && column.offset() != original.offset()) {
           tapered.remove(at);
+          reserveRepair(at, column, original.offset());
         }
       }
     }
     return RoadPaint.measure(deck, offsets);
+  }
+
+  /// Only the written outer fraction on the clipped side can claim a repaired column. A different
+  /// fraction rounded onto this edge reserves the cell even during a dash gap.
+  private void reserveRepair(Position at, Column column, long original) {
+    boolean left = original < column.offset();
+    Mark edge = null;
+    for (var mark : marks.get(column.strip().name())) {
+      if (mark.offset(column.strip()) != column.offset()) {
+        continue;
+      }
+      var fraction = mark.at();
+      long edgeFraction = left ? 0 : fraction.denominator();
+      if (fraction.numerator() != edgeFraction) {
+        return;
+      }
+      if (mark.off() == 0) {
+        edge = mark;
+      }
+    }
+    if (edge != null) {
+      repairs.put(at, edge);
+    }
   }
 
   /// Gather the complete stripe before suppressing crossing paint and losing columns.
@@ -241,7 +266,7 @@ public final class RoadSurface {
         painted.put(entry.getKey(), mark);
       }
     }
-    RoadConnect.join(tapered, samples, solids, painted, reserved);
+    RoadConnect.join(tapered, samples, solids, painted, reserved, repairs);
     return painted;
   }
 

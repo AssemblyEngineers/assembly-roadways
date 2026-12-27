@@ -12,7 +12,7 @@ import org.assemblyengine.extension.api.space.Path;
 import org.assemblyengine.extension.api.space.Position;
 
 /// Reconstruct longitudinal paint from the written sections and the public path, independently of
-/// the surface writer. A column can accept a marking only at a sampled point on its offset.
+/// the surface writer. Keep repaired edge cells separate from the walk and its phase.
 final class CheckedPaint {
   private static final long SCALE = 1_000_000_000_000L;
   private static final long ROOT =
@@ -24,6 +24,7 @@ final class CheckedPaint {
   private final Map<Position, Elbow> elbows = new LinkedHashMap<>();
   private final boolean tapered;
   private final Map<Position, CheckedConnect.Site> sites = new HashMap<>();
+  private final Map<Position, CheckedStrips.Mark> repairs = new HashMap<>();
   private final Map<Position, CheckedConnect.Anchor> anchors = new LinkedHashMap<>();
 
   private record Elbow(Position first, Position last, long offset, int phase) {}
@@ -35,13 +36,42 @@ final class CheckedPaint {
   /// Remember all candidate roles, including the earlier ones a later dash may expose.
   void offer(Path.BandCell cell, CheckedStrips.Section section, int station) {
     var marks = section.marks().get(cell.across());
-    if (tapered && Math.abs(cell.across()) <= section.half()) {
+    if (tapered && Math.abs(cell.across()) > section.half()) {
+      offerRepair(cell, section);
+      return;
+    }
+    if (tapered) {
       var strip = section.names().get(section.starts().floorKey(cell.across()));
       sites.put(cell.at(), new CheckedConnect.Site(station, cell.across(), strip, marks));
     }
     if (marks != null) {
       candidates.put(cell.at(), marks);
       offsets.computeIfAbsent(cell.across(), _ -> new HashSet<>());
+    }
+  }
+
+  /// Reconstruct the potential edge role from the section at the clipped column's station.
+  private void offerRepair(Path.BandCell cell, CheckedStrips.Section section) {
+    boolean left = cell.across() < 0;
+    long edge = left ? -section.half() : section.half();
+    var marks = section.marks().get(edge);
+    if (marks == null) {
+      return;
+    }
+
+    CheckedStrips.Mark solid = null;
+    for (var mark : marks) {
+      var fraction = mark.fraction();
+      long expected = left ? 0 : fraction.denominator();
+      if (fraction.numerator() != expected) {
+        return;
+      }
+      if (mark.off() == 0) {
+        solid = mark;
+      }
+    }
+    if (solid != null) {
+      repairs.put(cell.at(), solid);
     }
   }
 
@@ -75,7 +105,7 @@ final class CheckedPaint {
       }
     }
     if (tapered) {
-      CheckedConnect.fill(sites, anchors, kept);
+      CheckedConnect.fill(sites, anchors, repairs, kept);
     }
   }
 

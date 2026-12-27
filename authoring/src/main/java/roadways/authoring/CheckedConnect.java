@@ -17,10 +17,18 @@ final class CheckedConnect {
 
   private final Map<Position, Site> sites;
   private final Map<Position, RoadLanes.Strip> kept;
+  private final Map<Position, Anchor> anchors;
+  private final Map<Position, Mark> repairs;
   private final Map<Position, Mark> connectors = new LinkedHashMap<>();
 
-  private CheckedConnect(Map<Position, Site> sites, Map<Position, RoadLanes.Strip> kept) {
+  private CheckedConnect(
+      Map<Position, Site> sites,
+      Map<Position, Anchor> anchors,
+      Map<Position, Mark> repairs,
+      Map<Position, RoadLanes.Strip> kept) {
     this.sites = sites;
+    this.anchors = anchors;
+    this.repairs = repairs;
     this.kept = kept;
   }
 
@@ -28,6 +36,7 @@ final class CheckedConnect {
   static void fill(
       Map<Position, Site> sites,
       Map<Position, Anchor> anchors,
+      Map<Position, Mark> repairs,
       Map<Position, RoadLanes.Strip> kept) {
     var stripes = new LinkedHashMap<Mark, List<Position>>();
     // Find anchors in band order, independent of offset traversal.
@@ -39,7 +48,7 @@ final class CheckedConnect {
         }
       }
     }
-    var check = new CheckedConnect(sites, kept);
+    var check = new CheckedConnect(sites, anchors, repairs, kept);
     var order =
         Comparator.comparingInt((Position at) -> sites.get(at).station())
             .thenComparingInt(at -> anchors.get(at).phase())
@@ -58,16 +67,26 @@ final class CheckedConnect {
     return Math.max(Math.abs(a.x() - b.x()), Math.abs(a.z() - b.z()));
   }
 
-  /// Enumerate the first and last intermediate cells in the rectangle. Both must be on a shortest
-  /// route and touch each other, or represent the same cell for a two-step join.
+  /// Check the usual join first. Only a two-step break can use a restored outer cell.
   private void connect(Position a, Position b, Mark mark) {
     long distance = length(a, b);
     long left = Math.min(sites.get(a).offset(), sites.get(b).offset());
     long right = Math.max(sites.get(a).offset(), sites.get(b).offset());
-    if (distance < 2 || distance > 3 || right - left != 1) {
+    if (distance < 2 || distance > 3 || right - left > 1) {
       return;
     }
 
+    if (left != right && join(a, b, mark, left, right, distance)) {
+      return;
+    }
+    if (distance == 2 && !repairs.isEmpty()) {
+      checkRepair(a, b, mark);
+    }
+  }
+
+  /// Enumerate the first and last intermediate cells in the rectangle. Both must be on a shortest
+  /// route and touch each other, or represent the same cell for a two-step join.
+  private boolean join(Position a, Position b, Mark mark, long left, long right, long distance) {
     var middle = new ArrayList<Position>();
     for (long x = Math.min(a.x(), b.x()); x <= Math.max(a.x(), b.x()); x++) {
       for (long z = Math.min(a.z(), b.z()); z <= Math.max(a.z(), b.z()); z++) {
@@ -90,9 +109,34 @@ final class CheckedConnect {
             && forward(a.z(), first.z(), last.z(), b.z())) {
           reserve(first, mark);
           reserve(last, mark);
-          return;
+          return true;
         }
       }
+    }
+    return false;
+  }
+
+  /// A straight two-step join has a single midpoint. Count its neighbors on this stripe to reject a
+  /// repaired cell that would touch a third sample.
+  private void checkRepair(Position a, Position b, Mark mark) {
+    var at = new Position((a.x() + b.x()) / 2, 0, (a.z() + b.z()) / 2);
+    if (2 * at.x() != a.x() + b.x()
+        || 2 * at.z() != a.z() + b.z()
+        || !kept.containsKey(at)
+        || !mark.equals(repairs.get(at))) {
+      return;
+    }
+    int adjacent = 0;
+    for (long x = at.x() - 1; x <= at.x() + 1; x++) {
+      for (long z = at.z() - 1; z <= at.z() + 1; z++) {
+        var anchor = anchors.get(new Position(x, 0, z));
+        if (anchor != null && anchor.solids().contains(mark)) {
+          adjacent++;
+        }
+      }
+    }
+    if (adjacent == 2) {
+      reserve(at, mark);
     }
   }
 

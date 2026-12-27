@@ -1643,6 +1643,53 @@ class Roads(unittest.TestCase):
         self.solve()
         self.settled(["lane"])
 
+    def test_outer_solid_joins_a_repaired_taper_notch(self):
+        """Compare the installed worker's solid and dashed plans over the same taper."""
+        (self.site / "custom.ae").write_text("""
+road_type main {
+  strips = [{ name = run use = drive paint = asphalt }]
+  lines = [{ on_strip = run at = 0 paint = line }]
+}
+road_type reverse {
+  strips = [{ name = run use = drive paint = asphalt }]
+  lines = [{ on_strip = run at = 1 paint = line }]
+}
+road_type dashed {
+  strips = [{ name = run use = drive paint = asphalt }]
+  lines = [{ on_strip = run at = 0 paint = line on = 4 off = 2 }]
+}
+road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
+""")
+        names = []
+        for kind, z, rise in (("main", 24, 4), ("reverse", 50, 5), ("dashed", 76, 4)):
+            joint = [24, 65, z]
+            self.road([[12, 65, z - rise], joint], 5, "narrow", name="west_" + kind)
+            line = [joint, [36, 65, z + rise]]
+            self.road(line[::-1] if kind == "reverse" else line, 7, kind, name="east_" + kind)
+            names.extend(["east_" + kind, "west_" + kind])
+        self.stale(sorted(names))
+        plan = self.plan()
+        blocks = {tuple(c["at"]): c["to"]["block"] for c in planned_cells(plan)}
+        white = "minecraft:white_concrete"
+        asphalt = "minecraft:gray_concrete"
+        for z in (22, 48, 74):
+            self.assertEqual(blocks[26, 65, z], white)
+            self.assertEqual(blocks[28, 65, z], white)
+            self.assertEqual(blocks[27, 65, z], asphalt if z == 74 else white)
+            self.assertEqual(blocks[27, 65, z + 1], asphalt)
+        self.assertEqual({(x, z - 52) for (x, y, z), block in blocks.items() if z > 65 and block == white},
+                         {(26, 22), (28, 22), (31, 23), (32, 23), (33, 24), (36, 25), (37, 25)})
+        # The choice of paint must not affect which columns survive or who builds them.
+        def footprint(name, shift):
+            return {(x, z - shift): (y, use, winner == name)
+                    for (x, z), (_, y, use, winner) in columns(self.payloads(name)[0])}
+
+        for prefix in ("east_", "west_"):
+            self.assertEqual(footprint(prefix + "main", 0), footprint(prefix + "dashed", 52))
+        self.build(plan)
+        self.stale(sorted(names))
+        self.settled(names)
+
     def test_painted_lines_in_plan_distance(self):
         """Read the actual kit blocks, including distance through the crossing in the walk."""
         (self.site / "site.ae").write_text(

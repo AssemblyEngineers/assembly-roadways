@@ -154,6 +154,99 @@ final class RoadSurfaceTest {
   }
 
   @Test
+  void anOuterSolidBridgesARepairedNotchWithoutPaintingTheInnerCell() {
+    var left = mark(DASH, new Rational(0, 1), 1, 0);
+    var right = mark(DASH, new Rational(1, 1), 1, 0);
+    for (var cells : List.of(shallowTaper(4, false, left), shallowTaper(5, true, right))) {
+      for (int x = 26; x <= 28; x++) {
+        assertEquals(DASH, cells.get(new Position(x, 67, 22)));
+      }
+      assertEquals(BASE, cells.get(new Position(27, 67, 23)));
+      assertEquals(BASE, cells.get(new Position(27, 66, 22)));
+    }
+  }
+
+  @Test
+  void aDriveCrossingStillClearsAnOwnedRepairedNotch() {
+    var joint = new Position(24, 65, 24);
+    var road = road(ROLES, RoadMembers.road(7, List.of(joint, new Position(36, 65, 28))));
+    var band = strip(Map.of("name", BAND, "use", 0, "paint", BASE));
+    var type =
+        type(
+            Map.of(
+                "strips",
+                List.of(band),
+                "rank",
+                2L,
+                "step",
+                STEP,
+                "railing",
+                RAIL,
+                "lines",
+                List.of(mark(DASH, new Rational(0, 1), 1, 0))));
+    var peer =
+        RoadMembers.element(
+            "west", Map.of("width", 5L, "line", List.of(new Position(12, 65, 20), joint)));
+    var crossing =
+        RoadMembers.element(
+            "crossing",
+            Map.of(
+                "width", 1L, "line", List.of(new Position(27, 65, 12), new Position(27, 65, 36))));
+    var lane = type(RoadMembers.remainder("lane", 0));
+    var deck =
+        RoadDeck.lay(road, type)
+            .meet(List.of(RoadDeck.lay(peer, lane), RoadDeck.lay(crossing, lane)), 4);
+    var notch = new Position(27, 65, 22);
+    var column =
+        deck.ownedColumns().stream().filter(c -> c.at().equals(notch)).findFirst().orElseThrow();
+    assertTrue(deck.crossed(column));
+    var cells = RoadSurface.paint(road, type, deck);
+    assertEquals(
+        BASE, cells.stream().filter(c -> c.at().equals(notch)).findFirst().orElseThrow().role());
+  }
+
+  @Test
+  void aRepairedNotchCannotThickenAnAlreadyConnectedStripe() {
+    var cells = shallowTaper(5, false, mark(DASH, new Rational(0, 1), 1, 0));
+    assertEquals(DASH, cells.get(new Position(26, 67, 23)));
+    assertEquals(DASH, cells.get(new Position(27, 67, 23)));
+    assertEquals(DASH, cells.get(new Position(28, 67, 22)));
+    assertEquals(BASE, cells.get(new Position(27, 67, 22)));
+  }
+
+  @Test
+  void onlyAnUncontestedSolidCanBridgeARepairedNotch() {
+    var edge = new Rational(0, 1);
+    var solid = mark(DASH, edge, 1, 0);
+    var dash = mark(DOT, edge, 3, 3);
+    var neighbor = mark(DOT, new Rational(1, 10), 1, 2);
+    var notch = new Position(27, 67, 22);
+    assertEquals(BASE, shallowTaper(4, false, dash).get(notch));
+    assertEquals(BASE, shallowTaper(4, false, solid, neighbor).get(notch));
+    assertEquals(DASH, shallowTaper(4, false, solid, dash).get(notch));
+    assertEquals(DOT, shallowTaper(4, false, solid, mark(DOT, edge, 1, 0)).get(notch));
+  }
+
+  /// The wide leg rises by four or five blocks in plan. Reversing the written line changes the
+  /// offset walk, so the five-block version supplies the matching right edge.
+  private static Map<Position, Name> shallowTaper(int rise, boolean reverse, RecordValue... marks) {
+    var start = new Position(12, 65, 24 - rise);
+    var joint = new Position(24, 65, 24);
+    var end = new Position(36, 65, 24 + rise);
+    var peer = RoadMembers.element("west", Map.of("width", 5L, "line", List.of(start, joint)));
+    var narrow = RoadDeck.lay(peer, painted());
+    var line = reverse ? List.of(end, joint) : List.of(joint, end);
+    var road = road(ROLES, RoadMembers.road(7, line));
+    var type = painted(marks);
+    var deck = RoadDeck.lay(road, type).meet(List.of(narrow), 4);
+    var cells = new LinkedHashMap<Position, Name>();
+    for (var cell : RoadSurface.paint(road, type, deck)) {
+      cells.put(cell.at(), cell.role());
+    }
+    return cells;
+  }
+
+  @Test
   void aDashOverAMovingSolidLineChangesOnlyItsPaint() {
     var fraction = new Rational(3, 5);
     var start = new Position(16, 65, 40);
@@ -232,7 +325,7 @@ final class RoadSurfaceTest {
         Map.of(
             first, new CheckedConnect.Anchor(0, List.of(mark)),
             last, new CheckedConnect.Anchor(3, List.of(mark)));
-    CheckedConnect.fill(sites, anchors, kept);
+    CheckedConnect.fill(sites, anchors, Map.of(), kept);
     assertEquals(2, kept.values().stream().filter(s -> s.marking() != null).count());
   }
 
