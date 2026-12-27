@@ -311,7 +311,9 @@ final class MeetingCheck {
   private Stop checkOutsideClear(Position column, Position at) {
     var nearby = peers.getOrDefault(column, List.of());
     for (var peer : nearby) {
-      if (winsAmongPeers(peer, nearby) && reserved(peer, at.y(), clear)) {
+      if (winsAmongPeers(peer, nearby)
+          && reserved(peer, at.y(), clear)
+          && !restoresHeadroom(at, peer)) {
         return stop(
             at,
             "The road writes a column owned by "
@@ -325,6 +327,14 @@ final class MeetingCheck {
           at, "The clear outside the road needs the exact guard of the captured vegetation.");
     }
     return null;
+  }
+
+  /// A keeper can retire its old post or plant clear above a peer. The handover must prove the
+  /// restoration, and neither the designed deck nor an accepted extra layer can occupy the cell.
+  private boolean restoresHeadroom(Position at, Deck peer) {
+    return at.y() > peer.top().y()
+        && !evidence.surfaces().getOrDefault(peer.road(), Map.of()).containsKey(at)
+        && restoration.test(at, cells.get(at));
   }
 
   /// Match the supplied active decks to the peer members. A removed or unreadable peer has no place

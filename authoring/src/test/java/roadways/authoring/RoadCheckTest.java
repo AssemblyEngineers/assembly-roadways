@@ -4092,6 +4092,30 @@ class RoadCheckTest {
   }
 
   @Test
+  void aKeeperCanReturnAirAboveADisjointDeckButCannotEraseItsLayers() {
+    report("road");
+    var deck = List.of(new Position(1, 64, 10), new Position(2, 64, 10), new Position(3, 64, 10));
+    peer("lane", 0, 0, 0, deck);
+    var base = deck.get(1);
+    var at = above(base, 1);
+    var oldPost = block("oak_fence");
+    capture.put(at, oldPost);
+    own = Set.of(at);
+    clears.add(new Form.Clear(new Box(at, at)));
+    witnesses.put(
+        at,
+        new RoadMeeting.Witness(
+            targetName, targetName, AIR, oldPost, oldPost, null, null, null, null, true));
+    stopped("writes a column owned by lane", at, "line");
+
+    claims = List.of(claim(at, AIR, Formation.Holding.GIVING_BACK));
+    passes();
+
+    peerSurfaces.put(new Name("lane"), Map.of(base, PAVING.content(), at, block("stone_slab")));
+    stopped("writes a column owned by lane", at, "line");
+  }
+
+  @Test
   void aCrownClearReservesTheActualStepAndAllPassingDecks() {
     crossing("avenue", 0, 1, 0, 64);
     report("avenue");
