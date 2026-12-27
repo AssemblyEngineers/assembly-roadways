@@ -1409,6 +1409,34 @@ class Roads(unittest.TestCase):
         grade.write_text(grade.read_text().replace(" fits = [lane]", ""))
         self.assertEqual(first, self.stale(["grade", "lane"])["lane"])
 
+    def test_street_review_points_to_stone_above_an_air_gap(self):
+        self.check_overhang_review("std_street", 15)
+
+    def test_path_review_points_to_stone_above_an_air_gap(self):
+        self.check_overhang_review("std_path", 3)
+
+    def check_overhang_review(self, kind, width):
+        capture = self.capture()
+        stone = (36, 67, 40)
+        put(capture, stone, "stone")
+        self.assertEqual(read(capture, (36, 66, 40))["block"], "minecraft:air")
+        self.save(capture)
+        self.road([[16, 65, 40], [44, 65, 40]], width, kind)
+        grade = self.site / "grade.ae"
+        grade.write_text(
+            "earthwork grade { areas = [{ box = { min = [5,48,23] max = [28,84,56] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
+        first = self.solve()
+        self.assertIn(f"The original survey found ground above the deck at {stone}.", first)
+        self.assertNotIn("(36, 66, 40)", first)
+        self.assertEqual(first, self.solve())
+
+        grade.write_text(grade.read_text().replace("[28,84,56]", "[58,84,56]"))
+        self.stale(["grade"])
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), stone)["block"], "minecraft:air")
+        self.assertEqual(first, self.solve())
+
     def test_partial_street_fit_calls_out_the_cut_beyond_the_area(self):
         original = self.capture()
         for index, chunk in enumerate(original["chunks"]):
@@ -1427,7 +1455,7 @@ class Roads(unittest.TestCase):
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [28,84,56] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
         summary = self.stale(["lane", "grade"])["lane"]
-        self.assertIn("The original survey shows a cut at (36, 66, 40).", summary)
+        self.assertIn("The original survey found ground above the deck at (36, 66, 40).", summary)
         self.assertIn("At least one element lists this road in fits.", summary)
         self.assertIn("earthwork areas cover every cut, including near the ends", summary)
         self.assertIn("Check the plan for blocks left above the deck.", summary)

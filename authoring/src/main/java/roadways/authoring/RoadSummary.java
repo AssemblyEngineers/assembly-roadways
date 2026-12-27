@@ -112,10 +112,10 @@ final class RoadSummary {
   private static void earthwork(
       StringBuilder summary, RoadGround ground, RoadCheck.Result check, String kind) {
     summary.append(" Needs an earthwork.");
-    if (ground.firstCut() != null) {
+    if (ground.firstHighGround() != null) {
       summary
-          .append(" The original survey shows a cut at ")
-          .append(RoadDeck.Refusal.coordinates(ground.firstCut()))
+          .append(" The original survey found ground above the deck at ")
+          .append(RoadDeck.Refusal.coordinates(ground.firstHighGround()))
           .append(".");
     } else if (check.requiresCut()) {
       summary

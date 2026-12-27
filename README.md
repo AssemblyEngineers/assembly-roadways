@@ -515,8 +515,9 @@ earthwork can remove dry soil and rock there, including ground it previously pla
 If a move returns soil above the new lanes or walks, the earthwork may cut that soil only
 where the yielding restoration matches the original in the giving-back claim.
 When a road or junction needs an earthwork, the review says whether any design element
-lists it in `fits`. It gives the first cut above the deck in the original survey. If the
-survey shows no such cut, the review can still point to new ground in the travel clearance.
+lists it in `fits`. For the first column with surveyed ground above the deck, the review
+gives the original bearing block. If the survey shows no such ground, the review can still
+point to new ground in the travel clearance.
 The solver can read the names of elements that list the road or junction but cannot read
 their work areas. Adding or removing a fit makes the road stale. Changing only the areas
 of a fitted earthwork can leave the road current.
