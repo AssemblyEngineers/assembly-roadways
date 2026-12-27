@@ -3,8 +3,10 @@ package roadways.authoring;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.assemblyengine.authoring.api.Lowered;
 import org.assemblyengine.authoring.api.Lowering;
 import org.assemblyengine.authoring.api.LoweringRefused;
@@ -16,13 +18,16 @@ import org.assemblyengine.extension.api.lowering.Key;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.lowering.Part;
 import org.assemblyengine.extension.api.lowering.Place;
+import org.assemblyengine.extension.api.lowering.Slot;
 import org.assemblyengine.extension.api.space.Path;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.RoadForms;
+import roadways.authoring.RoadDeck.Use;
 import roadways.authoring.RoadWriter.Write;
 import urban_infrastructure.HostSlots;
 import urban_infrastructure.SolvedCell;
 import urban_infrastructure.SolvedLine;
+import urban_infrastructure.SolvedSlotPoint;
 import urban_infrastructure.StructureRoles;
 import urban_infrastructure.authoring.SolvedWriter;
 
@@ -59,9 +64,9 @@ final class RoadHost {
     return new RoadPlacement(deck.ownedColumns(), parts);
   }
 
-  /// A named sweep section can supply only real blocks and must reproduce the deck at bends. Until
-  /// ASS-455 provides those sections, use an empty key and explicit cells throughout.
-  private SolvedLine line() {
+  /// Keep declarations apart from the sweep. An unfollowed sweep slot would give the Engine a point
+  /// at every station, including a lost strip.
+  private SolvedLine line(List<Name> names) {
     if (deck == null) {
       return null;
     }
@@ -80,11 +85,32 @@ final class RoadHost {
             List.of(new Key(new Place.Station(0), List.of())),
             List.of());
     int count = deck.stations().size();
-    return new SolvedLine(count, 0, count - 1, sweep, List.of(), List.of());
+    var slots = new ArrayList<Slot>();
+    var points = new ArrayList<List<SolvedSlotPoint>>();
+    for (Name name : names) {
+      slots.add(new Slot(name, 0, 1, 1));
+      points.add(List.of());
+    }
+    var line =
+        new SolvedLine(count, 0, count - 1, sweep, slots, points, List.of(), Optional.empty());
+    return SolvedWriter.withLanes(line, lanes());
+  }
+
+  /// The stepped, raised surface of the final winning strip is the block driven on.
+  private LinkedHashSet<Position> lanes() {
+    var lanes = new LinkedHashSet<Position>();
+    for (var column : deck.ownedColumns()) {
+      if (column.strip().use() == Use.DRIVE) {
+        var at = column.at();
+        lanes.add(new Position(at.x(), column.top(), at.z()));
+      }
+    }
+    return lanes;
   }
 
   /// Read the published file as a fixture would and compare its full projection.
-  ByteBuffer encode(ByteBuffer formation, Map<Position, Write> writes) throws LoweringRefusal {
+  ByteBuffer encode(ByteBuffer formation, Map<Position, Write> writes, List<Name> slots)
+      throws LoweringRefusal {
     var cells = new ArrayList<SolvedCell>();
     var clears = new ArrayList<Position>();
     for (var entry : writes.entrySet()) {
@@ -106,19 +132,21 @@ final class RoadHost {
       }
     }
 
+    var line = line(slots);
     ByteBuffer bytes =
-        SolvedWriter.write(1, RoadForms.inputs(problem.element()), formation, line(), cells);
-    verifyProjection(bytes, writes, clears);
+        SolvedWriter.write(1, RoadForms.inputs(problem.element()), formation, line, cells);
+    verifyProjection(bytes, line, writes, clears);
     return bytes;
   }
 
   /// Compare every explicit cell and clear after the Engine resolves the projection.
   private void verifyProjection(
-      ByteBuffer bytes, Map<Position, Write> writes, List<Position> clears) throws LoweringRefusal {
+      ByteBuffer bytes, SolvedLine line, Map<Position, Write> writes, List<Position> clears)
+      throws LoweringRefusal {
     var host = HostSlots.read(bytes.duplicate());
+    verifyLine(host, line);
     var lowered = lower(project(host.forms()));
     if (!host.cleared().equals(clears)
-        || !host.slots().isEmpty()
         || !lowered.slots().isEmpty()
         || lowered.cells().size() != parts.size()) {
       throw new IllegalArgumentException("The host projection differs from the road.");
@@ -133,6 +161,31 @@ final class RoadHost {
           || !cell.part().get().tag().equals(part.tag())
           || !cell.part().get().role().equals(part.role())) {
         throw new IllegalArgumentException("The host projection differs at " + at + ".");
+      }
+    }
+  }
+
+  /// Compare what a fixture can read, including empty places and the distinction between an empty
+  /// lane declaration and a withdrawn road.
+  private static void verifyLine(HostSlots host, SolvedLine expected) {
+    var line = host.line();
+    if (expected == null && line == null && host.slots().isEmpty() && host.lanes().isEmpty()) {
+      return;
+    }
+    if (expected == null
+        || line == null
+        || line.stations() != expected.stations()
+        || line.first() != expected.first()
+        || line.last() != expected.last()
+        || !line.sweep().equals(expected.sweep())
+        || !host.slots().equals(expected.slots())
+        || !host.lanes().equals(expected.lanes())) {
+      throw new IllegalArgumentException("The host line differs from the road.");
+    }
+    for (int i = 0; i < host.slots().size(); i++) {
+      if (!host.points(i).isEmpty()) {
+        throw new IllegalArgumentException(
+            "The host added a point to " + host.slots().get(i).name());
       }
     }
   }

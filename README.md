@@ -414,9 +414,27 @@ to the road detail and its footprint. The withdrawn host stays empty and the cle
 create no claim. Solve again after the last build so the history can release the
 footprint and any settled restorations before deleting the road.
 
-The review names the empty fixture slots and marks strips that have lost every
-column. Fixtures can't use these slots yet. To place fixtures now, give them
-their own `path` in place of `carries` and `slot`. Road fixture places await ASS-455.
+A road's [AEUI 5 host](docs/formats.md#the-host-file-aeui-5) lists every edge and
+walk slot, including a median or a strip that lost every column. The review names
+the empty slots and the lost strips. Road fixture places await ASS-455. Give fixtures
+their own `path` for now. Remove any fixture rows that rely on a slot before its
+last place goes away.
+
+The host also lists the winning drive columns at their finished height, including
+raised paint and steps. A road with no drive columns declares an empty list.
+Withdrawal removes the line and its declarations.
+
+### Upgrade a built road
+
+Keep the solved members, both private ground files, the builder index and receipts
+with the capture of the built site. Install the pinned Engine, Urban Infrastructure
+and Roadways together. Keep the Studio 2.2.1 editor separate from the installer.
+The old AEUI 4 host is stale for planning and slot reads. Use Solve stale on the
+built capture, review the new offers and plan again. The solver checks the old
+host's binding and recovers the original ground from the saved road and stores.
+It writes a new host without changing the AERD layout. Do not delete a stale
+solution to force a solve. For a damaged or unsupported file, restore the
+[matching set](docs/formats.md#refusals-and-fixtures) first.
 
 ## Checks on a finished road
 
@@ -485,10 +503,10 @@ or `build`. The `assemble` task builds the component without a runtime. The buil
 
 | Repository | Packages |
 | --- | --- |
-| Assembly Engine | `extension-api:0.5.25`, `authoring-api:0.2.10` |
+| Assembly Engine | `extension-api:0.5.25`, `authoring-api:0.2.11` |
 | Assembly Studio | `studio-api:2.2.1`, `studio-testkit:2.2.1` (tests only) |
 | Earthworks | `earthworks-authoring:0.1.4`, `earthworks:0.1.4` (offline site) |
-| Urban Infrastructure | `urban-infrastructure:0.0.0-8c2e5650`, `urban-infrastructure-authoring:0.0.0-8c2e5650` |
+| Urban Infrastructure | `urban-infrastructure:0.0.0-f2246b8d`, `urban-infrastructure-authoring:0.0.0-f2246b8d` |
 
 Urban Infrastructure has no published packages yet. Stage both jars and their Maven metadata
 locally. The version identifies the source revision used for this build.
@@ -516,10 +534,10 @@ git clone https://github.com/AssemblyEngineers/assembly-roadways.git
 cd assembly-roadways
 sources=$(mktemp -d)
 git clone https://github.com/AssemblyEngineers/assembly-urban-infrastructure.git "$sources/urban"
-git -C "$sources/urban" checkout --detach 8c2e5650276b5ef0b60d606572cf440ccc9c10e1
+git -C "$sources/urban" checkout --detach f2246b8da8f34f1fad064cd7a23a6327b59dea59
 (
   cd "$sources/urban" &&
-  ./gradlew --max-workers=4 -Pversion=0.0.0-8c2e5650 publishAllPublicationsToStagingRepository
+  ./gradlew --max-workers=4 -Pversion=0.0.0-f2246b8d publishAllPublicationsToStagingRepository
 )
 export ORG_GRADLE_PROJECT_urbanInfrastructureRepository="$sources/urban/build/api-repository"
 ./gradlew --max-workers=4 spotlessCheck javaQuality build
@@ -536,7 +554,7 @@ checkout. Each build stages packages in its own checkout. The final build uses t
 repository. Earthworks 0.1.4 itself builds against authoring API 0.2.7 and Studio API 2.0.0.
 Stage these first from separate worktrees, then stage the current APIs for Roadways.
 Earthworks needs the older Studio testkit only for its own tests. Urban Infrastructure
-builds against Studio 2.1.0. Roadways requires Studio 2.2.1 for safe directory listing.
+builds against Studio 2.2.0. Roadways requires Studio 2.2.1 for safe directory listing.
 
 ```sh
 set -e
@@ -547,16 +565,16 @@ stage_sources() {
   git clone "https://github.com/AssemblyEngineers/$1.git" "$sources/$1"
   git -C "$sources/$1" checkout --detach "$2"
 }
-stage_sources assembly-engine f8a2aaee2e65e1613f35838e6cf8bea31e39b045
+stage_sources assembly-engine f2224567b6f70e974b3b684e4ce1921be243d602
 stage_sources assembly-studio 1c05f3892db32a3698f9d709aa205c7a11f6eab8
 stage_sources assembly-earthworks a0c3342b19a07b001dbb4b143f80ebf743af0b57
-stage_sources assembly-urban-infrastructure 8c2e5650276b5ef0b60d606572cf440ccc9c10e1
+stage_sources assembly-urban-infrastructure f2246b8da8f34f1fad064cd7a23a6327b59dea59
 git -C "$sources/assembly-engine" worktree add --detach "$sources/earthworks-engine" \
   1b225d8047dc5c65b13a851f097a88a23624b4f0
 git -C "$sources/assembly-studio" worktree add --detach "$sources/earthworks-studio" \
   ae387f3a399f6bd1e91e95625b2bec723359d9fc
 git -C "$sources/assembly-studio" worktree add --detach "$sources/infrastructure-studio" \
-  021b0b5ad0e017de929ab57337d5f86203d51178
+  e6c44427bbc59944e1d3be420c771784ffee166a
 
 stage_apis() {
   (
@@ -572,7 +590,7 @@ stage_apis assembly-earthworks -PapiRepository="$maven" publishAllPublicationsTo
 stage_apis assembly-engine/engine publishAllPublicationsToStagingRepository
 stage_apis infrastructure-studio publishAllPublicationsToStagingRepository
 stage_apis assembly-studio publishAllPublicationsToStagingRepository
-stage_apis assembly-urban-infrastructure -PapiRepository="$maven" -Pversion=0.0.0-8c2e5650 \
+stage_apis assembly-urban-infrastructure -PapiRepository="$maven" -Pversion=0.0.0-f2246b8d \
   publishAllPublicationsToStagingRepository
 export ORG_GRADLE_PROJECT_apiRepository="$maven"
 ./gradlew --max-workers=4 spotlessCheck javaQuality build
@@ -766,7 +784,7 @@ clones of one revision and compare their `build/libs/roadways.jar` files with `c
 
 ## Install in a site
 
-Use an Engine runtime that accepts extension API 0.5.25 and authoring API 0.2.10. Set
+Use an Engine runtime that accepts extension API 0.5.25 and authoring API 0.2.11. Set
 `AE_RUNTIME` to its directory and `ROADWAYS_JAR`, `EARTHWORKS_JAR` and
 `URBAN_INFRASTRUCTURE_JAR` to absolute paths to the component jars. From a new site
 directory, install the three components and the vanilla physics pack together.

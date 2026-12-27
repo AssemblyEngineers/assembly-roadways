@@ -97,7 +97,7 @@ def validate_components(earthworks, infrastructure):
     roadways = json.loads((ROOT / "component.json").read_bytes())
     versions = [
         (earthworks, PIN["earthworks"], "0.2.7", "2.0.0"),
-        (infrastructure, infrastructure_version(PIN), roadways["authoring"]["api"], "2.1.0"),
+        (infrastructure, infrastructure_version(PIN), roadways["authoring"]["api"], "2.2.0"),
     ]
     for jar, version, authoring, studio in versions:
         with ZipFile(jar) as archive:

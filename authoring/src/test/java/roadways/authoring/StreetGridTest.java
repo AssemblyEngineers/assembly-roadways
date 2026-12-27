@@ -285,6 +285,11 @@ final class StreetGridTest implements SurveyProblem, Job {
   }
 
   @Override
+  public boolean kitTakes(BlockState state) {
+    throw new AssertionError(state);
+  }
+
+  @Override
   public boolean hasDataFile(String path) {
     throw new AssertionError(path);
   }

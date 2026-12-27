@@ -4,5 +4,5 @@
   "entry": "fixture.marker.Markers",
   "exports": [],
   "requires": ["roadways"],
-  "authoring": {"api": "0.2.10", "entry": "fixture.marker.authoring.Survey", "exports": []}
+  "authoring": {"api": "0.2.11", "entry": "fixture.marker.authoring.Survey", "exports": []}
 }

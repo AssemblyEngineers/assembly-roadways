@@ -28,7 +28,9 @@ The settings bytes are `00000000 0000000000000006 0000000000000008 00000004`.
 Test both limits above the signed four-byte range and at 9223372036854775807.
 Each value must round-trip without narrowing. A negative limit must be refused.
 
-Read the host with `HostSlots.read`. Its forms are the walked sweep and the individual
+The current `HostSlots.read` rejects this historical host with `stale_solution`.
+Use the [AEUI 5 example](../v5/road/README.md) for a current host. The version 4
+reader returned the walked sweep and the individual
 cells. The sweep's `curb` section is at offset -1 and height 0. It supplies the two
 edge blocks. The slot named `curb` follows this section, with across 0, up 1 and
 spacing 1. Its points are (0, 1, -1) and (1, 1, -1) in x, y, z order, facing east
@@ -41,9 +43,10 @@ cells over the capture, finish and encode against the detail. Compare every byte
 of the AEGS file. The current writer saves the [version 2 catalog](../v2/ground/README.md)
 with the same anchor and history. Use the version 1 catalog to test reading and migration.
 
-### Slot cases on paper
+### Historical slot cases on paper
 
-Use the same two-station road and vary only the meeting. A fixture names `curb`
+These examples describe the earlier version 4 reader. Use the same two-station road
+and vary only the meeting. A fixture names `curb`
 exactly and there are no side variants.
 
 | Meeting | AERD `curb` | AEUI 4 and expected fixture result |

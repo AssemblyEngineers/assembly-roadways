@@ -86,8 +86,8 @@ final class RoadSolver implements Solver {
     var claims = history.claims();
     var standing = ground.standing(deck);
     ByteBuffer formation = RoadFormation.write(standing, claims, clearance);
-    ByteBuffer solved = host.encode(formation, writes);
     List<Name> slots = slots(deck);
+    ByteBuffer solved = host.encode(formation, writes, slots);
     ByteBuffer detail =
         RoadWriter.write(
             road, deck, settings.bytes(), solved, formation, ground, writes, claims, slots);

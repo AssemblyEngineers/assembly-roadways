@@ -179,8 +179,7 @@ final class RoadWriter {
     }
   }
 
-  /// ASS-455 supplies fixture places. Preserve the eligible strips and report the omitted slots in
-  /// the review until the host can publish real sections.
+  /// Keep every declared strip in the same order as the host. ASS-455 supplies fixture places.
   private void slots(List<Name> slots) throws IOException {
     out.writeInt(slots.size());
     for (Name name : slots) {

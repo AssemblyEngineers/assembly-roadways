@@ -9,7 +9,7 @@ protections, queries and declared reads separately.
 | Location | Format | Reader |
 | --- | --- | --- |
 | `detail` | AERD 1 and 2 | Roadways lowerer, solver and Studio |
-| Road's `solved` | AEUI 4 | Urban Infrastructure's `HostSlots` and Roadways |
+| Road's `solved` | AEUI 5 | Urban Infrastructure's `HostSlots` and Roadways |
 | Junction's `solved` | [AERJ 1 and 2](#junction-solution-aerj-1-and-2) | Roadways lowerer and solver |
 | `formation` | AEFM 1, 2 or 3 | Earthworks |
 | `data/stores/roadways/ground.aer` | AERG 1, 2, 3 or [4 and 5](ground-history.md#ground-catalog-aerg-4) | Roadways solver |
@@ -244,63 +244,63 @@ halves of a pair from AERD, the original runs in AEGS are only column context.
 They cannot establish who removed the plant.
 Do not create a claim or restore a plant from that run alone.
 
-### The host file
+### The host file, AEUI 5
 
-`HostSlots.read` calls `Solved.open` with `StructureRoles.ALL`. It needs a complete AEUI
-file in the member named `solved`. An AERD prefix or suffix would fail its checks. Write
-AEUI with Urban Infrastructure's public `SolvedWriter.write` and `SolvedInputs`, kind
-`road`, the road digest and the inputs `type`, `kit` and, when present, `follows`, in
-that order, each at index 0. Pass the exact formation bytes. The host file binds the
-formation by length and CRC-32. AERD binds the two files by digest.
+Write the complete AEUI 5 payload in `solved` with Urban Infrastructure's public
+`SolvedWriter.write` and `SolvedInputs`. Use solver revision 1, kind `road`, the road
+digest and the inputs `type`, `kit` and, when present, `follows`, in that order, each
+at index 0. Pass the exact formation bytes. The host binds the formation by length
+and CRC-32. AERD binds both files by digest.
 
-Use one AEUI spatial class per role, with the same class for the corresponding Roadways
-role. Use surface for drive, edge for edge and walk, and body for railings. Give each
-part its kit role as tag. The host projection describes the blocks that stand, including
-the clears that `HostSlots.cleared` reports. Restorations belong only in AERD. Read back
-the host with `HostSlots.read` and compare its lowered blocks and clears with the
-accepted answer. Compare its slots and points with the representable subset below.
-The Roadways lowerer emits the guarded AERD cells once. It reads the body class of
-each railing from the bound AEUI cell, so a kit role can also appear on a strip.
+Use a walked line with the design's corners and radii at the first corner's height.
+The line covers stations 0 through the last station. Its sweep has one empty key at
+0, no sections and no slots. Write each winning placement once as an explicit cell.
+Use surface for drive, edge for edge and walk, and body for railings. Give each part
+its kit role as tag. Include the guarded clears with their predecessors. Restorations
+belong only in AERD. The Roadways lowerer emits the guarded AERD cells once and uses
+the bound host's body class to identify railings even when a strip shares their tag.
+Carried boxes, supports, braces and the AEUI drawing are empty.
 
-Use a walked line with the design's corners and radii at a common base height. Write keys
-at stations with section heights relative to that base. With no projected slots, one
-empty key at 0 and the individual cell list suffice. With slots, name the followed sections and use
-their places from the Engine, saving the same points in both files. Include the cells a
-section supplies only in the sweep. Put the rest in the cell list. A projection must
-reproduce the actual blocks even at bends and losses. Reject a sweep that adds a block
-or puts it at another height. A removed road uses a host with no line or cells. The
-carried boxes, supports, braces and AEUI drawing are empty.
+### Slots and lanes
 
-### Slots with no places
+Use the `SolvedLine` constructor with separate lists for slots and their points.
+Copy every AERD slot in name order, including the edge and walk strips of a median.
+Use across 0, up 1, spacing 1 and no followed section. The point lists are empty
+until ASS-455 supplies places. A slot survives a lost section, a lost strip and
+even a loss of the entire deck. The review identifies empty slots and lost strips.
+Keep these declarations outside the sweep so the Engine creates neither blocks nor
+points for them. A fixture can find the name but stops for lack of places.
 
-AEUI 4 requires an actual named section in at least one key for each slot. Urban
-Infrastructure's `Solved.readSection` marks names present, and `readSlots` calls
-`section` to check that mark. Its `readPoints` accepts a count of zero.
+Pass the final winning drive columns to `SolvedWriter.withLanes`. Use the x and z of
+each column and the height of its highest finished drive block, including a raise,
+marking or step. Exclude edge, walk, railing, clearance, restoration and lost cells.
+Use the actual post-taper strips and the winners after crossings, openings and
+junctions. A shared column belongs to the winner alone. Hanging drive columns count
+even without a pin. A road with only walks or with every drive column lost declares
+an empty set of lanes. A road with two driven heights in one column must stop with
+the location rather than choose one. Separate roads can cross at different heights.
 
-* Where a real section survives, include the slot and its exact AERD points, even
-  when the point list is empty. A surviving section must lay only cells the road
-  builds. Never add a section or block solely to preserve a slot name.
-* Where no section can stand, keep the strip name and zero points in AERD and omit
-  the slot from AEUI 4. A fully lost strip has no section at any station. If valid
-  points remain but the projection cannot express them, stop with the strip and
-  station. Never silently discard a place.
-* For each omitted slot, report the road, slot and reason in the solve summary
-  shown for review. For example, “Empty fixture slots on lane include curb
-  (no strip remains). Fixtures can't use these slots yet. Give the fixtures
-  their own path.” This notice lets slices
-  1, 2 and 4 proceed even when the road loses every column.
-* Compare the host's ordered slot names and complete point lists with AERD after
-  excluding only zero-point strips with no real section. Check all host forms against
-  the winning cells, including the absence of any block on a lost strip. This covers
-  partial losses, a fully lost strip and a road with every column lost. A removed
-  road has neither slots nor a line.
+The writer merges adjacent columns of equal height into runs along x, ordered by
+z then first x. A present lane list with zero runs means no lanes. An absent list
+leaves the roadway to the consumer's fallback rules. Only a withdrawn road has
+no line, slots, lane declaration or host cells.
 
-With this pin, a `fixtures` element naming an omitted slot stops and lists the
-available slots. An empty projected slot resolves by name but stops for lack of
-places. These are the `FixtureSpots.rows` and `FixtureSpots` place checks. A name
-that resolves to surviving left or right variants follows the normal side lookup.
-ASS-455 waits for the upstream pin with ASS-489 and ASS-430. AEUI 4 cannot
-publish a zero-place slot without a real section.
+Read the result independently through `HostSlots.read`. Check the line, ordered
+slots, point lists, lane presence and exact columns and heights against the accepted
+road. Lower its forms and compare every block, role and tag with the guarded cells.
+Compare clears and their predecessors separately. Check the bound formation and
+the pins, claims and openings against AERD. See the [AEUI 5 example](fixtures/v5/road/README.md).
+
+### Upgrading a road
+
+AEUI 4 is stale for planning and slot reads. Re-solve from the built capture with
+the saved detail, formation and both private ground files intact. For history only,
+check the saved digests, the old host header and checksum, and the formation against
+the detail. Recover the road and keeper evidence from AERD and the private stores.
+Rebuild the entire host from the new solve. An unknown version or damaged companion
+requires recovery from a matching backup before solving. Remove fixture rows that
+depend on a slot before it loses its last place. A retained name alone gives no
+place to build.
 
 The AEUI writer limits the file to 16 MiB, the line to 1,048,576 stations, offsets to
 4,096 blocks either way and tables to 65,536 entries. Use its coordinate and height limits.

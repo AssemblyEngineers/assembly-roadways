@@ -15,12 +15,15 @@ import org.assemblyengine.extension.api.lowering.Firmness;
 import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.lowering.Part;
+import org.assemblyengine.extension.api.lowering.Place;
+import org.assemblyengine.extension.api.lowering.Slot;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.RoadDetail.Cell;
 import roadways.RoadDetail.Column;
 import urban_infrastructure.Solved;
 import urban_infrastructure.SolvedInputs;
+import urban_infrastructure.SolvedLine;
 import urban_infrastructure.StructureRoles;
 
 /// The lowerer's guarded writes, in the same order as the AERD cells.
@@ -87,13 +90,92 @@ public final class RoadForms {
             StructureRoles.ALL,
             inputs(road),
             road.dataFile(RoadDetail.FORMATION));
-    if (host.revision() != 1
-        || detail.removed() != (host.line() == null)
-        || detail.removed() && host.cells().size() != 0
-        || host.line() != null && host.line().stations() != detail.stations().size()) {
+    requireHost(detail, host);
+    return forms(detail, host);
+  }
+
+  /// Check the slots and explicit cells before using the host's railing classes. The authoring
+  /// worker checks the lane runs against the finished drive layers.
+  public static void requireHost(RoadDetail detail, Solved host) throws LoweringRefusal {
+    var line = host.line();
+    if (host.revision() != 1 || host.carried().size() != 0 || detail.removed() != (line == null)) {
       throw RoadWire.broken("host line");
     }
-    return forms(detail, host);
+    if (line == null) {
+      if (host.cells().size() != 0) {
+        throw RoadWire.broken("withdrawn host cells");
+      }
+      return;
+    }
+
+    requireLine(detail, line);
+    var columns = new TreeMap<Position, Column>();
+    for (Column column : detail.columns()) {
+      columns.put(plan(column.at()), column);
+    }
+    int index = 0;
+    for (Cell cell : detail.cells()) {
+      if (cell.action() == 2) {
+        continue;
+      }
+      if (index >= host.cells().size()) {
+        throw RoadWire.broken("missing host cell");
+      }
+      var saved = host.cells().get(index++);
+      if (!cell.at().equals(saved.at())) {
+        throw RoadWire.broken("host cell position");
+      }
+      if (cell.action() == 1) {
+        if (saved.part() != null || !cell.predecessor().equals(saved.expected())) {
+          throw RoadWire.broken("host clear");
+        }
+      } else {
+        requirePart(cell, columns.get(plan(cell.at())), saved.part());
+      }
+    }
+    if (index != host.cells().size()) {
+      throw RoadWire.broken("extra host cell");
+    }
+  }
+
+  /// The line lays no sections. Every declared slot belongs to the host alone.
+  private static void requireLine(RoadDetail detail, SolvedLine line) throws LoweringRefusal {
+    var sweep = line.sweep();
+    if (line.stations() != detail.stations().size()
+        || line.first() != 0
+        || line.last() != line.stations() - 1
+        || line.supports().size() != 0
+        || sweep.braces().size() != 0
+        || sweep.slots().size() != 0
+        || sweep.keys().size() != 1
+        || !sweep.keys().get(0).at().equals(new Place.Station(0))
+        || sweep.keys().get(0).sections().size() != 0
+        || line.slots().size() != detail.slots().size()) {
+      throw RoadWire.broken("host line");
+    }
+    for (int i = 0; i < detail.slots().size(); i++) {
+      var slot = detail.slots().get(i);
+      if (!line.slots().get(i).equals(new Slot(slot.name(), 0, 1, 1))
+          || slot.points().size() != 0
+          || line.points(i).size() != 0) {
+        throw RoadWire.broken("host slot");
+      }
+    }
+  }
+
+  /// A railing is a body above a non-driving strip. A placement's tag and block always come from
+  /// the corresponding guarded cell.
+  private static void requirePart(Cell cell, Column column, Part part) throws LoweringRefusal {
+    if (part == null || !part.content().equals(cell.target()) || !part.tag().equals(cell.role())) {
+      throw RoadWire.broken("host block");
+    }
+    var spatial = part.role().spatialClass();
+    if (spatial == SpatialClass.BODY && column.use() != 0 && cell.at().y() > column.at().y()) {
+      return;
+    }
+    if (spatial != role(column.use()).spatialClass()) {
+      throw RoadWire.broken("host block class");
+    }
   }
 
   /// Reuse the actual lowerer's ordered output when checking a proposal in the worker.

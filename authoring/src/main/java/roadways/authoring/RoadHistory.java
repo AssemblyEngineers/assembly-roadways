@@ -284,7 +284,8 @@ final class RoadHistory {
     require(
         ByteBuffer.wrap(detail.formationDigest()).equals(road.dataFileDigest(RoadDetail.FORMATION)),
         "formation digest mismatch");
-    RoadFiles.verify(detail, road.dataFile(RoadDetail.SOLVED), road.dataFile(RoadDetail.FORMATION));
+    RoadFiles.verifyHistory(
+        detail, road.dataFile(RoadDetail.SOLVED), road.dataFile(RoadDetail.FORMATION));
     return SavedParticipant.of(detail);
   }
 

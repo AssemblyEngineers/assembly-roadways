@@ -4,6 +4,6 @@
   "entry": "roadways.Engine",
   "exports": ["roadways"],
   "requires": ["urban_infrastructure"],
-  "authoring": {"api": "0.2.10", "entry": "roadways.authoring.Library", "exports": ["roadways.authoring"]},
+  "authoring": {"api": "0.2.11", "entry": "roadways.authoring.Library", "exports": ["roadways.authoring"]},
   "studio": {"api": "2.2.1", "entry": "roadways.studio.RoadwaysStudio"}
 }

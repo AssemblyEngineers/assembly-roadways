@@ -6,11 +6,14 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.zip.CRC32;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.RoadDetail;
+import roadways.RoadForms;
 import urban_infrastructure.Solved;
 import urban_infrastructure.SolvedInputs;
 import urban_infrastructure.StructureRoles;
@@ -33,8 +36,28 @@ final class RoadFiles {
     return ByteBuffer.allocate(24).putInt(side).putLong(fill).putLong(cut).putInt(clearance).flip();
   }
 
-  /// Verify a possibly stale set against its saved inputs, not the current design.
+  /// Require a current host for a new solution. Only a history read can use an earlier host.
   static Formation.Decoded verify(RoadDetail detail, ByteBuffer solved, ByteBuffer formation)
+      throws LoweringRefusal {
+    return verify(detail, solved, formation, false);
+  }
+
+  /// Reopen a saved set against its own inputs, even after a design or component change.
+  static void verifyHistory(RoadDetail detail, ByteBuffer solved, ByteBuffer formation)
+      throws LoweringRefusal {
+    try {
+      verify(detail, solved, formation, true);
+    } catch (LoweringRefusal invalid) {
+      if ("stale_solution".equals(invalid.getMessage())) {
+        throw new LoweringRefusal(
+            "The saved host is unsupported or damaged. Restore the matching solution and ground files.");
+      }
+      throw invalid;
+    }
+  }
+
+  private static Formation.Decoded verify(
+      RoadDetail detail, ByteBuffer solved, ByteBuffer formation, boolean history)
       throws LoweringRefusal {
     ByteBuffer settings =
         settings(detail.driveOn(), detail.maxFill(), detail.maxCut(), detail.clearance());
@@ -49,17 +72,93 @@ final class RoadFiles {
     if (detail.followsDigest() != null) {
       inputs.with(new Name("follows"), ByteBuffer.wrap(detail.followsDigest()));
     }
-    Solved host =
-        Solved.read(solved.duplicate(), StructureRoles.ALL, inputs, formation.duplicate());
-    if (host.revision() != 1
-        || detail.removed() != (host.line() == null)
-        || detail.removed() && !host.cells().isEmpty()
-        || host.line() != null && host.line().stations() != detail.stations().size()) {
-      throw new LoweringRefusal("The solved host does not match the road detail.");
+    if (history && solved.remaining() > 4 && solved.get(solved.position() + 4) == 4) {
+      verifyLegacy(solved, inputs, formation);
+    } else {
+      var host = Solved.read(solved.duplicate(), StructureRoles.ALL, inputs, formation.duplicate());
+      RoadForms.requireHost(detail, host);
+      verifyLanes(detail, host);
     }
     var decoded = Formation.decode(formation.duplicate());
     verifyFormation(detail, decoded);
     return decoded;
+  }
+
+  /// Match the runs to the highest guarded placement in each winning drive column. The rows are
+  /// ordered bottom to top, so the last placement gives the finished height, including steps.
+  private static void verifyLanes(RoadDetail detail, Solved host) throws LoweringRefusal {
+    if (host.line() == null) {
+      return;
+    }
+    var runs =
+        host.line()
+            .lanes()
+            .orElseThrow(() -> new LoweringRefusal("The road host has no lane declaration."));
+    var tops = new LinkedHashMap<Position, Position>();
+    for (var cell : detail.cells()) {
+      if (cell.action() == 0) {
+        tops.put(GroundWire.column(cell.at()), cell.at());
+      }
+    }
+    var lanes = new LinkedHashMap<Position, Position>();
+    for (var column : detail.columns()) {
+      if (column.use() == 0 && column.winner().equals(detail.name())) {
+        var key = GroundWire.column(column.at());
+        lanes.put(key, tops.get(key));
+      }
+    }
+
+    for (var run : runs) {
+      var from = run.min();
+      for (long x = from.x(); x <= run.max().x(); x++) {
+        var at = new Position(x, from.y(), from.z());
+        if (!at.equals(lanes.remove(GroundWire.column(at)))) {
+          throw new LoweringRefusal("The host lane differs from the road at " + at + ".");
+        }
+      }
+    }
+    if (!lanes.isEmpty()) {
+      throw new LoweringRefusal(
+          "The host is missing a lane at " + lanes.firstEntry().getValue() + ".");
+    }
+  }
+
+  /// AEUI 4 is stale for lowering. Its bound bytes are evidence of a past solve only. Check the
+  /// original header and checksum without interpreting its sections as current forms.
+  private static void verifyLegacy(ByteBuffer solved, SolvedInputs inputs, ByteBuffer formation)
+      throws LoweringRefusal {
+    String recovery = "Cannot verify the saved AEUI 4 host. Restore the matching road files.";
+    try {
+      GroundWire.require(solved.remaining() <= Solved.MAX_BYTES, "host size");
+      var wire = new GroundWire.Reader(solved, Solved.MAGIC);
+      GroundWire.require(
+          wire.octet() == 4
+              && wire.word() == 1
+              && wire.name().equals(inputs.kind())
+              && ByteBuffer.wrap(wire.digest()).equals(inputs.own())
+              && wire.word() == inputs.size(),
+          "host header");
+      for (int i = 0; i < inputs.size(); i++) {
+        GroundWire.require(
+            wire.name().equals(inputs.member(i))
+                && wire.word() == inputs.index(i)
+                && ByteBuffer.wrap(wire.digest()).equals(inputs.digest(i)),
+            "host inputs");
+      }
+
+      var crc = new CRC32();
+      crc.update(formation.duplicate());
+      GroundWire.require(
+          wire.flag()
+              && wire.word() == formation.remaining()
+              && wire.word() == (int) crc.getValue(),
+          "formation binding");
+      // An empty host still has three tables, a line flag, cells, carried boxes and a drawing
+      // length.
+      GroundWire.require(wire.remaining() >= 25, "truncated host");
+    } catch (IllegalArgumentException invalid) {
+      throw new LoweringRefusal(recovery + " " + invalid.getMessage());
+    }
   }
 
   static void check(byte[] expected, ByteBuffer bytes, String file, String owner)

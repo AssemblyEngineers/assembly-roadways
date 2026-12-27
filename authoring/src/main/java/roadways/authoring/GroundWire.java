@@ -119,6 +119,10 @@ final class GroundWire {
       return new BlockState(block, properties);
     }
 
+    int remaining() {
+      return data.remaining();
+    }
+
     void end() {
       require(!data.hasRemaining(), "trailing bytes");
     }

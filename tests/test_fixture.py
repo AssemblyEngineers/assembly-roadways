@@ -26,13 +26,16 @@ class Pins(unittest.TestCase):
                     }))
 
             component(earth, PIN["earthworks"], "0.2.7", "2.0.0")
-            component(urban, infrastructure_version(PIN), "0.2.10", "2.1.0")
+            component(urban, infrastructure_version(PIN), "0.2.11", "2.2.0")
             validate_components(earth, urban)
-            component(urban, infrastructure_version(PIN), "0.2.10", "2.2.0")
+            component(urban, infrastructure_version(PIN), "0.2.11", "2.1.0")
             with self.assertRaisesRegex(ValueError, "studio API mismatch in urban-infrastructure"):
                 validate_components(earth, urban)
-            component(urban, infrastructure_version(PIN), "0.2.10", "2.1.0")
-            component(earth, PIN["earthworks"], "0.2.10", "2.0.0")
+            component(urban, infrastructure_version(PIN), "0.2.10", "2.2.0")
+            with self.assertRaisesRegex(ValueError, "authoring API mismatch in urban-infrastructure"):
+                validate_components(earth, urban)
+            component(urban, infrastructure_version(PIN), "0.2.11", "2.2.0")
+            component(earth, PIN["earthworks"], "0.2.11", "2.0.0")
             with self.assertRaisesRegex(ValueError, "authoring API mismatch in earthworks"):
                 validate_components(earth, urban)
 
