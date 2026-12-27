@@ -329,12 +329,23 @@ final class MeetingCheck {
     return null;
   }
 
-  /// A keeper can retire its old post or plant clear above a peer. The handover must prove the
-  /// restoration, and neither the designed deck nor an accepted extra layer can occupy the cell.
+  /// Zero clearance still protects the deck, an accepted extra layer and a possible low-side step.
+  /// Only a verified return to original air or an already clear plant debt can leave the space
+  /// open.
   private boolean restoresHeadroom(Position at, Deck peer) {
-    return at.y() > peer.top().y()
-        && !evidence.surfaces().getOrDefault(peer.road(), Map.of()).containsKey(at)
-        && restoration.test(at, cells.get(at));
+    var witness = evidence.witnesses().get(at);
+    var cell = cells.get(at);
+    if (witness == null || reserved(peer, at.y(), 0) || !restoration.test(at, cell)) {
+      return false;
+    }
+    if (witness.original().equals(cell.state())) {
+      return true;
+    }
+    return RoadMaterials.simplePlant(witness.original())
+        && cell.state().equals(witness.target())
+        && cell.state().equals(evidence.guardedClears().get(at))
+        && witness.matchesClearGuard(evidence.guardedClears().get(at))
+        && guardedClear(at);
   }
 
   /// Match the supplied active decks to the peer members. A removed or unreadable peer has no place
@@ -691,8 +702,11 @@ final class MeetingCheck {
     if (states != null && states.containsKey(new Position(top.x(), y, top.z()))) {
       return true;
     }
+    // A checked junction walk already verified the full step list, including an empty list.
     boolean extra =
-        states == null || !states.containsKey(top) ? couldStep(deck) : states.containsKey(step);
+        states == null || !states.containsKey(top)
+            ? junctions.road(deck.road()) == null && couldStep(deck)
+            : states.containsKey(step);
     return y - top.y() <= clear + (extra ? 1 : 0);
   }
 

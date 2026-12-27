@@ -4094,9 +4094,12 @@ class RoadCheckTest {
   @Test
   void aKeeperCanReturnAirAboveADisjointDeckButCannotEraseItsLayers() {
     report("road");
-    var deck = List.of(new Position(1, 64, 10), new Position(2, 64, 10), new Position(3, 64, 10));
+    var deck = new ArrayList<Position>();
+    for (int x = 1; x <= 7; x++) {
+      deck.add(new Position(x, x <= 3 ? 64 : 65, 10));
+    }
     peer("lane", 0, 0, 0, deck);
-    var base = deck.get(1);
+    var base = deck.get(2);
     var at = above(base, 1);
     var oldPost = block("oak_fence");
     capture.put(at, oldPost);
@@ -4106,13 +4109,44 @@ class RoadCheckTest {
         at,
         new RoadMeeting.Witness(
             targetName, targetName, AIR, oldPost, oldPost, null, null, null, null, true));
+    claims = List.of(claim(at, AIR, Formation.Holding.GIVING_BACK));
     stopped("writes a column owned by lane", at, "line");
 
-    claims = List.of(claim(at, AIR, Formation.Holding.GIVING_BACK));
+    peerSurfaces.put(new Name("lane"), Map.of(base, PAVING.content()));
     passes();
 
     peerSurfaces.put(new Name("lane"), Map.of(base, PAVING.content(), at, block("stone_slab")));
     stopped("writes a column owned by lane", at, "line");
+
+    peerSurfaces.put(new Name("lane"), Map.of(base, PAVING.content()));
+    claims = List.of();
+    stopped("writes a column owned by lane", at, "line");
+  }
+
+  @Test
+  void aDebtCannotAuthorizeAnUnguardedClearAboveADisjointDeck() {
+    report("road");
+    var deck = List.of(new Position(1, 64, 10), new Position(2, 64, 10), new Position(3, 64, 10));
+    peer("lane", 0, 0, 0, deck);
+    var at = above(deck.get(1), 1);
+    var plant = block("grass");
+    capture.put(at, plant);
+    clears.add(new Form.Clear(new Box(at, at)));
+    witnesses.put(
+        at,
+        new RoadMeeting.Witness(
+            targetName, targetName, plant, AIR, plant, null, null, null, null, true));
+    claims = List.of(claim(at, plant, Formation.Holding.OWED));
+    stopped("writes a column owned by lane", at, "line");
+
+    guardedClears.put(at, AIR);
+    stopped("writes a column owned by lane", at, "line");
+    capture.put(at, AIR);
+    witnesses.put(
+        at,
+        new RoadMeeting.Witness(
+            targetName, targetName, plant, AIR, AIR, null, null, null, null, true));
+    passes();
   }
 
   @Test
