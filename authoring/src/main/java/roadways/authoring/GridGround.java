@@ -196,25 +196,31 @@ final class GridGround {
 
   /// Compare the differences before adding the settings, which can be as large as Long.MAX_VALUE.
   private void include(Position at) {
+    if (highest == null || at.y() > highest.y()) {
+      highest = at;
+    }
+    if (lowest == null || at.y() < lowest.y()) {
+      lowest = at;
+    }
+
     if (at.y() - low > maxCut) {
       low = at.y() - maxCut;
-      highest = at;
     }
     if (high - at.y() > maxFill) {
       high = at.y() + maxFill;
-      lowest = at;
     }
     if (low > high) {
-      throw heightConflict(at);
+      throw heightConflict();
     }
+
     heights.merge(at.y(), 1, Integer::sum);
     dry++;
   }
 
-  /// A ground limit that tightened each end of the interval gives two conflicting columns.
-  /// Otherwise the opposite end still comes from the box or the space needed for the pin.
-  private Refusal heightConflict(Position at) {
-    if (lowest != null && highest != null) {
+  /// Check the full ground range before suggesting a box change. The box can hide either extreme,
+  /// and subtracting the cut from the height difference avoids overflowing the limits.
+  private Refusal heightConflict() {
+    if (highest.y() - lowest.y() - maxCut > maxFill) {
       return new Refusal(
           "The ground is too steep for a common level within Maximum cut (max_cut) and "
               + "Maximum fill (max_fill). The low ground at "
@@ -222,23 +228,23 @@ final class GridGround {
               + " conflicts with the high ground",
           highest);
     }
-    if (highest != null) {
+    if (low > box.max().y()) {
       return new Refusal(
           "Raise the top of the box to y "
               + low
               + " or higher to stay within Maximum cut (max_cut) for the ground",
-          at);
+          highest);
     }
     if (high <= problem.bounds().min().y()) {
       return new Refusal(
           "The deck needs room for a pin inside the site. Even the lowest deck would exceed "
               + "Maximum fill (max_fill) over the ground",
-          at);
+          lowest);
     }
     return new Refusal(
         "Lower the bottom of the box to y "
             + high
             + " or below to stay within Maximum fill (max_fill) over the ground",
-        at);
+        lowest);
   }
 }

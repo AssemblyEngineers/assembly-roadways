@@ -135,6 +135,48 @@ final class StreetGridTest implements SurveyProblem, Job {
     assertGroundStop(missing, new Position(0, 10, 0));
   }
 
+  @ParameterizedTest
+  @CsvSource({"5, 10, 6, 1", "0, 5, 4, 9"})
+  void namesConflictingGroundEvenWhenTheBoxHidesOneExtreme(
+      int bottom, int top, int first, int second) {
+    boxes = List.of(new Box(new Position(0, bottom, 0), new Position(3, top, 3)));
+    limits.put("max_cut", 2L);
+    limits.put("max_fill", 2L);
+    // The third column has no capture. The survey must stop at the second column.
+    var columns = List.of(first, second, -2, -2);
+    height = (x, z) -> columns.get(x);
+
+    var steep = stopped("too steep");
+    int lowX = first < second ? 0 : 1;
+    int highX = 1 - lowX;
+    int lowY = Math.min(first, second);
+    int highY = Math.max(first, second);
+    assertTrue(steep.summary().contains("low ground at (" + lowX + ", " + lowY + ", 0)"));
+    assertTrue(steep.summary().contains("high ground at (" + highX + ", " + highY + ", 0)"));
+    assertGroundStop(steep, new Position(highX, highY, 0));
+  }
+
+  @Test
+  void suggestsLoweringTheBoxWhenTheGroundAllowsExactlyOneLevel() {
+    boxes = List.of(new Box(new Position(0, 5, 0), site.max()));
+    limits.put("max_cut", 2L);
+    limits.put("max_fill", 2L);
+    height = (x, z) -> x == 0 ? 6 : 2;
+
+    var stopped = stopped("Lower the bottom of the box to y 4 or below");
+    assertGroundStop(stopped, new Position(1, 2, 0));
+    boxes = List.of(new Box(new Position(0, 4, 0), site.max()));
+    assertTrue(propose().summary().contains("at y 4."));
+  }
+
+  @Test
+  void keepsTheGroundCompatibleWithTheLargestCutAndFillLimits() {
+    limits.put("max_cut", Long.MAX_VALUE);
+    limits.put("max_fill", Long.MAX_VALUE);
+    height = (x, z) -> x == 0 ? 10 : 0;
+    assertTrue(propose().summary().contains("at y 1."));
+  }
+
   @Test
   void givesTheHighestAllowedBottomAboveFlatGround() {
     site = new Box(new Position(0, -64, 0), new Position(3, 10, 3));
