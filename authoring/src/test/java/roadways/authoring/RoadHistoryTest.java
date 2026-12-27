@@ -13,6 +13,7 @@ import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HexFormat;
@@ -34,9 +35,11 @@ import org.assemblyengine.extension.api.ElementKind;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.Registry;
 import org.assemblyengine.extension.api.Setting;
+import org.assemblyengine.extension.api.SpatialClass;
 import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.Lowerer;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
+import org.assemblyengine.extension.api.lowering.Part;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
@@ -48,7 +51,9 @@ import roadways.JunctionDetail;
 import roadways.RoadDetail;
 import roadways.RoadForms;
 import roadways.authoring.RoadHistory.Survey;
+import urban_infrastructure.HostSlots;
 import urban_infrastructure.Solved;
+import urban_infrastructure.SolvedCell;
 import urban_infrastructure.StructureRoles;
 import urban_infrastructure.authoring.SolvedWriter;
 
@@ -918,6 +923,120 @@ final class RoadHistoryTest {
   }
 
   @Test
+  void onlyTheBoundHostDistinguishesARailingAboveARaisedSidewalk() throws Exception {
+    // Keep the two-station lane's sweep and turn its outer strip into a raised sidewalk.
+    var line = HostSlots.read(fixture("v5/road", "solved")).line();
+    var strip = line.slots().getFirst().name();
+    var sidewalk = new Name("sidewalk");
+    var railing = new Name("lattice");
+    var walk =
+        RoadMembers.strip(
+            Map.of("name", strip, "use", 2, "width", 1L, "up", 1L, "paint", sidewalk));
+    var type =
+        RoadMembers.type(
+            Map.of("strips", List.of(walk, RoadMembers.remainder("lanes", 0)), "railing", railing));
+    var deck =
+        RoadDeck.lay(
+            RoadMembers.element("lane", Map.of("line", List.of(FIRST, SECOND), "width", 3L)), type);
+    bounds = new Box(new Position(0, -1, -1), new Position(1, 3, 1));
+    capture.put(FIRST, AIR);
+    capture.put(SECOND, AIR);
+    var problem = problem(type);
+    var ground = new RoadGround(problem, RoadHistory.open(problem, type, List.of()), 0, 8);
+    ground.survey(
+        deck, view(Job.class, (method, args) -> method.equals("cancelled") ? false : null));
+
+    var cells = new ArrayList<SolvedCell>();
+    for (var column : deck.columns()) {
+      var at = column.at();
+      if (column.strip().use() == RoadDeck.Use.WALK) {
+        var edge = Part.of(StructureRoles.EDGE, column.strip().paint().text(), STONE);
+        cells.add(new SolvedCell(at, null, edge));
+        cells.add(new SolvedCell(new Position(at.x(), 1, at.z()), null, edge));
+        cells.add(
+            new SolvedCell(
+                new Position(at.x(), 2, at.z()),
+                null,
+                Part.of(StructureRoles.BODY, type.name(new Name("railing")).text(), STONE)));
+      } else {
+        cells.add(new SolvedCell(at, null, Part.of(StructureRoles.SURFACE, "paving", STONE)));
+      }
+    }
+    var writes = new TreeMap<Position, RoadWriter.Write>(GroundWire.ORDER);
+    for (var cell : cells) {
+      var part = cell.part();
+      writes.put(cell.at(), new RoadWriter.Write(0, part.tag(), AIR, part.content()));
+    }
+    var formation = RoadFormation.write(List.of(), List.of(), 4);
+    var inputs = RoadForms.inputs(element());
+    var solved = SolvedWriter.write(1, inputs, formation, line, cells);
+    var detail =
+        RoadDetail.read(
+            RoadWriter.write(
+                element(),
+                deck,
+                RoadFiles.settings(0, 0, 8, 4),
+                solved,
+                formation,
+                ground,
+                writes,
+                List.of(),
+                List.of(strip)));
+    RoadFiles.verify(detail, solved, formation);
+    var host = Solved.read(solved, StructureRoles.ALL, inputs, formation);
+    var fixtureForms = RoadForms.forms(detail);
+    var boundForms = RoadForms.forms(detail, host);
+    var raised = new Position(0, 1, -1);
+    var rail = new Position(0, 2, -1);
+    var over = List.of(AIR.block());
+    var edge = Part.of(RoadForms.role(1), sidewalk.text(), STONE);
+    var raisedForm = new Form.GuardedSolid(new Box(raised, raised), edge, over);
+    assertEquals(SpatialClass.EDGE, edge.role().spatialClass());
+    assertEquals(raisedForm, boundForms.get(1));
+    assertEquals(raisedForm, fixtureForms.get(1));
+    assertEquals(SpatialClass.BODY, host.cells().get(2).part().role().spatialClass());
+    var body = Part.of(RoadForms.role(3), railing.text(), STONE);
+    assertEquals(SpatialClass.BODY, body.role().spatialClass());
+    var fixtureEdge = Part.of(RoadForms.role(1), railing.text(), STONE);
+    assertEquals(new Form.GuardedSolid(new Box(rail, rail), body, over), boundForms.get(2));
+    assertEquals(
+        new Form.GuardedSolid(new Box(rail, rail), fixtureEdge, over), fixtureForms.get(2));
+  }
+
+  @Test
+  void solvesThePlacingParticipantBeforeRepeatingTheKeepersRestoration() throws Exception {
+    load();
+    CELLS.forEach(at -> capture.put(at, STONE));
+    withdraw();
+    files.keySet().removeIf(name -> !name.startsWith("ground."));
+    peers = List.of(road);
+    var west = westDeck();
+    road = WEST;
+    var roadMeetings = new RoadMeetings(west, List.of());
+    var fromRoad =
+        assertThrows(
+            RoadDeck.Refusal.class,
+            () -> open().meetings(roadMeetings, List.of(type()), 4, Set.of(FIRST), () -> false));
+    assertEquals(
+        "lane already proposes a restoration here. Restore the matching files from before "
+            + "that proposal, solve road west first, then solve lane again.",
+        fromRoad.getMessage());
+
+    road = MEETING;
+    junction = true;
+    var junctionMeetings = new RoadMeetings(null, List.of(west), Map.of(MEETING, outline(west)));
+    var fromJunction =
+        assertThrows(
+            RoadDeck.Refusal.class,
+            () ->
+                open().meetings(junctionMeetings, List.of(type()), 4, Set.of(FIRST), () -> false));
+    assertEquals(
+        "lane already proposes a restoration here. Restore the matching files from before "
+            + "that proposal, solve junction meeting first, then solve lane again.",
+        fromJunction.getMessage());
+  }
+
+  @Test
   void renewsReleasedGroundButKeepsPendingOriginals() throws Exception {
     load();
     CELLS.forEach(at -> capture.put(at, STONE));
@@ -1179,36 +1298,38 @@ final class RoadHistoryTest {
 
   private RoadHistory open() {
     var type = type();
-    var element = element();
-    var problem =
-        view(
-            Problem.class,
-            (method, args) ->
-                switch (method) {
-                  case "element" -> element;
-                  case "named" -> type;
-                  case "peers" ->
-                      switch (((Name) args[0]).text()) {
-                        case "road" -> peers.stream().map(this::peer).toList();
-                        case "junction" -> junctions.stream().map(this::peer).toList();
-                        case "junction_type" -> List.of(type);
-                        default -> throw new AssertionError(args[0]);
-                      };
-                  case "bounds" -> bounds;
-                  case "protections" -> List.of();
-                  case "world" -> view(SnapshotWorld.class, this::world);
-                  case "setting" ->
-                      view(
-                          Setting.class,
-                          (key, values) -> key.equals("integerOrDefault") ? 4L : false);
-                  case "defaultBlockState" ->
-                      Optional.of(new BlockState((String) args[0], Map.of()));
-                  case "storeFile" -> Optional.ofNullable(files.get(((StoreName) args[0]).path()));
-                  default -> throw new AssertionError(method);
-                });
+    var problem = problem(type);
     return junction
         ? RoadHistory.openJunction(problem, type, List.of())
         : RoadHistory.open(problem, type, List.of());
+  }
+
+  private Problem problem(Element type) {
+    var element = element();
+    return view(
+        Problem.class,
+        (method, args) ->
+            switch (method) {
+              case "element" -> element;
+              case "named" -> type;
+              case "peers" ->
+                  switch (((Name) args[0]).text()) {
+                    case "road" -> peers.stream().map(this::peer).toList();
+                    case "junction" -> junctions.stream().map(this::peer).toList();
+                    case "junction_type" -> List.of(type);
+                    default -> throw new AssertionError(args[0]);
+                  };
+              case "bounds" -> bounds;
+              case "protections" -> List.of();
+              case "world" -> view(SnapshotWorld.class, this::world);
+              case "setting" ->
+                  view(
+                      Setting.class,
+                      (key, values) -> key.equals("integerOrDefault") ? 4L : false);
+              case "defaultBlockState" -> Optional.of(new BlockState((String) args[0], Map.of()));
+              case "storeFile" -> Optional.ofNullable(files.get(((StoreName) args[0]).path()));
+              default -> throw new AssertionError(method);
+            });
   }
 
   private Element peer(Name name) {

@@ -178,7 +178,8 @@ public final class RoadForms {
     }
   }
 
-  /// Reuse the actual lowerer's ordered output when checking a proposal in the worker.
+  /// Project a fixture from its detail alone. Each placement takes its column's class, so a railing
+  /// appears as an edge. Pass the bound host to reproduce the lowerer's body parts.
   public static List<Form> forms(RoadDetail detail) {
     return forms(detail, null);
   }

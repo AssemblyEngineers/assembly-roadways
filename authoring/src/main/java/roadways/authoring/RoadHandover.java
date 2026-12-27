@@ -28,6 +28,7 @@ final class RoadHandover {
   private static final Name REMOVE = new Name("remove");
   private static final Name TYPE = new Name("type");
   private final Name road;
+  private final String kind;
   private final Name subject;
   private final BooleanSupplier cancelled;
   private final GroundCatalog catalog;
@@ -64,6 +65,7 @@ final class RoadHandover {
     this.ground = ground;
     full = history.full();
     road = participants.target();
+    kind = participants.junction() ? "junction" : "road";
     subject = new Name(participants.junction() ? "at" : "line");
     var relevant = relevantPositions(meetings);
     coverage = meetings.coverage(relevant, clearance, clearances);
@@ -142,10 +144,11 @@ final class RoadHandover {
             && !prior.target().equals(ground.write(at).witness())) {
           throw stop(
               at,
-              "Road "
-                  + prior.keeper().text()
+              prior.keeper().text()
                   + " already proposes a restoration here. Restore the matching files from before "
-                  + "that proposal, solve junction "
+                  + "that proposal, solve "
+                  + kind
+                  + " "
                   + road.text()
                   + " first, then solve "
                   + prior.keeper().text()
