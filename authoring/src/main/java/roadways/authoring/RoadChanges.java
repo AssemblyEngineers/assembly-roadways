@@ -405,10 +405,7 @@ final class RoadChanges {
       }
       return;
     }
-    if (leavesRootedPlant(clear, below, stems)) {
-      return;
-    }
-    if (belongsToStandingPair(at, below, above, half)) {
+    if (leavesStandingPlant(clear, below, above, half, stems)) {
       return;
     }
     clears.add(at);
@@ -485,8 +482,16 @@ final class RoadChanges {
         && RoadHandover.plantPair(history.captured(upper), history.captured(lower));
   }
 
-  private boolean belongsToStandingPair(Position at, Position below, Position above, String half) {
-    return half.equals("lower") && leavesStandingPair(at, above)
+  /// Leave a plant over intact soil, or let the street that holds both guards clear the pair.
+  private boolean leavesStandingPlant(
+      VegetationClearing.Clear clear,
+      Position below,
+      Position above,
+      String half,
+      Map<Position, BlockState> stems) {
+    var at = clear.cell();
+    return leavesRootedPlant(clear, below, stems)
+        || half.equals("lower") && leavesStandingPair(at, above)
         || half.equals("upper") && leavesStandingPair(below, at);
   }
 
