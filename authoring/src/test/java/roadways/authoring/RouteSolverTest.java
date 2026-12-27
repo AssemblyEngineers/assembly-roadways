@@ -12,10 +12,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import org.assemblyengine.authoring.api.Builder;
 import org.assemblyengine.authoring.api.Solution;
 import org.assemblyengine.authoring.api.Stopped;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.Rational;
+import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import org.junit.jupiter.api.Test;
@@ -24,6 +27,55 @@ import roadways.RoadPlan;
 /// Exercise the actual solver entry point, including previews, checks and repeated solves.
 class RouteSolverTest {
   private final RouteFixture site = new RouteFixture();
+
+  @Test
+  void aWetStandingEdgeChecksOwnershipFromBearingThroughPin() {
+    wetEdge();
+    var pin = new Position(8, 64, 3);
+    site.builders.put(pin, new Builder(new Name("grade"), true));
+    var result = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(result.summary().contains("grade changed this column"), result.summary());
+    assertTrue(result.summary().contains("original record"));
+
+    site.builders.clear();
+    site.builders.put(new Position(8, 63, 3), new Builder(new Name("grade"), true));
+    var gap = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(gap.summary().contains("grade changed this column"), gap.summary());
+  }
+
+  @Test
+  void aWetStandingEdgeRejectsObstructionsAndWaterAtThePin() {
+    wetEdge();
+    var pin = new Position(8, 64, 3);
+    for (var block :
+        List.of(
+            new BlockState("minecraft:chest", Map.of()),
+            new BlockState("minecraft:gray_concrete", Map.of()),
+            new BlockState("minecraft:oak_fence", Map.of("waterlogged", "true")),
+            new BlockState("minecraft:water", Map.of()))) {
+      site.changed.put(pin, block);
+      var stopped = assertInstanceOf(Stopped.class, site.solve());
+      assertEquals(pin, stopped.stops().getFirst().box().min(), stopped.summary());
+    }
+    site.changed.clear();
+    assertInstanceOf(Solution.class, site.solve());
+  }
+
+  @Test
+  void onlyAStandingEdgeNeedsThePinBelowTheDeck() {
+    wetEdge();
+    var pin = new Position(8, 64, 3);
+    site.protections.add(new Box(pin, pin));
+    assertInstanceOf(Stopped.class, site.solve());
+    bridge();
+    assertInstanceOf(Solution.class, site.solve());
+  }
+
+  private void wetEdge() {
+    bridge();
+    site.height = (x, z) -> x == 8 && z == 3 ? 60 : 64;
+    site.water = (x, z) -> x == 8 && z == 3 ? 62 : -64;
+  }
 
   @Test
   void aBridgeReservesClearanceAboveTheRailing() {

@@ -1,5 +1,7 @@
 package roadways.authoring;
 
+import org.assemblyengine.extension.api.space.Position;
+
 /// A column of original terrain. The grid and the fitted deck share the same observations.
 interface RouteSurface {
   int NONE = Integer.MIN_VALUE;
@@ -26,14 +28,22 @@ interface RouteSurface {
   /// Validate occupied cells and the space to be cleared on the actual deck.
   void check(int x, int z, int low, int high);
 
+  /// Standing work extends from the bearing through the pin and the finished clearance.
+  default void checkStanding(int x, int z, int low, int pin, int high) {
+    check(x, z, low, high);
+    if (column(x, z).water() >= pin) {
+      throw new RouteTerrain.Obstruction(
+          new Position(x, pin, z), "water occupies the standing pin");
+    }
+  }
+
   /// A prepared surface represents solid ground through its bearing. A capture can have an opening
   /// below that bearing, so its reader checks the exact cells instead.
   default void checkBridge(int x, int z, int low, int top, int high) {
     check(x, z, low, high);
     if (top < high && column(x, z).ground() > top) {
       throw new RouteTerrain.Obstruction(
-          new org.assemblyengine.extension.api.space.Position(x, top + 1L, z),
-          "ground blocks the bridge clearance");
+          new Position(x, top + 1L, z), "ground blocks the bridge clearance");
     }
   }
 }

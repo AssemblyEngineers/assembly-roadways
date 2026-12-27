@@ -168,29 +168,32 @@ final class RouteTerrain implements RouteSurface {
   /// obstruction even where its block would otherwise count as natural.
   @Override
   public void check(int x, int z, int low, int high) {
-    checkBridge(x, z, low, high, high);
+    inspect(x, z, low, low, high, high);
+  }
+
+  /// An open water layer below a standing pin can need separate support. Its full interval still
+  /// needs ownership and obstruction checks, including the air between water and pin.
+  @Override
+  public void checkStanding(int x, int z, int low, int pin, int high) {
+    inspect(x, z, low, pin, high, high);
   }
 
   /// A bridge has no standing pin or tunnel cut to clear rock above the finished surface.
   @Override
   public void checkBridge(int x, int z, int low, int top, int high) {
+    inspect(x, z, low, low, top, high);
+  }
+
+  private void inspect(int x, int z, int low, int firstDry, int top, int high) {
     boolean recorded = ground != null && ground.hasColumn(new Position(x, 0, z));
     if (!recorded) {
-      var cells = new ArrayList<Position>();
-      for (long y = low; y <= high; y++) {
-        cells.add(new Position(x, y, z));
-        if (cells.size() == 256 || y == high) {
-          request.poll();
-          verifyUnrecorded(cells);
-          cells.clear();
-        }
-      }
+      verifyInterval(x, z, low, high);
     }
     for (long y = low; y <= high; y++) {
       var at = new Position(x, y, z);
       var state = original(at, recorded);
-      if (RoadCheck.waterLevel(state) != null) {
-        throw new Obstruction(at, "water occupies the deck or clearance");
+      if (RoadCheck.waterLevel(state) != null && (y >= firstDry || !RoadCheck.openWater(state))) {
+        throw new Obstruction(at, "water occupies the standing pin, deck or clearance");
       }
       if (y > top) {
         var kind = natural.kindOf(state);
@@ -205,6 +208,19 @@ final class RouteTerrain implements RouteSurface {
           && !RoadCheck.air(state)
           && !RoadCheck.openWater(state)) {
         throw new Obstruction(at, "a " + state.block() + " occupies the deck or clearance");
+      }
+    }
+  }
+
+  /// Ask about every layer in a bounded batch, including positions that currently hold air.
+  private void verifyInterval(int x, int z, int low, int high) {
+    var cells = new ArrayList<Position>();
+    for (long y = low; y <= high; y++) {
+      cells.add(new Position(x, y, z));
+      if (cells.size() == 256 || y == high) {
+        request.poll();
+        verifyUnrecorded(cells);
+        cells.clear();
       }
     }
   }

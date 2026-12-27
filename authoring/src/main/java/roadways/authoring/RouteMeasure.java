@@ -234,11 +234,11 @@ record RouteMeasure(
             edgeFlags++;
           }
         }
-        check(column, top, low, high, ground.water() != RouteSurface.NONE);
+        check(column, top, low, high);
       }
     }
 
-    private void check(RoadDeck.Column column, long top, long low, long high, boolean wetEdge) {
+    private void check(RoadDeck.Column column, long top, long low, long high) {
       var at = column.at();
       String reason = request.exclusion(at.x(), low, high, at.z());
       if (reason == null) {
@@ -248,13 +248,15 @@ record RouteMeasure(
         throw reject(at, column.station(), reason);
       }
       try {
-        // A flagged wet edge is an estimate for a separate support. Inspect the deck and
-        // clearance, leaving the water beneath it for the carrier check.
-        long occupied = wetEdge ? at.y() : low;
-        if (support.get(column.station()) == 1) {
-          terrain.checkBridge((int) at.x(), (int) at.z(), (int) occupied, (int) top, (int) high);
+        int x = (int) at.x();
+        int z = (int) at.z();
+        int kind = support.get(column.station());
+        if (kind == 0) {
+          terrain.checkStanding(x, z, (int) low, (int) at.y() - 1, (int) high);
+        } else if (kind == 1) {
+          terrain.checkBridge(x, z, (int) low, (int) top, (int) high);
         } else {
-          terrain.check((int) at.x(), (int) at.z(), (int) occupied, (int) high);
+          terrain.check(x, z, (int) low, (int) high);
         }
       } catch (RouteTerrain.Obstruction obstruction) {
         throw reject(obstruction.at, column.station(), obstruction.getMessage());

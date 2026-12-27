@@ -152,7 +152,10 @@ Check the actual station heights, grades, steps, width, corner radii,
 clearance, water, boundaries and exclusions. Keep the center at least
 two blocks above water and the outer columns above water.
 Check the actual deck, pin and clearance for water and waterlogging
-even when a rock layer hides a wet cell below the surface. Verify that the
+even when a rock layer hides a wet cell below the surface. For a standing
+column, verify every cell between the bearing and pin, including air
+above open water. The pin itself must stay dry. A hanging column has no
+standing pin. Verify that the
 walk reaches every required x, y, z in order. Reject a bridge wider than 33 blocks.
 Measure clearance above the highest occupied layer, including a railing.
 A bridge has no standing pin or tunnel cut to clear rock in that space.
