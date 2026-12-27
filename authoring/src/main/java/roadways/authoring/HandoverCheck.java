@@ -244,8 +244,8 @@ final class HandoverCheck {
         && meeting.guardedClear(at)
         && meeting.guardedVegetation(at, plant)
         && meeting.guardedVegetation(below, lower.original())
-        && unclaimed(at)
-        && unclaimed(below);
+        && unclaimedPlant(at)
+        && unclaimedPlant(below);
   }
 
   private boolean keepsStandingPair(
@@ -358,7 +358,8 @@ final class HandoverCheck {
                 && claim.holding() == Formation.Holding.HELD)) {
       return stop(
           at,
-          "The ground record belongs to "
+          (duplicateClear ? "Cannot give back the plant. " : "")
+              + "The ground record belongs to "
               + witness.keeper().text()
               + ". Let that road keep its claim and solve both roads again.");
     }
@@ -380,7 +381,10 @@ final class HandoverCheck {
       return false;
     }
     if (captured(high).equals(upper.original())) {
-      return clearsStandingPair(low, high, lower, upper);
+      return clearsKeptPair(high, low, upper.original())
+          && RoadCheck.waterLevel(cells.get(low).state()) == null
+          && cells.get(high).part().isEmpty()
+          && cells.get(high).state().equals(upper.target());
     }
     if (!vacantClear(high, upper)) {
       return false;
@@ -389,23 +393,6 @@ final class HandoverCheck {
       return coversUpperClear(low, captured(low), lower) && unclaimed(low);
     }
     return road.equals(lower.writer()) && indexedPlacement(low, lower);
-  }
-
-  /// Before the first build, the winning deck can replace the lower half and clear the upper.
-  /// Require the keeper's two untouched originals and the new guard over the standing plant.
-  private boolean clearsStandingPair(
-      Position low, Position high, RoadMeeting.Witness lower, RoadMeeting.Witness upper) {
-    var clear = cells.get(high);
-    return !lower.retired()
-        && !RoadCheck.air(lower.target())
-        && clearRecord(upper, false)
-        && standingOriginal(low, lower)
-        && standingOriginal(high, upper)
-        && solidPlacement(low)
-        && RoadCheck.waterLevel(cells.get(low).state()) == null
-        && clear.part().isEmpty()
-        && clear.state().equals(upper.target())
-        && meeting.guardedClear(high);
   }
 
   /// A departing keeper passes a rail only above its own continuing, held base. An unbuilt proposal
