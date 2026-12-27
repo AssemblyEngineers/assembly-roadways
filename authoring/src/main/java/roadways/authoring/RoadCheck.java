@@ -1064,7 +1064,9 @@ final class RoadCheck {
         continue;
       }
       var soil = observe(below);
-      if (soil != null && natural.kindOf(soil) == NaturalGround.Kind.SOIL) {
+      if (soil != null
+          && (natural.kindOf(soil) == NaturalGround.Kind.SOIL
+              || plant.block().equals(soil.block()))) {
         stop(
             at,
             location,

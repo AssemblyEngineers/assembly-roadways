@@ -375,6 +375,12 @@ report for rows outside its areas. A plant on a separate overhang above a curb
 can stay when the road needs no cut there. Drive strips and walks on roads
 without a drive strip still need the full clear height.
 
+The road leaves a sugar cane stack together when its soil and stems stay in
+place. If paving would replace the soil under a sapling with a growth stage,
+the solve stops before clearing the sapling. Move the line to keep its support.
+The road can still hold and return ordinary flowers and flowering azalea above
+the paving.
+
 The surface can hide a cavity under a thin roof. The review checks the pin in both the
 saved column and the current capture. If either shows missing support, it names the first
 place to check. Fill any gap below the deck or move the road. A surface grade can leave

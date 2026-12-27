@@ -406,7 +406,7 @@ final class RoadChanges {
   /// Leave a plant on untouched soil above a border. The finished deck check still requires a cut
   /// if that soil covers the strip or blocks a travel surface.
   private boolean leavesRootedPlant(VegetationClearing.Clear clear, Position below) {
-    if (!room.contains(below) || targets.containsKey(below)) {
+    if (!room.contains(below)) {
       return false;
     }
     var plant = clear.predecessor();
@@ -414,8 +414,39 @@ final class RoadChanges {
       var lower = plant.property("half", "").equals("upper") ? below : clear.cell();
       return leavesRootedPair(lower);
     }
-    return VanillaTraits.foliage().contains(plant.block())
-        && ground.kindOf(history.captured(below)) == NaturalGround.Kind.SOIL;
+    if (!VanillaTraits.foliage().contains(plant.block())) {
+      return false;
+    }
+    return leavesStandingStack(clear, below);
+  }
+
+  /// Check every supporting segment, since cane and other stacked plants need the entire column.
+  private boolean leavesStandingStack(VegetationClearing.Clear clear, Position below) {
+    var plant = clear.predecessor();
+    var root = below;
+    while (room.contains(root)) {
+      var support = history.captured(root);
+      boolean stem = plant.block().equals(support.block());
+      if (!stem && ground.kindOf(support) != NaturalGround.Kind.SOIL) {
+        return false;
+      }
+      if (targets.containsKey(root)) {
+        throw stop(
+            clear.cell(),
+            "The "
+                + kind
+                + " cannot give back "
+                + plant.block()
+                + " at "
+                + Refusal.coordinates(clear.cell())
+                + ". Move the line to leave its support intact.");
+      }
+      if (!stem) {
+        return true;
+      }
+      root = new Position(root.x(), root.y() - 1, root.z());
+    }
+    return false;
   }
 
   /// Both halves must be standing over untouched soil, with neither half nor the soil taken by the
