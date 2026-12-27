@@ -69,6 +69,17 @@ final class RoadMaterials {
 
   private RoadMaterials() {}
 
+  /// Earthworks can select a whole column even when the head and stem have different IDs. Only
+  /// consider dry foliage for an upward stack. Vines and hanging roots depend on a support above
+  /// them. The caller must still find the actual soil beneath the column.
+  static boolean upwardFoliage(BlockState state) {
+    var id = state.block();
+    return VanillaTraits.foliage().contains(id)
+        && !id.contains("_vines")
+        && !id.endsWith("_roots")
+        && RoadCheck.waterLevel(state) == null;
+  }
+
   /// A dry single-cell plant has no attached parts, water or saved state to reconcile.
   static boolean simplePlant(BlockState state) {
     return state.properties().isEmpty()

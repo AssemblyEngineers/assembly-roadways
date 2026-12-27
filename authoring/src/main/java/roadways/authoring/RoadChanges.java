@@ -414,7 +414,7 @@ final class RoadChanges {
       var lower = plant.property("half", "").equals("upper") ? below : clear.cell();
       return leavesRootedPair(lower);
     }
-    if (!VanillaTraits.foliage().contains(plant.block())) {
+    if (!RoadMaterials.upwardFoliage(plant)) {
       return false;
     }
     return leavesStandingStack(clear, below);
@@ -426,7 +426,7 @@ final class RoadChanges {
     var root = below;
     while (room.contains(root)) {
       var support = history.captured(root);
-      boolean stem = plant.block().equals(support.block());
+      boolean stem = RoadMaterials.upwardFoliage(support);
       if (!stem && ground.kindOf(support) != NaturalGround.Kind.SOIL) {
         return false;
       }

@@ -2536,6 +2536,31 @@ class RoadCheckTest {
   }
 
   @Test
+  void anUnclaimedClearCannotRemoveAHeadAboveAStandingStem() {
+    report("road");
+    strips = List.of(strip("bank", 1, 0));
+    parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
+    var head = above(MIDDLE, 4);
+    var stem =
+        new BlockState(
+            "minecraft:big_dripleaf_stem", Map.of("facing", "north", "waterlogged", "false"));
+    var leaf =
+        new BlockState(
+            "minecraft:big_dripleaf",
+            Map.of("facing", "north", "tilt", "none", "waterlogged", "false"));
+    capture.put(above(MIDDLE, 2), block("grass_block"));
+    capture.put(above(MIDDLE, 3), stem);
+    capture.put(head, leaf);
+    clears.add(new Form.Clear(new Box(head, head)));
+    guardedClears.put(head, leaf);
+    stopped("Cannot give back the plant", head, "line");
+
+    clears.clear();
+    guardedClears.clear();
+    passes();
+  }
+
+  @Test
   void anIntentionalMedianSeparatesTwoContinuousLanes() {
     width = 3;
     strips = List.of(strip("west", 0, 1), strip("median", 1, 1), strip("east", 0, 0));

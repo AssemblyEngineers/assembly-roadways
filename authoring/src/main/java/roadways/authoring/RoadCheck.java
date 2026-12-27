@@ -1060,13 +1060,13 @@ final class RoadCheck {
         continue;
       }
       var plant = observe(at);
-      if (!VanillaTraits.foliage().contains(plant.block())) {
+      if (!RoadMaterials.upwardFoliage(plant)) {
         continue;
       }
       var soil = observe(below);
       if (soil != null
           && (natural.kindOf(soil) == NaturalGround.Kind.SOIL
-              || plant.block().equals(soil.block()))) {
+              || RoadMaterials.upwardFoliage(soil))) {
         stop(
             at,
             location,

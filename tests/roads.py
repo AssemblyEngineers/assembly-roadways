@@ -3035,6 +3035,39 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.build(self.plan())
         self.assertEqual(self.capture()["chunks"], original["chunks"])
 
+    def test_dripleaf_above_the_curb_keeps_its_head_and_stem(self):
+        registry = terrain.registry()
+        original = self.capture()
+        put(original, (36, 66, 35), "grass_block", snowy="false")
+        for y, plant in [(67, "big_dripleaf_stem"), (68, "big_dripleaf")]:
+            properties = {"facing": ["north", "south", "west", "east"], "waterlogged": ["false", "true"]}
+            if y == 68:
+                properties["tilt"] = ["none", "unstable", "partial", "full"]
+            state = {name: values[0] for name, values in properties.items()}
+            registry["blocks"]["minecraft:" + plant] = {
+                "mod": "minecraft", "traits": {"block_entity": False},
+                "states": {"default": state, "properties": properties},
+            }
+            put(original, (36, y, 35), plant, **state)
+        self.registry, self.snapshot = save_capture(self.site, registry, original)
+        self.road([[16, 64, 40], [44, 64, 40]], 15, "std_street")
+        self.solve()
+        cells, claims = handover(self.payloads("lane")[0])
+        for y in (67, 68):
+            self.assertIsNone(cells.get((36, y, 35)))
+            self.assertIsNone(claims.get((36, y, 35)))
+        self.build(self.plan())
+        current = self.capture()
+        for y in (66, 67, 68):
+            at = (36, y, 35)
+            self.assertEqual(read(current, at), read(original, at))
+        self.solve()
+        self.settled(["lane"])
+        self.road([], extra="remove = yes")
+        self.solve()
+        self.build(self.plan())
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
     def test_tall_grass_over_a_gap_above_the_curb_keeps_both_halves(self):
         original = self.capture()
         put(original, (36, 66, 35), "grass_block", snowy="false")
