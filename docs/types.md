@@ -248,7 +248,8 @@ distance. Apply the usual pattern and crossing rules there too.
 
 For a solid line, two consecutive samples on adjacent offsets can still leave a
 gap of two or three steps at a taper. Join them with the fewest corner or face
-steps within the rectangle they span. Use only columns of the same strip on
+steps within the rectangle they span, without reversing along either axis.
+Use only columns of the same strip on
 those two offsets. Prefer an available column at the written fraction, then the
 earlier station and then plan order. Leave other markings and crossings clear.
 
@@ -261,7 +262,9 @@ The deck still carries every face step.
 
 Count through gaps and crossings, so a line resumes at the same point in the pattern.
 A marking replaces the top paint. Where two markings reach the same cell, the later one
-in the list wins. Leave out paint where another road's lanes cross.
+in the list wins. A later dash changes the paint at a shared sample. The sample
+still belongs to the earlier solid line, so the line never detours around the
+dash. Leave out paint where another road's lanes cross.
 
 The step role sits on the low side of a rise or fall, across the full step including
 the edges. The plain kit uses a slab. The railing role stands along both outer edges

@@ -2,7 +2,6 @@ package roadways.authoring;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,15 +26,9 @@ final class RoadConnect {
   static void join(
       Map<Position, Column> columns,
       Map<Position, RoadPaint.Sample> samples,
+      Map<Mark, List<Position>> lines,
       Map<Position, Mark> painted,
       Set<Position> reserved) {
-    var lines = new LinkedHashMap<Mark, List<Position>>();
-    painted.forEach((at, mark) -> {
-      if (mark.off() == 0) {
-        lines.computeIfAbsent(mark, _ -> new ArrayList<>()).add(at);
-      }
-    });
-
     var connect = new RoadConnect(columns, painted, reserved);
     var travel =
         Comparator.comparingInt((Position at) -> columns.get(at).station())

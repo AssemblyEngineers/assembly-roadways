@@ -9,6 +9,7 @@ import static roadways.authoring.RoadMembers.type;
 import java.lang.reflect.Proxy;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -150,6 +151,67 @@ final class RoadSurfaceTest {
       }
     });
     assertEquals(expected, checked);
+  }
+
+  @Test
+  void aDashOverAMovingSolidLineChangesOnlyItsPaint() {
+    var fraction = new Rational(3, 5);
+    var start = new Position(16, 65, 40);
+    var joint = new Position(40, 65, 40);
+    var peer =
+        RoadMembers.element(
+            "peer", Map.of("width", 5L, "line", List.of(joint, new Position(64, 65, 40))));
+    for (int on : List.of(1, 2)) {
+      var type = painted(mark(DASH, fraction, 1, 0), mark(DOT, fraction, on, 4 - on));
+      for (boolean reverse : List.of(false, true)) {
+        var road =
+            road(
+                ROLES,
+                RoadMembers.road(7, reverse ? List.of(joint, start) : List.of(start, joint)));
+        var deck = RoadDeck.lay(road, type).meet(List.of(RoadDeck.lay(peer, type)), 4);
+        var actual = new LinkedHashMap<Position, Name>();
+        for (var cell : RoadSurface.paint(road, type, deck)) {
+          if (cell.role().equals(DASH) || cell.role().equals(DOT)) {
+            actual.put(cell.at(), cell.role());
+          }
+        }
+        var expected = new LinkedHashMap<Position, Name>();
+        for (int x = 16; x < 40; x++) {
+          int phase = reverse ? 40 - x : x - 16;
+          int z = x > 36 ? 40 : reverse ? 39 : 41;
+          expected.put(new Position(x, 67, z), phase % 4 < on ? DOT : DASH);
+        }
+        assertEquals(expected, actual);
+      }
+    }
+  }
+
+  @Test
+  void theCheckerRejectsAConnectorThatReversesAlongTheMinorAxis() {
+    var mark = new CheckedStrips.Mark(BAND, new Rational(3, 5), 1, 0, DASH.text());
+    var strip = new RoadLanes.Strip(0, 0, 0, "base", "step", null);
+    var first = new Position(0, 0, 0);
+    var last = new Position(3, 0, 1);
+    var sites =
+        Map.of(
+            first,
+            new CheckedConnect.Site(0, 0, BAND, List.of(mark)),
+            new Position(1, 0, 1),
+            new CheckedConnect.Site(1, 1, BAND, null),
+            new Position(2, 0, 0),
+            new CheckedConnect.Site(2, 0, BAND, null),
+            last,
+            new CheckedConnect.Site(3, 1, BAND, List.of(mark)));
+    var kept = new LinkedHashMap<Position, RoadLanes.Strip>();
+    sites.keySet().forEach(at -> kept.put(at, strip));
+    kept.put(first, strip.marked(DASH.text()));
+    kept.put(last, strip.marked(DASH.text()));
+    var anchors =
+        Map.of(
+            first, new CheckedConnect.Anchor(0, List.of(mark)),
+            last, new CheckedConnect.Anchor(3, List.of(mark)));
+    CheckedConnect.fill(sites, anchors, kept);
+    assertEquals(2, kept.values().stream().filter(s -> s.marking() != null).count());
   }
 
   @Test

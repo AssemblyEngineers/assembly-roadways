@@ -56,6 +56,7 @@ public final class RoadSurface {
   private final Name owner;
   private Map<Name, List<Mark>> marks;
   private final Map<Position, Column> tapered = new LinkedHashMap<>();
+  private final Map<Mark, List<Position>> solids = new LinkedHashMap<>();
 
   private RoadSurface(Element owner, RoadDeck deck, Position start) {
     this.deck = deck;
@@ -240,11 +241,11 @@ public final class RoadSurface {
         painted.put(entry.getKey(), mark);
       }
     }
-    RoadConnect.join(tapered, samples, painted, reserved);
+    RoadConnect.join(tapered, samples, solids, painted, reserved);
     return painted;
   }
 
-  /// The last active marking wins.
+  /// Keep every solid sample for continuity, even when a later marking wins its paint.
   private Mark marking(Column column, Map<Position, RoadPaint.Sample> samples) {
     Mark winner = null;
     var sample = samples.get(plan(column));
@@ -255,6 +256,9 @@ public final class RoadSurface {
       if (column.offset() == mark.offset(column.strip())
           && mark.covers(sample.distance())
           && (!sample.elbow() || bridges(column, mark, sample, samples))) {
+        if (deck.tapered() && mark.off() == 0) {
+          solids.computeIfAbsent(mark, _ -> new ArrayList<>()).add(plan(column));
+        }
         winner = mark;
       }
     }

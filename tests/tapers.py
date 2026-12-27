@@ -305,6 +305,45 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
                                and p not in pending)
             self.assertFalse(stripe)
 
+    def test_taper_one_block_dash_over_a_moving_solid_line(self):
+        self.check_overlapping_lines(1)
+
+    def test_taper_two_block_dash_over_a_moving_solid_line(self):
+        self.check_overlapping_lines(2)
+
+    def check_overlapping_lines(self, on):
+        """Only the last active role changes at an overlapping sample."""
+        (self.site / "custom.ae").write_text(f"""
+road_type main {{
+  strips = [{{ name = run use = drive paint = asphalt }}]
+  lines = [
+    {{ on_strip = run at = 3/5 paint = line }},
+    {{ on_strip = run at = 3/5 paint = amber on = {on} off = {4 - on} }}
+  ]
+}}
+road_type narrow {{ strips = [{{ name = run use = drive paint = asphalt }}] }}
+""")
+        for reverse, z in ((False, 40), (True, 70)):
+            line = [[16, 65, z], [40, 65, z]]
+            self.road(line[::-1] if reverse else line, 7, "main", name=f"main_{z}")
+            self.road([[40, 65, z], [64, 65, z]], 5, "narrow", name=f"narrow_{z}")
+        names = ["main_40", "main_70", "narrow_40", "narrow_70"]
+        self.stale(names)
+        plan = self.plan()
+        actual = {tuple(c["at"]): c["to"]["block"] for c in planned_cells(plan)
+                  if c["to"]["block"] != "minecraft:gray_concrete"}
+        expected = {}
+        for reverse, z in ((False, 40), (True, 70)):
+            for x in range(16, 40):
+                offset = 0 if x > 36 else -1 if reverse else 1
+                phase = 40 - x if reverse else x - 16
+                expected[x, 65, z + offset] = ("minecraft:yellow_concrete" if phase % 4 < on
+                                               else "minecraft:white_concrete")
+        self.assertEqual(actual, expected)
+        self.build(plan)
+        self.stale(names)
+        self.settled(names)
+
     def test_taper_moving_dash_and_fixed_neighbor_keep_their_own_phases(self):
         (self.site / "custom.ae").write_text("""
 road_type main {

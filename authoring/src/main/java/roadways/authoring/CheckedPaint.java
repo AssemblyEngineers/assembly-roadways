@@ -1,6 +1,7 @@
 package roadways.authoring;
 
 import java.math.BigInteger;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -68,14 +69,24 @@ final class CheckedPaint {
       if (kept.containsKey(at) && !sampled.containsKey(at)) {
         for (var mark : candidates.get(at)) {
           if (mark.active(elbow.phase()) && connects(at, elbow, mark)) {
-            kept.put(at, kept.get(at).marked(mark.paint()));
-            anchors.put(at, new CheckedConnect.Anchor(mark, elbow.phase()));
+            paint(at, mark, elbow.phase(), kept);
           }
         }
       }
     }
     if (tapered) {
       CheckedConnect.fill(sites, anchors, kept);
+    }
+  }
+
+  /// An overlying dash changes the visible role without removing the underlying solid sample.
+  private void paint(
+      Position at, CheckedStrips.Mark mark, int phase, Map<Position, RoadLanes.Strip> kept) {
+    kept.put(at, kept.get(at).marked(mark.paint()));
+    if (tapered && mark.off() == 0) {
+      var anchor =
+          anchors.computeIfAbsent(at, _ -> new CheckedConnect.Anchor(phase, new ArrayList<>()));
+      anchor.solids().add(mark);
     }
   }
 
@@ -193,10 +204,7 @@ final class CheckedPaint {
       int phase = faces + (int) (diagonals * ROOT / SCALE);
       for (var mark : marks) {
         if (mark.active(phase)) {
-          kept.put(at, strip.marked(mark.paint()));
-          if (tapered) {
-            anchors.put(at, new CheckedConnect.Anchor(mark, phase));
-          }
+          paint(at, mark, phase, kept);
         }
       }
     }

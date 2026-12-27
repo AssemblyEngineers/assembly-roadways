@@ -13,22 +13,17 @@ import roadways.authoring.CheckedStrips.Mark;
 final class CheckedConnect {
   record Site(int station, long offset, Name strip, List<Mark> marks) {}
 
-  record Anchor(Mark mark, int phase) {}
+  record Anchor(int phase, List<Mark> solids) {}
 
   private final Map<Position, Site> sites;
   private final Map<Position, RoadLanes.Strip> kept;
-  private final Map<Position, Anchor> anchors;
 
-  private CheckedConnect(
-      Map<Position, Site> sites,
-      Map<Position, RoadLanes.Strip> kept,
-      Map<Position, Anchor> anchors) {
+  private CheckedConnect(Map<Position, Site> sites, Map<Position, RoadLanes.Strip> kept) {
     this.sites = sites;
     this.kept = kept;
-    this.anchors = anchors;
   }
 
-  /// Only the surviving solid markings have a continuity requirement.
+  /// Preserve each solid line's samples in band order, including those under another marking.
   static void fill(
       Map<Position, Site> sites,
       Map<Position, Anchor> anchors,
@@ -37,11 +32,13 @@ final class CheckedConnect {
     // Resolve competing connectors in the band order, independent of offset traversal.
     for (var at : kept.keySet()) {
       var anchor = anchors.get(at);
-      if (anchor != null && anchor.mark().off() == 0) {
-        stripes.computeIfAbsent(anchor.mark(), _ -> new ArrayList<>()).add(at);
+      if (anchor != null) {
+        for (var mark : anchor.solids()) {
+          stripes.computeIfAbsent(mark, _ -> new ArrayList<>()).add(at);
+        }
       }
     }
-    var check = new CheckedConnect(sites, kept, anchors);
+    var check = new CheckedConnect(sites, kept);
     var order =
         Comparator.comparingInt((Position at) -> sites.get(at).station())
             .thenComparingInt(at -> anchors.get(at).phase())
@@ -84,13 +81,22 @@ final class CheckedConnect {
             .thenComparing(Comparator.naturalOrder()));
     for (var first : middle) {
       for (var last : middle) {
-        if (length(a, first) == 1 && length(last, b) == 1 && length(first, last) == distance - 2) {
+        if (length(a, first) == 1
+            && length(last, b) == 1
+            && length(first, last) == distance - 2
+            && forward(a.x(), first.x(), last.x(), b.x())
+            && forward(a.z(), first.z(), last.z(), b.z())) {
           kept.put(first, kept.get(first).marked(mark.paint()));
           kept.put(last, kept.get(last).marked(mark.paint()));
           return;
         }
       }
     }
+  }
+
+  /// The rectangle already bounds both intermediate coordinates. Reject a reversal within it.
+  private static boolean forward(long start, long first, long last, long end) {
+    return start <= end ? first <= last : first >= last;
   }
 
   private boolean available(Position at, long left, long right, Mark mark) {
@@ -100,7 +106,6 @@ final class CheckedConnect {
         && site.offset() <= right
         && site.strip().equals(mark.strip())
         && kept.containsKey(at)
-        && !anchors.containsKey(at)
         && kept.get(at).marking() == null
         && (site.marks() == null || site.marks().contains(mark));
   }
