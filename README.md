@@ -120,9 +120,8 @@ street keeps both original halves and clears them while the lane lays its deck.
 Check both guards in the joint plan, apply it, recapture and solve stale roads
 again. Moving the mouth away restores the walk. Removing both roads returns
 the grass to its soil.
-For tall grass above an edge, set `clear_over_road` to at least 2. With only
-one block of clearance, the join can stop when the street is accepted but
-still unbuilt.
+With `clear_over_road = 1`, only the lower half is in the lane's clearance.
+The street's guards still cover both halves of the plant.
 
 If you withdraw the street first, the lane keeps the plant clear and takes over
 its ground record. This includes both halves of tall grass cleared above the
