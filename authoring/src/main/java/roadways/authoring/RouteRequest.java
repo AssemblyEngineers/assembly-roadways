@@ -71,6 +71,11 @@ final class RouteRequest {
     grade = RoadLine.maximumGrade(type, start);
     long requested = route.integer(WIDTH);
     RoadStrips.read(route.name(), requested, type, start);
+    long span =
+        Math.max(bounds.max().x() - bounds.min().x(), bounds.max().z() - bounds.min().z()) + 1;
+    if (requested > span) {
+      throw fail(0, start, "the requested width exceeds the site's horizontal span");
+    }
     if (requested > MAX_COLUMNS / (length + 1)) {
       throw fail(0, start, "the requested width exceeds the deck search limit");
     }

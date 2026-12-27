@@ -26,6 +26,67 @@ class RouteSolverTest {
   private final RouteFixture site = new RouteFixture();
 
   @Test
+  void aBridgeReservesClearanceAboveTheRailing() {
+    bridge();
+    var at = new Position(8, 70, 3);
+    site.protections.add(new Box(at, at));
+    var protectedRoad = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(protectedRoad.summary().contains("protection"), protectedRoad.summary());
+
+    site.protections.clear();
+    site.changed.put(
+        at,
+        new org.assemblyengine.extension.api.space.BlockState(
+            "minecraft:gray_concrete", java.util.Map.of()));
+    var obstructed = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(obstructed.summary().contains("gray_concrete"), obstructed.summary());
+    site.changed.clear();
+    assertInstanceOf(Solution.class, site.solve());
+  }
+
+  @Test
+  void aBridgeCannotClearRockAboveItsDriveWithAStandingPin() {
+    bridge();
+    site.height = (x, z) -> z == 1 ? 67 : 60;
+    site.water = (x, z) -> z == 1 ? -64 : 63;
+    var stopped = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(stopped.summary().contains("bridge clearance"), stopped.summary());
+  }
+
+  private void bridge() {
+    site.bounds = new Box(new Position(0, 40, -3), new Position(16, 100, 3));
+    site.members.put("width", 7L);
+    site.members.put("through", List.of(new Position(0, 65, 0), new Position(16, 65, 0)));
+    site.type = RouteFixture.type(6, new Rational(0, 1));
+    site.height = (x, z) -> 60;
+    site.water = (x, z) -> 63;
+  }
+
+  @Test
+  void tiedRoadsDescribeTheirDifferentEarthwork() {
+    site.bounds = new Box(new Position(0, 40, -3), new Position(96, 100, 3));
+    site.members.put("width", 7L);
+    site.members.put("through", List.of(new Position(0, 65, 0), new Position(96, 65, 0)));
+    site.height = (x, z) -> 64 + Math.min(5, (Math.min(x, 96 - x) + 4) / 8);
+    var preview = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(preview.summary().contains("blocks of cut"), preview.summary());
+    assertTrue(preview.summary().contains("blocks of fill"), preview.summary());
+    assertFalse(preview.summary().contains("different course"));
+  }
+
+  @Test
+  void impossibleWidthsStopBeforeAnyTerrainReadOrDeckFit() {
+    site.members.put("width", 4095L);
+    site.members.put("through", List.of(new Position(0, 65, 0), new Position(8, 65, 0)));
+    var stopped = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(stopped.summary().contains("horizontal span"), stopped.summary());
+    assertEquals(0, site.reads);
+    site.bounds = new Box(new Position(0, 40, -2047), new Position(8, 100, 2047));
+    var wide = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(wide.summary().contains("deck fitting limit"), wide.summary());
+  }
+
+  @Test
   void aNarrowPathCanStandButCannotCarryRailingsOverWater() {
     site.type = RoadMembers.type(RoadMembers.remainder("path", 2));
     site.members.put("width", 1L);

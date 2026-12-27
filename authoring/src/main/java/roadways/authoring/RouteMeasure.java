@@ -221,7 +221,7 @@ record RouteMeasure(
         if (!rails.isEmpty() && rails.contains(new Position(at.x(), top + 1, at.z()))) {
           top++;
         }
-        long high = Math.max(top, column.top() + request.settings.clearance());
+        long high = top + request.settings.clearance();
         if (kind == 0) {
           long pin = at.y() - 1;
           long bearing =
@@ -251,7 +251,11 @@ record RouteMeasure(
         // A flagged wet edge is an estimate for a separate support. Inspect the deck and
         // clearance, leaving the water beneath it for the carrier check.
         long occupied = wetEdge ? at.y() : low;
-        terrain.check((int) at.x(), (int) at.z(), (int) occupied, (int) high);
+        if (support.get(column.station()) == 1) {
+          terrain.checkBridge((int) at.x(), (int) at.z(), (int) occupied, (int) top, (int) high);
+        } else {
+          terrain.check((int) at.x(), (int) at.z(), (int) occupied, (int) high);
+        }
       } catch (RouteTerrain.Obstruction obstruction) {
         throw reject(obstruction.at, column.station(), obstruction.getMessage());
       }

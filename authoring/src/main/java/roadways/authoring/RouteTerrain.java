@@ -168,6 +168,12 @@ final class RouteTerrain implements RouteSurface {
   /// obstruction even where its block would otherwise count as natural.
   @Override
   public void check(int x, int z, int low, int high) {
+    checkBridge(x, z, low, high, high);
+  }
+
+  /// A bridge has no standing pin or tunnel cut to clear rock above the finished surface.
+  @Override
+  public void checkBridge(int x, int z, int low, int top, int high) {
     boolean recorded = ground != null && ground.hasColumn(new Position(x, 0, z));
     if (!recorded) {
       var cells = new ArrayList<Position>();
@@ -185,6 +191,12 @@ final class RouteTerrain implements RouteSurface {
       var state = original(at, recorded);
       if (RoadCheck.waterLevel(state) != null) {
         throw new Obstruction(at, "water occupies the deck or clearance");
+      }
+      if (y > top) {
+        var kind = natural.kindOf(state);
+        if (kind == NaturalGround.Kind.ROCK || kind == NaturalGround.Kind.SOIL) {
+          throw new Obstruction(at, "ground blocks the bridge clearance");
+        }
       }
       if (blockEntity(at)) {
         throw new Obstruction(at, "a block entity occupies the deck or clearance");

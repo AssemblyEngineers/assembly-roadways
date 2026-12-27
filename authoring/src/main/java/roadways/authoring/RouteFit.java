@@ -8,6 +8,9 @@ import org.assemblyengine.extension.api.space.Position;
 /// Fit both ways to each search, preserving the exact points between legs. Every candidate is
 /// checked on the actual road geometry before being compared with the direct line.
 final class RouteFit {
+  // The nearest-station search visits square rings around every deck column. Budget the
+  // entire fit before entering the geometry library, where polling cannot interrupt a ring.
+  private static final long MAX_RING_WORK = 268435456;
   private final RouteRequest request;
   private final RouteSurface terrain;
   private final RouteEndpoints endpoints;
@@ -242,6 +245,13 @@ final class RouteFit {
             b, "the fitted deck exceeds the station or column limit. Split the route");
       }
     }
+    long ringWork = length * request.width * request.width * request.width;
+    if (ringWork > MAX_RING_WORK) {
+      throw new RouteMeasure.Rejected(
+          corners.getLast(),
+          "the width and length exceed the deck fitting limit. Narrow the road or split the route");
+    }
+    request.poll();
     var deck = RoadDeck.proposed(request.route.name(), request.width, request.type, corners, inner);
     deck.requireWithin(request.bounds);
     RoadSurface.validateMarks(request.type, deck);

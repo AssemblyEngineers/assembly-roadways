@@ -55,7 +55,8 @@ over a ridge might give this review.
 Set `choice = follow_ground` for the first road or `choice = favor_shorter`
 for the second, then solve again.
 
-Use the actual differences. A shorter line may cross a valley on a bridge.
+Use the actual differences. If length and structures tie, show the
+estimated cut and fill or the first place where the lines differ. A shorter line may cross a valley on a bridge.
 Report the estimates even when they are zero. The road and structure solves
 check the real spans, supports, portals and clearance before building.
 
@@ -153,6 +154,8 @@ two blocks above water and the outer columns above water.
 Check the actual deck, pin and clearance for water and waterlogging
 even when a rock layer hides a wet cell below the surface. Verify that the
 walk reaches every required x, y, z in order. Reject a bridge wider than 33 blocks.
+Measure clearance above the highest occupied layer, including a railing.
+A bridge has no standing pin or tunnel cut to clear rock in that space.
 Apply the road's exposed railing and walking checks. Include the railing
 in the height of the lower deck at a crossing. On a hanging road with no
 drive strip, all usable cells of each adjacent group of walk strips must
@@ -193,7 +196,10 @@ horizontal travel between requested points, 8,388,608 grid states across
 the legs per preference, 67,108,864 attempted transitions from individual predecessor states per preference,
 524,288 surveyed columns and 16,777,216 block-state reads. Bound the
 fitted walk to 8,192 stations and the deck to 262,144 columns, within
-the ordinary road and Engine limits. Stop on exhaustion with the point,
+the ordinary road and Engine limits. Check width against the site's
+horizontal span before fitting. Limit each fit to 268,435,456 units of
+work, measured as the corner leg sum plus one, times the width cubed.
+Stop on exhaustion with the point,
 the limit and a suggestion to split the route. Never return a partial
 answer or call exhaustion an impossible grade.
 

@@ -96,9 +96,22 @@ record RouteComparison(RouteMeasure straight, Option ground, Option shorter) {
     if (line.length() != other.length()) {
       return line.length() < other.length() ? "This road is shorter" : "This road is longer";
     }
-    return first
-        ? "The first road takes a different course"
-        : "The second road takes another course";
+    if (line.cut() != other.cut() || line.fill() != other.fill()) {
+      return "This road needs an estimated "
+          + line.cut()
+          + " blocks of cut and "
+          + line.fill()
+          + " blocks of fill";
+    }
+    var stations = line.deck().stations();
+    var alternate = other.deck().stations();
+    for (int i = 0; i < stations.size(); i++) {
+      var at = stations.get(i);
+      if (!at.equals(alternate.get(i))) {
+        return "After " + i + " blocks this road reaches " + RoadDeck.Refusal.coordinates(at);
+      }
+    }
+    return first ? "The first road" : "The second road";
   }
 
   private static String describe(RouteMeasure line, String description) {

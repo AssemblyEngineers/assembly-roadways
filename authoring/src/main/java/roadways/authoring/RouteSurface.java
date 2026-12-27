@@ -25,4 +25,15 @@ interface RouteSurface {
 
   /// Validate occupied cells and the space to be cleared on the actual deck.
   void check(int x, int z, int low, int high);
+
+  /// A prepared surface represents solid ground through its bearing. A capture can have an opening
+  /// below that bearing, so its reader checks the exact cells instead.
+  default void checkBridge(int x, int z, int low, int top, int high) {
+    check(x, z, low, high);
+    if (top < high && column(x, z).ground() > top) {
+      throw new RouteTerrain.Obstruction(
+          new org.assemblyengine.extension.api.space.Position(x, top + 1L, z),
+          "ground blocks the bridge clearance");
+    }
+  }
 }
