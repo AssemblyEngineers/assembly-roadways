@@ -406,6 +406,19 @@ the road. Earthworks also grades the surroundings. Without that work, an unsuppo
 can remain in the air with only warning `AE4091`. Plan against the same capture. After the
 build, solve again against the new capture and ownership index.
 
+Widening a built road over a fitted grade can give a different result from
+building at the wider width on the original hill. The road keeps its first
+survey where it already covered the ground. At a new edge it can record the
+graded surface and the air above it. For example, a cut can replace stone
+with grass and clear the dirt above. The wider road can then record grass
+and air where a fresh solve would record stone and dirt. The formation rows
+can agree even when the saved ground claims differ.
+
+To start from the original hill, keep the road in `fits`, set `remove = yes`
+and solve and build the withdrawal with the earthwork. Capture the restored
+ground and solve again before setting the new width and `remove = no`. Keep
+the accepted ground record, receipts and ownership index through both builds.
+
 When a rise of soil or rock continues through the finished top of a curb or
 sidewalk, it buries that strip. When an edit lowers a built sidewalk to a curb,
 the solver checks the original ground beneath the indexed paving.

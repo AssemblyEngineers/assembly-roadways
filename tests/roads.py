@@ -4282,6 +4282,63 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.build(plan)
         self.assertEqual(self.capture()["chunks"], original["chunks"])
 
+    def test_widening_over_a_fitted_cut_keeps_the_edge_guard_and_restores_the_hill(self):
+        original = self.capture()
+        original["chunks"] = [
+            terrain.chunk(*chunk["chunk"], lambda x, z: (70 + max(0, min(4, 37 - x)), None))
+            for chunk in original["chunks"]
+        ]
+        self.save(original)
+        (self.site / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [10,56,10] max = [80,95,80] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
+        names = ["lane", "grade"]
+        edge = (33, 71, 40)
+        above = (33, 72, 40)
+
+        def draw(width, remove=False):
+            self.road([[40, 71, 40], [40, 71, 41]], width, "std_street",
+                      extra="remove = yes" if remove else "")
+            self.stale(names)
+            return self.plan()
+
+        def apply(plan):
+            self.build(plan)
+            check = run(self.ae, self.site, "index", "diff", "--snapshot", self.snapshot)[-1]
+            self.assertEqual(check["verdict"], "agrees", check)
+            self.stale(names)
+            self.settled(names)
+            return self.capture()
+
+        narrow = draw(13)
+        _, narrow_claims = handover(self.payloads("lane")[0])
+        changes = {tuple(cell["at"]): cell for cell in planned_cells(narrow)}
+        for at, block in ((edge, "stone"), (above, "dirt")):
+            self.assertNotIn(at, narrow_claims)
+            self.assertEqual(changes[at]["from"], {"block": "minecraft:" + block, "properties": {}})
+        self.assertEqual(changes[edge]["owner"]["element"], "grade")
+        self.assertEqual(changes[above]["kind"], "clear")
+        graded = apply(narrow)
+        self.assertEqual(read(graded, edge), {"block": "minecraft:grass_block", "properties": {"snowy": "false"}})
+        self.assertEqual(read(graded, above), {"block": "minecraft:air", "properties": {}})
+
+        def widen():
+            wide = draw(15)
+            changes = {tuple(cell["at"]): cell for cell in planned_cells(wide)}
+            self.assertEqual(changes[edge]["from"], read(graded, edge))
+            self.assertEqual(changes[edge]["owner"]["element"], "lane")
+            apply(wide)
+            _, claims = handover(self.payloads("lane")[0])
+            self.assertEqual(claims[34, 71, 40], narrow_claims[34, 71, 40])
+            for at in (edge, above):
+                state = read(graded, at)
+                self.assertEqual(claims[at], (0, (state["block"], state["properties"])))
+
+        widen()
+        self.assertEqual(apply(draw(13))["chunks"], graded["chunks"])
+        widen()
+        self.assertEqual(apply(draw(15, remove=True))["chunks"], original["chunks"])
+
     def test_a_fitted_curb_cut_returns_grass_and_a_flower_after_each_move(self):
         plants = {36: "grass", 38: "azure_bluet"}
         original = self.curb_rise(plants)
