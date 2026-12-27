@@ -224,6 +224,12 @@ final class RoadHandover {
   /// A raised walk can have covered the bottom of a plant standing entirely above the deck. Its
   /// original top must still belong to the same accepted clear.
   static boolean heldPair(RoadMeeting.Witness lower, RoadMeeting.Witness upper) {
+    return heldPair(lower, upper, false);
+  }
+
+  /// A departing writer may still be named on the pair after its keeper has already changed.
+  private static boolean heldPair(
+      RoadMeeting.Witness lower, RoadMeeting.Witness upper, boolean departingWriter) {
     return lower != null
         && upper != null
         && lower.writer() != null
@@ -231,9 +237,27 @@ final class RoadHandover {
         && lower.keeper().equals(upper.keeper())
         && plantPair(upper.original(), lower.original())
         && vacantClear(upper, false)
-        && (vacantClear(lower, false)
+        && (vacantClear(lower, departingWriter)
+            || clearedWalk(lower, departingWriter)
             || RoadMaterials.bearsLane(lower.target())
                 && RoadCheck.waterLevel(lower.target()) == null);
+  }
+
+  /// The keeper cleared a walk built by another road. The observation describes that exact
+  /// predecessor, not a builder of the resulting air. Use it only with the matching upper half.
+  private static boolean clearedWalk(RoadMeeting.Witness lower, boolean departingWriter) {
+    return lower.observedBuilder() != null
+        && !lower.writer().equals(lower.observedBuilder())
+        && (lower.keeper().equals(lower.writer()) || departingWriter)
+        && lower.settled() == null
+        && lower.applied() == null
+        && lower.transferredFrom() == null
+        && lower.successor() == null
+        && lower.transferredState() == null
+        && lower.target().block().equals("minecraft:air")
+        && lower.target().properties().isEmpty()
+        && RoadMaterials.bearsLane(lower.witnessed())
+        && RoadCheck.waterLevel(lower.witnessed()) == null;
   }
 
   /// A disjoint meeting need not settle on this road's solve. Include historical elevations in the
@@ -356,14 +380,38 @@ final class RoadHandover {
   /// exact lower builder, including when the old keeper has already passed its claim.
   boolean passingClear(Position at, RoadMeeting.Witness upper) {
     var winner = coverage.get(at);
+    var above = new Position(at.x(), at.y() + 1, at.z());
     return !upper.retired()
         && winner != null
         && winner.equals(coverage.get(below(at)))
         && (RoadMaterials.simplePlant(upper.original())
             || upper.original().property("half", "").equals("lower")
-                && heldPair(upper, witnesses.get(new Position(at.x(), at.y() + 1, at.z()))))
+                && heldPair(upper, witnesses.get(above), departingPair(upper)))
         && upper.target().block().equals("minecraft:air")
         && (removed.contains(upper.keeper()) || removed.contains(upper.writer()));
+  }
+
+  /// A repeated clear after the mouth returns needs the same live evidence as a handover. Before
+  /// apply the old walk still stands and the ordinary predecessor check verifies its builder.
+  boolean checkingClearedWalk(Position at, RoadMeeting.Witness lower) {
+    var above = new Position(at.x(), at.y() + 1, at.z());
+    return road.equals(lower.keeper())
+        && lower.retired()
+        && coverage.containsKey(below(at))
+        && !coverage.containsKey(above)
+        && clearedWalkPair(at, lower);
+  }
+
+  private boolean clearedWalkPair(Position at, RoadMeeting.Witness lower) {
+    var above = new Position(at.x(), at.y() + 1, at.z());
+    return lower.observedBuilder() != null
+        && lower.target().block().equals("minecraft:air")
+        && heldPair(lower, witnesses.get(above), departingPair(lower));
+  }
+
+  /// The departing keeper may have passed its claim before the winning walk supplies its paint.
+  private boolean departingPair(RoadMeeting.Witness lower) {
+    return road.equals(lower.keeper()) && removed.contains(lower.writer());
   }
 
   boolean verifiedClear(Position at, BlockState before, BlockState base) {
@@ -371,7 +419,7 @@ final class RoadHandover {
     var upper = witnesses.get(at);
     var lower = witnesses.get(below);
     return before.equals(upper.target())
-        && heldClear(upper, removed.contains(upper.writer()))
+        && (heldClear(upper, removed.contains(upper.writer())) || clearedWalkPair(at, upper))
         && lower != null
         && !lower.retired()
         && lower.keeper().equals(upper.keeper())
@@ -455,9 +503,9 @@ final class RoadHandover {
     var above = witnesses.get(new Position(at.x(), at.y() + 1, at.z()));
     boolean paired =
         pairedClear(upper, lower, base)
-            || heldPair(upper, above)
-                && upper.writer().equals(upper.keeper())
-                && heldClear(upper, false)
+            || heldPair(upper, above, departingPair(upper))
+                && (upper.writer().equals(upper.keeper()) || departingPair(upper))
+                && !upper.retired()
                 && continuingBase(upper, lower, base);
     return paired && verifies(below, builder, base.predecessor());
   }

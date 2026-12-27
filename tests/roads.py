@@ -1211,33 +1211,50 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         original = self.planted_lane()
         self.road([[16, 64, 40], [64, 64, 40]], 13, "std_street", name="west")
         names = ["lane", "west"]
+
+        def move(x):
+            self.road([[x, 64, 12], [x, 64, 40]])
+            if order:
+                for name in order:
+                    self.solve(name)
+            else:
+                self.stale(names)
+
         self.stale(names)
         self.check_original_pair("lane", "lane")
         self.build(self.plan())
-        self.road([[46, 64, 12], [46, 64, 40]])
-        if order:
-            for name in order:
-                self.solve(name)
-        else:
-            self.stale(names)
+        move(46)
         self.check_original_pair("west", "lane", raised=True)
         self.build(self.plan())
         self.assertEqual(read(self.capture(), (46, 65, 35))["block"], "minecraft:air")
         self.stale(names)
         self.settled(names)
         self.check_original_pair("west", "lane", raised=True)
-        self.road([[40, 64, 12], [40, 64, 40]])
-        self.stale(names)
+        move(40)
         self.check_original_pair("lane", "lane")
         self.build(self.plan())
+        if order:
+            self.stale(names)
+            self.settled(names)
+            self.check_original_pair("lane", "lane")
         self.road([], extra="remove = yes")
+        if order:
+            for name in order:
+                self.solve(name)
+        else:
+            self.stale(names)
+        self.check_original_pair("west", "west", raised=True)
+        self.build(self.plan())
+        self.stale(names)
+        self.settled(names)
+        self.check_original_pair("west", "west", raised=True)
+        built = self.capture()
+        self.assertEqual(read(built, (40, 65, 35))["block"], "minecraft:smooth_stone")
+        self.assertEqual(read(built, (40, 66, 35))["block"], "minecraft:air")
         self.road([], name="west", extra="remove = yes")
         self.stale(names)
-        self.build(self.plan())
-        for x in (40, 46):
-            for y in range(64, 67):
-                at = (x, y, 35)
-                self.assertEqual(read(self.capture(), at), read(original, at))
+        self.build(self.plan(["lane"]))
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
 
     def test_stale_move_from_pair_to_grass(self):
         self.move_from_pair_to_grass()
@@ -1247,6 +1264,50 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
 
     def test_street_first_move_from_pair_to_grass(self):
         self.move_from_pair_to_grass(["west", "lane"])
+
+    def test_reopen_lane_over_a_pair(self):
+        """The first lane keeps the plant even when the street takes its clear for a walk."""
+        original = self.capture()
+        pair = [(38, y, 35) for y in (65, 66)]
+        for at, half in zip(pair, ("lower", "upper"), strict=True):
+            put(original, at, "tall_grass", half=half)
+        self.save(original)
+        self.road([[16, 64, 40], [64, 64, 40]], 13, "std_street", name="west")
+        names = ["lane", "west"]
+        for step, x in enumerate((40, 48, 40, 54)):
+            self.road([[x, 64, 12], [x, 64, 40]])
+            self.stale(names)
+            if step == 2:
+                lane, _ = handover(self.payloads("lane")[0])
+                self.assertEqual(lane[pair[0]], (1, ("minecraft:smooth_stone", {}), ("minecraft:air", {})))
+                self.assertEqual(lane[pair[1]], (1, ("minecraft:air", {}), ("minecraft:air", {})))
+            path = self.plan()
+            writes = [tuple(cell["at"]) for cell in planned_cells(path) if cell["kind"] != "confirm"]
+            self.assertEqual(len(writes), len(set(writes)))
+            self.build(path)
+            if step:
+                self.stale(names)
+                self.settled(names)
+            lane, held = handover(self.payloads("lane")[0])
+            street, foreign = handover(self.payloads("west")[0])
+            writer, other = (lane, street) if x == 40 else (street, lane)
+            built = self.capture()
+            for at in pair:
+                plant = read(original, at)
+                self.assertEqual(held[at], (0, (plant["block"], plant["properties"])))
+                self.assertNotIn(at, foreign)
+                self.assertNotIn(at, other)
+                target = "minecraft:smooth_stone" if x != 40 and at == pair[0] else "minecraft:air"
+                self.assertEqual(writer[at][2], (target, {}))
+                if step == 2:
+                    self.assertEqual(writer[at][0:2], (1, ("minecraft:air", {})))
+                self.assertEqual(read(built, at)["block"], target)
+
+        for name in names:
+            self.road([], name=name, extra="remove = yes")
+        self.stale(names)
+        self.build(self.plan())
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
 
     def check_repeated_plant_clear(self, order, pair):
         self.build_planted_walk(pair=pair)

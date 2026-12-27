@@ -378,16 +378,17 @@ final class RoadChanges {
     }
   }
 
-  /// A vacant upper layer cannot furnish an indexed builder. Check the live base and the absence of
-  /// an upper builder even when the keeper is withdrawing its entire deck.
+  /// Check the live base and the vacant cells when the clear passes to a successor or the keeper
+  /// settles a pair it cleared over another road's walk.
   private void verifyClearTransfers() {
     for (var entry : handover.witnesses().entrySet()) {
       var at = entry.getKey();
       var witness = entry.getValue();
-      if (!handover.passingClear(at, witness)) {
+      var before = history.captured(at);
+      if (!handover.passingClear(at, witness)
+          && !(before.equals(AIR) && handover.checkingClearedWalk(at, witness))) {
         continue;
       }
-      var before = history.captured(at);
       var below = new Position(at.x(), at.y() - 1, at.z());
       var above = new Position(at.x(), at.y() + 1, at.z());
       boolean pair = witness.original().property("half", "").equals("lower");

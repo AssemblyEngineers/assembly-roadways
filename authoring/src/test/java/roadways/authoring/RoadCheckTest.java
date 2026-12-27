@@ -3925,6 +3925,113 @@ class RoadCheckTest {
   }
 
   @Test
+  void aReopenedMouthNeedsBothVacantHalvesAndTheExactIndexedDeck() {
+    var street = builtStreet();
+    var lower = above(MIDDLE, 1);
+    var upper = above(MIDDLE, 2);
+    var bottom = new BlockState("minecraft:tall_grass", Map.of("half", "lower"));
+    var top = new BlockState("minecraft:tall_grass", Map.of("half", "upper"));
+    capture.put(MIDDLE, PAVING.content());
+    builders.put(MIDDLE, new Builder(targetName, false));
+    witnesses.put(MIDDLE, held("road", "road", PAVING.content(), false));
+    witnesses.put(
+        lower,
+        new RoadMeeting.Witness(
+            targetName, targetName, bottom, AIR, WALL, null, null, null, null, true, street));
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(
+            targetName, targetName, top, AIR, AIR, null, null, null, null, true));
+    claims =
+        List.of(
+            claim(MIDDLE, block("dirt"), Formation.Holding.HELD),
+            claim(lower, bottom, Formation.Holding.HELD),
+            claim(upper, top, Formation.Holding.HELD));
+    for (var at : List.of(lower, upper)) {
+      clears.add(new Form.Clear(new Box(at, at)));
+      guardedClears.put(at, AIR);
+    }
+    passes();
+
+    builders.clear();
+    stopped("recorded original", lower, "line");
+    builders.put(MIDDLE, new Builder(targetName, false));
+    builders.put(upper, new Builder(street, false));
+    stopped("recorded original", lower, "line");
+    builders.remove(upper);
+    capture.put(upper, block("cave_air"));
+    stopped("recorded original", lower, "line");
+    capture.remove(upper);
+    capture.put(lower, WALL);
+    guardedClears.put(lower, WALL);
+    stopped("recorded original", lower, "line");
+    builders.put(lower, new Builder(street, false));
+    passes();
+    capture.remove(lower);
+    guardedClears.put(lower, AIR);
+    stopped("recorded original", lower, "line");
+    builders.remove(lower);
+    guardedClears.remove(upper);
+    stopped("recorded original", lower, "line");
+  }
+
+  @Test
+  void aRaisedWalkInheritsTheDepartingLanesPairOnlyWithTheIndexedBase() {
+    report("road");
+    var lane = new Name("lane");
+    crossing("lane", 0, 0, 0, 64);
+    removedPeers.add(lane);
+    peerDecks.remove(lane);
+    strips = List.of(strip("lane", 0, 0, 1));
+    for (var at : cornersAlongLine()) {
+      parts.put(above(at, 1), PAVING);
+    }
+    var lower = above(MIDDLE, 1);
+    var upper = above(MIDDLE, 2);
+    var bottom = new BlockState("minecraft:tall_grass", Map.of("half", "lower"));
+    var top = new BlockState("minecraft:tall_grass", Map.of("half", "upper"));
+    capture.put(MIDDLE, PAVING.content());
+    builders.put(MIDDLE, new Builder(lane, false));
+    witnesses.put(MIDDLE, held("lane", "lane", PAVING.content(), false));
+    witnesses.put(
+        lower,
+        new RoadMeeting.Witness(
+            lane, lane, bottom, AIR, WALL, null, null, null, null, false, targetName));
+    witnesses.put(
+        upper, new RoadMeeting.Witness(lane, lane, top, AIR, AIR, null, null, null, null, false));
+    claims =
+        List.of(
+            claim(MIDDLE, block("dirt"), Formation.Holding.HELD),
+            claim(lower, bottom, Formation.Holding.HELD),
+            claim(upper, top, Formation.Holding.HELD));
+    clears.add(new Form.Clear(new Box(upper, upper)));
+    guardedClears.put(upper, AIR);
+    passes();
+
+    builders.clear();
+    stopped("ground record belongs to lane", upper, "line");
+    builders.put(MIDDLE, new Builder(lane, false));
+    builders.put(lower, new Builder(lane, false));
+    stopped("ground record belongs to lane", upper, "line");
+    builders.remove(lower);
+    capture.put(upper, block("cave_air"));
+    stopped("ground record belongs to lane", upper, "line");
+    capture.remove(upper);
+    guardedClears.clear();
+    stopped("ground record belongs to lane", upper, "line");
+    guardedClears.put(upper, AIR);
+    var other = new BlockState("minecraft:tall_grass", Map.of("half", "upper", "age", "1"));
+    witnesses.put(
+        upper, new RoadMeeting.Witness(lane, lane, other, AIR, AIR, null, null, null, null, false));
+    claims =
+        List.of(
+            claim(MIDDLE, block("dirt"), Formation.Holding.HELD),
+            claim(lower, bottom, Formation.Holding.HELD),
+            claim(upper, other, Formation.Holding.HELD));
+    stopped("ground record belongs to lane", upper, "line");
+  }
+
+  @Test
   void aRaisedDeckCanCoverItsPairedClearWithAnIndexedBase() {
     var upper = raisedOverPlant();
     own = Set.of(MIDDLE);

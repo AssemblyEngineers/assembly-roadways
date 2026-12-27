@@ -92,6 +92,12 @@ final class HandoverCheck {
 
   private boolean validRetirement(Position at, RoadMeeting.Witness witness, Formation.Claim claim) {
     var cell = cells.get(at);
+    if (rememberedWalk(witness) && meeting.covers(pairBase(at, witness.original()))) {
+      return cell != null
+          && claim != null
+          && RoadCheck.air(cell.state())
+          && holdsClearance(at, witness, claim, cell);
+    }
     return cell == null || restores(at, cell) || continuesPlantClear(at, witness, claim);
   }
 
@@ -230,7 +236,8 @@ final class HandoverCheck {
           && otherCell.part().isEmpty()
           && otherClaim != null
           && otherClaim.holding() == Formation.Holding.HELD
-          && meeting.guardedClear(other);
+          && meeting.guardedClear(other)
+          && (!rememberedWalk(witness) || verifiesClearedWalk(at, witness, other));
     }
     return meeting.covers(below) && clearancePlant(witness.original(), witnesses.get(below));
   }
@@ -266,6 +273,9 @@ final class HandoverCheck {
   /// indexed builder of its own, and the successor must claim both.
   private boolean takingPair(Position at, RoadMeeting.Witness plant) {
     var other = otherHalf(at, plant.original());
+    if (plant.original().property("half", "").equals("upper") && meeting.writesDeck(other)) {
+      return takingRaisedPair(at, plant);
+    }
     var base = pairBase(at, plant.original());
     var lower = witnesses.get(base);
     var partner = witnesses.get(other);
@@ -282,16 +292,45 @@ final class HandoverCheck {
         && vacantPlacement(other, partner);
   }
 
+  /// The surviving street takes both originals, covers the lower clear with its raised walk and
+  /// keeps the upper cell empty. Check the old deck even when its paint is unchanged.
+  private boolean takingRaisedPair(Position at, RoadMeeting.Witness upper) {
+    var low = otherHalf(at, upper.original());
+    var base = pairBase(at, upper.original());
+    var lower = witnesses.get(low);
+    var deck = witnesses.get(base);
+    if (!matchingClear(lower, upper) || !ownedClear(lower)) {
+      return false;
+    }
+    return !meeting.covers(at)
+        && deck != null
+        && !deck.retired()
+        && lower.keeper().equals(deck.keeper())
+        && heldClaim(at, upper)
+        && heldClaim(low, lower)
+        && heldClaim(base, deck)
+        && vacantPlacement(at, upper)
+        && heldClear(lower, captured(low), true)
+        && unclaimed(low)
+        && solidPlacement(low)
+        && solidPlacement(base)
+        && indexedBase(base, deck);
+  }
+
   private boolean vacantPlacement(Position at, RoadMeeting.Witness upper) {
     var cell = cells.get(at);
-    var before = problem.world().blockState((int) at.x(), (int) at.y(), (int) at.z());
-    var positions = List.of(at);
+    var before = captured(at);
     return heldClear(upper, before, true)
         && cell != null
         && RoadCheck.air(cell.state())
         && cell.part().isEmpty()
         && meeting.guardedClear(at)
-        && !problem.ownBlocks(positions).contains(at)
+        && unclaimed(at);
+  }
+
+  private boolean unclaimed(Position at) {
+    var positions = List.of(at);
+    return !problem.ownBlocks(positions).contains(at)
         && !problem.builders(positions).containsKey(at);
   }
 
@@ -332,8 +371,56 @@ final class HandoverCheck {
         && meeting.roadExists(upper.keeper())
         && plantPair(upper.original(), lower.original())
         && RoadCheck.air(upper.target())
+        && (!rememberedWalk(lower)
+            || clearRecord(lower, departingPair(lower)) && clearRecord(upper, false))
         && (RoadCheck.air(lower.target())
             || RoadLanes.bearing(lower.target()) && RoadCheck.waterLevel(lower.target()) == null);
+  }
+
+  private static boolean rememberedWalk(RoadMeeting.Witness lower) {
+    return lower.observedBuilder() != null
+        && lower.original().property("half", "").equals("lower")
+        && RoadCheck.air(lower.target());
+  }
+
+  /// An observed builder belongs to the paved predecessor of the lower clear. It must be a
+  /// different participant, and both halves must still be ordinary, dry clears.
+  private boolean clearedWalk(RoadMeeting.Witness lower) {
+    return rememberedWalk(lower)
+        && meeting.roadExists(lower.observedBuilder())
+        && !lower.writer().equals(lower.observedBuilder())
+        && ownedClear(lower)
+        && RoadLanes.bearing(lower.witnessed())
+        && RoadCheck.waterLevel(lower.witnessed()) == null;
+  }
+
+  /// The former walk may still be present before apply. Once it is gone, require two vacant cells
+  /// and a positive answer for the exact deck that continues beneath them.
+  private boolean verifiesClearedWalk(Position at, RoadMeeting.Witness lower, Position above) {
+    var positions = List.of(at, above);
+    var own = problem.ownBlocks(positions);
+    var builders = problem.builders(positions);
+    if (own.contains(at)
+        || own.contains(above)
+        || builders.containsKey(above)
+        || !captured(above).equals(witnesses.get(above).target())) {
+      return false;
+    }
+    var before = captured(at);
+    if (before.equals(lower.witnessed())) {
+      var builder = builders.get(at);
+      return builder != null && builder.element().equals(lower.observedBuilder());
+    }
+    var base = pairBase(at, lower.original());
+    var deck = witnesses.get(base);
+    return before.equals(lower.target())
+        && !builders.containsKey(at)
+        && deck.keeper().equals(lower.keeper())
+        && indexedBase(base, deck);
+  }
+
+  private BlockState captured(Position at) {
+    return problem.world().blockState((int) at.x(), (int) at.y(), (int) at.z());
   }
 
   private static Position otherHalf(Position at, BlockState state) {
@@ -381,6 +468,12 @@ final class HandoverCheck {
       return false;
     }
     if (replacingUpperClear(at, witness)) {
+      if (witness.original().property("half", "").equals("lower")
+          && (meeting.departing(witness.keeper()) || departingPair(witness))) {
+        var above = otherHalf(at, witness.original());
+        var partner = witnesses.get(above);
+        return own || partner == null || !takingRaisedPair(above, partner);
+      }
       return own || !coversUpperClear(at, before, witness);
     }
     if (own) {
@@ -413,7 +506,7 @@ final class HandoverCheck {
     return meeting.writesDeck(at)
         && RoadCheck.air(witness.target())
         && VanillaTraits.foliage().contains(witness.original().block())
-        && RoadCheck.air(problem.world().blockState((int) at.x(), (int) at.y(), (int) at.z()));
+        && RoadCheck.air(captured(at));
   }
 
   /// Only the vacant, held half of the same plant may receive a new upper layer. The lower deck
@@ -446,8 +539,7 @@ final class HandoverCheck {
     var above = otherHalf(at, lower.original());
     var upper = witnesses.get(above);
     var cell = cells.get(above);
-    var before = problem.world().blockState((int) above.x(), (int) above.y(), (int) above.z());
-    var positions = List.of(above);
+    var before = captured(above);
     return matchingClear(lower, upper)
         && heldClear(upper, before, false)
         && heldByKeeper(above, upper)
@@ -455,24 +547,25 @@ final class HandoverCheck {
         && cell.part().isEmpty()
         && RoadCheck.air(cell.state())
         && meeting.guardedClear(above)
-        && !problem.ownBlocks(positions).contains(above)
-        && !problem.builders(positions).containsKey(above);
+        && unclaimed(above);
   }
 
   private boolean heldClear(RoadMeeting.Witness upper, BlockState before, boolean passing) {
-    return !upper.retired()
-        && upper.writer() != null
+    return !upper.retired() && before.equals(upper.target()) && clearRecord(upper, passing);
+  }
+
+  private boolean clearRecord(RoadMeeting.Witness upper, boolean passing) {
+    return upper.writer() != null
         && meeting.roadExists(upper.writer())
         && meeting.roadExists(upper.keeper())
         && upper.applied() == null
-        && upper.observedBuilder() == null
+        && (upper.observedBuilder() == null || clearedWalk(upper))
         && upper.settled() == null
         && upper.transferredFrom() == null
         && upper.successor() == null
         && upper.transferredState() == null
-        && before.block().equals("minecraft:air")
-        && before.properties().isEmpty()
-        && before.equals(upper.target())
+        && upper.target().block().equals("minecraft:air")
+        && upper.target().properties().isEmpty()
         && clearGuard(upper, passing);
   }
 
@@ -487,13 +580,25 @@ final class HandoverCheck {
   }
 
   private boolean heldByKeeper(Position at, RoadMeeting.Witness witness) {
-    var claim = claims.apply(at);
     if (!road.equals(witness.keeper())) {
-      return claim == null;
+      return claims.apply(at) == null;
     }
+    return heldClaim(at, witness);
+  }
+
+  private boolean heldClaim(Position at, RoadMeeting.Witness witness) {
+    var claim = claims.apply(at);
     return claim != null
         && claim.holding() == Formation.Holding.HELD
         && claim.original().equals(witness.original());
+  }
+
+  private boolean departingPair(RoadMeeting.Witness lower) {
+    return road.equals(lower.keeper()) && meeting.departing(lower.writer());
+  }
+
+  private boolean ownedClear(RoadMeeting.Witness lower) {
+    return lower.keeper().equals(lower.writer()) || departingPair(lower);
   }
 
   /// A clear, yielding restoration or unrelated part cannot continue a deck.
@@ -513,7 +618,7 @@ final class HandoverCheck {
   /// Recheck the live lower block independently of the changed-cell list. A transfer without a
   /// positive builder answer cannot establish that the earlier installation still stands.
   private boolean indexedBase(Position below, RoadMeeting.Witness lower) {
-    var before = problem.world().blockState((int) below.x(), (int) below.y(), (int) below.z());
+    var before = captured(below);
     if (!before.equals(lower.target()) || !RoadLanes.bearing(before)) {
       return false;
     }

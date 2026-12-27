@@ -116,6 +116,12 @@ its ground record. Solve both roads before planning the withdrawal.
 The same move works when tall grass grows on the soil at either mouth. The
 first road keeps both halves. A flat lane clears both positions. When the
 raised walk returns, it covers the lower half and keeps the upper one clear.
+You can move the lane back to the same mouth, build and solve again. The
+keeper retains both halves while the lane stays open. If the lane and street
+were first built together and the return has already landed, solve stale
+roads with the saved ground record, receipts and ownership index in place.
+You can also withdraw just the lane after the return. The street takes over
+both originals, restores its raised walk and keeps the upper half clear.
 
 When upgrading a built road from solver revision 5 or earlier, a previous
 plant clear can still belong to the lane at the old mouth. If the street asks

@@ -102,6 +102,27 @@ final class RoadChangesTest {
   }
 
   @Test
+  void aFormerWalkBuilderCanExplainOnlyTheKeepersLowerClearOfAMatchingPair() {
+    var lower =
+        new Witness(KEEPER, KEEPER, LOWER, AIR, STONE, null, null, null, null, true, WRITER);
+    var upper = new Witness(KEEPER, KEEPER, UPPER, AIR, AIR, null, null, null, null, true);
+    assertTrue(RoadHandover.heldPair(lower, upper));
+    assertFalse(RoadHandover.heldPair(lower, upper(AIR)));
+    var wet = new BlockState("minecraft:stone_slab", Map.of("waterlogged", "true"));
+    var flooded =
+        new Witness(KEEPER, KEEPER, LOWER, AIR, wet, null, null, null, null, true, WRITER);
+    assertFalse(RoadHandover.heldPair(flooded, upper));
+    var debt = new Witness(KEEPER, KEEPER, LOWER, AIR, STONE, AIR, null, null, null, true, WRITER);
+    assertFalse(RoadHandover.heldPair(debt, upper));
+    var observed =
+        new Witness(KEEPER, KEEPER, UPPER, AIR, STONE, null, null, null, null, true, WRITER);
+    assertFalse(RoadHandover.heldPair(lower, observed));
+    var unrelated =
+        new Witness(KEEPER, KEEPER, LOWER, AIR, AIR, null, null, null, null, true, WRITER);
+    assertFalse(RoadHandover.heldPair(unrelated, upper));
+  }
+
+  @Test
   void refusesMismatchedWetOrUnpairedGround() {
     var upper = upper(AIR);
     assertFalse(RoadHandover.pairedClear(upper, lower(UPPER), BASE));
