@@ -47,6 +47,7 @@ final class RoadSummary {
             .append(" Steepest climb ")
             .append(grade(deck))
             .append(".");
+    summary.append(ground.spans());
     ground(summary, ground, requiresCut, "road");
 
     var surviving = new HashSet<Name>();

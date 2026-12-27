@@ -10,7 +10,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiPredicate;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import org.assemblyengine.authoring.api.LoweredCell;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.Stop;
@@ -77,6 +79,8 @@ final class MeetingCheck {
   private final Map<Position, List<Deck>> peers = new LinkedHashMap<>();
   private final Map<Position, List<Position>> writes = new LinkedHashMap<>();
   private final Map<Position, Deck> winners = new LinkedHashMap<>();
+  private final Map<Position, Position> rails = new LinkedHashMap<>();
+  private final Set<Position> guardedBases = new HashSet<>();
   private final Map<Name, Map<Position, Deck>> approaches = new LinkedHashMap<>();
   private final Map<Position, List<Deck>> joins = new LinkedHashMap<>();
   private final Map<Name, Element> roadPeers = new LinkedHashMap<>();
@@ -228,10 +232,10 @@ final class MeetingCheck {
 
   /// Lost columns have no pin, even where the road keeps its original ground. Recompute the full
   /// headroom from the winning strip and the actual low-side step.
-  Stop roadPins(Formation.Decoded formation) {
+  Stop roadPins(Formation.Decoded formation, Set<Position> hanging) {
     var expected = new LinkedHashSet<Formation.Row>();
     for (var winner : winners.values()) {
-      if (road.equals(winner.road())) {
+      if (road.equals(winner.road()) && !hanging.contains(winner.base())) {
         expected.add(RoadFiles.pin(winner.base(), winner.top().y(), Math.toIntExact(clear)));
       }
     }
@@ -450,7 +454,8 @@ final class MeetingCheck {
   }
 
   /// The upper or lower road can itself be in a meeting. Take its winner before checking clearance.
-  /// Only this road's own lowered surface can supply an actual extra step.
+  /// The earlier member-only check can measure strips and steps. Here the lower road's finished
+  /// paint can also supply a rail.
   private Stop passOver(Position column, Deck target, Deck winner, long clear) {
     var nearby = peers.getOrDefault(column, List.of());
     for (var peer : nearby) {
@@ -460,12 +465,51 @@ final class MeetingCheck {
       var lower = winner.base().y() < peer.base().y() ? winner : peer;
       var upper = lower == winner ? peer : winner;
       var lowerTop = lower == winner ? top(column) : lower.top();
+      var rail = railAbove(lower, lowerTop);
+      if (rail != null && rail.y() + clear >= upper.base().y()) {
+        long needed = rail.y() + clear + 1 - upper.base().y();
+        return stop(
+            rail,
+            "Raise "
+                + upper.road().text()
+                + " by "
+                + needed
+                + (needed == 1 ? " block" : " blocks")
+                + " to clear the railing of "
+                + lower.road().text()
+                + " at "
+                + rail
+                + ".");
+      }
       long needed = lowerTop.y() + clear + 1 - upper.base().y();
       if (needed > 0) {
         return tooClose(target, peer, needed);
       }
     }
     return null;
+  }
+
+  /// A local body must still pass the full rail check. For a peer, require its matching upper layer
+  /// and an exposed rim at this meeting. A nominal edge alone takes no space.
+  private Position railAbove(Deck lower, Position top) {
+    if (lower.junction() || lower.strip().drive()) {
+      return null;
+    }
+    var at = new Position(top.x(), top.y() + 1, top.z());
+    if (road.equals(lower.road())) {
+      var cell = cells.get(at);
+      return cell != null
+              && cell.part().isPresent()
+              && cell.part().orElseThrow().role().spatialClass() == SpatialClass.BODY
+          ? at
+          : null;
+    }
+    if (!evidence.peerRims().getOrDefault(lower.road(), Set.of()).contains(lower.base())
+        || !peerLayer(at, lower)
+        || !exposed(lower)) {
+      return null;
+    }
+    return at;
   }
 
   private static boolean winsAmongPeers(Deck candidate, List<Deck> nearby) {
@@ -553,6 +597,11 @@ final class MeetingCheck {
       var cell = cells.get(at);
       var part = cell.part().orElse(null);
       if (part != null
+          && part.role().spatialClass() == SpatialClass.BODY
+          && at.y() == winner.top().y() + 1) {
+        continue;
+      }
+      if (part != null
           && part.role().spatialClass() != SpatialClass.EARTH
           && (at.y() < winner.base().y() || at.y() > winner.top().y())) {
         return stop(at, "The road places a surface outside its winning layers.");
@@ -625,7 +674,7 @@ final class MeetingCheck {
 
   /// The travel tops omit curbs and sidewalks beside a drive. Check their low-side steps against
   /// the neighboring bare heights and the lowered parts before counting them as occupied layers.
-  private Position top(Position column) {
+  Position top(Position column) {
     var winner = winners.get(column);
     if (!winner.road().equals(road) || winner.junction()) {
       return winner.top();
@@ -665,12 +714,15 @@ final class MeetingCheck {
   /// Only the elected deck occupies its layers. A separate pass-over can cover another height in
   /// the same column. A moved or removed road may have no current column at a former meeting.
   boolean covers(Position at) {
-    if (localFittings.contains(at)) {
+    if (localFittings.contains(at) || rails.containsKey(at)) {
       return true;
     }
     var column = plan(at);
     var winner = winners.get(column);
     if (winner != null && at.y() >= winner.base().y() && at.y() <= top(column).y()) {
+      return true;
+    }
+    if (peerLayer(at, winner)) {
       return true;
     }
     var nearby = peers.getOrDefault(column, List.of());
@@ -713,6 +765,345 @@ final class MeetingCheck {
             && surface(cells.get(top), winner.strip(), false)
         ? winner.base()
         : null;
+  }
+
+  /// Only actual layers supplied by the elected peer can retain the keeper's original above its
+  /// strip. A peer's bare footprint alone proves nothing about the next cell.
+  private boolean peerLayer(Position at, Deck winner) {
+    if (winner == null || road.equals(winner.road()) || at.y() != winner.top().y() + 1) {
+      return false;
+    }
+    var states = evidence.surfaces().get(winner.road());
+    return states != null && states.containsKey(winner.top()) && states.containsKey(at);
+  }
+
+  /// A railing is an extra layer above a verified winning strip. Do not extend deck ownership to
+  /// other blocks above that strip or across a road that opens the side.
+  boolean acceptRail(Position at, Map<Position, Integer> hanging) {
+    var column = plan(at);
+    var winner = winners.get(column);
+    if (winner == null
+        || !road.equals(winner.road())
+        || winner.junction()
+        || winner.strip().drive()
+        || !hanging.containsKey(winner.base())) {
+      return false;
+    }
+    var top = clearanceTop(winner);
+    if (at.y() != top.y() + 1 || !exposed(winner)) {
+      return false;
+    }
+    for (long y = winner.base().y(); y <= top.y(); y++) {
+      var layer = cells.get(new Position(at.x(), y, at.z()));
+      if (!surface(layer, winner.strip(), false) || !RoadLanes.bearing(layer.state())) {
+        return false;
+      }
+    }
+    rails.put(at, winner.base());
+    guardedBases.add(winner.base());
+    return true;
+  }
+
+  Position railBase(Position at) {
+    return rails.get(at);
+  }
+
+  /// Look beyond the lateral face. Only the elected neighbor at the joining height can close it.
+  private boolean exposed(Deck deck) {
+    var band = lanes.band(deck.road());
+    var footprint = deck.road().equals(road) ? lanes.footprint() : approaches.get(deck.road());
+    for (var outside : band.outside(plan(deck.base()))) {
+      if (footprint.containsKey(outside)) {
+        continue;
+      }
+      var local = winners.get(outside);
+      boolean open = local == null || !joinedFace(deck, local);
+      for (var peer : peers.getOrDefault(outside, List.of())) {
+        if (winsAmongPeers(peer, peers.get(outside)) && joinedFace(deck, peer)) {
+          open = false;
+          break;
+        }
+      }
+      if (open) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// A railing opens only at the height of a reachable neighboring surface.
+  private boolean joinedFace(Deck first, Deck second) {
+    return Math.abs(first.base().y() - second.base().y()) <= 1
+        && Math.abs(faceTop(first).y() - faceTop(second).y()) <= 1;
+  }
+
+  private Position faceTop(Deck deck) {
+    return deck.road().equals(road) ? top(plan(deck.base())) : deck.top();
+  }
+
+  /// A crossing can use a flush, bearing border. An upper layer is an obstruction, even if its
+  /// material would bear a lower surface. A peer with no paint supplies geometry only.
+  RoadCheck.WalkingSurface peerWalk(Position column) {
+    return peerWalk(winners.get(column));
+  }
+
+  private RoadCheck.WalkingSurface peerWalk(Deck winner) {
+    if (winner == null || !walkableCrossing(winner)) {
+      return null;
+    }
+    return peerSurface(winner);
+  }
+
+  private RoadCheck.WalkingSurface peerSurface(Deck winner) {
+    var top = winner.top();
+    var states = evidence.surfaces().get(winner.road());
+    if (states == null) {
+      return RoadCheck.WalkingSurface.pending(top);
+    }
+    var state = states.get(top);
+    if (state == null || !RoadLanes.bearing(state) || RoadMaterials.walkingHeight(state) > 16) {
+      return null;
+    }
+    for (long y = top.y() + 1; y <= top.y() + Math.max(1, clear); y++) {
+      if (states.containsKey(new Position(top.x(), y, top.z()))) {
+        return null;
+      }
+    }
+    return travelSurface(winner);
+  }
+
+  private boolean walkableCrossing(Deck winner) {
+    return needsClearance(winner)
+        || !winner.junction()
+            && !winner.strip().walk()
+            && winner.strip().raise() == 0
+            && !winner.step();
+  }
+
+  /// A standing walk still has to cross a hanging winner on its own route.
+  boolean hangingRoute() {
+    if (evidence.hangingRoute()) {
+      return true;
+    }
+    for (var entry : winners.entrySet()) {
+      var winner = entry.getValue();
+      if (!winner.road().equals(road)
+          && lanes.footprint().get(entry.getKey()).walk()
+          && evidence.peerHanging().getOrDefault(winner.road(), Set.of()).contains(winner.base())) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// The sole exception to a required crossing face is a verified, exposed rail.
+  boolean guardedPeer(Position column, BiPredicate<Position, BlockState> clearAbove) {
+    return guardedPeer(winners.get(column), clearAbove);
+  }
+
+  private boolean guardedPeer(Deck winner, BiPredicate<Position, BlockState> clearAbove) {
+    if (winner == null
+        || !evidence.peerRims().getOrDefault(winner.road(), Set.of()).contains(winner.base())
+        || !exposed(winner)) {
+      return false;
+    }
+    var top = winner.top();
+    var states = evidence.surfaces().get(winner.road());
+    var state = states.get(top);
+    if (state == null || !RoadLanes.bearing(state) || RoadMaterials.walkingHeight(state) > 16) {
+      return false;
+    }
+    var rail = new Position(top.x(), top.y() + 1, top.z());
+    if (!states.containsKey(rail) || !clearAbove.test(rail, states.get(rail))) {
+      return false;
+    }
+    for (long y = top.y() + 2; y <= top.y() + clear; y++) {
+      if (states.containsKey(new Position(top.x(), y, top.z()))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// A path can approach a sidewalk across a shared face without losing any columns. Judge the
+  /// actual winning layers on both sides, including raised sidewalk paint.
+  Stop walkFaces(
+      Predicate<Position> clearAbove,
+      BiPredicate<Position, BlockState> clearRail,
+      BooleanSupplier cancelled) {
+    for (var entry : winners.entrySet()) {
+      var local = entry.getValue();
+      if (!local.road().equals(road) || local.junction()) {
+        continue;
+      }
+      for (var side : RoadLanes.neighbors(entry.getKey())) {
+        if (winners.containsKey(side)) {
+          continue;
+        }
+        var nearby = peers.getOrDefault(side, List.of());
+        for (var peer : nearby) {
+          if (!walkContact(local, peer, nearby)
+              || guardedPeer(peer, clearRail)
+              || guardedWalk(local) && joinedFace(local, peer)) {
+            continue;
+          }
+          if (cancelled.getAsBoolean()) {
+            return stop(local.base(), "The road solve was canceled.");
+          }
+          if (!joinsWalk(local, peer, clearAbove)) {
+            return stop(
+                faceTop(local),
+                "The walk cannot meet "
+                    + peer.road().text()
+                    + " across this face. Check the sidewalk height, paint and headroom.");
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  private boolean walkContact(Deck local, Deck peer, List<Deck> nearby) {
+    return !peer.junction()
+        && !approaches.get(peer.road()).containsKey(plan(local.base()))
+        && Math.abs(local.base().y() - peer.base().y()) <= 1
+        && winsAmongPeers(peer, nearby)
+        && (walkOnly(local) || walkOnly(peer))
+        && (evidence.hangingRoute()
+            || evidence.peerHanging().getOrDefault(peer.road(), Set.of()).contains(peer.base()));
+  }
+
+  private boolean walkOnly(Deck deck) {
+    return deck.strip().walk() && !driveRoads.contains(deck.road());
+  }
+
+  private boolean joinsWalk(Deck local, Deck peer, Predicate<Position> clearAbove) {
+    if (!joinedFace(local, peer) || !clearCrossing(local, clearAbove)) {
+      return false;
+    }
+    var here = travelSurface(local);
+    var there = peerSurface(peer);
+    return here != null && there != null && here.meets(there) && clearAbove.test(there.at());
+  }
+
+  /// The road supplying the crossing can solve second. Check its actual paint and headroom then,
+  /// and compare the accepted approach at each side of the crossing.
+  Stop walkCrossings(
+      Map<Position, Integer> hanging,
+      Predicate<Position> clearAbove,
+      BiPredicate<Position, BlockState> clearRail,
+      BooleanSupplier cancelled) {
+    var guarded = new LinkedHashSet<Name>();
+    for (var entry : joins.entrySet()) {
+      var winner = winners.get(entry.getKey());
+      if (!winner.road().equals(road)) {
+        continue;
+      }
+      for (var peer : entry.getValue()) {
+        if (!checksWalk(winner, peer, hanging)) {
+          continue;
+        }
+        if (guardedWalk(winner)) {
+          guarded.add(peer.road());
+          continue;
+        }
+        if (!walkableCrossing(winner)
+            || !clearCrossing(winner, clearAbove)
+            || !meetsApproach(winner, peer, clearAbove, clearRail)) {
+          return stop(
+              top(entry.getKey()),
+              "The crossing blocks the walk. Check the border, headroom and step heights.");
+        }
+      }
+    }
+    for (var name : guarded) {
+      var gap = guardedPassage(name, cancelled);
+      if (gap != null) {
+        return stop(gap, "The shared railing blocks the walk. Widen the path or adjust its line.");
+      }
+    }
+    return null;
+  }
+
+  private boolean checksWalk(Deck winner, Deck peer, Map<Position, Integer> hanging) {
+    return !peer.junction()
+        && peer.strip().walk()
+        && !driveRoads.contains(peer.road())
+        && evidence.surfaces().containsKey(peer.road())
+        && (evidence.hangingRoute()
+            || hanging.containsKey(winner.base())
+            || evidence.peerHanging().getOrDefault(peer.road(), Set.of()).contains(peer.base()));
+  }
+
+  /// A verified rail closes its own column. The remaining walk must still connect both ends.
+  private boolean guardedWalk(Deck winner) {
+    return winner.road().equals(road) && guardedBases.contains(winner.base());
+  }
+
+  private Position guardedPassage(Name name, BooleanSupplier cancelled) {
+    var band = lanes.band(name);
+    var footprint = new LinkedHashMap<Position, RoadLanes.Strip>();
+    var open = new LinkedHashMap<Position, RoadCheck.WalkingSurface>();
+    var losses = new HashSet<Position>();
+    for (var entry : approaches.get(name).entrySet()) {
+      var column = entry.getKey();
+      var original = entry.getValue();
+      if (!original.strip().walk()) {
+        continue;
+      }
+      footprint.put(column, original.strip());
+      var winner = projected(column, original);
+      if (!winner.road().equals(name)) {
+        losses.add(column);
+      }
+      if (guardedWalk(winner)) {
+        continue;
+      }
+      var surface = winner.road().equals(road) ? travelSurface(winner) : peerWalk(winner);
+      if (surface != null) {
+        open.put(column, surface);
+      }
+    }
+    return RoadLanes.walkGap(band, footprint, open, losses::contains, cancelled);
+  }
+
+  private boolean clearCrossing(Deck winner, Predicate<Position> clearAbove) {
+    var top = top(plan(winner.base()));
+    var cell = cells.get(top);
+    return cell != null
+        && RoadLanes.bearing(cell.state())
+        && RoadMaterials.walkingHeight(cell.state()) <= 16
+        && clearAbove.test(top);
+  }
+
+  private boolean meetsApproach(
+      Deck winner,
+      Deck peer,
+      Predicate<Position> clearAbove,
+      BiPredicate<Position, BlockState> clearRail) {
+    var surface = travelSurface(winner);
+    if (surface == null) {
+      return false;
+    }
+    for (var next : RoadLanes.neighbors(plan(winner.base()))) {
+      var neighbor = approaches.get(peer.road()).get(next);
+      if (neighbor == null
+          || !neighbor.strip().walk()
+          || neighbor.strip().group() != peer.strip().group()) {
+        continue;
+      }
+      var approach = projected(next, neighbor);
+      if (guardedWalk(approach) || guardedPeer(approach, clearRail)) {
+        continue;
+      }
+      var other = approach.road().equals(road) ? travelSurface(approach) : peerWalk(approach);
+      if (other == null
+          || !surface.meets(other)
+          || !approach.road().equals(road) && !clearAbove.test(other.at())) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// Find the route whose headroom contains this layer, including a separate passing deck or a peer
@@ -1229,7 +1620,7 @@ final class MeetingCheck {
   /// the designed top cannot supply a step. The first solve can only use geometric heights.
   RoadCheck.WalkingSurface travelSurface(Deck deck) {
     if (deck.road().equals(road)) {
-      return localSurface.apply(deck.top());
+      return localSurface.apply(top(plan(deck.base())));
     }
     var states = evidence.surfaces().get(deck.road());
     if (states == null || deck.junction()) {

@@ -272,7 +272,7 @@ final class HandoverCheck {
     }
     if (claim != null
         && !(meeting.departing(witness.keeper())
-            && (meeting.writesDeck(at) || takingClear(at, witness))
+            && (meeting.writesDeck(at) || takingClear(at, witness) || takingRail(at, witness))
             && claim.holding() == Formation.Holding.HELD)) {
       return stop(
           at,
@@ -281,6 +281,35 @@ final class HandoverCheck {
               + ". Let that road keep its claim and solve both roads again.");
     }
     return null;
+  }
+
+  /// A departing keeper passes a rail only above its own continuing, held base. An unbuilt proposal
+  /// needs both exact originals. A built pair needs its live builder at each elevation.
+  private boolean takingRail(Position at, RoadMeeting.Witness upper) {
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var lower = witnesses.get(below);
+    if (meeting.railBase(at) == null
+        || lower == null
+        || lower.retired()
+        || !upper.keeper().equals(lower.keeper())
+        || !solidPlacement(below)
+        || !upper.keeper().equals(upper.writer())
+        || !upper.writer().equals(lower.writer())) {
+      return false;
+    }
+    var positions = List.of(at, below);
+    var builders = problem.builders(positions);
+    var before = problem.world().blockState((int) at.x(), (int) at.y(), (int) at.z());
+    if (builders.containsKey(at)) {
+      return replacesRail(at, before, upper, builders.get(at));
+    }
+    return builders.isEmpty()
+        && problem.ownBlocks(positions).isEmpty()
+        && before.equals(upper.original())
+        && problem
+            .world()
+            .blockState((int) below.x(), (int) below.y(), (int) below.z())
+            .equals(lower.original());
   }
 
   /// A clear can be a restoration of air or an owed plant. A placement needs the restore tag,
@@ -694,6 +723,9 @@ final class HandoverCheck {
       }
       return provesBuilder(at, before, witness, builder);
     }
+    if (meeting.railBase(at) != null) {
+      return replacesRail(at, before, witness, builder);
+    }
     return restores(at, cells.get(at))
         && (provesBuilder(at, before, witness, builder)
             || builder == null && priorClear(at, witness, before));
@@ -985,5 +1017,85 @@ final class HandoverCheck {
 
   private Stop stop(Position at, String reason) {
     return meeting.stop(at, reason);
+  }
+
+  /// A foreign railing needs its own indexed predecessor and a matching handover of the deck below
+  /// it. The keeper retains the upper original while the winning road supplies new paint.
+  private boolean replacesRail(
+      Position at, BlockState before, RoadMeeting.Witness upper, Builder builder) {
+    if (builder == null || upper.retired() || !provesBuilder(at, before, upper, builder)) {
+      return false;
+    }
+    var name = builder.element();
+    if (!installedRail(upper, before, name)) {
+      return false;
+    }
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var lower = witnesses.get(below);
+    return pairedRail(at, before, upper, name, below, lower);
+  }
+
+  /// The upper layer cannot stand for a different builder's deck. Keep the original claim with its
+  /// keeper unless that keeper is explicitly departing.
+  private boolean pairedRail(
+      Position at,
+      BlockState before,
+      RoadMeeting.Witness upper,
+      Name name,
+      Position below,
+      RoadMeeting.Witness lower) {
+    if (road.equals(name)
+        || lower == null
+        || lower.retired()
+        || !indexedBase(below, lower)
+        || !meeting.roadExists(upper.keeper())
+        || !heldByKeeper(at, upper) && !meeting.departing(upper.keeper())) {
+      return false;
+    }
+
+    var lowerBuilder = problem.builders(List.of(below)).get(below);
+    if (lowerBuilder == null || !name.equals(lowerBuilder.element())) {
+      return false;
+    }
+    if (name.equals(lower.writer()) && name.equals(upper.writer())) {
+      return meeting.joins(below, name) || meeting.departing(name);
+    }
+    var base = problem.world().blockState((int) below.x(), (int) below.y(), (int) below.z());
+    return adoptedRail(upper, before, name) && adoptedRail(lower, base, name);
+  }
+
+  /// Repainting an adopted rail still sees the original builder. Require a separate transfer to
+  /// this road at both elevations, including the exact state of each prior placement.
+  private boolean adoptedRail(RoadMeeting.Witness witness, BlockState before, Name builder) {
+    return road.equals(witness.writer())
+        && road.equals(witness.successor())
+        && builder.equals(witness.transferredFrom())
+        && before.equals(witness.transferredState())
+        && before.equals(witness.target());
+  }
+
+  /// A wall's arms can change on placement. Only the exact witnessed block with the same material
+  /// and unchanged non-connection properties can stand for its written state.
+  private static boolean installedRail(RoadMeeting.Witness upper, BlockState before, Name builder) {
+    if (before.equals(upper.target())
+        || before.equals(upper.applied())
+        || settled(upper, before, builder)) {
+      return true;
+    }
+    var target = upper.target();
+    return target != null
+        && before.equals(upper.witnessed())
+        && before.block().equals(target.block())
+        && before.block().startsWith("minecraft:")
+        && (before.block().endsWith("_wall") || before.block().endsWith("_fence"))
+        && fixedProperties(before).equals(fixedProperties(target));
+  }
+
+  private static Map<String, String> fixedProperties(BlockState state) {
+    var properties = new TreeMap<>(state.properties());
+    for (var side : List.of("north", "south", "east", "west", "up")) {
+      properties.remove(side);
+    }
+    return properties;
   }
 }

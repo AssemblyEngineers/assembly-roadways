@@ -95,13 +95,16 @@ final class CheckedStrips {
     var spans = new ArrayList<Span>();
     var names = new HashSet<Name>();
     int group = 0;
+    int walkGroup = 0;
     for (var record : records) {
       int use = record.choice(new Name("use"));
       long raise = record.has(UP) ? record.integer(UP) : 0;
       if (raise < 0 || use < 0 || use > 2 || !names.add(record.name(new Name("name")))) {
         throw new IllegalArgumentException("Invalid strip");
       }
-      var strip = new RoadLanes.Strip(use, group, raise, record.name(PAINT).text(), step, null);
+      var strip =
+          new RoadLanes.Strip(
+              use, use == 2 ? walkGroup : group, raise, record.name(PAINT).text(), step, null);
       var marks = markings.getOrDefault(record.name(new Name("name")), List.of());
       spans.add(
           new Span(
@@ -111,6 +114,9 @@ final class CheckedStrips {
               marks));
       if (!strip.drive()) {
         group++;
+      }
+      if (!strip.walk()) {
+        walkGroup++;
       }
     }
     if (!names.containsAll(markings.keySet())) {

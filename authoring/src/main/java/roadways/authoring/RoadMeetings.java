@@ -333,6 +333,42 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
     return rooms;
   }
 
+  /// A shared face needs both meeting decks and reachable finished layers.
+  record Face(long base, long top) {
+    boolean meets(Column column) {
+      return Math.abs(base - column.at().y()) <= 1 && Math.abs(top - column.top()) <= 1;
+    }
+  }
+
+  /// For an opening, a losing deck cannot make up the height difference to the next road. Index all
+  /// winning heights once, including a junction's replacement columns.
+  Map<Position, List<Face>> winningFaces() {
+    var plans = new LinkedHashSet<Position>();
+    for (var peer : others) {
+      for (var column : peer.columns()) {
+        plans.add(plan(column.at()));
+      }
+    }
+    if (deck != null) {
+      deck.columns().forEach(column -> plans.add(plan(column.at())));
+    }
+    for (var outline : junctions.values()) {
+      outline.columns().forEach(column -> plans.add(plan(column.at())));
+    }
+    var result = new LinkedHashMap<Position, List<Face>>();
+    candidates(plans)
+        .forEach((key, group) -> {
+          for (var candidate : group) {
+            if (wins(candidate, group)) {
+              result
+                  .computeIfAbsent(key, _ -> new ArrayList<>())
+                  .add(new Face(candidate.height(), candidate.top()));
+            }
+          }
+        });
+    return result;
+  }
+
   /// Only a winning deck can require clearance or reserve a block in the meeting.
   private static boolean wins(Candidate candidate, List<Candidate> candidates) {
     for (var other : candidates) {
@@ -394,8 +430,8 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
     return new Position(at.x(), 0, at.z());
   }
 
-  /// Group consecutive deck heights. A winning column may have a step or raised strip, so check
-  /// passing roads against the actual winning layers after settling each group.
+  /// Group consecutive deck heights and check the winning strips and steps. The survey and kit
+  /// still have to determine railings. MeetingCheck checks their finished heights.
   private static Decision decide(Candidate own, List<Candidate> candidates, int clearance) {
     candidates.sort(
         Comparator.comparingLong(Candidate::height).thenComparing(c -> c.deck.name().text()));

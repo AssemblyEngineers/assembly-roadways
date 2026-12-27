@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
@@ -342,6 +343,21 @@ record RoadLine(
         throw tooHigh(from, to);
       }
     }
+  }
+
+  /// The ends of each offset form the two terminal cross-sections. A slanted offset can begin
+  /// nearer an interior station than the written end of the centerline.
+  record Terminals(Set<Position> start, Set<Position> finish) {}
+
+  static Terminals terminals(Line line, long width) {
+    var start = new LinkedHashSet<Position>();
+    var finish = new LinkedHashSet<Position>();
+    for (long offset = -width / 2; offset <= width / 2; offset++) {
+      var cells = line.path().cells(offset);
+      start.add(cells.getFirst().at());
+      finish.add(cells.getLast().at());
+    }
+    return new Terminals(start, finish);
   }
 
   /// The whole walked band, including the cells filled between offsets.

@@ -45,6 +45,7 @@ final class RoadCheck {
   private boolean requiresCut;
   private final NaturalGround natural;
   private final List<Name> fitted;
+  private final Map<Position, Integer> hanging;
   private final Map<Position, Formation.Row> pins = new LinkedHashMap<>();
   private HandoverCheck handover;
   private final TreeMap<Position, Formation.Claim> claims =
@@ -54,7 +55,12 @@ final class RoadCheck {
               .thenComparingLong(Position::y));
 
   private RoadCheck(
-      Problem problem, Lowered lowered, Formation.Decoded formation, boolean junction) {
+      Problem problem,
+      Lowered lowered,
+      Formation.Decoded formation,
+      boolean junction,
+      Map<Position, Integer> hanging) {
+    this.hanging = hanging;
     this.problem = problem;
     location = junction ? new Name("at") : LINE;
     cells = lowered.cells();
@@ -117,12 +123,26 @@ final class RoadCheck {
       RoadMeeting meeting,
       JunctionDetail junction,
       BooleanSupplier cancelled) {
+    return check(
+        problem, forms, declaredWaterChanges, formation, meeting, junction, Map.of(), cancelled);
+  }
+
+  /// Only the winning deck bases of high-ground spans can rely on a tunnel for the cut above.
+  static Result check(
+      Problem problem,
+      List<Form> forms,
+      Map<Position, BlockState> declaredWaterChanges,
+      Formation.Decoded formation,
+      RoadMeeting meeting,
+      JunctionDetail junction,
+      Map<Position, Integer> hanging,
+      BooleanSupplier cancelled) {
     var result = problem.lower(forms);
     if (result instanceof LoweringRefused refused) {
       return refused(problem, refused, junction);
     }
 
-    var check = new RoadCheck(problem, (Lowered) result, formation, junction != null);
+    var check = new RoadCheck(problem, (Lowered) result, formation, junction != null, hanging);
     var lanes = new RoadLanes(problem, check.cells, junction != null);
     var band = lanes.band(problem.element().name());
     if (band != null && band.disconnected() != null) {
@@ -164,24 +184,13 @@ final class RoadCheck {
       check.handover =
           new HandoverCheck(
               problem, election, meeting, check.cells, check::claimAt, check::fittedPlantRelease);
-      var failure = election.check();
-      if (failure == null) {
-        failure = check.meetingFormation(junctions, election, formation, meeting);
-      }
-      if (failure == null) {
-        failure = check.handover.custody();
-      }
-      if (failure == null) {
-        failure = check.retirementClearance(election, meeting);
-      }
+      var failure = check.meetingFailure(junctions, election, formation, meeting, cancelled);
       if (failure != null) {
         return new Result(List.of(failure), false);
       }
     }
     if (junction == null) {
-      check.connected(lanes);
-      check.steps(lanes);
-      check.clearance(lanes.tops(), lanes, lanes.hasDrive() ? "lane" : "walk", null, cancelled);
+      check.travel(lanes, election, cancelled);
     } else {
       check.clearance(
           election.clearanceTops(), lanes, "junction travel surface", election, cancelled);
@@ -200,6 +209,133 @@ final class RoadCheck {
     } else {
       stop(gap, TYPE, "The walk surface breaks here. Use paving or steps for the walk strips.");
     }
+  }
+
+  /// Establish the winning deck and its exposed rails before checking custody.
+  private Stop meetingFailure(
+      CheckedJunctions junctions,
+      MeetingCheck election,
+      Formation.Decoded formation,
+      RoadMeeting meeting,
+      BooleanSupplier cancelled) {
+    var failure = election.check();
+    if (failure == null && !junctions.target() && !hanging.isEmpty()) {
+      failure = rails(election, cancelled);
+    }
+    if (failure == null) {
+      failure = meetingFormation(junctions, election, formation, meeting);
+    }
+    if (failure == null) {
+      failure = handover.custody();
+    }
+    return failure == null ? retirementClearance(election, meeting) : failure;
+  }
+
+  /// Check the finished route after the election has assigned the lost columns.
+  private void travel(RoadLanes lanes, MeetingCheck election, BooleanSupplier cancelled) {
+    connected(lanes);
+    steps(lanes);
+    clearance(lanes.tops(), lanes, lanes.hasDrive() ? "lane" : "walk", null, cancelled);
+    if (stops.isEmpty() && election != null) {
+      var failure = election.walkFaces(this::crossingClear, this::clearRail, cancelled);
+      if (failure == null) {
+        failure = election.walkCrossings(hanging, this::crossingClear, this::clearRail, cancelled);
+      }
+      if (failure != null) {
+        stops.add(failure);
+        return;
+      }
+    }
+    if (stops.isEmpty()
+        && !lanes.hasDrive()
+        && (!hanging.isEmpty() || election != null && election.hangingRoute())) {
+      walk(lanes, election, cancelled);
+    }
+  }
+
+  /// Check every proposed body on a hanging deck, including the outer strips of a drive road. Only
+  /// verified rail positions can participate in an upper-layer handover.
+  private Stop rails(MeetingCheck election, BooleanSupplier cancelled) {
+    for (var entry : cells.entrySet()) {
+      var at = entry.getKey();
+      if (cancelled.getAsBoolean()) {
+        return election.stop(at, "The road solve was canceled.");
+      }
+      var part = entry.getValue().part().orElse(null);
+      if (part == null || part.role().spatialClass() != SpatialClass.BODY) {
+        continue;
+      }
+      if (!election.acceptRail(at, hanging)
+          || !railPaint(part.tag(), hanging.get(election.railBase(at)))) {
+        return election.stop(at, "A railing must stand directly above an exposed hanging edge.");
+      }
+    }
+    return null;
+  }
+
+  /// A railing leaves the deck intact underneath it, but the occupied column cannot carry a walk.
+  private void walk(RoadLanes lanes, MeetingCheck election, BooleanSupplier cancelled) {
+    var open = new LinkedHashMap<Position, WalkingSurface>();
+    for (var entry : lanes.footprint().entrySet()) {
+      var plan = entry.getKey();
+      if (cancelled.getAsBoolean()) {
+        stop(plan, LINE, "The road solve was canceled.");
+        return;
+      }
+      if (!entry.getValue().walk()) {
+        continue;
+      }
+      if (lanes.lost(plan)) {
+        var peer = election.peerWalk(plan);
+        if (peer != null && crossingClear(peer.at())) {
+          open.put(plan, peer);
+        } else if (!election.guardedPeer(plan, this::clearRail)) {
+          stop(
+              election.top(plan),
+              LINE,
+              "The crossing blocks the walk. Widen the path or adjust its line.");
+          return;
+        }
+        continue;
+      }
+      var top = lanes.tops().get(plan);
+      var above = cells.get(new Position(top.x(), top.y() + 1, top.z()));
+      if (above == null || air(above.state())) {
+        open.put(plan, walkingSurface(top));
+      }
+    }
+    var gap = lanes.walkGap(open, cancelled);
+    if (gap != null) {
+      stop(gap, LINE, "The railings block the walk. Widen the path or adjust its line.");
+    }
+  }
+
+  /// A peer rail can already stand in the capture, or still await construction. Only its own first
+  /// layer is exempt from the ordinary clearance check.
+  private boolean clearRail(Position rail, BlockState paint) {
+    var cell = cells.get(rail);
+    var state = cell == null ? captured(rail) : cell.state();
+    return state != null
+        && (air(state) || paint.equals(state) || cell == null && handoverClears(rail, state))
+        && crossingClear(rail, clearance(problem) - 1);
+  }
+
+  /// A crossing needs the same clear space as the local walk. A peer without accepted paint still
+  /// has to check its own finished blocks when it solves.
+  private boolean crossingClear(Position top) {
+    return crossingClear(top, Math.max(1, clearance(problem)));
+  }
+
+  private boolean crossingClear(Position top, long clear) {
+    for (long rise = 1; rise <= clear; rise++) {
+      var at = new Position(top.x(), top.y() + rise, top.z());
+      var cell = cells.get(at);
+      var state = cell == null ? captured(at) : cell.state();
+      if (state == null || !air(state) && (cell != null || !handoverClears(at, state))) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// Report the failed lowerer at the participant's own location.
@@ -254,7 +390,20 @@ final class RoadCheck {
     }
   }
 
-  record WalkingSurface(Position at, long height) {}
+  record WalkingSurface(Position at, long height) {
+    /// A first solve can know the peer's geometry without having its paint. Compare only the
+    /// occupied layers until its accepted blocks supply a physical height.
+    static WalkingSurface pending(Position at) {
+      return new WalkingSurface(at, Long.MIN_VALUE);
+    }
+
+    boolean meets(WalkingSurface other) {
+      if (height == Long.MIN_VALUE || other.height == Long.MIN_VALUE) {
+        return Math.abs(at.y() - other.at.y()) <= 1;
+      }
+      return Math.abs(height - other.height) <= 32;
+    }
+  }
 
   private boolean tooSteep(WalkingSurface surface, WalkingSurface other) {
     if (other == null || Math.abs(surface.height() - other.height()) <= 32) {
@@ -426,7 +575,7 @@ final class RoadCheck {
         if (state == null) {
           return;
         }
-        if (leavesAir(at, state, cell)) {
+        if (railing(lanes, entry.getKey(), top, at, cell) || leavesAir(top, at, state, cell)) {
           continue;
         }
         if (junction != null && y - top.y() > clear) {
@@ -454,23 +603,87 @@ final class RoadCheck {
 
   /// A foreign keeper's retirement is admissible only after its original has passed
   /// retirementClearance. A fitted cut must cover this exact elevation in the decoded pin.
-  private boolean leavesAir(Position at, BlockState state, LoweredCell cell) {
-    if (air(state)) {
+  private boolean leavesAir(Position top, Position at, BlockState state, LoweredCell cell) {
+    if (air(state) || cell == null && tunnelCut(top, at, state)) {
       return true;
     }
     if (fittedCut(at, state, cell)) {
       requiresCut = true;
       return true;
     }
-    return cell == null
-        && handover != null
-        && (handover.retiring(at, state) || handover.standingPlant(at, state));
+    return cell == null && handoverClears(at, state);
+  }
+
+  /// A cell left to the other road must be cleared by that handover.
+  private boolean handoverClears(Position at, BlockState state) {
+    return handover != null && (handover.retiring(at, state) || handover.standingPlant(at, state));
+  }
+
+  /// Only the declared railing above a hanging walk rim can occupy the first clear block. Continue
+  /// checking every other elevation even in a column with a railing.
+  private boolean railing(
+      RoadLanes lanes, Position plan, Position top, Position at, LoweredCell cell) {
+    if (at.y() != top.y() + 1
+        || hanging.isEmpty()
+        || lanes.hasDrive()
+        || cell == null
+        || cell.part().isEmpty()
+        || cell.part().orElseThrow().role().spatialClass() != SpatialClass.BODY) {
+      return false;
+    }
+    var band = lanes.band(problem.element().name());
+    if (band == null || !band.rim(plan)) {
+      return false;
+    }
+    int support = hangingSupport(top);
+    if (support == 0) {
+      return false;
+    }
+    return railPaint(cell.part().orElseThrow().tag(), support);
+  }
+
+  private boolean railPaint(String tag, int support) {
+    var type = problem.named(problem.element().element(TYPE));
+    var tunnel = new Name("tunnel_railings");
+    var role = new Name("railing");
+    return (support != 3 || type.has(tunnel) && type.choice(tunnel) == 1)
+        && tag.equals((type.has(role) ? type.name(role) : role).text());
   }
 
   static long clearance(Problem problem) {
     return problem
         .setting(new Name("urban_infrastructure"), new Name("clear_over_road"))
         .integerOrDefault();
+  }
+
+  /// A tunnel can cut unclaimed dry ground. The carrier must still cover the base in the plan.
+  private boolean tunnelCut(Position top, Position at, BlockState state) {
+    if (hanging.isEmpty() || !dryGround(state)) {
+      return false;
+    }
+    var one = List.of(at);
+    return hangingSupport(top) == 3
+        && !problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z())
+        && !problem.builders(one).containsKey(at)
+        && !problem.ownBlocks(one).contains(at);
+  }
+
+  /// Trace the actual surface layers down to a winning hanging base. A gap, restoration or body
+  /// layer is not part of a strip and cannot justify a clearance exception.
+  private int hangingSupport(Position top) {
+    var base = top;
+    while (!hanging.containsKey(base)) {
+      var layer = cells.get(base);
+      if (layer == null || layer.part().isEmpty()) {
+        return 0;
+      }
+      var spatial = layer.part().orElseThrow().role().spatialClass();
+      if (spatial != SpatialClass.EDGE && spatial != SpatialClass.SURFACE) {
+        return 0;
+      }
+      base = new Position(base.x(), base.y() - 1, base.z());
+    }
+    return hanging.get(base);
   }
 
   /// A fitted earthwork solves after its road. Only a pin covering this block can ask for a cut.
@@ -527,7 +740,7 @@ final class RoadCheck {
       return null;
     }
     if (!junctions.target()) {
-      var failure = election.roadPins(formation);
+      var failure = election.roadPins(formation, hanging.keySet());
       if (failure != null) {
         return failure;
       }

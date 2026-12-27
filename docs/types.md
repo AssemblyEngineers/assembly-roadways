@@ -81,7 +81,7 @@ member and the offending corner, run, strip, marking or cell where applicable.
 | `move` | Turn | Plan | Name | - | Absent | One turn from the named interchange. Required with an interchange, omitted with a route and ignored without `follows`. |
 | `remove` | Take out | Build | Choice | - | `no` | `yes` takes the road out of the world. `no` keeps it in the design. |
 | `solved` | Host solution | Solution | Solved data file | - | Absent | One file for the host's line, slots and cells, readable by Urban Infrastructure. |
-| `formation` | Formation | Solution | Solved data file | - | Absent | One Earthworks formation for the standing deck. |
+| `formation` | Formation | Solution | Solved data file | - | Absent | One Earthworks formation with standing pins and deck claims. |
 | `detail` | Road solution | Solution | Solved data file | - | Absent | One Roadways file for the road's decisions and ground record binding. |
 
 The three solution members are implicit. Never write `solved`, `formation` or `detail`
@@ -163,7 +163,7 @@ The saved line is the one other roads read. To take control by hand, delete only
 `follows`. The corners and radii stay as written. A remaining `move` has no effect
 without `follows` and can be removed separately.
 
-The current standing-road solver stops on either `follows` or `move`. Until it
+The current road solver stops on either `follows` or `move`. Until it
 supports following, remove both to solve a detached road. The Engine already
 binds the design after deleting `follows` alone.
 
@@ -289,6 +289,27 @@ The defaults apply even without a `settings roadways` block. A stretch within th
 limits stands on the ground and can ask Earthworks for a cut or fill. Over water or
 ground farther below, it hangs and needs a bridge. Ground farther above calls for
 a tunnel. Use `clear_over_road` from `settings urban_infrastructure` for clearance.
+Read the first survey at the station center, including the water flag, even after a
+fill, cut or abutment. A hanging station stays in its run even if it is the only
+one. A dry dip within the fill limit stands. Consecutive stations with the same
+support and carrier form one span. A standing station between runs keeps its pin.
+Two adjacent runs with different reasons can use the same bridge.
+
+Only the winning road supplies a span at a shared column. The railing goes one
+block above the highest layer of each outer offset, including a raised strip or
+step. A road with drive strips needs room outside them for both rails. For a
+walk-only road each group of adjacent walk strips needs a continuous route
+between its ends. Use the first and last cells of each walked offset to find
+the two ends, even on a slant. All usable cells in that group must connect by
+faces. A median can separate two such routes. Widen a path where the railings
+leave only diagonal gaps. At an approach or shared side, open the railing
+where the winning deck extends beyond the rim at the joining height. A walk
+that meets a sidewalk across a shared face must reach its finished top. The
+raise and any climbing step count even when the decks share no columns. A road
+sharing only the inside of a rim leaves the rail above the exposed edge.
+The winner paints it once. When a new road takes a
+railing, the first keeper retains its original claim. Solve both roads before
+building so only the winning road supplies the guarded block.
 
 ## Where roads meet
 
@@ -297,10 +318,11 @@ its type. A peer supplies members without files. The decision uses no kit, store
 ground, saved solution or file order. With a shared column, a height difference of 0
 or 1 joins the roads. From 2 through `clear_over_road` the solve stops and says how far
 to move one. Above that the roads pass over each other. Check the space from the
-winning lower road's highest layer, including a raised strip or step, to the upper
-road's first block. If the space falls short, the stop gives the additional rise
-needed on the upper road. For a near miss, the proposed change to pass above the
-lower road includes its winning raised layers and steps.
+winning lower road's highest layer, including a raised strip, step or railing,
+to the upper road's first block. If the space falls short, the stop gives the
+additional rise needed on the upper road. A railing needs the
+same clear space above it. With four clear blocks, a rail at y = 73 needs
+the upper road at y = 78 or higher. At an opening, measure from the deck.
 
 At a join, `drive` wins over `edge`, and `edge` over `walk`. For the same use, the
 higher `rank` wins. A tie goes to the alphabetically first road name. The winner
@@ -309,6 +331,26 @@ The road that loses leaves out all its layers, including raised walks, planters,
 railings and steps. Where another drive strip meets the winning column, use the
 strip's own paint and pause the marking there. Continue counting the pattern
 along the whole line.
+
+A hanging walk can cross a lane on a flat, bearing border with clear space
+above it. A raised curb, wall or railing cannot supply that passage. Compare
+the walking heights of the finished blocks across each shared face. A bottom
+slab at y = 72 meets a full block at y = 72, but a full block at y = 73 is
+one and a half blocks higher. If the other road has yet to solve, use its
+designed layers provisionally and check its actual paint when it solves.
+Check every shared face across the crossing, including the transition from
+the border to the lane. A standing road must check a hanging walk it crosses
+even when it needs no bridge itself. Test the whole route when any station
+hangs, even if that station loses every column. When two walks share a rim,
+the railing closes its own column. The remaining cells must still connect
+the ends of each walk. This also applies where a walk meets a lane with a
+railing on its outside edge. A standing path must check the crossing when
+the winning road hangs. A blocked face still stops the solve if its neighbor
+offers a detour. Check the actual winners on both sides of each face, even
+when two different roads supply the crossing. Where the road crosses itself,
+leave its interior open. A one-column path beside another deck still needs a
+rail on its exposed side. Widen the path if the rail would occupy its only
+walking column.
 
 Use the deck height at the nearest station for the meeting. On a hand-drawn ramp,
 write the parent road's height into the line until the two decks part. Put the

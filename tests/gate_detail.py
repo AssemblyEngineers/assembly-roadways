@@ -5,8 +5,8 @@ import re
 import struct
 from zlib import crc32
 
-# Expect the solver that measures longitudinal paint in blocks.
-REVISION = 7
+# Do not accept a saved road from before the span solve.
+REVISION = 8
 
 
 @dataclass(frozen=True)

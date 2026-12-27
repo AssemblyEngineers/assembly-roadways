@@ -175,6 +175,16 @@ public final class RoadDeck {
     return name;
   }
 
+  /// A turn can put an outer walk on the same cell as a smaller offset. Keep the two walks intact
+  /// so a railing cannot silently lose the shared cell to the band assignment.
+  List<Position> rim(long offset) {
+    return line.line().path().cells(offset).stream().map(Path.Cell::at).toList();
+  }
+
+  RoadLine.Terminals terminals() {
+    return RoadLine.terminals(line.line(), width);
+  }
+
   /// The full width in blocks.
   public long width() {
     return width;

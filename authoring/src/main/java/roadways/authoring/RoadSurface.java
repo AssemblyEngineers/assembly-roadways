@@ -66,7 +66,7 @@ public final class RoadSurface {
   }
 
   /// Paint in deck order, bottom up within each column. Check the deck against the site before
-  /// expanding its raised strips. A carrier can place railings once it knows the hanging spans.
+  /// expanding its raised strips. The road adds railings after surveying support.
   ///
   /// @throws Refusal for an invalid marking or any missing role, even one this line does not draw
   public static List<Cell> paint(Element road, Element type, RoadDeck deck) {

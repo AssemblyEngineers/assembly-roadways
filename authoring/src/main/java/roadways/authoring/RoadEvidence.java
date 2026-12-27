@@ -1,9 +1,11 @@
 package roadways.authoring;
 
 import earthworks.authoring.NaturalGround;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
@@ -119,7 +121,8 @@ final class RoadEvidence {
       RoadMeetings meetings,
       RoadHistory history,
       List<Element> types,
-      RoadHandover handover) {
+      RoadHandover handover,
+      boolean hangingRoute) {
     var peers = new LinkedHashMap<Name, List<Position>>();
     var steps = new LinkedHashMap<Name, List<Position>>();
     for (var peer : meetings.others()) {
@@ -127,10 +130,13 @@ final class RoadEvidence {
       steps.put(
           peer.name(), peer.columns().stream().flatMap(column -> column.step().stream()).toList());
     }
+    var surfaces = history.surfaces(peers.keySet(), types);
+    var rims = new LinkedHashMap<Name, Set<Position>>();
+    var hanging = hangingContacts(meetings, history, surfaces, rims, types);
     return new RoadMeeting(
         columns,
         peers,
-        history.surfaces(peers.keySet(), types),
+        surfaces,
         guardedClears(cells),
         handover.reviewWitnesses(),
         steps,
@@ -138,7 +144,77 @@ final class RoadEvidence {
         history::savedSoil,
         history.plants(),
         plantGuards(cells),
-        history.soilReleases(cells));
+        history.soilReleases(cells),
+        hanging,
+        hangingRoute,
+        rims);
+  }
+
+  /// An accepted hanging winner can supply a standing walk. Keep all contacts, including standing
+  /// borders of a walk whose only hanging stations lost their columns.
+  private static Map<Name, Set<Position>> hangingContacts(
+      RoadMeetings meetings,
+      RoadHistory history,
+      Map<Name, Map<Position, BlockState>> surfaces,
+      Map<Name, Set<Position>> rims,
+      List<Element> types) {
+    var result = new LinkedHashMap<Name, Set<Position>>();
+    if (meetings.deck() == null || surfaces.isEmpty()) {
+      return result;
+    }
+    var contacts = new HashSet<Position>();
+    for (var column : meetings.deck().columns()) {
+      var at = GroundWire.column(column.at());
+      contacts.add(at);
+      contacts.addAll(RoadLanes.neighbors(at));
+    }
+    var ground = history.peerGround();
+    var tunnels = new HashSet<Name>();
+    var tunnel = new Name("tunnel_railings");
+    for (var type : types) {
+      if (type.has(tunnel) && type.choice(tunnel) == 1) {
+        tunnels.add(type.name());
+      }
+    }
+    for (var peer : meetings.others()) {
+      var states = surfaces.get(peer.name());
+      if (states == null) {
+        continue;
+      }
+      var shared = new HashSet<Position>();
+      for (var column : peer.columns()) {
+        if (contacts.contains(GroundWire.column(column.at()))) {
+          shared.add(column.at());
+        }
+      }
+      if (!shared.isEmpty()
+          && peer.stations().stream().anyMatch(at -> ground.peerSupport(at) != 0)) {
+        result.put(peer.name(), shared);
+        rims.put(peer.name(), rimLayers(peer, ground, states, tunnels.contains(peer.typeName())));
+      }
+    }
+    return result;
+  }
+
+  /// Only a current peer's upper layer on a hanging base can be a rail. The checker independently
+  /// tests the outer offset and exposure before excluding that cell.
+  private static Set<Position> rimLayers(
+      RoadDeck peer, RoadGround ground, Map<Position, BlockState> states, boolean tunnels) {
+    var result = new HashSet<Position>();
+    var supports = new LinkedHashMap<Position, Integer>();
+    for (var column : peer.columns()) {
+      var at = column.at();
+      var upper = new Position(at.x(), column.top() + 1, at.z());
+      if (column.strip().use() == RoadDeck.Use.DRIVE || !states.containsKey(upper)) {
+        continue;
+      }
+      int support =
+          supports.computeIfAbsent(peer.stations().get(column.station()), ground::peerSupport);
+      if (support != 0 && (support != 3 || tunnels)) {
+        result.add(at);
+      }
+    }
+    return result;
   }
 
   /// Lowering omits guards. Retain the exact predecessor of each clear in the saved answer so the

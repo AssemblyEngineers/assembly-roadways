@@ -81,7 +81,8 @@ final class JunctionSolver implements Solver {
             meetings,
             history,
             types,
-            handover);
+            handover,
+            false);
     var check = JunctionCheck.check(problem, accepted, verified, meeting, job::cancelled);
     if (!check.stops().isEmpty()) {
       return new Stopped(check.stops().getFirst().reason(), check.stops());

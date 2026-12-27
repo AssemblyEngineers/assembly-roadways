@@ -9,6 +9,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import org.assemblyengine.authoring.api.LoweredCell;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.extension.api.Element;
@@ -52,10 +54,16 @@ final class RoadLanes {
   private final Map<Position, Position> tops = new LinkedHashMap<>();
   private final Set<Position> losses = new HashSet<>();
   private final long firstHeight;
+  private final List<Position> corners;
+  private final Element road;
 
   /// Read the design directly. The solver's column list could omit the very gap we need to find.
   RoadLanes(Problem problem, Map<Position, LoweredCell> cells, boolean junction) {
-    var road = problem.element();
+    road = problem.element();
+    corners =
+        junction || road.has(new Name("remove")) && road.choice(new Name("remove")) == 1
+            ? List.of()
+            : road.positions(new Name("line"));
     bands = RoadBand.read(problem, junction);
     var band = bands.get(road.name());
     if (band == null || band.invalid() != null) {
@@ -362,6 +370,89 @@ final class RoadLanes {
       var strip = entry.getValue();
       if (strip.walk() && !lost(column) && !tops.containsKey(column)) {
         return missingAt(column, strip);
+      }
+    }
+    return null;
+  }
+
+  /// Walk only through usable cells, by shared faces. The finished top can include a slab step.
+  Position walkGap(Map<Position, RoadCheck.WalkingSurface> open, BooleanSupplier cancelled) {
+    return walkGap(band(road.name()), footprint, open, this::lost, cancelled);
+  }
+
+  /// The same connectivity rules apply when the winning road changes an accepted peer's route.
+  static Position walkGap(
+      RoadBand band,
+      Map<Position, Strip> footprint,
+      Map<Position, RoadCheck.WalkingSurface> open,
+      Predicate<Position> lost,
+      BooleanSupplier cancelled) {
+    var terminals = band.terminals();
+    var groups = new LinkedHashMap<Integer, Map<Position, RoadCheck.WalkingSurface>>();
+    for (var strip : footprint.values()) {
+      if (strip.walk()) {
+        groups.computeIfAbsent(strip.group(), _ -> new LinkedHashMap<>());
+      }
+    }
+    var starts = new HashSet<Integer>();
+    var ends = new HashSet<Integer>();
+    for (var entry : open.entrySet()) {
+      int group = footprint.get(entry.getKey()).group();
+      groups.get(group).put(entry.getKey(), entry.getValue());
+      if (terminals.start().contains(entry.getKey())) {
+        starts.add(group);
+      }
+      if (terminals.finish().contains(entry.getKey())) {
+        ends.add(group);
+      }
+    }
+    for (var entry : groups.entrySet()) {
+      if (!starts.contains(entry.getKey()) || !ends.contains(entry.getKey())) {
+        return band.end(starts.contains(entry.getKey()));
+      }
+      var gap = disconnectedWalk(entry.getValue(), lost, cancelled);
+      if (gap != null) {
+        return gap;
+      }
+    }
+    return null;
+  }
+
+  /// Each group needs one connected component, including all of its usable pockets.
+  private static Position disconnectedWalk(
+      Map<Position, RoadCheck.WalkingSurface> open,
+      Predicate<Position> lost,
+      BooleanSupplier cancelled) {
+    var queue = new ArrayDeque<Position>();
+    var visited = new HashSet<Position>();
+    var first = open.keySet().iterator().next();
+    queue.add(first);
+    visited.add(first);
+    while (!queue.isEmpty()) {
+      var at = queue.remove();
+      if (cancelled.getAsBoolean()) {
+        return open.get(at).at();
+      }
+      for (var next : neighbors(at)) {
+        var other = open.get(next);
+        if (other == null) {
+          continue;
+        }
+        if (!open.get(at).meets(other)) {
+          // A detour cannot make a steep shared crossing face safe.
+          if (lost.test(at) || lost.test(next)) {
+            return other.at();
+          }
+          continue;
+        }
+        if (visited.add(next)) {
+          queue.add(next);
+        }
+      }
+    }
+    for (var entry : open.entrySet()) {
+      if (!visited.contains(entry.getKey())) {
+        return entry.getValue().at();
       }
     }
     return null;

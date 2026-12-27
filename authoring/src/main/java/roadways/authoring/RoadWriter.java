@@ -15,7 +15,6 @@ import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.RoadDetail;
 import roadways.RoadForms;
-import roadways.authoring.RoadHistory.Survey;
 import urban_infrastructure.Solved;
 
 /// The one ordered encoding of a road's accepted answer. The writer uses the reader before
@@ -39,7 +38,7 @@ final class RoadWriter {
       ByteBuffer settings,
       ByteBuffer solved,
       ByteBuffer formation,
-      Map<Position, Survey> survey,
+      RoadGround survey,
       Map<Position, Write> cells,
       List<Formation.Claim> claims,
       List<Name> slots) {
@@ -89,7 +88,7 @@ final class RoadWriter {
     out.write(digest);
   }
 
-  private void geometry(RoadDeck deck, Map<Position, Survey> survey) throws IOException {
+  private void geometry(RoadDeck deck, RoadGround survey) throws IOException {
     if (deck == null) {
       out.writeInt(0);
       out.writeInt(0);
@@ -99,10 +98,11 @@ final class RoadWriter {
     }
 
     out.writeInt(deck.stations().size());
-    for (Position at : deck.stations()) {
+    for (int i = 0; i < deck.stations().size(); i++) {
+      Position at = deck.stations().get(i);
       position(at);
-      out.writeInt(survey.get(at).height());
-      out.writeByte(0);
+      out.writeInt(survey.stations().get(at).height());
+      out.writeByte(survey.support(i));
       out.writeBoolean(false);
     }
     out.writeInt(deck.cornerStations().size());

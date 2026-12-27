@@ -129,6 +129,9 @@ final class RoadChanges {
     for (var column : placement.columns()) {
       Position at = column.at();
       long top = placement.formationTop(column);
+      if (targets.containsKey(new Position(at.x(), top + 1, at.z()))) {
+        top++;
+      }
       long highest = Math.min(problem.bounds().max().y(), top + clearance);
       for (long y = at.y(); y <= highest; y++) {
         room.add(new Position(at.x(), y, at.z()));

@@ -3,6 +3,7 @@ package roadways.authoring;
 import earthworks.authoring.NaturalGround;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
@@ -26,15 +27,21 @@ record RoadMeeting(
     Function<Position, BlockState> savedSoil,
     RoadEvidence.PlantHistory plants,
     Map<Position, BlockState> guardedPlants,
-    Map<Position, RoadEvidence.SoilRelease> soilReleases) {
-  /// A meeting without a previous keeper detail has no accepted clear guards.
+    Map<Position, RoadEvidence.SoilRelease> soilReleases,
+    Map<Name, Set<Position>> peerHanging,
+    boolean hangingRoute,
+    Map<Name, Set<Position>> peerRims) {
+  /// A hanging survey on its own has no accepted plant or soil evidence.
   RoadMeeting(
       List<Column> columns,
       Map<Name, List<Position>> peers,
       Map<Name, Map<Position, BlockState>> surfaces,
       Map<Position, BlockState> guardedClears,
       Map<Position, Witness> witnesses,
-      Map<Name, List<Position>> peerSteps) {
+      Map<Name, List<Position>> peerSteps,
+      Map<Name, Set<Position>> peerHanging,
+      boolean hangingRoute,
+      Map<Name, Set<Position>> peerRims) {
     this(
         columns,
         peers,
@@ -46,7 +53,21 @@ record RoadMeeting(
         at -> null,
         new RoadEvidence.PlantHistory(false, Map.of()),
         Map.of(),
-        Map.of());
+        Map.of(),
+        peerHanging,
+        hangingRoute,
+        peerRims);
+  }
+
+  /// Older checks without a survey only know the hanging bases of the local road.
+  RoadMeeting(
+      List<Column> columns,
+      Map<Name, List<Position>> peers,
+      Map<Name, Map<Position, BlockState>> surfaces,
+      Map<Position, BlockState> guardedClears,
+      Map<Position, Witness> witnesses,
+      Map<Name, List<Position>> peerSteps) {
+    this(columns, peers, surfaces, guardedClears, witnesses, peerSteps, Map.of(), false, Map.of());
   }
 
   /// A newly drawn meeting has no accepted layers, handover witnesses or prior steps.

@@ -34,7 +34,7 @@ def read_columns(stream, allow_removed=False):
     def token():
         return stream.read(stream.read(1)[0]).decode("ascii")
 
-    if stream.read(5) != b"AERD\x02" or word() != 7 or token() != "road":
+    if stream.read(5) != b"AERD\x02" or word() != 8 or token() != "road":
         raise AssertionError("Expected a meeting detail")
     name = token()
     removed = stream.read(1)
@@ -57,6 +57,14 @@ def read_columns(stream, allow_removed=False):
         use = stream.read(1)[0]
         token()
         yield (x, z), (name, y, use, token())
+
+
+def pins(payload):
+    """Read each standing row directly from the published Earthworks formation."""
+    if payload[:5] != b"AEFM\x03":
+        raise AssertionError("Expected a formation carrying ground claims")
+    count, = struct.unpack_from(">i", payload, 5)
+    return [struct.unpack_from(">5i", payload, 9 + 20 * index) for index in range(count)]
 
 
 def handover(payload, allow_removed=False):
@@ -202,6 +210,877 @@ class Roads(unittest.TestCase):
                 self.road([[x, 65, 16], [x, 65, 39]])
                 self.assertIn("capture misses Position[x=16", self.solve(stop=True))
 
+    def test_handwritten_bridge(self):
+        self.cross_river(7, "std_lane", 66)
+
+    def test_handwritten_street_bridge(self):
+        self.cross_river(13, "std_street", 67)
+
+    def bents_kit(self):
+        kit = self.site / "data/kits/bents.aekit"
+        kit.parent.mkdir(parents=True, exist_ok=True)
+        kit.write_text("""kit bents {
+  version = 1
+  roles = {
+    leg = "minecraft:stone_bricks"
+    cap = "minecraft:polished_andesite"
+    footing = "minecraft:bricks"
+  }
+  legend = { l = leg c = cap f = footing }
+}
+""")
+    def cross_river(self, width, kind, rail_y):
+        self.save(terrain.capture("river"))
+        self.bents_kit()
+        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        self.road([[12, 65, 40], [89, 65, 40]], width, kind, name="road")
+        summary = self.solve("road")
+        self.assertIn("over water at stations 24 to 55", summary)
+        self.assertIn("Needs a bridge", summary)
+        self.assertIn("No earthwork needed", summary)
+        self.check_unclaimed("stations 24 to 55", 32 * width, "road")
+
+        body = self.payloads("road")[0]
+        rows = pins(solved_payload(self.site, "road", "formation"))
+        self.assertEqual([(x, z, top) for x, z, top, _, _ in rows],
+                         [(x, z, 64) for x in range(12, 90) if not 36 <= x <= 67
+                          for z in range(40 - width // 2, 41 + width // 2)])
+        cells, claims = handover(body)
+        edges = (40 - width // 2, 40 + width // 2)
+        expected = {(x, rail_y, z) for x in range(36, 68) for z in edges}
+        self.assertEqual({at for at, (_, _, target) in cells.items()
+                          if target[0] == "minecraft:stone_brick_wall"}, expected)
+        self.assertTrue(expected <= claims.keys())
+        bridge = self.site / "arch.ae"
+        bridge.write_text('bridge arch { carries = road type = std_bents in_water = yes kit = "kits/bents.aekit" }\n')
+        self.stale(["arch"])
+        path = self.plan()
+        self.build(path)
+        summary = self.stale(["road", "arch"])["road"]
+        self.assertIn("over water at stations 24 to 55", summary)
+        self.settled(["road", "arch"])
+        bridge.unlink()
+        for file in (self.site / "data/solved").glob("arch.*"):
+            file.unlink()
+        self.check_unclaimed("stations 24 to 55", 32 * width, "road")
+
+    def check_unclaimed(self, label, count, name="lane"):
+        event = run(self.ae, self.site, "plan", *self.inputs)[-1]
+        finding, = [f for f in event["findings"] if f["code"] == "AE4173"]
+        self.assertEqual((finding["code"], finding["name"], finding["message"]),
+                         ("AE4173", name, f"No element carries this span of {name}: " + label))
+        self.assertEqual(len(finding["cells"]) + finding.get("cells_omitted", 0), count)
+        self.assertTrue(json.loads((self.site / event["path"] / "manifest.json").read_bytes())["blocking"])
+
+    def test_hanging_width_and_travel(self):
+        self.road([[20, 72, 40], [65, 72, 40]], 35)
+        self.assertIn("bridge can carry at most 33 blocks", self.solve(stop=True))
+        self.road([[20, 72, 40], [65, 72, 40]], 33)
+        self.assertIn("Needs a bridge", self.solve())
+        self.road([[20, 72, 40], [65, 72, 40]], 1, "std_path")
+        self.assertIn("no room for both railings and travel", self.solve(stop=True))
+        (self.site / "single.ae").write_text(
+            "road_type single { strips = [{ name = run use = drive paint = asphalt }] }\n")
+        self.road([[20, 72, 40], [65, 72, 40]], 1, "single")
+        self.assertIn("no room for both railings and travel", self.solve(stop=True))
+
+    def test_a_lateral_join_cannot_hide_the_opposite_exposed_face(self):
+        for width, z, kind in ((1, 41, "std_path"), (7, 44, "std_lane")):
+            for order in permutations(("path", "lane")):
+                with self.subTest(width=width, order=order):
+                    self.setUp()
+                    self.road([[12, 72, 40], [48, 72, 40]], 1, "std_path", name="path")
+                    self.road([[12, 72, z], [48, 72, z]], width, kind, name="lane")
+                    if width == 7 and order[0] == "lane":
+                        self.solve("lane")
+                        self.assertEqual(self.rails_on(("lane",)), {(x, 73, 47) for x in range(12, 49)})
+                    blocked = order[0] if width == 1 else "path"
+                    self.assertIn("no room for both railings and travel", self.solve(blocked, stop=True))
+
+    def test_tunnel_railings(self):
+        for option in ("no", "yes"):
+            with self.subTest(railings=option):
+                self.setUp()
+                (self.site / "type.ae").write_text(f"""road_type bore {{
+  tunnel_railings = {option}
+  strips = [
+    {{ name = one use = edge width = 1 paint = edge }},
+    {{ name = run use = drive paint = asphalt }},
+    {{ name = two use = edge width = 1 paint = edge }}
+  ]
+}}
+""")
+                self.road([[20, 54, 40], [35, 54, 40]], 7, "bore")
+                self.assertIn("through high ground at stations 0 to 15", self.solve())
+                self.check_unclaimed("stations 0 to 15", 16 * 7)
+                cells, _ = handover(self.payloads("lane")[0])
+                rails = {at for at, (_, _, target) in cells.items()
+                         if target[0] == "minecraft:stone_brick_wall"}
+                expected = {(x, 55, z) for x in range(20, 36) for z in (37, 43)}
+                self.assertEqual(rails, expected if option == "yes" else set())
+
+    def test_bored_tunnel_claims_a_road_through_rock(self):
+        self.road([[20, 52, 40], [35, 52, 40]], 7, "std_lane")
+        self.assertIn("through high ground at stations 0 to 15", self.solve())
+        kit = self.site / "data/kits/bore.aekit"
+        kit.parent.mkdir(parents=True, exist_ok=True)
+        kit.write_text("""kit bore {
+  version = 1
+  roles = {
+    lining = "minecraft:stone_bricks"
+    invert = "minecraft:bricks"
+    tunnel_rib = "minecraft:polished_andesite"
+    portal = "minecraft:smooth_stone"
+    lamp_light = "minecraft:white_concrete"
+  }
+  legend = { l = lining i = invert r = tunnel_rib p = portal b = lamp_light }
+}
+""")
+        (self.site / "tube.ae").write_text('tunnel tube { carries = lane kit = "kits/bore.aekit" }\n')
+        self.stale(["tube"])
+        self.build(self.plan())
+        self.assertIn("through high ground at stations 0 to 15", self.stale(["lane", "tube"])["lane"])
+        self.settled(["lane", "tube"])
+
+    def test_railings_on_a_rising_slant(self):
+        line = [[12, 72, 12], [48, 75, 36]]
+        self.road(line)
+        self.solve()
+        self.check_lane_rails(98)
+        self.road(line, 13, "std_street")
+        self.assertIn("Needs a bridge", self.solve())
+        cells, _ = handover(self.payloads("lane")[0])
+        rails = {at for at, (_, _, target) in cells.items()
+                 if target[0] == "minecraft:stone_brick_wall"}
+        self.assertTrue({(15, 74, 7), (9, 74, 17), (51, 77, 31), (45, 77, 41)} <= rails)
+        self.assertEqual(len(rails), 122)
+        self.assertGreater(len({y for _, y, _ in rails}), 2)
+        self.assertTrue(any(cells[x, y - 1, z][2][0] == "minecraft:polished_andesite_slab"
+                            for x, y, z in rails))
+        for x, y, z in rails:
+            self.assertIn((x, y - 1, z), cells)
+            self.assertNotIn((x, y + 1, z), cells)
+
+    def check_lane_rails(self, count):
+        rails = self.rails_on(("lane",))
+        band = dict(columns(self.payloads("lane")[0]))
+        self.assertEqual(len(rails), count)
+        self.assertEqual({(x, z) for x, _, z in rails},
+                         {at for at, (_, _, use, _) in band.items() if use == 1})
+
+    def test_departing_hanging_road_passes_rails_to_new_keeper(self):
+        for built in (False, True):
+            with self.subTest(built=built):
+                self.setUp()
+                line = [[12, 72, 40], [48, 72, 40]]
+                self.road(line, name="west")
+                self.solve("west")
+                if built:
+                    self.bents_kit()
+                    (self.site / "arch.ae").write_text(
+                        'bridge arch { carries = west type = std_bents kit = "kits/bents.aekit" }\n')
+                    self.stale(["arch"])
+                    self.build(self.plan())
+                    self.stale(["west", "arch"])
+                    (self.site / "arch.ae").write_text(
+                        'bridge arch { carries = east type = std_bents kit = "kits/bents.aekit" }\n')
+                self.road(line, name="west", extra="remove = yes")
+                self.road(line, name="east")
+                self.assertIn("Solve east first", self.solve("west", stop=True))
+                self.solve("east")
+                self.solve("west")
+                east, claims = handover(self.payloads("east")[0])
+                west = solved_payload(self.site, "west", "detail")
+                old_writes, old_claims = handover(west, allow_removed=True)
+                self.assertFalse(old_writes)
+                self.assertFalse(old_claims)
+                for x in range(12, 49):
+                    for z in (37, 43):
+                        at = (x, 73, z)
+                        self.assertEqual(east[at][0], 0)
+                        self.assertEqual(east[at][1][0], "minecraft:stone_brick_wall" if built else "minecraft:air")
+                        self.assertEqual(claims[at], (0, ("minecraft:air", {})))
+                if built:
+                    for name, offer in solve_stale(self.ae, self.site, self.inputs).items():
+                        accept_offer(self.site, name, offer)
+                    self.settled(["west", "east", "arch"])
+
+    def test_hanging_walk_opens_its_own_crossing(self):
+        for width in (3, 5, 7):
+            with self.subTest(width=width):
+                self.setUp()
+                self.road([[12, 72, 40], [60, 72, 40], [60, 72, 70],
+                           [30, 72, 70], [30, 72, 12]], width, "std_path", radius=[8, 8, 8])
+                if width == 3:
+                    self.assertIn("Widen the path", self.solve(stop=True))
+                    continue
+                self.solve()
+                self.solve()
+                rails = self.rails_on(("lane",))
+                half = width // 2
+                interior = {(x, y, z) for x, y, z in rails if abs(x - 30) <= half and abs(z - 40) <= half}
+                self.assertFalse(interior, interior)
+                for sign in (-1, 1):
+                    self.assertIn((20, 73, 40 + sign * half), rails)
+                    self.assertIn((30 + sign * half, 73, 20), rails)
+
+    def test_joined_hanging_walk_and_lane_preserve_the_exterior_rails(self):
+        for kind in ("std_lane", "foot"):
+            for order in permutations(("lane", "path")):
+                with self.subTest(kind=kind, order=order):
+                    self.setUp()
+                    (self.site / "type.ae").write_text("""road_type foot {
+  strips = [
+    { name = left use = edge width = 1 paint = edge },
+    { name = strip use = walk paint = sidewalk },
+    { name = right use = edge width = 1 paint = edge }
+  ]
+}
+""")
+                    self.road([[12, 72, 40], [48, 72, 40]], 3, "std_path", name="path")
+                    self.road([[48, 72, 40], [74, 72, 40]], 3, kind, name="lane")
+                    for name in order + order:
+                        self.solve(name)
+                    self.assertEqual(self.rails_on(order), {(x, 73, z) for x in range(12, 75)
+                                                            for z in (39, 41)})
+
+    def test_a_remote_dip_keeps_the_whole_lane_crossing_under_check(self):
+        for paint in ("railing", "edge"):
+            for order in permutations(("path", "lane")):
+                with self.subTest(paint=paint, order=order):
+                    self.setUp()
+                    capture = self.capture()
+                    for i, chunk in enumerate(capture["chunks"]):
+                        if chunk["chunk"] == [2, 1]:
+                            capture["chunks"][i] = terrain.chunk(
+                                2, 1, lambda x, z: (57 if (x, z) == (40, 20) else 64, None))
+                    self.save(capture)
+                    self.road([[12, 65, 40], [64, 65, 40]], 3, "std_path", name="path")
+                    self.road([[40, 65, 12], [40, 65, 64]], 7, "border", name="lane")
+                    self.crossing_border(paint)
+                    self.solve(order[0])
+                    if paint == "railing":
+                        self.assertIn("the walk", self.solve(order[1], stop=True))
+                    else:
+                        self.solve(order[1])
+                        for name in order:
+                            self.solve(name)
+                        self.assertEqual(self.rails_on(("lane",)), {(37, 66, 20), (43, 66, 20)})
+
+    def crossing_border(self, paint):
+        (self.site / "type.ae").write_text(f"""road_type border {{
+  strips = [
+    {{ name = left use = edge width = 1 paint = {paint} }},
+    {{ name = street use = drive paint = asphalt }},
+    {{ name = right use = edge width = 1 paint = edge }}
+  ]
+}}
+""")
+
+    def test_walk_checks_the_face_between_two_other_winners(self):
+        for paint in ("step", "edge"):
+            for order in permutations(("path", "low", "high")):
+                with self.subTest(paint=paint, order=order):
+                    self.setUp()
+                    self.crossing_border(paint)
+                    self.road([[12, 72, 40], [64, 72, 40]], 3, "std_path", name="path")
+                    self.road([[32, 72, 12], [32, 72, 64]], 7, "border", name="low")
+                    self.road([[39, 73, 12], [39, 73, 64]], 7, "std_lane", name="high")
+                    for name in order[:2]:
+                        self.solve(name)
+                    if paint == "step":
+                        self.assertIn("the walk", self.solve(order[2], stop=True))
+                    else:
+                        self.solve(order[2])
+                        for name in order:
+                            self.solve(name)
+                        low, _ = handover(self.payloads("low")[0])
+                        high, _ = handover(self.payloads("high")[0])
+                        self.assertEqual(low[35, 72, 40][2][0], "minecraft:light_gray_concrete")
+                        self.assertEqual(high[36, 73, 40][2][0], "minecraft:light_gray_concrete")
+
+    def test_standing_walk_checks_each_face_of_a_hanging_lane(self):
+        for case in ("wall", "raised", "stripe", "flat", "line", "single"):
+            for order in permutations(("lane", "path")):
+                with self.subTest(case=case, order=order):
+                    self.setUp()
+                    (self.site / "settings.ae").write_text("settings roadways { max_fill = 1 }\n")
+                    paint = "railing" if case == "wall" else "edge"
+                    rise = int(case == "raised")
+                    mark = "line" if case == "line" else "railing"
+                    lines = (f"lines = [{{ on_strip = left at = 0 paint = {mark} on = 1 off = 3 }}]"
+                             if case in ("stripe", "line", "single") else "")
+                    (self.site / "type.ae").write_text(f"""road_type border {{
+  strips = [
+    {{ name = left use = edge width = 1 paint = {paint} up = {rise} }},
+    {{ name = street use = drive paint = asphalt }},
+    {{ name = right use = edge width = 1 paint = edge }}
+  ]
+  {lines}
+}}
+""")
+                    y = 72 if case == "single" else 65
+                    h = 72 if case == "single" else 66
+                    self.road([[12, y, 40], [64, y, 40]], 3, "std_path", name="path")
+                    self.road([[40, h, 12], [40, h, 64]], 7, "border", name="lane")
+                    self.solve(order[0])
+                    if case in ("flat", "line"):
+                        self.solve(order[1])
+                        for name in order:
+                            self.solve(name)
+                    else:
+                        self.assertIn("the walk", self.solve(order[1], stop=True))
+
+    def test_joined_hanging_walks_keep_an_open_passage_between_shared_rails(self):
+        for shape, width in (("split", 3), ("wide", 5), ("overlap", 3),
+                             ("reverse", 3), ("identical", 3), ("ell", 3), ("tee", 3)):
+            for order in permutations(("west", "east")):
+                with self.subTest(shape=shape, order=order):
+                    self.setUp()
+                    west = [[12, 72, 40], [48, 72, 40]]
+                    east = [[48, 72, 40], [74, 72, 40]]
+                    if shape == "overlap":
+                        east[0][0] = 42
+                    elif shape == "reverse":
+                        west.reverse()
+                        east.reverse()
+                    elif shape == "identical":
+                        west[1][0] = 74
+                        east = west
+                    elif shape in ("ell", "tee"):
+                        east[1] = [48, 72, 70]
+                        if shape == "tee":
+                            west[1][0] = 74
+                    self.road(west, width, "std_path", name="west")
+                    self.road(east, width, "std_path", name="east")
+                    for name in order + order:
+                        self.solve(name)
+                    rails = self.rails_on(order)
+                    self.assertNotIn((48, 73, 40), rails)
+                    if shape in ("ell", "tee"):
+                        self.assertNotIn((48, 73, 41), rails)
+                    else:
+                        self.assertEqual(rails, {(x, 73, z) for x in range(12, 75)
+                                                 for z in (40 - width // 2, 40 + width // 2)})
+
+    def test_lost_hanging_stations_still_require_a_walk_across_the_lane(self):
+        for shape in ("dip", "hump"):
+            for paint in ("edge", "railing"):
+                for order in permutations(("lane", "path")):
+                    with self.subTest(shape=shape, paint=paint, order=order):
+                        self.setUp()
+                        y = 65 if shape == "dip" else 70
+                        line = [[12, y, 40], [64, y, 40]]
+                        if shape == "dip":
+                            capture = self.capture()
+                            for index, chunk in enumerate(capture["chunks"]):
+                                if chunk["chunk"] == [2, 2]:
+                                    capture["chunks"][index] = terrain.chunk(
+                                        2, 2, lambda x, z: (57 if (x, z) == (40, 40) else 64, None))
+                            self.save(capture)
+                        else:
+                            line[1:1] = [[36, y, 40], [40, y + 1, 40], [44, y, 40]]
+                        (self.site / "type.ae").write_text(f"""road_type border {{
+  strips = [
+    {{ name = left use = edge width = 1 paint = {paint} }},
+    {{ name = street use = drive paint = asphalt }},
+    {{ name = right use = edge width = 1 paint = edge }}
+  ]
+}}
+""")
+                        self.road(line, 3, "std_path", name="path")
+                        self.road([[40, y, 12], [40, y, 64]], 7, "border", name="lane")
+                        self.solve(order[0])
+                        if paint == "railing":
+                            if order[0] == "lane":
+                                cells, _ = handover(self.payloads("lane")[0])
+                                for z in (39, 40, 41):
+                                    self.assertEqual(cells[43, y, z][2][0], "minecraft:stone_brick_wall")
+                            self.assertIn("the walk", self.solve(order[1], stop=True))
+                        else:
+                            self.solve(order[1])
+                            for name in order:
+                                self.solve(name)
+
+    def test_hanging_walk_crosses_an_actual_climbing_step(self):
+        for order in permutations(("a_path", "z_path")):
+            with self.subTest(order=order):
+                self.setUp()
+                self.road([[12, 72, 40], [64, 72, 40]], 3, "std_path", name="z_path")
+                self.road([[40, 72, 12], [40, 73, 70]], 3, "std_path", name="a_path")
+                for name in order + order:
+                    self.solve(name)
+                cells, _ = handover(self.payloads("a_path")[0])
+                self.assertIn("slab", cells[40, 73, 40][2][0])
+
+    def test_hanging_walk_cannot_detour_around_a_steep_crossing_face(self):
+        for y in (72, 73):
+            for order in permutations(("a_path", "z_path")):
+                with self.subTest(y=y, order=order):
+                    self.setUp()
+                    self.road([[12, y, 40], [64, y, 40]], 5, "std_path", name="z_path")
+                    self.road([[40, 72, 12], [40, 72, 64]], 7, "border", name="a_path")
+                    (self.site / "type.ae").write_text("""road_type border {
+  min_radius = 4
+  strips = [
+    { name = left use = edge width = 1 paint = edge },
+    { name = lanes use = drive paint = asphalt },
+    { name = right use = edge width = 1 paint = edge }
+  ]
+  lines = [{ on_strip = left at = 0 paint = step on = 1 off = 3 }]
+}
+""")
+                    self.solve(order[0])
+                    if y == 73:
+                        self.assertIn("the walk", self.solve(order[1], stop=True))
+                    else:
+                        self.solve(order[1])
+                        for name in order:
+                            self.solve(name)
+                        cells, _ = handover(self.payloads("a_path")[0])
+                        self.assertEqual(["slab" in cells[43, 72, z][2][0] for z in (39, 40, 41)],
+                                         [False, True, False])
+
+    def test_hanging_walk_checks_the_whole_crossing_in_both_orders(self):
+        for case in ("standing", "inner", "flat"):
+            for first, second in (("path", "winner"), ("winner", "path")):
+                with self.subTest(case=case, first=first):
+                    self.setUp()
+                    y = 66 if case == "standing" else 72
+                    self.road([[12, y, 40], [64, y, 40]], 3, "std_path", name="path")
+                    if case == "standing":
+                        (self.site / "settings.ae").write_text("settings roadways { max_fill = 1 }\n")
+                        kind = "road_type crossing { rank = 1 strips = [{ name = run use = walk paint = step }] }"
+                        self.road([[40, 65, 12], [40, 65, 64]], 3, "crossing", name="winner")
+                    else:
+                        rise = int(case == "inner")
+                        kind = f"""road_type crossing {{
+  strips = [
+    {{ name = left width = 1 use = edge paint = step }},
+    {{ name = run use = drive up = {rise} paint = asphalt }},
+    {{ name = right width = 1 use = edge paint = edge }}
+  ]
+}}"""
+                        self.road([[40, 72, 12], [40, 72, 64]], 7, "crossing", name="winner")
+                    (self.site / "type.ae").write_text(kind + "\n")
+                    self.solve(first)
+                    if case == "flat":
+                        self.solve(second)
+                    else:
+                        self.assertIn("the walk", self.solve(second, stop=True))
+
+    def test_hanging_walk_groups_adjacent_narrow_strips(self):
+        for middle in ("walk", "edge"):
+            with self.subTest(middle=middle):
+                self.setUp()
+                (self.site / "type.ae").write_text(f"""road_type triple {{
+  strips = [
+    {{ name = left width = 1 use = walk paint = surface }},
+    {{ name = middle width = 1 use = {middle} paint = surface }},
+    {{ name = right use = walk paint = surface }}
+  ]
+}}
+""")
+                self.road([[12, 72, 40], [64, 72, 40]], 3, "triple")
+                if middle == "edge":
+                    self.assertIn("no continuous walking route", self.solve(stop=True))
+                else:
+                    self.solve()
+                    self.assertEqual(self.rails_on(("lane",)), {(x, 73, z) for x in range(12, 65) for z in (39, 41)})
+
+    def test_hanging_walk_uses_flat_lane_edges_in_both_orders(self):
+        for order in (("path", "lane"), ("lane", "path")):
+            with self.subTest(order=order):
+                self.setUp()
+                self.road([[12, 72, 40], [64, 72, 40]], 3, "std_path", name="path")
+                self.road([[40, 72, 12], [40, 72, 64]], name="lane")
+                for name in order:
+                    self.solve(name)
+                self.solve("path")
+                cells, _ = handover(self.payloads("lane")[0])
+                for x in (37, 43):
+                    self.assertEqual(cells[x, 72, 40][2][0], "minecraft:light_gray_concrete")
+                    self.assertNotIn((x, 73, 40), cells)
+
+    def test_hanging_walk_measures_the_accepted_slab(self):
+        for rise, order in ((0, ("slab", "path")), (1, ("slab", "path")), (1, ("path", "slab"))):
+            with self.subTest(rise=rise, order=order):
+                self.setUp()
+                (self.site / "slab_type.ae").write_text(
+                    "road_type slab_walk { rank = 1 strips = [{ name = run use = walk paint = step }] }\n")
+                self.road([[12, 72 + rise, 40], [64, 72 + rise, 40]], 3, "std_path", name="path")
+                self.road([[40, 72, 12], [40, 72, 64]], 3, "slab_walk", name="slab")
+                first, second = order
+                self.solve(first)
+                if rise:
+                    self.assertIn("the walk", self.solve(second, stop=True))
+                else:
+                    self.solve(second)
+
+    def test_hanging_walk_rejects_blocked_crossing_edges(self):
+        for paint, raise_by in (("railing", 0), ("edge", 1)):
+            with self.subTest(paint=paint, raise_by=raise_by):
+                self.setUp()
+                (self.site / "type.ae").write_text(f"""road_type border {{
+  strips = [
+    {{ name = left use = edge width = 1 paint = {paint} up = {raise_by} }},
+    {{ name = street use = drive paint = asphalt }},
+    {{ name = right use = edge width = 1 paint = edge }}
+  ]
+}}
+""")
+                self.road([[12, 72, 40], [64, 72, 40]], 3, "std_path", name="path")
+                self.road([[40, 72, 12], [40, 72, 64]], 7, "border", name="lane")
+                self.solve("lane")
+                self.assertIn("the walk", self.solve("path", stop=True))
+
+    def test_late_crossing_writer_checks_the_accepted_walk(self):
+        self.road([[12, 72, 40], [64, 72, 40]], 3, "std_path", name="path")
+        self.road([[40, 72, 12], [40, 72, 64]], name="lane", extra='kit = "kits/closed.aekit"')
+        kit = self.site / "data/kits/closed.aekit"
+        plain = (Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_text()
+        kit.parent.mkdir(parents=True, exist_ok=True)
+        kit.write_text(plain.replace("kit plain", "kit closed").replace(
+            "minecraft:light_gray_concrete", "minecraft:stone_brick_wall"))
+        self.solve("path")
+        self.assertIn("crossing blocks the walk", self.solve("lane", stop=True))
+
+    def parade_type(self):
+        text = (Path(__file__).resolve().parents[1] / "docs/types.md").read_text()
+        start = text.index("road_type parade {")
+        (self.site / "parade.ae").write_text(text[start:text.index("\n}", start) + 2] + "\n")
+
+    def test_hanging_parade_uses_actual_diagonal_ends(self):
+        for ends in permutations(([12, 72, 12], [48, 72, 48])):
+            with self.subTest(ends=ends):
+                self.setUp()
+                self.parade_type()
+                self.road(list(ends), 15, "parade")
+                self.solve()
+                self.assertTrue(self.rails_on(("lane",)))
+
+    def test_hanging_parade_keeps_two_separate_walks(self):
+        self.parade_type()
+        self.road([[12, 72, 40], [64, 72, 40]], 15, "parade")
+        self.solve()
+        cells, _ = handover(self.payloads("lane")[0])
+        self.assertEqual(self.rails_on(("lane",)), {(x, 73, z) for x in range(12, 65) for z in (33, 47)})
+        for x in range(12, 65):
+            self.assertEqual(cells[x, 73, 40][2][0], "minecraft:green_concrete")
+            self.assertNotIn((x, 73, 36), cells)
+            self.assertNotIn((x, 73, 44), cells)
+
+    def test_off_center_hanging_walk_reaches_both_ends(self):
+        (self.site / "type.ae").write_text("""road_type path {
+  strips = [
+    { name = left use = edge width = 3 paint = edge },
+    { name = run use = walk width = 1 paint = surface },
+    { name = right use = edge width = 1 paint = edge }
+  ]
+}
+""")
+        self.road([[12, 72, 40], [48, 72, 40]], 5, "path")
+        self.assertIn("Needs a bridge", self.solve())
+        cells, _ = handover(self.payloads("lane")[0])
+        self.assertEqual({at for at, (_, _, state) in cells.items()
+                          if state[0] == "minecraft:stone_brick_wall"},
+                         {(x, 73, z) for x in range(12, 49) for z in (38, 42)})
+        self.assertTrue(all(cells[x, 72, 41][2][0] == "minecraft:bricks" for x in range(12, 49)))
+
+    def test_rail_takeover_at_the_end_of_a_bridge(self):
+        """Transfer a built railing while the original bridge keeps every one of its supports."""
+        for built, order in ((True, ("west", "east")), (True, ("east", "west")),
+                             (False, ("west", "east")), (False, ("east", "west"))):
+            with self.subTest(built=built, order=order):
+                self.setUp()
+                self.bents_kit()
+                # The second bridge needs the shared end for its own abutment. Leave that end
+                # open from the start and keep the first bridge's bents at fixed stations.
+                (self.site / "open.ae").write_text(
+                    'bridge_type open_bents {\n'
+                    '  abutments = start\n'
+                    '  guides = [{ name = edge side = both }]\n'
+                    '  supports = [{ part = leg every = 12 spacing = fixed start = 6 side = both '
+                    'cap = cap cap_deep = 2 footing = footing }]\n'
+                    '  slots = [{ name = parapet follows = edge up = 1 }]\n'
+                    '}\n')
+                self.road([[12, 72, 40], [48, 72, 40]], name="west")
+                (self.site / "firstspan.ae").write_text(
+                    'bridge firstspan { carries = west type = open_bents kit = "kits/bents.aekit" }\n')
+                self.stale(["west", "firstspan"])
+                if built:
+                    self.build(self.plan())
+                    self.stale(["west", "firstspan"])
+                (self.site / "firstspan.ae").write_text(
+                    'bridge firstspan { carries = west type = open_bents to = 35 kit = "kits/bents.aekit" }\n')
+                extra = ""
+                if order[0] == "east":
+                    kit = self.site / "data/kits/other.aekit"
+                    source = Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit"
+                    kit.write_text(source.read_text().replace("minecraft:stone_brick_wall", "minecraft:bricks"))
+                    extra = 'kit = "kits/other.aekit"'
+                self.road([[48, 72, 40], [74, 72, 40]], name="east", extra=extra)
+                (self.site / "secondspan.ae").write_text(
+                    'bridge secondspan { carries = east type = std_bents kit = "kits/bents.aekit" }\n')
+                for name in order:
+                    self.solve(name)
+                target = "minecraft:bricks" if extra else "minecraft:stone_brick_wall"
+                before = "minecraft:stone_brick_wall" if built else "minecraft:air"
+                self.check_rail_takeover(before, target)
+                offers = solve_stale(self.ae, self.site, self.inputs)
+                for name, offer in offers.items():
+                    accept_offer(self.site, name, offer)
+                path = self.plan(["firstspan", "west"] if built else [])
+                self.build(path)
+                offers = solve_stale(self.ae, self.site, self.inputs)
+                for name, offer in offers.items():
+                    accept_offer(self.site, name, offer)
+                self.check_rail_takeover(target, target)
+                self.settled(["west", "east", "firstspan", "secondspan"])
+                if built and not extra:
+                    self.repaint_adopted_rails()
+
+    def repaint_adopted_rails(self):
+        kit = self.site / "data/kits/repaint.aekit"
+        source = Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit"
+        kit.write_text(source.read_text().replace("minecraft:stone_brick_wall", "minecraft:bricks"))
+        self.road([[48, 72, 40], [74, 72, 40]], name="east", extra='kit = "kits/repaint.aekit"')
+        self.solve("east")
+        self.check_rail_takeover("minecraft:stone_brick_wall", "minecraft:bricks")
+        for name, offer in solve_stale(self.ae, self.site, self.inputs).items():
+            accept_offer(self.site, name, offer)
+        self.build(self.plan(["west", "firstspan", "secondspan"]))
+        for name, offer in solve_stale(self.ae, self.site, self.inputs).items():
+            accept_offer(self.site, name, offer)
+        self.check_rail_takeover("minecraft:bricks", "minecraft:bricks")
+        self.settled(["west", "east", "firstspan", "secondspan"])
+
+    def check_rail_takeover(self, before, target):
+        west, original = handover(self.payloads("west")[0])
+        east, new = handover(self.payloads("east")[0])
+        for z in (37, 43):
+            at = (48, 73, z)
+            self.assertNotIn(at, west)
+            self.assertEqual(east[at][0], 0)
+            self.assertEqual(east[at][1][0], before)
+            self.assertEqual(east[at][2][0], target)
+            self.assertEqual(original[at], (0, ("minecraft:air", {})))
+            self.assertNotIn(at, new)
+
+    def test_slanted_seams_follow_the_actual_outer_faces(self):
+        for offset in (11, 10, 12, 0):
+            with self.subTest(offset=offset):
+                self.setUp()
+                for name, z in (("east", 12), ("west", 12 + offset)):
+                    self.road([[12, 72, z], [48, 72, z + 36]], name=name)
+                self.stale(["east", "west"])
+                rails = self.rails_on(("east", "west"))
+                rows = {-5, -4, offset + 4, offset + 5}
+                if offset == 12:
+                    rows.update((4, 5, 7, 8))
+                self.assertEqual({(x, z - x) for x, y, z in rails if 18 <= x <= 41},
+                                 {(x, row) for x in range(18, 42) for row in rows})
+
+    def test_hanging_paths_require_a_walk_between_the_walls(self):
+        for width, rise in ((3, 36), (3, 18), (3, 30), (3, 0), (5, 36)):
+            with self.subTest(width=width, rise=rise):
+                self.setUp()
+                self.road([[12, 72, 12], [48, 72, 12 + rise]], width, "std_path")
+                if width == 3 and rise:
+                    self.assertIn("Widen the path", self.solve(stop=True))
+                    continue
+                self.solve()
+                cells, _ = handover(self.payloads("lane")[0])
+                free = {(x, z) for x, y, z in cells if y == 72 and (x, 73, z) not in cells}
+                pending = [(12, 12)]
+                while pending:
+                    x, z = pending.pop()
+                    if (x, z) in free:
+                        free.remove((x, z))
+                        pending.extend(((x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)))
+                self.assertNotIn((48, 12 + rise), free)
+                self.assertFalse(free)
+
+    def test_winning_height_decides_the_opening(self):
+        for order in (("lane", "east", "west"), ("west", "east", "lane")):
+            with self.subTest(order=order):
+                self.setUp()
+                for name, y, z in (("lane", 74, 40), ("east", 72, 47), ("west", 73, 47)):
+                    self.road([[12, y, z], [48, y, z]], name=name)
+                for name in order:
+                    self.solve(name)
+                rails = self.rails_on(order)
+                self.assertEqual(rails, {(x, y, z) for x in range(12, 49)
+                                         for y, z in ((75, 37), (75, 43), (73, 44), (73, 50))})
+
+    def test_overlapping_hanging_lanes_keep_both_exterior_rails(self):
+        for offset in (0, 1):
+            with self.subTest(offset=offset):
+                self.setUp()
+                self.road([[12, 72, 40], [48, 72, 40]], name="east")
+                self.road([[12, 72, 40 + offset], [48, 72, 40 + offset]], name="west")
+                self.stale(["east", "west"])
+                rails = self.rails_on(("east", "west"))
+                self.assertEqual(rails, {(x, 73, z) for x in range(12, 49)
+                                         for z in (37, 43 + offset)})
+
+    def rails_on(self, names):
+        rails = set()
+        for name in names:
+            cells, claims = handover(self.payloads(name)[0])
+            for at, (action, _, target) in cells.items():
+                if action != 0 or target[0] != "minecraft:stone_brick_wall":
+                    continue
+                x, y, z = at
+                self.assertNotIn(at, rails)
+                self.assertEqual(cells[x, y - 1, z][0], 0)
+                self.assertEqual(claims[at][0], 0)
+                rails.add(at)
+        return rails
+
+    def test_diverging_lanes_keep_the_outer_rails(self):
+        self.road([[12, 72, 40], [74, 72, 40]], 13, "std_street", name="east")
+        self.road([[12, 72, 40], [32, 72, 40], [74, 72, 64]], 13, "std_street", radius=[12], name="west")
+        self.stale(["east", "west"])
+        rails = self.rails_on(("east", "west"))
+        self.assertTrue({(x, 74, 34) for x in range(12, 75)} <= rails)
+        self.assertTrue({(x, 74, 46) for x in range(12, 24)} <= rails)
+        self.assertTrue({(x, 74, 46) for x in range(60, 75)} <= rails)
+        self.assertNotIn((35, 74, 46), rails)
+
+    def test_hanging_bend_has_two_continuous_rims(self):
+        line = [[12, 72, 24], [52, 72, 24], [52, 72, 64]]
+        self.road(line, radius=[12])
+        self.solve()
+        self.check_lane_rails(154)
+        self.road(line, 13, "std_street", radius=[12])
+        self.solve()
+        rails = self.rails_on(("lane",))
+        for start, end in (((12, 74, 18), (58, 74, 64)), ((12, 74, 30), (46, 74, 64))):
+            walked = {start}
+            pending = [start]
+            while pending:
+                x, y, z = pending.pop()
+                for next_at in ((x + 1, y, z), (x - 1, y, z), (x, y, z + 1), (x, y, z - 1)):
+                    if next_at in rails and next_at not in walked:
+                        pending.append(next_at)
+                        walked.add(next_at)
+            self.assertIn(end, walked)
+            rails -= walked
+        self.assertFalse(rails)
+
+    def test_hanging_walk_checks_the_space_above_its_rail(self):
+        self.road([[12, 72, 40], [48, 72, 40]], 3, "std_path")
+        self.solve()
+        self.assertEqual(len(self.rails_on(("lane",))), 74)
+        capture = self.capture()
+        for y in (74, 75, 76):
+            put(capture, (24, y, 39), "stone")
+        self.save(capture)
+        self.assertIn("unsupported at Position[x=24, y=74, z=39]", self.solve(stop=True))
+
+    def test_lateral_tee_opens_only_the_touching_edge(self):
+        self.road([[12, 72, 40], [48, 72, 40]])
+        self.road([[30, 72, 44], [30, 72, 72]], name="south")
+        self.stale(["lane", "south"])
+        rails = self.rails_on(("lane", "south"))
+        self.assertEqual(rails,
+                         {(x, 73, 37) for x in range(12, 49)}
+                         | {(x, 73, 43) for x in range(12, 49) if not 27 <= x <= 33}
+                         | {(x, 73, z) for x in (27, 33) for z in range(44, 73)})
+
+    def test_lateral_walk_meets_the_finished_sidewalk_height(self):
+        for y in (72, 73, 74):
+            for order in permutations(("path", "street")):
+                with self.subTest(y=y, order=order):
+                    self.setUp()
+                    self.road([[12, 73, 40], [64, 73, 40]], 13, "std_street", name="street")
+                    self.road([[40, y, 12], [40, y, 33]], 3, "std_path", name="path")
+                    if y == 72:
+                        self.assertIn("The walk cannot meet", self.solve(order[0], stop=True))
+                        continue
+                    for name in order + order:
+                        self.solve(name)
+                    rails = self.rails_on(order)
+                    self.assertEqual({(x, 75, 34) for x in range(12, 65) if not 39 <= x <= 41},
+                                     {at for at in rails if at[2] == 34})
+                    self.assertNotIn((40, y + 1, 33), rails)
+                    self.assertTrue({(x, y + 1, 33) for x in (39, 41)} <= rails)
+                    cells, _ = handover(self.payloads("street")[0])
+                    self.assertEqual(cells[40, 74, 34][2][0], "minecraft:smooth_stone")
+
+    def test_hanging_roads_open_the_seam(self):
+        self.road([[12, 72, 40], [48, 72, 40]])
+        self.road([[12, 72, 47], [48, 72, 47]], name="east")
+        for name, z in (("lane", 37), ("east", 50)):
+            self.solve(name)
+            cells, _ = handover(self.payloads(name)[0])
+            rails = {at for at, (_, _, target) in cells.items()
+                     if target[0] == "minecraft:stone_brick_wall"}
+            self.assertEqual(rails, {(x, 73, z) for x in range(12, 49)})
+
+    def test_hanging_crossing_skips_lost_columns_and_opens_both_rims(self):
+        self.road([[12, 72, 40], [64, 72, 40]])
+        self.road([[40, 72, 12], [40, 72, 64]], 13, "std_street", name="east")
+        self.stale(["east", "lane"])
+        for name, expected in (("lane", {(x, 73, z) for x in range(12, 65)
+                                          if not 34 <= x <= 46 for z in (37, 43)}),
+                               ("east", {(x, 74, z) for z in range(12, 65)
+                                          if not 37 <= z <= 43 for x in (34, 46)})):
+            cells, _ = handover(self.payloads(name)[0])
+            self.assertEqual({at for at, (_, _, target) in cells.items()
+                              if target[0] == "minecraft:stone_brick_wall"}, expected)
+        event = run(self.ae, self.site, "plan", *self.inputs)[-1]
+        spans = [f for f in event["findings"] if f["code"] == "AE4173"]
+        self.assertEqual({f["name"] for f in spans}, {"lane", "east"})
+        self.assertEqual(sum(len(f["cells"]) + f.get("cells_omitted", 0) for f in spans),
+                         53 * (7 + 13) - 7 * 13)
+
+    def test_hanging_runs_keep_the_standing_dip_and_original_bearings(self):
+        capture = self.capture()
+        for index, chunk in enumerate(capture["chunks"]):
+            cx, cz = chunk["chunk"]
+            if cx == 1 and cz == 1:
+                capture["chunks"][index] = terrain.chunk(
+                    cx, cz, lambda x, z: (58 if x in (16, 18) else 59 if x == 17 else 64, None))
+        self.save(capture)
+        self.road([[12, 65, 20], [25, 65, 20]])
+        summary = self.solve()
+        self.assertIn("over low ground at station 4", summary)
+        self.assertIn("over low ground at station 6", summary)
+        self.assertIn("Fill 35 blocks", summary)
+        rows = pins(solved_payload(self.site, "lane", "formation"))
+        self.assertEqual([(x, z) for x, z, _, _, _ in rows],
+                         [(x, z) for x in range(12, 26) if x not in (16, 18) for z in range(17, 24)])
+        self.assertIn("Maximum fill 6 blocks. Maximum cut 8 blocks.", summary)
+        cells, _ = handover(self.payloads("lane")[0])
+        self.assertEqual({at for at, (_, _, target) in cells.items()
+                          if target[0] == "minecraft:stone_brick_wall"},
+                         {(x, 66, z) for x in (16, 18) for z in (17, 23)})
+        event = run(self.ae, self.site, "plan", *self.inputs)[-1]
+        spans = [f for f in event["findings"] if f["code"] == "AE4173"]
+        self.assertEqual({f["message"] for f in spans},
+                         {"No element carries this span of lane: station " + n for n in ("4", "6")})
+        for x in (16, 17, 18):
+            for y in range(59, 65):
+                put(capture, (x, y, 20), "dirt")
+        self.save(capture)
+        self.assertEqual(self.solve(), summary)
+
+    def test_fitted_fill_does_not_move_the_hanging_boundary(self):
+        self.road([[12, 72, 20], [25, 72, 20]])
+        (self.site / "settings.ae").write_text("settings roadways { max_fill = 8 }\n")
+        (self.site / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [1,48,1] max = [80,94,80] } }] "
+            "fill_slope = 1 cut_slope = 1 replant = none fits = [lane] }\n")
+        first = self.stale(["lane", "grade"])["lane"]
+        self.assertIn("Needs an earthwork", first)
+        self.build(self.plan())
+        self.assertEqual(self.stale(["lane", "grade"])["lane"], first)
+        (self.site / "settings.ae").write_text("settings roadways { max_fill = 7 }\n")
+        self.assertIn("over low ground at stations 0 to 13", self.solve())
+        self.assertFalse(pins(solved_payload(self.site, "lane", "formation")))
+
     def test_water_at_a_new_station(self):
         registry = terrain.registry()
         registry["blocks"]["minecraft:seagrass"] = registry["blocks"]["minecraft:air"]
@@ -213,7 +1092,8 @@ class Roads(unittest.TestCase):
                 capture = self.capture()
                 put(capture, (15, 65, 12), block, **props)
                 self.save(capture)
-                self.assertIn("over water at station 3", self.solve(stop=True))
+                self.assertIn("over water at station 3", self.solve())
+                self.check_unclaimed("station 3", 7)
 
     def test_repeat_lowered_road_before_apply(self):
         self.road([[12, 65, 20], [42, 65, 20]])
@@ -453,7 +1333,7 @@ class Roads(unittest.TestCase):
         self.road([[14, 64, 50], [50, 66, 50], [80, 66, 71]], radius=[20])
         self.assertIn("Steepest climb 2/37", self.solve())
         detail = solved_payload(self.site, "lane", "detail")
-        self.assertEqual(detail[:9], b"AERD\x02\x00\x00\x00\x07")
+        self.assertEqual(detail[:9], b"AERD\x02\x00\x00\x00\x08")
         # The lane header has no followed plan. Its 88 stations each take 18 bytes.
         self.assertEqual(detail[237:241], (88).to_bytes(4))
         start = 241 + 88 * 18
@@ -617,6 +1497,64 @@ class Roads(unittest.TestCase):
             "Raise street or lower lane by 2 blocks to join. "
             "To pass over, raise lane or lower street by 2 blocks.",
             self.solve("street", stop=True))
+
+    def test_pass_over_measures_the_finished_lower_rail(self):
+        for width, kind, clear, rail_y in ((7, "std_lane", 4, 73), (13, "std_street", 0, 74)):
+            for order in permutations(("low", "high")):
+                for safe in (False, True):
+                    with self.subTest(width=width, order=order, safe=safe):
+                        self.setUp()
+                        (self.site / "settings.ae").write_text(
+                            f"settings urban_infrastructure {{ clear_over_road = {clear} }}\n")
+                        height = rail_y + clear + int(safe)
+                        self.road([[12, 72, 40], [64, 72, 40]], width, kind, name="low")
+                        self.road([[40, height, 12], [40, height, 64]], name="high")
+                        if not safe:
+                            if order[0] == "high":
+                                self.solve("high")
+                            stop = self.solve("low", stop=True)
+                            self.assertIn("Raise high by 1 block to clear the railing of low", stop)
+                            self.assertIn(f"y={rail_y}", stop)
+                            continue
+                        for name in order + order:
+                            self.solve(name)
+                        low, _ = handover(self.payloads("low")[0])
+                        high, _ = handover(self.payloads("high")[0])
+                        z = 40 - width // 2
+                        self.assertEqual(low[40, rail_y, z][2][0], "minecraft:stone_brick_wall")
+                        self.assertEqual(high[40, height, z][2][0], "minecraft:gray_concrete")
+                        self.assertFalse(low.keys() & high.keys())
+
+    def test_pass_over_a_previously_accepted_lower_rail(self):
+        self.road([[12, 72, 40], [64, 72, 40]], name="low")
+        self.solve("low")
+        self.road([[40, 77, 12], [40, 77, 64]], name="high")
+        self.assertIn("Raise high by 1 block to clear the railing of low", self.solve("high", stop=True))
+        self.road([[40, 78, 12], [40, 78, 64]], name="high")
+        self.solve("high")
+        self.solve("low")
+        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 5 }\n")
+        for name in ("high", "low"):
+            self.assertIn("Raise high by 1 block to clear the railing of low", self.solve(name, stop=True))
+
+    def test_pass_over_an_unrailed_tunnel(self):
+        (self.site / "settings.ae").write_text("settings roadways { max_cut = 1 }\n")
+        self.road([[12, 60, 40], [64, 60, 40]], name="low")
+        self.road([[40, 65, 12], [40, 65, 64]], name="high")
+        for name in ("low", "high", "low", "high"):
+            self.solve(name)
+        self.assertFalse(self.rails_on(("low",)))
+
+    def test_pass_over_an_open_rim_needs_only_the_deck_clearance(self):
+        for order in permutations(("low", "high")):
+            with self.subTest(order=order):
+                self.setUp()
+                for name, z in (("low", 40), ("north", 33), ("south", 47)):
+                    self.road([[12, 72, z], [64, 72, z]], name=name)
+                self.road([[12, 77, 40], [64, 77, 40]], name="high")
+                for name in order + order:
+                    self.solve(name)
+                self.assertFalse(self.rails_on(("low",)))
 
     def test_height_conflict_and_high_pass(self):
         self.road([[16, 65, 40], [64, 65, 40]], name="west")
@@ -2643,7 +3581,8 @@ road_type narrow {
 
     def test_limits_and_missing_kit_role(self):
         self.road([[12, 80, 12], [25, 80, 12]])
-        self.assertIn("over low ground at stations 0 to 13", self.solve(stop=True))
+        self.assertIn("over low ground at stations 0 to 13", self.solve())
+        self.check_unclaimed("stations 0 to 13", 14 * 7)
         self.road([[12, 65, 12], [25, 65, 12]], width=9223372036854775807)
         self.assertIn("width", self.solve(stop=True))
         self.road([[12, 65, 12], [25, 65, 12]], extra='kit = "kits/short.aekit"')

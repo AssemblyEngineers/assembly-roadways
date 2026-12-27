@@ -702,7 +702,7 @@ final class RoadHistoryTest {
             RoadFiles.settings(0, 6, 8, 4),
             host,
             pins,
-            Map.of(),
+            null,
             writes,
             claims,
             List.of());
@@ -926,6 +926,7 @@ final class RoadHistoryTest {
             switch (method) {
               case "name" -> new Name("street");
               case "digest" -> digest(ownType);
+              case "has" -> false;
               default -> throw new AssertionError(method);
             });
   }

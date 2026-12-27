@@ -1,6 +1,7 @@
 package roadways.authoring;
 
 import earthworks.authoring.NaturalGround;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,8 +12,8 @@ import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
-import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.RoadDetail;
 import roadways.authoring.RoadDeck.Refusal;
 import roadways.authoring.RoadHistory.Survey;
 
@@ -22,6 +23,7 @@ final class RoadGround {
   private final RoadHistory history;
   private final NaturalGround natural;
   private final Map<Position, Survey> stations = new LinkedHashMap<>();
+  private final List<Integer> supports = new ArrayList<>();
   private final long maxFill;
   private final long maxCut;
   private long fill;
@@ -64,8 +66,6 @@ final class RoadGround {
       return;
     }
     List<Position> points = deck.stations();
-    int first = -1;
-    String reason = "";
     for (int i = 0; i < points.size(); i++) {
       if (job.cancelled()) {
         throw new IllegalArgumentException("The road solve was canceled.");
@@ -73,19 +73,109 @@ final class RoadGround {
       Position at = points.get(i);
       Survey found = history.survey(at).orElseGet(() -> ground(at, history::original));
       stations.put(at, found);
-      if (first < 0) {
-        reason = support(at, found);
-        if (!reason.isEmpty()) {
-          first = i;
-        }
-      } else if (!support(at, found).equals(reason)) {
-        throw hanging(deck, first, i - 1, reason);
+      int support = support(at, found);
+      supports.add(support);
+      if (support != 0) {
+        requireCarrierRoom(deck, i, support);
       }
       job.progress(i + 1L, points.size());
     }
-    if (first >= 0) {
-      throw hanging(deck, first, points.size() - 1, reason);
+  }
+
+  /// A peer can require a rail at a formerly occupied layer before its own solve. Its written
+  /// center uses the same first survey as the target, without adding a new station to this road.
+  int peerSupport(Position at) {
+    return support(at, history.survey(at).orElseGet(() -> ground(at, history::original)));
+  }
+
+  int support(int station) {
+    return supports.get(station);
+  }
+
+  /// Only the owned standing columns contribute pins and earthwork measurements.
+  List<RoadDeck.Column> standing(RoadDeck deck) {
+    if (deck == null) {
+      return List.of();
     }
+    return deck.ownedColumns().stream().filter(column -> support(column.station()) == 0).toList();
+  }
+
+  /// The finished check needs the reason for each occupied hanging base.
+  Map<Position, Integer> hanging(RoadDeck deck) {
+    var result = new LinkedHashMap<Position, Integer>();
+    if (deck != null) {
+      for (var column : deck.ownedColumns()) {
+        int support = support(column.station());
+        if (support != 0) {
+          result.put(column.at(), support);
+        }
+      }
+    }
+    return result;
+  }
+
+  /// Read back the survey and every station assignment, including columns surrendered to a peer.
+  void verify(RoadDeck deck, RoadDetail detail) {
+    if (deck == null) {
+      return;
+    }
+    if (detail.stations().size() != supports.size()
+        || detail.columns().size() != deck.columns().size()) {
+      throw new IllegalArgumentException("The saved road differs from the surveyed deck.");
+    }
+    for (int i = 0; i < supports.size(); i++) {
+      var saved = detail.stations().get(i);
+      var at = deck.stations().get(i);
+      if (!saved.at().equals(at)
+          || saved.ground() != stations.get(at).height()
+          || saved.support() != support(i)
+          || saved.carrier() != null) {
+        throw new IllegalArgumentException("The saved support differs at station " + i + ".");
+      }
+    }
+    var saved = detail.columns().iterator();
+    for (var column :
+        deck.columns().stream()
+            .sorted((a, b) -> RoadSolver.ORDER.compare(a.at(), b.at()))
+            .toList()) {
+      var actual = saved.next();
+      if (!actual.at().equals(column.at())
+          || actual.station() != column.station()
+          || !actual.winner().equals(deck.winner(column))) {
+        throw new IllegalArgumentException("The saved deck differs at " + column.at() + ".");
+      }
+    }
+  }
+
+  /// Report every maximal run even if another road wins all of its columns.
+  String spans() {
+    var summary = new StringBuilder();
+    int first = 0;
+    while (first < supports.size()) {
+      int support = support(first);
+      int end = first + 1;
+      while (end < supports.size() && support(end) == support) {
+        end++;
+      }
+      if (support != 0) {
+        String label =
+            end == first + 1 ? "station " + first : "stations " + first + " to " + (end - 1);
+        summary
+            .append(" Hangs ")
+            .append(reason(support))
+            .append(" at ")
+            .append(label)
+            .append(support == 3 ? ". Needs a tunnel." : ". Needs a bridge.");
+      }
+      first = end;
+    }
+    return summary
+        .append(" Maximum fill ")
+        .append(maxFill)
+        .append(" blocks. Maximum cut ")
+        .append(maxCut)
+        .append(" blocks.")
+        .toString();
   }
 
   /// Every junction column stands, including the corners outside the original road bands. Survey
@@ -98,15 +188,15 @@ final class RoadGround {
       }
       Position at = column.at();
       Survey found = history.survey(at).orElseGet(() -> ground(at, history::original));
-      String reason = support(at, found);
-      if (!reason.isEmpty()) {
+      int support = support(at, found);
+      if (support != 0) {
         throw JunctionOutline.stop(
             name,
             at,
             "Junction "
                 + name.text()
                 + " would hang "
-                + reason
+                + reason(support)
                 + " at "
                 + at
                 + ". Move the meeting or change its standing limits.");
@@ -149,65 +239,59 @@ final class RoadGround {
     }
   }
 
-  private String support(Position at, Survey found) {
+  private int support(Position at, Survey found) {
     if (found.water()) {
-      return "over water";
+      return 2;
     }
     if (found.height() == Integer.MIN_VALUE || at.y() - found.height() > maxFill) {
-      return "over low ground";
+      return 1;
     }
-    if (found.height() - at.y() > maxCut) {
-      return "through high ground";
-    }
-    return "";
+    return found.height() - at.y() > maxCut ? 3 : 0;
   }
 
-  private Refusal hanging(RoadDeck deck, int first, int last, String reason) {
-    List<Position> points = deck.stations();
-    Position min = points.get(first);
-    Position max = min;
-    for (int i = first + 1; i <= last; i++) {
-      Position at = points.get(i);
-      min =
-          new Position(
-              Math.min(min.x(), at.x()), Math.min(min.y(), at.y()), Math.min(min.z(), at.z()));
-      max =
-          new Position(
-              Math.max(max.x(), at.x()), Math.max(max.y(), at.y()), Math.max(max.z(), at.z()));
-    }
-    for (int i = first; i <= last; i++) {
-      var end = deck.taperedEnd(i);
-      if (end.isPresent()) {
-        var point = end.orElseThrow();
-        int corner = point.equals(deck.corners().getFirst()) ? 0 : deck.corners().size() - 1;
-        return new Refusal(
-            new StopSubject(deck.name(), new Name("line"), corner),
-            new Box(min, max),
-            "Road "
-                + deck.name().text()
-                + " hangs "
-                + reason
-                + " at station "
-                + i
-                + " inside its taper. Move the "
-                + (corner == 0 ? "first" : "last")
-                + " end at "
-                + point
-                + " so the taper stands on the ground.");
-      }
-    }
+  private static String reason(int support) {
+    return switch (support) {
+      case 1 -> "over low ground";
+      case 2 -> "over water";
+      case 3 -> "through high ground";
+      default -> throw new IllegalArgumentException("Expected a hanging station.");
+    };
+  }
 
-    String stretch = first == last ? "station " + first : "stations " + first + " to " + last;
-    return new Refusal(
-        subject(),
-        new Box(min, max),
-        "Road "
-            + problem.element().name().text()
-            + " hangs "
-            + reason
-            + " at "
-            + stretch
-            + ". Change the line or its standing limits.");
+  /// A tapered approach must stand. The bridge limit applies to the full written deck.
+  private void requireCarrierRoom(RoadDeck deck, int station, int support) {
+    Position at = deck.stations().get(station);
+    var end = deck.taperedEnd(station);
+    if (end.isPresent()) {
+      var point = end.orElseThrow();
+      int corner = point.equals(deck.corners().getFirst()) ? 0 : deck.corners().size() - 1;
+      throw new Refusal(
+          new StopSubject(deck.name(), new Name("line"), corner),
+          at,
+          "Road "
+              + deck.name().text()
+              + " hangs "
+              + reason(support)
+              + " at station "
+              + station
+              + " inside its taper. Move the "
+              + (corner == 0 ? "first" : "last")
+              + " end at "
+              + point
+              + " so the taper stands on the ground.");
+    }
+    if (support != 3 && deck.width() > 33) {
+      throw new Refusal(
+          new StopSubject(deck.name(), new Name("width")),
+          at,
+          "A bridge can carry at most 33 blocks. Road "
+              + deck.name().text()
+              + " is "
+              + deck.width()
+              + " blocks wide at station "
+              + station
+              + ". Narrow the road or move the line onto standing ground.");
+    }
   }
 
   /// Look past vegetation and built blocks. The road cannot use water as a bearing layer.
@@ -233,9 +317,5 @@ final class RoadGround {
       }
     }
     return new Survey(Integer.MIN_VALUE, water);
-  }
-
-  private StopSubject subject() {
-    return new StopSubject(problem.element().name(), new Name("line"));
   }
 }

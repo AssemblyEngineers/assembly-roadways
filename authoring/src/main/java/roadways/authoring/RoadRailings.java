@@ -1,0 +1,280 @@
+package roadways.authoring;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.assemblyengine.authoring.api.Problem;
+import org.assemblyengine.authoring.api.StopSubject;
+import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.lowering.Part;
+import org.assemblyengine.extension.api.space.Position;
+import roadways.RoadForms;
+import roadways.authoring.RoadDeck.Column;
+import roadways.authoring.RoadDeck.Refusal;
+import roadways.authoring.RoadDeck.Use;
+import urban_infrastructure.Solved;
+
+/// Paint the two outside offset walks, leaving shared edges and approaches open.
+final class RoadRailings {
+  private static final Name RAILING = new Name("railing");
+  private static final Name TUNNEL = new Name("tunnel_railings");
+
+  private RoadRailings() {}
+
+  /// The railing occupies a distinct body layer above the painted surface, including its step.
+  static Map<Position, Part> paint(
+      Problem problem, Element type, RoadMeetings meetings, RoadGround ground) {
+    var deck = meetings.deck();
+    var result = new LinkedHashMap<Position, Part>();
+    if (deck == null) {
+      return result;
+    }
+    var name = type.has(RAILING) ? type.name(RAILING) : RAILING;
+    var kit = problem.element().kitOrDefault(RoadSurface.KIT);
+    boolean tunnels = type.has(TUNNEL) && type.choice(TUNNEL) == 1;
+    if (deck.ownedColumns().stream()
+        .noneMatch(c -> needsRail(ground.support(c.station()), tunnels))) {
+      return result;
+    }
+    var geometry = new Rim(deck, meetings.winningFaces());
+    for (var column : deck.ownedColumns()) {
+      if (!needsRail(ground.support(column.station()), tunnels) || !geometry.rails(column)) {
+        continue;
+      }
+      requireRoom(deck, column);
+      var at = above(column);
+      if (at.y() > problem.bounds().max().y() || at.y() > Solved.MAX_HEIGHT) {
+        throw new Refusal(
+            new StopSubject(deck.name(), new Name("line")),
+            at,
+            "The railing leaves the site here. Lower the road or its raised strip.");
+      }
+      result.put(at, Part.of(RoadForms.role(3), name.text(), kit.role(name)));
+    }
+    if (!result.isEmpty() && deck.strips().stream().noneMatch(strip -> strip.use() == Use.DRIVE)) {
+      requireWalk(deck, result.keySet());
+    }
+    return result;
+  }
+
+  /// Confirm a successor's upper layer from its exact winning base, offset walk and first survey.
+  /// The earlier keeper retains the claim. Only the successor resolves kit paint.
+  static void reservePeers(
+      RoadMeetings meetings,
+      Map<Name, Element> types,
+      RoadHistory history,
+      Set<Position> relevant,
+      Map<Position, Name> coverage) {
+    if (relevant.isEmpty()) {
+      return;
+    }
+    Map<Position, List<RoadMeetings.Face>> winners = null;
+    RoadGround ground = null;
+    for (var peer : meetings.others()) {
+      var type = types.get(peer.name());
+      if (type == null) {
+        continue;
+      }
+      boolean tunnels = type.has(TUNNEL) && type.choice(TUNNEL) == 1;
+      Rim geometry = null;
+      var support = new HashMap<Position, Integer>();
+      for (var column : peer.columns()) {
+        var at = above(column);
+        if (!relevant.contains(at)
+            || coverage.containsKey(at)
+            || !peer.name().equals(coverage.get(column.at()))) {
+          continue;
+        }
+        if (winners == null) {
+          winners = meetings.winningFaces();
+          ground = history.peerGround();
+        }
+        if (geometry == null) {
+          geometry = new Rim(peer, winners);
+        }
+        if (geometry.rails(column)) {
+          var center = peer.stations().get(column.station());
+          int code = support.computeIfAbsent(center, ground::peerSupport);
+          if (needsRail(code, tunnels)) {
+            requireRoom(peer, column);
+            coverage.put(at, peer.name());
+          }
+        }
+      }
+    }
+  }
+
+  private static boolean needsRail(int support, boolean tunnels) {
+    return support != 0 && (support != 3 || tunnels);
+  }
+
+  private static Position above(Column column) {
+    return new Position(column.at().x(), column.top() + 1, column.at().z());
+  }
+
+  /// Consecutive walk strips share a route. A median separates routes, even when the open cells of
+  /// one group alone could reach both terminals.
+  private static void requireWalk(RoadDeck deck, Set<Position> rails) {
+    var groups = new HashMap<Name, Map<Position, Column>>();
+    var routes = new ArrayList<Map<Position, Column>>();
+    Map<Position, Column> route = null;
+    for (var strip : deck.strips()) {
+      if (strip.use() != Use.WALK) {
+        route = null;
+        continue;
+      }
+      if (route == null) {
+        route = new LinkedHashMap<>();
+        routes.add(route);
+      }
+      groups.put(strip.name(), route);
+    }
+    for (var column : deck.columns()) {
+      var open = groups.get(column.strip().name());
+      if (open != null && !rails.contains(above(column))) {
+        open.put(GroundWire.column(column.at()), column);
+      }
+    }
+    var terminals = deck.terminals();
+    for (var open : routes) {
+      if (!reachesEnd(open, terminals)) {
+        throw new Refusal(
+            new StopSubject(deck.name(), new Name("width")),
+            deck.stations().getFirst(),
+            "The railings leave no continuous walking route. Widen the path or straighten its line.");
+      }
+    }
+  }
+
+  /// Follow only shared faces at reachable heights from the group's open starting cells.
+  private static boolean reachesEnd(Map<Position, Column> open, RoadLine.Terminals terminals) {
+    var queue = new ArrayDeque<Position>();
+    for (var entry : open.entrySet()) {
+      if (terminals.start().contains(entry.getKey())) {
+        queue.add(entry.getKey());
+      }
+    }
+    while (!queue.isEmpty()) {
+      var at = queue.remove();
+      var here = open.remove(at);
+      if (here == null) {
+        continue;
+      }
+      if (terminals.finish().contains(at)) {
+        return true;
+      }
+      for (var next : RoadLanes.neighbors(at)) {
+        var beside = open.get(next);
+        if (beside != null && Math.abs(here.top() - beside.top()) <= 1) {
+          queue.add(next);
+        }
+      }
+    }
+    return false;
+  }
+
+  /// A railing cannot occupy a drive or leave a deck too narrow for travel.
+  private static void requireRoom(RoadDeck deck, Column column) {
+    if (deck.width() < 3 || column.strip().use() == Use.DRIVE) {
+      throw new Refusal(
+          new StopSubject(deck.name(), new Name("width")),
+          column.at(),
+          "Road "
+              + deck.name().text()
+              + " has no room for both railings and travel. "
+              + "Widen the road and leave a strip on each side of the travel surface.");
+    }
+  }
+
+  /// Local footprint and the walked rims. The cap direction comes from the terminal written leg,
+  /// never from a coincident offset one cell behind a diagonal step.
+  private static final class Rim {
+    private final RoadDeck deck;
+    private final Map<Position, List<RoadMeetings.Face>> winners;
+    private final Map<Position, Column> footprint = new HashMap<>();
+    private final Set<Position> rim = new HashSet<>();
+    private final Set<Position> shared = new HashSet<>();
+    private final Set<Position> openings = new HashSet<>();
+    private final Set<Position> exposed = new HashSet<>();
+
+    Rim(RoadDeck deck, Map<Position, List<RoadMeetings.Face>> winners) {
+      this.deck = deck;
+      this.winners = winners;
+      for (var column : deck.columns()) {
+        footprint.put(GroundWire.column(column.at()), column);
+      }
+      for (long offset : List.of(-deck.width() / 2, deck.width() / 2)) {
+        var walk = deck.rim(offset);
+        for (var at : walk) {
+          if (!rim.add(at)) {
+            shared.add(at);
+          }
+          var column = footprint.get(at);
+          if (column != null) {
+            sides(column, at, walk);
+          }
+        }
+      }
+    }
+
+    /// A diagonal rim alternates an exposed face and the cell immediately behind it. A rim buried
+    /// in a second pass of this road has no exposed neighbor to guard.
+    boolean rails(Column column) {
+      var at = GroundWire.column(column.at());
+      if (!rim.contains(at)) {
+        return false;
+      }
+      // On a one-column deck both rims coincide. An opening on one face cannot
+      // remove the need to guard its opposite face.
+      if (exposed.contains(at) && (deck.width() == 1 || !openings.contains(at))) {
+        return true;
+      }
+      if (openings.contains(at)) {
+        return false;
+      }
+      if (column.strip().use() == Use.DRIVE || shared.contains(at)) {
+        return false;
+      }
+      boolean outside = false;
+      for (var neighbor : RoadLanes.neighbors(at)) {
+        if (openings.contains(neighbor)) {
+          return false;
+        }
+        outside |= rim.contains(neighbor) && exposed.contains(neighbor);
+      }
+      return outside;
+    }
+
+    private void sides(Column column, Position at, List<Position> walk) {
+      for (var side : RoadLanes.neighbors(at)) {
+        if (footprint.containsKey(side) || endFace(at, side, walk)) {
+          continue;
+        }
+        var faces = winners.get(side);
+        if (faces != null && faces.stream().anyMatch(face -> face.meets(column))) {
+          openings.add(at);
+        } else {
+          exposed.add(at);
+        }
+      }
+    }
+
+    private boolean endFace(Position at, Position side, List<Position> walk) {
+      var corners = deck.corners();
+      return at.equals(walk.getFirst()) && pointsOut(at, side, corners.getFirst(), corners.get(1))
+          || at.equals(walk.getLast())
+              && pointsOut(at, side, corners.getLast(), corners.get(corners.size() - 2));
+    }
+
+    private static boolean pointsOut(Position at, Position side, Position end, Position next) {
+      return (side.x() - at.x()) * (end.x() - next.x()) + (side.z() - at.z()) * (end.z() - next.z())
+          > 0;
+    }
+  }
+}
