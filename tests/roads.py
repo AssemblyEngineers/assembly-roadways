@@ -1977,6 +1977,16 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
                 self.assertTrue(all(row[3] == "west" for _, row in columns(self.payloads("west")[0])))
                 self.assertIn(message, self.solve("east", stop=True))
 
+    def test_a_climbing_return_stops_only_its_own_road(self):
+        (self.site / "turn.ae").write_text(
+            "road_type turn { max_grade = 1/6 strips = [{ name = run use = drive paint = asphalt }] }\n")
+        self.road([[12, 65, 8], [40, 65, 8]], name="west")
+        self.road([[50, 65, 50], [54, 65, 50], [54, 66, 56], [50, 66, 56]], 7, "turn", name="east")
+
+        self.assertIn("at [50, 53], at heights 65 and 66", self.solve("east", stop=True))
+        self.solve("west")
+        self.assertTrue(all(row[3] == "west" for _, row in columns(self.payloads("west")[0])))
+
     def test_a_distant_road_that_follows_a_named_plan_stops_only_itself(self):
         (self.site / "valley.ae").write_text("""
 interchange_type one_exit {

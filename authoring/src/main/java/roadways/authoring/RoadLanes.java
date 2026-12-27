@@ -124,13 +124,15 @@ final class RoadLanes {
     var walk = line.stations().stream().map(cell -> cell.at()).toList();
     var radii = line.path().radii();
     var stations = new int[corners.size()];
+    var bends = new ArrayList<Integer>();
     for (int i = 1; i < corners.size(); i++) {
       var before = corners.get(i - 1);
       var at = corners.get(i);
-      if (i + 1 < corners.size()
-          && radii.get(i) < smallest
-          && turns(before, at, corners.get(i + 1))) {
-        return false;
+      if (i + 1 < corners.size() && turns(before, at, corners.get(i + 1))) {
+        if (radii.get(i) < smallest) {
+          return false;
+        }
+        bends.add(i);
       }
       stations[i] =
           i + 1 == corners.size()
@@ -150,6 +152,10 @@ final class RoadLanes {
     var deck = SteppedHeights.Deck.nearest(walk, cells);
     var heights = SteppedHeights.place(walk, corners, stations, List.of(deck), 1);
     if (heights == null || !consistentReturns(walk, heights)) {
+      return false;
+    }
+    long width = road.integer(new Name("width"));
+    if (!CheckedReturns.agree(line.path(), width, bends, walk, stations, heights)) {
       return false;
     }
     var nearest = SteppedHeights.stationsOf(walk, new ArrayList<>(band.keySet()));

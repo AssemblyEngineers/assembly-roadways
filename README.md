@@ -57,9 +57,9 @@ Leave at least one block below the lowest deck for its pin. For a road with
 road can still solve. If the check reports a missing readable deck, solve the
 named road and check the lines and types before planning.
 
-A tight climbing U can also stop a distant road with a missing deck message.
-The arms of the U can overlap at two heights even when the center line never
-crosses itself. Solve the named road first. Widen the bend or keep it level.
+The arms of a tight U can overlap at two heights even when the center line
+never crosses itself. The returning road stops at the shared column. Move
+the arms farther apart, narrow the road or keep the overlap level.
 
 To change width, continue one road from the other's endpoint along the same
 line in plan. The wider road narrows over its type's `taper` length, eight

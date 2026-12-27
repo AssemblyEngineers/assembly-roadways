@@ -4397,6 +4397,68 @@ class RoadCheckTest {
   }
 
   @Test
+  void aFoldedOffsetAtTwoHeightsMakesOnlyThatPeerUnreadable() {
+    omittedReturn(7, 66);
+    passes();
+  }
+
+  @Test
+  void aLevelReturnStillRequiresEvidenceEvenWhenItsArmsOverlap() {
+    omittedReturn(7, 65);
+    stopped("omits the deck of east", new Position(50, 65, 50), "line");
+  }
+
+  @Test
+  void aNarrowerClimbingReturnWithSeparatedArmsStillRequiresEvidence() {
+    omittedReturn(5, 66);
+    stopped("omits the deck of east", new Position(50, 65, 50), "line");
+  }
+
+  /// Leave out the entire peer deck, including any step, to exercise the independent election.
+  private void omittedReturn(int peerWidth, int finishHeight) {
+    omittedPeer(
+        peerWidth,
+        List.of(
+            new Position(50, 65, 50),
+            new Position(54, 65, 50),
+            new Position(54, finishHeight, 56),
+            new Position(50, finishHeight, 56)));
+  }
+
+  @Test
+  void neighboringRunsAtAClimbingBendStillRequireEvidence() {
+    omittedPeer(
+        7,
+        List.of(
+            new Position(50, 65, 50),
+            new Position(62, 66, 50),
+            new Position(62, 68, 62),
+            new Position(50, 69, 62)));
+    stopped("omits the deck of east", new Position(50, 65, 50), "line");
+  }
+
+  @Test
+  void separateOffsetWalksCanCrossAtDifferentHeightsWithoutACenterlineCrossing() {
+    omittedPeer(
+        7,
+        List.of(
+            new Position(40, 65, 40),
+            new Position(64, 65, 40),
+            new Position(64, 65, 70),
+            new Position(16, 66, 70),
+            new Position(16, 66, 46),
+            new Position(40, 66, 46)));
+    passes();
+  }
+
+  private void omittedPeer(int peerWidth, List<Position> line) {
+    bounds = new Box(BOUNDS.min(), new Position(95, 120, 95));
+    report("road");
+    peer("east", peerWidth, line, List.of(strip("run", 0, 0)), List.of());
+    peerDecks.clear();
+  }
+
+  @Test
   void aPeerWithAnImpossibleGradeOrTurnDoesNotJoin() {
     report("road");
     peer("steep", 0, 0, 0, List.of(new Position(2, 64, 6), new Position(2, 65, 8)));
