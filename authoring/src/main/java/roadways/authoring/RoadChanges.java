@@ -403,15 +403,7 @@ final class RoadChanges {
     var above = new Position(at.x(), at.y() + 1, at.z());
     String half = clear.predecessor().property("half", "");
     if (half.equals("lower") && targets.containsKey(above)) {
-      throw stop(
-          at,
-          "The "
-              + kind
-              + " covers only the top of "
-              + clear.predecessor().block()
-              + " at "
-              + Refusal.coordinates(above)
-              + ". Raise or lower the line.");
+      throw coversOnlyTop(clear, above);
     }
     boolean pair =
         half.equals("lower")
@@ -878,6 +870,20 @@ final class RoadChanges {
         && history.original(at).equals(AIR)
         && history.returnedSoil(at, witness, ground)
         && dryPlacement(at);
+  }
+
+  private Refusal coversOnlyTop(VegetationClearing.Clear lower, Position upper) {
+    return stop(
+        lower.cell(),
+        "The "
+            + kind
+            + " covers only the top of "
+            + lower.predecessor().block()
+            + " at "
+            + Refusal.coordinates(upper)
+            + (kind.equals("road")
+                ? ". Raise or lower the line."
+                : ". Raise or lower the junction and its approaches to keep both halves together."));
   }
 
   private Refusal cannotReturn(Position at, BlockState plant) {
