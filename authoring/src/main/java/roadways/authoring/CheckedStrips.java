@@ -31,7 +31,7 @@ final class CheckedStrips {
     }
   }
 
-  record Mark(Rational fraction, long on, long off, String paint) {
+  record Mark(Name strip, Rational fraction, long on, long off, String paint) {
     /// Compare the exact fraction even for a denominator close to the largest integer.
     long offset(long width) {
       var numerator =
@@ -129,8 +129,9 @@ final class CheckedStrips {
             || fraction.numerator() > fraction.denominator()) {
           throw new IllegalArgumentException("Invalid marking");
         }
-        var mark = new Mark(fraction, on, off, record.name(PAINT).text());
-        result.computeIfAbsent(record.name(new Name("on_strip")), _ -> new ArrayList<>()).add(mark);
+        var strip = record.name(new Name("on_strip"));
+        var mark = new Mark(strip, fraction, on, off, record.name(PAINT).text());
+        result.computeIfAbsent(strip, _ -> new ArrayList<>()).add(mark);
       }
     }
     return result;

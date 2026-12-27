@@ -66,6 +66,22 @@ final class RoadSurfaceTest {
   }
 
   @Test
+  void anOffsetCannotSupplyPaintAtAnotherOffsetsSharedEndpoint() {
+    var type = painted(mark(DASH, new Rational(2, 3), 3, 3), mark(DASH, new Rational(5, 6), 3, 3));
+    var line = List.of(new Position(0, 64, 0), new Position(15, 64, 15));
+    var expected = new HashSet<Position>();
+    for (int n = 0; n <= 15; n++) {
+      if ((int) (n * Math.sqrt(2)) % 6 < 3) {
+        expected.add(new Position(n - 1, 66, n + 1));
+        if (n < 15) {
+          expected.add(new Position(n - 1, 66, n + 2));
+        }
+      }
+    }
+    assertStripe(RoadMembers.road(7, line), type, expected);
+  }
+
+  @Test
   void shallowerAndSteeperSlopesCarryBothFaceAndDiagonalLengths() {
     var type = painted(mark(DASH, new Rational(1, 2), 3, 3));
     for (boolean steep : List.of(false, true)) {

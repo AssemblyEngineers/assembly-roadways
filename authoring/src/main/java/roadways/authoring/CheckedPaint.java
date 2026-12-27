@@ -19,6 +19,15 @@ final class CheckedPaint {
 
   private final Map<Position, List<CheckedStrips.Mark>> candidates = new HashMap<>();
   private final Map<Long, Set<Position>> offsets = new LinkedHashMap<>();
+  private final Map<Position, Long> sampled = new HashMap<>();
+  private final Map<Position, Elbow> elbows = new LinkedHashMap<>();
+  private final boolean tapered;
+
+  private record Elbow(Position first, Position last, long offset, int phase) {}
+
+  CheckedPaint(boolean tapered) {
+    this.tapered = tapered;
+  }
 
   /// Remember all candidate roles, including the earlier ones a later dash may expose.
   void offer(Path.BandCell cell, CheckedStrips.Section section) {
@@ -43,10 +52,46 @@ final class CheckedPaint {
     for (var entry : offsets.entrySet()) {
       long offset = entry.getKey();
       var corners = offset == 0 ? corners(path) : Set.<Position>of();
-      var trace = new Trace(entry.getValue(), corners, kept);
+      var trace = new Trace(offset, entry.getValue(), corners, kept);
       path.visit(offset, trace::visit);
       trace.finish();
     }
+    for (var entry : elbows.entrySet()) {
+      var at = entry.getKey();
+      var elbow = entry.getValue();
+      if (kept.containsKey(at) && !sampled.containsKey(at)) {
+        for (var mark : candidates.get(at)) {
+          if (mark.active(elbow.phase()) && connects(at, elbow, mark)) {
+            kept.put(at, kept.get(at).marked(mark.paint()));
+          }
+        }
+      }
+    }
+  }
+
+  /// The earlier and later ends belong to the same walk. Only a matching marking that moves to a
+  /// distinct walk can require the middle cell. A diagonal neighbor also connects.
+  private boolean connects(Position at, Elbow elbow, CheckedStrips.Mark mark) {
+    boolean first = includes(elbow.first(), mark);
+    if (first == includes(elbow.last(), mark)) {
+      return false;
+    }
+    Position end = first ? elbow.first() : elbow.last();
+    for (long x = at.x() - 1; x <= at.x() + 1; x++) {
+      for (long z = at.z() - 1; z <= at.z() + 1; z++) {
+        var neighbor = new Position(x, 0, z);
+        if (includes(neighbor, mark)
+            && Math.max(Math.abs(x - end.x()), Math.abs(z - end.z())) > 1
+            && sampled.get(neighbor) != elbow.offset()) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private boolean includes(Position at, CheckedStrips.Mark mark) {
+    return sampled.containsKey(at) && candidates.get(at).contains(mark);
   }
 
   /// A collinear grade point is still part of the same straight stripe.
@@ -68,16 +113,21 @@ final class CheckedPaint {
   /// Delay each elbow by one cell. The next arrival either completes the diagonal or leaves the
   /// pending cell on the stripe. Count the two kinds of steps separately until sampling paint.
   private final class Trace {
+    private final long offset;
     private final Set<Position> band;
     private final Set<Position> corners;
     private final Map<Position, RoadLanes.Strip> kept;
-    private final Set<Position> visited = new HashSet<>();
     private Position previous;
     private Position pending;
     private int faces;
     private int diagonals;
 
-    Trace(Set<Position> band, Set<Position> corners, Map<Position, RoadLanes.Strip> kept) {
+    Trace(
+        long offset,
+        Set<Position> band,
+        Set<Position> corners,
+        Map<Position, RoadLanes.Strip> kept) {
+      this.offset = offset;
       this.band = band;
       this.corners = corners;
       this.kept = kept;
@@ -95,6 +145,13 @@ final class CheckedPaint {
           && !corners.contains(pending)
           && previous.x() != at.x()
           && previous.z() != at.z()) {
+        if (tapered
+            && band.contains(previous)
+            && band.contains(pending)
+            && candidates.containsKey(pending)) {
+          int phase = faces + (int) ((diagonals * ROOT + ROOT / 2) / SCALE);
+          elbows.putIfAbsent(pending, new Elbow(previous, at, offset, phase));
+        }
         diagonals++;
         sample(at);
         pending = null;
@@ -115,9 +172,12 @@ final class CheckedPaint {
 
     private void sample(Position at) {
       previous = at;
+      if (!band.contains(at)) {
+        return;
+      }
       var marks = candidates.get(at);
       var strip = kept.get(at);
-      if (marks == null || strip == null || !visited.add(at)) {
+      if (marks == null || strip == null || sampled.putIfAbsent(at, offset) != null) {
         return;
       }
       int phase = faces + (int) (diagonals * ROOT / SCALE);

@@ -307,7 +307,7 @@ final class RoadBand {
     var stations = SteppedHeights.stationsOf(walk, band.stream().map(Path.BandCell::at).toList());
     var sections = new CheckedStrips.Section[walk.size()];
     var outside = new LinkedHashMap<Position, RoadLanes.Strip>();
-    var paint = new CheckedPaint();
+    var paint = new CheckedPaint(tapered());
     for (int i = 0; i < band.size(); i++) {
       var cell = band.get(i);
       int station = stations[i];

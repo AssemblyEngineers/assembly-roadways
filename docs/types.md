@@ -240,6 +240,12 @@ the centerline. Otherwise take one face step. Only the sampled columns receive p
 At a taper use the current strip's fraction and the full walk of its selected offset.
 Columns added to close notches and holes between walks carry the strip's own paint.
 
+When a marking changes offsets, a skipped stair elbow may connect the two walks.
+Keep it if exactly one diagonal endpoint belongs to the marking and a sample of
+that marking on another offset touches the elbow but cannot touch that endpoint.
+Count corner contact as touching. Use the midpoint of the diagonal for the elbow's
+distance. Apply the usual pattern and crossing rules there too.
+
 Count one block per face step and 1.414213562373 blocks per diagonal. Take the whole
 part of the cumulative distance at each sample and divide it by `on + off`. Paint
 when the remainder is less than `on`. A three-on, three-off stripe at 45 degrees
@@ -403,7 +409,7 @@ Two boundaries mirror each other when their offsets add to 1 at the joint
 and also at full width. On a tie, round both boundaries of such a pair toward
 the centerline. All other ties go to the right.
 Omit zero-width strips. Markings use the current strip width and first offset,
-with the pattern still counting from the road's first station. A marking at
+with the pattern measured from the start of the selected offset walk. A marking at
 `1/2` stays on the road's centerline when its strip is centered at both ends.
 
 A drive strip that narrows away still needs a route to the continuing lanes

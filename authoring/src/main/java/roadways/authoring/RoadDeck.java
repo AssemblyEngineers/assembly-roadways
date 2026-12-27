@@ -188,6 +188,11 @@ public final class RoadDeck {
     return taper;
   }
 
+  /// Whether a continuation changes the strip layout at either end of the road.
+  boolean tapered() {
+    return profiles.startLength() > 0 || profiles.finishLength() > 0;
+  }
+
   /// The end of the road to move if this station must hang. The full-width station immediately
   /// beyond each taper is free to take a carrier.
   Optional<Position> taperedEnd(int station) {

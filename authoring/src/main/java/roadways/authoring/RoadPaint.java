@@ -16,19 +16,23 @@ final class RoadPaint {
   private static final long DIAGONAL = 1_414_213_562_373L;
 
   /// Keep the original offset with the distance. A restored notch may have a different offset.
-  record Sample(long offset, int distance) {}
+  record Sample(long offset, int distance, Position before, Position after) {
+    boolean elbow() {
+      return before != null;
+    }
+  }
 
   private RoadPaint() {}
 
   /// A band column can belong to a different offset than the one walking through it. Index only the
   /// requested offsets and measure them before tapering or suppressing crossings.
   static Map<Position, Sample> measure(RoadDeck deck, Set<Long> offsets) {
-    var columns = new HashMap<Long, Map<Position, Position>>();
+    var columns = new HashMap<Long, Set<Position>>();
     for (Column column : deck.fullColumns()) {
       if (offsets.contains(column.offset())) {
-        var band = columns.computeIfAbsent(column.offset(), _ -> new HashMap<>());
+        var band = columns.computeIfAbsent(column.offset(), _ -> new HashSet<>());
         Position at = column.at();
-        band.put(new Position(at.x(), 0, at.z()), at);
+        band.add(new Position(at.x(), 0, at.z()));
       }
     }
 
@@ -37,7 +41,7 @@ final class RoadPaint {
       var band = columns.get(offset);
       if (band != null) {
         var corners = offset == 0 ? sharpCorners(deck) : Set.<Position>of();
-        walk(deck.path().cells(offset), offset, band, corners, samples);
+        walk(deck.path().cells(offset), offset, band, corners, samples, deck.tapered());
       }
     }
     return samples;
@@ -59,25 +63,30 @@ final class RoadPaint {
   private static void walk(
       List<Path.Cell> path,
       long offset,
-      Map<Position, Position> band,
+      Set<Position> band,
       Set<Position> corners,
-      Map<Position, Sample> samples) {
+      Map<Position, Sample> samples,
+      boolean tapered) {
     int index = 0;
-    while (index < path.size() && !band.containsKey(path.get(index).at())) {
+    while (index < path.size() && !band.contains(path.get(index).at())) {
       index++;
     }
 
     long distance = 0;
     while (index < path.size()) {
       Position current = path.get(index).at();
-      Position column = band.get(current);
-      if (column != null) {
-        samples.putIfAbsent(column, new Sample(offset, (int) (distance / BLOCK)));
+      if (band.contains(current)) {
+        samples.putIfAbsent(current, new Sample(offset, (int) (distance / BLOCK), null, null));
       }
 
       if (index + 2 < path.size() && !corners.contains(path.get(index + 1).at())) {
         Position next = path.get(index + 2).at();
-        if (current.x() != next.x() && current.z() != next.z() && band.containsKey(next)) {
+        if (current.x() != next.x() && current.z() != next.z() && band.contains(next)) {
+          Position middle = path.get(index + 1).at();
+          if (tapered && band.contains(current) && band.contains(middle)) {
+            int midpoint = (int) ((distance + DIAGONAL / 2) / BLOCK);
+            samples.putIfAbsent(middle, new Sample(offset, midpoint, current, next));
+          }
           index += 2;
           distance += DIAGONAL;
           continue;

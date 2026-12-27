@@ -54,6 +54,7 @@ public final class RoadSurface {
   private final Position start;
   private final Name owner;
   private Map<Name, List<Mark>> marks;
+  private final Map<Position, Column> tapered = new HashMap<>();
 
   private RoadSurface(Element owner, RoadDeck deck, Position start) {
     this.deck = deck;
@@ -180,7 +181,7 @@ public final class RoadSurface {
         cells.add(cell(place, strip.paint()));
       }
       var top = new Position(at.x(), at.y() + strip.up(), at.z());
-      cells.add(cell(top, visible(column, samples.get(column.at()))));
+      cells.add(cell(top, visible(column, samples)));
       column.step().ifPresent(step -> cells.add(cell(step, deck.stepRole())));
     }
     return List.copyOf(cells);
@@ -195,6 +196,9 @@ public final class RoadSurface {
     var seen = new LinkedHashSet<Strip>();
     for (Column column : deck.columns()) {
       Strip strip = column.strip();
+      if (deck.tapered() && marks.containsKey(strip.name())) {
+        tapered.put(plan(column), column);
+      }
       if (seen.add(strip)) {
         for (Mark mark : marks.getOrDefault(strip.name(), List.of())) {
           offsets.add(mark.offset(strip));
@@ -205,17 +209,63 @@ public final class RoadSurface {
   }
 
   /// The last active marking wins. Suppress crossings only after measuring the complete stripe.
-  private Name visible(Column column, RoadPaint.Sample sample) {
+  private Name visible(Column column, Map<Position, RoadPaint.Sample> samples) {
     Name role = column.strip().paint();
+    var sample = samples.get(plan(column));
     if (sample == null || sample.offset() != column.offset() || deck.crossed(column)) {
       return role;
     }
     for (Mark mark : marks.getOrDefault(column.strip().name(), List.of())) {
-      if (column.offset() == mark.offset(column.strip()) && mark.covers(sample.distance())) {
+      if (column.offset() == mark.offset(column.strip())
+          && mark.covers(sample.distance())
+          && (!sample.elbow() || bridges(column, mark, sample, samples))) {
         role = mark.paint();
       }
     }
     return role;
+  }
+
+  private static Position plan(Column column) {
+    var at = column.at();
+    return new Position(at.x(), 0, at.z());
+  }
+
+  /// A moving marking can need the elbow when it leaves one of the diagonal endpoints behind.
+  private boolean bridges(
+      Column column, Mark mark, RoadPaint.Sample elbow, Map<Position, RoadPaint.Sample> samples) {
+    Name strip = column.strip().name();
+    boolean before = selected(elbow.before(), strip, mark, samples);
+    boolean after = selected(elbow.after(), strip, mark, samples);
+    if (before == after) {
+      return false;
+    }
+    Position end = before ? elbow.before() : elbow.after();
+    for (int dx = -1; dx <= 1; dx++) {
+      for (int dz = -1; dz <= 1; dz++) {
+        var other = new Position(column.at().x() + dx, 0, column.at().z() + dz);
+        if (!selected(other, strip, mark, samples)
+            || samples.get(other).offset() == elbow.offset()) {
+          continue;
+        }
+        if (Math.abs(other.x() - end.x()) > 1 || Math.abs(other.z() - end.z()) > 1) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /// Check the actual section at the adjacent sample, including any loss of the strip itself.
+  private boolean selected(
+      Position at, Name strip, Mark mark, Map<Position, RoadPaint.Sample> samples) {
+    var sample = samples.get(at);
+    var column = tapered.get(at);
+    return sample != null
+        && !sample.elbow()
+        && column != null
+        && column.strip().name().equals(strip)
+        && sample.offset() == column.offset()
+        && mark.offset(column.strip()) == column.offset();
   }
 
   private Cell cell(Position at, Name role) {
