@@ -430,7 +430,9 @@ If the capture shows snow on `snowy=false` grass or without support, move the
 line or correct the ground and capture it again. The game sets the snow mark
 when it places snow, so a return could change unmarked grass. A fresh layer on
 built paving can also stop the solve, even at the original thickness. Check the
-site and the ownership index before clearing it and capturing again.
+site and the ownership index before clearing it and capturing again. A raised
+walk that replaces snow needs known support in the capture. A lower snow layer
+must have all eight layers to support another.
 Snow on a bank above the deck can still block the lane even with a fitted cut.
 Adjust the line or height to leave the bank intact, or grade the bank separately
 and capture the result before solving the road.

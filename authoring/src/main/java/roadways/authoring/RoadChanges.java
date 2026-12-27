@@ -609,8 +609,8 @@ final class RoadChanges {
     }
   }
 
-  /// A raised walk or step can replace snow directly, bypassing the vegetation clear. A layer
-  /// already suspended in air is not a new falling block, so check its support explicitly.
+  /// A raised walk or step can replace snow directly, bypassing the vegetation clear. The lower
+  /// deck's builder cannot establish that a layer above it was part of the first ground.
   private void verifySnow(Position at, Write write) {
     var snow = write.predecessor();
     if (!snow.block().equals(RoadMaterials.SNOW) || snow.equals(write.target())) {
@@ -618,8 +618,10 @@ final class RoadChanges {
     }
     var below = new Position(at.x(), at.y() - 1, at.z());
     var soil = history.captured(below);
-    if (RoadCheck.air(soil)
-        || RoadCheck.openWater(soil)
+    if (!built.contains(at) && (!snow.equals(history.original(at)) || built.contains(below))) {
+      throw missingBuilder(at, snow);
+    }
+    if (!RoadMaterials.supportsSnow(soil)
         || (soil.block().equals("minecraft:grass_block")
                 || history.original(below).block().equals("minecraft:grass_block"))
             && !standingSnow(at, snow, below, soil)) {

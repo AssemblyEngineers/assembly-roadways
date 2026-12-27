@@ -2606,6 +2606,44 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.road([[12, 65, 12], [15, 65, 12]], 1, "std_path")
         self.assertIn("cannot give back minecraft:snow at (14, 65, 12)", self.solve(stop=True))
 
+    def test_path_refuses_snow_stacked_on_a_thin_layer(self):
+        original = self.capture()
+        put(original, (14, 64, 12), "dirt")
+        put(original, (14, 65, 12), "snow", layers="2")
+        put(original, (14, 66, 12), "snow", layers="3")
+        self.registry, self.snapshot = save_capture(self.site, self.snow_registry(), original)
+        self.road([[12, 66, 12], [15, 66, 12]], 1, "std_path")
+        self.assertIn("cannot give back minecraft:snow at (14, 66, 12)", self.solve(stop=True))
+
+    def test_sidewalk_holds_original_snow_over_bare_dirt(self):
+        original = self.capture()
+        put(original, (36, 64, 35), "dirt")
+        put(original, (36, 65, 35), "snow", layers="3")
+        self.registry, self.snapshot = save_capture(self.site, self.snow_registry(), original)
+        self.road([[16, 64, 40], [44, 64, 40]], 13, "std_street")
+        self.solve()
+        self.build(self.plan())
+        self.solve()
+        self.settled(["lane"])
+        self.road([], extra="remove = yes")
+        self.check_snow_return(original, [(36, 35)])
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
+    def test_sidewalk_cannot_take_later_snow_over_a_lane_built_on_dirt(self):
+        original = self.capture()
+        put(original, (36, 64, 35), "dirt")
+        self.registry, self.snapshot = save_capture(self.site, self.snow_registry(), original)
+        line = [[16, 64, 40], [44, 64, 40]]
+        self.road(line, 13)
+        self.solve()
+        self.build(self.plan())
+        self.solve()
+        capture = self.capture()
+        put(capture, (36, 65, 35), "snow", layers="3")
+        self.save(capture)
+        self.road(line, 13, "std_street")
+        self.assertIn("minecraft:snow at (36, 65, 35)", self.solve(stop=True))
+
     def test_a_fit_alone_cannot_clear_snow_above_a_bank(self):
         original = self.capture()
         put(original, (36, 64, 40), "dirt")

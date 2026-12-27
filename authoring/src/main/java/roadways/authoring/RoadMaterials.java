@@ -149,6 +149,22 @@ final class RoadMaterials {
     };
   }
 
+  /// Snow needs a full top face, with special support from leaves, honey and soul sand. Use known
+  /// vanilla ground here since a site can list a partial block as extra natural ground.
+  static boolean supportsSnow(BlockState below) {
+    var id = below.block();
+    return switch (id) {
+      case SNOW -> below.property("layers", "").equals("8");
+      case "minecraft:mud" -> false;
+      case "minecraft:snow_block", "minecraft:honey_block", "minecraft:soul_sand" -> true;
+      default ->
+          NaturalGround.rock().contains(id)
+              || NaturalGround.soil().contains(id)
+              || VanillaTraits.logs().contains(id)
+              || VanillaTraits.leaves().contains(id);
+    };
+  }
+
   /// A complete snow layer can be held with the grass the game marked beneath it. Keep the exact
   /// thickness in the guard and the claim, even when the layer fills the cell.
   static boolean snowOnGrass(NaturalGround ground, BlockState snow, BlockState below) {
