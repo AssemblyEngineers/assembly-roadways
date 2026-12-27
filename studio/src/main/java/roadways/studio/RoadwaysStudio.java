@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
 import org.assemblyengine.studio.api.Contributions;
+import org.assemblyengine.studio.api.Controls;
 import org.assemblyengine.studio.api.Registration;
 import org.assemblyengine.studio.api.StudioContext;
 import org.assemblyengine.studio.api.StudioModule;
@@ -27,6 +28,7 @@ public final class RoadwaysStudio implements StudioModule {
   private Registration question = () -> {};
   private Registration findings = () -> {};
   private JunctionQuestion draft;
+  private Controls.ReferenceList junctionRoads;
   private long revision;
   private boolean loading;
   private boolean reading;
@@ -192,7 +194,8 @@ public final class RoadwaysStudio implements StudioModule {
   private void askJunction() {
     if (junctionReason().isPresent()) return;
     closeQuestion();
-    var next = new JunctionQuestion(context, types, context.selection().current());
+    if (junctionRoads == null) junctionRoads = context.controls().referenceList("Roads");
+    var next = new JunctionQuestion(context, types, context.selection().current(), junctionRoads);
     draft = next;
     long opened = revision;
     question =
@@ -425,6 +428,7 @@ public final class RoadwaysStudio implements StudioModule {
     catalog.close();
     findings.close();
     closeQuestion();
+    junctionRoads = null;
     pictures.close();
     while (!registrations.isEmpty()) registrations.pop().close();
     if (context != null) context.publishSolveStatus(Optional.empty());

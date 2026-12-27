@@ -2,6 +2,7 @@ package roadways.studio;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import org.assemblyengine.studio.api.Controls.Coordinate;
@@ -44,26 +45,53 @@ record RoadLine(String name, List<Coordinate> points) {
     return new Coordinate(x, y, z);
   }
 
-  /// Intersect the first two polylines in plan, then keep only crossings on every other road. Count
-  /// a shared endpoint once, even when several segments end there. Leave overlaps, repeated
-  /// meetings and different deck heights to an explicit choice.
+  /// Narrow each segment of the first road against the remaining roads. A shared stretch can become
+  /// a single point when another road crosses it. Count shared endpoints only once.
   static Optional<Coordinate> crossing(List<RoadLine> roads) throws InterruptedException {
     if (roads.size() < 2) return Optional.empty();
-    var first = roads.getFirst().segments();
-    var second = roads.get(1).segments();
-    var others = roads.subList(2, roads.size()).stream().map(RoadLine::segments).toList();
+    var others = roads.subList(1, roads.size()).stream().map(RoadLine::segments).toList();
     Meeting meeting = null;
-    for (var a : first) {
+    for (var line : roads.getFirst().segments()) {
       if (Thread.interrupted()) throw new InterruptedException();
-      for (var b : second) {
-        if (a.overlaps(b)) return Optional.empty();
-        var candidate = a.crossing(b);
-        if (candidate == null || !onAll(candidate, others)) continue;
+      var points = new ArrayList<Meeting>();
+      var spans = intersect(line, others, points);
+      for (var span : spans) {
+        if (span.low != span.high) return Optional.empty();
+        points.add(line.at(span.low));
+      }
+      for (var candidate : points) {
+        if (!onAll(candidate, others)) continue;
         if (meeting != null && !meeting.samePlace(candidate)) return Optional.empty();
         meeting = candidate;
       }
     }
     return Optional.ofNullable(meeting).map(Meeting::rounded);
+  }
+
+  /// Keep isolated crossings for checking against all roads. Only collinear spans need further
+  /// clipping, since their points are still undetermined.
+  private static LinkedHashSet<Span> intersect(
+      Segment line, List<List<Segment>> roads, List<Meeting> points) throws InterruptedException {
+    var spans = new LinkedHashSet<Span>();
+    spans.add(line.span());
+    for (var road : roads) {
+      var remaining = new LinkedHashSet<Span>();
+      for (var span : spans) {
+        for (var segment : road) {
+          if (Thread.interrupted()) throw new InterruptedException();
+          if (span.collinear(segment)) {
+            var shared = span.clip(segment);
+            if (shared != null) remaining.add(shared);
+          } else {
+            var candidate = line.crossing(segment);
+            if (candidate != null && span.contains(candidate)) points.add(candidate);
+          }
+        }
+      }
+      spans = remaining;
+      if (spans.isEmpty()) break;
+    }
+    return spans;
   }
 
   private static boolean onAll(Meeting point, List<List<Segment>> roads) {
@@ -100,6 +128,28 @@ record RoadLine(String name, List<Coordinate> points) {
     return parts[1].signum() < 0 ? whole - 1 : whole;
   }
 
+  /// A collinear intersection retains its original segment for height interpolation. Use X as its
+  /// parameter unless it runs along Z. Clipping only selects existing integer endpoints.
+  private record Span(Segment line, long low, long high) {
+    boolean collinear(Segment other) {
+      return line.side(other.start) == 0 && line.side(other.end) == 0;
+    }
+
+    Span clip(Segment other) {
+      long start = line.axis(other.start);
+      long end = line.axis(other.end);
+      long first = Math.max(low, Math.min(start, end));
+      long last = Math.min(high, Math.max(start, end));
+      return first <= last ? new Span(line, first, last) : null;
+    }
+
+    boolean contains(Meeting point) {
+      var value = line.dx() == 0 ? point.z : point.x;
+      return value.compareTo(point.scale.multiply(BigInteger.valueOf(low))) >= 0
+          && value.compareTo(point.scale.multiply(BigInteger.valueOf(high))) <= 0;
+    }
+  }
+
   /// The coordinate limits bound every determinant to less than 2^54.
   private record Segment(Coordinate start, Coordinate end) {
     long dx() {
@@ -114,15 +164,20 @@ record RoadLine(String name, List<Coordinate> points) {
       return dx() * (point.z() - start.z()) - dz() * (point.x() - start.x());
     }
 
-    boolean overlaps(Segment other) {
-      return side(other.start) == 0
-          && side(other.end) == 0
-          && (overlap(start.x(), end.x(), other.start.x(), other.end.x())
-              || overlap(start.z(), end.z(), other.start.z(), other.end.z()));
+    long axis(Coordinate point) {
+      return dx() == 0 ? point.z() : point.x();
     }
 
-    private static boolean overlap(long a, long b, long c, long d) {
-      return Math.max(Math.min(a, b), Math.min(c, d)) < Math.min(Math.max(a, b), Math.max(c, d));
+    Span span() {
+      long a = axis(start);
+      long b = axis(end);
+      return new Span(this, Math.min(a, b), Math.max(a, b));
+    }
+
+    Meeting at(long axis) {
+      var distance = BigInteger.valueOf(Math.abs(axis - axis(start)));
+      var scale = BigInteger.valueOf(Math.abs(axis(end) - axis(start)));
+      return at(distance, scale);
     }
 
     /// Test the exact point against this segment and interpolate the height along its nonzero axis.
@@ -143,10 +198,7 @@ record RoadLine(String name, List<Coordinate> points) {
 
     Meeting crossing(Segment other) {
       long determinant = dx() * other.dz() - dz() * other.dx();
-      if (determinant == 0) {
-        if (start.equals(other.start) || start.equals(other.end)) return endpoint(start);
-        return end.equals(other.start) || end.equals(other.end) ? endpoint(end) : null;
-      }
+      if (determinant == 0) return null;
       long direction = Long.signum(determinant);
       long along = direction * other.side(start);
       long across = -direction * side(other.start);
@@ -155,18 +207,16 @@ record RoadLine(String name, List<Coordinate> points) {
 
       var denominator = BigInteger.valueOf(scale);
       var distance = BigInteger.valueOf(along);
-      long y = height(distance, denominator);
-      if (y != other.height(BigInteger.valueOf(across), denominator)) return null;
+      var meeting = at(distance, denominator);
+      return meeting.y == other.height(BigInteger.valueOf(across), denominator) ? meeting : null;
+    }
+
+    private Meeting at(BigInteger distance, BigInteger denominator) {
       return new Meeting(
           interpolate(start.x(), dx(), distance, denominator),
           interpolate(start.z(), dz(), distance, denominator),
           denominator,
-          y);
-    }
-
-    private static Meeting endpoint(Coordinate point) {
-      return new Meeting(
-          BigInteger.valueOf(point.x()), BigInteger.valueOf(point.z()), BigInteger.ONE, point.y());
+          height(distance, denominator));
     }
 
     private long height(BigInteger distance, BigInteger scale) {

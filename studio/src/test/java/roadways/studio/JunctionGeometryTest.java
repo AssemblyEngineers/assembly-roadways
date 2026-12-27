@@ -55,6 +55,30 @@ class JunctionGeometryTest {
   }
 
   @Test
+  void narrowsAnOverlapToTheOnlyMeetingInEveryRoadOrder() throws Exception {
+    var west = line("west", "[-20, 65, 0], [1, 65, 0]");
+    var east = line("east", "[-1, 65, 0], [20, 65, 0]");
+    var north = line("north", "[0, 65, -20], [0, 65, 0]");
+    var expected = Optional.of(new Coordinate(0, 65, 0));
+    for (var roads :
+        List.of(
+            List.of(west, east, north),
+            List.of(west, north, east),
+            List.of(east, west, north),
+            List.of(east, north, west),
+            List.of(north, west, east),
+            List.of(north, east, west))) {
+      assertEquals(expected, RoadLine.crossing(roads));
+    }
+    assertTrue(RoadLine.crossing(List.of(west, east)).isEmpty());
+    var shared = line("shared", "[0, 65, 0], [10, 65, 0]");
+    assertTrue(RoadLine.crossing(List.of(west, east, shared)).isEmpty());
+    var end = line("end", "[1, 65, 0], [10, 65, 0]");
+    assertEquals(
+        Optional.of(new Coordinate(1, 65, 0)), RoadLine.crossing(List.of(west, east, end)));
+  }
+
+  @Test
   void keepsDistinctCrossingsInTheSameBlockAmbiguous() throws Exception {
     var west = line("west", "[-10, 5, 0], [10, 5, 0]");
     var bend = line("bend", "[-1, 5, -4], [0, 5, 1], [1, 5, -4]");

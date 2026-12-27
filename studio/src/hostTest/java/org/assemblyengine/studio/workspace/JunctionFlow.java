@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.event.FocusEvent;
 import java.awt.event.MouseEvent;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
@@ -28,11 +29,12 @@ final class JunctionFlow {
   private final boolean keyboard;
   private final Path design;
   private final Path solved;
+  private static final Path JUNCTION_FILE = Path.of("junction_1.ae");
 
   JunctionFlow(RoadWindow window, boolean keyboard) {
     this.window = window;
     this.keyboard = keyboard;
-    design = window.site.resolve("junction_1.ae");
+    design = window.site.resolve(JUNCTION_FILE);
     solved = window.site.resolve("data/solved/junction_1.solved");
   }
 
@@ -120,13 +122,57 @@ final class JunctionFlow {
     return names;
   }
 
+  /// Use Studio's focus-loss path for a zero and for numbers that were previously inferred.
+  void manualPlace() throws Exception {
+    question("Junction", "junction");
+    SwingUtilities.invokeAndWait(() -> {
+      var list = find(window.question, ReferenceList.class, item -> true);
+      RoadReferences.choose(list, "west", false);
+    });
+    choose("std_signals");
+    SwingUtilities.invokeAndWait(() -> {
+      enterPoint("0", "65", "20");
+      var list = find(window.question, ReferenceList.class, item -> true);
+      RoadReferences.choose(list, "north", false);
+    });
+    window.await(() -> coordinate("X").equals("48"), "the inferred point");
+    SwingUtilities.invokeAndWait(() -> {
+      var list = find(window.question, ReferenceList.class, item -> true);
+      var rows = find(list, JList.class, items -> true);
+      rows.setSelectedIndex(1);
+      RoadWindow.key(rows, "pressed DELETE");
+      assertEquals(List.of("west"), picked(list));
+      enterPoint("48", "65", "48");
+      window.question.dismiss();
+    });
+  }
+
+  private void enterPoint(String x, String y, String z) {
+    assertFalse(Buttons.acts(window.question.primaryButton()));
+    enterAxis("X", x);
+    enterAxis("Y", y);
+    enterAxis("Z", z);
+    assertTrue(Buttons.acts(window.question.primaryButton()));
+  }
+
+  private void enterAxis(String axis, String value) {
+    var field = coordinateField(axis);
+    assertEquals("", field.getText());
+    field.setText(value);
+    var event = new FocusEvent(field, FocusEvent.FOCUS_LOST);
+    for (var listener : field.getFocusListeners()) listener.focusLost(event);
+  }
+
   private String coordinate(String axis) {
+    return coordinateField(axis).getText();
+  }
+
+  private JTextField coordinateField(String axis) {
     return find(
-            window.question,
-            JTextField.class,
-            field ->
-                ("Meeting point " + axis).equals(field.getAccessibleContext().getAccessibleName()))
-        .getText();
+        window.question,
+        JTextField.class,
+        field ->
+            ("Meeting point " + axis).equals(field.getAccessibleContext().getAccessibleName()));
   }
 
   private void confirm() throws Exception {
@@ -161,48 +207,19 @@ final class JunctionFlow {
   /// Go to element opens a window in Studio. Use its real picker off screen, as for the palette.
   private void selectJunction() throws Exception {
     // A solve can close Review before Studio finishes the related editor operations.
-    window.await(
-        () ->
-            !window.view.editorPanel().fileOperationBlocked()
-                && window.view.editorPanel().solveAdmission().reason() == null
-                && window.model.lsp().designCurrent()
-                && window.model.lsp().elements().stream()
-                    .anyMatch(element -> element.name().equals("junction_1")),
-        "the checked junction",
-        30);
-    SwingUtilities.invokeAndWait(() -> {
-      var picker =
-          ElementNavigator.createPicker(
-              window.model.lsp().elements(), window.view::goToElement, window.view);
-      picker.search().setText("junction_1");
-      assertEquals("junction_1", picker.results().getSelectedValue().name());
-      if (keyboard) {
-        RoadKeys.enter(picker.search());
-      } else {
-        picker.setSize(picker.getPreferredSize());
-        RoadWindow.layout(picker);
-        var rows = picker.results();
-        var bounds = rows.getCellBounds(0, 0);
-        rows.dispatchEvent(
-            new java.awt.event.MouseEvent(
-                rows,
-                java.awt.event.MouseEvent.MOUSE_RELEASED,
-                1,
-                0,
-                bounds.x + 2,
-                bounds.y + 2,
-                1,
-                false,
-                java.awt.event.MouseEvent.BUTTON1));
-      }
-    });
+    window.await(this::readyToNavigate, "the checked junction", 30);
+    SwingUtilities.invokeAndWait(this::pickJunction);
     try {
+      // A late caret notification from the closed source tab can clear the pick before the
+      // editor opens its source. Repeat the navigation once after that transition settles.
       window.await(
           () ->
-              "junction_1".equals(window.view.selectedElementForTest())
-                  && window.view.unavailableReason(action("solve")) == null,
-          "selected junction",
+              junctionSelected()
+                  || (window.view.selectedElementForTest() == null && readyToNavigate()),
+          "the junction source or a cleared selection",
           20);
+      if (!edt(this::junctionSelected)) SwingUtilities.invokeAndWait(this::pickJunction);
+      window.await(this::junctionSelected, "selected junction", 20);
     } catch (AssertionError timeout) {
       var detail =
           edt(() ->
@@ -214,6 +231,48 @@ final class JunctionFlow {
                   + window.view.unavailableReason(action("solve")));
       throw new AssertionError(detail, timeout);
     }
+  }
+
+  private boolean readyToNavigate() {
+    return !window.view.editorPanel().fileOperationBlocked()
+        && window.view.editorPanel().solveAdmission().reason() == null
+        && window.model.lsp().designCurrent()
+        && window.model.lsp().elements().stream()
+            .anyMatch(element -> element.name().equals("junction_1"));
+  }
+
+  private boolean junctionSelected() {
+    return "junction_1".equals(window.view.selectedElementForTest())
+        && JUNCTION_FILE.equals(window.view.editorPanel().currentFile())
+        && window.view.unavailableReason(action("solve")) == null;
+  }
+
+  private void pickJunction() {
+    var picker =
+        ElementNavigator.createPicker(
+            window.model.lsp().elements(), window.view::goToElement, window.view);
+    picker.search().setText("junction_1");
+    assertEquals("junction_1", picker.results().getSelectedValue().name());
+    if (keyboard) {
+      RoadKeys.enter(picker.search());
+    } else {
+      picker.setSize(picker.getPreferredSize());
+      RoadWindow.layout(picker);
+      var rows = picker.results();
+      var bounds = rows.getCellBounds(0, 0);
+      rows.dispatchEvent(
+          new java.awt.event.MouseEvent(
+              rows,
+              java.awt.event.MouseEvent.MOUSE_RELEASED,
+              1,
+              0,
+              bounds.x + 2,
+              bounds.y + 2,
+              1,
+              false,
+              java.awt.event.MouseEvent.BUTTON1));
+    }
+    assertEquals("junction_1", window.view.selectedElementForTest());
   }
 
   /// A batch review requires its design files to be closed. Use the tab strip or Close tab, then

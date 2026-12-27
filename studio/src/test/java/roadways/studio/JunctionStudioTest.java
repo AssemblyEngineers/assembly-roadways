@@ -2,6 +2,7 @@ package roadways.studio;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Container;
@@ -146,6 +147,7 @@ class JunctionStudioTest {
     ui(() -> {
       ask("junction");
       var mount = new JPanel();
+      var list = controls(dialog(), JComboBox.class).getFirst();
       mount.add(dialog());
       assertTrue(refusal().contains("meeting search"));
       click("Pick from view");
@@ -157,6 +159,7 @@ class JunctionStudioTest {
       assertFalse(context.outstandingRegistrations().contains("background task"));
 
       ask("junction");
+      assertSame(list, controls(dialog(), JComboBox.class).getFirst());
       click("Pick from view");
       assertEquals(1, context.pendingPicks().size());
       click("Pick from view");
@@ -182,7 +185,7 @@ class JunctionStudioTest {
       assertTrue(context.pickElement(new Controls.Reference("market", "road", "", false)));
       click("loop");
       assertTrue(refusal().contains("meeting point"));
-      enter("Meeting point X", "12");
+      enter("Meeting point X", "0");
       enter("Meeting point Y", "65");
       enter("Meeting point Z", "20");
       enter("Junction name", "gate");
@@ -194,7 +197,7 @@ class JunctionStudioTest {
       context.confirmQuestion();
       var change = (ProposedEdits.Create) context.proposedChanges().getFirst().changes().getFirst();
       assertTrue(change.text().contains("roads = [market]"));
-      assertTrue(change.text().contains("at = [12, 65, 20]"));
+      assertTrue(change.text().contains("at = [0, 65, 20]"));
     });
   }
 

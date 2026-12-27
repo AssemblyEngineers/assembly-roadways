@@ -17,6 +17,7 @@ import org.assemblyengine.studio.api.Workspace;
 
 /// A draft for a new junction. Only the Studio question's confirmation can submit the review.
 final class JunctionQuestion implements Registration {
+  private static final long UNSET = -RoadLine.LIMIT - 1;
   private final StudioContext context;
   private final RoadTypes types;
   private final JPanel content = new JPanel(new GridBagLayout());
@@ -30,9 +31,14 @@ final class JunctionQuestion implements Registration {
   private boolean finding;
   private boolean closed;
 
-  JunctionQuestion(StudioContext context, RoadTypes types, Workspace.Selected selection) {
+  JunctionQuestion(
+      StudioContext context,
+      RoadTypes types,
+      Workspace.Selected selection,
+      Controls.ReferenceList roads) {
     this.context = context;
     this.types = types;
+    this.roads = roads;
     var tokens = context.tokens();
     var controls = context.controls();
     row.gridx = 0;
@@ -40,7 +46,6 @@ final class JunctionQuestion implements Registration {
     row.fill = GridBagConstraints.HORIZONTAL;
     row.insets = new Insets(0, 0, tokens.size("space-8"), 0);
 
-    roads = controls.referenceList("Roads");
     roads.setPickPrompt("Pick a road for this junction.");
     roads.setEmptyMessage("Add a road for a midblock crossing, or several for a meeting.");
     roads.setCandidates(types.roadNames().stream().map(JunctionQuestion::reference).toList());
@@ -124,6 +129,9 @@ final class JunctionQuestion implements Registration {
     cancelSearch();
     for (int axis = 0; axis < 3; axis++) {
       supplied[axis] = false;
+      // Studio retains the accepted number on setUnset. Give every valid entry a new value
+      // to commit on focus loss, including zero and the previous meeting point.
+      place.axis(axis).setValue(UNSET);
       place.axis(axis).setUnset();
     }
     finding = false;
@@ -210,6 +218,14 @@ final class JunctionQuestion implements Registration {
     if (closed) return;
     closed = true;
     release();
+    // Studio retains its reference controls for the site lifetime. Drop the draft and its catalog
+    // before the next question mounts this list and banner.
+    roads.onCommit(_ -> {});
+    roads.setPickFilter(_ -> false);
+    roads.setReferences(List.of());
+    roads.setCandidates(List.of());
+    content.remove(roads.component());
+    content.remove(roads.pickBanner());
   }
 
   private void release() {
