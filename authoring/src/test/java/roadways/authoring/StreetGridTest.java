@@ -118,18 +118,85 @@ final class StreetGridTest implements SurveyProblem, Job {
   }
 
   @Test
-  void stopsAtTheConflictingGroundAndAtUnknownCells() {
+  void namesBothConflictingColumnsAndMarksTheHighGround() {
     limits.put("max_cut", 0L);
     limits.put("max_fill", 0L);
     height = (x, z) -> x == 1 ? 8 : 5;
     Stopped steep = stopped("too steep");
-    assertEquals(new Position(1, 8, 0), steep.stops().getFirst().box().min());
-    assertTrue(steep.summary().contains("Position[x=0, y=5, z=0]"));
+    assertTrue(steep.summary().contains("low ground at (0, 5, 0)"));
+    assertTrue(steep.summary().contains("high ground at (1, 8, 0)"));
+    assertGroundStop(steep, new Position(1, 8, 0));
+  }
 
+  @Test
+  void marksTheFirstMissingCellInTheCapture() {
     height = (x, z) -> -2;
-    assertEquals(new Position(0, 10, 0), stopped("capture misses").stops().getFirst().box().min());
+    var missing = stopped("The capture misses ground at (0, 10, 0).");
+    assertGroundStop(missing, new Position(0, 10, 0));
+  }
+
+  @Test
+  void givesTheHighestAllowedBottomAboveFlatGround() {
+    site = new Box(new Position(0, -64, 0), new Position(3, 10, 3));
+    height = (x, z) -> -61;
+    var top = new Position(3, -40, 3);
+    boxes = List.of(new Box(new Position(0, -50, 0), top));
+    var high = stopped("Lower the bottom of the box to y -55 or below");
+    assertTrue(high.summary().contains("Maximum fill (max_fill)"));
+    assertTrue(high.summary().contains("ground at (0, -61, 0)"));
+    assertGroundStop(high, new Position(0, -61, 0));
+
+    boxes = List.of(new Box(new Position(0, -55, 0), top));
+    assertTrue(propose().summary().contains("at y -55."));
+  }
+
+  @Test
+  void givesTheLowestAllowedTopBelowFlatGround() {
+    limits.put("max_cut", 2L);
+    boxes = List.of(box(3, 2, 3));
+    var low = stopped("Raise the top of the box to y 3 or higher");
+    assertTrue(low.summary().contains("Maximum cut (max_cut)"));
+    assertTrue(low.summary().contains("ground at (0, 5, 0)"));
+    assertGroundStop(low, new Position(0, 5, 0));
+
+    boxes = List.of(box(3, 3, 3));
+    assertTrue(propose().summary().contains("at y 3."));
+  }
+
+  @Test
+  void explainsWhenThereIsNoRoomBelowTheDeckForAPin() {
+    limits.put("max_fill", 0L);
+    height = (x, z) -> 0;
+    var stopped = stopped("room for a pin inside the site");
+    assertTrue(stopped.summary().contains("Maximum fill (max_fill)"));
+    assertGroundStop(stopped, new Position(0, 0, 0));
+  }
+
+  @Test
+  void stopsWhenAllStreetsNeedBridges() {
     height = (x, z) -> -1;
     assertEquals(4, stopped("needs a bridge").stops().size());
+  }
+
+  @ParameterizedTest
+  @CsvSource({"spacing_x, X", "spacing_z, Z"})
+  void namesTheSpacingFieldInStudioAndScripts(String field, String axis) {
+    String label = "Spacing along " + axis + " (" + field + ")";
+    settings.put(field, 0L);
+    stopped("Set " + label + " to at least 1.");
+    settings.put(field, 4L);
+    stopped("two streets at " + label);
+    settings.put(field, 1L);
+    settings.put("main_width", 3L);
+    stopped("Increase " + label + " so parallel streets do not overlap.");
+    assertEquals(0, reads);
+  }
+
+  private static void assertGroundStop(Stopped stopped, Position at) {
+    assertEquals(1, stopped.stops().size());
+    var stop = stopped.stops().getFirst();
+    assertEquals(new Box(at, at), stop.box());
+    assertEquals(stopped.summary(), stop.reason());
   }
 
   @Test

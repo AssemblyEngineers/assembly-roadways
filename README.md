@@ -295,12 +295,12 @@ For six streets each way, use these parameters.
 ```
 
 Each street spans the box along x or z. The first street fits against the low edge.
-`spacing_x` separates the streets running along z and `spacing_z` separates those
-running along x. Both are center distances in blocks. Each width must be positive
-and odd. Count from one in each direction. Every `main_every`th street uses the main
-type and width. Here streets 3 and 6 are main streets. The survey needs room for
-two full streets each way. It stops on overlapping parallel streets, a name already
-in use or a box outside the site.
+Spacing along X (`spacing_x`) separates the streets running along z. Spacing along Z
+(`spacing_z`) separates those running along x. Both are center distances in blocks.
+Each width must be positive and odd. Count from one in each direction. Every
+`main_every`th street uses the main type and width. Here streets 3 and 6 are main
+streets. The survey needs room for two full streets each way. It stops on overlapping
+parallel streets, a name already in use or a box outside the site.
 
 Keep each solved filename within 255 bytes. The longest ends in `.formation`, so
 the prefix can have up to 241 characters for at most nine streets in each direction.
@@ -323,8 +323,11 @@ the lower median dry ground height, adjusted to fit the box and the site's
 `max_cut` and `max_fill` limits. This minimizes total vertical movement of the pins.
 The roads inherit their own type limits. A level line has grade zero and every
 crossing joins at the same height. If the dry ground cannot support one level,
-the survey stops and names the conflicting ground. It also stops on missing
-capture data or a grid without dry bearing ground.
+the survey stops and names the conflicting ground. If the box misses the allowed
+deck heights, lower its bottom or raise its top as the stop suggests. The deck can
+sit up to `max_fill` blocks above ground or `max_cut` blocks below it, with room for
+the pin inside the site. The survey also stops on missing capture data or a grid
+without dry bearing ground.
 
 The review names streets over water or without bearing ground that need bridges.
 Add a bridge for each hanging stretch. Check each street's type and

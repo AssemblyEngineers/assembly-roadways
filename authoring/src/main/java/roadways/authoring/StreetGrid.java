@@ -87,9 +87,18 @@ final class StreetGrid {
   private static long positive(RecordValue settings, String field) {
     long value = settings.integer(new Name(field));
     if (value < 1) {
-      throw new IllegalArgumentException("Set " + field + " to at least 1.");
+      throw new IllegalArgumentException("Set " + fieldLabel(field) + " to at least 1.");
     }
     return value;
+  }
+
+  /// Match the spacing questions in Studio and keep the request keys for scripts.
+  private static String fieldLabel(String field) {
+    return switch (field) {
+      case "spacing_x" -> "Spacing along X (spacing_x)";
+      case "spacing_z" -> "Spacing along Z (spacing_z)";
+      default -> field;
+    };
   }
 
   private static long width(RecordValue settings, String field) {
@@ -106,7 +115,7 @@ final class StreetGrid {
     long low = alongX ? box.min().z() : box.min().x();
     long high = alongX ? box.max().z() : box.max().x();
     long center = low + surface(1).width() / 2;
-    String field = alongX ? "spacing_z" : "spacing_x";
+    String field = fieldLabel(alongX ? "spacing_z" : "spacing_x");
     int number = 1;
     while (center <= high) {
       Surface surface = surface(number);

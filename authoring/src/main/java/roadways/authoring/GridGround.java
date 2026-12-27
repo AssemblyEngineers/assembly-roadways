@@ -35,7 +35,7 @@ final class GridGround {
     final transient Box box;
 
     Refusal(String reason, Position at) {
-      super(reason + " at " + at + ".");
+      super(reason + " at " + RoadDeck.Refusal.coordinates(at) + ".");
       box = new Box(at, at);
     }
   }
@@ -205,14 +205,40 @@ final class GridGround {
       lowest = at;
     }
     if (low > high) {
-      String reason = "The ground is too steep for a common level within max_cut and max_fill";
-      if (lowest != null && highest != null) {
-        reason += ". The low ground at " + lowest + " conflicts with the high ground";
-        throw new Refusal(reason, highest);
-      }
-      throw new Refusal(reason + " in the box's height range", at);
+      throw heightConflict(at);
     }
     heights.merge(at.y(), 1, Integer::sum);
     dry++;
+  }
+
+  /// A ground limit that tightened each end of the interval gives two conflicting columns.
+  /// Otherwise the opposite end still comes from the box or the space needed for the pin.
+  private Refusal heightConflict(Position at) {
+    if (lowest != null && highest != null) {
+      return new Refusal(
+          "The ground is too steep for a common level within Maximum cut (max_cut) and "
+              + "Maximum fill (max_fill). The low ground at "
+              + RoadDeck.Refusal.coordinates(lowest)
+              + " conflicts with the high ground",
+          highest);
+    }
+    if (highest != null) {
+      return new Refusal(
+          "Raise the top of the box to y "
+              + low
+              + " or higher to stay within Maximum cut (max_cut) for the ground",
+          at);
+    }
+    if (high <= problem.bounds().min().y()) {
+      return new Refusal(
+          "The deck needs room for a pin inside the site. Even the lowest deck would exceed "
+              + "Maximum fill (max_fill) over the ground",
+          at);
+    }
+    return new Refusal(
+        "Lower the bottom of the box to y "
+            + high
+            + " or below to stay within Maximum fill (max_fill) over the ground",
+        at);
   }
 }

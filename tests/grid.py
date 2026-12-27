@@ -89,8 +89,11 @@ class Grid(unittest.TestCase):
         self.ae = self.runtime / "ae"
         self.design = self.site / "streets.ae"
 
-    def request(self, ground, **settings):
-        capture = terrain.capture("grid" if ground == "water" else ground)
+    def request(self, ground, box=None, **settings):
+        capture = terrain.capture("grid" if ground in ("water", "partial") else ground)
+        if ground == "partial":
+            capture["box"].update(cx=0, count_x=1)
+            capture["chunks"] = [c for c in capture["chunks"] if c["chunk"][0] == 0]
         if ground == "water":
             def river(x, z):
                 return (58, 64) if 40 <= x < 68 and 8 <= z < 88 else (64, None)
@@ -107,7 +110,7 @@ class Grid(unittest.TestCase):
                 "{ name = right use = edge width = 1 paint = edge }] }\n")
         params = {
             "component": "roadways", "survey": "street_grid", "path": self.design.name,
-            "boxes": [{"min": [11, 50, 11], "max": [123, 80, 123]}],
+            "boxes": [box or {"min": [11, 50, 11], "max": [123, 80, 123]}],
             "settings": {"spacing_x": 20, "spacing_z": 20, "type": local, "width": 7,
                          "main_type": "std_street", "main_width": 13, "main_every": 3,
                          "prefix": "township"},
@@ -217,7 +220,30 @@ class Grid(unittest.TestCase):
         self.assertEqual(result["outcome"], "stopped", result)
         self.assertIsNone(result.get("edit"))
         self.assertIn("too steep", result["report"]["summary"])
-        self.assertIn("Position[", result["report"]["summary"])
+        self.assertIn("low ground at (13, 65, 11)", result["report"]["summary"])
+        self.assertIn("high ground at (11, 66, 11)", result["report"]["summary"])
+        self.assertFalse(self.design.exists())
+
+    def test_flat_ground_below_the_box_names_the_fill_limit(self):
+        result = self.request("grid", box={"min": [11, 71, 11], "max": [123, 80, 123]})
+        self.assertEqual(result["outcome"], "stopped", result)
+        self.assertIn("Lower the bottom of the box to y 70 or below", result["report"]["summary"])
+        self.assertIn("ground at (11, 64, 11)", result["report"]["summary"])
+        self.assertIsNone(result.get("edit"))
+        self.assertFalse(self.design.exists())
+
+    def test_partial_capture_names_the_missing_cell(self):
+        result = self.request("partial")
+        self.assertEqual(result["outcome"], "stopped", result)
+        self.assertIn("The capture misses ground at (16, 120, 11).", result["report"]["summary"])
+        self.assertIsNone(result.get("edit"))
+        self.assertFalse(self.design.exists())
+
+    def test_overlapping_streets_name_the_spacing_question_and_key(self):
+        result = self.request("grid", spacing_z=6)
+        self.assertEqual(result["outcome"], "stopped", result)
+        self.assertIn("Increase Spacing along Z (spacing_z)", result["report"]["summary"])
+        self.assertIsNone(result.get("edit"))
         self.assertFalse(self.design.exists())
 
     def test_water_names_each_hanging_street(self):
