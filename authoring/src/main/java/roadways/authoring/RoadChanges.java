@@ -968,12 +968,36 @@ final class RoadChanges {
     if (clearedByKeeper(at, write, witness)) {
       return;
     }
+    if (!own && repeatsPlantReturn(at, write, witness)) {
+      return;
+    }
     if (!own && fitted && reclaimsReturnedSoil(at, write, witness)) {
       return;
     }
     if (!full.fillAllows(before.block()) || witness != null && !witness.original().equals(before)) {
       throw missingBuilder(at, before);
     }
+  }
+
+  /// An unapplied width change can still show air above the old slab. Only repeat the pair of
+  /// guarded restorations, with the former paving still indexed to this road.
+  private boolean repeatsPlantReturn(Position at, Write write, RoadMeeting.Witness upper) {
+    if (!kind.equals("road")
+        || !write.predecessor().equals(AIR)
+        || !RoadMaterials.growsOnSoil(write.target())
+        || !history.repeatsReturn(at, upper, write)) {
+      return false;
+    }
+
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var lower = handover.witnesses().get(below);
+    var soil = writes.get(below);
+    return history.repeatsReturn(below, lower, soil)
+        && RoadMaterials.rootedPlant(ground, write.target(), soil.target())
+        && RoadMaterials.bearsLane(soil.predecessor())
+        && RoadCheck.waterLevel(soil.predecessor()) == null
+        && problem.ownBlocks(List.of(below)).contains(below)
+        && handover.verifies(below, name, soil.predecessor());
   }
 
   /// The fitted earthwork removed its temporary fill during withdrawal. Only a new deck can take

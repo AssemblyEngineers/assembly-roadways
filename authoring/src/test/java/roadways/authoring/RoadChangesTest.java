@@ -21,6 +21,24 @@ final class RoadChangesTest {
   private static final Write BASE = new Write(0, "walk", STONE, STONE);
 
   @Test
+  void repeatsOnlyTheExactGuardedReturnOfTheOriginalByItsKeeper() {
+    var grass = new BlockState("minecraft:grass", Map.of());
+    var prior = new RoadEvidence.Restoration(grass, AIR);
+    var repeat = new Write(2, "restore", AIR, grass);
+    var saved = new Witness(KEEPER, null, grass, grass, AIR, null, null, null, null, true);
+    assertTrue(prior.repeats(KEEPER, saved, repeat));
+    assertFalse(prior.repeats(WRITER, saved, repeat));
+    assertFalse(prior.repeats(KEEPER, saved, null));
+    assertFalse(prior.repeats(KEEPER, saved, new Write(2, "restore", STONE, grass)));
+    assertFalse(prior.repeats(KEEPER, saved, new Write(2, "restore", AIR, STONE)));
+    assertFalse(prior.repeats(KEEPER, saved, new Write(0, "walk", AIR, grass)));
+    var foreign = new Witness(KEEPER, WRITER, grass, grass, AIR, null, null, null, null, true);
+    assertFalse(prior.repeats(KEEPER, foreign, repeat));
+    var changed = new Witness(KEEPER, null, grass, grass, STONE, null, null, null, null, true);
+    assertFalse(prior.repeats(KEEPER, changed, repeat));
+  }
+
+  @Test
   void returningAirNeedsTheKeepersExactFormerPavingWithoutADebtOrTransfer() {
     var restored = new Witness(KEEPER, null, AIR, AIR, STONE, null, null, null, null, false);
     assertTrue(restored.returnedAirBy(KEEPER, STONE));

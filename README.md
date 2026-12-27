@@ -510,10 +510,27 @@ Keep the receipts and ownership index with the saved road.
 Lowering the sidewalk clears the upper block again. Withdrawing either layout returns
 the original soil and plant, including the saved direction and flower count of pink petals.
 
-A width change or a shared curb can return a plant and the soil under it to
-the fitted earthwork. If the earthwork cuts away that soil, the next solve can stop
-with "The restoration of minecraft:grass would be unsupported" at the old edge.
-This can happen after applying the plan, even when the design is unchanged.
+A width change or a shared curb can return a plant and its soil to the fitted
+earthwork. If the earthwork cuts both away, the road keeps the original plant
+in its ground record. The cell stays empty until the plant has support again.
+When the soil returns, the road or the fitted earthwork can restore the plant
+with its saved properties. Keep the road and its ground files even after
+withdrawal while that return is pending.
+
+If a solve after the build stopped with "The restoration of minecraft:grass
+would be unsupported" at the old edge on Earthworks 0.1.4, keep the accepted
+road and earthwork solutions, their stores, the builder index and the receipt
+from that build together. Back up the site. Install a compatible Earthworks
+and update the site lock. This recovery requires Earthworks 0.1.5 once released.
+The private trial used Earthworks commit `5cdb33298b5f7092ef9255899a5cbd42615b2627`.
+
+Keep the edited width and take a fresh capture of the built site. Run
+`ae solve --stale` with that capture and registry, review and accept the road
+and fitted earthwork together, then plan again. Check that the plan leaves
+the missing soil and plant alone and that an otherwise settled site has zero
+writes. If the matching accepted files are missing, recover them from the
+backup for that build before solving. Air alone gives no permission to rebuild
+the soil.
 
 A move or removal can leave a plant unsupported on the old deck. The solver clears
 that plant with a guard on the block it saw. On removal, these clears belong only

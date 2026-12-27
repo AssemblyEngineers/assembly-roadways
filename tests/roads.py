@@ -15,6 +15,7 @@ import unittest
 from ae import ROAD_MEMBERS, ROAD_STORE, accept, run, solve_stale, solved_payload, validate_offer
 from capture import planned_cells, repack, save, save_capture
 from fixture import build_snapshot
+from gate_detail import Reader
 from gate_engine import accept_offer
 from proof import terrain
 from runtime import PIN, ROOT, sha
@@ -107,6 +108,34 @@ def handover(payload, allow_removed=False, revision=9):
         at = position()
         claims[at] = stream.read(1)[0], state()
     return cells, claims
+
+
+def ground_writes(data):
+    """Read the originals and guards in the accepted AEGS 6 store for a road."""
+    wire = Reader(data)
+    if wire.take(5) != b"AEGS\x06":
+        raise AssertionError("Expected a ground store with applied states")
+    wire.take(32)
+    low, high = wire.word(), wire.word()
+    if wire.word() != 0:
+        raise AssertionError("Unexpected grading survey")
+    palette = [wire.state() for _ in wire.count(6)]
+    writes = {}
+    for _ in wire.count(30):
+        x, z = wire.word(), wire.word()
+        originals = []
+        for _ in wire.count(8):
+            length = wire.word()
+            originals.extend([palette[wire.word()]] * length)
+        if len(originals) != high - low + 1:
+            raise AssertionError("Incomplete original column")
+        for _ in wire.count(16):
+            y, target, guard, applied = (wire.word() for _ in range(4))
+            writes[x, y, z] = (originals[y - low], palette[target], palette[guard],
+                               None if applied == -1 else palette[applied])
+    if wire.offset != len(wire.data):
+        raise AssertionError("Trailing ground data")
+    return writes
 
 
 def put(snapshot, at, block, **properties):
@@ -4626,6 +4655,185 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         final = self.capture()
         for at in plants:
             self.assertEqual(read(final, at), read(original, at))
+
+    def narrow_climbing_street(self, stepped=True):
+        """Give back the old curb and its grass while the fit cuts the same column."""
+        plant = (36, 67, 34)
+        soil = (36, 66, 34)
+        plants = {plant: "grass", (36, 67, 35): "azure_bluet"}
+        if stepped:
+            plants[22, 65, 36] = "grass"
+        original = self.climbing_ground(plants)
+        line = [[16, 63, 40], [44, 65, 40]]
+        names = ["lane", "grade"]
+        self.road(line, 13, "std_street")
+        self.stale(names)
+        self.build(self.plan())
+        old = self.capture()
+        self.assertEqual(read(old, soil), {"block": "minecraft:polished_andesite_slab",
+                                          "properties": {"type": "bottom", "waterlogged": "false"}})
+        self.assertEqual(read(old, plant)["block"], "minecraft:air")
+
+        self.road(line, 11, "std_street")
+        self.stale(names)
+        return original, old
+
+    def test_narrow_climbing_street_before_apply(self):
+        # Keep the old edge and omit the separate plant over the rising sidewalk.
+        original, old = self.narrow_climbing_street(stepped=False)
+        first_plan = planned_cells(self.plan())
+        for _ in range(2):
+            cells, claims = handover(self.payloads("lane")[0])
+            for y in range(64, 68):
+                at = (36, y, 34)
+                state = read(original, at)
+                before = read(old, at)
+                self.assertEqual(claims[at], (1, (state["block"], state["properties"])))
+                self.assertEqual(cells[at][1], (before["block"], before["properties"]))
+                self.assertEqual(cells[at][2], claims[at][1])
+            self.assertEqual(self.capture(), old)
+            self.solve()
+            self.stale([])
+            self.assertEqual(planned_cells(self.plan()), first_plan)
+
+    def test_narrow_climbing_street_needs_index_before_apply(self):
+        self.narrow_climbing_street(stepped=False)
+        (self.site / "index").rename(self.site / "unavailable")
+        (self.site / "receipts").rename(self.site / "old_receipts")
+        self.assertIn("builder evidence", self.solve(stop=True))
+
+    def check_owed_grass(self, original, removed=False, support=None):
+        plant = (36, 67, 34)
+        soil = (36, 66, 34)
+        air = {"block": "minecraft:air", "properties": {}}
+        detail, _, _, _, ground = self.payloads("lane")
+        cells, claims = handover(detail, allow_removed=removed)
+        self.assertEqual(claims[plant], (3, ("minecraft:grass", {})))
+        self.assertIsNone(cells.get(plant))
+        self.assertIsNone(cells.get(soil))
+        self.assertIsNone(claims.get(soil))
+        writes = ground_writes(ground)
+        self.assertEqual(writes[plant], (read(original, plant), air, air, air))
+        self.assertIsNone(writes.get(soil))
+        self.assertEqual(read(self.capture(), plant), air)
+        self.assertEqual(read(self.capture(), soil), air if support is None else support)
+
+    def cut_climbing_street(self):
+        original, old = self.narrow_climbing_street()
+        plan = self.plan()
+        changes = {tuple(cell["at"]): cell for cell in planned_cells(plan)}
+        self.assertEqual(changes[36, 64, 34]["to"], read(original, (36, 66, 34)))
+        self.assertEqual(changes[36, 65, 34]["kind"], "clear")
+        self.assertEqual(changes[36, 66, 34]["kind"], "clear")
+        self.assertEqual(changes[36, 66, 34]["from"], read(old, (36, 66, 34)))
+        self.assertIsNone(changes.get((36, 67, 34)))
+        self.build(plan)
+        self.stale(["lane", "grade"])
+        self.check_owed_grass(original)
+        self.settled(["lane", "grade"])
+        return original
+
+    def test_narrow_climbing_street_keeps_owed_grass(self):
+        original = self.cut_climbing_street()
+        self.solve()
+        self.stale(["grade"])
+        self.check_owed_grass(original)
+        self.settled(["lane", "grade"])
+        self.road([], extra="remove = yes")
+        self.stale(["lane", "grade"])
+        self.check_owed_grass(original, removed=True)
+        plan = self.plan()
+        changes = {tuple(cell["at"]): cell for cell in planned_cells(plan)}
+        self.assertEqual(changes[36, 66, 34]["to"], read(original, (36, 66, 34)))
+        grass = changes[36, 67, 34]
+        self.assertEqual(grass["owner"]["element"], "grade")
+        self.assertEqual(grass["from"], read(self.capture(), (36, 67, 34)))
+        self.assertEqual(grass["to"], read(original, (36, 67, 34)))
+        self.build(plan)
+        self.stale(["lane", "grade"])
+        self.settled(["lane", "grade"])
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+        self.road([[16, 63, 40], [44, 65, 40]], 13, "std_street")
+        self.stale(["lane", "grade"])
+        self.build(self.plan())
+        self.stale(["lane", "grade"])
+        self.settled(["lane", "grade"])
+        self.assertEqual(handover(self.payloads("lane")[0])[1][36, 67, 34],
+                         (0, ("minecraft:grass", {})))
+
+    def test_narrow_climbing_street_does_not_float_grass_over_another_cut(self):
+        original = self.cut_climbing_street()
+        plant = (36, 67, 34)
+        soil = (36, 66, 34)
+        current = self.capture()
+        put(current, soil, "grass_block", snowy="false")
+        self.save(current)
+        self.stale(["lane", "grade"])
+        plan = self.plan(["lane"])
+        changes = {tuple(cell["at"]): cell for cell in planned_cells(plan)}
+        self.assertIsNone(changes.get(plant))
+        self.assertEqual(changes[soil]["kind"], "clear")
+        self.assertEqual(changes[soil]["from"], read(current, soil))
+        self.build(plan)
+        self.stale(["lane", "grade"])
+        self.check_owed_grass(original)
+        self.settled(["lane", "grade"])
+
+    def test_narrow_climbing_street_rejects_replaced_paving(self):
+        _, old = self.narrow_climbing_street(stepped=False)
+        put(old, (36, 66, 34), "bricks")
+        self.save(old)
+        before = self.payloads("lane")
+        self.assertIn("builder evidence", self.solve(stop=True))
+        self.assertEqual(self.payloads("lane"), before)
+
+    def test_narrow_climbing_street_recognizes_dirt_but_grade_guards_its_soil(self):
+        self.cut_climbing_street()
+        current = self.capture()
+        soil = (36, 66, 34)
+        plant = (36, 67, 34)
+        put(current, soil, "dirt")
+        self.save(current)
+        self.solve()
+        cells, claims = handover(self.payloads("lane")[0])
+        self.assertEqual(claims[plant], (1, ("minecraft:grass", {})))
+        self.assertEqual(cells[plant], (2, ("minecraft:air", {}), ("minecraft:grass", {})))
+        self.assertIsNone(cells.get(soil))
+        self.assertIsNone(claims.get(soil))
+        # The earthwork has a separate guard on the soil. It must refuse the changed block.
+        self.assertIn("minecraft:dirt", self.refused_grade())
+
+    def refused_grade(self):
+        refusal = run(self.ae, self.site, "solve", "grade", "--component", "earthworks",
+                      "--solver", "earthwork", *self.inputs, expect=1)[-1]["result"]
+        self.assertEqual(refusal["outcome"], "stopped")
+        self.assertIsNone(refusal["edit"])
+        return refusal["report"]["summary"]
+
+    def test_narrow_climbing_street_refuses_stone_as_support_for_owed_grass(self):
+        original = self.cut_climbing_street()
+        current = self.capture()
+        put(current, (36, 66, 34), "stone")
+        self.save(current)
+        self.solve()
+        self.check_owed_grass(original, support=read(current, (36, 66, 34)))
+
+    def test_narrow_climbing_street_keeps_player_block(self):
+        original = self.cut_climbing_street()
+        plant = (36, 67, 34)
+        current = self.capture()
+        put(current, plant, "bricks")
+        self.save(current)
+        self.solve()
+        self.assertIn("minecraft:bricks", self.refused_grade())
+        self.assertEqual(read(self.capture(), plant), read(current, plant))
+        self.assertEqual(ground_writes(self.payloads("lane")[-1])[plant][0], read(original, plant))
+        self.assertIsNone(handover(self.payloads("lane")[0])[1].get(plant))
+        put(current, plant, "air")
+        self.save(current)
+        self.stale(["lane", "grade"])
+        self.check_owed_grass(original)
+        self.settled(["lane", "grade"])
 
     def curb_rise(self, plants):
         """On a width 15 street the curb at z = 35 is one block below the raised soil."""

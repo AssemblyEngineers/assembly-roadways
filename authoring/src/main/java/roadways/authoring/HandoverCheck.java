@@ -1106,7 +1106,37 @@ final class HandoverCheck {
     }
     return restores(at, cells.get(at))
         && (provesBuilder(at, before, witness, builder)
-            || builder == null && priorClear(at, witness, before));
+            || builder == null
+                && (priorClear(at, witness, before) || repeatsPlantReturn(at, witness, before)));
+  }
+
+  /// Check the pair independently on the lowered cells. The air guard needs the keeper's live slab
+  /// below it and both giving-back claims, even when the earthwork will cut the column.
+  private boolean repeatsPlantReturn(Position at, RoadMeeting.Witness upper, BlockState before) {
+    var prior = plants.priorReturns().get(at);
+    if (prior == null
+        || !RoadCheck.air(before)
+        || !prior.repeats(road, upper, before, cells.get(at).state())
+        || !RoadMaterials.growsOnSoil(upper.original())) {
+      return false;
+    }
+
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var soil = plants.priorReturns().get(below);
+    var lower = witnesses.get(below);
+    var restoration = cells.get(below);
+    var positions = List.of(at, below);
+    var own = problem.ownBlocks(positions);
+    return soil != null
+        && restoration != null
+        && restores(below, restoration)
+        && soil.repeats(road, lower, captured(below), restoration.state())
+        && RoadMaterials.rootedPlant(ground, upper.original(), restoration.state())
+        && RoadLanes.bearing(soil.predecessor())
+        && RoadCheck.waterLevel(soil.predecessor()) == null
+        && !own.contains(at)
+        && own.contains(below)
+        && problem.builders(positions).isEmpty();
   }
 
   /// A former upper clear is distinct from a restoration. Require its own evidence even if the

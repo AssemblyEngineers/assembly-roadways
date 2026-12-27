@@ -133,8 +133,8 @@ final class RoadHistory {
     }
     var prior = verifyMembers();
     acceptedClears = prior == null ? Map.of() : RoadEvidence.guardedClears(prior.cells());
-    restorations = RoadEvidence.restorations(prior);
-    plants = RoadEvidence.PlantHistory.of(prior, restorations);
+    plants = RoadEvidence.PlantHistory.of(prior, RoadEvidence.restorations(prior));
+    restorations = plants.withdrawn() ? plants.priorReturns() : Map.of();
     checkPeers();
     if (prior != null && !junction && recoverClears(prior)) {
       bytes = Optional.of(ground.encode(catalog.anchor));
@@ -462,6 +462,12 @@ final class RoadHistory {
   /// Only the verified previous detail can establish a withdrawal or an unapplied plant guard.
   RoadEvidence.PlantHistory plants() {
     return plants;
+  }
+
+  /// A repeat must match the accepted detail as well as the current keeper's ground record.
+  boolean repeatsReturn(Position at, RoadMeeting.Witness witness, RoadWriter.Write write) {
+    var prior = plants.priorReturns().get(at);
+    return prior != null && prior.repeats(road.name(), witness, write);
   }
 
   /// Earthworks has released this giving-back record in the capture, but its old witness remains

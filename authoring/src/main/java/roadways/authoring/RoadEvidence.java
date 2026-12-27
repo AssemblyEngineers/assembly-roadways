@@ -19,6 +19,23 @@ final class RoadEvidence {
 
   /// A verified giving-back write can be superseded when the fitted earthwork takes its fill away.
   record Restoration(BlockState original, BlockState predecessor) {
+    /// A repeat must still describe the same accepted restoration and its exact captured guard.
+    boolean repeats(Name road, RoadMeeting.Witness witness, RoadWriter.Write write) {
+      return write != null
+          && write.action() == 2
+          && repeats(road, witness, write.predecessor(), write.target());
+    }
+
+    boolean repeats(Name road, RoadMeeting.Witness witness, BlockState before, BlockState target) {
+      return witness != null
+          && witness.retired()
+          && witness.restoredBy(road)
+          && original.equals(witness.original())
+          && original.equals(target)
+          && predecessor.equals(witness.witnessed())
+          && predecessor.equals(before);
+    }
+
     /// The fitted earthwork returned a plant where the road had given back original air.
     boolean matchesAir(RoadMeeting.Witness witness, Name road) {
       return witness != null
@@ -48,7 +65,8 @@ final class RoadEvidence {
       boolean withdrawn,
       Map<Position, BlockState> guards,
       Map<Position, BlockState> returnedPetals,
-      Map<Position, BlockState> placementGuards) {
+      Map<Position, BlockState> placementGuards,
+      Map<Position, Restoration> priorReturns) {
     PlantHistory(boolean withdrawn, Map<Position, BlockState> guards) {
       this(withdrawn, guards, Map.of());
     }
@@ -60,6 +78,14 @@ final class RoadEvidence {
       this(withdrawn, guards, returnedPetals, Map.of());
     }
 
+    PlantHistory(
+        boolean withdrawn,
+        Map<Position, BlockState> guards,
+        Map<Position, BlockState> returnedPetals,
+        Map<Position, BlockState> placementGuards) {
+      this(withdrawn, guards, returnedPetals, placementGuards, Map.of());
+    }
+
     static PlantHistory of(SavedParticipant prior, Map<Position, Restoration> restorations) {
       if (prior == null) {
         return new PlantHistory(false, Map.of());
@@ -67,8 +93,9 @@ final class RoadEvidence {
       return new PlantHistory(
           prior.removed(),
           plantGuards(prior.cells()),
-          returnedPetals(restorations),
-          placementGuards(prior));
+          prior.removed() ? returnedPetals(restorations) : Map.of(),
+          placementGuards(prior),
+          restorations);
     }
 
     /// An accepted raise has two held placements. The new upper guard is air, so it no longer
@@ -195,9 +222,9 @@ final class RoadEvidence {
     return guards;
   }
 
-  /// Match the verified withdrawal's exact action-2 guard to the giving-back claim.
+  /// Match each verified action-2 guard to its giving-back claim.
   static Map<Position, Restoration> restorations(SavedParticipant prior) {
-    if (prior == null || !prior.removed()) {
+    if (prior == null) {
       return Map.of();
     }
     var claims = new LinkedHashMap<Position, BlockState>();
