@@ -97,7 +97,15 @@ record RoadMeeting(
       BlockState settled) {
     /// Only the keeper's own unapplied write can leave its original in place.
     boolean unbuiltBy(Name road) {
-      return road.equals(keeper) && road.equals(writer) && original.equals(witnessed) && direct();
+      return unbuiltWrite(road, road);
+    }
+
+    /// A meeting can change the writer while the first road keeps the original.
+    boolean unbuiltWrite(Name owner, Name author) {
+      return owner.equals(keeper)
+          && author.equals(writer)
+          && original.equals(witnessed)
+          && direct();
     }
 
     /// The keeper withdrew its paving to original air, with a matching action-2 guard.

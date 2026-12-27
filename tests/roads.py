@@ -2840,6 +2840,12 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
     def test_unbuilt_plant_clear_keeper_first(self):
         self.return_shared_plant("std_lane", [], ["west", "lane"])
 
+    def test_unbuilt_plant_clear_repeated_before_apply(self):
+        self.return_shared_plant("std_lane", [], ["west", "lane", "lane"])
+
+    def test_unbuilt_plant_clear_repeated_after_keeper(self):
+        self.return_shared_plant("std_lane", [], ["lane", "west", "lane"])
+
     def return_shared_plant(self, kind, warnings, unbuilt_order=None):
         capture = self.capture()
         put(capture, (40, 65, 37), "tall_grass", half="lower")

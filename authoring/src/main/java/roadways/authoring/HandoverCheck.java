@@ -237,9 +237,9 @@ final class HandoverCheck {
     return upper != null
         && lower != null
         && upper.original().equals(plant)
-        && keepsStandingPair(at, below, upper, lower)
         && claims.apply(below) == null
         && solidPlacement(below)
+        && keepsStandingPair(at, below, upper, lower)
         && meeting.roadRoomBase(at) != null
         && meeting.guardedClear(at)
         && meeting.guardedVegetation(at, plant)
@@ -256,11 +256,21 @@ final class HandoverCheck {
         && meeting.joins(below, keeper)
         && !upper.retired()
         && !lower.retired()
-        && upper.unbuiltBy(keeper)
-        && lower.unbuiltBy(keeper)
         && plantPair(upper.original(), lower.original())
         && RoadLanes.bearing(lower.target())
         && RoadCheck.waterLevel(lower.target()) == null
+        && (keeperProposal(at, upper, lower)
+            || upper.unbuiltWrite(keeper, road)
+                && lower.unbuiltWrite(keeper, road)
+                && lower.target().equals(cells.get(below).state())
+                && clearRecord(upper, false));
+  }
+
+  private boolean keeperProposal(
+      Position at, RoadMeeting.Witness upper, RoadMeeting.Witness lower) {
+    var keeper = upper.keeper();
+    return upper.unbuiltBy(keeper)
+        && lower.unbuiltBy(keeper)
         && (clearRecord(upper, false)
             || meeting.joins(at, keeper)
                 && RoadLanes.bearing(upper.target())

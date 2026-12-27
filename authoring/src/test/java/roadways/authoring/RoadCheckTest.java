@@ -2676,6 +2676,24 @@ class RoadCheckTest {
     witnesses.put(MIDDLE, base);
     passes();
 
+    var repeat =
+        new RoadMeeting.Witness(west, targetName, upper, AIR, upper, null, null, null, null, false);
+    witnesses.put(at, repeat);
+    stopped("Cannot give back the plant", at, "line");
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            west, targetName, lower, WALL, lower, null, null, null, null, false));
+    stopped("Cannot give back the plant", at, "line");
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            west, targetName, lower, PAVING.content(), lower, null, null, null, null, false));
+    passes();
+    witnesses.put(at, head);
+    stopped("Cannot give back the plant", at, "line");
+    witnesses.put(MIDDLE, base);
+
     witnesses.put(
         at, new RoadMeeting.Witness(west, west, upper, WALL, upper, null, null, null, null, false));
     stopped("Cannot give back the plant", at, "line");
