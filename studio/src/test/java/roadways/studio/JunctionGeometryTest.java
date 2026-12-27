@@ -49,19 +49,29 @@ class JunctionGeometryTest {
   @Test
   void usesTheTransverseContactAtASplitThroughRoad() throws Exception {
     var west = deck("west", 7, "[-40, 64, 0], [0, 64, 0]");
-    var east = deck("east", 7, "[0, 64, 0], [40, 64, 0]");
     var stem = deck("stem", 3, "[0, 64, 40], [0, 64, 4]");
     var expected = Optional.of(new Coordinate(0, 64, 3));
-    for (var roads :
-        List.of(
-            List.of(west, east, stem),
-            List.of(west, stem, east),
-            List.of(east, west, stem),
-            List.of(east, stem, west),
-            List.of(stem, west, east),
-            List.of(stem, east, west))) {
-      assertEquals(expected, RoadLine.crossing(roads));
+    for (int start : List.of(0, 1)) {
+      var east = deck("east", 7, "[" + start + ", 64, 0], [40, 64, 0]");
+      for (var roads :
+          List.of(
+              List.of(west, east, stem),
+              List.of(west, stem, east),
+              List.of(east, west, stem),
+              List.of(east, stem, west),
+              List.of(stem, west, east),
+              List.of(stem, east, west))) {
+        assertEquals(expected, RoadLine.crossing(roads));
+      }
     }
+  }
+
+  @Test
+  void keepsNeighboringProjectionsWithoutASeamAmbiguous() throws Exception {
+    var across = deck("across", 7, "[-40, 64, 0], [40, 64, 0]");
+    var loop = deck("loop", 1, "[0, 64, 4], [0, 64, 40], [1, 64, 40], [1, 64, 4]");
+    assertTrue(RoadLine.crossing(List.of(across, loop)).isEmpty());
+    assertTrue(RoadLine.crossing(List.of(loop, across)).isEmpty());
   }
 
   @Test
@@ -88,6 +98,12 @@ class JunctionGeometryTest {
     var expected = Optional.of(new Coordinate(0, 64, 3));
     assertEquals(expected, RoadLine.crossing(List.of(divided, branch)));
     assertEquals(expected, RoadLine.crossing(List.of(branch, divided)));
+    var rising = deck("rising", 3, "[0, 64, 4], [0, 64, 40], [0, 65, 80]");
+    assertEquals(expected, RoadLine.crossing(List.of(divided, rising)));
+    assertEquals(expected, RoadLine.crossing(List.of(rising, divided)));
+    var uncertain = deck("uncertain", 3, "[0, 64, 4], [0, 65, 40]");
+    assertTrue(RoadLine.crossing(List.of(divided, uncertain)).isEmpty());
+    assertTrue(RoadLine.crossing(List.of(uncertain, divided)).isEmpty());
     var detached = deck("detached", 3, "[0, 64, 5], [0, 64, 40]");
     assertTrue(RoadLine.crossing(List.of(divided, detached)).isEmpty());
     var raised = deck("raised", 3, "[0, 80, 4], [0, 80, 40]");

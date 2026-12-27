@@ -22,6 +22,7 @@ final class RoadContacts {
     if ((long) decks.size() * (decks.size() - 1) / 2 > MAX_PAIRS) return Optional.empty();
 
     var contacts = new ArrayList<Contact>();
+    boolean uncertainContact = false;
     for (int i = 0; i < decks.size(); i++) {
       var first = decks.get(i);
       for (int j = i + 1; j < decks.size(); j++) {
@@ -29,6 +30,7 @@ final class RoadContacts {
         var second = decks.get(j);
         if (!first.couldTouch(second)) continue;
         if (!first.exact || !second.exact) {
+          uncertainContact = true;
           // A slant or changing grade has only a conservative envelope. It cannot establish
           // a new meeting, but it can rule out a suggestion if it might touch elsewhere.
           if (center.isEmpty() || !first.covers(center.get()) || !second.covers(center.get())) {
@@ -40,7 +42,7 @@ final class RoadContacts {
         contacts.add(first.contact(second));
       }
     }
-    if (decks.stream().anyMatch(deck -> !deck.exact)) {
+    if (uncertainContact) {
       return center.filter(point -> contacts.stream().allMatch(contact -> contact.contains(point)));
     }
     return unique(roads.size(), contacts, center);
@@ -107,20 +109,25 @@ final class RoadContacts {
     if (center.isPresent()) {
       return center.filter(point -> group.stream().anyMatch(contact -> contact.contains(point)));
     }
-    Coordinate meeting = null;
-    Coordinate seam = null;
+    var transverse = new ArrayList<Contact>();
+    Contact seam = null;
     for (var contact : group) {
       if (contact.first.horizontal == contact.second.horizontal) {
         var point = contact.seam();
-        if (point == null || seam != null && !seam.equals(point)) return Optional.empty();
-        seam = point;
-        continue;
+        if (point == null || seam != null && !seam.seam().equals(point)) return Optional.empty();
+        seam = contact;
+      } else {
+        transverse.add(contact);
       }
-      var point = contact.project();
-      if (meeting != null && !meeting.equals(point)) return Optional.empty();
-      meeting = point;
     }
-    if (meeting == null) return Optional.ofNullable(seam);
+    if (transverse.isEmpty()) return Optional.ofNullable(seam).map(Contact::seam);
+    Coordinate meeting = transverse.getFirst().project();
+    for (var contact : transverse) {
+      var point = contact.project();
+      if (meeting.equals(point)) continue;
+      if (seam == null || group.size() != 3) return Optional.empty();
+      return seam.splitMeeting(transverse.getFirst(), contact);
+    }
     for (var contact : group) {
       if (!contact.contains(meeting)) return Optional.empty();
     }
@@ -235,6 +242,29 @@ final class RoadContacts {
       return horizontal
           ? new Coordinate(end, first.height.low, lateral)
           : new Coordinate(lateral, first.height.low, end);
+    }
+
+    /// At adjacent ends the same stem can touch the two neighboring edge columns. Only the stem's
+    /// own center line selects a column, and both must belong to this one seam.
+    Optional<Coordinate> splitMeeting(Contact a, Contact b) {
+      var left = a.project();
+      var right = b.project();
+      if (!contains(left) || !contains(right)) return Optional.empty();
+      boolean horizontal = first.horizontal;
+      var stem = a.stem(horizontal);
+      if (!stem.equals(b.stem(horizontal))) return Optional.empty();
+      long alongA = horizontal ? left.x() : left.z();
+      long alongB = horizontal ? right.x() : right.z();
+      long acrossA = horizontal ? left.z() : left.x();
+      long acrossB = horizontal ? right.z() : right.x();
+      if (acrossA != acrossB || Math.abs(alongA - alongB) != 1) return Optional.empty();
+      long axis = (horizontal ? stem.x : stem.z).middle();
+      if (axis == alongA) return Optional.of(left);
+      return axis == alongB ? Optional.of(right) : Optional.empty();
+    }
+
+    private Deck stem(boolean horizontal) {
+      return first.horizontal == horizontal ? second : first;
     }
 
     Coordinate project() {
