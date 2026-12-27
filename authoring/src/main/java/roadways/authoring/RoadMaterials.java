@@ -98,7 +98,7 @@ final class RoadMaterials {
 
   /// Keep the exception to established grasses and flowers. Other foliage can need water, a
   /// different substrate or another part of the plant.
-  private static boolean growsOnSoil(BlockState plant) {
+  static boolean growsOnSoil(BlockState plant) {
     return switch (plant.block()) {
       case "minecraft:grass",
           "minecraft:short_grass",

@@ -28,6 +28,8 @@ final class HandoverCheck {
   private final Map<Position, RoadMeeting.Witness> witnesses;
   private final Map<Position, BlockState> acceptedClears;
   private final Function<Position, BlockState> savedSoil;
+  private final RoadEvidence.PlantHistory plants;
+  private final Map<Position, BlockState> guardedPlants;
   private final Map<Position, LoweredCell> cells;
   private final Function<Position, Formation.Claim> claims;
   private final BiPredicate<Position, Position> fittedPlantRelease;
@@ -46,6 +48,8 @@ final class HandoverCheck {
     this.witnesses = evidence.witnesses();
     this.acceptedClears = evidence.acceptedClears();
     this.savedSoil = evidence.savedSoil();
+    this.plants = evidence.plants();
+    this.guardedPlants = evidence.guardedPlants();
     this.cells = cells;
     this.claims = claims;
     this.fittedPlantRelease = fittedPlantRelease;
@@ -192,15 +196,7 @@ final class HandoverCheck {
 
   /// Only the keeper's own unapplied write can leave the original in place without a restoration.
   boolean unbuilt(RoadMeeting.Witness witness) {
-    return road.equals(witness.keeper())
-        && road.equals(witness.writer())
-        && witness.original().equals(witness.witnessed())
-        && witness.applied() == null
-        && witness.observedBuilder() == null
-        && witness.settled() == null
-        && witness.transferredFrom() == null
-        && witness.successor() == null
-        && witness.transferredState() == null;
+    return witness.unbuiltBy(road);
   }
 
   /// A repeated solve can still need the upper clear while the lower half is under the deck. Keep
@@ -594,6 +590,35 @@ final class HandoverCheck {
         && RoadCheck.air(cell.state())
         && meeting.guardedClear(at)
         && meeting.guardedVegetation(at, before);
+  }
+
+  /// Check a new held original against the finished deck. A clear above the deck needs its own
+  /// placement immediately below, holding the exact soil that still supports the plant.
+  boolean holdsFittedPlant(Position at, BlockState before) {
+    if (!before.equals(guardedPlants.get(at))
+        || !plants.permits(at, before, witnesses.get(at), road)
+        || !holdsOriginal(at, before)) {
+      return false;
+    }
+    if (solidPlacement(at)) {
+      return RoadCheck.waterLevel(cells.get(at).state()) == null;
+    }
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var cell = cells.get(at);
+    return cell.part().isEmpty()
+        && RoadCheck.air(cell.state())
+        && meeting.guardedClear(at)
+        && meeting.roadRoomBase(at) != null
+        && solidPlacement(below)
+        && RoadCheck.waterLevel(cells.get(below).state()) == null
+        && holdsOriginal(below, captured(below));
+  }
+
+  private boolean holdsOriginal(Position at, BlockState original) {
+    var claim = claims.apply(at);
+    return claim != null
+        && claim.holding() == Formation.Holding.HELD
+        && claim.original().equals(original);
   }
 
   /// A changed foreign block needs the exact accepted state and an applicable live builder.

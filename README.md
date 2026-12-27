@@ -362,6 +362,13 @@ grass built by the fitted earthwork. The road checks the live builder and the fu
 state of each plant it clears for headroom, including the direction and flower count
 of pink petals. The fitted earthwork can return those plants on the next withdrawal.
 
+After moving a street, its former cut can return a plant where the new deck now
+needs a block. When you lay the street again after withdrawal, the road keeps that
+plant's exact original if it paves the cell or clears it immediately above the
+new paving. The solver checks the live builder, the plant and its soil against
+the new guards and claims. It also checks the earlier plant guard if you solve
+again before applying the plan.
+
 On a climb, a plant cleared immediately above a curb or sidewalk step stays in the
 road's ground record. If the deck rises into a cleared grass or flower cell, the
 keeper can return the original soil below it in the same edit. The old paving must

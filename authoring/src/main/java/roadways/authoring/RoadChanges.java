@@ -394,7 +394,7 @@ final class RoadChanges {
           var kind = ground.kindOf(write.predecessor());
           if (kind == NaturalGround.Kind.ROCK
               || kind == NaturalGround.Kind.SOIL
-              || clearsFittedPlant(at, write, own)) {
+              || takesFittedPlant(at, write, own)) {
             continue;
           }
         }
@@ -420,19 +420,41 @@ final class RoadChanges {
     }
   }
 
-  /// The earthwork can return a plant that the road only cleared for headroom. Require the
-  /// vegetation pass to have selected this exact original without a competing road claim.
-  private boolean clearsFittedPlant(Position at, Write write, Set<Position> own) {
+  /// The fitted cut can return a plant whose former clear was unclaimed. A new placement or a held
+  /// clear must keep the standing original, even where the old deck stood over air.
+  private boolean takesFittedPlant(Position at, Write write, Set<Position> own) {
     if (!kind.equals("road")
-        || !clears.contains(at)
         || !room.contains(at)
         || own.contains(at)
-        || handover.witnesses().containsKey(at)
+        || !RoadMaterials.growsOnSoil(write.predecessor())
         || !write.predecessor().equals(history.original(at))) {
       return false;
     }
     var below = new Position(at.x(), at.y() - 1, at.z());
-    return RoadMaterials.rootedPlant(ground, write.predecessor(), history.captured(below));
+    if (!RoadMaterials.rootedPlant(ground, write.predecessor(), history.captured(below))) {
+      return false;
+    }
+    var witness = handover.witnesses().get(at);
+    if (clears.contains(at)) {
+      return witness == null;
+    }
+    if (!history.plants().permits(at, write.predecessor(), witness, name)) {
+      return false;
+    }
+    if (write.action() == 0) {
+      return dryPlacement(at);
+    }
+    return write.action() == 1
+        && dryPlacement(below)
+        && history.original(below).equals(history.captured(below));
+  }
+
+  private boolean dryPlacement(Position at) {
+    var write = writes.get(at);
+    return write != null
+        && write.action() == 0
+        && RoadMaterials.bearsLane(write.target())
+        && RoadCheck.waterLevel(write.target()) == null;
   }
 
   /// Check the live base and the vacant cells when the clear passes to a successor or the keeper

@@ -84,6 +84,8 @@ class RoadCheckTest {
   private final Map<Position, BlockState> guardedClears = new LinkedHashMap<>();
   private final Map<Position, BlockState> acceptedClears = new LinkedHashMap<>();
   private final Map<Position, BlockState> savedSoils = new LinkedHashMap<>();
+  private final Map<Position, BlockState> guardedPlants = new LinkedHashMap<>();
+  private RoadEvidence.PlantHistory plants = new RoadEvidence.PlantHistory(false, Map.of());
   private final Set<Name> removedPeers = new HashSet<>();
   private long peerMinRadius;
   private boolean peerOverrides;
@@ -333,6 +335,108 @@ class RoadCheckTest {
     guardedClears.put(at, grass);
     rows = List.of(new Formation.Row(2, 7, 63, 2, 0));
     stopped("built by grade", at, "line");
+  }
+
+  @Test
+  void aReturnedPlantUnderPavingNeedsAWithdrawalAnExactGuardAndAHeldOriginal() {
+    report("road");
+    var grade = new Name("grade");
+    var grass = block("grass");
+    var below = above(MIDDLE, -1);
+    fitted = List.of(grade);
+    builders.put(MIDDLE, new Builder(grade, true));
+    capture.put(MIDDLE, grass);
+    capture.put(below, block("grass_block"));
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    claims = List.of(claim(MIDDLE, grass, Formation.Holding.HELD));
+    guardedPlants.put(MIDDLE, grass);
+    stopped("built by grade", MIDDLE, "line");
+
+    plants = new RoadEvidence.PlantHistory(true, Map.of());
+    passes();
+    guardedPlants.clear();
+    stopped("built by grade", MIDDLE, "line");
+    guardedPlants.put(MIDDLE, block("azure_bluet"));
+    stopped("built by grade", MIDDLE, "line");
+    guardedPlants.put(MIDDLE, grass);
+    claims = List.of(claim(MIDDLE, grass, Formation.Holding.GIVING_BACK));
+    stopped("built by grade", MIDDLE, "line");
+    claims = List.of(claim(MIDDLE, block("fern"), Formation.Holding.HELD));
+    stopped("built by grade", MIDDLE, "line");
+    claims = List.of(claim(MIDDLE, grass, Formation.Holding.HELD));
+    capture.put(below, AIR);
+    stopped("built by grade", MIDDLE, "line");
+    capture.put(below, block("grass_block"));
+    builders.put(MIDDLE, new Builder(grade, false));
+    stopped("built by grade", MIDDLE, "line");
+    builders.put(MIDDLE, new Builder(new Name("house"), true));
+    stopped("built by house", MIDDLE, "line");
+  }
+
+  @Test
+  void aHeldFittedClearNeedsTheExactSoilUnderTheNewDeck() {
+    report("road");
+    var at = above(MIDDLE, 1);
+    var grass = block("grass");
+    var soil = block("grass_block");
+    var grade = new Name("grade");
+    fitted = List.of(grade);
+    builders.put(at, new Builder(grade, true));
+    capture.put(at, grass);
+    capture.put(MIDDLE, soil);
+    clears.add(new Form.Clear(new Box(at, at)));
+    guardedClears.put(at, grass);
+    guardedPlants.put(at, grass);
+    plants = new RoadEvidence.PlantHistory(true, Map.of());
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    var held = claim(at, grass, Formation.Holding.HELD);
+    claims = List.of(held);
+    stopped("built by grade", at, "line");
+    claims = List.of(claim(MIDDLE, soil, Formation.Holding.HELD), held);
+    passes();
+    capture.put(MIDDLE, block("dirt"));
+    stopped("built by grade", at, "line");
+    capture.put(MIDDLE, soil);
+    guardedClears.clear();
+    stopped("built by grade", at, "line");
+    guardedClears.put(at, grass);
+    own = Set.of(at);
+    stopped("built by grade", at, "line");
+  }
+
+  @Test
+  void aPendingPlacementNeedsItsOwnEarlierExactPlantGuard() {
+    report("road");
+    var grade = new Name("grade");
+    var grass = block("grass");
+    fitted = List.of(grade);
+    capture.put(above(MIDDLE, -1), block("grass_block"));
+    capture.put(MIDDLE, grass);
+    builders.put(MIDDLE, new Builder(grade, true));
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    claims = List.of(claim(MIDDLE, grass, Formation.Holding.HELD));
+    guardedPlants.put(MIDDLE, grass);
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            targetName, targetName, grass, PAVING.content(), grass, null, null, null, null, false));
+    stopped("built by grade", MIDDLE, "line");
+    plants = new RoadEvidence.PlantHistory(false, Map.of(MIDDLE, grass));
+    passes();
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            targetName,
+            new Name("peer"),
+            grass,
+            PAVING.content(),
+            grass,
+            null,
+            null,
+            null,
+            null,
+            false));
+    stopped("built by grade", MIDDLE, "line");
   }
 
   @Test
@@ -5043,7 +5147,9 @@ class RoadCheckTest {
                         witnesses,
                         peerSteps,
                         acceptedClears,
-                        savedSoils::get))
+                        savedSoils::get,
+                        plants,
+                        guardedPlants))
                 .stops()
             : rows.isEmpty() && claims.isEmpty()
                 ? RoadCheck.check(problem(forms), forms, declared)

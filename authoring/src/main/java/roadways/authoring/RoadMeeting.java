@@ -12,6 +12,8 @@ import org.assemblyengine.extension.api.space.Position;
 /// Surfaces contain accepted non-air layers by writer and exact position for matching designs.
 /// Guarded clears contain the exact predecessor of each finished clear, by position. Witnesses
 /// describe earlier handovers. Accepted clears come from this keeper's previous verified detail.
+/// Plant guards include both placements and clears. Only the verified prior answer can establish a
+/// withdrawal or an unapplied proposal over a plant returned by a fitted cut.
 record RoadMeeting(
     List<Column> columns,
     Map<Name, List<Position>> peers,
@@ -20,7 +22,9 @@ record RoadMeeting(
     Map<Position, Witness> witnesses,
     Map<Name, List<Position>> peerSteps,
     Map<Position, BlockState> acceptedClears,
-    Function<Position, BlockState> savedSoil) {
+    Function<Position, BlockState> savedSoil,
+    RoadEvidence.PlantHistory plants,
+    Map<Position, BlockState> guardedPlants) {
   /// A meeting without a previous keeper detail has no accepted clear guards.
   RoadMeeting(
       List<Column> columns,
@@ -29,7 +33,17 @@ record RoadMeeting(
       Map<Position, BlockState> guardedClears,
       Map<Position, Witness> witnesses,
       Map<Name, List<Position>> peerSteps) {
-    this(columns, peers, surfaces, guardedClears, witnesses, peerSteps, Map.of(), at -> null);
+    this(
+        columns,
+        peers,
+        surfaces,
+        guardedClears,
+        witnesses,
+        peerSteps,
+        Map.of(),
+        at -> null,
+        new RoadEvidence.PlantHistory(false, Map.of()),
+        Map.of());
   }
 
   /// A newly drawn meeting has no accepted layers, handover witnesses or prior steps.
@@ -55,6 +69,19 @@ record RoadMeeting(
       boolean retired,
       Name observedBuilder,
       BlockState settled) {
+    /// Only the keeper's own unapplied write can leave its original in place.
+    boolean unbuiltBy(Name road) {
+      return road.equals(keeper)
+          && road.equals(writer)
+          && original.equals(witnessed)
+          && applied == null
+          && observedBuilder == null
+          && settled == null
+          && transferredFrom == null
+          && successor == null
+          && transferredState == null;
+    }
+
     /// Every clear must match the keeper's exact action-1 predecessor in the accepted detail. After
     /// an immediate descent that predecessor can still be the former paving.
     boolean matchesClearGuard(BlockState acceptedGuard) {

@@ -14,6 +14,37 @@ import roadways.RoadDetail;
 final class RoadEvidence {
   private RoadEvidence() {}
 
+  /// A withdrawal releases the road's claims. Before an unapplied proposal can be revised, its
+  /// exact guard must still describe the standing plant and the keeper's original.
+  record PlantHistory(boolean withdrawn, Map<Position, BlockState> guards) {
+    static PlantHistory of(SavedParticipant prior) {
+      if (prior == null) {
+        return new PlantHistory(false, Map.of());
+      }
+      return new PlantHistory(prior.removed(), plantGuards(prior.cells()));
+    }
+
+    boolean permits(Position at, BlockState plant, RoadMeeting.Witness witness, Name road) {
+      if (witness == null) {
+        return withdrawn;
+      }
+      return witness.unbuiltBy(road)
+          && plant.equals(witness.original())
+          && plant.equals(guards.get(at));
+    }
+  }
+
+  /// Include a plant under a new placement as well as a clear above the deck. Exclude restorations.
+  static Map<Position, BlockState> plantGuards(List<RoadDetail.Cell> cells) {
+    var guards = new LinkedHashMap<Position, BlockState>();
+    for (var cell : cells) {
+      if (cell.action() != 2 && RoadMaterials.growsOnSoil(cell.predecessor())) {
+        guards.put(cell.at(), cell.predecessor());
+      }
+    }
+    return guards;
+  }
+
   static RoadMeeting meeting(
       List<RoadMeeting.Column> columns,
       List<RoadDetail.Cell> cells,
@@ -36,7 +67,9 @@ final class RoadEvidence {
         handover.reviewWitnesses(),
         steps,
         history.acceptedClears(),
-        history::savedSoil);
+        history::savedSoil,
+        history.plants(),
+        plantGuards(cells));
   }
 
   /// Lowering omits guards. Retain the exact predecessor of each clear in the saved answer so the

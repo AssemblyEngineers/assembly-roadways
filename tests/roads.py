@@ -1880,6 +1880,97 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                 self.assertIn("minecraft:oak_planks", self.solve(stop=True))
                 self.snapshot = snapshot
 
+    def test_relaying_a_moved_street_over_a_returned_cut(self):
+        self.relay_over_cut(reverse=False)
+
+    def test_relaying_a_street_after_moving_back_over_a_cut(self):
+        self.relay_over_cut(reverse=True)
+
+    def relay_over_cut(self, reverse):
+        grass = (35, 67, 37)
+        flower = (36, 67, 37)
+        original = self.climbing_ground({grass: "grass", flower: "azure_bluet"})
+        names = ["lane", "grade"]
+        cut = [[16, 63, 40], [44, 65, 40]]
+        deck = [[16, 64, 43], [44, 66, 43]]
+        plants = (grass, flower)
+        positions = [*plants, *((x, y - 1, z) for x, y, z in plants)]
+
+        def draw(line, remove=False):
+            self.road(line, 13, "std_street", extra="remove = yes" if remove else "remove = no")
+            self.stale(names)
+            return handover(self.payloads("lane")[0], allow_removed=remove)
+
+        def apply(plan):
+            self.build(plan)
+            self.stale(names)
+            self.settled(names)
+            snapshot = self.capture()
+            return [read(snapshot, at) for at in positions]
+
+        cells, claims = draw(cut)
+        for at in plants:
+            self.assertEqual(cells[at][0], 1)
+            self.assertNotIn(at, claims)
+        first = apply(self.plan())
+
+        cells, claims = draw(deck)
+        self.assertNotIn(grass, claims)
+        self.assertEqual(claims[flower], (0, ("minecraft:air", {})))
+        built = apply(self.plan())
+        if reverse:
+            draw(cut)
+            self.assertEqual(apply(self.plan()), first)
+            draw(deck)
+            self.assertEqual(apply(self.plan()), built)
+
+        def withdraw(owner):
+            draw(deck, remove=True)
+            plan = self.plan()
+            for at in plants:
+                restored = next(c for c in planned_cells(plan) if tuple(c["at"]) == at)
+                self.assertEqual(restored["owner"]["element"], owner)
+                self.assertEqual(restored["to"], read(original, at))
+            self.assertEqual(apply(plan), [read(original, at) for at in positions])
+
+        withdraw("grade")
+        if not reverse:
+            self.road(deck, 13, "std_street", extra="remove = no")
+            prior = self.payloads("lane")
+            guard = self.site / "guard.ae"
+            guard.write_text("protection lawn { box = { min = [35,67,37] max = [35,67,37] } }\n")
+            self.assertIn("protection", self.solve(stop=True))
+            guard.unlink()
+            snapshot = self.snapshot
+            edited = self.capture()
+            put(edited, flower, "oak_planks")
+            self.save(edited)
+            self.assertIn("minecraft:oak_planks", self.solve(stop=True))
+            self.snapshot = snapshot
+            index = self.site / "index"
+            unavailable = index.rename(self.site / "unavailable")
+            event = run(self.ae, self.site, "solve", "lane", "--component", "roadways",
+                        "--solver", "road", *self.inputs, expect=1)[-1]
+            self.assertIsNone(event["result"], event)
+            self.assertIn(("AE5003", "inconsistent"),
+                          [(f["code"], f["cause"]) for f in event["findings"]], event)
+            unavailable.rename(index)
+            self.assertEqual(prior, self.payloads("lane"))
+        cells, claims = draw(deck)
+        for at, action in ((grass, 1), (flower, 0)):
+            plant = (read(original, at)["block"], {})
+            self.assertEqual(cells[at][:2], (action, plant))
+            self.assertEqual(claims[at], (0, plant))
+        self.assertEqual(cells[grass][2], ("minecraft:air", {}))
+        self.assertEqual(cells[flower][2][0], "minecraft:polished_andesite_slab")
+        if not reverse:
+            # Repeat the accepted proposal against the same capture before applying its plan.
+            self.solve()
+            self.stale(["grade"])
+            self.assertEqual(handover(self.payloads("lane")[0]), (cells, claims))
+        self.assertEqual(apply(self.plan()), built)
+        withdraw("lane")
+
     def test_climbing_bend_and_fitted_earthwork(self):
         def street(middle):
             self.road([[16, 63, 20], middle, [72, 68, 53]], 13, "std_street", [16])

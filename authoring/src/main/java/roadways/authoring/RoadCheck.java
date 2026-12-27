@@ -691,15 +691,15 @@ final class RoadCheck {
     }
   }
 
-  /// A named fit that follows this road can yield its dry ground or a verified plant clear.
+  /// A named fit that follows this road can yield dry ground or a verified plant.
   private boolean fittedReplacement(
       Position at, BlockState before, Builder builder, Set<Position> own) {
-    return fits(builder) && (dryGround(before) || fittedPlantClear(at, before, own));
+    return fits(builder) && (dryGround(before) || fittedPlant(at, before, own));
   }
 
-  /// Recheck the exact guard and the finished pin. A tree clear or a stray cell outside the road's
-  /// clearance cannot borrow the fit.
-  private boolean fittedPlantClear(Position at, BlockState before, Set<Position> own) {
+  /// Recheck the exact guard, live support and finished pin. A tree clear or a stray cell outside
+  /// the road's clearance cannot borrow the fit.
+  private boolean fittedPlant(Position at, BlockState before, Set<Position> own) {
     var pin = pins.get(new Position(at.x(), 0, at.z()));
     if (!location.equals(LINE)
         || handover == null
@@ -707,10 +707,10 @@ final class RoadCheck {
         || pin == null
         || at.y() <= pin.topY()
         || at.y() - pin.topY() > pin.clearAbove()
-        || !handover.guardedPlantClear(at, before)) {
+        || !rootedPlant(at, before)) {
       return false;
     }
-    return rootedPlant(at, before);
+    return handover.guardedPlantClear(at, before) || handover.holdsFittedPlant(at, before);
   }
 
   private boolean rootedPlant(Position at, BlockState before) {

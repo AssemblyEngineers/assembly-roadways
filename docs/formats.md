@@ -189,6 +189,14 @@ write, record the new guarded clear in the footprint alone. The earthwork record
 the plant when it cuts the soil beneath it. This release needs the same keeper
 and writer and no outstanding handover or live builder.
 
+After an applied withdrawal the fitted earthwork can be the live builder of
+a rooted plant returned from a former cut. For a new placement in that cell
+or a clear immediately above the new deck, require the verified withdrawal,
+the named following builder, an exact plant guard and a held original.
+For a clear, also hold the supporting soil under the new paving. A repeat
+solve before apply requires the same keeper's exact earlier guard and original.
+The current winning layers and pin must still cover the proposed change.
+
 For tall grass at (66, 67, 137) and (66, 68, 137) above a lane at y = 66,
 record a guarded air write and a held claim for each half. When a raised walk
 replaces the lane, the walk writes its paving at y = 67 and keeps y = 68 clear.
