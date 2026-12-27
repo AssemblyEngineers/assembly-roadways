@@ -458,6 +458,20 @@ final class RoadHandover {
         null);
   }
 
+  /// Observe a neighbor's old upper layer without adding it to the selection, clearance, or
+  /// ownership table. The checker still needs the current rim and live builder.
+  RoadMeeting.Witness openingRail(Position at, Name owner) {
+    var entry = catalog.entries.get(at);
+    if (entry == null
+        || !owner.equals(entry.keeper())
+        || (entry.writer() == null
+            ? entry.holding() != 1
+            : !owner.equals(entry.writer()) || !catalog.lists(owner, at))) {
+      return null;
+    }
+    return witness(at, entry, true);
+  }
+
   Map<Position, RoadMeeting.Witness> witnesses() {
     return witnesses;
   }

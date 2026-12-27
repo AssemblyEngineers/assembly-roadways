@@ -1,6 +1,7 @@
 package roadways.authoring;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import earthworks.authoring.Formation;
@@ -2023,6 +2024,66 @@ class RoadCheckTest {
     stop = RoadCheck.check(problem(forms), forms, declared, formation, meeting).stops().getFirst();
     assertTrue(stop.reason().contains("cannot meet"));
     assertEquals(new Box(edge, edge), stop.box());
+  }
+
+  @Test
+  void anOpeningNeedsTheLiveBuilderOfTheExactRailAndClearSpaceAboveIt() {
+    strips = List.of(strip("walk", 2, 0));
+    parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
+    report("road");
+    var side = new Name("street");
+    var line = List.of(new Position(5, 64, 6), new Position(5, 64, 8));
+    var band =
+        Line.sharp(line).cells(3).stream()
+            .map(cell -> new Position(cell.at().x(), 64, cell.at().z()))
+            .toList();
+    peer(
+        "street",
+        3,
+        line,
+        List.of(strip("one", 2, 1), strip("lane", 0, 1), strip("two", 2, 1)),
+        band);
+    var base = new Position(4, 64, 7);
+    var rail = above(base, 1);
+    var wall = block("stone_brick_wall");
+    peerSurfaces.put(side, Map.of(base, WALL, rail, wall));
+    var witness =
+        new RoadMeeting.Witness(side, side, AIR, wall, wall, wall, null, null, null, true);
+    var meeting =
+        new RoadMeeting(
+            reported,
+            peerDecks,
+            peerSurfaces,
+            guardedClears,
+            witnesses,
+            peerSteps,
+            acceptedClears,
+            savedSoils::get,
+            plants,
+            guardedPlants,
+            soilReleases,
+            Map.of(side, Set.of(base)),
+            false,
+            Map.of(side, Set.of(base)),
+            Map.of(rail, witness));
+    var forms = List.<Form>of(new Form.Cells(parts));
+    var formation = new Formation.Decoded(rows, List.of(), claims);
+    capture.put(rail, wall);
+    builders.put(rail, new Builder(side, false));
+    assertEquals(
+        List.of(), RoadCheck.check(problem(forms), forms, declared, formation, meeting).stops());
+
+    builders.put(rail, new Builder(new Name("other"), false));
+    assertFalse(
+        RoadCheck.check(problem(forms), forms, declared, formation, meeting).stops().isEmpty());
+    builders.put(rail, new Builder(side, false));
+    capture.put(rail, block("glass"));
+    assertFalse(
+        RoadCheck.check(problem(forms), forms, declared, formation, meeting).stops().isEmpty());
+    capture.put(rail, wall);
+    capture.put(above(rail, 1), WALL);
+    assertFalse(
+        RoadCheck.check(problem(forms), forms, declared, formation, meeting).stops().isEmpty());
   }
 
   @Test
@@ -5845,6 +5906,7 @@ class RoadCheckTest {
                         soilReleases,
                         Map.of(),
                         false,
+                        Map.of(),
                         Map.of()))
                 .stops()
             : rows.isEmpty() && claims.isEmpty()

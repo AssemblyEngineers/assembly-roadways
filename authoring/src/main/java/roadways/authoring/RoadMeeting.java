@@ -30,7 +30,8 @@ record RoadMeeting(
     Map<Position, RoadEvidence.SoilRelease> soilReleases,
     Map<Name, Set<Position>> peerHanging,
     boolean hangingRoute,
-    Map<Name, Set<Position>> peerRims) {
+    Map<Name, Set<Position>> peerRims,
+    Map<Position, Witness> openingRails) {
   /// A hanging survey on its own has no accepted plant or soil evidence.
   RoadMeeting(
       List<Column> columns,
@@ -56,7 +57,8 @@ record RoadMeeting(
         Map.of(),
         peerHanging,
         hangingRoute,
-        peerRims);
+        peerRims,
+        Map.of());
   }
 
   /// Older checks without a survey only know the hanging bases of the local road.

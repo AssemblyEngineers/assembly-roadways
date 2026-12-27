@@ -855,6 +855,10 @@ final class MeetingCheck {
   }
 
   private RoadCheck.WalkingSurface peerSurface(Deck winner) {
+    return peerSurface(winner, false);
+  }
+
+  private RoadCheck.WalkingSurface peerSurface(Deck winner, boolean retiringRail) {
     var top = winner.top();
     var states = evidence.surfaces().get(winner.road());
     if (states == null) {
@@ -864,7 +868,7 @@ final class MeetingCheck {
     if (state == null || !RoadLanes.bearing(state) || RoadMaterials.walkingHeight(state) > 16) {
       return null;
     }
-    for (long y = top.y() + 1; y <= top.y() + Math.max(1, clear); y++) {
+    for (long y = top.y() + (retiringRail ? 2 : 1); y <= top.y() + Math.max(1, clear); y++) {
       if (states.containsKey(new Position(top.x(), y, top.z()))) {
         return null;
       }
@@ -930,6 +934,7 @@ final class MeetingCheck {
   Stop walkFaces(
       Predicate<Position> clearAbove,
       BiPredicate<Position, BlockState> clearRail,
+      BiPredicate<Position, Name> openingRail,
       BooleanSupplier cancelled) {
     for (var entry : winners.entrySet()) {
       var local = entry.getValue();
@@ -948,7 +953,7 @@ final class MeetingCheck {
           if (cancelled.getAsBoolean()) {
             return stop(local.base(), "The road solve was canceled.");
           }
-          if (!joinsWalk(local, peer, clearAbove)) {
+          if (!joinsWalk(local, peer, clearAbove, openingRail)) {
             return stop(
                 faceTop(local),
                 "The walk cannot meet "
@@ -986,13 +991,29 @@ final class MeetingCheck {
     return deck.strip().walk() && !driveRoads.contains(deck.road());
   }
 
-  private boolean joinsWalk(Deck local, Deck peer, Predicate<Position> clearAbove) {
+  private boolean joinsWalk(
+      Deck local,
+      Deck peer,
+      Predicate<Position> clearAbove,
+      BiPredicate<Position, Name> openingRail) {
     if (!joinedFace(local, peer) || !clearCrossing(local, clearAbove)) {
       return false;
     }
     var here = travelSurface(local);
-    var there = peerSurface(peer);
-    return here != null && there != null && here.meets(there) && clearAbove.test(there.at());
+    var top = peer.top();
+    var rail = new Position(top.x(), top.y() + 1, top.z());
+    boolean retiring =
+        evidence.openingRails().containsKey(rail)
+            && (evidence.openingRails().get(rail).writer() == null
+                || evidence.peerRims().getOrDefault(peer.road(), Set.of()).contains(peer.base()))
+            && lanes.band(peer.road()).rim(plan(peer.base()))
+            && !exposed(peer)
+            && openingRail.test(rail, peer.road());
+    var there = peerSurface(peer, retiring);
+    return here != null
+        && there != null
+        && here.meets(there)
+        && (retiring || clearAbove.test(there.at()));
   }
 
   /// The road supplying the crossing can solve second. Check its actual paint and headroom then,

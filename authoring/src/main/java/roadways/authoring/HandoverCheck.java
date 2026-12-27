@@ -26,6 +26,7 @@ final class HandoverCheck {
   private final Name road;
   private final MeetingCheck meeting;
   private final Map<Position, RoadMeeting.Witness> witnesses;
+  private final Map<Position, RoadMeeting.Witness> openingRails;
   private final Map<Position, BlockState> acceptedClears;
   private final Function<Position, BlockState> savedSoil;
   private final RoadEvidence.PlantHistory plants;
@@ -47,6 +48,7 @@ final class HandoverCheck {
     this.road = problem.element().name();
     this.meeting = meeting;
     this.witnesses = evidence.witnesses();
+    this.openingRails = evidence.openingRails();
     this.acceptedClears = evidence.acceptedClears();
     this.savedSoil = evidence.savedSoil();
     this.plants = evidence.plants();
@@ -930,6 +932,30 @@ final class HandoverCheck {
         && restoration != null
         && restoration.state().equals(lower.original())
         && restores(below, restoration);
+  }
+
+  /// Only an exact adjacent rail held by the active owner may retire. A matching block without its
+  /// indexed builder, or a different material, is still an obstruction.
+  boolean openingRail(Position at, Name owner) {
+    var witness = openingRails.get(at);
+    if (witness == null
+        || !owner.equals(witness.keeper())
+        || !witness.retired()
+        || !RoadCheck.air(witness.original())
+        || witness.writer() != null && !owner.equals(witness.writer())
+        || witness.writer() == null && !RoadCheck.air(witness.target())
+        || problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z())) {
+      return false;
+    }
+    var builder = problem.builders(List.of(at)).get(at);
+    var before = captured(at);
+    return builder != null
+        && owner.equals(builder.element())
+        && !RoadCheck.air(before)
+        && RoadCheck.waterLevel(before) == null
+        && (witness.writer() == null
+            ? before.equals(witness.witnessed())
+            : installedRail(witness, before, owner));
   }
 
   /// Another keeper can take back its old railing after this road solves. The actual owner must

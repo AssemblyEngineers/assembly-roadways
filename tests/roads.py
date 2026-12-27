@@ -1009,6 +1009,59 @@ class Roads(unittest.TestCase):
                     cells, _ = handover(self.payloads("street")[0])
                     self.assertEqual(cells[40, 74, 34][2][0], "minecraft:smooth_stone")
 
+    def test_a_new_walk_opens_a_built_bridge_rail(self):
+        for order in permutations(("path", "street")):
+            with self.subTest(order=order):
+                self.setUp()
+                capture = terrain.capture("river")
+                for i, chunk in enumerate(capture["chunks"]):
+                    cx, cz = chunk["chunk"]
+                    if 2 <= cx <= 4 and 0 <= cz <= 2:
+                        capture["chunks"][i] = terrain.chunk(
+                            cx, cz, lambda x, z: (64, None) if z < 34 else terrain.profile("river", x, z))
+                self.save(capture)
+                self.bents_kit()
+                (self.site / "settings.ae").write_text(
+                    "settings urban_infrastructure { clear_over_water = 0 }\n")
+                self.road([[12, 65, 40], [89, 65, 40]], 13, "std_street", name="street")
+                (self.site / "arch.ae").write_text(
+                    'bridge arch { carries = street type = std_bents in_water = yes kit = "kits/bents.aekit" }\n')
+                self.stale(["street", "arch"])
+                self.build(self.plan())
+                self.stale(["street", "arch"])
+                self.settled(["street", "arch"])
+                self.road([[40, 65, 12], [40, 65, 33]], 3, "std_path", name="path")
+                if order[0] == "path":
+                    original = self.snapshot
+                    changed = self.capture()
+                    put(changed, (40, 67, 34), "glass")
+                    self.save(changed)
+                    self.assertIn("The walk cannot meet", self.solve("path", stop=True))
+                    self.snapshot = original
+                for name in order:
+                    self.solve(name)
+                    if name == "path" and order[0] == "path":
+                        plan = run(self.ae, self.site, "plan", *self.inputs, expect=1)[-1]
+                        self.assertTrue(any(f["code"] == "AE3005" and f["name"] == "street"
+                                            for f in plan["findings"]), plan)
+                street, _ = handover(self.payloads("street")[0])
+                path, claims = handover(self.payloads("path")[0])
+                for x in (39, 40, 41):
+                    at = (x, 67, 34)
+                    self.assertNotIn(at, path)
+                    self.assertNotIn(at, claims)
+                    self.assertEqual(street[at][0], 2)
+                    self.assertEqual(street[at][1][0], "minecraft:stone_brick_wall")
+                    self.assertEqual(street[at][2][0], "minecraft:air")
+                for name in order:
+                    self.solve(name)
+                for name, offer in solve_stale(self.ae, self.site, self.inputs).items():
+                    accept_offer(self.site, name, offer)
+                self.build(self.plan(["arch"]))
+                for name, offer in solve_stale(self.ae, self.site, self.inputs).items():
+                    accept_offer(self.site, name, offer)
+                self.settled(["street", "arch", "path"])
+
     def test_hanging_sidewalks_check_the_walking_height_on_both_sides(self):
         for rank, center in ((0, 50), (4, 50), (0, 49), (4, 49)):
             for paint, height in (("step", 72), ("sidewalk", 72), ("step", 71)):

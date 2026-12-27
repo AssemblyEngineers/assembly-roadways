@@ -132,7 +132,8 @@ final class RoadEvidence {
     }
     var surfaces = history.surfaces(peers.keySet(), types);
     var rims = new LinkedHashMap<Name, Set<Position>>();
-    var hanging = hangingContacts(meetings, history, surfaces, rims, types);
+    var openings = new LinkedHashMap<Position, RoadMeeting.Witness>();
+    var hanging = hangingContacts(meetings, history, surfaces, rims, types, handover, openings);
     return new RoadMeeting(
         columns,
         peers,
@@ -147,7 +148,8 @@ final class RoadEvidence {
         history.soilReleases(cells),
         hanging,
         hangingRoute,
-        rims);
+        rims,
+        openings);
   }
 
   /// An accepted hanging winner can supply a standing walk. Keep all contacts, including standing
@@ -157,7 +159,9 @@ final class RoadEvidence {
       RoadHistory history,
       Map<Name, Map<Position, BlockState>> surfaces,
       Map<Name, Set<Position>> rims,
-      List<Element> types) {
+      List<Element> types,
+      RoadHandover handover,
+      Map<Position, RoadMeeting.Witness> openings) {
     var result = new LinkedHashMap<Name, Set<Position>>();
     if (meetings.deck() == null || surfaces.isEmpty()) {
       return result;
@@ -191,9 +195,28 @@ final class RoadEvidence {
           && peer.stations().stream().anyMatch(at -> ground.peerSupport(at) != 0)) {
         result.put(peer.name(), shared);
         rims.put(peer.name(), rimLayers(peer, ground, states, tunnels.contains(peer.typeName())));
+        observeRails(peer, shared, handover, openings);
       }
     }
     return result;
+  }
+
+  /// Observe the exact layer above a neighboring deck without including it in the edit.
+  private static void observeRails(
+      RoadDeck peer,
+      Set<Position> shared,
+      RoadHandover handover,
+      Map<Position, RoadMeeting.Witness> openings) {
+    for (var column : peer.columns()) {
+      if (shared.contains(column.at()) && column.strip().use() != RoadDeck.Use.DRIVE) {
+        var at = column.at();
+        var rail = new Position(at.x(), column.top() + 1, at.z());
+        var witness = handover.openingRail(rail, peer.name());
+        if (witness != null) {
+          openings.put(rail, witness);
+        }
+      }
+    }
   }
 
   /// Only a current peer's upper layer on a hanging base can be a rail. The checker independently

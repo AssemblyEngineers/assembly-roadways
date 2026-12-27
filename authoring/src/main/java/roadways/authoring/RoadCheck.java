@@ -237,7 +237,8 @@ final class RoadCheck {
     steps(lanes);
     clearance(lanes.tops(), lanes, lanes.hasDrive() ? "lane" : "walk", null, cancelled);
     if (stops.isEmpty() && election != null) {
-      var failure = election.walkFaces(this::crossingClear, this::clearRail, cancelled);
+      var failure =
+          election.walkFaces(this::crossingClear, this::clearRail, this::openingRail, cancelled);
       if (failure == null) {
         failure = election.walkCrossings(hanging, this::crossingClear, this::clearRail, cancelled);
       }
@@ -308,6 +309,13 @@ final class RoadCheck {
     if (gap != null) {
       stop(gap, LINE, "The railings block the walk. Widen the path or adjust its line.");
     }
+  }
+
+  /// The neighbor alone can retire its rail. Check every higher block separately.
+  private boolean openingRail(Position at, Name owner) {
+    return !cells.containsKey(at)
+        && handover.openingRail(at, owner)
+        && crossingClear(at, clearance(problem) - 1);
   }
 
   /// A peer rail can already stand in the capture, or still await construction. Only its own first
