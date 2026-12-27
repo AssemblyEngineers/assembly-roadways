@@ -4,10 +4,8 @@ from collections import defaultdict
 from math import hypot
 from pathlib import Path
 import sys
-import unittest
 
 from ae import solved_payload
-from fixture_java import fixture_runtime
 from gate_detail import REVISION, Reader
 from junctions import Junctions
 from proof import terrain
@@ -637,8 +635,6 @@ part feet {
 
 
 if __name__ == "__main__":
-    runtime, Marked.fixture, Marked.output = (Path(arg).resolve() for arg in sys.argv[1:4])
-    loader = unittest.TestLoader()
-    loader.testMethodPrefix = "test_marked_"
-    with fixture_runtime(runtime) as Marked.runtime:
-        unittest.main(argv=[sys.argv[0], *sys.argv[4:]], testLoader=loader)
+    from road_runner import run_fixtures
+
+    run_fixtures(sys.argv, "marked")

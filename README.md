@@ -706,8 +706,11 @@ roads run in all six orders. A road that loses its entire deck gives `AE5007` fo
 setting no cells. A high pass without earthwork gives `AE4091` on the unsupported
 upper road. The task runs during `check`.
 
-With no selection, `roadTest` and `check` run all road cases. To reproduce the two
-Verify road jobs separately, run
+With no selection, `roadTest` and `check` run roads, tapers, junctions, marked
+junctions, roundabouts and grids in one worker pool. Each suite runs the methods
+declared on its own test class. The five individual tasks below remain available
+for local runs. Use `-x roadTest` to omit all six suites from `check`.
+To reproduce the two Verify road jobs separately, run
 
 ```sh
 ./gradlew --max-workers=4 roadTest -ProadPart=1/2
@@ -716,20 +719,23 @@ Verify road jobs separately, run
 
 Both jobs discover the same unittest cases. They use the elapsed seconds in
 `tests/road_times.json` to assign the longest cases first to the part with the
-smaller total. Names break ties and the first part wins a tie in totals. New
+smaller total. Full case IDs break ties and the first part wins a tie in totals. New
 cases use the median time until measured. The runner tests compare the combined
 case IDs against full discovery to catch missing or repeated cases.
 The initial times came from installed runs with three workers on macOS,
 using Java 25 and the branch compiler settings. To update them, run
 `ROAD_TEST_TIMINGS=1 ./gradlew --max-workers=4 roadTest -ProadWorkers=3`
-and record the seconds by method name. Times only affect scheduling.
+and record the seconds by full case ID, such as `grid.Grid.test_level`. The
+original Roads entries use bare method names. Times only affect scheduling.
 
 Road tests run up to two cases at once, capped by Gradle's `--max-workers`.
 Use `-ProadWorkers=1` for serial execution or set a different positive limit.
 Each case copies the fixture into a private directory and removes it after the
 test. Pass comma-separated unittest names to `-ProadTests` to select cases.
-Use a bare method name, `Roads.test_name` or `roads.Roads.test_name`. Repeated
-names run once. Choose either `-ProadPart` or `-ProadTests` for a run.
+Use a unique bare method name, `Roads.test_name` or `roads.Roads.test_name`.
+Use the class or full ID when a method name appears in multiple suites. A class
+name selects its whole suite. Repeated selections run once. Choose either
+`-ProadPart` or `-ProadTests` for a run.
 For example, run two cases in order with
 
 ```sh
@@ -757,8 +763,9 @@ Local runs use a fresh process per call by default. Set `ROAD_JAVA_HOST=warm`
 to compare reuse with `ROAD_JAVA_HOST=cold`. GitHub Actions chooses by ref
 regardless of this setting. Live gates and direct launcher calls stay separate.
 
-Set `ROAD_TEST_TIMINGS=1` to print each case ID and elapsed seconds alongside
-the unittest results. To time the same cases against one installation, set `AE_RUNTIME` to the pinned
+Each part prints the full ID and elapsed seconds for every case alongside the
+unittest results. Set `ROAD_TEST_TIMINGS=1` for the same output in local runs.
+To time the same cases against one installation, set `AE_RUNTIME` to the pinned
 runtime and run from the repository root.
 
 ```sh
@@ -791,13 +798,12 @@ Each side solves independently and both must agree at every shared column.
 Run `./gradlew --max-workers=4 taperTest` to solve tapers with the installed worker.
 The tests inspect the planned edges, sidewalks, median and markings, build a
 slanted climb in an offline capture and exercise the stops for a short or hanging
-taper. The task runs during `check`.
+taper.
 
 Run `./gradlew --max-workers=4 junctionTest` to solve a crossing, a T, a slanted
 crossing and a five-arm meeting. The task checks lane connectivity, rounded walks,
 pins, claims and the change of owner on a built crossing. It moves a road and
-checks the new outline and restored sidewalk in an offline capture. The task runs
-during `check`.
+checks the new outline and restored sidewalk in an offline capture.
 
 Run `./gradlew --max-workers=4 markedJunctionTest` to solve the three marked
 crossing types at a crossing, a T and a slanted crossing for both traffic sides. The
@@ -806,19 +812,18 @@ representative examples in private captures, then checks the plans for
 confirmations only. It also exercises a shared crossing on a straight, a slant
 and a bend, a raised crossing, a custom type and refusals for missing or unsafe
 parts. The three PDFs in `build/junctions` show the 18 layouts from the saved
-solutions. The task runs during `check`.
+solutions.
 
 Run `./gradlew --max-workers=4 roundaboutTest` to solve and build a three-arm
 lane, the four-arm library roundabout, a five-arm fountain square and a larger
 ring with an avenue. The task checks the island layers, curbs, walks, splitters,
 lane connections, markings and parts. It retries a small ring at the reported
 radius and one block below. The vector plans in `build/roundabouts` show the
-solved columns and placed parts. The task runs during `check`.
+solved columns and placed parts.
 
 Run `./gradlew --max-workers=4 gridTest` to survey and build a six by six street
 grid on level and rolling terrain. It checks all 36 crossings in each offline
 capture and the result of bending, deleting and restyling streets before building.
-The task runs during `check`.
 
 The helper `build_snapshot` in `tests/fixture.py` takes the runtime, private fixture site,
 original snapshot id and an unblocked, unstaged plan with writes. It returns the new

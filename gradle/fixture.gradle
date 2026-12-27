@@ -53,7 +53,7 @@ tasks.register('fixtureTests', Exec) {
 }
 tasks.register('roadTest', Exec) {
     group = 'verification'
-    description = 'Solve, build, move and remove standing roads in private offline sites.'
+    description = 'Check roads, tapers, junctions, marked junctions, roundabouts and grids in private offline sites.'
     dependsOn 'fixtureSite'
     commandLine python + ['tests/roads.py', runtime, site.get().asFile]
     def workers = providers.gradleProperty('roadWorkers').getOrElse('2').toInteger()
@@ -71,7 +71,7 @@ tasks.register('roadTest', Exec) {
         args '--part', part
     }
     if (providers.gradleProperty('roadTests').isPresent()) {
-        args providers.gradleProperty('roadTests').get().split(',') as List
+        args providers.gradleProperty('roadTests').get().split(',', -1) as List
     }
     args '--workers', Math.min(workers, gradle.startParameter.maxWorkerCount).toString()
 }
@@ -108,6 +108,5 @@ tasks.register('roundaboutTest', Exec) {
                           layout.buildDirectory.dir('roundabouts').get().asFile]
 }
 tasks.check {
-    dependsOn 'fixtureTests', 'fixtureTest', 'roadTest', 'taperTest', 'gridTest', 'junctionTest',
-        'markedJunctionTest', 'roundaboutTest'
+    dependsOn 'fixtureTests', 'fixtureTest', 'roadTest'
 }

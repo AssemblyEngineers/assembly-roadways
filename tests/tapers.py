@@ -1,12 +1,9 @@
 """Solve tapers through the installed Engine worker and inspect their planned blocks."""
 
-from pathlib import Path
 import struct
 import sys
-import unittest
 
 from capture import planned_cells
-from fixture_java import fixture_runtime
 from junctions import Junctions
 import roads
 
@@ -597,8 +594,6 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
 
 
 if __name__ == "__main__":
-    runtime, Tapers.fixture = (Path(arg).resolve() for arg in sys.argv[1:3])
-    loader = unittest.TestLoader()
-    loader.testMethodPrefix = "test_taper_"
-    with fixture_runtime(runtime) as Tapers.runtime:
-        unittest.main(argv=[sys.argv[0], *sys.argv[3:]], testLoader=loader)
+    from road_runner import run_fixtures
+
+    run_fixtures(sys.argv, "tapers")

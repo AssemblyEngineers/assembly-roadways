@@ -15,10 +15,8 @@ import unittest
 from ae import ROAD_MEMBERS, ROAD_STORE, accept, run, solve_stale, solved_payload, validate_offer
 from capture import planned_cells, repack, save, save_capture
 from fixture import build_snapshot
-from fixture_java import fixture_runtime
 from gate_engine import accept_offer
 from proof import terrain
-from road_runner import run as run_cases
 from runtime import ROOT, sha
 
 
@@ -4333,6 +4331,6 @@ road_type narrow {
 
 
 if __name__ == "__main__":
-    runtime, Roads.fixture = (Path(arg).resolve() for arg in sys.argv[1:3])
-    with fixture_runtime(runtime) as Roads.runtime:
-        run_cases([sys.argv[0], *sys.argv[3:]])
+    from road_runner import run_fixtures
+
+    run_fixtures(sys.argv)
