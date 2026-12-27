@@ -4071,6 +4071,22 @@ class RoadCheckTest {
   }
 
   @Test
+  void aDisjointCrownMustRespectTheWinningPeerClearance() {
+    report("road");
+    var low = List.of(new Position(1, 64, 10), new Position(2, 64, 10), new Position(3, 64, 10));
+    peer("lower", 0, 0, 0, low);
+    var crown = new Position(2, 69, 10);
+    var leaves = block("oak_leaves");
+    capture.put(crown, leaves);
+    guardedClears.put(crown, leaves);
+    clears.add(new Form.Clear(new Box(crown, crown)));
+    passes();
+
+    peer("higher", 0, 1, 0, low.stream().map(at -> above(at, 1)).toList());
+    stopped("writes a column owned by higher", crown, "line");
+  }
+
+  @Test
   void aCrownClearReservesTheActualStepAndAllPassingDecks() {
     crossing("avenue", 0, 1, 0, 64);
     report("avenue");

@@ -2275,6 +2275,71 @@ road_type raised { rank = 1 strips = [{ name = run use = drive paint = asphalt u
         self.solve("north")
         self.solve("west")
 
+    def disjoint_bands(self, tree, order):
+        self.setUp()
+        (self.site / "types.ae").write_text("""
+road_type low { rank = 0 strips = [{ name = run use = drive paint = asphalt }] }
+road_type high { rank = 1 strips = [{ name = run use = drive paint = asphalt }] }
+""")
+        self.road([[32, 65, 40], [48, 65, 40]], 1, "low", name="west")
+        self.road([[32, 65, 43], [48, 65, 43]], 1, "low", name="east")
+        if "third" in order:
+            self.road([[32, 65, 43], [48, 65, 43]], 1, "high", name="third")
+        original = self.capture()
+        if tree:
+            for y in range(65, 69):
+                put(original, (40, y, 40), "oak_log", axis="y")
+            for z in range(41, 44):
+                put(original, (40, 68, z), "oak_log", axis="z")
+            for z in range(40, 45):
+                put(original, (40, 69, z), "oak_leaves", distance="1", persistent="false", waterlogged="false")
+        else:
+            for y, half in ((65, "lower"), (66, "upper")):
+                put(original, (40, y, 43), "tall_grass", half=half)
+        self.save(original)
+        for name in order:
+            self.solve(name)
+        path = self.plan(["east"] if "third" in order else [])
+        cells = {}
+        for name in order:
+            writes, _ = handover(self.payloads(name)[0])
+            for at in writes:
+                self.assertNotIn(at, cells)
+                cells[at] = name
+        self.assertCountEqual(cells, [tuple(c["at"]) for c in planned_cells(path)])
+        owner = "third" if "third" in order else "east"
+        if tree:
+            self.assertEqual(cells[40, 68, 43], owner)
+            self.assertEqual(cells[40, 69, 43], owner)
+            self.assertEqual(cells[40, 69, 42], owner)
+            self.assertEqual(cells[40, 68, 40], "west")
+        else:
+            self.assertEqual(cells[40, 66, 43], owner)
+        self.build(path)
+        for name in order:
+            self.solve(name)
+        self.settled(order)
+        for name in order:
+            self.road([], 1, "high" if name == "third" else "low", name=name, extra="remove = yes")
+        for name in order:
+            self.solve(name)
+        self.build(self.plan(["east"] if "third" in order else []))
+        after = self.capture()
+        for at in cells:
+            expected = read(original, at) if not tree or at[1] == 65 else {"block": "minecraft:air", "properties": {}}
+            self.assertEqual(read(after, at), expected, at)
+
+    def test_disjoint_tree(self):
+        for names in (("west", "east"), ("west", "east", "third")):
+            for order in (names, names[::-1]):
+                with self.subTest(order=order):
+                    self.disjoint_bands(True, order)
+
+    def test_disjoint_plant(self):
+        for order in (("west", "east", "third"), ("third", "east", "west")):
+            with self.subTest(order=order):
+                self.disjoint_bands(False, order)
+
     def test_vegetation_at_a_meeting(self):
         for x, z in ((40, 40), (41, 41), (40, 41)):
             for order in permutations(("west", "north")):

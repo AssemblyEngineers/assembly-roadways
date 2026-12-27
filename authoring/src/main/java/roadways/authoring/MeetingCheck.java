@@ -288,6 +288,12 @@ final class MeetingCheck {
     for (var at : cells.keySet()) {
       var column = plan(at);
       var part = cells.get(at).part().orElse(null);
+      if (!records.containsKey(column) && part == null && RoadCheck.air(cells.get(at).state())) {
+        var failure = checkOutsideClear(column, at);
+        if (failure != null) {
+          return failure;
+        }
+      }
       if ((tapered || junctions.active())
           && !records.containsKey(column)
           && part != null
@@ -296,6 +302,27 @@ final class MeetingCheck {
         return stop(at, "The road places a surface outside its taper. Check the line and width.");
       }
       writes.computeIfAbsent(column, _ -> new ArrayList<>()).add(at);
+    }
+    return null;
+  }
+
+  /// A whole tree can reach a peer without any meeting column on this road. Check the clear against
+  /// each winning height there, without adding the peer's surface to the local route.
+  private Stop checkOutsideClear(Position column, Position at) {
+    var nearby = peers.getOrDefault(column, List.of());
+    for (var peer : nearby) {
+      if (winsAmongPeers(peer, nearby) && reserved(peer, at.y(), clear)) {
+        return stop(
+            at,
+            "The road writes a column owned by "
+                + peer.road().text()
+                + ". Leave the winning road's column open and solve again.");
+      }
+    }
+    if (!evidence.witnesses().containsKey(at)
+        && !vegetation.test(at, evidence.guardedClears().get(at))) {
+      return stop(
+          at, "The clear outside the road needs the exact guard of the captured vegetation.");
     }
     return null;
   }
