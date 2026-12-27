@@ -15,4 +15,4 @@ permissions:
 
 jobs:
   java:
-    uses: AssemblyEngineers/.github/.github/workflows/java-ci.yml@9d0af18e5c484f276b4c549a2cc4d1675005eab5
+    uses: AssemblyEngineers/.github/.github/workflows/java-ci.yml@89373f1d02194a56bd145374b2b92faf5874580f
