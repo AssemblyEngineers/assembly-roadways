@@ -17,6 +17,7 @@ CLEAR = "unset " + " ".join(OPTIONS) + "\n"
 LIGHT = "export JDK_JAVA_OPTIONS=-XX:TieredStopAtLevel=1\n"
 CLI = "org.assemblyengine.cli"
 MAIN = f"-m {CLI}/{CLI}.Main"
+PLAN_HEAP = '"-Xmx${AE_PLAN_MAX_HEAP:-6g}"'
 TESTS = Path(__file__).resolve().parent
 MAX_REQUEST = 1 << 20
 RUNTIMES = {}
@@ -45,6 +46,8 @@ def prepare_host(private, launcher):
     """Patch only the private CLI process. The child solver uses the original modules."""
     if launcher.count(MAIN) != 1:
         raise ValueError("Expected one CLI entry point in the installed launcher")
+    if launcher.count(PLAN_HEAP) != 1:
+        raise ValueError("Expected one plan heap setting in the installed launcher")
     classes = private / "host"
     # Java source launch requires OfflineIndex.java at its original, unnamed package path.
     # Compile a private copy in the CLI module for the host.
@@ -65,9 +68,11 @@ def prepare_host(private, launcher):
                     "reader", "receipt", "registry"):
         options.append(f"--add-exports {engine}/{engine}.{package}={CLI}")
     # Override tier 1 on the host command line only. Solver children inherit JDK_JAVA_OPTIONS.
-    options.append("-XX:TieredStopAtLevel=4")
+    options.extend(["-XX:TieredStopAtLevel=4", "-XX:+UseSerialGC"])
     options.append(f"-m {CLI}/{CLI}.OfflineHost")
     host = private / "offline"
+    # Change only the fallback in the host's plan branch, retaining the caller's override.
+    launcher = launcher.replace(PLAN_HEAP, '"-Xmx${AE_PLAN_MAX_HEAP:-256m}"')
     host.write_text(launcher.replace(MAIN, " ".join(options)))
     host.chmod(0o700)
 
@@ -145,7 +150,7 @@ class Host:
         self.offset = 0
         try:
             with child:
-                # The launcher's plan branch supplies AE_PLAN_MAX_HEAP and its default.
+                # The private plan branch supplies exactly one heap limit.
                 self.process = subprocess.Popen(
                     [self.private / "offline", "plan"], stdin=child, stdout=child,
                     stderr=self.diagnostics, env=java_environment(), start_new_session=True

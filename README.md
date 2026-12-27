@@ -743,8 +743,10 @@ and the classpath, it sets `-XX:TieredStopAtLevel=1` for short-lived CLI process
 and solver workers.
 On GitHub Actions branches other than `main`, each active Python test worker
 reuses one JVM for offline commands and receipt recording. The host uses the
-installed module path and the launcher's plan heap limit. Its command line sets
-`-XX:TieredStopAtLevel=4` for standard compilation over the life of the host.
+installed module path, Serial GC and a default heap limit of 256 MiB. Set
+`AE_PLAN_MAX_HEAP` to override that limit. Separate plan processes retain the
+installed launcher's 6 GiB default and the same override. The host uses
+`-XX:TieredStopAtLevel=4` for standard compilation over its lifetime.
 Each solve starts a separate solver process that inherits tier 1 through
 `JDK_JAVA_OPTIONS`. The fixture closes its hosts at exit. A lost
 response or timeout fails the command and the next call starts a fresh host.

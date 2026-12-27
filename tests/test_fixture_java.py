@@ -19,7 +19,7 @@ from fixture_java import CLEAR, MAIN, fixture_runtime, offline_host, reuse_host
 
 
 class Selection(unittest.TestCase):
-    def test_only_the_host_command_overrides_the_solver_compiler(self):
+    def test_only_the_host_command_overrides_the_compiler_heap_and_collector(self):
         with tempfile.TemporaryDirectory() as folder:
             runtime = Path(folder).resolve()
             binaries = runtime / "jdk/bin"
@@ -28,6 +28,9 @@ class Selection(unittest.TestCase):
             launcher = runtime / "ae"
             launcher.write_text("#!/bin/sh\n" + CLEAR
                                 + 'root=$(dirname "$0")\n'
+                                + 'if [ "$1" = plan ]; then\n'
+                                + '    set -- "-Xmx${AE_PLAN_MAX_HEAP:-6g}" "$@"\n'
+                                + 'fi\n'
                                 + f'exec "$root/jdk/bin/java" {MAIN} "$@"\n')
             launcher.chmod(0o700)
             (binaries / "javac").write_text('#!/bin/sh\ntest -z "${JDK_JAVAC_OPTIONS+x}"\n')
@@ -36,15 +39,35 @@ class Selection(unittest.TestCase):
             for executable in binaries.iterdir():
                 executable.chmod(0o700)
 
-            with patch.dict(os.environ, {"ROAD_JAVA_HOST": "warm", "JDK_JAVAC_OPTIONS": "--release 17"},
-                            clear=True):
-                with fixture_runtime(runtime) as private:
-                    host = subprocess.check_output([private / "offline", "plan"], text=True)
-                    direct = subprocess.check_output([private / "ae", "solve"], text=True)
-                self.assertEqual(os.environ["JDK_JAVAC_OPTIONS"], "--release 17")
-            self.assertEqual(host.splitlines()[0], "-XX:TieredStopAtLevel=1")
-            self.assertEqual(host.splitlines().count("-XX:TieredStopAtLevel=4"), 1)
-            self.assertEqual(direct.splitlines(), ["-XX:TieredStopAtLevel=1", *MAIN.split(), "solve"])
+            def arguments(executable, operation):
+                return subprocess.check_output([executable, operation], text=True).splitlines()
+
+            original = launcher.read_bytes()
+            for heap in (None, "", "384m"):
+                env = {"ROAD_JAVA_HOST": "warm", "JDK_JAVAC_OPTIONS": "--release 17"}
+                if heap is not None:
+                    env["AE_PLAN_MAX_HEAP"] = heap
+                with self.subTest(heap=heap), patch.dict(os.environ, env, clear=True):
+                    with fixture_runtime(runtime) as private:
+                        host = arguments(private / "offline", "plan")
+                        direct = arguments(private / "ae", "solve")
+                        plan = arguments(private / "ae", "plan")
+                    self.assertEqual(dict(os.environ), env)
+                    tier = "-XX:TieredStopAtLevel=1"
+                    self.assertEqual(host[0], tier)
+                    self.assertEqual(host.count("-XX:TieredStopAtLevel=4"), 1)
+                    self.assertEqual(host.count("-XX:+UseSerialGC"), 1)
+                    self.assertEqual([arg for arg in host if arg.startswith("-Xmx")],
+                                     ["-Xmx" + (heap or "256m")])
+                    self.assertEqual(direct, [tier, *MAIN.split(), "solve"])
+                    separate = [*MAIN.split(), "-Xmx" + (heap or "6g"), "plan"]
+                    self.assertEqual(plan, [tier, *separate])
+                    with patch.dict(os.environ, ROAD_JAVA_HOST="cold"), fixture_runtime(runtime) as cold:
+                        self.assertEqual(arguments(cold / "ae", "plan"), [tier, *separate])
+                    with patch.dict(os.environ, GITHUB_REF="refs/heads/main"), fixture_runtime(runtime) as main:
+                        self.assertEqual(main, runtime)
+                        self.assertEqual(arguments(main / "ae", "plan"), ["", *separate])
+                    self.assertEqual(launcher.read_bytes(), original)
 
     def test_github_ref_wins_over_local_comparison(self):
         for ref, mode, expected in (
