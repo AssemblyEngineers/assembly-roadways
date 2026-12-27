@@ -280,6 +280,75 @@ class Junctions(roads.Roads):
         # Both streets give back raised sidewalk layers where the corner opens the lanes.
         self.built_crossing(65, 13, "std_street", 8, 48, 41, [])
 
+    def planted_junction(self, snowy):
+        original = self.capture()
+        registry = self.snow_registry()
+        petals, snow = (40, 65, 40), (41, 65, 40)
+        self.place_petals(registry, original, petals)
+        roads.put(original, (41, 64, 40), "grass_block", snowy=snowy)
+        roads.put(original, snow, "snow", layers="3")
+        self.registry, self.snapshot = roads.save_capture(self.site, registry, original)
+        self.crossing(y=64)
+        self.junction(["west", "lane"], at=(40, 64, 40))
+        return original
+
+    def test_junction_holds_and_returns_petals_and_snow_with_their_grass(self):
+        original = self.planted_junction("true")
+        petals, snow = (40, 65, 40), (41, 65, 40)
+        names = ["lane", "west", "meeting"]
+        self.stale(names)
+        path = self.plan()
+        answer, claims = self.verify(names[:2], path)
+        states = {}
+        for at in (petals, snow, (40, 64, 40), (41, 64, 40)):
+            state = roads.read(original, at)
+            states[at] = state["block"], state["properties"]
+            self.assertEqual(claims[at], ("meeting", 0, states[at]))
+            self.assertEqual(answer.cells[at][1], states[at])
+        for at in (petals, snow):
+            self.assertEqual(answer.cells[at], (1, states[at], ("minecraft:air", {})))
+
+        self.build(path)
+        built = self.capture()
+        for at in states:
+            block, properties = answer.cells[at][2]
+            self.assertEqual(roads.read(built, at), {"block": block, "properties": properties})
+        self.stale(names)
+        self.settled(names)
+        settled = self.answer()
+        for at, state in states.items():
+            self.assertEqual(settled.claims[at], (0, state))
+
+        self.road([], extra="remove = yes")
+        self.road([], name="west", extra="remove = yes")
+        self.junction(["west", "lane"], at=(40, 64, 40), extra="remove = yes")
+        self.stale(names)
+        removed = self.answer()
+        for at, state in states.items():
+            self.assertEqual(removed.claims[at], (1, state))
+            self.assertEqual(removed.cells[at][2], state)
+        self.build(self.plan())
+        restored = self.capture()
+        for at in states:
+            self.assertEqual(roads.read(restored, at), roads.read(original, at))
+
+    def test_junction_refuses_snow_on_unmarked_grass(self):
+        self.planted_junction("false")
+        self.assertEqual(self.solve_junction(stop=True),
+                         "The junction cannot give back minecraft:snow at (41, 65, 40). "
+                         "Move the junction to leave its support intact.")
+
+    def test_junction_refuses_new_snow_matching_its_old_clear(self):
+        self.planted_junction("true")
+        self.stale(["lane", "west", "meeting"])
+        self.build(self.plan())
+        self.solve_junction()
+        capture = self.capture()
+        roads.put(capture, (41, 65, 40), "snow", layers="3")
+        self.save(capture)
+        self.assertIn("cannot replace minecraft:snow at (41, 65, 40) without builder evidence",
+                      self.solve_junction(stop=True))
+
     def test_junction_move_covers_the_clear_above_a_tall_plant(self):
         capture = self.capture()
         roads.put(capture, (40, 65, 34), "tall_grass", half="lower")
