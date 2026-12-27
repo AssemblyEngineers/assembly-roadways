@@ -293,6 +293,12 @@ final class JunctionOutline {
     return byPosition.containsKey(at);
   }
 
+  /// A marked or stepped column still carries its original walked band.
+  boolean retains(RoadDeck road, RoadDeck.Column source) {
+    var column = byPosition.get(source.at());
+    return column != null && column.road() == road && column.original().orElse(null) == source;
+  }
+
   /// Check every active outline together. Diagonal contact also needs a gap between junctions.
   static void requireSeparate(List<JunctionOutline> outlines) {
     var ordered = outlines.stream().sorted(Comparator.comparing(o -> o.name.text())).toList();

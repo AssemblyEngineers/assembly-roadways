@@ -2,6 +2,7 @@ package roadways.authoring;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,12 +12,14 @@ import org.assemblyengine.extension.api.kit.Kit;
 import org.assemblyengine.extension.api.lowering.Anchor;
 import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.Part;
+import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.JunctionDetail;
 import roadways.RoadForms;
 import roadways.authoring.JunctionOutline.Arm;
 import roadways.authoring.JunctionOutline.Column;
 import roadways.authoring.RoadDeck.Use;
+import urban_infrastructure.Solved;
 
 /// Fit the kit's actual cells to the completed outline. A model can have empty spaces, so each
 /// occupied offset gets its own position, guard and claim. Only the formation needs its peak.
@@ -50,22 +53,63 @@ final class JunctionFittings {
   }
 
   static List<Request> requests(JunctionOutline outline, JunctionLimit limit) {
+    return requests(outline, limit, null);
+  }
+
+  /// A proposed radius must have room for the origin of every requested part. The kit can require
+  /// further space, but the support and the origin follow from the members alone.
+  static void checkTrial(JunctionOutline outline, JunctionLimit limit, Box site) {
+    var origins = new HashSet<Position>();
+    for (var request : requests(outline, limit, site)) {
+      limit.poll();
+      var at = request.origin();
+      if (at.y() > Solved.MAX_HEIGHT || !JunctionOutline.inside(site, at) || !origins.add(at)) {
+        throw new JunctionRingLayout.NoFit(
+            "Part "
+                + request.name().text()
+                + " has an occupied or out-of-bounds origin at "
+                + at
+                + ".");
+      }
+    }
+  }
+
+  private record Station(RoadDeck road, int number) {}
+
+  /// Index only original exterior columns. The outline's plan order supplies the tie break.
+  private static Map<Station, List<Column>> supports(JunctionOutline outline, JunctionLimit limit) {
+    var supports = new HashMap<Station, List<Column>>();
+    for (var column : outline.columns()) {
+      limit.poll();
+      if (column.original().isPresent() && column.strip().use() != Use.DRIVE) {
+        var station = new Station(column.road(), column.station());
+        supports.computeIfAbsent(station, _ -> new ArrayList<>()).add(column);
+      }
+    }
+    return supports;
+  }
+
+  private static List<Request> requests(JunctionOutline outline, JunctionLimit limit, Box trial) {
     var requests = new ArrayList<Request>();
     var ring = outline.style().ring();
     if (ring != null && ring.centerPart().isPresent()) {
       limit.fittings(1);
       requests.add(center(outline, limit, ring.centerPart().orElseThrow()));
     }
+    if (outline.style().parts().isEmpty()) {
+      return requests;
+    }
+    var supports = supports(outline, limit);
     for (var arm : outline.arms()) {
       boolean nearRight = (arm.direction() < 0) == (outline.style().driveOn() == 0);
       for (var fitting : outline.style().parts()) {
         limit.poll();
         limit.fittings(requests.size() + (fitting.side() == 2 ? 2 : 1));
         if (fitting.side() != 1) {
-          requests.add(request(outline, limit, arm, fitting, nearRight));
+          requests.add(request(outline, limit, arm, fitting, nearRight, supports, trial));
         }
         if (fitting.side() != 0) {
-          requests.add(request(outline, limit, arm, fitting, !nearRight));
+          requests.add(request(outline, limit, arm, fitting, !nearRight, supports, trial));
         }
       }
     }
@@ -104,12 +148,27 @@ final class JunctionFittings {
       JunctionLimit limit,
       Arm arm,
       JunctionStyle.Fitting fitting,
-      boolean right) {
+      boolean right,
+      Map<Station, List<Column>> supports,
+      Box trial) {
     int station = arm.station(fitting.back());
     var road = arm.road();
     var at = road.stations().get(station);
     var before = road.stations().get(arm.station(fitting.back() - 1));
-    var base = base(outline, limit, arm, station, right, fitting.part());
+    var columns = supports.getOrDefault(new Station(road, station), List.of());
+    var base = base(limit, road, station, right, columns);
+    if (base == null || trial != null && base.opened()) {
+      var failure =
+          fail(
+              outline,
+              fitting.part(),
+              at,
+              "has no supporting column on road " + road.name().text());
+      if (trial != null) {
+        throw new JunctionRingLayout.NoFit(failure.getMessage());
+      }
+      throw failure;
+    }
     var origin = new Position(base.at().x(), base.top() + 1, base.at().z());
     return new Request(fitting.part(), origin, turn(before, at), false);
   }
@@ -151,27 +210,21 @@ final class JunctionFittings {
   /// Search the actual station band outward from the travel envelope. On a slant the nearest
   /// nominal offset may belong to a different station. A walk-only arm needs an exterior edge.
   private static Column base(
-      JunctionOutline outline,
-      JunctionLimit limit,
-      Arm arm,
-      int station,
-      boolean right,
-      Name part) {
-    var road = arm.road();
+      JunctionLimit limit, RoadDeck road, int station, boolean right, List<Column> columns) {
     var center = road.stations().get(station);
     var use = road.strips().stream().anyMatch(s -> s.use() == Use.DRIVE) ? Use.DRIVE : Use.WALK;
     var section = JunctionOutlineRoad.Section.of(road.stripsAt(station), use);
     if (section.last() < section.first()) {
-      throw fail(outline, part, center, "has no travel strip on road " + road.name().text());
+      return null;
     }
     var outer = section.strips().get(right ? section.last() : section.first());
     long boundary = right ? outer.offset() + outer.width() - 1 : outer.offset();
     Column best = null;
     long closest = Long.MAX_VALUE;
     long nearest = Long.MAX_VALUE;
-    for (var column : outline.columns()) {
+    for (var column : columns) {
       limit.poll();
-      if (!candidate(column, road, station, use)) {
+      if (column.strip().use() == use) {
         continue;
       }
       long outward = right ? column.offset() - boundary : boundary - column.offset();
@@ -186,17 +239,7 @@ final class JunctionFittings {
         best = column;
       }
     }
-    if (best == null) {
-      throw fail(outline, part, center, "has no supporting column on road " + road.name().text());
-    }
     return best;
-  }
-
-  private static boolean candidate(Column column, RoadDeck road, int station, Use travel) {
-    return column.road() == road
-        && column.station() == station
-        && column.original().isPresent()
-        && column.strip().use() != travel;
   }
 
   /// A step of the walked line is cardinal. The part faces outward, toward the arriving driver.

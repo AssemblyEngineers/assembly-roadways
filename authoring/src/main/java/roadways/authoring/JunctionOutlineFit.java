@@ -85,6 +85,7 @@ final class JunctionOutlineFit {
         if (trial == ring.radius()) {
           return outline;
         }
+        checkRecommendation(outline);
       } catch (JunctionRingLayout.NoFit blocked) {
         if (failure == null) {
           failure = blocked.getMessage();
@@ -93,6 +94,31 @@ final class JunctionOutlineFit {
       }
       throw JunctionOutline.stop(
           junction, center, failure + " The least fitting ring radius is " + trial + " blocks.");
+    }
+  }
+
+  /// The arm extensions must retain every original station band. In particular, a slant can place
+  /// an exterior offset in the ring even when the station itself is outside the core.
+  private void checkRecommendation(JunctionOutline outline) {
+    for (var arm : outline.arms()) {
+      if (arm.extent() == 0) {
+        continue;
+      }
+      for (var column : arm.road().columns()) {
+        limit.poll();
+        int back = (column.station() - arm.edge()) * arm.direction();
+        if (back > 0 && back <= arm.extent() && !outline.retains(arm.road(), column)) {
+          throw new JunctionRingLayout.NoFit(
+              "The ring cuts into the extension of road "
+                  + arm.road().name().text()
+                  + " at "
+                  + column.at()
+                  + ".");
+        }
+      }
+    }
+    if (style.hasParts()) {
+      JunctionFittings.checkTrial(outline, limit, site);
     }
   }
 
@@ -163,7 +189,8 @@ final class JunctionOutlineFit {
       var changes =
           joinsFit(intervals) ? rounding.changes(arms, at -> fits(at, trial, intervals)) : null;
       if (changes != null && coversRing(intervals) && extensions.extend(arms, intervals, decks)) {
-        var surface = surface(intervals, changes, arms);
+        boolean recommending = style.ring() != null && outerRadius > style.ring().outerRadius();
+        var surface = surface(intervals, changes, arms, recommending);
         if (surface == null) {
           radius++;
           continue;
@@ -360,7 +387,10 @@ final class JunctionOutlineFit {
   /// Elect the ordinary winner at each included column, then overlay only the rounded changes. A
   /// full station band may reach beyond the circle.
   private Map<Position, Column> surface(
-      Map<RoadDeck, Interval> intervals, Map<Position, Column> changes, List<Arm> arms) {
+      Map<RoadDeck, Interval> intervals,
+      Map<Position, Column> changes,
+      List<Arm> arms,
+      boolean recommending) {
     var surface = new LinkedHashMap<Position, Column>();
     if (layout != null) {
       surface.putAll(layout.bands());
@@ -386,7 +416,7 @@ final class JunctionOutlineFit {
         surface.put(entry.getKey(), candidates.stream().min(WINNER).orElseThrow());
       }
     }
-    if (!new JunctionMarks(style, meeting, limit).paint(arms, surface)) {
+    if (!new JunctionMarks(style, meeting, limit, recommending).paint(arms, surface)) {
       return null;
     }
     checkSurface(surface);

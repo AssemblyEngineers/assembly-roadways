@@ -119,6 +119,10 @@ final class JunctionRingTest {
   }
 
   private static Element standard() {
+    return standard(8);
+  }
+
+  private static Element standard(long radius) {
     var island =
         List.of(
             strip(Map.of("width", 2L, "paint", new Name("sidewalk"), "up", 1L)),
@@ -144,7 +148,7 @@ final class JunctionRingTest {
             "corner",
             3L,
             "ring",
-            List.of(ring(8, 5, 2, 1)),
+            List.of(ring(radius, 5, 2, 1)),
             "island",
             island,
             "marks",
@@ -529,6 +533,65 @@ final class JunctionRingTest {
     var end = at(-40, 0);
     var west = avenue("west", reverse ? CENTER : end, reverse ? end : CENTER, 17);
     return List.of(west, street("north", at(0, -40), at(0, 40)));
+  }
+
+  @Test
+  void noRadiusCanPlaceAPostInAnOpenCrossing() {
+    var crossing =
+        strip(
+            Map.of(
+                "name", new Name("crossing"), "back", 1L, "deep", 3L, "paint", new Name("line")));
+    var post = strip(Map.of("part", new Name("post"), "back", 2L));
+    var type =
+        type(
+            Map.of(
+                "ring",
+                List.of(ring(1, 2, 1, 1)),
+                "island",
+                List.of(strip(Map.of("paint", new Name("planter")))),
+                "marks",
+                List.of(crossing),
+                "parts",
+                List.of(post)));
+    var roads =
+        List.of(street("west", at(-18, 0), at(18, 0)), street("north", at(0, -18), at(0, 18)));
+    var failure = assertThrows(Refusal.class, () -> lay(type, roads));
+    assertFalse(failure.getMessage().contains("least fitting ring radius"));
+  }
+
+  @Test
+  void recommendedRadiusIncludesTheFixedSignFootingOnASlant() {
+    var north = street("north", CENTER, at(7, -38));
+    var west = street("west", at(-40, 0), at(40, 0));
+    var roads = List.of(north, west);
+    var failure = assertThrows(Refusal.class, () -> lay(standard(), roads));
+    assertTrue(
+        failure.getMessage().contains("least fitting ring radius is 14 blocks"),
+        failure.getMessage());
+
+    for (int radius = 9; radius < 14; radius++) {
+      var trial = lay(standard(radius), roads);
+      verify(trial);
+      var unsupported = assertThrows(Refusal.class, () -> place(trial, 0));
+      assertTrue(
+          unsupported
+              .getMessage()
+              .contains("Part sign_post has no supporting column on road north"));
+      assertEquals(at(5, radius == 9 ? -24 : -26), unsupported.stop().box().min());
+    }
+
+    var outline = lay(standard(14), roads);
+    verify(outline);
+    assertEquals(26, outline.radius());
+    var arm = outline.arms().stream().filter(a -> a.road() == north).findFirst().orElseThrow();
+    var signs = place(outline, 0).fittings();
+    assertEquals(3, signs.size());
+    assertTrue(
+        outline.columns().stream()
+            .anyMatch(c ->
+                c.road() == north
+                    && c.station() == arm.station(5)
+                    && signs.containsKey(new Position(c.at().x(), c.top() + 1, c.at().z()))));
   }
 
   @Test

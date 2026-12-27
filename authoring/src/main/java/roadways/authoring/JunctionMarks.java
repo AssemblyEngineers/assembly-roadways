@@ -24,12 +24,18 @@ final class JunctionMarks {
   private final JunctionStyle style;
   private final JunctionOutlineMeeting meeting;
   private final JunctionLimit limit;
+  private final boolean recommending;
   private final Map<RoadDeck, Map<Integer, List<Column>>> bands = new HashMap<>();
 
-  JunctionMarks(JunctionStyle style, JunctionOutlineMeeting meeting, JunctionLimit limit) {
+  JunctionMarks(
+      JunctionStyle style,
+      JunctionOutlineMeeting meeting,
+      JunctionLimit limit,
+      boolean recommending) {
     this.style = style;
     this.meeting = meeting;
     this.limit = limit;
+    this.recommending = recommending;
   }
 
   /// On one road a shared mark counts once from the written left, even for left-hand traffic.
@@ -156,6 +162,16 @@ final class JunctionMarks {
     }
     if (travel == Use.DRIVE && !selected) {
       var at = road.stations().get(first);
+      if (recommending) {
+        throw new JunctionRingLayout.NoFit(
+            "Mark "
+                + mark.name().text()
+                + " has no selected lanes on road "
+                + road.name().text()
+                + " at "
+                + at
+                + ".");
+      }
       throw JunctionOutline.stop(
           limit.name(),
           at,

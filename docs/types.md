@@ -646,8 +646,10 @@ the sidewalk, including both. Leave a lane on each side. The inner curb and the
 ring itself stay continuous. If mouths cannot fit separately or the ring fails
 to connect the lanes, stop and report the least radius that fits the roads with
 the other settings fixed. Try successive larger radii through the first
-fit. A later radius can change the stations at a mouth. If none fits,
-name the obstruction.
+fit. A later radius can change the stations at a mouth. Check the crossing
+bands and each part's support at its written setback before recommending a
+radius. The kit determines whether the model fits above that support. If no
+radius fits, name the obstruction.
 
 ### Island strips
 
