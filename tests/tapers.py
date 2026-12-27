@@ -3,6 +3,7 @@
 import struct
 import sys
 
+from ae import run
 from capture import planned_cells
 from junctions import Junctions
 import roads
@@ -65,16 +66,38 @@ road_type raised {
             self.assertIn("The walk cannot meet the lane", self.solve(name, stop=True))
 
     def test_taper_a_raised_curb_cannot_supply_a_walk(self):
-        (self.site / "custom.ae").write_text("""
-road_type barrier {
-  strips = [{ name = curb use = edge paint = curb up = 2 }]
-}
+        self.curb_at_path("opens_walk = yes")
+        for name in ("west", "east"):
+            self.assertIn("The walk cannot meet the lane", self.solve(name, stop=True))
+
+    def test_taper_a_freestanding_curb_yields_to_the_walk(self):
+        for order in (("west", "east", "curb"), ("curb", "east", "west")):
+            with self.subTest(order=order):
+                self.setUp()
+                self.curb_at_path("")
+                for name in order:
+                    self.solve(name)
+                event = run(self.ae, self.site, "plan", *self.inputs)[-1]
+                self.assertEqual(event["event"], "finished")
+                self.assertEqual([(f["name"], f["code"], f["cause"]) for f in event["findings"]],
+                                 [("curb", "AE5007", "sets_no_cells")], event)
+                cells = {tuple(c["at"]): c for c in planned_cells(self.site / event["path"])}
+                for z in (39, 40, 41):
+                    cell = cells[41, 65, z]
+                    self.assertEqual(cell["owner"]["element"], "east")
+                    self.assertEqual(cell["to"]["block"], "minecraft:bricks")
+                    self.assertNotIn((41, 66, z), cells)
+                    self.assertNotIn((41, 67, z), cells)
+
+    def curb_at_path(self, opening):
+        (self.site / "custom.ae").write_text(f"""
+road_type barrier {{
+  strips = [{{ name = curb use = edge paint = curb up = 2 {opening} }}]
+}}
 """)
         self.road([[16, 65, 40], [40, 65, 40]], 7, "std_lane", name="west")
         self.road([[40, 65, 40], [64, 65, 40]], 3, "std_path", name="east")
         self.road([[41, 65, 39], [41, 65, 41]], 1, "barrier", name="curb")
-        for name in ("west", "east"):
-            self.assertIn("The walk cannot meet the lane", self.solve(name, stop=True))
 
     def test_taper_a_bordered_walk_meets_the_lane_through_its_center(self):
         (self.site / "custom.ae").write_text("""
