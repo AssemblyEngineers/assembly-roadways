@@ -540,7 +540,10 @@ final class HandoverCheck {
     var high = new Position(low.x(), low.y() + 1, low.z());
     var lower = witnesses.get(low);
     var upper = witnesses.get(high);
-    if (at.equals(high) && meeting.writesDeck(low) && lower != null && RoadCheck.air(lower.target())) {
+    if (at.equals(high)
+        && meeting.writesDeck(low)
+        && lower != null
+        && RoadCheck.air(lower.target())) {
       return takingRaisedPair(high, upper);
     }
     if (!matchingPair(lower, upper)

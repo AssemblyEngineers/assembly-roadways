@@ -619,7 +619,8 @@ final class RoadHandover {
   /// vacant halves and the positive builder answer one layer farther down.
   boolean verifiedClear(Position at, BlockState before) {
     var clear = witnesses.get(at);
-    if (!before.equals(clear.target()) || !(heldClear(clear, removed.contains(clear.writer())) || clearedWalkPair(at, clear))) {
+    if (!before.equals(clear.target())
+        || !(heldClear(clear, removed.contains(clear.writer())) || clearedWalkPair(at, clear))) {
       return false;
     }
     var base = RoadMaterials.simplePlant(clear.original()) ? below(at) : pairBase(at, clear);
