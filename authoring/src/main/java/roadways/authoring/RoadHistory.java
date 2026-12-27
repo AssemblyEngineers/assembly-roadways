@@ -5,6 +5,7 @@ import static roadways.authoring.GroundWire.require;
 
 import earthworks.authoring.Formation;
 import earthworks.authoring.GroundHistory;
+import earthworks.authoring.NaturalGround;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
@@ -72,7 +73,8 @@ final class RoadHistory {
   private final GroundHistory full;
   private final Map<Position, BlockState> acceptedClears;
   private final RoadEvidence.PlantHistory plants;
-  private final Map<Position, BlockState> airReturns;
+  private final Map<Position, RoadEvidence.Restoration> restorations;
+  private final Map<Position, RoadMeeting.Witness> releasedSoil = new TreeMap<>(GroundWire.ORDER);
   private final Map<Position, String> unclaimedClears = new TreeMap<>(GroundWire.ORDER);
   private final Set<Position> selection = new TreeSet<>(GroundWire.ORDER);
   private final Set<Position> writes = new TreeSet<>(GroundWire.ORDER);
@@ -131,8 +133,8 @@ final class RoadHistory {
     }
     var prior = verifyMembers();
     acceptedClears = prior == null ? Map.of() : RoadEvidence.guardedClears(prior.cells());
-    plants = RoadEvidence.PlantHistory.of(prior);
-    airReturns = RoadEvidence.airReturns(prior);
+    restorations = RoadEvidence.restorations(prior);
+    plants = RoadEvidence.PlantHistory.of(prior, restorations);
     checkPeers();
     if (prior != null && !junction && recoverClears(prior)) {
       bytes = Optional.of(ground.encode(catalog.anchor));
@@ -447,10 +449,36 @@ final class RoadHistory {
   /// until the new claim is checked. Match the precise former paving against the withdrawal.
   boolean returnedAir(Position at, RoadMeeting.Witness witness) {
     var entry = catalog.entries.get(at);
+    var restoration = restorations.get(at);
     return witness != null
         && entry != null
         && entry.holding() == 1
-        && witness.returnedAirBy(road.name(), airReturns.get(at));
+        && restoration != null
+        && witness.returnedAirBy(road.name(), restoration.predecessor());
+  }
+
+  /// The public history released the temporary fill. Match the keeper's prior restoration against
+  /// both the original and the exact paving it replaced.
+  boolean returnedSoil(Position at, RoadMeeting.Witness witness, NaturalGround natural) {
+    var restoration = restorations.get(at);
+    return restoration != null && restoration.matchesSoil(witness, road.name(), natural);
+  }
+
+  /// Carry the old witness into the independent review after the new claim has replaced it.
+  Map<Position, RoadEvidence.SoilRelease> soilReleases(List<RoadDetail.Cell> cells) {
+    var releases = new TreeMap<Position, RoadEvidence.SoilRelease>(GroundWire.ORDER);
+    for (var cell : cells) {
+      var at = cell.at();
+      var witness = releasedSoil.get(at);
+      if (witness != null && cell.action() == 0) {
+        releases.put(
+            at,
+            new RoadEvidence.SoilRelease(
+                restorations.get(at), witness, cell.predecessor(), cell.target()));
+      }
+    }
+    require(releases.size() == releasedSoil.size(), "missing placement over released soil");
+    return releases;
   }
 
   /// A pending restoration may still show our old deck before its plan runs. Include these
@@ -711,7 +739,12 @@ final class RoadHistory {
       require(
           prior.keeper().equals(road.name()),
           "Solve " + prior.keeper().text() + " first to release the old ground at " + at + ".");
-      handover.witnesses().remove(at);
+      var witness = handover.witnesses().remove(at);
+      if (restorations.containsKey(at)
+          && original.equals(new BlockState("minecraft:air", Map.of()))) {
+        require(witness != null, "missing withdrawal evidence at " + coordinates(at));
+        releasedSoil.put(at, witness);
+      }
     }
   }
 

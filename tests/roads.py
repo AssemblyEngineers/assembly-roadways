@@ -1908,6 +1908,52 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                 self.assertIn("minecraft:oak_planks", self.solve(stop=True))
                 self.snapshot = snapshot
 
+    def test_relaying_over_air_after_a_fitted_fill_and_return(self):
+        at = (36, 65, 40)
+        original = self.capture()
+        air = ("minecraft:air", {})
+        names = ["lane", "grade"]
+        (self.site / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,56] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
+
+        def draw(y, remove=False):
+            self.road([[16, y, 40], [44, y, 40]], 13, "std_street",
+                      extra="remove = yes" if remove else "remove = no")
+            self.stale(names)
+            return handover(self.payloads("lane")[0], allow_removed=remove)
+
+        def apply(warnings=()):
+            self.build(self.plan(warnings))
+            self.stale(names)
+            self.settled(names)
+            return read(self.capture(), at)
+
+        cells, claims = draw(65)
+        self.assertEqual(claims[at], (0, air))
+        paving = cells[at][2]
+        built = apply(["grade"])
+        draw(66)
+        fill = apply()
+        self.assertEqual(fill["block"], "minecraft:grass_block")
+        soil = (fill["block"], fill["properties"])
+        cells, claims = draw(65)
+        self.assertEqual(cells[at], (0, soil, paving))
+        self.assertEqual(claims[at], (0, soil))
+        self.assertEqual(apply(), built)
+
+        cells, claims = draw(65, remove=True)
+        self.assertEqual(cells[at], (2, paving, soil))
+        self.assertEqual(claims[at], (1, soil))
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), at), read(original, at))
+        cells, claims = draw(65)
+        self.assertEqual(cells[at], (0, air, paving))
+        self.assertEqual(claims[at], (0, air))
+        self.assertEqual(apply(["grade"]), built)
+        draw(65, remove=True)
+        self.assertEqual(apply(["grade"]), read(original, at))
+
     def test_relaying_a_moved_street_over_a_returned_cut(self):
         self.relay_over_cut(reverse=False)
 

@@ -25,7 +25,8 @@ record RoadMeeting(
     Map<Position, BlockState> acceptedClears,
     Function<Position, BlockState> savedSoil,
     RoadEvidence.PlantHistory plants,
-    Map<Position, BlockState> guardedPlants) {
+    Map<Position, BlockState> guardedPlants,
+    Map<Position, RoadEvidence.SoilRelease> soilReleases) {
   /// A meeting without a previous keeper detail has no accepted clear guards.
   RoadMeeting(
       List<Column> columns,
@@ -44,6 +45,7 @@ record RoadMeeting(
         Map.of(),
         at -> null,
         new RoadEvidence.PlantHistory(false, Map.of()),
+        Map.of(),
         Map.of());
   }
 
@@ -120,7 +122,7 @@ record RoadMeeting(
           && RoadMaterials.rootedPlant(ground, original, lower.original());
     }
 
-    private boolean restoredBy(Name road) {
+    boolean restoredBy(Name road) {
       return road.equals(keeper) && writer == null && target.equals(original) && direct();
     }
 

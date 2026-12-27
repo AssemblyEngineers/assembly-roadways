@@ -1,5 +1,6 @@
 package roadways.authoring;
 
+import earthworks.authoring.NaturalGround;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +15,24 @@ import roadways.RoadDetail;
 final class RoadEvidence {
   private RoadEvidence() {}
 
+  /// A verified giving-back write can be superseded when the fitted earthwork takes its fill away.
+  record Restoration(BlockState original, BlockState predecessor) {
+    boolean matchesSoil(RoadMeeting.Witness witness, Name road, NaturalGround ground) {
+      return witness != null
+          && witness.restoredBy(road)
+          && witness.original().equals(original)
+          && witness.witnessed().equals(predecessor)
+          && ground.kindOf(original) == NaturalGround.Kind.SOIL
+          && RoadCheck.waterLevel(original) == null
+          && RoadMaterials.bearsLane(predecessor)
+          && RoadCheck.waterLevel(predecessor) == null;
+    }
+  }
+
+  /// Keep both sides of a released soil claim for the independent check of the new placement.
+  record SoilRelease(
+      Restoration returned, RoadMeeting.Witness witness, BlockState guard, BlockState target) {}
+
   /// A withdrawal releases the road's claims. Before an unapplied proposal can be revised, its
   /// exact guard must still describe the standing plant and the keeper's original.
   record PlantHistory(
@@ -24,30 +43,23 @@ final class RoadEvidence {
       this(withdrawn, guards, Map.of());
     }
 
-    static PlantHistory of(SavedParticipant prior) {
+    static PlantHistory of(SavedParticipant prior, Map<Position, Restoration> restorations) {
       if (prior == null) {
         return new PlantHistory(false, Map.of());
       }
-      return new PlantHistory(prior.removed(), plantGuards(prior.cells()), returnedPetals(prior));
+      return new PlantHistory(
+          prior.removed(), plantGuards(prior.cells()), returnedPetals(restorations));
     }
 
     /// A giving-back claim and its guarded restoration must describe the same complete patch.
-    private static Map<Position, BlockState> returnedPetals(SavedParticipant prior) {
-      if (!prior.removed()) {
-        return Map.of();
-      }
-      var claims = new LinkedHashMap<Position, BlockState>();
-      for (var claim : prior.claims()) {
-        if (claim.holding() == 1 && RoadMaterials.petals(claim.original())) {
-          claims.put(claim.at(), claim.original());
-        }
-      }
+    private static Map<Position, BlockState> returnedPetals(
+        Map<Position, Restoration> restorations) {
       var restored = new LinkedHashMap<Position, BlockState>();
-      for (var cell : prior.cells()) {
-        if (cell.action() == 2
-            && cell.target().equals(claims.get(cell.at()))
-            && cell.predecessor().equals(new BlockState("minecraft:air", Map.of()))) {
-          restored.put(cell.at(), cell.target());
+      for (var entry : restorations.entrySet()) {
+        var record = entry.getValue();
+        if (RoadMaterials.petals(record.original())
+            && record.predecessor().equals(new BlockState("minecraft:air", Map.of()))) {
+          restored.put(entry.getKey(), record.original());
         }
       }
       return restored;
@@ -74,15 +86,21 @@ final class RoadEvidence {
     return guards;
   }
 
-  /// A withdrawal over a former cut can return air while the fitted earthwork restores a plant.
-  /// Keep the precise predecessor of each such restoration until the next capture settles it.
-  static Map<Position, BlockState> airReturns(SavedParticipant prior) {
-    var returns = new LinkedHashMap<Position, BlockState>();
-    if (prior != null && prior.removed()) {
-      for (var cell : prior.cells()) {
-        if (cell.action() == 2 && cell.target().equals(new BlockState("minecraft:air", Map.of()))) {
-          returns.put(cell.at(), cell.predecessor());
-        }
+  /// Match the verified withdrawal's exact action-2 guard to the giving-back claim.
+  static Map<Position, Restoration> restorations(SavedParticipant prior) {
+    if (prior == null || !prior.removed()) {
+      return Map.of();
+    }
+    var claims = new LinkedHashMap<Position, BlockState>();
+    for (var claim : prior.claims()) {
+      if (claim.holding() == 1) {
+        claims.put(claim.at(), claim.original());
+      }
+    }
+    var returns = new LinkedHashMap<Position, Restoration>();
+    for (var cell : prior.cells()) {
+      if (cell.action() == 2 && cell.target().equals(claims.get(cell.at()))) {
+        returns.put(cell.at(), new Restoration(cell.target(), cell.predecessor()));
       }
     }
     return returns;
@@ -112,7 +130,8 @@ final class RoadEvidence {
         history.acceptedClears(),
         history::savedSoil,
         history.plants(),
-        plantGuards(cells));
+        plantGuards(cells),
+        history.soilReleases(cells));
   }
 
   /// Lowering omits guards. Retain the exact predecessor of each clear in the saved answer so the

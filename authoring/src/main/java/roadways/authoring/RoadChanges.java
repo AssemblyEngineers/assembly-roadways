@@ -444,7 +444,7 @@ final class RoadChanges {
                 + kind
                 + ".");
       }
-      verifyUnclaimed(at, write, own.contains(at));
+      verifyUnclaimed(at, write, own.contains(at), !fits.isEmpty());
     }
   }
 
@@ -637,7 +637,7 @@ final class RoadChanges {
 
   /// No indexed foreign builder. An adoption changes nothing. A replacement needs either the
   /// target's own build, a verified transfer or ordinary ground matching the saved original.
-  private void verifyUnclaimed(Position at, Write write, boolean own) {
+  private void verifyUnclaimed(Position at, Write write, boolean own, boolean fitted) {
     var before = write.predecessor();
     if (before.equals(write.target())) {
       return;
@@ -652,9 +652,23 @@ final class RoadChanges {
     if (clearedByKeeper(at, write, witness)) {
       return;
     }
+    if (!own && fitted && reclaimsReturnedSoil(at, write, witness)) {
+      return;
+    }
     if (!full.fillAllows(before.block()) || witness != null && !witness.original().equals(before)) {
       throw missingBuilder(at, before);
     }
+  }
+
+  /// The fitted earthwork removed its temporary fill during withdrawal. Only a new deck can take
+  /// this exact vacant cell after the old giving-back record has been released.
+  private boolean reclaimsReturnedSoil(Position at, Write write, RoadMeeting.Witness witness) {
+    return kind.equals("road")
+        && write.action() == 0
+        && write.predecessor().equals(AIR)
+        && history.original(at).equals(AIR)
+        && history.returnedSoil(at, witness, ground)
+        && dryPlacement(at);
   }
 
   private Refusal missingBuilder(Position at, BlockState before) {

@@ -654,6 +654,13 @@ final class RoadCheck {
       var at = entry.getKey();
       var before = entry.getValue();
       var builder = builders.get(at);
+      if (!verifiedSoilRelease(at, before, own.contains(at), builder)) {
+        stop(
+            at,
+            location,
+            "Cannot verify the road's claim to the released soil here. Check the saved withdrawal.");
+        return;
+      }
       if (handover != null && handover.permits(at, before, builder)) {
         continue;
       }
@@ -689,6 +696,21 @@ final class RoadCheck {
         return;
       }
     }
+  }
+
+  /// A new claim over a released fill must sit inside the current road's fitted pin.
+  private boolean verifiedSoilRelease(
+      Position at, BlockState before, boolean own, Builder builder) {
+    if (handover == null || !handover.releasedSoil(at)) {
+      return true;
+    }
+    var pin = pins.get(new Position(at.x(), 0, at.z()));
+    return location.equals(LINE)
+        && !fitted.isEmpty()
+        && pin != null
+        && at.y() > pin.topY()
+        && at.y() - pin.topY() <= pin.clearAbove()
+        && handover.verifiesSoilRelease(at, before, own, builder);
   }
 
   /// A named fit that follows this road can yield dry ground or a verified plant.

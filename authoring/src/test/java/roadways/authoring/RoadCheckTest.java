@@ -85,6 +85,7 @@ class RoadCheckTest {
   private final Map<Position, BlockState> acceptedClears = new LinkedHashMap<>();
   private final Map<Position, BlockState> savedSoils = new LinkedHashMap<>();
   private final Map<Position, BlockState> guardedPlants = new LinkedHashMap<>();
+  private final Map<Position, RoadEvidence.SoilRelease> soilReleases = new LinkedHashMap<>();
   private RoadEvidence.PlantHistory plants = new RoadEvidence.PlantHistory(false, Map.of());
   private final Set<Name> removedPeers = new HashSet<>();
   private long peerMinRadius;
@@ -304,6 +305,40 @@ class RoadCheckTest {
 
     capture.put(START, block("oak_log"));
     stopped("built by grading", START, "line");
+  }
+
+  @Test
+  void aReleasedSoilClaimNeedsTheExactWithdrawalAndFreshHeldAir() {
+    report("road");
+    fitted = List.of(new Name("grade"));
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    var soil = block("grass_block");
+    var paving = PAVING.content();
+    var restore = new RoadEvidence.Restoration(soil, paving);
+    var prior =
+        new RoadMeeting.Witness(
+            targetName, null, soil, soil, paving, null, null, null, null, false);
+    var release = new RoadEvidence.SoilRelease(restore, prior, AIR, paving);
+    soilReleases.put(MIDDLE, release);
+    claims = List.of(claim(MIDDLE, AIR, Formation.Holding.HELD));
+    passes();
+    claims = List.of(claim(MIDDLE, soil, Formation.Holding.HELD));
+    stopped("released soil", MIDDLE, "line");
+    claims = List.of(claim(MIDDLE, AIR, Formation.Holding.HELD));
+    own = Set.of(MIDDLE);
+    stopped("released soil", MIDDLE, "line");
+    own = Set.of();
+    builders.put(MIDDLE, new Builder(new Name("grade"), true));
+    stopped("released soil", MIDDLE, "line");
+    builders.clear();
+    soilReleases.put(MIDDLE, new RoadEvidence.SoilRelease(restore, prior, soil, paving));
+    stopped("released soil", MIDDLE, "line");
+    var wrong = new RoadEvidence.Restoration(soil, WALL);
+    soilReleases.put(MIDDLE, new RoadEvidence.SoilRelease(wrong, prior, AIR, paving));
+    stopped("released soil", MIDDLE, "line");
+    soilReleases.put(MIDDLE, release);
+    fitted = List.of();
+    stopped("released soil", MIDDLE, "line");
   }
 
   @Test
@@ -5193,7 +5228,8 @@ class RoadCheckTest {
                         acceptedClears,
                         savedSoils::get,
                         plants,
-                        guardedPlants))
+                        guardedPlants,
+                        soilReleases))
                 .stops()
             : rows.isEmpty() && claims.isEmpty()
                 ? RoadCheck.check(problem(forms), forms, declared)

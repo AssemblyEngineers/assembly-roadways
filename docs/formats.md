@@ -205,6 +205,12 @@ the withdrawal's air guard against the live patch, its keeper and the soil
 below. Keep the complete facing and flower count in the new claim and clear
 guard. A rise into that clear or a descent over the restored soil uses the same
 indexed paving and soil checks as a single flower.
+When a road moves back onto a fitted fill, the soil can become the held original
+where the first deck stood over air. If the earthwork removes that fill during
+withdrawal, a fresh capture may show air again. Require the keeper's giving-back
+claim and exact action-2 paving guard for the dry soil. After the history releases
+that claim, verify the unowned air, new placement guard and held air in the road's
+current pin before accepting the new deck.
 
 For tall grass at (66, 67, 137) and (66, 68, 137) above a lane at y = 66,
 record a guarded air write and a held claim for each half. When a raised walk

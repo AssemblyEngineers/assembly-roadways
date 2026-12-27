@@ -29,6 +29,7 @@ final class HandoverCheck {
   private final Map<Position, BlockState> acceptedClears;
   private final Function<Position, BlockState> savedSoil;
   private final RoadEvidence.PlantHistory plants;
+  private final Map<Position, RoadEvidence.SoilRelease> soilReleases;
   private final Map<Position, BlockState> guardedPlants;
   private final Map<Position, LoweredCell> cells;
   private final Function<Position, Formation.Claim> claims;
@@ -49,6 +50,7 @@ final class HandoverCheck {
     this.acceptedClears = evidence.acceptedClears();
     this.savedSoil = evidence.savedSoil();
     this.plants = evidence.plants();
+    this.soilReleases = evidence.soilReleases();
     this.guardedPlants = evidence.guardedPlants();
     this.cells = cells;
     this.claims = claims;
@@ -647,6 +649,26 @@ final class HandoverCheck {
     return claim != null
         && claim.holding() == Formation.Holding.HELD
         && claim.original().equals(original);
+  }
+
+  boolean releasedSoil(Position at) {
+    return soilReleases.containsKey(at);
+  }
+
+  /// A released soil claim still needs its exact earlier restoration and a fresh held air claim.
+  boolean verifiesSoilRelease(Position at, BlockState before, boolean own, Builder builder) {
+    var release = soilReleases.get(at);
+    return !own
+        && builder == null
+        && !witnesses.containsKey(at)
+        && before.equals(new BlockState("minecraft:air", Map.of()))
+        && before.equals(release.guard())
+        && release.returned() != null
+        && release.returned().matchesSoil(release.witness(), road, ground)
+        && holdsOriginal(at, before)
+        && solidPlacement(at)
+        && cells.get(at).state().equals(release.target())
+        && RoadCheck.waterLevel(release.target()) == null;
   }
 
   /// A changed foreign block needs the exact accepted state and an applicable live builder.
