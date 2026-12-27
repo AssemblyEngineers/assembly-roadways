@@ -347,6 +347,102 @@ class Roads(unittest.TestCase):
     def test_handwritten_street_bridge(self):
         self.cross_river(13, "std_street", 67)
 
+    def test_climbing_carried_street(self):
+        """The street owns its raised curbs and steps. The bridge carries the entire deck."""
+        self.bents_kit()
+        self.road([[12, 72, 40], [44, 76, 40]], 13, "std_street", name="street")
+        (self.site / "arch.ae").write_text(
+            'bridge arch { carries = street type = std_bents kit = "kits/bents.aekit" }\n')
+        names = ["street", "arch"]
+        self.stale(names)
+        initial = self.plan()
+        writes = {tuple(cell["at"]): cell for cell in planned_cells(initial)}
+        self.assertTrue(any(cell["owner"]["element"] == "arch" for cell in writes.values()))
+        full = ("minecraft:polished_andesite", {})
+        step = ("minecraft:polished_andesite_slab", {"type": "bottom", "waterlogged": "false"})
+        curbs = {}
+        for x, y in ((16, 73), (24, 74), (32, 75), (40, 76)):
+            for z in (36, 44):
+                curbs[x - 1, y, z] = step
+                curbs[x, y, z] = full
+        for at, (block, properties) in curbs.items():
+            self.assertEqual(writes[at]["owner"]["element"], "street")
+            self.assertEqual(writes[at]["to"], {"block": block, "properties": properties})
+
+        detail, formation, host, _, _ = self.payloads("street")
+        _, originals = handover(detail)
+        self.build(initial)
+        self.stale(names)
+        detail, built_formation, built_host, _, _ = self.payloads("street")
+        cells, claims = handover(detail)
+        self.assertEqual(claims, originals)
+        self.assertEqual(built_formation, formation)
+        self.assertEqual(built_host, host)
+        for at, state in curbs.items():
+            self.assertEqual(claims[at], (0, ("minecraft:air", {})))
+            self.assertEqual(cells[at], (0, state, state))
+        self.settled(names)
+
+    def test_climbing_bridge_own_deck(self):
+        """An existing bridge can take a step role without replacing its level curbs."""
+        kit = self.site / "data/kits/stone.aekit"
+        kit.parent.mkdir(parents=True, exist_ok=True)
+        plain = """kit stone {
+  version = 1
+  roles = {
+    deck = "minecraft:stone_bricks"
+    curb = "minecraft:polished_andesite_slab[type=top]"
+    parapet = "minecraft:stone_brick_wall"
+    pier = "minecraft:stone_bricks"
+    footing = "minecraft:bricks"
+  }
+  legend = { d = deck c = curb p = parapet }
+}
+section deck_5 {
+  bay = 1
+  at = [2, 1]
+  rows = ["p...p", "cdddc"]
+}
+"""
+        kit.write_text(plain)
+        design = self.site / "span.ae"
+        design.write_text('bridge span { path = [[12, 72, 60], [44, 76, 60]] width = 5 kit = "kits/stone.aekit" }\n')
+        original = self.capture()
+        self.stale(["span"])
+        self.build(self.plan())
+        self.stale(["span"])
+        self.settled(["span"])
+
+        kit.write_text(plain.replace("    parapet =", '    curb_step = "minecraft:polished_andesite"\n    parapet ='))
+        self.stale(["span"])
+        changed = self.plan()
+        edges = {(x, y, z) for x, y in ((16, 73), (24, 74), (32, 75), (40, 76)) for z in (58, 62)}
+        writes = {tuple(cell["at"]): cell for cell in planned_cells(changed) if cell["kind"] == "write"}
+        full = {"block": "minecraft:polished_andesite", "properties": {}}
+        slab = {"block": "minecraft:polished_andesite_slab", "properties": {"type": "top", "waterlogged": "false"}}
+        self.assertEqual({at for at, cell in writes.items() if cell["to"] == full}, edges)
+        for at in edges:
+            self.assertEqual(writes[at]["from"], slab)
+        self.build(changed)
+        self.stale(["span"])
+        self.settled(["span"])
+        capture = self.capture()
+        for x, y, z in edges:
+            self.assertEqual(read(capture, (x, y, z)), full)
+            self.assertEqual(read(capture, (x + 1, y, z)), slab)
+
+        # Moving the bridge must give back the original air, guarded by the full blocks.
+        design.write_text(design.read_text().replace(", 60]", ", 70]"))
+        self.stale(["span"])
+        moved = self.plan()
+        clears = {tuple(cell["at"]): cell["from"] for cell in planned_cells(moved) if cell["kind"] == "clear"}
+        for at in edges:
+            self.assertEqual(clears[at], full)
+        self.build(moved)
+        capture = self.capture()
+        for at in edges:
+            self.assertEqual(read(capture, at), read(original, at))
+
     def bents_kit(self):
         kit = self.site / "data/kits/bents.aekit"
         kit.parent.mkdir(parents=True, exist_ok=True)

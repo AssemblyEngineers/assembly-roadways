@@ -19,18 +19,8 @@ MODULES = {"cli", "engine", "extension-api", "authoring", "authoring-api", "worl
 # A new dependency revision needs its own reviewed entry, even if its APIs stay the same.
 COMPONENT_APIS = {
     ("earthworks", "0.1.4"): ("0.5.25", "0.2.7", "2.0.0"),
-    ("urban_infrastructure", "f2246b8da8f34f1fad064cd7a23a6327b59dea59"):
-        ("0.5.25", "0.2.11", "2.2.0"),
-}
-
-# Each reviewed pair names the source runtime recorded by the staged Infrastructure
-# commit. Other pairs must agree on the runtime and installer.
-INFRASTRUCTURE_RUNTIMES = {
-    ("e5450da1360ecf7d63f7d951e5db5b5c65450079", "f2246b8da8f34f1fad064cd7a23a6327b59dea59"): {
-        "revision": "f2224567b6f70e974b3b684e4ce1921be243d602",
-        "studioInstaller": "e6c44427bbc59944e1d3be420c771784ffee166a",
-        "vanillaSha256": "6e8ff446edd5e4865a86b431d252c118888e618480ece42beeefbd1a28fc579d",
-    },
+    ("urban_infrastructure", "c5123be954f169597cc3263a2af0a5337667092b"):
+        ("0.5.26", "0.2.12", "2.2.1"),
 }
 
 
@@ -105,12 +95,8 @@ def validate_sources(engine, studio, infrastructure, pin=PIN):
     if installer.read_text().strip() != pin["revision"]:
         raise ValueError("Studio installer points at a different Engine")
     upstream = json.loads((infrastructure / "gradle/engine-runtime.json").read_bytes())
-    pair = pin["revision"], pin["urbanInfrastructure"]
-    expected = {**pin, **INFRASTRUCTURE_RUNTIMES.get(pair, {})}
-    if pair in INFRASTRUCTURE_RUNTIMES:
-        expected["path"] = str(Path(pin["path"]).with_name(expected["revision"]))
     for key in ("revision", "studioInstaller", "earthworks", "vanillaSha256", "path"):
-        if upstream[key] != expected[key]:
+        if upstream[key] != pin[key]:
             raise ValueError(f"Urban Infrastructure disagrees on {key}")
 
 

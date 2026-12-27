@@ -26,7 +26,7 @@ class Pins(unittest.TestCase):
                     }))
 
             earth_pin = ("earthworks", PIN["earthworks"], "0.5.25", "0.2.7", "2.0.0")
-            urban_pin = ("urban_infrastructure", infrastructure_version(PIN), "0.5.25", "0.2.11", "2.2.0")
+            urban_pin = ("urban_infrastructure", infrastructure_version(PIN), "0.5.26", "0.2.12", "2.2.1")
             component(earth, *earth_pin)
             component(urban, *urban_pin)
             validate_components(earth, urban)
@@ -35,7 +35,8 @@ class Pins(unittest.TestCase):
                                                "authoring API", "studio API")):
                     with self.subTest(path=path, field=field):
                         wrong = list(pinned)
-                        wrong[index] = ("other", "0.0.0", "0.5.26", "0.2.12", "2.2.1")[index]
+                        other_apis = ("0.5.25", "0.2.11", "2.2.0") if path == urban else urban_pin[2:]
+                        wrong[index] = ("other", "0.0.0", *other_apis)[index]
                         component(path, *wrong)
                         with self.assertRaisesRegex(ValueError, field):
                             validate_components(earth, urban)
@@ -103,25 +104,19 @@ class Pins(unittest.TestCase):
             installer.write_text(PIN["revision"] + "\n")
             upstream = infrastructure / "gradle/engine-runtime.json"
             upstream.parent.mkdir(parents=True)
-            source = {
-                "revision": "f2224567b6f70e974b3b684e4ce1921be243d602",
-                "studioInstaller": "e6c44427bbc59944e1d3be420c771784ffee166a",
-                "earthworks": "0.1.4",
-                "vanillaSha256": "6e8ff446edd5e4865a86b431d252c118888e618480ece42beeefbd1a28fc579d",
-            }
-            source["path"] = str(Path(PIN["path"]).with_name(source["revision"]))
+            source = {key: value for key, value in PIN.items() if key != "urbanInfrastructure"}
             upstream.write_text(json.dumps(source))
             heads = {engine: PIN["revision"], studio: PIN["studioInstaller"],
                      infrastructure: PIN["urbanInfrastructure"]}
             with patch("runtime.subprocess.check_output", side_effect=lambda args, **_: heads[args[2]]):
                 validate_sources(engine, studio, infrastructure)
-                heads[studio] = source["studioInstaller"]
+                heads[studio] = "a" * 40
                 with self.assertRaisesRegex(ValueError, "studioInstaller"):
                     validate_sources(engine, studio, infrastructure)
                 heads[studio] = PIN["studioInstaller"]
                 with self.assertRaisesRegex(ValueError, "studioInstaller"):
                     validate_sources(engine, studio, infrastructure, {**PIN, "studioInstaller": "0" * 40})
-                installer.write_text(source["revision"])
+                installer.write_text("b" * 40)
                 with self.assertRaisesRegex(ValueError, "Studio installer"):
                     validate_sources(engine, studio, infrastructure)
                 installer.write_text(PIN["revision"])
@@ -130,11 +125,15 @@ class Pins(unittest.TestCase):
                         upstream.write_text(json.dumps({**source, key: "0" * 40}))
                         with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on " + key):
                             validate_sources(engine, studio, infrastructure)
-                # A different commit cannot inherit the exception for this source runtime.
+                # Reject an earlier runtime even when the Infrastructure checkout matches.
                 upstream.write_text(json.dumps(source))
                 heads[infrastructure] = "a" * 40
+                with self.assertRaisesRegex(ValueError, "urbanInfrastructure"):
+                    validate_sources(engine, studio, infrastructure)
+                upstream.write_text(json.dumps({**source, "revision": "a" * 40}))
                 with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on revision"):
                     validate_sources(engine, studio, infrastructure, {**PIN, "urbanInfrastructure": "a" * 40})
+                upstream.write_text(json.dumps(source))
                 heads[infrastructure] = PIN["urbanInfrastructure"]
                 heads[engine] = "b" * 40
                 installer.write_text(heads[engine])

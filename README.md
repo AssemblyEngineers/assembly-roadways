@@ -381,6 +381,11 @@ of width. Leave room for the railing on both outer edges above the strip and ste
 The railing opens at a joining road and along a shared edge. A tunnel uses railings
 only when its road type sets `tunnel_railings = yes`.
 
+A bridge with `carries` leaves the road's deck, steps, curbs and railings to the road.
+A bridge with its own `path` draws its deck from its kit. The shipped kits use a top slab
+for the curb on level runs and a full block (`curb_step`) on the high side of each step.
+A site kit can add the same role beside `curb`.
+
 To end a hanging footpath at a raised sidewalk, put the path's last block beside the
 sidewalk. The walking surfaces must meet with a step of at most one block. Extending
 the path onto the sidewalk can give "The crossing blocks the walk" even at the same
@@ -503,6 +508,27 @@ The host also lists the winning drive columns at their finished height, includin
 raised paint and steps. A road with no drive columns declares an empty list.
 Withdrawal removes the line and its declarations.
 
+### Upgrade the bridge kits
+
+To move a built site from Urban Infrastructure f2246b8d to c5123be9, back up the site
+and work on a copy. Keep the capture, solved files, private stores, receipts and builder
+index together. In `ae.lock`, remove the `urban_infrastructure` and `roadways` entries
+from both `components` and `libraries`. Install the matching jars from the site directory.
+
+```sh
+"$AE_RUNTIME/ae" component add --file "$URBAN_INFRASTRUCTURE_JAR" --file "$ROADWAYS_JAR"
+```
+
+The two shipped kits changed. Use Solve stale on the built capture and accept the
+reviewed offers for every structure using either kit, including those using the default
+and bridges carrying roads. A site copy of a kit keeps its own roles. If you add
+`curb_step` to a copy, solve the structures using it again. Solve a changed host before
+its carrier. A road whose inputs still match can keep its accepted solution.
+
+Plan on the built capture. On a climbing bridge with its own deck, check the high curb
+at each step and the adjoining parapet. After applying any changes, capture again,
+use Solve stale and repeat the plan. Check that the plan writes nothing a second time.
+
 ### Upgrade a built road
 
 Keep the solved members, both private ground files, the builder index and receipts
@@ -609,15 +635,15 @@ or `build`. The `assemble` task builds the component without a runtime. The buil
 | Assembly Engine | `extension-api:0.5.26`, `authoring-api:0.2.12` |
 | Assembly Studio | `studio-api:2.2.1`, `studio-testkit:2.2.1` (tests only) |
 | Earthworks | `earthworks-authoring:0.1.4`, `earthworks:0.1.4` (offline site) |
-| Urban Infrastructure | `urban-infrastructure:0.0.0-f2246b8d`, `urban-infrastructure-authoring:0.0.0-f2246b8d` |
+| Urban Infrastructure | `urban-infrastructure:0.0.0-c5123be9`, `urban-infrastructure-authoring:0.0.0-c5123be9` |
 
 Urban Infrastructure has no published packages yet. Stage both jars and their Maven metadata
 locally. The version identifies the source revision used for this build.
 
-Earthworks 0.1.4 and Urban Infrastructure f2246b8d both declare extension API
-0.5.25. Their authoring APIs are 0.2.7 and 0.2.11 respectively. The offline
-fixture checks each component against its own manifest and loads both with
-Roadways and the pinned Engine.
+Earthworks 0.1.4 declares extension API 0.5.25, authoring API 0.2.7 and Studio API 2.0.0.
+Urban Infrastructure c5123be9 and Roadways both use extension API 0.5.26, authoring API
+0.2.12 and Studio API 2.2.1. The offline fixture checks each dependency against its own
+manifest and loads both with Roadways and the pinned Engine.
 
 The `urbanInfrastructure` pin selects both the version and the repository. A full commit
 uses the local staging folder and version `0.0.0-` followed by its first eight characters.
@@ -642,10 +668,10 @@ git clone https://github.com/AssemblyEngineers/assembly-roadways.git
 cd assembly-roadways
 sources=$(mktemp -d)
 git clone https://github.com/AssemblyEngineers/assembly-urban-infrastructure.git "$sources/urban"
-git -C "$sources/urban" checkout --detach f2246b8da8f34f1fad064cd7a23a6327b59dea59
+git -C "$sources/urban" checkout --detach c5123be954f169597cc3263a2af0a5337667092b
 (
   cd "$sources/urban" &&
-  ./gradlew --max-workers=4 -Pversion=0.0.0-f2246b8d publishAllPublicationsToStagingRepository
+  ./gradlew --max-workers=4 -Pversion=0.0.0-c5123be9 publishAllPublicationsToStagingRepository
 )
 export ORG_GRADLE_PROJECT_urbanInfrastructureRepository="$sources/urban/build/api-repository"
 ./gradlew --max-workers=4 spotlessCheck javaQuality build
@@ -660,10 +686,9 @@ test libraries in both modes.
 To prepare the directory from source, use the following commands from a fresh Roadways
 checkout. Each build stages packages in its own checkout. The final build uses the combined
 repository. Earthworks 0.1.4 builds against Studio API 2.0.0.
-Stage the Engine and Studio APIs for Earthworks and Urban Infrastructure
-from separate worktrees, then stage the current APIs for Roadways.
-Earthworks needs the older Studio testkit only for its own tests. Urban Infrastructure
-builds against Studio 2.2.0. Roadways requires Studio 2.2.1 for safe directory listing.
+Stage the older APIs for Earthworks in separate worktrees. Earthworks needs the older
+Studio testkit only for its own tests. Stage the current APIs once for both Urban
+Infrastructure and Roadways.
 
 ```sh
 set -e
@@ -677,15 +702,11 @@ stage_sources() {
 stage_sources assembly-engine e5450da1360ecf7d63f7d951e5db5b5c65450079
 stage_sources assembly-studio 1c05f3892db32a3698f9d709aa205c7a11f6eab8
 stage_sources assembly-earthworks a0c3342b19a07b001dbb4b143f80ebf743af0b57
-stage_sources assembly-urban-infrastructure f2246b8da8f34f1fad064cd7a23a6327b59dea59
+stage_sources assembly-urban-infrastructure c5123be954f169597cc3263a2af0a5337667092b
 git -C "$sources/assembly-engine" worktree add --detach "$sources/earthworks-engine" \
   1b225d8047dc5c65b13a851f097a88a23624b4f0
-git -C "$sources/assembly-engine" worktree add --detach "$sources/infrastructure-engine" \
-  f2224567b6f70e974b3b684e4ce1921be243d602
 git -C "$sources/assembly-studio" worktree add --detach "$sources/earthworks-studio" \
   ae387f3a399f6bd1e91e95625b2bec723359d9fc
-git -C "$sources/assembly-studio" worktree add --detach "$sources/infrastructure-studio" \
-  e6c44427bbc59944e1d3be420c771784ffee166a
 
 stage_apis() {
   (
@@ -698,12 +719,10 @@ stage_apis() {
 stage_apis earthworks-engine/engine publishAllPublicationsToStagingRepository
 stage_apis earthworks-studio :studio-api:publishAllPublicationsToStagingRepository
 stage_apis assembly-earthworks -PapiRepository="$maven" publishAllPublicationsToStagingRepository
-stage_apis infrastructure-engine/engine publishAllPublicationsToStagingRepository
-stage_apis infrastructure-studio publishAllPublicationsToStagingRepository
-stage_apis assembly-studio publishAllPublicationsToStagingRepository
-stage_apis assembly-urban-infrastructure -PapiRepository="$maven" -Pversion=0.0.0-f2246b8d \
-  publishAllPublicationsToStagingRepository
 stage_apis assembly-engine/engine publishAllPublicationsToStagingRepository
+stage_apis assembly-studio publishAllPublicationsToStagingRepository
+stage_apis assembly-urban-infrastructure -PapiRepository="$maven" -Pversion=0.0.0-c5123be9 \
+  publishAllPublicationsToStagingRepository
 export ORG_GRADLE_PROJECT_apiRepository="$maven"
 ./gradlew --max-workers=4 spotlessCheck javaQuality build
 ```
@@ -732,9 +751,9 @@ The [runtime pin](gradle/engine-runtime.json) names the Engine and Studio instal
 the vanilla pack digest, the Earthworks version and the Urban Infrastructure commit.
 From the Roadways root, run these commands to get fresh source checkouts and install the
 runtime. Studio installer 7300f797 selects Engine e5450da1 for Roadways. Provisioning
-checks the source revisions and the installer selection. It also checks the runtime
-recorded by Urban Infrastructure f2246b8d against its own Studio installer e6c44427,
-Engine f2224567 and pack, and requires both projects to use Earthworks 0.1.4.
+checks the source revisions and the installer selection. Urban Infrastructure c5123be9
+must record the same Engine revision and path, Studio installer, vanilla pack digest
+and Earthworks 0.1.4 as Roadways.
 
 ```sh
 set -e
