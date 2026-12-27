@@ -787,6 +787,24 @@ class RoadCheckTest {
   }
 
   @Test
+  void reviewKeepsTheFirstClearanceCutAndThePresenceOfAFit() {
+    var first = above(MIDDLE, 2);
+    capture.put(first, block("dirt"));
+    capture.put(above(MIDDLE, 3), block("stone"));
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    fitted = List.of(new Name("grade"), new Name("bank"));
+    var forms = List.<Form>of(new Form.Cells(parts));
+
+    var result =
+        RoadCheck.check(
+            problem(forms), forms, declared, new Formation.Decoded(rows, List.of()), null);
+
+    assertEquals(List.of(), result.stops());
+    assertTrue(result.hasFit());
+    assertEquals(first, result.firstCut());
+  }
+
+  @Test
   void aStandingCutRequiresTheFitAndAnExactClearanceReservation() {
     var at = above(MIDDLE, 4);
     capture.put(at, block("dirt"));

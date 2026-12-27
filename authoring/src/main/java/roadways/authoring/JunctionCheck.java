@@ -70,11 +70,10 @@ final class JunctionCheck {
     for (var cell : detail.cells()) {
       if (cancelled.getAsBoolean()) {
         return new RoadCheck.Result(
-            List.of(stop(problem, cell.at(), "The junction solve was canceled.")), false);
+            List.of(stop(problem, cell.at(), "The junction solve was canceled.")));
       }
       if (!positions.add(cell.at())) {
-        return new RoadCheck.Result(
-            List.of(stop(problem, cell.at(), "Duplicate junction write.")), false);
+        return new RoadCheck.Result(List.of(stop(problem, cell.at(), "Duplicate junction write.")));
       }
     }
     var kit = detail.removed() ? null : problem.element().kitOrDefault(RoadSurface.KIT);
@@ -82,8 +81,7 @@ final class JunctionCheck {
     try {
       guarded = JunctionForms.forms(detail, kit);
     } catch (LoweringRefusal refusal) {
-      return new RoadCheck.Result(
-          List.of(stop(problem, detail.center(), refusal.getMessage())), false);
+      return new RoadCheck.Result(List.of(stop(problem, detail.center(), refusal.getMessage())));
     }
     for (var form : guarded) {
       forms.add(
@@ -96,7 +94,7 @@ final class JunctionCheck {
     try {
       return RoadCheck.check(problem, forms, Map.of(), formation, meeting, detail, cancelled);
     } catch (RoadDeck.Refusal refusal) {
-      return new RoadCheck.Result(List.of(refusal.stop()), false);
+      return new RoadCheck.Result(List.of(refusal.stop()));
     }
   }
 

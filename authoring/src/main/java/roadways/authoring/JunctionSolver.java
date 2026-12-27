@@ -91,8 +91,7 @@ final class JunctionSolver implements Solver {
     var stores = history.save(solved, ground.stations());
     ground.measure(placement.columns());
     String summary =
-        RoadSummary.junction(junction.name(), outline, ground, check.requiresCut())
-            + handover.notice();
+        RoadSummary.junction(junction.name(), outline, ground, check) + handover.notice();
     return new Solution(
         JunctionDetail.SOLVED,
         solved,

@@ -10,7 +10,7 @@ final class RoadSummary {
   private RoadSummary() {}
 
   static String junction(
-      Name name, JunctionOutline outline, RoadGround ground, boolean requiresCut) {
+      Name name, JunctionOutline outline, RoadGround ground, RoadCheck.Result check) {
     if (outline == null) {
       return "Remove junction " + name.text() + " and give back the ground it held.";
     }
@@ -26,12 +26,12 @@ final class RoadSummary {
             .append(". Standing columns ")
             .append(outline.columns().size())
             .append(".");
-    ground(summary, ground, requiresCut, "junction");
+    ground(summary, ground, check, "junction");
     return summary.toString();
   }
 
   static String of(
-      Name name, RoadDeck deck, RoadGround ground, List<Name> slots, boolean requiresCut) {
+      Name name, RoadDeck deck, RoadGround ground, List<Name> slots, RoadCheck.Result check) {
     if (deck == null) {
       return "Remove road " + name.text() + " and give back the ground it held.";
     }
@@ -48,7 +48,7 @@ final class RoadSummary {
             .append(grade(deck))
             .append(".");
     summary.append(ground.spans());
-    ground(summary, ground, requiresCut, "road");
+    ground(summary, ground, check, "road");
 
     var surviving = new HashSet<Name>();
     for (var column : deck.ownedColumns()) {
@@ -71,7 +71,7 @@ final class RoadSummary {
 
   /// Report earthwork needs and hidden cavities from the first ground beneath the occupied layers.
   private static void ground(
-      StringBuilder summary, RoadGround ground, boolean requiresCut, String kind) {
+      StringBuilder summary, RoadGround ground, RoadCheck.Result check, String kind) {
     summary
         .append(" Fill ")
         .append(blocks(ground.fill()))
@@ -90,11 +90,8 @@ final class RoadSummary {
     summary.append(".");
     var unsupported = ground.unsupportedPin();
     boolean grading = ground.fill() > 0 || ground.cut() > ground.replaced();
-    if (grading || requiresCut) {
-      summary.append(" Needs an earthwork.");
-      if (requiresCut && !grading) {
-        summary.append(" Ground above the deck must be cut.");
-      }
+    if (grading || check.requiresCut()) {
+      earthwork(summary, ground, check, kind);
     } else if (unsupported.isEmpty()) {
       summary.append(" No earthwork needed.");
     }
@@ -109,6 +106,33 @@ final class RoadSummary {
             .append("). Fill any gap there or move the ")
             .append(kind)
             .append("."));
+  }
+
+  /// A fit alone says nothing about which columns the earthwork will grade.
+  private static void earthwork(
+      StringBuilder summary, RoadGround ground, RoadCheck.Result check, String kind) {
+    summary.append(" Needs an earthwork.");
+    if (ground.firstCut() != null) {
+      summary
+          .append(" The original survey shows a cut at ")
+          .append(RoadDeck.Refusal.coordinates(ground.firstCut()))
+          .append(".");
+    } else if (check.requiresCut()) {
+      summary
+          .append(" Ground above the deck must be cut at ")
+          .append(RoadDeck.Refusal.coordinates(check.firstCut()))
+          .append(".");
+    }
+    if (!check.hasFit()) {
+      summary.append(" No element lists this ").append(kind).append(" in fits.");
+      return;
+    }
+    summary
+        .append(" At least one element lists this ")
+        .append(kind)
+        .append(" in fits.")
+        .append(" Check that the earthwork areas cover every cut, including near the ends,")
+        .append(" and any required fill. Check the plan for blocks left above the deck.");
   }
 
   private static String blocks(long count) {

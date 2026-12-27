@@ -31,8 +31,17 @@ import roadways.JunctionDetail;
 
 /// Checks a road's finished blocks against the design and the captured world before any proposal.
 final class RoadCheck {
-  /// The failed rows and whether the finished road needs a fitted cut to leave room above it.
-  record Result(List<Stop> stops, boolean requiresCut) {}
+  /// The first cell that needs a cut for travel, in clearance check order. A fit records only that
+  /// a design element names this one, even if its areas miss that cell.
+  record Result(List<Stop> stops, boolean hasFit, Position firstCut) {
+    Result(List<Stop> stops) {
+      this(stops, false, null);
+    }
+
+    boolean requiresCut() {
+      return firstCut != null;
+    }
+  }
 
   private static final Name LINE = new Name("line");
   private static final Name TYPE = new Name("type");
@@ -42,7 +51,7 @@ final class RoadCheck {
   private final Name location;
   private final Map<Position, LoweredCell> cells;
   private final List<Stop> stops = new ArrayList<>();
-  private boolean requiresCut;
+  private Position firstCut;
   private final NaturalGround natural;
   private final List<Name> fitted;
   private final Map<Position, Integer> hanging;
@@ -150,14 +159,14 @@ final class RoadCheck {
           band.disconnected(),
           LINE,
           "The taper leaves a disconnected column here. Lengthen the road or adjust the line and width.");
-      return new Result(List.copyOf(check.stops), false);
+      return new Result(List.copyOf(check.stops));
     }
     if (band != null && band.invalid() != null) {
       check.stop(
           band.invalid(),
           TYPE,
           "The taper is too short. Increase its length, lengthen the road or reduce the width change.");
-      return new Result(List.copyOf(check.stops), false);
+      return new Result(List.copyOf(check.stops));
     }
     MeetingCheck election = null;
     if (meeting != null) {
@@ -167,7 +176,7 @@ final class RoadCheck {
             JunctionCheck.verify(
                 problem, junction, formation, meeting, junctions, check.cells, cancelled);
         if (failed != null) {
-          return new Result(List.of(failed), false);
+          return new Result(List.of(failed));
         }
       }
       election =
@@ -186,13 +195,13 @@ final class RoadCheck {
               problem, election, meeting, check.cells, check::claimAt, check::fittedPlantRelease);
       var failure = check.meetingFailure(junctions, election, formation, meeting, cancelled);
       if (failure != null) {
-        return new Result(List.of(failure), false);
+        return new Result(List.of(failure));
       }
     }
     check.surfaces(lanes, meeting, election, junction, cancelled);
     check.changes(declaredWaterChanges, junction);
     check.rootedClears();
-    return new Result(List.copyOf(check.stops), check.requiresCut);
+    return new Result(List.copyOf(check.stops), !check.fitted.isEmpty(), check.firstCut);
   }
 
   /// A junction checks the opened strips as well as travel. An ordinary road checks the full travel
@@ -372,7 +381,7 @@ final class RoadCheck {
                   + "). Check the kit and outline.",
               new Box(at, at),
               new StopSubject(road.name(), new Name("at")));
-      return new Result(List.of(stop), false);
+      return new Result(List.of(stop));
     }
     var corners = road.positions(LINE);
     var first = corners.isEmpty() ? problem.bounds().min() : corners.getFirst();
@@ -381,8 +390,7 @@ final class RoadCheck {
             + String.join(", ", refused.causes())
             + "). Check the kit blocks and keep the line and its full width inside the site.";
     return new Result(
-        List.of(new Stop(reason, new Box(first, first), new StopSubject(road.name(), LINE))),
-        false);
+        List.of(new Stop(reason, new Box(first, first), new StopSubject(road.name(), LINE))));
   }
 
   /// Compare both positive directions so every side-sharing pair is judged once.
@@ -608,7 +616,7 @@ final class RoadCheck {
                 + ". Fit an earthwork to cut the ground or adjust the line.");
         return;
       }
-      requiresCut = true;
+      recordCut(at);
     }
   }
 
@@ -710,10 +718,17 @@ final class RoadCheck {
       return true;
     }
     if (fittedCut(at, state, cell) || cell == null && standingOverCut(at, state)) {
-      requiresCut = true;
+      recordCut(at);
       return true;
     }
     return cell == null && handoverClears(at, state);
+  }
+
+  /// Use the first obstruction in the checked order to guide the review.
+  private void recordCut(Position at) {
+    if (firstCut == null) {
+      firstCut = at;
+    }
   }
 
   /// Only the earthwork can decide whether this column is inside its areas.

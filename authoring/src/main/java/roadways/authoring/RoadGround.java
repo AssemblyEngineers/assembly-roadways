@@ -29,6 +29,7 @@ final class RoadGround {
   private long fill;
   private long cut;
   private long replaced;
+  private Position firstCut;
   private Position unsupportedPin;
 
   RoadGround(Problem problem, RoadHistory history, long maxFill, long maxCut) {
@@ -53,6 +54,11 @@ final class RoadGround {
 
   long replaced() {
     return replaced;
+  }
+
+  /// The first original block above a standing column, even after a fitted cut has landed.
+  Position firstCut() {
+    return firstCut;
   }
 
   Optional<Position> unsupportedPin() {
@@ -224,6 +230,9 @@ final class RoadGround {
         cut += bearing - pin;
         // The road itself takes the ground through its highest layer, including a step or raise.
         replaced += Math.min(bearing, column.top()) - pin;
+        if (firstCut == null && bearing > column.top()) {
+          firstCut = new Position(at.x(), column.top() + 1, at.z());
+        }
         checkSupport(new Position(at.x(), pin, at.z()));
       }
     }

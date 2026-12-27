@@ -1324,9 +1324,10 @@ class Roads(unittest.TestCase):
                 (self.site / "grade.ae").write_text(
                     "earthwork grade { areas = [{ box = { min = [5,48,5] max = [90,84,81] } }] "
                     "cut_slope = 1 fill_slope = 1 replant = none fits = [lane] }\n")
-                expected = first.replace("No earthwork needed.",
-                                         "Needs an earthwork. Ground above the deck must be cut.")
-                self.assertEqual(expected, self.solve())
+                summary = self.solve()
+                self.assertIn(first.split("No earthwork needed.")[0], summary)
+                self.assertIn(f"Ground above the deck must be cut at {rock}.", summary)
+                self.assertIn("At least one element lists this road in fits.", summary)
                 self.stale(["grade"])
                 self.build(self.plan(["lane"]))
                 self.assertEqual(read(self.capture(), rock)["block"], "minecraft:air")
@@ -1389,8 +1390,52 @@ class Roads(unittest.TestCase):
         self.road([[12, 66, 20], [19, 66, 20]], 1, "std_path")
         first = self.solve()
         self.assertIn("Fill 8 blocks. Cut 0 blocks. Needs an earthwork.", first)
+        self.assertIn("No element lists this road in fits.", first)
         event = run(self.ae, self.site, "plan", *self.inputs)[-1]
         self.assertEqual([f["code"] for f in event["findings"]], ["AE4091"])
+
+    def test_adding_and_removing_a_fit_makes_the_road_stale(self):
+        self.road([[12, 66, 20], [19, 66, 20]], 1, "std_path")
+        first = self.solve()
+        self.stale([])
+        grade = self.site / "grade.ae"
+        grade.write_text(
+            "earthwork grade { areas = [{ box = { min = [5,48,5] max = [90,84,81] } }] "
+            "cut_slope = 1 fill_slope = 1 replant = none fits = [lane] }\n")
+        fitted = self.stale(["lane", "grade"])["lane"]
+        self.assertIn("At least one element lists this road in fits.", fitted)
+        self.assertIn("any required fill", fitted)
+        self.stale([])
+        grade.write_text(grade.read_text().replace(" fits = [lane]", ""))
+        self.assertEqual(first, self.stale(["grade", "lane"])["lane"])
+
+    def test_partial_street_fit_calls_out_the_cut_beyond_the_area(self):
+        original = self.capture()
+        for index, chunk in enumerate(original["chunks"]):
+            if chunk["chunk"] == [2, 2]:
+                original["chunks"][index] = terrain.chunk(
+                    2, 2, lambda x, z: (66 if (x, z) == (36, 40) else 64, None))
+        registry = terrain.registry()
+        registry["blocks"]["minecraft:grass"] = registry["blocks"]["minecraft:air"]
+        put(original, (36, 67, 40), "grass")
+        self.registry, self.snapshot = save_capture(self.site, registry, original)
+        self.road([[16, 65, 40], [44, 65, 40]], 15, "std_street")
+        self.assertIn("within clear_over_road", self.solve(stop=True))
+
+        grade = self.site / "grade.ae"
+        grade.write_text(
+            "earthwork grade { areas = [{ box = { min = [5,48,23] max = [28,84,56] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
+        summary = self.stale(["lane", "grade"])["lane"]
+        self.assertIn("The original survey shows a cut at (36, 66, 40).", summary)
+        self.assertIn("At least one element lists this road in fits.", summary)
+        self.assertIn("earthwork areas cover every cut, including near the ends", summary)
+        self.assertIn("Check the plan for blocks left above the deck.", summary)
+
+        grade.write_text(grade.read_text().replace("[28,84,56]", "[58,84,56]"))
+        self.stale(["grade"])
+        cells = {tuple(c["at"]): c for c in planned_cells(self.plan())}
+        self.assertEqual(cells[36, 66, 40]["kind"], "clear")
 
     def test_raised_strip_and_step_replace_ground_through_their_top(self):
         (self.site / "raised.ae").write_text(
@@ -1405,6 +1450,16 @@ class Roads(unittest.TestCase):
         self.assertIn("Fill 0 blocks. Cut 8 blocks, all replaced by the deck. No earthwork needed.", first)
         self.build(self.plan())
         self.assertEqual(first, self.solve())
+
+    def test_partial_fit_with_no_cut_outside_the_area(self):
+        self.road([[16, 65, 40], [44, 65, 40]], 15, "std_street")
+        (self.site / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [5,48,23] max = [28,84,56] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
+        summary = self.stale(["lane", "grade"])["lane"]
+        self.assertIn("No earthwork needed.", summary)
+        self.assertNotIn("in fits", summary)
+        self.plan(["grade"])
 
     def test_a_path_on_rising_terrain_needs_a_fitted_cut(self):
         capture = self.capture()

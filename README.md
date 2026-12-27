@@ -514,9 +514,17 @@ For a cut, the check reads the clearance reserved in the road's formation. A fit
 earthwork can remove dry soil and rock there, including ground it previously placed.
 If a move returns soil above the new lanes or walks, the earthwork may cut that soil only
 where the yielding restoration matches the original in the giving-back claim.
-The road cannot read that earthwork's area. Make sure the area covers the cut and
-check the plan after solving the earthwork. Blocks the road places must leave the
-lanes or walks clear.
+When a road or junction needs an earthwork, the review says whether any design element
+lists it in `fits`. It gives the first cut above the deck in the original survey. If the
+survey shows no such cut, the review can still point to new ground in the travel clearance.
+The solver can read the names of elements that list the road or junction but cannot read
+their work areas. Adding or removing a fit makes the road stale. Changing only the areas
+of a fitted earthwork can leave the road current.
+
+An earthwork can skip rows outside its areas. Check the full width, height and length of
+every required cut, including near the ends, and any fill against the combined areas.
+Inspect the plan after solving the earthwork, especially when it reports skipped rows.
+A plan can still leave ground above a lane or walk where the areas miss a cut.
 
 ## Build and check
 

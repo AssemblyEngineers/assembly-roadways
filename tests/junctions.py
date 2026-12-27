@@ -302,6 +302,12 @@ class Junctions(roads.Roads):
             self.assertEqual(claims[names[0]][at], (0, ("minecraft:tall_grass", {"half": half})))
         self.assertEqual(keepers[0], keepers[1])
 
+    def test_junction_fill_without_a_fit(self):
+        self.crossing(y=67)
+        self.junction(["west", "lane"], at=(40, 67, 40))
+        summary = self.stale(["lane", "west", "meeting"])["meeting"]
+        self.assertIn("Needs an earthwork. No element lists this junction in fits.", summary)
+
     def test_junction_fitted_lane_keeps_its_unchanged_approaches(self):
         # The lane owns no raised layers and its surviving approaches already stand.
         self.built_crossing(67, 7, "std_lane", 4, 46, 42, ["lane"])
@@ -327,7 +333,10 @@ class Junctions(roads.Roads):
         if fitted:
             grade.write_text(template % "lane, west, meeting")
         all_names = names + ["meeting"] + fitted
-        self.stale(all_names)
+        summaries = self.stale(all_names)
+        if fitted:
+            self.assertIn("At least one element lists this junction in fits.", summaries["meeting"])
+            self.assertIn("any required fill", summaries["meeting"])
         path = self.plan(unchanged)
         answer, claims = self.verify(names, path)
         self.assertEqual(answer.center, (40, y, 40))
