@@ -4,6 +4,8 @@ import static org.assemblyengine.studio.workspace.RoadWindow.action;
 import static org.assemblyengine.studio.workspace.RoadWindow.edt;
 import static org.assemblyengine.studio.workspace.RoadWindow.find;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.event.KeyEvent;
@@ -14,8 +16,13 @@ import javax.swing.JLabel;
 import javax.swing.JTextField;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
+import org.assemblyengine.studio.api.Viewport;
+import org.assemblyengine.studio.api.Workspace;
+import org.assemblyengine.studio.serve.Point;
+import org.assemblyengine.studio.serve.Span;
 import org.assemblyengine.studio.ui.Buttons;
 import org.assemblyengine.studio.view3d.ViewMode;
+import org.assemblyengine.studio.workspace.run.RunLog;
 
 /// Drive the installed module in a private off-screen workspace. Start with a Top view of the empty
 /// site, as a builder can with a saved view. Only the host's own controls perform the work.
@@ -243,17 +250,56 @@ final class GridFlow {
             process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
   }
 
-  void stop(int first) throws Exception {
+  Span stop(int first) throws Exception {
     ask();
     confirm();
+    var previous = edt(() -> window.view.runLog().selected());
     draw(first, 8);
-    window.click(window.button("stopShow"));
+
+    // The Show button arrives with the worker's result, just as Proposed does in Review.
+    window.await(() -> stopButton(previous) != null, "the Street Grid survey stop (stopShow)", 60);
+    var button = edt(() -> stopButton(previous));
+    assertNotNull(button, "The survey stop disappeared before Show.");
+    var stops = edt(() -> window.view.runLog().selected().stops());
+    assertEquals(1, stops.size());
+    var stop = stops.getFirst();
+    assertTrue(stop.reason().contains("spacing_z"), stop.reason());
+    int bottom = keyboard ? 50 : 61;
+    int top = keyboard ? 80 : 73;
+    assertEquals(
+        new Span(new Point(first, bottom, first), new Point(first + 7, top, first + 7)),
+        stop.box());
+
+    window.click(button);
     window.await(() -> window.view.view3dPane().surveyStopForTest() != null, "the stop in view");
-    var stop = edt(() -> window.view.view3dPane().surveyStopForTest());
-    var outline = (org.assemblyengine.studio.api.Viewport.Outline) stop.primitives().getFirst();
-    assertEquals(first, outline.minimum().x());
-    assertEquals(first, outline.minimum().z());
-    assertEquals(first + 8, outline.maximum().x());
-    assertEquals(first + 8, outline.maximum().z());
+    assertStopOutline(ViewMode.SCENE, stop.box());
+    return stop.box();
+  }
+
+  private AbstractButton stopButton(RunLog.Run previous) {
+    var run = window.view.runLog().selected();
+    if (run == null || run == previous || run.stops().isEmpty()) return null;
+    var reason = run.stops().getFirst().reason();
+    return find(
+        window.view,
+        AbstractButton.class,
+        button ->
+            "stopShow".equals(button.getName())
+                && button.isEnabled()
+                && reason.equals(button.getAccessibleContext().getAccessibleDescription()));
+  }
+
+  /// The outline encloses the last cell of the inclusive survey box in both views.
+  void assertStopOutline(ViewMode mode, Span box) throws Exception {
+    var pane = window.view.view3dPane();
+    assertEquals(mode, edt(pane::mode));
+    var overlay = edt(pane::surveyStopForTest);
+    assertNotNull(overlay);
+    assertEquals(1, overlay.primitives().size());
+    var outline = assertInstanceOf(Viewport.Outline.class, overlay.primitives().getFirst());
+    var min = box.min();
+    var max = box.max();
+    assertEquals(new Workspace.Point(min.x(), min.y(), min.z()), outline.minimum());
+    assertEquals(new Workspace.Point(max.x() + 1, max.y() + 1, max.z() + 1), outline.maximum());
   }
 }

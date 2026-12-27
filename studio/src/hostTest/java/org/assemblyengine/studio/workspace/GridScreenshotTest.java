@@ -42,7 +42,7 @@ class GridScreenshotTest {
       flow.review();
       flow.decide(true);
       flow.solve();
-      flow.stop(0);
+      var box = flow.stop(0);
       window.picture();
       save(window.picture(), Theme.DARK, "grid-stop");
       window.choose("Top", "scene.mode-plan");
@@ -56,6 +56,7 @@ class GridScreenshotTest {
                           label -> "previewOpeningText".equals(label.getName()))
                       == null,
           "the survey stop in Top");
+      flow.assertStopOutline(ViewMode.PLAN, box);
       window.picture();
       save(window.picture(), Theme.DARK, "grid-stop-top");
     }
