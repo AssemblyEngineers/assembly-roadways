@@ -869,6 +869,17 @@ A missing active name stops the solve with the name and the instruction to resto
 element and use removal first. A direct rename or deletion cannot establish that the old
 blocks are safe to replace.
 
+Roadways declares `remove = yes` to the Engine for the `roadways:surface`,
+`roadways:edge` and `roadways:body` roles. Roads and junctions both use the same
+lowerer for placements and restorations. Restored blocks use `roadways:ground`
+and may remain under the departing name without counting as standing work.
+The Engine reports `AE5009` for a missing name with standing blocks of a listed
+role. A fresh capture can show that a recorded block is gone. A surviving
+element with an ownership record can also take over that cell. A new name that
+only confirms blocks has no such record. The plan checks the ownership index
+and receipts. The solver separately checks the shared history and still requires
+the departing member's row to be retired before it can drop the name.
+
 ### An unchanged block under a new name
 
 Transfer evidence is a flag. Only version 3 can set it. When set it is followed by the verified builder name,

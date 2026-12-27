@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 
 from ae import solved_payload
+from capture import planned_cells
 from gate_detail import REVISION, Reader
 from junctions import Junctions
 from proof import terrain
@@ -214,6 +215,57 @@ class Marked(Junctions):
             self.assertEqual(answer.cells[at][2], ("minecraft:white_concrete", {}))
         self.assertEqual({f.origin for f in answer.fittings.values()}, origins)
         return arrows
+
+    def built_crossing_for_signals(self):
+        """Save every block of the plain meeting, including its rounded walks and curbs."""
+        crossing(self, [[48, 65, 80], [48, 65, 16]], ends=(16, 80))
+        names = ["lane", "west"]
+        self.stale(names)
+        self.build(self.plan())
+        self.stale(names)
+        self.settled(names)
+        plain = self.capture()["chunks"]
+        self.design("std_signals")
+        self.stale([*names, "meeting"])
+        return plain
+
+    def check_withdrawn_signals(self, plain):
+        """A withdrawn junction has no cells. Its roads confirm the entire plain crossing."""
+        self.assertIsNone(self.answer().center)
+        path = self.plan(["lane", "west"], empty=["meeting"])
+        self.assertFalse([cell for cell in planned_cells(path) if cell["kind"] != "confirm"])
+        self.archive("meeting", ("solved", "formation"))
+        self.check_release(["lane", "west"])
+        self.assertEqual(self.capture()["chunks"], plain)
+
+    def test_marked_signal_withdrawal_restores_the_plain_crossing_before_deletion(self):
+        plain = self.built_crossing_for_signals()
+        self.land(["lane", "west"])
+        self.assertNotEqual(self.capture()["chunks"], plain)
+        self.design("std_signals", extra="remove = yes")
+        names = ["lane", "west", "meeting"]
+        self.stale(names)
+        self.build(self.plan())
+        self.stale(names)
+        self.check_withdrawn_signals(plain)
+
+    def test_marked_deleting_built_signals_blocks_the_plan(self):
+        self.built_crossing_for_signals()
+        path = self.plan()
+        writes = [c for c in planned_cells(path)
+                  if c["kind"] == "write" and c["owner"]["element"] == "meeting"]
+        self.assertTrue(writes)
+        self.land(["lane", "west"])
+        self.archive("meeting", ("solved", "formation"))
+        self.check_still_built("meeting", len(writes), stale=True)
+        self.assertIn("Junction meeting is missing", self.solve("west", stop=True))
+
+    def test_marked_unbuilt_signals_can_leave_without_an_apply(self):
+        plain = self.built_crossing_for_signals()
+        self.design("std_signals", extra="remove = yes")
+        names = ["lane", "west", "meeting"]
+        self.stale(names)
+        self.check_withdrawn_signals(plain)
 
     def test_marked_library(self):
         """Use fresh sites for each traffic rule and geometry, sharing only the unchanged roads."""

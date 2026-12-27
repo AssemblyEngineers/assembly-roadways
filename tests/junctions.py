@@ -100,13 +100,14 @@ def rows(formation):
 
 
 class Junctions(roads.Roads):
-    def plan(self, warnings=()):
+    def plan(self, warnings=(), empty=()):
         """Require exactly the expected no-op findings, including their cause."""
         event = run(self.ae, self.site, "plan", *self.inputs)[-1]
         self.assertEqual(event["event"], "finished")
         findings = sorted((f["name"], f["code"], f["cause"]) for f in event["findings"])
-        self.assertEqual(findings, [(name, "AE5007", "nothing_written") for name in sorted(warnings)],
-                         event)
+        expected = [(name, "AE5007", "nothing_written") for name in warnings]
+        expected.extend((name, "AE5007", "sets_no_cells") for name in empty)
+        self.assertEqual(findings, sorted(expected), event)
         path = self.site / event["path"]
         self.assertFalse(json.loads((path / "manifest.json").read_bytes())["blocking"])
         return path
