@@ -369,9 +369,10 @@ build, solve again against the new capture and ownership index.
 When a rise of soil or rock continues through the finished top of a curb or
 sidewalk, it buries that strip.
 Fit an earthwork to cut the ground there or adjust the road's height. The cut must
-cover both the soil and any grass or flower the road clears from it. The earthwork
-keeps those originals for withdrawal. A flower rooted on a separate overhang above
-a curb can stay when the road needs no cut there. Drive strips and walks on roads
+cover both the soil and any plant growing on it. The road leaves those blocks for
+the earthwork, which keeps their originals when it cuts them. Check the grade's
+report for rows outside its areas. A plant on a separate overhang above a curb
+can stay when the road needs no cut there. Drive strips and walks on roads
 without a drive strip still need the full clear height.
 
 The surface can hide a cavity under a thin roof. The review checks the pin in both the

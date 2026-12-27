@@ -191,7 +191,7 @@ final class RoadCheck {
     }
     check.surfaces(lanes, meeting, election, junction, cancelled);
     check.changes(declaredWaterChanges, junction);
-    check.rootedClears(meeting, election);
+    check.rootedClears();
     return new Result(List.copyOf(check.stops), check.requiresCut);
   }
 
@@ -521,7 +521,7 @@ final class RoadCheck {
     if (cell == null) {
       var claim = claimAt(at);
       var before = observe(at);
-      if (local && cut && unbuiltCut(at, witness, before)) {
+      if (local && unbuiltCut(at, witness, before, cut)) {
         return true;
       }
       return before != null
@@ -533,11 +533,13 @@ final class RoadCheck {
 
   /// A lower deck can leave the original soil standing before the first build. Only the new road's
   /// own pin may ask the fitted earthwork to cut this exact unclaimed block.
-  private boolean unbuiltCut(Position at, RoadMeeting.Witness witness, BlockState before) {
+  private boolean unbuiltCut(
+      Position at, RoadMeeting.Witness witness, BlockState before, boolean groundCut) {
     return claimAt(at) == null
         && witness.original().equals(before)
         && handover.unbuilt(witness)
-        && fittedCut(at, before, null);
+        && (groundCut && fittedCut(at, before, null)
+            || air(witness.target()) && handover.standingOverCut(at));
   }
 
   /// Check the captured obstruction as well as the original. A fit must cut through the latter,
@@ -690,11 +692,16 @@ final class RoadCheck {
     if (air(state) || cell == null && tunnelCut(top, at, state)) {
       return true;
     }
-    if (fittedCut(at, state, cell)) {
+    if (fittedCut(at, state, cell) || cell == null && standingOverCut(at, state)) {
       requiresCut = true;
       return true;
     }
     return cell == null && handoverClears(at, state);
+  }
+
+  /// Only the earthwork can decide whether this column is inside its areas.
+  private boolean standingOverCut(Position at, BlockState state) {
+    return handover != null && RoadMaterials.growsOnSoil(state) && handover.standingOverCut(at);
   }
 
   /// A cell left to the other road must be cleared by that handover.
@@ -1029,11 +1036,7 @@ final class RoadCheck {
         || !rootedPlant(at, before)) {
       return false;
     }
-    if (handover.holdsFittedPlant(at, before)) {
-      return true;
-    }
-    var below = new Position(at.x(), at.y() - 1, at.z());
-    return handover.guardedPlantClear(at, before) && fittedCut(below, observe(below), null);
+    return handover.holdsFittedPlant(at, before);
   }
 
   private boolean rootedPlant(Position at, BlockState before) {
@@ -1041,10 +1044,10 @@ final class RoadCheck {
     return RoadMaterials.rootedPlant(natural, before, observe(below));
   }
 
-  /// An ordinary clear has no keeper. A plant above untouched soil can leave the road's history
-  /// only when the fitted earthwork can cut that soil and take the plant with it.
-  private void rootedClears(RoadMeeting meeting, MeetingCheck election) {
-    if (election == null || !stops.isEmpty()) {
+  /// A named fit can omit this column. Only the earthwork can decide whether to cut the soil and
+  /// take the plant, so the road must leave a standing original alone.
+  private void rootedClears() {
+    if (handover == null || !stops.isEmpty()) {
       return;
     }
     for (var entry : cells.entrySet()) {
@@ -1053,22 +1056,21 @@ final class RoadCheck {
       if (entry.getValue().part().isPresent()
           || !air(entry.getValue().state())
           || claimAt(at) != null
-          || meeting.witnesses().containsKey(at)
           || cells.containsKey(below)) {
         continue;
       }
       var plant = observe(at);
-      if (!rootedPlant(at, plant)) {
+      if (!VanillaTraits.foliage().contains(plant.block())) {
         continue;
       }
-      var base = election.localRoomBase(at);
-      if (base == null || !handover.guardedPlantClear(at, plant) || !fittedPlantRelease(at, base)) {
+      var soil = observe(below);
+      if (soil != null && natural.kindOf(soil) == NaturalGround.Kind.SOIL) {
         stop(
             at,
             location,
             "Cannot give back the plant at "
                 + RoadDeck.Refusal.coordinates(at)
-                + ". Fit an earthwork to cut the soil beneath it or leave it in place.");
+                + ". Leave the plant for the earthwork or adjust the line.");
         return;
       }
     }
@@ -1079,7 +1081,11 @@ final class RoadCheck {
   private boolean fittedPlantRelease(Position at, Position base) {
     var below = new Position(at.x(), at.y() - 1, at.z());
     var soil = observe(below);
+    var position = List.of(at);
+    var builder = problem.builders(position).get(at);
     return pinsClearance(at, base)
+        && !problem.ownBlocks(position).contains(at)
+        && (builder == null || fits(builder))
         && !cells.containsKey(below)
         && claimAt(below) == null
         && RoadMaterials.rootedPlant(natural, observe(at), soil)

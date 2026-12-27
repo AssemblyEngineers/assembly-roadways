@@ -112,18 +112,17 @@ final class HandoverCheck {
   /// A standing plant can pass to a fitted cut when the earlier placement never ran. Otherwise the
   /// keeper must continue to account for the original.
   private Stop retirementFailure(Position at, RoadMeeting.Witness witness, Formation.Claim claim) {
-    if (validRetirement(at, witness, claim)) {
-      return null;
-    }
-    if (standingPlantClear(at, witness, claim)) {
-      var base = meeting.roadRoomBase(at);
-      if (base != null && fittedPlantRelease.test(at, base)) {
+    if (standingPlantRelease(at, witness, claim)) {
+      if (standingOverCut(at)) {
         return null;
       }
       return stop(
           at,
           "The road must give back the recorded original here. Fit an earthwork to cut "
               + "the soil beneath the plant or adjust the road to leave it in place.");
+    }
+    if (validRetirement(at, witness, claim)) {
+      return null;
     }
     return stop(
         at,
@@ -181,21 +180,33 @@ final class HandoverCheck {
 
   /// When an unbuilt deck drops below its former plant clear, the original can still stand in the
   /// road's room. Only a fitted cut can take over its restoration.
-  private boolean standingPlantClear(
+  private boolean standingPlantRelease(
       Position at, RoadMeeting.Witness witness, Formation.Claim claim) {
-    var cell = cells.get(at);
     var original = witness.original();
     var below = new Position(at.x(), at.y() - 1, at.z());
     return claim == null
-        && unbuilt(witness)
+        && !cells.containsKey(at)
         && RoadCheck.air(witness.target())
         && RoadMaterials.simplePlant(original)
-        && cell.part().isEmpty()
-        && cell.state().equals(witness.target())
+        && original.equals(captured(at))
         && !meeting.covers(below)
-        && meeting.guardedClear(at)
-        && meeting.guardedVegetation(at, original)
-        && unclaimed(at);
+        && meeting.roadRoomBase(at) != null;
+  }
+
+  /// The road leaves the original in the capture. Only the actual earthwork can decide whether its
+  /// area reaches this pin. Do not count a claimed or built plant as ordinary vegetation.
+  boolean standingOverCut(Position at) {
+    var base = meeting.localRoomBase(at);
+    var witness = witnesses.get(at);
+    return base != null
+        && claims.apply(at) == null
+        && !cells.containsKey(at)
+        && !problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z())
+        && (witness == null
+            || unbuilt(witness)
+                && unclaimed(at)
+                && meeting.guardedVegetation(at, witness.original()))
+        && fittedPlantRelease.test(at, base);
   }
 
   /// Only the keeper's own unapplied write can leave the original in place without a restoration.
@@ -635,22 +646,6 @@ final class HandoverCheck {
       return !matches(witness, before) && !settled(witness, before, road);
     }
     return !before.equals(witness.original());
-  }
-
-  /// An unclaimed clear leaves the supporting soil to the cut. Paving over that soil must instead
-  /// hold the plant, even if the new clear has an exact guard.
-  boolean guardedPlantClear(Position at, BlockState before) {
-    var cell = cells.get(at);
-    var below = new Position(at.x(), at.y() - 1, at.z());
-    var support = cells.get(below);
-    return !witnesses.containsKey(at)
-        && claims.apply(at) == null
-        && claims.apply(below) == null
-        && (support == null || support.part().isEmpty() && RoadCheck.air(support.state()))
-        && cell.part().isEmpty()
-        && RoadCheck.air(cell.state())
-        && meeting.guardedClear(at)
-        && meeting.guardedVegetation(at, before);
   }
 
   /// Check a new held original against the finished deck. A clear above the deck needs its own

@@ -2943,17 +2943,26 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             self.assertEqual(read(self.capture(), (36, 66, 35)), read(original, (36, 66, 35)))
 
     def test_a_flower_over_a_gap_above_the_curb_stays_on_its_soil(self):
-        original = self.curb_rise({36: "azure_bluet"})
-        put(original, (36, 65, 35), "air")
-        put(original, (36, 66, 35), "grass_block", snowy="false")
-        put(original, (36, 67, 35), "azure_bluet")
-        self.save(original)
+        original = self.capture()
+        registry = terrain.registry()
+        for x in (36, 38, 40):
+            put(original, (x, 66, 35), "grass_block", snowy="false")
+        for x, plant in [(36, "azure_bluet"), (38, "flowering_azalea")]:
+            registry["blocks"]["minecraft:" + plant] = registry["blocks"]["minecraft:air"]
+            put(original, (x, 67, 35), plant)
+        registry["blocks"]["minecraft:oak_sapling"] = {
+            "mod": "minecraft", "traits": {"block_entity": False},
+            "states": {"default": {"stage": "0"}, "properties": {"stage": ["0", "1"]}},
+        }
+        put(original, (40, 67, 35), "oak_sapling", stage="0")
+        self.registry, self.snapshot = save_capture(self.site, registry, original)
         self.road([[16, 64, 40], [44, 64, 40]], 15, "std_street")
         self.solve()
         cells, claims = handover(self.payloads("lane")[0])
-        for y in (66, 67):
-            self.assertNotIn((36, y, 35), cells)
-            self.assertNotIn((36, y, 35), claims)
+        for x in (36, 38, 40):
+            for y in (66, 67):
+                self.assertIsNone(cells.get((x, y, 35)))
+                self.assertIsNone(claims.get((x, y, 35)))
         self.build(self.plan())
         self.solve()
         self.settled(["lane"])
@@ -2982,6 +2991,45 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                 self.assertEqual(read(current, (36, y, 35)), read(original, (36, y, 35)))
         self.assertEqual(self.capture()["chunks"], original["chunks"])
 
+    def test_partial_fit_leaves_grass_outside_its_areas(self):
+        self.partial_curb_cut(False)
+
+    def test_partial_fit_after_unbuilt_widening_leaves_grass_outside_its_areas(self):
+        self.partial_curb_cut(True)
+
+    def partial_curb_cut(self, widen):
+        original = self.curb_rise({36: "grass"})
+        put(original, (36, 65, 35), "dirt")
+        put(original, (36, 66, 35), "grass_block", snowy="false")
+        plant = (36, 67, 35)
+        put(original, plant, "grass")
+        self.save(original)
+        (self.site / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [5,48,23] max = [28,84,56] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
+        line = [[16, 65, 40], [44, 65, 40]]
+        names = ["lane", "grade"]
+        if widen:
+            self.road(line, 13, "std_street")
+            self.stale(names)
+            self.assertEqual(handover(self.payloads("lane")[0])[1][plant], (0, ("minecraft:grass", {})))
+        self.road(line, 15, "std_street")
+        self.assertIn("outside the Areas", self.stale(names)["grade"])
+        cells, claims = handover(self.payloads("lane")[0])
+        self.assertIsNone(cells.get(plant))
+        self.assertIsNone(claims.get(plant))
+        plan = self.plan(["grade"])
+        self.assertFalse(any(tuple(cell["at"]) == plant for cell in planned_cells(plan)))
+        self.build(plan)
+        self.assertEqual(read(self.capture(), plant), read(original, plant))
+        self.solve()
+        self.stale(["grade"])
+        self.settled(names)
+        self.road(line, 15, "std_street", extra="remove = yes")
+        self.stale(names)
+        self.build(self.plan(["grade"]))
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
     def test_a_fitted_curb_cut_returns_grass_and_a_flower_after_each_move(self):
         plants = {36: "grass", 38: "azure_bluet"}
         original = self.curb_rise(plants)
@@ -2997,9 +3045,9 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             if cut:
                 self.assertIn("Needs an earthwork.", summary["lane"])
                 cells, claims = handover(self.payloads("lane")[0])
-                for x, plant in plants.items():
+                for x in plants:
                     at = (x, 66, 35)
-                    self.assertEqual(cells[at], (1, ("minecraft:" + plant, {}), ("minecraft:air", {})))
+                    self.assertIsNone(cells.get(at))
                     self.assertNotIn(at, claims)
                     self.assertNotIn((x, 65, 35), cells)
             plan = self.plan()
@@ -3061,7 +3109,6 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         original = self.climbing_ground({at: "grass"})
         names = ["lane", "grade"]
         grass = ("minecraft:grass", {})
-        air = ("minecraft:air", {})
         self.road([[16, 63, 40], [44, 65, 40]], 13, "std_street")
         self.stale(names)
         cells, claims = handover(self.payloads("lane")[0])
@@ -3073,7 +3120,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.road(line, width, "std_street")
         self.stale(names)
         cells, claims = handover(self.payloads("lane")[0])
-        self.assertEqual(cells[at], (1, grass, air))
+        self.assertIsNone(cells.get(at))
         self.assertIsNone(claims.get(at))
         self.assertIsNone(cells.get(below))
         self.assertIsNone(claims.get(below))
@@ -3118,7 +3165,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             self.road(line, 13, "std_street", extra="remove = no")
             self.stale(names)
             cells, claims = handover(self.payloads("lane")[0])
-            self.assertEqual(cells[at], (1, ("minecraft:grass", {}), ("minecraft:air", {})))
+            self.assertIsNone(cells.get(at))
             self.assertNotIn(at, claims)
             plan = self.plan()
             clear = next(cell for cell in planned_cells(plan) if tuple(cell["at"]) == at)

@@ -460,7 +460,7 @@ class RoadCheckTest {
   }
 
   @Test
-  void aFittedPlantClearNeedsTheLiveBuilderAndExactGuardWithinThePin() {
+  void aFittedBuilderCannotAuthorizeAnUnheldPlantClear() {
     report("road");
     var at = above(MIDDLE, 2);
     var grass = block("grass");
@@ -475,7 +475,7 @@ class RoadCheckTest {
     stopped("built by grade", at, "line");
 
     fitted = List.of(grade);
-    passes();
+    stopped("built by grade", at, "line");
     builders.put(at, new Builder(grade, false));
     stopped("built by grade", at, "line");
     builders.put(at, new Builder(new Name("house"), true));
@@ -640,7 +640,7 @@ class RoadCheckTest {
         new BlockState("minecraft:pink_petals", Map.of("facing", "north", "flower_amount", "3"));
     capture.put(at, petals);
     guardedClears.put(at, petals);
-    passes();
+    stopped("built by grade", at, "line");
 
     var edited =
         new BlockState("minecraft:pink_petals", Map.of("facing", "north", "flower_amount", "2"));
@@ -2513,7 +2513,7 @@ class RoadCheckTest {
   }
 
   @Test
-  void aFreshClearAboveUntouchedSoilNeedsTheExactPlantGuardAndAPinForBothLayers() {
+  void aFreshClearAboveUntouchedSoilNeedsAKeeperEvenWithAFitAndPin() {
     report("road");
     strips = List.of(strip("bank", 1, 0));
     parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
@@ -2529,11 +2529,10 @@ class RoadCheckTest {
     stopped("Cannot give back the plant", plant, "line");
 
     rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
-    passes();
+    stopped("Cannot give back the plant", plant, "line");
+    clears.clear();
     guardedClears.clear();
-    stopped("Cannot give back the plant", plant, "line");
-    guardedClears.put(plant, block("grass"));
-    stopped("Cannot give back the plant", plant, "line");
+    passes();
   }
 
   @Test
@@ -4931,7 +4930,7 @@ class RoadCheckTest {
   }
 
   @Test
-  void anUnbuiltPlantClearCanBecomeAnOrdinaryClearAboveTheLowerDeck() {
+  void anUnbuiltPlantClearCanLeaveTheStandingPlantForTheEarthwork() {
     report("road");
     var at = above(MIDDLE, 2);
     var below = above(at, -1);
@@ -4951,6 +4950,9 @@ class RoadCheckTest {
     capture.put(at, grass);
     clears.add(new Form.Clear(new Box(at, at)));
     guardedClears.put(at, grass);
+    stopped("recorded original", at, "line");
+    clears.clear();
+    guardedClears.clear();
     passes();
 
     fitted = List.of();
@@ -4965,28 +4967,23 @@ class RoadCheckTest {
     stopped("Fit an earthwork", at, "line");
     builders.clear();
 
-    guardedClears.clear();
-    stopped("recorded original", at, "line");
-    guardedClears.put(at, block("azure_bluet"));
-    stopped("recorded original", at, "line");
-    guardedClears.put(at, grass);
     capture.put(below, AIR);
-    stopped("recorded original", at, "line");
+    stopped("Fit an earthwork", at, "line");
     capture.put(below, soil);
     capture.put(at, AIR);
-    stopped("recorded original", at, "line");
+    stopped("blocks the lane", at, "type");
     capture.put(at, grass);
     clearHeight = 1;
-    stopped("recorded original", at, "line");
+    passes();
     clearHeight = 2;
     own = Set.of(at);
-    stopped("recorded original", at, "line");
+    stopped("Fit an earthwork", at, "line");
     own = Set.of();
     builders.put(at, new Builder(new Name("house"), false));
-    stopped("recorded original", at, "line");
+    stopped("Fit an earthwork", at, "line");
     builders.clear();
     claims = List.of(claim(at, grass, Formation.Holding.HELD));
-    stopped("recorded original", at, "line");
+    stopped("blocks the lane", at, "type");
   }
 
   @Test
@@ -4998,35 +4995,33 @@ class RoadCheckTest {
     var grass = block("grass");
     capture.put(above(at, -1), block("grass_block"));
     capture.put(at, grass);
-    clears.add(new Form.Clear(new Box(at, at)));
-    guardedClears.put(at, grass);
     var other = new Name("street");
     witnesses.put(
         at,
         new RoadMeeting.Witness(
             targetName, other, grass, AIR, grass, null, null, null, null, true));
-    stopped("recorded original", at, "line");
+    stopped("Fit an earthwork", at, "line");
     witnesses.put(
         at,
         new RoadMeeting.Witness(
             targetName, targetName, grass, AIR, AIR, null, null, null, null, true));
-    stopped("recorded original", at, "line");
+    stopped("Fit an earthwork", at, "line");
     witnesses.put(
         at,
         new RoadMeeting.Witness(
             targetName, targetName, grass, WALL, grass, null, null, null, null, true));
-    stopped("recorded original", at, "line");
+    stopped("blocks the lane", at, "type");
     witnesses.put(
         at,
         new RoadMeeting.Witness(
             targetName, targetName, grass, AIR, grass, null, other, targetName, AIR, true));
-    stopped("recorded original", at, "line");
+    stopped("Fit an earthwork", at, "line");
     witnesses.put(
         at,
         new RoadMeeting.Witness(
             targetName, targetName, grass, AIR, grass, null, null, null, null, true));
     data = at;
-    stopped("holding data", at, "line");
+    stopped("Fit an earthwork", at, "line");
   }
 
   @Test

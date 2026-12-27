@@ -202,8 +202,8 @@ If an unbuilt road moves its deck farther below a held plant, the original can
 still stand in the new road's clearance. Check the exact saved and captured
 plant, its soil and the winning strip's room. Require a fitted earthwork and a
 pin covering both soil and plant. If the finished history releases the unbuilt
-write, record the new guarded clear in the footprint alone. The earthwork records
-the plant when it cuts the soil beneath it. This release needs the same keeper
+write, leave the standing plant out of the road's cells and claims. The earthwork
+records the plant when it cuts the soil beneath it. This release needs the same keeper
 and writer and no outstanding handover or live builder.
 
 After an applied withdrawal the fitted earthwork can be the live builder of

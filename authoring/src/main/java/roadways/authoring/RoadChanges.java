@@ -406,9 +406,7 @@ final class RoadChanges {
   /// Leave a plant on untouched soil above a border. The finished deck check still requires a cut
   /// if that soil covers the strip or blocks a travel surface.
   private boolean leavesRootedPlant(VegetationClearing.Clear clear, Position below) {
-    if (!fits.isEmpty()
-        || handover.witnesses().containsKey(clear.cell())
-        || !room.contains(below)) {
+    if (!room.contains(below) || targets.containsKey(below)) {
       return false;
     }
     var plant = clear.predecessor();
@@ -416,7 +414,8 @@ final class RoadChanges {
       var lower = plant.property("half", "").equals("upper") ? below : clear.cell();
       return leavesRootedPair(lower);
     }
-    return RoadMaterials.rootedPlant(ground, plant, history.captured(below));
+    return VanillaTraits.foliage().contains(plant.block())
+        && ground.kindOf(history.captured(below)) == NaturalGround.Kind.SOIL;
   }
 
   /// Both halves must be standing over untouched soil, with neither half nor the soil taken by the
@@ -506,9 +505,6 @@ final class RoadChanges {
       return false;
     }
     var witness = handover.witnesses().get(at);
-    if (clears.contains(at)) {
-      return witness == null && !targets.containsKey(below);
-    }
     if (!history.plants().permits(at, write.predecessor(), witness, name)
         && !history.returnedAir(at, witness)
         && !history.returnedSoil(at, witness, ground)) {
