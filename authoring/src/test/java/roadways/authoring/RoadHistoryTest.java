@@ -1323,9 +1323,7 @@ final class RoadHistoryTest {
               case "protections" -> List.of();
               case "world" -> view(SnapshotWorld.class, this::world);
               case "setting" ->
-                  view(
-                      Setting.class,
-                      (key, values) -> key.equals("integerOrDefault") ? 4L : false);
+                  view(Setting.class, (key, values) -> key.equals("integerOrDefault") ? 4L : false);
               case "defaultBlockState" -> Optional.of(new BlockState((String) args[0], Map.of()));
               case "storeFile" -> Optional.ofNullable(files.get(((StoreName) args[0]).path()));
               default -> throw new AssertionError(method);
