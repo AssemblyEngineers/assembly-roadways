@@ -78,6 +78,7 @@ class RoadCheckTest {
   private int lowerCalls;
   private final List<Element> peerRoads = new ArrayList<>();
   private final List<Element> peerTypes = new ArrayList<>();
+  private List<Element> junctions = List.of();
   private final Map<Name, List<Position>> peerDecks = new LinkedHashMap<>();
   private final Map<Name, Map<Position, BlockState>> peerSurfaces = new LinkedHashMap<>();
   private final Map<Position, BlockState> guardedClears = new LinkedHashMap<>();
@@ -2226,6 +2227,82 @@ class RoadCheckTest {
       parts.put(
           cell,
           Character.toLowerCase(symbol) == 'd' ? PAVING : part(SpatialClass.SURFACE, "c", WALL));
+    }
+  }
+
+  @Test
+  void aTaperChecksStripeAndStepSeparatelyWhenAnotherJunctionIsActive() {
+    width = 3;
+    rank = 1;
+    marking = true;
+    strips = List.of(strip("lane", 0, 0, 1));
+    var joint = above(at(8, 0), 1);
+    corners = List.of(at(0, 0), joint);
+    peer("narrow", 0, 0, 1, List.of(joint, above(at(9, 0), 1), above(at(10, 0), 1)));
+    addDistantJunction();
+    supplyRaisedTaper();
+    passes();
+
+    var paint = above(at(3, 0), 1);
+    var step = above(paint, 1);
+    var stripe = parts.remove(paint);
+    stopped("gap or the wrong surface", paint, "line");
+    parts.put(paint, PAVING);
+    stopped("gap or the wrong surface", paint, "line");
+    parts.put(paint, stripe);
+
+    var slab = parts.remove(step);
+    stopped("omits its step", step, "line");
+    parts.put(step, stripe);
+    stopped("omits its step", step, "line");
+    parts.put(step, slab);
+    passes();
+  }
+
+  /// A separate junction on a single road activates the full layer and pin checks.
+  private void addDistantJunction() {
+    var arm = new ArrayList<Position>();
+    for (int x = 21; x <= 29; x++) {
+      arm.add(new Position(x, 64, 24));
+    }
+    peer("arm", 0, 0, 0, arm);
+    peerTypes.add(type());
+    junctions =
+        List.of(
+            RoadMembers.element(
+                "meeting",
+                Map.of(
+                    "type", new Name("rounded"),
+                    "at", List.of(25L, 64L, 24L),
+                    "roads", List.of(new Name("arm")))));
+  }
+
+  /// The 3-to-1 taper loses its outer columns after station four. The deck rises at four, so
+  /// station three holds the raised strip, its stripe and a separate low-side slab.
+  private void supplyRaisedTaper() {
+    parts.clear();
+    reported = new ArrayList<>();
+    rows = new ArrayList<>();
+    claims = new ArrayList<>();
+    var stripe = part(SpatialClass.SURFACE, "stripe", WALL);
+    var step = part(SpatialClass.SURFACE, "step", block("stone_slab"));
+    for (int x = 0; x <= 8; x++) {
+      int radius = x <= 4 ? 1 : 0;
+      for (int z = -radius; z <= radius; z++) {
+        var base = above(at(x, z), x < 4 ? 0 : 1);
+        reported.add(new RoadMeeting.Column(base, targetName));
+        parts.put(base, PAVING);
+        parts.put(above(base, 1), z == 0 && x != 8 ? stripe : PAVING);
+        int layers = x == 3 ? 3 : 2;
+        if (x == 3) {
+          parts.put(above(base, 2), step);
+        }
+        rows.add(
+            new Formation.Row((int) base.x(), (int) base.z(), (int) base.y() - 1, layers + 4, 0));
+        for (int layer = 0; layer < layers; layer++) {
+          claims.add(claim(above(base, layer), AIR, Formation.Holding.HELD));
+        }
+      }
     }
   }
 
@@ -4654,6 +4731,8 @@ class RoadCheckTest {
                   switch (((Name) args[0]).text()) {
                     case "road" -> peerRoads;
                     case "road_type" -> peerTypes;
+                    case "junction" -> junctions;
+                    case "junction_type" -> List.of(RoadMembers.element("rounded", Map.of()));
                     default -> List.of();
                   };
               case "setting" -> setting(((Name) args[1]).text());
@@ -4702,6 +4781,7 @@ class RoadCheckTest {
         (_, method, args) ->
             switch (method.getName()) {
               case "name" -> targetName;
+              case "setting" -> RoadMembers.road(1, corners).setting((Name) args[0]);
               case "element" -> new Name("custom");
               case "positions" -> corners;
               case "integer" -> (long) width;
@@ -4716,6 +4796,7 @@ class RoadCheckTest {
         Element.class,
         (_, method, args) ->
             switch (method.getName()) {
+              case "name" -> new Name("custom");
               case "has" ->
                   args[0].equals(new Name("rank"))
                       || marking && args[0].equals(new Name("lines"))

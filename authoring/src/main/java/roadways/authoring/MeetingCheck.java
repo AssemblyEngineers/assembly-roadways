@@ -516,7 +516,7 @@ final class MeetingCheck {
       if (!surface(cell, strip, crossing)
           || lanes.band(road).tapered()
               && !crossing
-              && y == winner.top().y()
+              && y == winner.base().y() + strip.raise()
               && strip.marking() != null
               && !strip.marking().equals(cell.part().orElseThrow().tag())) {
         return stop(

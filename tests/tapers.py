@@ -6,10 +6,54 @@ import unittest
 
 from capture import planned_cells
 from fixture_java import fixture_runtime
+from junctions import Junctions
 import roads
 
 
-class Tapers(roads.Roads):
+class Tapers(Junctions):
+    def test_taper_paint_below_a_climbing_step_with_a_distant_junction(self):
+        self.road([[12, 64, 65], [23, 65, 76]], 13, "std_street", name="uphill")
+        self.road([[23, 65, 76], [32, 65, 85]], 7, "std_lane", name="downhill")
+        self.check_paint_below_step((17, 64, 70))
+
+    def test_taper_paint_below_a_raised_lane_step_with_a_distant_junction(self):
+        (self.site / "custom.ae").write_text("""
+road_type raised {
+  rank = 2
+  strips = [
+    { name = left use = edge width = 2 paint = curb },
+    { name = high use = drive width = 1 up = 1 paint = asphalt },
+    { name = run use = drive paint = asphalt },
+    { name = low use = drive width = 1 paint = asphalt },
+    { name = right use = edge width = 2 paint = curb }
+  ]
+  lines = [{ on_strip = run at = 1/2 paint = line on = 3 off = 3 }]
+}
+road_type narrow { strips = [{ name = lane use = drive paint = asphalt }] }
+""")
+        self.road([[16, 65, 88], [40, 65, 88]], 9, "raised", name="uphill")
+        self.road([[40, 65, 88], [64, 65, 88]], 3, "narrow", name="downhill")
+        self.check_paint_below_step((36, 65, 88))
+
+    def check_paint_below_step(self, at):
+        self.crossing()
+        self.junction(["west", "lane"])
+        names = ["downhill", "lane", "uphill", "west", "meeting"]
+        self.stale(names)
+        plan = self.plan()
+        cells = {tuple(c["at"]): c for c in planned_cells(plan)}
+        x, y, z = at
+        self.assertEqual(cells[at]["to"]["block"], "minecraft:white_concrete")
+        self.assertEqual(cells[x, y + 1, z]["to"], {
+            "block": "minecraft:polished_andesite_slab",
+            "properties": {"type": "bottom", "waterlogged": "false"},
+        })
+        self.assertEqual(cells[at]["owner"]["element"], "uphill")
+        self.assertEqual(cells[x, y + 1, z]["owner"]["element"], "uphill")
+        self.build(plan)
+        self.stale(names)
+        self.settled(names)
+
     def test_taper_cannot_seal_a_turn_lane_between_a_median_and_a_walk(self):
         (self.site / "custom.ae").write_text("""
 road_type narrow { strips = [{ name = through use = drive paint = asphalt }] }
