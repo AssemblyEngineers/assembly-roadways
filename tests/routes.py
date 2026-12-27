@@ -107,6 +107,31 @@ class Routes(unittest.TestCase):
         self.design.write_text(f"road valley {{\n{members}\ntype = std_street width = 13\n}}\n")
         self.solve_road("valley")
 
+    def test_a_copied_path_keeps_snow_only_on_marked_grass(self):
+        from roads import Roads
+
+        self.narrow_site()
+        for x, layers in ((18, "1"), (19, "8")):
+            put(self.capture, (x, 64, 96), "grass_block", snowy="true")
+            put(self.capture, (x, 65, 96), "snow", layers=layers)
+        for marked in (True, False):
+            if not marked:
+                put(self.capture, (18, 64, 96), "grass_block", snowy="false")
+            registry, snapshot = save_capture(self.site, Roads.snow_registry(), self.capture)
+            self.inputs = ("--registry", registry, "--snapshot", snapshot)
+            report = self.solve(line="[[16, 64, 96], [20, 64, 96]]", road_type="std_path", width=1)
+            rows = report["summary"].splitlines()
+            if marked:
+                self.assertNotIn("Warning.", report["summary"])
+            else:
+                self.assertIn("Warning. Cannot give back the plant minecraft:snow at (18, 65, 96)", rows[-1])
+            self.solution.unlink()
+            members = "\n".join(row for row in rows if row.startswith(("line = ", "radius = ")))
+            self.design.write_text(f"road valley {{\n{members}\ntype = std_path width = 1\n}}\n")
+            copy = self.solve_road("valley", stopped=not marked)
+            if not marked:
+                self.assertIn("cannot give back minecraft:snow at (18, 65, 96)", copy["report"]["summary"])
+
     def test_a_copied_line_cannot_split_a_cane_stack(self):
         self.narrow_site()
         registry = terrain.registry()

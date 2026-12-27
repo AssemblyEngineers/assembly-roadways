@@ -92,6 +92,33 @@ class RouteTerrainTest {
   }
 
   @Test
+  void aLaterSnowAndGrassPairCannotReplaceTheOriginalGround() throws Exception {
+    site.bounds = new Box(new Position(0, -1, -1), new Position(1, 1, 1));
+    site.members.put("through", List.of(new Position(0, 0, 0), new Position(1, 0, 0)));
+    site.members.put("width", 3L);
+    site.height = (x, z) -> 0;
+    site.stores.put("ground.aer", fixture("ground.aer"));
+    site.stores.put("ground.aeground", fixture("ground.aeground"));
+    site.changed.put(new Position(0, -1, 0), new BlockState("minecraft:dirt", Map.of()));
+    var grass = new Position(0, 0, 0);
+    var snow = new Position(0, 1, 0);
+    site.changed.put(grass, new BlockState("minecraft:grass_block", Map.of("snowy", "true")));
+    site.changed.put(snow, new BlockState("minecraft:snow", Map.of("layers", "1")));
+    site.builders.put(grass, new Builder(new Name("grade"), true));
+    site.builders.put(snow, new Builder(new Name("grade"), true));
+
+    var problem = site.problem();
+    var request = new RouteRequest(problem, site);
+    var terrain = new RouteTerrain(request, problem);
+    var deck =
+        RoadDeck.proposed(
+            request.route.name(), request.width, site.type, request.points, List.of());
+    var column =
+        deck.columns().stream().filter(c -> c.at().equals(grass)).findFirst().orElseThrow();
+    assertTrue(terrain.checkDeck(column, 0, -1, 0, 1).contains("minecraft:snow at (0, 1, 0)"));
+  }
+
+  @Test
   void aDownstreamCutWithoutEvidenceStopsInsteadOfInventingGround() throws Exception {
     site.builders.put(new Position(0, 65, 0), new Builder(new Name("grade"), true));
     var problem = site.problem();

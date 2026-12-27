@@ -2716,7 +2716,8 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                 if name == keeper:
                     self.assertEqual(claims[at], (0, ("minecraft:tall_grass", {"half": half})))
 
-    def snow_registry(self):
+    @staticmethod
+    def snow_registry():
         registry = terrain.registry()
         # Use the vanilla 1.20.1 registry traits, including the support below a snow layer.
         layers = [str(n) for n in range(1, 9)]

@@ -190,6 +190,7 @@ final class RouteTerrain implements RouteSurface {
 
     String warning = "";
     BlockState below = null;
+    boolean originalBelow = false;
     for (long y = low; y <= high; y++) {
       var at = new Position(x, y, z);
       var live = captured(at);
@@ -197,9 +198,10 @@ final class RouteTerrain implements RouteSurface {
       checkCell(at, state, firstDry, rockLimit);
       if (warning.isEmpty()
           && (y == base.y() || y == top + 1 && request.settings.clearance() > 0)) {
-        warning = plantWarning(at, live, below, y == base.y());
+        warning = plantWarning(at, live, below, y == base.y(), originalBelow && live.equals(state));
       }
       below = live;
+      originalBelow = live.equals(state);
     }
     return warning;
   }
@@ -224,8 +226,9 @@ final class RouteTerrain implements RouteSurface {
 
   /// Earthworks takes an entire stem with its occupied part. A stem left below the deck cannot have
   /// its clear held by the road. Above the deck a single plant or a complete pair can be recorded
-  /// with the placement below it.
-  private String plantWarning(Position at, BlockState plant, BlockState below, boolean atBase) {
+  /// with the placement below it. Snow needs both original states, including the marked grass.
+  private String plantWarning(
+      Position at, BlockState plant, BlockState below, boolean atBase, boolean originalPair) {
     if (natural.kindOf(plant) != NaturalGround.Kind.VEGETATION
         || !RoadMaterials.upwardFoliage(plant)) {
       return "";
@@ -241,7 +244,8 @@ final class RouteTerrain implements RouteSurface {
     }
     if (!plant.property("half", "").isEmpty()
         || RoadMaterials.simplePlant(plant)
-        || RoadMaterials.rootedPlant(natural, plant, below)) {
+        || RoadMaterials.rootedPlant(natural, plant, below)
+        || originalPair && RoadMaterials.snowOnGrass(natural, plant, below)) {
       return "";
     }
     return RoadMaterials.cannotReturnPlant(at, plant);
