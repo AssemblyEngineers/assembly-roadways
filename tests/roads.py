@@ -1695,6 +1695,67 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         for at in plants:
             self.assertEqual(read(final, at), read(original, at))
 
+    def test_relaying_a_street_clears_the_grass_returned_by_its_fitted_earthwork(self):
+        at = (36, 67, 38)
+        original = self.capture()
+        for index, chunk in enumerate(original["chunks"]):
+            if chunk["chunk"] == [2, 2]:
+                original["chunks"][index] = terrain.chunk(
+                    2, 2, lambda x, z: (66 if 34 <= x <= 40 and 34 <= z <= 38 else 64, None))
+        registry = terrain.registry()
+        registry["blocks"]["minecraft:grass"] = registry["blocks"]["minecraft:air"]
+        put(original, at, "grass")
+        self.registry, self.snapshot = save_capture(self.site, registry, original)
+        grade = self.site / "grade.ae"
+        grade.write_text(
+            "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,56] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
+        line = [[16, 63, 40], [44, 65, 40]]
+        names = ["lane", "grade"]
+        grass = read(original, at)
+        air = {"block": "minecraft:air", "properties": {}}
+
+        for cycle in range(2):
+            self.road(line, 13, "std_street", extra="remove = no")
+            self.stale(names)
+            cells, claims = handover(self.payloads("lane")[0])
+            self.assertEqual(cells[at], (1, ("minecraft:grass", {}), ("minecraft:air", {})))
+            self.assertNotIn(at, claims)
+            plan = self.plan()
+            clear = next(cell for cell in planned_cells(plan) if tuple(cell["at"]) == at)
+            self.assertEqual((clear["kind"], clear["from"]), ("clear", grass))
+            self.build(plan)
+            self.assertEqual(read(self.capture(), at), air)
+            self.stale(names)
+            self.settled(names)
+
+            self.road(line, 13, "std_street", extra="remove = yes")
+            self.stale(names)
+            cells, claims = handover(self.payloads("lane")[0], allow_removed=True)
+            self.assertNotIn(at, cells)
+            self.assertNotIn(at, claims)
+            plan = self.plan()
+            restored = next(cell for cell in planned_cells(plan) if tuple(cell["at"]) == at)
+            self.assertEqual(restored["owner"]["element"], "grade")
+            self.assertEqual((restored["from"], restored["to"]), (air, grass))
+            self.build(plan)
+            self.assertEqual(read(self.capture(), at), grass)
+            self.stale(names)
+            self.settled(names)
+
+            if cycle == 0:
+                self.road(line, 13, "std_street", extra="remove = no")
+                guard = self.site / "guard.ae"
+                guard.write_text("protection lawn { box = { min = [36,67,38] max = [36,67,38] } }\n")
+                self.assertIn("protection", self.solve(stop=True))
+                guard.unlink()
+                snapshot = self.snapshot
+                edited = self.capture()
+                put(edited, at, "oak_planks")
+                self.save(edited)
+                self.assertIn("minecraft:oak_planks", self.solve(stop=True))
+                self.snapshot = snapshot
+
     def test_climbing_bend_and_fitted_earthwork(self):
         def street(middle):
             self.road([[16, 63, 20], middle, [72, 68, 53]], 13, "std_street", [16])

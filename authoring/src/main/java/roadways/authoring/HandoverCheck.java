@@ -482,6 +482,18 @@ final class HandoverCheck {
     return !before.equals(witness.original());
   }
 
+  /// Only an unclaimed clear may use the fitted earthwork's live plant. A remembered layer still
+  /// needs its own keeper and transfer evidence.
+  boolean guardedPlantClear(Position at, BlockState before) {
+    var cell = cells.get(at);
+    return !witnesses.containsKey(at)
+        && claims.apply(at) == null
+        && cell.part().isEmpty()
+        && RoadCheck.air(cell.state())
+        && meeting.guardedClear(at)
+        && meeting.guardedVegetation(at, before);
+  }
+
   /// A changed foreign block needs the exact accepted state and an applicable live builder.
   boolean permits(Position at, BlockState before, Builder builder) {
     var witness = witnesses.get(at);

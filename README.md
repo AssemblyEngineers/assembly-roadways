@@ -354,6 +354,14 @@ stops the solve. When a road moves, the history restores the ground it covered,
 including a log under a deck block or a plant that can stand again. The other blocks
 of a felled tree stay gone. A house in the way stops the solve and names the block.
 
+To lay the same street again after an applied withdrawal, keep the street in the
+earthwork's `fits` and set `remove = no`. Keep the accepted ground record, receipts
+and ownership index. Use a fresh capture and run `ae solve --stale`. Accept the street
+and its earthwork before planning. This also works if the previous solve stopped on
+grass built by the fitted earthwork. The road checks the live builder and the full
+state of each plant it clears for headroom, including the direction and flower count
+of pink petals. The fitted earthwork can return those plants on the next withdrawal.
+
 On a climb, a plant cleared immediately above a curb or sidewalk step stays in the
 road's ground record. A width change can return the plant and the soil under it to
 the fitted earthwork. If the earthwork cuts away that soil, the next solve can stop

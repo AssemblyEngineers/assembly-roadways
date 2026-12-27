@@ -356,7 +356,9 @@ final class RoadChanges {
         }
         if (builder.followsTarget() && fits.contains(builder.element())) {
           var kind = ground.kindOf(write.predecessor());
-          if (kind == NaturalGround.Kind.ROCK || kind == NaturalGround.Kind.SOIL) {
+          if (kind == NaturalGround.Kind.ROCK
+              || kind == NaturalGround.Kind.SOIL
+              || clearsFittedPlant(at, write, ground, own)) {
             continue;
           }
         }
@@ -380,6 +382,22 @@ final class RoadChanges {
       }
       verifyUnclaimed(at, write, own.contains(at));
     }
+  }
+
+  /// The earthwork can return a plant that the road only cleared for headroom. Require the
+  /// vegetation pass to have selected this exact original without a competing road claim.
+  private boolean clearsFittedPlant(
+      Position at, Write write, NaturalGround ground, Set<Position> own) {
+    if (!kind.equals("road")
+        || !clears.contains(at)
+        || !room.contains(at)
+        || own.contains(at)
+        || handover.witnesses().containsKey(at)
+        || !write.predecessor().equals(history.original(at))) {
+      return false;
+    }
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    return RoadMaterials.rootedPlant(ground, write.predecessor(), history.captured(below));
   }
 
   /// Check the live base and the vacant cells when the clear passes to a successor or the keeper

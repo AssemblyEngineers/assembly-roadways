@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
 import org.assemblyengine.authoring.api.Builder;
@@ -624,7 +625,7 @@ final class RoadCheck {
   }
 
   /// Only an indexed write proves ownership. An adopted block can match the old paint without
-  /// belonging to the road. A fitted earthwork can yield its soil or rock to the road it follows.
+  /// belonging to the road. A fitted earthwork can yield its ground or a guarded plant clear.
   private void ownership(Map<Position, BlockState> changed) {
     if (changed.isEmpty()) {
       return;
@@ -640,7 +641,7 @@ final class RoadCheck {
       if (handover != null && handover.permits(at, before, builder)) {
         continue;
       }
-      if (builder != null && !(fits(builder) && dryGround(before))) {
+      if (builder != null && !fittedReplacement(at, before, builder, own)) {
         stop(
             at,
             location,
@@ -672,6 +673,29 @@ final class RoadCheck {
         return;
       }
     }
+  }
+
+  /// A named fit that follows this road can yield its dry ground or a verified plant clear.
+  private boolean fittedReplacement(
+      Position at, BlockState before, Builder builder, Set<Position> own) {
+    return fits(builder) && (dryGround(before) || fittedPlantClear(at, before, own));
+  }
+
+  /// Recheck the exact guard and the finished pin. A tree clear or a stray cell outside the road's
+  /// clearance cannot borrow the fit.
+  private boolean fittedPlantClear(Position at, BlockState before, Set<Position> own) {
+    var pin = pins.get(new Position(at.x(), 0, at.z()));
+    if (!location.equals(LINE)
+        || handover == null
+        || own.contains(at)
+        || pin == null
+        || at.y() <= pin.topY()
+        || at.y() - pin.topY() > pin.clearAbove()
+        || !handover.guardedPlantClear(at, before)) {
+      return false;
+    }
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    return RoadMaterials.rootedPlant(natural, before, observe(below));
   }
 
   /// Only an explicit change at this position to this exact state can move water. A source in a

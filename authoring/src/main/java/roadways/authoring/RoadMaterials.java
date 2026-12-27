@@ -1,5 +1,6 @@
 package roadways.authoring;
 
+import earthworks.authoring.NaturalGround;
 import earthworks.authoring.VanillaTraits;
 import java.util.Set;
 import org.assemblyengine.extension.api.space.BlockState;
@@ -74,6 +75,66 @@ final class RoadMaterials {
         && VanillaTraits.foliage().contains(state.block())
         && washesAway(state)
         && RoadCheck.waterLevel(state) == null;
+  }
+
+  /// A fitted earthwork can yield a dry plant rooted in ordinary soil. A standing plant needs its
+  /// own support in the capture, even if the new formation would fill the ground beneath it.
+  static boolean rootedPlant(NaturalGround ground, BlockState plant, BlockState below) {
+    return ground.kindOf(plant) == NaturalGround.Kind.VEGETATION
+        && growsOnSoil(plant)
+        && below != null
+        && RoadCheck.waterLevel(below) == null
+        && switch (below.block()) {
+          case "minecraft:grass_block",
+              "minecraft:dirt",
+              "minecraft:coarse_dirt",
+              "minecraft:rooted_dirt",
+              "minecraft:podzol",
+              "minecraft:mycelium" ->
+              true;
+          default -> false;
+        };
+  }
+
+  /// Keep the exception to established grasses and flowers. Other foliage can need water, a
+  /// different substrate or another part of the plant.
+  private static boolean growsOnSoil(BlockState plant) {
+    return switch (plant.block()) {
+      case "minecraft:grass",
+          "minecraft:short_grass",
+          "minecraft:fern",
+          "minecraft:dandelion",
+          "minecraft:poppy",
+          "minecraft:blue_orchid",
+          "minecraft:allium",
+          "minecraft:azure_bluet",
+          "minecraft:red_tulip",
+          "minecraft:orange_tulip",
+          "minecraft:white_tulip",
+          "minecraft:pink_tulip",
+          "minecraft:oxeye_daisy",
+          "minecraft:cornflower",
+          "minecraft:lily_of_the_valley",
+          "minecraft:torchflower" ->
+          simplePlant(plant);
+      case "minecraft:pink_petals" -> petals(plant);
+      default -> false;
+    };
+  }
+
+  /// A patch of petals occupies one cell. Its direction and flower count are both part of the guard
+  /// and must describe a complete state.
+  private static boolean petals(BlockState plant) {
+    return plant.block().equals("minecraft:pink_petals")
+        && plant.properties().size() == 2
+        && switch (plant.property("facing", "")) {
+          case "north", "east", "south", "west" -> true;
+          default -> false;
+        }
+        && switch (plant.property("flower_amount", "")) {
+          case "1", "2", "3", "4" -> true;
+          default -> false;
+        };
   }
 
   /// A new clear or replaceable block can admit ordinary flow even without a second source.

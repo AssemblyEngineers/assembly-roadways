@@ -303,6 +303,92 @@ class RoadCheckTest {
   }
 
   @Test
+  void aFittedPlantClearNeedsTheLiveBuilderAndExactGuardWithinThePin() {
+    report("road");
+    var at = above(MIDDLE, 2);
+    var grass = block("grass");
+    var grade = new Name("grade");
+    capture.put(above(at, -1), block("grass_block"));
+    clears.add(new Form.Clear(new Box(above(at, -1), above(at, -1))));
+    capture.put(at, grass);
+    clears.add(new Form.Clear(new Box(at, at)));
+    builders.put(at, new Builder(grade, true));
+    guardedClears.put(at, grass);
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    stopped("built by grade", at, "line");
+
+    fitted = List.of(grade);
+    passes();
+    builders.put(at, new Builder(grade, false));
+    stopped("built by grade", at, "line");
+    builders.put(at, new Builder(new Name("house"), true));
+    stopped("built by house", at, "line");
+    builders.put(at, new Builder(grade, true));
+    guardedClears.put(at, block("azure_bluet"));
+    stopped("built by grade", at, "line");
+    guardedClears.clear();
+    stopped("built by grade", at, "line");
+    guardedClears.put(at, grass);
+    rows = List.of(new Formation.Row(2, 7, 63, 2, 0));
+    stopped("built by grade", at, "line");
+  }
+
+  @Test
+  void aFittedPlantClearCannotTakeAnOrphanOrAnUnverifiedPlant() {
+    report("road");
+    var at = above(MIDDLE, 2);
+    var grade = new Name("grade");
+    builders.put(at, new Builder(grade, true));
+    fitted = List.of(grade);
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    clears.add(new Form.Clear(new Box(at, at)));
+    capture.put(at, block("grass"));
+    guardedClears.put(at, block("grass"));
+    stopped("built by grade", at, "line");
+
+    capture.put(above(at, -1), block("grass_block"));
+    declared.put(at, AIR);
+    for (var state :
+        List.of(
+            block("oak_leaves"),
+            block("oak_log"),
+            block("lily_pad"),
+            block("pink_petals"),
+            new BlockState("minecraft:tall_grass", Map.of("half", "upper")),
+            new BlockState("minecraft:grass", Map.of("waterlogged", "true")))) {
+      capture.put(at, state);
+      guardedClears.put(at, state);
+      stopped("built by grade", at, "line");
+    }
+  }
+
+  @Test
+  void fittedPetalsNeedTheirCompleteStateAndAnExactGuard() {
+    report("road");
+    var at = above(MIDDLE, 2);
+    var grade = new Name("grade");
+    builders.put(at, new Builder(grade, true));
+    fitted = List.of(grade);
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    clears.add(new Form.Clear(new Box(at, at)));
+    capture.put(above(at, -1), block("grass_block"));
+    var petals =
+        new BlockState("minecraft:pink_petals", Map.of("facing", "north", "flower_amount", "3"));
+    capture.put(at, petals);
+    guardedClears.put(at, petals);
+    passes();
+
+    var edited =
+        new BlockState("minecraft:pink_petals", Map.of("facing", "north", "flower_amount", "2"));
+    capture.put(at, edited);
+    stopped("built by grade", at, "line");
+    var incomplete = new BlockState("minecraft:pink_petals", Map.of("facing", "north"));
+    capture.put(at, incomplete);
+    guardedClears.put(at, incomplete);
+    stopped("built by grade", at, "line");
+  }
+
+  @Test
   void aFittedEarthworkCanCutItsGroundButTheRoadMustLeaveClearSpace() {
     var grading = new Name("grading");
     fitted = List.of(grading);
