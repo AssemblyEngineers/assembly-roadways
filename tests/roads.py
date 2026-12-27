@@ -2971,6 +2971,49 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.build(self.plan())
         self.assertEqual(self.capture()["chunks"], original["chunks"])
 
+    def test_standing_plants_keep_rock_and_site_declared_support_above_a_curb(self):
+        registry = terrain.registry()
+        registry["blocks"]["minecraft:moss_block"] = registry["blocks"]["minecraft:stone"]
+        (self.site / "ground.ae").write_text(
+            'settings earthworks { extra_natural = [{ block = "minecraft:moss_block" }] }\n')
+        original = self.capture()
+        for x, substrate, plant in [(36, "stone", "brown_mushroom"), (38, "moss_block", "azure_bluet")]:
+            registry["blocks"]["minecraft:" + plant] = registry["blocks"]["minecraft:air"]
+            put(original, (x, 66, 35), substrate)
+            put(original, (x, 67, 35), plant)
+        put(original, (40, 66, 35), "stone")
+        for y, half in [(67, "lower"), (68, "upper")]:
+            put(original, (40, y, 35), "tall_grass", half=half)
+        self.registry, self.snapshot = save_capture(self.site, registry, original)
+        self.road([[16, 64, 40], [44, 64, 40]], 15, "std_street")
+        self.solve()
+        cells, claims = handover(self.payloads("lane")[0])
+        for x in (36, 38, 40):
+            for y in (66, 67, 68):
+                self.assertIsNone(cells.get((x, y, 35)))
+                self.assertIsNone(claims.get((x, y, 35)))
+        self.build(self.plan())
+        current = self.capture()
+        for x in (36, 38, 40):
+            for y in (66, 67, 68):
+                at = (x, y, 35)
+                self.assertEqual(read(current, at), read(original, at))
+        self.solve()
+        self.settled(["lane"])
+        self.road([], extra="remove = yes")
+        self.solve()
+        self.build(self.plan())
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
+    def test_a_non_natural_support_over_the_curb_stops_before_a_plant_clear(self):
+        original = self.curb_rise({36: "brown_mushroom"})
+        put(original, (36, 65, 35), "air")
+        put(original, (36, 66, 35), "oak_planks")
+        put(original, (36, 67, 35), "brown_mushroom")
+        self.save(original)
+        self.road([[16, 64, 40], [44, 64, 40]], 15, "std_street")
+        self.assertIn("minecraft:oak_planks", self.solve(stop=True))
+
     def test_a_sapling_over_replaced_soil_stops_before_losing_its_stage(self):
         registry = terrain.registry()
         registry["blocks"]["minecraft:oak_sapling"] = {
@@ -3193,6 +3236,31 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.road(line, 15, "std_street")
         self.assertIn("Fit an earthwork", self.solve(stop=True))
         self.assertEqual(self.payloads("lane"), first)
+
+    def test_widening_a_built_street_cannot_bury_the_curb_without_a_fit(self):
+        self.built_curb_rise(repeat=False)
+
+    def test_widening_a_settled_street_cannot_bury_the_curb_without_a_fit(self):
+        self.built_curb_rise(repeat=True)
+
+    def built_curb_rise(self, repeat):
+        self.curb_rise({36: "grass"})
+        line = [[16, 64, 40], [44, 64, 40]]
+        self.road(line, 13, "std_street")
+        self.solve()
+        self.build(self.plan())
+        if repeat:
+            self.solve()
+            self.settled(["lane"])
+        prior = self.payloads("lane")
+        cells, claims = handover(prior[0])
+        self.assertEqual(claims[36, 64, 35], (0, ("minecraft:dirt", {})))
+        self.assertEqual(cells[36, 64, 35][2][0], "minecraft:smooth_stone")
+        self.road(line, 15, "std_street")
+        reason = self.solve(stop=True)
+        self.assertIn("minecraft:grass_block covers the road at (36, 65, 35)", reason)
+        self.assertIn("Fit an earthwork", reason)
+        self.assertEqual(self.payloads("lane"), prior)
 
     def test_widening_an_unbuilt_street_leaves_the_plant_to_its_fit(self):
         self.edit_unbuilt_street(15, 65)

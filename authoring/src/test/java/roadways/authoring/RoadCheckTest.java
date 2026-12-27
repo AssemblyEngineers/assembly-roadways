@@ -2513,6 +2513,49 @@ class RoadCheckTest {
   }
 
   @Test
+  void oldPavingCannotHideTheRiseThroughAnIndexedBank() {
+    report("road");
+    strips = List.of(strip("bank", 1, 0));
+    parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
+    var above = above(MIDDLE, 1);
+    var original = block("dirt");
+    capture.put(MIDDLE, WALL);
+    capture.put(above, block("grass_block"));
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            targetName, targetName, original, WALL, original, null, null, null, null, false));
+    claims = List.of(claim(MIDDLE, original, Formation.Holding.HELD));
+    own = Set.of(MIDDLE);
+    stopped("covers the road", above, "type");
+
+    fitted = List.of(new Name("grade"));
+    rows = List.of(new Formation.Row(2, 7, 63, 2, 0));
+    passes();
+    builders.put(above, new Builder(new Name("house"), true));
+    stopped("covers the road", above, "type");
+  }
+
+  @Test
+  void aPlantOnDrySupportCannotBeClearedWithoutAKeeper() {
+    report("road");
+    strips = List.of(strip("bank", 1, 0));
+    parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
+    var plant = above(MIDDLE, 3);
+    var mushroom = block("brown_mushroom");
+    capture.put(plant, mushroom);
+    guardedClears.put(plant, mushroom);
+    clears.add(new Form.Clear(new Box(plant, plant)));
+    for (var support : List.of(block("stone"), block("moss_block"), WALL)) {
+      capture.put(above(plant, -1), support);
+      stopped("Cannot give back the plant", plant, "line");
+    }
+    guardedClears.clear();
+    clears.clear();
+    passes();
+  }
+
+  @Test
   void aFreshClearAboveUntouchedSoilNeedsAKeeperEvenWithAFitAndPin() {
     report("road");
     strips = List.of(strip("bank", 1, 0));

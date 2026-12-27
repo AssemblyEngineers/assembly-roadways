@@ -427,7 +427,7 @@ final class RoadChanges {
     while (room.contains(root)) {
       var support = history.captured(root);
       boolean stem = RoadMaterials.upwardFoliage(support);
-      if (!stem && ground.kindOf(support) != NaturalGround.Kind.SOIL) {
+      if (!stem && !RoadMaterials.plantSupport(ground, support)) {
         return false;
       }
       if (targets.containsKey(root)) {
@@ -449,8 +449,8 @@ final class RoadChanges {
     return false;
   }
 
-  /// Both halves must be standing over untouched soil, with neither half nor the soil taken by the
-  /// deck. Check the same three positions whichever half Earthworks visits first.
+  /// Both halves must be standing over untouched support, with neither half nor the support taken
+  /// by the deck. Check the same three positions whichever half Earthworks visits first.
   private boolean leavesRootedPair(Position lower) {
     var upper = new Position(lower.x(), lower.y() + 1, lower.z());
     var soil = new Position(lower.x(), lower.y() - 1, lower.z());
@@ -461,7 +461,7 @@ final class RoadChanges {
         && !targets.containsKey(upper)
         && !handover.witnesses().containsKey(lower)
         && !handover.witnesses().containsKey(upper)
-        && ground.kindOf(history.captured(soil)) == NaturalGround.Kind.SOIL
+        && RoadMaterials.plantSupport(ground, history.captured(soil))
         && RoadHandover.plantPair(history.captured(upper), history.captured(lower));
   }
 

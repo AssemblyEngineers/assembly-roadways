@@ -80,6 +80,16 @@ final class RoadMaterials {
         && RoadCheck.waterLevel(state) == null;
   }
 
+  /// Preserve a plant on a dry standing block even if the road has no permission to take that
+  /// block. The tree pass accounts for logs and leaves separately.
+  static boolean plantSupport(NaturalGround ground, BlockState state) {
+    var kind = ground.kindOf(state);
+    return RoadCheck.waterLevel(state) == null
+        && !VanillaTraits.logs().contains(state.block())
+        && !VanillaTraits.leaves().contains(state.block())
+        && (kind == NaturalGround.Kind.SOIL || kind == NaturalGround.Kind.ROCK || bearsLane(state));
+  }
+
   /// A dry single-cell plant has no attached parts, water or saved state to reconcile.
   static boolean simplePlant(BlockState state) {
     return state.properties().isEmpty()

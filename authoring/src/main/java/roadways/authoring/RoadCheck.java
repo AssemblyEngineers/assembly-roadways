@@ -588,11 +588,11 @@ final class RoadCheck {
       if (!dryGround(state) || cell == null && tunnelCut(top, at, state)) {
         continue;
       }
-      var original = captured(top);
-      if (original == null) {
+      var before = captured(top);
+      if (before == null) {
         return;
       }
-      if (!dryGround(original) || isolatedOverBank(meeting, top, original, at, state)) {
+      if (!crossesGround(meeting, top, before, at, state)) {
         continue;
       }
       if (!pinsClearance(at, entry.getValue()) || !fittedCut(at, state, cell)) {
@@ -609,23 +609,37 @@ final class RoadCheck {
     }
   }
 
-  /// A stone deck can look like ground after apply. Require the indexed placement, its matching
-  /// held air and the same isolated block above it in the original column.
-  private boolean isolatedOverBank(
+  /// A rise can be hidden under old paving. Conversely, a stone bank formerly in air can have an
+  /// isolated block above it. Only the same block in the saved column establishes that gap.
+  private boolean crossesGround(
       RoadMeeting meeting, Position top, BlockState before, Position above, BlockState state) {
+    var original = heldUnderPaving(meeting, top, before);
+    if (original == null) {
+      return dryGround(before);
+    }
+    if (dryGround(original)) {
+      return true;
+    }
+    return dryGround(before) && !(air(original) && state.equals(meeting.savedSoil().apply(above)));
+  }
+
+  /// A built bank can hide a rise or look like ground itself. Use the original only when the
+  /// indexed writer, the captured paving and its matching held claim all agree.
+  private BlockState heldUnderPaving(RoadMeeting meeting, Position top, BlockState before) {
     var witness = meeting.witnesses().get(top);
     var claim = claimAt(top);
-    return witness != null
-        && !witness.retired()
-        && problem.element().name().equals(witness.writer())
-        && before.equals(witness.target())
-        && claim != null
-        && claim.holding() == Formation.Holding.HELD
-        && air(claim.original())
-        && claim.original().equals(witness.original())
-        && state.equals(meeting.savedSoil().apply(above))
-        && problem.ownBlocks(List.of(top)).contains(top)
-        && !problem.builders(List.of(top)).containsKey(top);
+    if (witness == null
+        || witness.retired()
+        || !problem.element().name().equals(witness.writer())
+        || !before.equals(witness.target())
+        || claim == null
+        || claim.holding() != Formation.Holding.HELD
+        || !claim.original().equals(witness.original())
+        || !problem.ownBlocks(List.of(top)).contains(top)
+        || problem.builders(List.of(top)).containsKey(top)) {
+      return null;
+    }
+    return claim.original();
   }
 
   /// A clear wins over the capture. Where the road leaves a cell alone, what stands there stays.
@@ -1065,8 +1079,7 @@ final class RoadCheck {
       }
       var soil = observe(below);
       if (soil != null
-          && (natural.kindOf(soil) == NaturalGround.Kind.SOIL
-              || RoadMaterials.upwardFoliage(soil))) {
+          && (RoadMaterials.plantSupport(natural, soil) || RoadMaterials.upwardFoliage(soil))) {
         stop(
             at,
             location,

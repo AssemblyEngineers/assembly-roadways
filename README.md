@@ -367,12 +367,13 @@ can remain in the air with only warning `AE4091`. Plan against the same capture.
 build, solve again against the new capture and ownership index.
 
 When a rise of soil or rock continues through the finished top of a curb or
-sidewalk, it buries that strip.
+sidewalk, it buries that strip. When an edit lowers a built sidewalk to a curb,
+the solver checks the original ground beneath the indexed paving.
 Fit an earthwork to cut the ground there or adjust the road's height. The cut must
 cover both the soil and any plant growing on it. The road leaves those blocks for
 the earthwork, which keeps their originals when it cuts them. Check the grade's
-report for rows outside its areas. A plant on a separate overhang above a curb
-can stay when the road needs no cut there. Drive strips and walks on roads
+report for rows outside its areas. Plants on intact dry soil or rock above a gap
+over a curb can stay when the road needs no cut there. Drive strips and walks on roads
 without a drive strip still need the full clear height.
 
 The road leaves a sugar cane stack together when its soil and stems stay in
