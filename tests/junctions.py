@@ -349,6 +349,27 @@ class Junctions(roads.Roads):
         self.assertIn("cannot replace minecraft:snow at (41, 65, 40) without builder evidence",
                       self.solve_junction(stop=True))
 
+    def test_junction_refuses_to_cover_only_the_top_of_tall_grass(self):
+        capture = self.capture()
+        roads.put(capture, (40, 65, 40), "tall_grass", half="lower")
+        roads.put(capture, (40, 66, 40), "tall_grass", half="upper")
+        self.save(capture)
+        self.crossing(y=66)
+        self.junction(["west", "lane"], at=(40, 66, 40))
+        self.assertEqual(self.solve_junction(stop=True),
+                         "The junction covers only the top of minecraft:tall_grass at (40, 66, 40). "
+                         "Raise or lower the junction and its approaches to keep both halves together.")
+
+    def test_junction_refuses_an_unclaimed_plant_clear(self):
+        capture = self.capture()
+        roads.put(capture, (40, 65, 40), "tall_grass", half="lower")
+        self.save(capture)
+        self.crossing(y=64)
+        self.junction(["west", "lane"], at=(40, 64, 40))
+        self.assertEqual(self.solve_junction(stop=True),
+                         "Cannot give back the plant at (40, 65, 40). "
+                         "Move the junction to leave the plant and its support intact.")
+
     def test_junction_move_covers_the_clear_above_a_tall_plant(self):
         capture = self.capture()
         roads.put(capture, (40, 65, 34), "tall_grass", half="lower")
