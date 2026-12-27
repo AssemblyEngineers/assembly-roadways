@@ -365,8 +365,8 @@ final class HandoverCheck {
     return null;
   }
 
-  /// A returning walk can take the write while the lane keeps both originals. Recheck the placement
-  /// over the lower clear, or the walk's own installed layer on a repeated solve.
+  /// A winner can write the clear while the keeper retains both originals. Distinguish an unapplied
+  /// proposal over standing plants from a returning walk over an indexed deck.
   private boolean continuesForeignClear(Position high, RoadMeeting.Witness upper) {
     if (!"upper".equals(upper.original().property("half", ""))
         || meeting.departing(upper.keeper())) {
@@ -376,14 +376,36 @@ final class HandoverCheck {
     var lower = witnesses.get(low);
     if (!matchingClear(lower, upper)
         || !upper.witnessed().equals(upper.original()) && !upper.witnessed().equals(upper.target())
-        || !heldByKeeper(low, lower)
-        || !vacantClear(high, upper)) {
+        || !heldByKeeper(low, lower)) {
+      return false;
+    }
+    if (captured(high).equals(upper.original())) {
+      return clearsStandingPair(low, high, lower, upper);
+    }
+    if (!vacantClear(high, upper)) {
       return false;
     }
     if (RoadCheck.air(lower.target())) {
       return coversUpperClear(low, captured(low), lower) && unclaimed(low);
     }
     return road.equals(lower.writer()) && indexedPlacement(low, lower);
+  }
+
+  /// Before the first build, the winning deck can replace the lower half and clear the upper.
+  /// Require the keeper's two untouched originals and the new guard over the standing plant.
+  private boolean clearsStandingPair(
+      Position low, Position high, RoadMeeting.Witness lower, RoadMeeting.Witness upper) {
+    var clear = cells.get(high);
+    return !lower.retired()
+        && !RoadCheck.air(lower.target())
+        && clearRecord(upper, false)
+        && standingOriginal(low, lower)
+        && standingOriginal(high, upper)
+        && solidPlacement(low)
+        && RoadCheck.waterLevel(cells.get(low).state()) == null
+        && clear.part().isEmpty()
+        && clear.state().equals(upper.target())
+        && meeting.guardedClear(high);
   }
 
   /// A departing keeper passes a rail only above its own continuing, held base. An unbuilt proposal
@@ -776,14 +798,12 @@ final class HandoverCheck {
   /// other half even when the obstruction that prompted the check was only one cell.
   private boolean standingHalf(Position at) {
     var witness = witnesses.get(at);
-    return witness.retired()
-        && witness.original().equals(witness.witnessed())
-        && witness.applied() == null
-        && witness.observedBuilder() == null
-        && witness.settled() == null
-        && witness.transferredFrom() == null
-        && witness.successor() == null
-        && witness.transferredState() == null
+    return witness.retired() && standingOriginal(at, witness);
+  }
+
+  /// Only the keeper's unapplied write can leave its original standing without a live owner.
+  private boolean standingOriginal(Position at, RoadMeeting.Witness witness) {
+    return witness.unbuiltBy(witness.keeper())
         && meeting.guardedVegetation(at, witness.original())
         && unclaimedPlant(at);
   }

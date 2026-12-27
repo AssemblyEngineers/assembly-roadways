@@ -5625,6 +5625,41 @@ class RoadCheckTest {
   }
 
   @Test
+  void theWinnerCanClearAStandingPairOnlyOverTheKeepersUnappliedPlacement() {
+    var street = new Name("street");
+    var high = passingPlant(street, false);
+    removedPeers.clear();
+    claims = List.of();
+    builders.clear();
+    var bottom = witnesses.get(MIDDLE).original();
+    var top = witnesses.get(high).original();
+    capture.put(MIDDLE, bottom);
+    capture.put(high, top);
+    guardedClears.put(high, top);
+    passes();
+
+    for (var at : List.of(MIDDLE, high)) {
+      builders.put(at, new Builder(street, false));
+      stopped("ground record belongs to street", high, "line");
+      builders.clear();
+      own = Set.of(at);
+      stopped("ground record belongs to street", high, "line");
+      own = Set.of();
+    }
+    guardedClears.put(high, AIR);
+    stopped("ground record belongs to street", high, "line");
+    guardedClears.put(high, top);
+    capture.put(MIDDLE, PAVING.content());
+    stopped("ground record belongs to street", high, "line");
+    capture.put(MIDDLE, bottom);
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            street, street, bottom, PAVING.content(), WALL, null, null, null, null, false));
+    stopped("ground record belongs to street", high, "line");
+  }
+
+  @Test
   void theWinnerCanReceiveTheUpperClearBeforeTheKeeperDeparts() {
     var high = passingPlant(new Name("street"), false);
     passes();
