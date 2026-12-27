@@ -18,7 +18,7 @@ final class RouteEndpoints {
 
   private final RouteRequest request;
   private final List<PlanWriter.Input> inputs = new ArrayList<>();
-  private final Map<String, Deck> roads = new TreeMap<>();
+  private final TreeMap<String, Deck> roads = new TreeMap<>();
 
   RouteEndpoints(RouteRequest request, Problem problem) throws LoweringRefusal {
     this.request = request;
@@ -85,6 +85,12 @@ final class RouteEndpoints {
   String conflict(RoadDeck.Column column, long proposedTop) {
     var at = column.at();
     var key = GroundWire.column(at);
+    if (roads.size() == 2) {
+      var reason = joinConflict(at, key);
+      if (reason != null) {
+        return reason;
+      }
+    }
     for (var deck : roads.values()) {
       var other = deck.bases.get(key);
       if (other == null || Math.abs(at.y() - other.y()) <= 1) {
@@ -101,5 +107,29 @@ final class RouteEndpoints {
       }
     }
     return null;
+  }
+
+  /// With at most two named roads, only three distinct consecutive heights can form a join wider
+  /// than one block. Include surrendered columns, as the follower groups all decks.
+  private String joinConflict(Position at, Position key) {
+    var first = roads.firstEntry().getValue();
+    var second = roads.lastEntry().getValue();
+    var a = first.bases.get(key);
+    var b = second.bases.get(key);
+    if (a == null || b == null || a.y() == b.y() || a.y() == at.y() || b.y() == at.y()) {
+      return null;
+    }
+    long low = Math.min(at.y(), Math.min(a.y(), b.y()));
+    long high = Math.max(at.y(), Math.max(a.y(), b.y()));
+    if (high - low != 2) {
+      return null;
+    }
+    return "the decks of route "
+        + request.route.name().text()
+        + " and roads "
+        + first.name.text()
+        + " and "
+        + second.name.text()
+        + " join across two blocks of height. Close the gap by 1 block or separate the roads";
   }
 }

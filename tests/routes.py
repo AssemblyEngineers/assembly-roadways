@@ -10,6 +10,7 @@ from ae import ROAD_MEMBERS, ROAD_STORE, accept, run, solved_payload
 from capture import planned_cells, save_capture
 from fixture_java import fixture_runtime
 from proof import terrain
+from roads import columns
 
 
 class Routes(unittest.TestCase):
@@ -34,7 +35,7 @@ class Routes(unittest.TestCase):
         self.inputs = ("--registry", registry, "--snapshot", snapshot)
 
     def solve(self, extra="", stopped=False, line="[[16, 65, 96], [240, 65, 96]]",
-              road_type="std_street", width=13):
+              road_type="std_street", width=13, expected_findings=()):
         self.design.write_text(
             f"route valley {{ through = {line} type = {road_type} width = {width} {extra} }}\n")
         event = run(self.ae, self.site, "solve", "valley", "--component", "roadways",
@@ -53,7 +54,7 @@ class Routes(unittest.TestCase):
             event = run(self.ae, self.site, "plan", *self.inputs)[-1]
             self.assertEqual(event["event"], "finished", event)
             findings = [(f["name"], f["code"], f["cause"]) for f in event["findings"]]
-            self.assertEqual(findings, [("valley", "AE5007", "sets_no_cells")], event)
+            self.assertEqual(findings, [*expected_findings, ("valley", "AE5007", "sets_no_cells")], event)
             if "start_road" not in extra:
                 self.assertFalse(planned_cells(self.site / event["path"]))
         return result["report"]
@@ -94,6 +95,46 @@ class Routes(unittest.TestCase):
         report = self.solve("choice = follow_ground end_road = west", stopped=True)
         self.assertIn("does not meet road west", report["summary"])
         self.assertEqual(saved, self.solution.read_bytes())
+
+    def meeting(self, clearance, west, east):
+        """The named roads share only the column at (32, 96), halfway along the route."""
+        self.capture["chunks"] = [
+            terrain.chunk(*chunk["chunk"], lambda x, z: (63, None))
+            for chunk in self.capture["chunks"]
+        ]
+        self.save()
+        (self.site / "settings.ae").write_text(
+            f"settings urban_infrastructure {{ clear_over_road = {clearance} }}\n"
+            "road_type flat { max_grade = 0 strips = [{ name = lane use = drive paint = asphalt }] }\n")
+        for name, y, start, end in (("west", west, 16, 32), ("east", east, 32, 48)):
+            (self.site / f"{name}.ae").write_text(
+                f"road {name} {{ line = [[{start}, {y}, 96], [{end}, {y}, 96]] width = 1 type = flat }}\n")
+        for name in ("west", "east"):
+            event = run(self.ae, self.site, "solve", name, "--component", "roadways",
+                        "--solver", "road", *self.inputs)[-1]
+            accept(self.site, event["result"], name, ROAD_MEMBERS, store=ROAD_STORE)
+        if abs(west - east) == 1:
+            saved = dict(columns(solved_payload(self.site, "west", "detail")))
+            self.assertEqual(saved[32, 96], ("west", west, 0, "east"))
+
+    def test_the_route_cannot_extend_a_join_across_three_heights(self):
+        for clearance in (0, 1):
+            for first, second, proposed in ((64, 66, 65), (64, 65, 66), (65, 66, 64)):
+                for west, east in ((first, second), (second, first)):
+                    with self.subTest(clearance=clearance, proposed=proposed, west=west, east=east):
+                        self.setUp()
+                        self.meeting(clearance, west, east)
+                        report = self.solve("start_road = west end_road = east", stopped=True,
+                                            line=f"[[16, {proposed}, 96], [48, {proposed}, 96]]",
+                                            road_type="flat", width=1)
+                        for part in ("Point 2", "west", "east", "valley", "1 block", f"(32, {proposed}, 96)"):
+                            self.assertIn(part, report["summary"])
+                        self.assertFalse(self.solution.exists())
+
+    def test_the_route_can_join_one_deck_and_pass_the_other(self):
+        self.meeting(1, 64, 66)
+        self.solve("start_road = west end_road = east", line="[[16, 64, 96], [48, 64, 96]]",
+                   road_type="flat", width=1, expected_findings=[("east", "AE4091", "built_in_air")])
 
     def test_the_lower_road_needs_room_for_its_tunnel_rail(self):
         self.capture["chunks"] = [
