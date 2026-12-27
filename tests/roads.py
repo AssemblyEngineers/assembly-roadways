@@ -1236,12 +1236,16 @@ section deck_5 {
         self.assertEqual(handover(self.payloads("east")[0])[1], claims)
         self.stale(["arch", "grade"])
         path = self.plan(["west", "arch", "grade"], skipped_fills=["grade"])
+        # Each station has five asphalt blocks, two unchanged edges and two railings.
+        asphalt = {(x, 72, z) for x in range(12, 49) for z in range(38, 43)}
+        rails = {(x, 73, z) for x in range(12, 49) for z in (37, 43)}
         changes = [c for c in planned_cells(path) if c["kind"] != "confirm"]
-        self.assertTrue(changes)
+        self.assertCountEqual([tuple(c["at"]) for c in changes], asphalt | rails)
         for change in changes:
             self.assertEqual(change["owner"]["element"], "east")
             self.assertEqual(change["to"], {"block": "minecraft:bricks", "properties": {}})
-            put(original, tuple(change["at"]), "bricks")
+        for at in asphalt | rails:
+            put(original, at, "bricks")
         self.build(path)
         self.stale(["east", "arch", "west", "grade"])
         self.settled(["east", "west", "arch", "grade"], skipped_fills=["grade"])
@@ -5173,7 +5177,8 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         for height in (65, 66):
             self.assertEqual(read(self.capture(), (40, height, 37)), read(capture, (40, height, 37)))
 
-    def test_unchanged_adoption_survives_removal_of_the_old_name(self):
+    def adopt_unchanged_lane(self):
+        """West holds the original ground but has only confirmed lane's 147 blocks."""
         line = [[16, 65, 20], [36, 65, 20]]
         self.road(line)
         self.solve()
@@ -5186,13 +5191,35 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.settled(["lane", "west"])
         _, claims = handover(self.payloads("west")[0])
         self.assertEqual(claims[20, 65, 20], (0, ("minecraft:air", {})))
-        (self.site / "lane.ae").unlink()
-        for member in ROAD_MEMBERS:
-            (self.site / "data/solved" / ("lane." + member)).unlink()
+
+    def test_unchanged_adoption_alone_cannot_release_the_original_builder(self):
+        self.adopt_unchanged_lane()
+        self.archive("lane")
+        self.stale(["west"])
+        self.check_still_built("lane", 147)
+
+    def test_unchanged_adoption_survives_removal_of_the_old_name(self):
+        self.adopt_unchanged_lane()
+        # Give the successor its own indexed writes before releasing the original builder.
+        self.road([[16, 65, 20], [37, 65, 20]], name="west")
+        self.solve("west")
+        self.solve()
+        path = self.plan(["lane"])
+        writes = [c for c in planned_cells(path) if c["kind"] != "confirm"]
+        self.assertCountEqual([tuple(c["at"]) for c in writes], [(37, 65, z) for z in range(17, 24)])
+        self.assertTrue(all(c["owner"]["element"] == "west" for c in writes))
+        self.build(path)
+        self.stale(["west"])
+        self.settled(["lane", "west"])
+        self.archive("lane")
+        self.check_release(["west"], ["lane"])
         self.road([[16, 65, 30], [36, 65, 30]], name="west")
         self.solve("west")
         self.build(self.plan())
-        self.assertEqual(read(self.capture(), (20, 65, 20))["block"], "minecraft:air")
+        capture = self.capture()
+        for x in range(16, 38):
+            for z in range(17, 24):
+                self.assertEqual(read(capture, (x, 65, z))["block"], "minecraft:air")
 
     def climbing_ground(self, plants):
         registry = terrain.registry()
