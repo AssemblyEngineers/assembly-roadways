@@ -1605,6 +1605,12 @@ The approach runs toward increasing x, so its left edge faces smaller z.
 Solve the street and approach, then the bridge where present. Review the
 plan, apply it and check the receipt against a fresh capture.
 
+For the towpath and parade, the street's right sidewalk spans x = 29 and 30.
+Start each approach at x = 31 so its bank or garden stays outside the street
+and the sidewalk runs uninterrupted. Set `up = 1` on each walk strip. The
+finished walks meet the sidewalk face to face at y = 66, with no step between
+x = 30 and 31.
+
 ### Canal towpath
 
 [Type](docs/examples/towpath/type.ae) · [Kit](docs/examples/towpath/data/kits/towpath.aekit) · [Road](docs/examples/towpath/approach.ae) · [Street](docs/examples/towpath/street.ae)
@@ -1612,7 +1618,8 @@ plan, apply it and check the receipt against a fresh capture.
 Cut a canal from x = 32 through 115 and z = 20 through 39, with its bed at
 y = 58 and water up to y = 63. The road runs along z = 42. Its first strip
 reserves one block for a stone brick bank at z = 40. The walk takes the
-remaining four blocks in oak planks. The water stays beside the bank.
+remaining four blocks in oak planks at z = 41 through 44. The water stays
+beside the bank.
 
 ### Parade
 

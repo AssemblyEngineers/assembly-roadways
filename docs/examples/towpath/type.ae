@@ -1,6 +1,6 @@
 road_type towpath {
   strips = [
     { name = bank use = edge width = 1 paint = edge },
-    { name = path use = walk paint = surface }
+    { name = path use = walk up = 1 paint = surface }
   ]
 }

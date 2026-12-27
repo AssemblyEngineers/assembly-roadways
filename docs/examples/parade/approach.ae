@@ -1,5 +1,5 @@
 road approach {
-  line = [[24, 65, 42], [72, 65, 42]]
+  line = [[31, 65, 42], [72, 65, 42]]
   width = 15
   type = parade
   kit = "kits/parade.aekit"

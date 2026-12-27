@@ -2,8 +2,8 @@ road_type parade {
   min_radius = 6
   max_grade = 1/8
   strips = [
-    { name = left use = walk width = 6 paint = surface },
+    { name = left use = walk up = 1 width = 6 paint = surface },
     { name = garden use = edge width = 3 up = 1 paint = planter },
-    { name = right use = walk paint = surface }
+    { name = right use = walk up = 1 paint = surface }
   ]
 }
