@@ -54,10 +54,13 @@ deck. A wider named road checks its own taper when it solves again.
 
 Check each connected overlap separately. A lane ending on a sidewalk must
 reach a drive surface, and each drive strip in a taper must have an opening
-to the continuation. Check the step to a named road's saved drive surface
-when it can win the meeting. A hanging walk needs a usable crossing through
-the named deck, including its borders. A separate crossing above or below
-another deck needs clearance.
+to the continuation. Check the drive approaches on both sides of a meeting,
+including where a drive takes over an edge. A hanging walk on either road
+needs a usable crossing. Use the named road's saved blocks to check bearing
+and walking height. A proposed road has no kit yet, so check its strip
+raises and steps. The following road checks the actual paint, any rail
+openings and the finished surfaces. A separate crossing above or below another
+deck needs clearance.
 
 ## Choosing a line
 

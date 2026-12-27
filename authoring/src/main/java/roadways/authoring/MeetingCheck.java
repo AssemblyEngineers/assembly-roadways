@@ -882,7 +882,7 @@ final class MeetingCheck {
       return RoadCheck.WalkingSurface.pending(top);
     }
     var state = states.get(top);
-    if (state == null || !RoadLanes.bearing(state) || RoadMaterials.walkingHeight(state) > 16) {
+    if (state == null || !RoadConnections.walkableBlock(state)) {
       return null;
     }
     for (long y = top.y() + (retiringRail ? 2 : 1); y <= top.y() + Math.max(1, clear); y++) {
@@ -1117,10 +1117,7 @@ final class MeetingCheck {
   private boolean clearCrossing(Deck winner, Predicate<Position> clearAbove) {
     var top = top(plan(winner.base()));
     var cell = cells.get(top);
-    return cell != null
-        && RoadLanes.bearing(cell.state())
-        && RoadMaterials.walkingHeight(cell.state()) <= 16
-        && clearAbove.test(top);
+    return cell != null && RoadConnections.walkableBlock(cell.state()) && clearAbove.test(top);
   }
 
   private boolean meetsApproach(

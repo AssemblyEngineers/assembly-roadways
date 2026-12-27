@@ -56,8 +56,9 @@ final class RouteConnections {
         overlap.add(key);
         if (drives && peer.drives()) {
           steps(peer, key);
-        } else if (!drives && entry.getValue().strip().use() == Use.WALK) {
-          walk(peer, key, hanging, rails);
+        }
+        if (hanging || peer.detail().stations().get(saved.station()).support() != 0) {
+          walk(peer, key, rails);
         }
       }
       if (drives && peer.drives()) {
@@ -83,49 +84,78 @@ final class RouteConnections {
     return column != null && column.use() == Use.DRIVE.ordinal();
   }
 
-  /// A drive wins over a border. With two drives the future road's name and the other type's rank
-  /// may be unknown, so require a usable step to the saved surface if it can win.
+  /// Compare each possible winning drive to the opposite approach. A local drive can replace a
+  /// named border at the contact, even when the named drive is one column farther along.
   private void steps(Deck peer, Position key) {
-    if (!drive(peer, key) || !peer.tops().containsKey(key)) {
+    if (!drive(key) && !drive(peer, key)) {
       return;
     }
-    var saved = peer.columns().get(key);
-    long top = peer.tops().get(key);
     for (var next : RoadLanes.neighbors(key)) {
-      var own = local.get(next);
-      if (drive(next) && joins(own, saved) && Math.abs(own.top() - top) > 1) {
-        throw new RouteMeasure.Rejected(
-            local.get(key).at(),
-            "the lane cannot meet road "
-                + peer.name().text()
-                + " because the step is more than one block. Adjust the heights or strip raises");
+      if (drive(key) && drive(peer, next) && joins(local.get(key), peer.columns().get(next))) {
+        step(peer, key, next);
+      }
+      if (drive(peer, key) && drive(next) && joins(local.get(next), peer.columns().get(key))) {
+        step(peer, next, key);
       }
     }
   }
 
-  /// The walk cannot use a raised border. A flush border or drive still needs a reachable, bearing
-  /// surface. A railing on the proposed path itself closes its own column.
-  private void walk(Deck peer, Position key, boolean hanging, Set<Position> rails) {
-    var own = local.get(key);
-    var saved = peer.columns().get(key);
-    if (!hanging && peer.detail().stations().get(saved.station()).support() == 0) {
-      return;
-    }
-    if (rails.contains(new Position(key.x(), own.top() + 1, key.z()))) {
-      return;
-    }
-    if (!peer.tops().containsKey(key)) {
-      return;
-    }
-    long top = peer.tops().get(key);
-    boolean walk = saved.use() == Use.WALK.ordinal();
-    boolean travel = saved.use() == Use.DRIVE.ordinal() || walk && !peer.drives();
-    if (!RoadConnections.walkableCrossing(travel, false, walk, top != saved.at().y())
-        || Math.abs(top - own.top()) > 1) {
+  /// Use the saved top at the named approach. Where two drives overlap, the future follower's name
+  /// or the other type's rank can still affect the winner.
+  private void step(Deck peer, Position localKey, Position peerKey) {
+    var own = local.get(localKey);
+    if (Math.abs(own.top() - peer.top(peerKey)) > 1) {
       throw new RouteMeasure.Rejected(
           own.at(),
-          "road " + peer.name().text() + " blocks the walk. Check the border and step heights");
+          "the lane cannot meet road "
+              + peer.name().text()
+              + " in one step because the height changes by more than one block. Adjust the heights or strip raises");
     }
+  }
+
+  /// Either road can supply the walk. The crossing must have a usable top on the other road,
+  /// including where a drive or border takes the place of a walking strip.
+  private void walk(Deck peer, Position key, Set<Position> rails) {
+    var own = local.get(key);
+    var saved = peer.columns().get(key);
+    boolean localWalk = !drives && own.strip().use() == Use.WALK;
+    boolean namedWalk = !peer.drives() && saved.use() == Use.WALK.ordinal();
+    if (localWalk
+        && !rails.contains(new Position(key.x(), own.top() + 1, key.z()))
+        && !walkable(peer, key, own)) {
+      blockedWalk(peer, own);
+    }
+    if (namedWalk && own.strip().use() != Use.WALK) {
+      boolean travel = own.strip().use() == Use.DRIVE;
+      if (!RoadConnections.walkableCrossing(travel, false, false, own.top() != own.at().y())
+          || Math.abs(own.top() - saved.at().y()) > 1) {
+        blockedWalk(peer, own);
+      }
+    }
+  }
+
+  /// A saved wall can occupy just one layer. Use the finished material as well as the strip height,
+  /// and keep the ordinary rule for a flush, bearing border.
+  private boolean walkable(Deck peer, Position key, Column own) {
+    var saved = peer.columns().get(key);
+    var cell = peer.tops().get(key);
+    if (cell == null) {
+      return false;
+    }
+    boolean walk = saved.use() == Use.WALK.ordinal();
+    boolean travel = saved.use() == Use.DRIVE.ordinal() || walk && !peer.drives();
+    long top = cell.at().y();
+    return RoadConnections.walkableCrossing(travel, false, walk, top != saved.at().y())
+        && RoadConnections.walkableBlock(cell.target())
+        && Math.abs(top - own.top()) <= 1;
+  }
+
+  private static void blockedWalk(Deck peer, Column own) {
+    throw new RouteMeasure.Rejected(
+        own.at(),
+        "the crossing with "
+            + peer.name().text()
+            + " blocks the walk. Check the border, paint and step heights");
   }
 
   private void mouths(Deck peer, Set<Position> overlap) {
@@ -202,7 +232,7 @@ final class RouteConnections {
     if (saved != null
         && drive(peer, next)
         && joins(here, saved)
-        && Math.abs(here.top() - peer.tops().getOrDefault(next, saved.at().y())) <= 1) {
+        && Math.abs(here.top() - peer.top(next)) <= 1) {
       return Passage.EXIT;
     }
     return Passage.BLOCKED;

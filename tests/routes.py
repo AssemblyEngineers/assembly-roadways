@@ -210,7 +210,7 @@ class Routes(unittest.TestCase):
         self.assertIn("32 blocks in tunnel", report["summary"])
         self.ordinary(higher)
 
-    def connection(self, line, width, kind, ends, reason=None):
+    def connection(self, line, width, kind, ends, reason=None, expected_findings=()):
         """Compare the route with an ordinary road on the same written line."""
         (self.site / "middle.ae").write_text(
             f"road middle {{ line = {line} width = {width} type = {kind} }}\n")
@@ -218,7 +218,8 @@ class Routes(unittest.TestCase):
         (self.site / "middle.ae").unlink()
         if reason:
             self.assertIn(reason, road["report"]["summary"])
-        route = self.solve(ends, stopped=reason is not None, line=line, road_type=kind, width=width)
+        route = self.solve(ends, stopped=reason is not None, line=line, road_type=kind, width=width,
+                           expected_findings=expected_findings)
         if reason:
             self.assertIn(reason, route["summary"])
             self.assertFalse(self.solution.exists())
@@ -258,20 +259,49 @@ road_type level { rank = 0 strips = [{ name = lane use = drive paint = asphalt }
         self.named("crossroad", "[[40, 65, 20], [40, 65, 60]]", 1, "raised")
         self.connection("[[16, 65, 40], [40, 65, 40]]", 1, "level", "end_road = crossroad", "one block")
 
-    def test_the_hanging_walk_needs_a_passable_named_crossing(self):
-        (self.site / "types.ae").write_text("""
-road_type border {
+    def border(self, left="edge", right="edge"):
+        (self.site / "types.ae").write_text(f"""
+road_type border {{
   strips = [
-    { name = left use = edge width = 1 paint = edge up = 1 },
-    { name = street use = drive paint = asphalt },
-    { name = right use = edge width = 1 paint = edge }
+    {{ name = left use = edge width = 1 paint = {left} }},
+    {{ name = street use = drive paint = asphalt }},
+    {{ name = right use = edge width = 1 paint = {right} }}
   ]
-}
+}}
 """)
-        (self.site / "middle.ae").write_text(
-            "road middle { line = [[40, 72, 40], [64, 72, 40]] width = 3 type = std_path }\n")
-        self.named("lane", "[[40, 72, 12], [40, 72, 64]]", 7, "border")
-        self.connection("[[40, 72, 40], [64, 72, 40]]", 3, "std_path", "start_road = lane", "the walk")
+
+    def test_a_drive_winning_a_border_must_meet_the_named_drive(self):
+        for rise in (3, 1, 0):
+            with self.subTest(rise=rise):
+                self.setUp()
+                self.border()
+                (self.site / "raised.ae").write_text(
+                    f"road_type raised {{ rank = 0 strips = [{{ name = lane use = drive up = {rise} "
+                    "paint = asphalt }] }\n")
+                self.named("crossroad", "[[40, 65, 20], [40, 65, 60]]", 3, "border")
+                self.connection("[[16, 65, 40], [39, 65, 40]]", 1, "raised", "end_road = crossroad",
+                                "one step" if rise == 3 else None)
+
+    def test_the_hanging_walk_needs_a_passable_named_crossing(self):
+        for paint in ("edge up = 1", "railing"):
+            with self.subTest(paint=paint):
+                self.setUp()
+                self.border(paint)
+                (self.site / "middle.ae").write_text(
+                    "road middle { line = [[40, 72, 40], [64, 72, 40]] width = 3 type = std_path }\n")
+                self.named("lane", "[[40, 72, 12], [40, 72, 64]]", 7, "border")
+                self.connection("[[40, 72, 40], [64, 72, 40]]", 3, "std_path", "start_road = lane", "the walk")
+
+    def test_the_named_hanging_walk_needs_a_passable_proposed_crossing(self):
+        for rise in (1, 0):
+            with self.subTest(rise=rise):
+                self.setUp()
+                self.border(f"edge up = {rise}", f"edge up = {rise}")
+                self.named("path", "[[40, 72, 40], [64, 72, 40]]", 3, "std_path")
+                self.connection("[[40, 72, 40], [40, 72, 64]]", 7, "border", "start_road = path",
+                                "the walk" if rise else None,
+                                expected_findings=[("path", "AE4091", "built_in_air"),
+                                                   ("path", "AE4173", "uncarried")])
 
     def meeting(self, clearance, west, east, keeper=None):
         """The named roads share only the column at (32, 96), halfway along the route."""

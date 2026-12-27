@@ -18,9 +18,14 @@ final class RouteEndpoints {
   record Deck(
       Name name,
       Map<Position, RoadDetail.Column> columns,
-      Map<Position, Long> tops,
+      Map<Position, RoadDetail.Cell> tops,
       RoadDetail detail,
-      boolean drives) {}
+      boolean drives) {
+    long top(Position key) {
+      var cell = tops.get(key);
+      return cell == null ? columns.get(key).at().y() : cell.at().y();
+    }
+  }
 
   private final RouteRequest request;
   private final List<PlanWriter.Input> inputs = new ArrayList<>();
@@ -71,13 +76,13 @@ final class RouteEndpoints {
       throw new IllegalArgumentException("The named road needs a current deck.");
     }
     var columns = new TreeMap<Position, RoadDetail.Column>();
-    var tops = new TreeMap<Position, Long>();
+    var tops = new TreeMap<Position, RoadDetail.Cell>();
     for (var column : detail.columns()) {
       columns.put(GroundWire.column(column.at()), column);
     }
     for (var cell : detail.cells()) {
       if (cell.action() == 0) {
-        tops.merge(GroundWire.column(cell.at()), cell.at().y(), Math::max);
+        tops.merge(GroundWire.column(cell.at()), cell, (a, b) -> a.at().y() >= b.at().y() ? a : b);
       }
     }
     var continuation = new RouteContinuation(request, road, detail, columns);
@@ -124,7 +129,7 @@ final class RouteEndpoints {
         continue;
       }
       // Every base needs separation. Only the winning deck needs room for the finished layers.
-      long top = at.y() < other.y() ? proposedTop : deck.tops.getOrDefault(key, other.y());
+      long top = at.y() < other.y() ? proposedTop : deck.top(key);
       long high = Math.max(at.y(), other.y());
       if (gap <= request.settings.clearance()
           || high - top <= request.settings.clearance()

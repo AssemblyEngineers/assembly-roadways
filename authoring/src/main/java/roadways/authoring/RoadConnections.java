@@ -6,6 +6,7 @@ import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
 import java.util.function.Predicate;
+import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
 
 /// Travel through a meeting uses the actual band, whether the other road is a peer or a named
@@ -16,6 +17,11 @@ final class RoadConnections {
   /// A crossing can use a flush border, but a sidewalk beside a drive or a raised edge blocks it.
   static boolean walkableCrossing(boolean travel, boolean junction, boolean walk, boolean raised) {
     return travel || !junction && !walk && !raised;
+  }
+
+  /// A wall or fence extends beyond its cell even when its strip has no raise.
+  static boolean walkableBlock(BlockState state) {
+    return RoadLanes.bearing(state) && RoadMaterials.walkingHeight(state) <= 16;
   }
 
   record ShortEnd(Position at, boolean local) {}
