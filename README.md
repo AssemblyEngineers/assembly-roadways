@@ -1361,8 +1361,9 @@ and Solve available.
 
 Use Junction in the Roadways toolbar or command palette. Add roads by name or
 choose Pick from view. Studio starts with any active roads you selected. Pick
-one road for a midblock crossing or several for a meeting. When the written
-center lines meet once at a common height, Studio fills in the meeting point.
+one road for a midblock crossing or several for a meeting. Studio suggests
+a single meeting at a common height. For level roads running along X or Z,
+it also checks where their widths bring them into contact.
 Enter or adjust X, Y and Z for a different place, an ambiguous crossing or a
 single road. The solver checks the actual deck and finds the fitted center.
 

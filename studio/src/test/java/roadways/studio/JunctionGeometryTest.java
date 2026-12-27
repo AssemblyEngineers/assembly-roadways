@@ -22,6 +22,48 @@ class JunctionGeometryTest {
     return RoadLine.of(block).orElseThrow();
   }
 
+  private static RoadLine deck(String name, int width, String points) {
+    var text = "road " + name + " { width = " + width + " line = [" + points + "] }";
+    return RoadLine.of(Design.blocks(text).getFirst()).orElseThrow();
+  }
+
+  @Test
+  void findsTheSideContactOfAPathEndingAtTheWideDeck() throws Exception {
+    var divided = deck("divided", 7, "[-40, 64, 0], [40, 64, 0]");
+    var branch = deck("branch", 3, "[0, 64, 4], [0, 64, 40]");
+    var expected = Optional.of(new Coordinate(0, 64, 3));
+    assertEquals(expected, RoadLine.crossing(List.of(divided, branch)));
+    assertEquals(expected, RoadLine.crossing(List.of(branch, divided)));
+    var detached = deck("detached", 3, "[0, 64, 5], [0, 64, 40]");
+    assertTrue(RoadLine.crossing(List.of(divided, detached)).isEmpty());
+    var raised = deck("raised", 3, "[0, 80, 4], [0, 80, 40]");
+    assertTrue(RoadLine.crossing(List.of(divided, raised)).isEmpty());
+  }
+
+  @Test
+  void leavesTheLoopAmbiguousWhenOnlyOneMeetingCrossesTheCenterLine() throws Exception {
+    var across = deck("across", 5, "[-40, 64, 0], [40, 64, 0]");
+    var loop =
+        deck(
+            "loop",
+            1,
+            "[0, 64, -3], [0, 64, -20], [20, 64, -20], [20, 64, 20], [0, 64, 20], [0, 64, 3]");
+    assertTrue(RoadLine.crossing(List.of(across, loop)).isEmpty());
+    assertTrue(RoadLine.crossing(List.of(loop, across)).isEmpty());
+    var clear = deck("clear", 1, "[0, 64, -4], [0, 64, -20], [20, 64, -20], [20, 64, 20]");
+    assertEquals(Optional.of(new Coordinate(20, 64, 0)), RoadLine.crossing(List.of(across, clear)));
+  }
+
+  @Test
+  void ignoresAnElevatedOverlapWhenAnotherSegmentCrossesAtGrade() throws Exception {
+    var west = deck("west", 5, "[-20, 65, 0], [40, 65, 0]");
+    var bridge =
+        deck("bridge", 3, "[-10, 80, 0], [0, 80, 0], [0, 80, 20], [20, 65, 20], [20, 65, -20]");
+    var expected = Optional.of(new Coordinate(20, 65, 0));
+    assertEquals(expected, RoadLine.crossing(List.of(west, bridge)));
+    assertEquals(expected, RoadLine.crossing(List.of(bridge, west)));
+  }
+
   @Test
   void countsSharedEndpointsOnceAndChecksEveryPickedRoad() throws Exception {
     var west = line("west", "[-10, 5, 0], [0, 5, 0], [10, 5, 0]");

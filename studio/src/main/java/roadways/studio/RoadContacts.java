@@ -1,0 +1,218 @@
+package roadways.studio;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import org.assemblyengine.studio.api.Controls.Coordinate;
+
+/// Check where written, level, axis-aligned decks share or touch columns. Work in runs of columns
+/// so a wide or long road never requires a per-block allocation. The worker still decides the
+/// fitted center, including the effect of rounded corners and steps.
+final class RoadContacts {
+  private static final int MAX_PAIRS = 1_048_576;
+  private static final int MAX_CONTACTS = 1024;
+
+  private RoadContacts() {}
+
+  static Optional<Coordinate> suggest(List<RoadLine> roads, Optional<Coordinate> center)
+      throws InterruptedException {
+    var decks = decks(roads);
+    if ((long) decks.size() * (decks.size() - 1) / 2 > MAX_PAIRS) return Optional.empty();
+
+    var contacts = new ArrayList<Contact>();
+    for (int i = 0; i < decks.size(); i++) {
+      var first = decks.get(i);
+      for (int j = i + 1; j < decks.size(); j++) {
+        if (Thread.interrupted()) throw new InterruptedException();
+        var second = decks.get(j);
+        if (!first.couldTouch(second)) continue;
+        if (!first.exact || !second.exact) {
+          // A slant or changing grade has only a conservative envelope. It cannot establish
+          // a new meeting, but it can rule out a suggestion if it might touch elsewhere.
+          if (center.isEmpty() || !first.covers(center.get()) || !second.covers(center.get())) {
+            return Optional.empty();
+          }
+          continue;
+        }
+        if (contacts.size() == MAX_CONTACTS) return Optional.empty();
+        contacts.add(first.contact(second));
+      }
+    }
+    if (decks.stream().anyMatch(deck -> !deck.exact)) {
+      return center.filter(point -> contacts.stream().allMatch(contact -> contact.contains(point)));
+    }
+    return unique(roads.size(), contacts, center);
+  }
+
+  private static List<Deck> decks(List<RoadLine> roads) throws InterruptedException {
+    var decks = new ArrayList<Deck>();
+    for (var road : roads) {
+      var points = road.points();
+      for (int i = 1; i < points.size(); i++) {
+        if (Thread.interrupted()) throw new InterruptedException();
+        decks.add(Deck.of(road, points.get(i - 1), points.get(i)));
+      }
+    }
+    return decks;
+  }
+
+  /// Only a connected group touching all the chosen roads can be their meeting.
+  private static Optional<Coordinate> unique(
+      int required, List<Contact> contacts, Optional<Coordinate> center)
+      throws InterruptedException {
+    var visited = new boolean[contacts.size()];
+    Optional<Coordinate> chosen = Optional.empty();
+    for (int i = 0; i < contacts.size(); i++) {
+      if (visited[i]) continue;
+      var group = group(contacts, visited, i);
+      var names = new HashSet<String>();
+      for (var contact : group) {
+        names.add(contact.first.name);
+        names.add(contact.second.name);
+      }
+      if (names.size() != required) continue;
+      if (chosen.isPresent()) return Optional.empty();
+      chosen = suggestion(group, center);
+      if (chosen.isEmpty()) return Optional.empty();
+    }
+    return chosen;
+  }
+
+  private static List<Contact> group(List<Contact> contacts, boolean[] visited, int start)
+      throws InterruptedException {
+    var queue = new ArrayDeque<Contact>();
+    var group = new ArrayList<Contact>();
+    queue.add(contacts.get(start));
+    visited[start] = true;
+    while (!queue.isEmpty()) {
+      if (Thread.interrupted()) throw new InterruptedException();
+      var next = queue.removeFirst();
+      group.add(next);
+      for (int i = 0; i < contacts.size(); i++) {
+        if (!visited[i] && next.touches(contacts.get(i))) {
+          queue.add(contacts.get(i));
+          visited[i] = true;
+        }
+      }
+    }
+    return group;
+  }
+
+  /// Prefer a verified centerline crossing. For a T that ends at the edge of a deck, use the
+  /// closest contact column to the projected centerline crossing. A parallel stretch or several
+  /// different projections leave the place for the builder.
+  private static Optional<Coordinate> suggestion(List<Contact> group, Optional<Coordinate> center) {
+    if (center.isPresent()) {
+      return center.filter(point -> group.stream().anyMatch(contact -> contact.contains(point)));
+    }
+    Coordinate meeting = null;
+    for (var contact : group) {
+      var point = contact.project();
+      if (point == null || meeting != null && !meeting.equals(point)) return Optional.empty();
+      meeting = point;
+    }
+    return Optional.ofNullable(meeting);
+  }
+
+  /// Inclusive column range on a single axis.
+  private record Run(long low, long high) {
+    static Run between(long a, long b, long padding) {
+      return new Run(Math.min(a, b) - padding, Math.max(a, b) + padding);
+    }
+
+    long gap(Run other) {
+      return Math.max(0, Math.max(low, other.low) - Math.min(high, other.high));
+    }
+
+    Run contact(Run other) {
+      long first = Math.max(low, other.low);
+      long last = Math.min(high, other.high);
+      return first <= last ? new Run(first, last) : new Run(last, first);
+    }
+
+    /// Include each neighboring column still on either deck. At an end-to-end contact the two edge
+    /// columns already form the whole run.
+    Run sides(Run other) {
+      if (gap(other) != 0) return contact(other);
+      long first = Math.max(Math.min(low, other.low), Math.max(low, other.low) - 1);
+      long last = Math.min(Math.max(high, other.high), Math.min(high, other.high) + 1);
+      return new Run(first, last);
+    }
+
+    long nearest(long value) {
+      return Math.clamp(value, low, high);
+    }
+  }
+
+  private record Deck(String name, Run height, boolean exact, boolean horizontal, Run x, Run z) {
+    static Deck of(RoadLine road, Coordinate a, Coordinate b) {
+      boolean horizontal = a.z() == b.z();
+      boolean exact = a.y() == b.y() && (horizontal || a.x() == b.x());
+      long half = road.width() / 2;
+      return new Deck(
+          road.name(),
+          Run.between(a.y(), b.y(), 0),
+          exact,
+          horizontal,
+          Run.between(a.x(), b.x(), exact && horizontal ? 0 : half),
+          Run.between(a.z(), b.z(), exact && !horizontal ? 0 : half));
+    }
+
+    boolean couldTouch(Deck other) {
+      return !name.equals(other.name)
+          && height.gap(other.height) == 0
+          && x.gap(other.x) + z.gap(other.z) <= 1;
+    }
+
+    boolean covers(Coordinate point) {
+      return height.nearest(point.y()) == point.y()
+          && x.nearest(point.x()) == point.x()
+          && z.nearest(point.z()) == point.z();
+    }
+
+    Contact contact(Deck other) {
+      var core = new Area(x.contact(other.x), z.contact(other.z));
+      if (x.gap(other.x) != 0 || z.gap(other.z) != 0) {
+        return new Contact(this, other, core, core);
+      }
+      // A shared rectangle contributes its four side strips, but no diagonal corners.
+      return new Contact(
+          this, other, new Area(x.sides(other.x), core.z), new Area(core.x, z.sides(other.z)));
+    }
+  }
+
+  private record Area(Run x, Run z) {
+    boolean touches(Area other) {
+      return x.gap(other.x) + z.gap(other.z) <= 1;
+    }
+
+    boolean contains(Coordinate point) {
+      return x.nearest(point.x()) == point.x() && z.nearest(point.z()) == point.z();
+    }
+  }
+
+  private record Contact(Deck first, Deck second, Area across, Area along) {
+    boolean touches(Contact other) {
+      return first.height.equals(other.first.height)
+          && (across.touches(other.across)
+              || across.touches(other.along)
+              || along.touches(other.across)
+              || along.touches(other.along));
+    }
+
+    boolean contains(Coordinate point) {
+      return first.height.low == point.y() && (across.contains(point) || along.contains(point));
+    }
+
+    Coordinate project() {
+      if (first.horizontal == second.horizontal) return null;
+      var east = first.horizontal ? first : second;
+      var north = first.horizontal ? second : first;
+      long centerX = (north.x.low + north.x.high) / 2;
+      long centerZ = (east.z.low + east.z.high) / 2;
+      return new Coordinate(along.x.nearest(centerX), first.height.low, across.z.nearest(centerZ));
+    }
+  }
+}

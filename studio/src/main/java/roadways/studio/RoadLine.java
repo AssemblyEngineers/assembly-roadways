@@ -9,7 +9,7 @@ import org.assemblyengine.studio.api.Controls.Coordinate;
 
 /// Written center lines for suggesting a place. A suggestion is a starting point for the worker's
 /// meeting search. The worker also considers widths, radii and shared or neighboring columns.
-record RoadLine(String name, List<Coordinate> points) {
+record RoadLine(String name, List<Coordinate> points, long width) {
   static final long LIMIT = 33_554_432;
 
   /// Only active roads with usable coordinates are candidates. Incomplete drafts can be repaired in
@@ -27,9 +27,20 @@ record RoadLine(String name, List<Coordinate> points) {
         var current = points.get(i);
         if (previous.x() == current.x() && previous.z() == current.z()) return Optional.empty();
       }
-      return Optional.of(new RoadLine(block.name(), points));
+      return Optional.of(new RoadLine(block.name(), points, width(fields.get("width"))));
     } catch (IllegalArgumentException invalid) {
       return Optional.empty();
+    }
+  }
+
+  /// An incomplete draft still has a usable center line, but its deck has no known width.
+  private static long width(Design.Value value) {
+    if (value == null) return 0;
+    try {
+      long blocks = Long.parseLong(value.scalar());
+      return blocks > 0 && blocks <= 2 * LIMIT + 1 && blocks % 2 == 1 ? blocks : 0;
+    } catch (IllegalArgumentException invalid) {
+      return 0;
     }
   }
 
@@ -49,6 +60,12 @@ record RoadLine(String name, List<Coordinate> points) {
   /// a single point when another road crosses it. Count shared endpoints only once.
   static Optional<Coordinate> crossing(List<RoadLine> roads) throws InterruptedException {
     if (roads.size() < 2) return Optional.empty();
+    var center = centerline(roads);
+    if (roads.stream().anyMatch(road -> road.width == 0)) return center;
+    return RoadContacts.suggest(roads, center);
+  }
+
+  private static Optional<Coordinate> centerline(List<RoadLine> roads) throws InterruptedException {
     var others = roads.subList(1, roads.size()).stream().map(RoadLine::segments).toList();
     Meeting meeting = null;
     for (var line : roads.getFirst().segments()) {
@@ -60,6 +77,7 @@ record RoadLine(String name, List<Coordinate> points) {
         points.add(line.at(span.low));
       }
       for (var candidate : points) {
+        if (Thread.interrupted()) throw new InterruptedException();
         if (!onAll(candidate, others)) continue;
         if (meeting != null && !meeting.samePlace(candidate)) return Optional.empty();
         meeting = candidate;
@@ -132,7 +150,9 @@ record RoadLine(String name, List<Coordinate> points) {
   /// parameter unless it runs along Z. Clipping only selects existing integer endpoints.
   private record Span(Segment line, long low, long high) {
     boolean collinear(Segment other) {
-      return line.side(other.start) == 0 && line.side(other.end) == 0;
+      if (line.side(other.start) != 0 || line.side(other.end) != 0) return false;
+      return Math.max(line.start.y(), line.end.y()) >= Math.min(other.start.y(), other.end.y())
+          && Math.max(other.start.y(), other.end.y()) >= Math.min(line.start.y(), line.end.y());
     }
 
     Span clip(Segment other) {
