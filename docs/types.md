@@ -306,11 +306,13 @@ leave only diagonal gaps. At an approach or shared side, open the railing
 where the winning deck extends beyond the rim at the joining height. A walk
 that meets a sidewalk across a shared face must reach its finished top. The
 same rule applies to two sidewalks on streets with drive strips. Count the
-raise, any climbing step and the height of the actual paint even when the
-decks share no columns. A road sharing only the inside of a rim leaves the
-rail above the exposed edge. The winner paints it once. When a new road
-takes a railing, the first keeper retains its original claim. Solve both roads before
-building so only the winning road supplies the guarded block.
+raise, any climbing step and the height of the actual paint. Where sidewalks
+overlap, check the face between the two winning strips, even if it lies
+inside the original width of either road. A road sharing only the inside of
+a rim leaves the rail above the exposed edge. The winner paints it once.
+When a new road takes a railing, the first keeper retains its original claim.
+Solve both roads before building so only the winning road supplies the
+guarded block.
 
 ## Where roads meet
 

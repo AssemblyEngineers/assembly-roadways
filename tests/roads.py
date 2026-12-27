@@ -977,7 +977,7 @@ class Roads(unittest.TestCase):
         for y in (74, 75, 76):
             put(capture, (24, y, 39), "stone")
         self.save(capture)
-        self.assertIn("unsupported at Position[x=24, y=74, z=39]", self.solve(stop=True))
+        self.assertIn("unsupported at (24, 74, 39).", self.solve(stop=True))
 
     def test_lateral_tee_opens_only_the_touching_edge(self):
         self.road([[12, 72, 40], [48, 72, 40]])
@@ -1010,11 +1010,19 @@ class Roads(unittest.TestCase):
                     self.assertEqual(cells[40, 74, 34][2][0], "minecraft:smooth_stone")
 
     def test_hanging_sidewalks_check_the_walking_height_on_both_sides(self):
-        for paint, height in (("step", 72), ("sidewalk", 73), ("sidewalk", 72), ("step", 71)):
-            for order in permutations(("one", "two")):
-                with self.subTest(paint=paint, height=height, order=order):
-                    self.setUp()
-                    (self.site / "type.ae").write_text(f"""road_type side {{
+        for rank, center in ((0, 50), (4, 50), (0, 49), (4, 49)):
+            for paint, height in (("step", 72), ("sidewalk", 72), ("step", 71)):
+                for order in permutations(("one", "two")):
+                    with self.subTest(rank=rank, center=center, paint=paint, height=height, order=order):
+                        self.check_sidewalk_seam(rank, center, paint, height, order)
+
+        for order in permutations(("one", "two")):
+            self.check_sidewalk_seam(0, 50, "sidewalk", 73, order)
+
+    def check_sidewalk_seam(self, rank, center, paint, height, order):
+        self.setUp()
+        (self.site / "type.ae").write_text(f"""road_type side {{
+  rank = {rank}
   strips = [
     {{ name = bank use = edge width = 1 paint = edge }},
     {{ name = lane use = drive paint = asphalt }},
@@ -1022,24 +1030,27 @@ class Roads(unittest.TestCase):
   ]
 }}
 """)
-                    self.road([[12, 72, 40], [64, 72, 40]], 7, "side", name="one")
-                    self.road([[12, height, 50], [64, height, 50]], 13, "std_street", name="two")
-                    self.solve(order[0])
-                    if paint == "step" and height == 72:
-                        self.assertIn("The walk cannot meet", self.solve(order[1], stop=True))
-                        continue
-                    for name in (order[1], *order):
-                        self.solve(name)
-                    rails = self.rails_on(order)
-                    expected = {(x, 73, 37) for x in range(12, 65)}
-                    expected.update((x, height + 2, 56) for x in range(12, 65))
-                    if height == 73:
-                        expected.update((x, y, z) for x in range(12, 65) for y, z in ((73, 43), (75, 44)))
-                    self.assertEqual(rails, expected)
-                    one, _ = handover(self.payloads("one")[0])
-                    two, _ = handover(self.payloads("two")[0])
-                    self.assertEqual("slab" in one[30, 72, 43][2][0], paint == "step")
-                    self.assertEqual(two[30, height + 1, 44][2][0], "minecraft:smooth_stone")
+        self.road([[12, 72, 40], [64, 72, 40]], 7, "side", name="one")
+        self.road([[12, height, center], [64, height, center]], 13, "std_street", name="two")
+        self.solve(order[0])
+        if paint == "step" and height == 72:
+            self.assertIn("The walk cannot meet", self.solve(order[1], stop=True))
+            return
+        for name in (order[1], *order):
+            self.solve(name)
+        expected = {(x, 73, 37) for x in range(12, 65)}
+        expected.update((x, height + 2, center + 6) for x in range(12, 65))
+        if height == 73:
+            expected.update((x, y, z) for x in range(12, 65) for y, z in ((73, 43), (75, 44)))
+        self.assertEqual(self.rails_on(order), expected)
+        one, _ = handover(self.payloads("one")[0])
+        two, _ = handover(self.payloads("two")[0])
+        seam = 42 if center == 49 and rank == 0 else 43
+        self.assertEqual("slab" in one[30, 72, seam][2][0], paint == "step")
+        self.assertEqual(two[30, height + 1, seam + 1][2][0], "minecraft:smooth_stone")
+        if center == 49:
+            self.assertEqual((30, 72, 43) in one, rank == 4)
+            self.assertEqual((30, height, 43) in two, rank == 0)
 
     def test_hanging_roads_open_the_seam(self):
         self.road([[12, 72, 40], [48, 72, 40]])

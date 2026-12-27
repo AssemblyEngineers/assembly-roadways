@@ -925,8 +925,8 @@ final class MeetingCheck {
     return true;
   }
 
-  /// Walks can meet across a shared face without losing any columns, including sidewalks alongside
-  /// drives. Judge the finished layers on both sides of the opening.
+  /// The actual sidewalk seam can lie inside either footprint after an overlap. Compare elected
+  /// surfaces on both sides of each open face, never the losing strip underneath.
   Stop walkFaces(
       Predicate<Position> clearAbove,
       BiPredicate<Position, BlockState> clearRail,
@@ -937,10 +937,8 @@ final class MeetingCheck {
         continue;
       }
       for (var side : RoadLanes.neighbors(entry.getKey())) {
-        if (winners.containsKey(side)) {
-          continue;
-        }
-        var nearby = peers.getOrDefault(side, List.of());
+        var adjacent = winners.get(side);
+        var nearby = adjacent == null ? peers.getOrDefault(side, List.of()) : List.of(adjacent);
         for (var peer : nearby) {
           if (!walkContact(local, peer, nearby)
               || guardedPeer(peer, clearRail)
@@ -965,7 +963,7 @@ final class MeetingCheck {
 
   private boolean walkContact(Deck local, Deck peer, List<Deck> nearby) {
     return !peer.junction()
-        && !approaches.get(peer.road()).containsKey(plan(local.base()))
+        && !peer.road().equals(road)
         && Math.abs(local.base().y() - peer.base().y()) <= 1
         && winsAmongPeers(peer, nearby)
         && walkingFace(local, peer)
@@ -973,12 +971,15 @@ final class MeetingCheck {
             || evidence.peerHanging().getOrDefault(peer.road(), Set.of()).contains(peer.base()));
   }
 
-  /// A walk-only approach can meet a lane or border. Two streets can also meet on their sidewalks,
-  /// even though neither uses those strips for driving.
+  /// Sidewalks on mixed roads meet wherever their owners change. Other approaches inside a shared
+  /// footprint are checked as crossings by the walk-only road.
   private boolean walkingFace(Deck local, Deck peer) {
-    return walkOnly(local)
-        || walkOnly(peer)
-        || local.strip().walk() && peer.strip().walk() && !guardedWalk(local);
+    if (local.strip().walk() && peer.strip().walk() && !walkOnly(local) && !walkOnly(peer)) {
+      return !guardedWalk(local);
+    }
+    return (walkOnly(local) || walkOnly(peer))
+        && !winners.containsKey(plan(peer.base()))
+        && !approaches.get(peer.road()).containsKey(plan(local.base()));
   }
 
   private boolean walkOnly(Deck deck) {
