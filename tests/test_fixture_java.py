@@ -1,0 +1,222 @@
+"""Check offline host selection, framing, worker isolation and failure recovery."""
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+import fcntl
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from threading import Barrier
+from time import monotonic, sleep
+import unittest
+from unittest.mock import patch
+
+from ae import run
+from fixture import build_snapshot
+from fixture_java import CLEAR, fixture_runtime, offline_host, reuse_host
+
+
+class Selection(unittest.TestCase):
+    def test_github_ref_wins_over_local_comparison(self):
+        for ref, mode, expected in (
+                ("refs/heads/main", "warm", False),
+                ("refs/heads/feature", "cold", True),
+                ("refs/tags/test", "warm", False),
+                ("", "warm", False)):
+            with self.subTest(ref=ref), patch.dict(os.environ, GITHUB_ACTIONS="true",
+                                                   GITHUB_REF=ref, ROAD_JAVA_HOST=mode):
+                self.assertEqual(reuse_host(), expected)
+        with patch.dict(os.environ, {"GITHUB_REF": "refs/heads/main", "ROAD_JAVA_HOST": "warm"},
+                        clear=True):
+            self.assertFalse(reuse_host())
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(reuse_host())
+            os.environ["ROAD_JAVA_HOST"] = "warm"
+            self.assertTrue(reuse_host())
+
+
+# Exercise the real socket and process lifecycle without requiring an installed Engine.
+PROBE = """import fcntl, json, os, struct, subprocess, sys, time
+from pathlib import Path
+
+read = sys.stdin.buffer.read
+while header := read(4):
+    size, = struct.unpack(">I", header)
+    frame = read(size)
+    number, = struct.unpack_from(">I", frame)
+    fields = []
+    pos = 4
+    while pos < len(frame):
+        length, = struct.unpack_from(">I", frame, pos)
+        pos += 4
+        fields.append(frame[pos:pos + length].decode())
+        pos += length
+    site, *args = fields
+    with (Path(site) / "calls").open("a") as log:
+        print(args, file=log)
+    if "crash" in args:
+        lock = (Path(site) / "solver").open("w")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                         pass_fds=(lock.fileno(),), stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        os._exit(7)
+    if "timeout" in args:
+        time.sleep(60)
+    if "wrong" in args:
+        number += 1
+    if "truncated" in args:
+        os.write(1, struct.pack(">IIII", number, 0, 100, 0) + b"short")
+        os._exit(0)
+    if "diagnostic" in args:
+        sys.stderr.buffer.write(b"e" * (1 << 17))
+        sys.stderr.buffer.flush()
+    status = int("refusal" in args)
+    output = json.dumps({"pid": os.getpid(), "site": site, "args": args,
+                         "data": "x" * (1 << 20) if "large" in args else ""}).encode()
+    error = b"refused" if status else b""
+    sys.stdout.buffer.write(struct.pack(">IIII", number, status, len(output), len(error)))
+    sys.stdout.buffer.write(output + error)
+    sys.stdout.buffer.flush()
+"""
+
+
+def prepare_probe(private, launcher):
+    host = private / "offline"
+    host.write_text(f"#!{sys.executable}\n" + PROBE)
+    host.chmod(0o700)
+
+
+class OfflineWorker(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.runtime = Path(folder.name).resolve()
+        self.launcher = self.runtime / "ae"
+        self.launcher.write_text("#!/bin/sh\n" + CLEAR + "printf '{\"direct\":true}\\n'\n")
+        self.launcher.chmod(0o700)
+        self.site = self.runtime / "site with space\tand\na newline"
+        self.site.mkdir()
+        context = ExitStack()
+        self.addCleanup(context.close)
+        context.enter_context(patch.dict(os.environ, {"ROAD_JAVA_HOST": "warm"}, clear=True))
+        context.enter_context(patch("fixture_java.prepare_host", side_effect=prepare_probe))
+
+    def test_main_and_live_commands_use_the_direct_launcher(self):
+        with patch.dict(os.environ, GITHUB_ACTIONS="true", GITHUB_REF="refs/heads/main"):
+            with fixture_runtime(self.runtime) as private:
+                self.assertEqual(private, self.runtime)
+                self.assertEqual(run(private / "ae", self.site, "plan"), [{"direct": True}])
+        with fixture_runtime(self.runtime) as private:
+            for args in (("apply",), ("rollback",), ("serve",), ("index", "accept"),
+                         ("component", "add", "name", "--distribution", "index")):
+                self.assertEqual(run(private / "ae", self.site, *args), [{"direct": True}])
+            self.assertEqual(run(self.launcher, self.site, "solve"), [{"direct": True}])
+            self.assertIsNone(offline_host(private / "ae").process)
+
+    def test_large_output_and_expected_refusal_keep_the_worker(self):
+        with fixture_runtime(self.runtime) as private:
+            ae = private / "ae"
+            args = ["", "a\tb", "line\nbreak", "@file", "é", Path("one two"), "large"]
+            result, = run(ae, self.site, "plan", *args)
+            self.assertEqual(result["args"], ["--json", "plan", *map(str, args)])
+            self.assertEqual(result["site"], str(self.site))
+            self.assertEqual(result["data"], "x" * (1 << 20))
+            with self.assertRaisesRegex(AssertionError, "refused"):
+                run(ae, self.site, "solve", "refusal")
+            refused, = run(ae, self.site, "solve", "refusal", expect=1)
+            self.assertEqual(refused["pid"], result["pid"])
+            with self.assertRaisesRegex(ValueError, "NUL"):
+                run(ae, self.site, "plan", "a\0b")
+
+    def test_each_worker_reuses_its_host_across_sites_and_reaps_it(self):
+        barrier = Barrier(2)
+        with fixture_runtime(self.runtime) as private:
+            ae = private / "ae"
+
+            def worker(n):
+                site = self.runtime / str(n)
+                site.mkdir()
+                first, = run(ae, site, "solve")
+                barrier.wait(timeout=10)
+                second, = run(ae, self.site, "plan")
+                self.assertEqual(first["site"], str(site))
+                self.assertEqual(second["site"], str(self.site))
+                self.assertEqual(first["pid"], second["pid"])
+                return offline_host(ae).process
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                processes = list(pool.map(worker, range(2)))
+            self.assertNotEqual(processes[0].pid, processes[1].pid)
+        self.assertIsNone(offline_host(ae))
+        for process in processes:
+            self.assertEqual(process.returncode, 0)
+
+    def test_nested_fixtures_keep_independent_workers(self):
+        with fixture_runtime(self.runtime) as first:
+            initial, = run(first / "ae", self.site, "plan")
+            with fixture_runtime(self.runtime) as second:
+                other, = run(second / "ae", self.site, "plan")
+                self.assertNotEqual(initial["pid"], other["pid"])
+            again, = run(first / "ae", self.site, "plan")
+            self.assertEqual(initial["pid"], again["pid"])
+
+    def test_failure_is_never_replayed_and_the_next_command_restarts(self):
+        with fixture_runtime(self.runtime) as private:
+            ae = private / "ae"
+            host = offline_host(ae)
+            for kind, failure in (("crash", RuntimeError), ("timeout", subprocess.TimeoutExpired),
+                                  ("wrong", ValueError), ("truncated", RuntimeError)):
+                with self.subTest(kind=kind):
+                    run(ae, self.site, "plan")
+                    previous = host.process
+                    with self.assertRaises(failure):
+                        host.run([ae, kind], self.site, ["--json", "plan", kind], timeout=0.5)
+                    self.assertIsNotNone(previous.returncode)
+                    self.assertIsNone(host.process)
+                    result, = run(ae, self.site, "plan")
+                    self.assertNotEqual(result["pid"], previous.pid)
+                    self.assertEqual((self.site / "calls").read_text().count(kind), 1)
+
+    def test_crashed_host_releases_its_solver(self):
+        with fixture_runtime(self.runtime) as private:
+            ae = private / "ae"
+            run(ae, self.site, "plan")
+            process = offline_host(ae).process
+            with self.assertRaisesRegex(RuntimeError, "exit 7"):
+                run(ae, self.site, "solve", "crash")
+            # The child alone holds this lock after the host exits. A zombie holds no lock.
+            with (self.site / "solver").open() as lock:
+                deadline = monotonic() + 3
+                while True:
+                    try:
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        if monotonic() >= deadline:
+                            os.killpg(process.pid, 9)
+                            self.fail("Solver survived its host")
+                        sleep(0.01)
+
+    def test_diagnostics_are_complete_and_do_not_leak_into_next_command(self):
+        with fixture_runtime(self.runtime) as private:
+            ae = private / "ae"
+            host = offline_host(ae)
+            command = [ae, "--json", "plan", "diagnostic"]
+            result = host.run(command, self.site, command[1:], timeout=10)
+            self.assertEqual(result.stderr, "e" * (1 << 17))
+            result = host.run(command[:-1], self.site, command[1:-1], timeout=10)
+            self.assertEqual(result.stderr, "")
+
+    def test_index_uses_the_same_worker_and_checks_failure(self):
+        with fixture_runtime(self.runtime) as private:
+            ae = private / "ae"
+            result, = run(ae, self.site, "plan")
+            (self.site / ".roadways-fixture").touch()
+            with patch("fixture.replay_with_tick", return_value=("later", 1)):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    build_snapshot(private, self.site, "snapshot", self.site / ".ae/plans/refusal")
+            self.assertEqual(offline_host(ae).process.pid, result["pid"])
+            self.assertIn("['OfflineIndex', 'refusal', '1']", (self.site / "calls").read_text())

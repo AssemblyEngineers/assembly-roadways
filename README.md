@@ -740,9 +740,17 @@ For example, run two cases in order with
 The offline fixture, road, taper, junction, grid and terrain checks use a
 temporary copy of the Engine launcher. After clearing inherited Java options
 and the classpath, it sets `-XX:TieredStopAtLevel=1` for the CLI and its workers.
+On GitHub Actions branches other than `main`, each active Python test worker
+reuses one JVM for offline commands and receipt recording. The host uses the
+installed module path and the launcher's plan heap limit. Each solve still
+starts its own solver process. The fixture closes its hosts at exit. A lost
+response or timeout fails the command and the next call starts a fresh host.
 GitHub runs on `refs/heads/main` use the installed launcher with standard
-optimization. The test harness also clears inherited options for the direct
-Java invocation that records offline receipts.
+optimization for every command and run the receipt helper separately.
+
+Local runs use a fresh process per call by default. Set `ROAD_JAVA_HOST=warm`
+to compare reuse with `ROAD_JAVA_HOST=cold`. GitHub Actions chooses by ref
+regardless of this setting. Live gates and direct launcher calls stay separate.
 
 Set `ROAD_TEST_TIMINGS=1` to print each case ID and elapsed seconds alongside
 the unittest results. To time the same cases against one installation, set `AE_RUNTIME` to the pinned
@@ -752,15 +760,15 @@ runtime and run from the repository root.
 ./gradlew --max-workers=4 fixtureSite
 set -- Roads.test_partial_capture Roads.test_repeat_lowered_road_before_apply \
   Roads.test_disjoint_roads_repeat_and_remove Roads.test_a_new_lane_takes_a_built_street_column
-for ref in refs/heads/main refs/heads/feature; do
+for mode in cold warm; do
   for workers in 1 2; do
-    time env GITHUB_REF="$ref" python3 -E -B tests/roads.py "$AE_RUNTIME" build/fixture \
+    time env ROAD_JAVA_HOST="$mode" python3 -E -B tests/roads.py "$AE_RUNTIME" build/fixture \
       --workers "$workers" "$@"
   done
 done
 ```
 
-One local comparison used the pinned runtime and measured elapsed time and
+An earlier comparison of separate CLI processes used the pinned runtime and measured elapsed time and
 child process CPU time in seconds. The four cases produced identical SHA-256
 digests for all 21 files under `data/solved` and `data/stores` before cleanup.
 

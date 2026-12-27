@@ -34,6 +34,7 @@ class Launcher(unittest.TestCase):
             options = dict.fromkeys(OPTIONS, "inherited")
             for ref in ("refs/heads/main", "refs/heads/feature", ""):
                 with self.subTest(ref=ref), patch.dict(os.environ, options, GITHUB_REF=ref,
+                                                       GITHUB_ACTIONS="false", ROAD_JAVA_HOST="cold",
                                                        ROAD_JAVA_OPTIONS="arbitrary"):
                     with fixture_runtime(runtime) as private:
                         child = subprocess.check_output([private / "ae"], text=True)

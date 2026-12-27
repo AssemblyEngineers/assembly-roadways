@@ -9,11 +9,25 @@ import subprocess
 import tempfile
 from urllib.parse import unquote, urlsplit
 
+from fixture_java import offline_host
+
+
+def offline(args):
+    """Only commands used with saved captures and local jars can use the host."""
+    if args[:2] == ("component", "add"):
+        files = args[2:]
+        return bool(files) and len(files) % 2 == 0 and all(name == "--file" for name in files[::2])
+    return bool(args) and (args[0] in ("plan", "solve", "check", "fmt")
+                           or args[:2] == ("index", "diff"))
+
 
 def run(ae, site, *args, expect=0):
-    result = subprocess.run(
-        [ae, "--json", *args], cwd=site, capture_output=True, text=True, timeout=600
-    )
+    command = [ae, "--json", *args]
+    host = offline_host(ae) if offline(args) else None
+    if host is None:
+        result = subprocess.run(command, cwd=site, capture_output=True, text=True, timeout=600)
+    else:
+        result = host.run(command, site, command[1:], timeout=600)
     if result.returncode != expect or not result.stdout.strip():
         raise AssertionError(
             f"{args} returned {result.returncode}, expected {expect}\n"

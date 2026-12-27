@@ -1,3 +1,4 @@
+import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
@@ -19,20 +20,26 @@ import org.assemblyengine.sync.protocol.Progress;
 import org.assemblyengine.sync.protocol.TransactionRequest;
 import org.assemblyengine.sync.protocol.TransactionState;
 
-/// Records one simulated, successful transaction in a private offline fixture.
-/// The Engine reads the real plan, owns the receipt format and performs the merge.
+/// Records one simulated, successful transaction in a private offline fixture. The Engine reads the
+/// real plan, owns the receipt format and performs the merge.
 public final class OfflineIndex {
   private OfflineIndex() {}
 
   /// Accepts only a marked test site and an unstaged, unblocked plan with writes.
   public static void main(String[] args) throws Exception {
-    var site = Path.of(args[0]).toRealPath();
+    record(Path.of(args[0]), args[1], args[2], System.out);
+  }
+
+  /// Share the same checks and merge with the offline worker.
+  static void record(Path directory, String planId, String submitted, PrintStream out)
+      throws Exception {
+    var site = directory.toRealPath();
     if (!Files.isRegularFile(site.resolve(".roadways-fixture"))
-        || !args[1].matches("p-[0-9a-f]{16}")) {
+        || !planId.matches("p-[0-9a-f]{16}")) {
       throw new IllegalArgumentException("Expected a Roadways fixture");
     }
-    var plan = accepted(PlanReader.read(site, args[1]));
-    long tick = Long.parseLong(args[2]);
+    var plan = accepted(PlanReader.read(site, planId));
+    long tick = Long.parseLong(submitted);
     long deadline = Math.addExact(tick, ServerRules.EXPIRY_TICKS);
     var request = plan.request(OptionalInt.empty()).orElseThrow();
     if (plan.blocking() || request.cells().units().isEmpty()) {
@@ -69,7 +76,7 @@ public final class OfflineIndex {
       var done = store.complete(prepared, new StoredReceipt.Status.Done(state));
       var change = IndexChange.merge(before, done, request);
       IndexFiles.commit(lock, site, store, accepted(store.read()), change);
-      System.out.println(done.id());
+      out.println(done.id());
     }
   }
 

@@ -1,7 +1,6 @@
 """Install a private offline site and exercise the worker, planner and ownership index."""
 
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -10,7 +9,7 @@ import tempfile
 
 from ae import accept, plan, run, solve_stale, solved_payload
 from capture import flat_ground, planned_cells, replay_with_tick, save
-from fixture_java import OPTIONS, fixture_runtime
+from fixture_java import fixture_runtime, java_environment, offline_host
 from runtime import ROOT, sha, validate_components, validate_runtime
 
 FIXTURE = ROOT / "fixture"
@@ -223,12 +222,15 @@ def build_snapshot(runtime, site, snapshot, plan_path):
     if not (site / MARKER).is_file() or plan_path.parent != site / ".ae/plans":
         raise ValueError("Expected a plan of a private Roadways fixture")
     later, tick = replay_with_tick(site, snapshot, plan_path, runtime / "ae")
-    result = subprocess.run(
-        [runtime / "jdk/bin/java", "--class-path", str(runtime / "lib/*"),
-         ROOT / "tests/OfflineIndex.java", site, plan_path.name, str(tick)],
-        env={name: value for name, value in os.environ.items() if name not in OPTIONS},
-        check=True, capture_output=True, text=True, timeout=120
-    )
+    command = [runtime / "jdk/bin/java", "--class-path", str(runtime / "lib/*"),
+               ROOT / "tests/OfflineIndex.java", site, plan_path.name, str(tick)]
+    host = offline_host(runtime / "ae")
+    if host is None:
+        result = subprocess.run(command, env=java_environment(), check=True,
+                                capture_output=True, text=True, timeout=120)
+    else:
+        result = host.run(command, site, ("OfflineIndex", plan_path.name, str(tick)), timeout=120)
+        result.check_returncode()
     return later, result.stdout.strip()
 
 
