@@ -115,6 +115,10 @@ class Pins(unittest.TestCase):
                      infrastructure: PIN["urbanInfrastructure"]}
             with patch("runtime.subprocess.check_output", side_effect=lambda args, **_: heads[args[2]]):
                 validate_sources(engine, studio, infrastructure)
+                heads[studio] = source["studioInstaller"]
+                with self.assertRaisesRegex(ValueError, "studioInstaller"):
+                    validate_sources(engine, studio, infrastructure)
+                heads[studio] = PIN["studioInstaller"]
                 with self.assertRaisesRegex(ValueError, "studioInstaller"):
                     validate_sources(engine, studio, infrastructure, {**PIN, "studioInstaller": "0" * 40})
                 installer.write_text(source["revision"])

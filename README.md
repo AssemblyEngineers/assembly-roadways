@@ -712,14 +712,10 @@ those checks to manual runs.
 The [runtime pin](gradle/engine-runtime.json) names the Engine and Studio installer commits,
 the vanilla pack digest, the Earthworks version and the Urban Infrastructure commit.
 From the Roadways root, run these commands to get fresh source checkouts and install the
-runtime. The installer checks the source revisions and requires Studio to select the
-Roadways Engine revision. It checks the source runtime recorded by Urban Infrastructure
-f2246b8d against its own earlier Engine f2224567 and pack, and requires both projects
-to use Earthworks 0.1.4.
-
-The Studio installer pin is pending. Studio e6c44427 selects f2224567 by default.
-Until Studio selects e5450da1, use an existing verified e5450da1 runtime with
-`AE_RUNTIME`. The provisioning check rejects the earlier Studio selection.
+runtime. Studio installer 7300f797 selects Engine e5450da1 for Roadways. Provisioning
+checks the source revisions and the installer selection. It also checks the runtime
+recorded by Urban Infrastructure f2246b8d against its own Studio installer e6c44427,
+Engine f2224567 and pack, and requires both projects to use Earthworks 0.1.4.
 
 ```sh
 set -e
