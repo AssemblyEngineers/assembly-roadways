@@ -102,6 +102,8 @@ The Engine returns one stopped report or one solution. It has no selector
 for competing proposals.
 
 If both searches give the same walked deck and support runs, show one line.
+For example, “The road is 304 blocks long, with an estimated 0 blocks in
+tunnel and 0 blocks on bridges. Its steepest grade is 0.00%.”
 Either choice can use it. If just one preference yields a valid line, offer
 it without requiring a choice. If the written choice is unavailable, stop
 with the reason and the other line's figures. The builder can change or
@@ -238,7 +240,9 @@ the ordinary road and Engine limits. Check width against the site's
 horizontal span before fitting. Limit each fit to 268,435,456 units of
 work, measured as the corner leg sum plus one, times the width cubed.
 Stop on exhaustion with the point,
-the limit and a suggestion to split the route. Never return a partial
+the limit and a suggestion to split the route. For a terrain limit, report
+the full column where the search stopped and the destination of the leg
+under study. At a required point, report that point itself. Never return a partial
 answer or call exhaustion an impossible grade.
 
 Report completed work during ground reads, search layers, fitting and

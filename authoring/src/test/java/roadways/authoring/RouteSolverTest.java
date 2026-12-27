@@ -348,8 +348,9 @@ class RouteSolverTest {
     assertEquals(List.of(), line.radii());
     assertEquals(new Name("custom"), line.type());
     assertEquals(13, line.width());
-    assertTrue(result.summary().contains("0 blocks in tunnel and 0 blocks on bridges"));
-    assertTrue(result.summary().contains("0.00%"));
+    assertEquals(
+        "The road is 224 blocks long, with an estimated 0 blocks in tunnel and 0 blocks on bridges. Its steepest grade is 0.00%.",
+        result.summary());
     assertFalse(result.summary().contains("choice"));
     assertTrue(result.edits().isEmpty());
     assertTrue(result.storeFiles().isEmpty());
@@ -371,7 +372,7 @@ class RouteSolverTest {
 
     var stopped = assertInstanceOf(Stopped.class, site.solve());
     assertTrue(stopped.summary().contains("chosen line is unavailable"), stopped.summary());
-    assertTrue(stopped.summary().contains("available road"));
+    assertTrue(stopped.summary().contains("The available road is "));
     site.members.remove("choice");
     assertInstanceOf(Solution.class, site.solve());
   }

@@ -332,7 +332,11 @@ final class RouteGrid {
         }
         for (int i = 0; i <= run; i++) {
           if (request.length <= CENTER_LENGTH || i == 0 || i == run || i == run - 1) {
-            result[i] = crossSection(i, half);
+            try {
+              result[i] = crossSection(i, half);
+            } catch (RouteTerrain.Exhausted exhausted) {
+              throw exhausted.atPoint(request, layer == 0 && i == 0 ? index - 1 : index);
+            }
           }
         }
         return result;

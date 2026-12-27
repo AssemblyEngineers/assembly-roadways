@@ -29,9 +29,16 @@ final class RouteTerrain implements RouteSurface {
   private final GroundFile ground;
   private final int floor;
   private final int ceiling;
+  private final int readLimit;
   private int reads;
 
   RouteTerrain(RouteRequest request, Problem problem) throws LoweringRefusal {
+    this(request, problem, MAX_READS);
+  }
+
+  /// Exercise the snapshot limit on a small fixture without changing the solve budget.
+  RouteTerrain(RouteRequest request, Problem problem, int readLimit) throws LoweringRefusal {
+    this.readLimit = readLimit;
     this.request = request;
     this.problem = problem;
     natural = NaturalGround.read(problem);
@@ -245,8 +252,8 @@ final class RouteTerrain implements RouteSurface {
   }
 
   private BlockState captured(Position at) {
-    if (++reads > MAX_READS) {
-      throw exhausted((int) at.x(), (int) at.z(), "snapshot reads", MAX_READS);
+    if (++reads > readLimit) {
+      throw exhausted((int) at.x(), (int) at.z(), "snapshot reads", readLimit);
     }
     if ((reads & 1023) == 0) {
       request.poll();
@@ -286,14 +293,26 @@ final class RouteTerrain implements RouteSurface {
     return new Box(new Position(at.x(), floor, at.z()), new Position(at.x(), ceiling, at.z()));
   }
 
-  private RouteRequest.Failure exhausted(int x, int z, String unit, int limit) {
-    return new RouteRequest.Failure(
-        new Stop(
-            "The search reached its limit of "
-                + limit
-                + " "
-                + unit
-                + ". Split the route and solve the shorter parts.",
-            columnBox(new Position(x, floor, z))));
+  private Exhausted exhausted(int x, int z, String unit, int limit) {
+    return new Exhausted(columnBox(new Position(x, floor, z)), limit + " " + unit);
+  }
+
+  /// The grid or fitted deck supplies the affected point. A column can belong to different legs on
+  /// different candidates, so its coordinates alone cannot identify the destination.
+  static final class Exhausted extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+    private final transient Box column;
+
+    Exhausted(Box column, String limit) {
+      super(
+          "The search reached its limit of "
+              + limit
+              + ". Split the route and solve the shorter parts.");
+      this.column = column;
+    }
+
+    RouteRequest.Failure atPoint(RouteRequest request, int index) {
+      return request.exhausted(index, column, getMessage());
+    }
   }
 }

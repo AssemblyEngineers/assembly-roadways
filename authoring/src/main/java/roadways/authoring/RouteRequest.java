@@ -183,21 +183,31 @@ final class RouteRequest {
     return failure(index, at, reason, true);
   }
 
+  /// A terrain limit ends the solve even when a different candidate might be buildable.
+  Failure exhausted(int index, Box column, String reason) {
+    return new Failure(stop(index, column, pointLabel(index) + " could not be checked. " + reason));
+  }
+
   private Failure failure(int index, Position at, String reason, boolean recoverable) {
-    var point = points.get(index);
     String message =
-        "Point "
-            + (index + 1)
-            + " in through at "
-            + RoadDeck.Refusal.coordinates(point)
+        pointLabel(index)
             + " cannot be reached. "
             + reason
             + " at "
             + RoadDeck.Refusal.coordinates(at)
             + ".";
-    return new Failure(
-        new Stop(message, new Box(at, at), new StopSubject(route.name(), THROUGH, index)),
-        recoverable);
+    return new Failure(stop(index, new Box(at, at), message), recoverable);
+  }
+
+  private String pointLabel(int index) {
+    return "Point "
+        + (index + 1)
+        + " in through at "
+        + RoadDeck.Refusal.coordinates(points.get(index));
+  }
+
+  private Stop stop(int index, Box place, String message) {
+    return new Stop(message, place, new StopSubject(route.name(), THROUGH, index));
   }
 
   /// The accepted history survives a new search even when the points and type have changed.

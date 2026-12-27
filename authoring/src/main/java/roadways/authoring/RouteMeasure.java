@@ -184,23 +184,35 @@ record RouteMeasure(
     }
 
     private Column column(Position at) {
-      var ground = terrain.column((int) at.x(), (int) at.z());
+      var ground = survey(at, support.size());
       if (ground.submerged(at.y())) {
         throw reject(at, support.size(), "the deck needs at least two blocks above the water");
       }
       return ground;
     }
 
+    private Column survey(Position at, int station) {
+      try {
+        return terrain.column((int) at.x(), (int) at.z());
+      } catch (RouteTerrain.Exhausted exhausted) {
+        throw exhausted.atPoint(request, pointFor(station));
+      }
+    }
+
+    private Rejected reject(Position at, int station, String reason) {
+      return new Rejected(at, reason, pointFor(station));
+    }
+
     /// Map a finished station to the destination of its leg. At an exact anchor the anchor itself
     /// is the destination, including point one at the start.
-    private Rejected reject(Position at, int station, String reason) {
+    private int pointFor(int station) {
       for (int point = 0; point < request.points.size(); point++) {
         int anchor = deck.corners().indexOf(request.points.get(point));
         if (anchor >= 0 && deck.cornerStations().get(anchor) >= station) {
-          return new Rejected(at, reason, point);
+          return point;
         }
       }
-      return new Rejected(at, reason, request.points.size() - 1);
+      return request.points.size() - 1;
     }
 
     /// Preserve the railing's station even if a nearby waypoint is on the previous leg.
@@ -227,7 +239,7 @@ record RouteMeasure(
           request.progress();
         }
         var at = column.at();
-        var ground = terrain.column((int) at.x(), (int) at.z());
+        var ground = survey(at, column.station());
         if (ground.water() != RouteSurface.NONE && at.y() <= ground.water()) {
           throw reject(at, column.station(), "the outer deck would be submerged in water");
         }
@@ -278,6 +290,8 @@ record RouteMeasure(
         } else {
           terrain.check(x, z, (int) low, (int) high);
         }
+      } catch (RouteTerrain.Exhausted exhausted) {
+        throw exhausted.atPoint(request, pointFor(column.station()));
       } catch (RouteTerrain.Obstruction obstruction) {
         throw reject(obstruction.at, column.station(), obstruction.getMessage());
       }

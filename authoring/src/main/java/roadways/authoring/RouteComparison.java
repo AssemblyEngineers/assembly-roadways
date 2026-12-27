@@ -60,18 +60,18 @@ record RouteComparison(RouteMeasure straight, Option ground, Option shorter) {
       return "The chosen line is unavailable. "
           + selected.failure().getMessage()
           + " "
-          + describe(alternative, "The available road")
+          + describe(alternative, "The available road is ")
           + " Change or remove choice and solve again.";
     }
     if (!distinct()) {
-      return describe(selected.line(), "The road");
+      return describe(selected.line(), "The road is ");
     }
     var first = ground.line();
     var second = shorter.line();
     String summary =
-        describe(first, description(first, second, true))
+        describe(first, description(first, second, true) + ". It is ")
             + " "
-            + describe(second, description(second, first, false));
+            + describe(second, description(second, first, false) + ". It is ");
     if (selected == null) {
       return summary
           + " Set choice = follow_ground for the first road or choice = favor_shorter for the second, then solve again.";
@@ -114,9 +114,8 @@ record RouteComparison(RouteMeasure straight, Option ground, Option shorter) {
     return first ? "The first road" : "The second road";
   }
 
-  private static String describe(RouteMeasure line, String description) {
-    return description
-        + ". It is "
+  private static String describe(RouteMeasure line, String opening) {
+    return opening
         + line.length()
         + " blocks long, with an estimated "
         + line.tunnel()
