@@ -510,6 +510,39 @@ final class JunctionRingTest {
   }
 
   @Test
+  void followsTheCarriagewayBesideTheMedianWhenTheSplitterEnds() {
+    for (var type : List.of(standard(), design(ring(8, 5, 2, 1)), design(ring(8, 5, 2, 2)))) {
+      for (int side : List.of(0, 1)) {
+        for (boolean reverse : List.of(false, true)) {
+          var outline = lay(type, dividedApproach(reverse), side, SITE, () -> false);
+          assertEquals(3, outline.arms().size());
+          band(outline, -17, 0, "ring_splitter", 65);
+          assertEquals("west", column(outline, -18, 0).strip().name().text());
+          assertEquals("median", column(outline, -18, reverse ? -1 : 1).strip().name().text());
+          verify(outline);
+        }
+      }
+    }
+  }
+
+  private static List<RoadDeck> dividedApproach(boolean reverse) {
+    var end = at(-40, 0);
+    var west = avenue("west", reverse ? CENTER : end, reverse ? end : CENTER, 17);
+    return List.of(west, street("north", at(0, -40), at(0, 40)));
+  }
+
+  @Test
+  void retriesADividedApproachAtTheFirstFittingRadius() {
+    var roads = dividedApproach(false);
+    var failure = assertThrows(Refusal.class, () -> lay(design(ring(1, 2, 2, 1)), roads));
+    var number = failure.getMessage().split("least fitting ring radius is ")[1].split(" ")[0];
+    long minimum = Long.parseLong(number);
+    assertTrue(minimum > 1);
+    verify(lay(design(ring(minimum, 2, 2, 1)), roads));
+    assertThrows(Refusal.class, () -> lay(design(ring(minimum - 1, 2, 2, 1)), roads));
+  }
+
+  @Test
   void recommendsTheFirstRadiusWithSeparatedMouthsAndConnectedEvenSplitters() {
     var roads = crossing();
     var failure = assertThrows(Refusal.class, () -> lay(design(ring(1, 2, 1, 2)), roads));

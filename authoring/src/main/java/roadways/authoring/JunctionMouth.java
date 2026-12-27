@@ -19,6 +19,7 @@ final class JunctionMouth {
   private final JunctionLimit limit;
   private final Set<Position> arriving = new HashSet<>();
   private final Set<Position> leaving = new HashSet<>();
+  private final Set<Position> middle = new HashSet<>();
   private final Set<Position> splitter = new HashSet<>();
   private final Set<Long> offsets = new HashSet<>();
   private final Set<Position> exits = new HashSet<>();
@@ -49,7 +50,7 @@ final class JunctionMouth {
         select(column);
       }
     }
-    if (!reaches(arriving) || !reaches(leaving)) {
+    if (!joinMiddle() || !reaches(arriving) || !reaches(leaving)) {
       throw new NoFit(
           "Both travel sides on road "
               + arm.road().name().text()
@@ -87,7 +88,12 @@ final class JunctionMouth {
   private void sides(RoadDeck.Column column) {
     long offset = layout.signed(arm, column.offset());
     if (layout.hasSplitter()) {
-      (offset > 0 ? arriving : leaving).add(column.at());
+      // The splitter stops at the outer boundary. Its offsets can be drive again beyond it.
+      if (layout.split(arm, column.offset())) {
+        middle.add(column.at());
+      } else {
+        (offset > 0 ? arriving : leaving).add(column.at());
+      }
       return;
     }
     long before = 0;
@@ -105,6 +111,39 @@ final class JunctionMouth {
     if (index >= width / 2) {
       leaving.add(column.at());
     }
+  }
+
+  /// A median can put the middle of the road entirely on one carriageway. Follow the drive faces to
+  /// identify it. Where both sides meet again, keep their through routes independent.
+  private boolean joinMiddle() {
+    while (!middle.isEmpty()) {
+      var component = new HashSet<Position>();
+      var pending = new ArrayDeque<Position>();
+      pending.add(middle.iterator().next());
+      boolean near = false;
+      boolean far = false;
+      while (!pending.isEmpty()) {
+        limit.poll();
+        var at = pending.remove();
+        if (middle.remove(at)) {
+          component.add(at);
+          for (var neighbor : JunctionOutline.sides(at)) {
+            near |= arriving.contains(neighbor);
+            far |= leaving.contains(neighbor);
+            if (middle.contains(neighbor)) {
+              pending.add(neighbor);
+            }
+          }
+        }
+      }
+      if (!near && !far) {
+        return false;
+      }
+      if (near != far) {
+        (near ? arriving : leaving).addAll(component);
+      }
+    }
+    return true;
   }
 
   /// An uneven median can divide one traffic half into several carriageways. Each needs its own

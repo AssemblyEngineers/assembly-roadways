@@ -243,6 +243,7 @@ final class JunctionMouthCheck {
     private final boolean nearLeft;
     private final Set<Position> near = new LinkedHashSet<>();
     private final Set<Position> far = new LinkedHashSet<>();
+    private final Set<Position> middle = new LinkedHashSet<>();
     private final Set<Position> required = new HashSet<>();
     private final Set<Position> exits = new HashSet<>();
     private final Set<Position> divider = new LinkedHashSet<>();
@@ -284,7 +285,11 @@ final class JunctionMouthCheck {
         throw fail(at, "A curb blocks a drive opening at the ring.");
       }
       if (ring.splitter() > 0) {
-        (nearLeft == (offset < 0) ? near : far).add(at);
+        if (split(offset)) {
+          middle.add(at);
+        } else {
+          (nearLeft == (offset < 0) ? near : far).add(at);
+        }
         return;
       }
       long index = section.index(offset, nearLeft);
@@ -303,8 +308,45 @@ final class JunctionMouthCheck {
       if (!divider.isEmpty()) {
         reach(divider, lanes, true);
       }
+      attachMiddle();
       reach(near, lanes, false);
       reach(far, lanes, false);
+    }
+
+    /// Trace the former splitter offsets from each side. A shared strip beyond the divider cannot
+    /// supply the only route for either side.
+    private void attachMiddle() {
+      if (middle.isEmpty()) {
+        return;
+      }
+      var fromNear = adjoining(near);
+      var fromFar = adjoining(far);
+      for (var at : middle) {
+        limit.poll();
+        boolean left = fromNear.contains(at);
+        boolean right = fromFar.contains(at);
+        if (!left && !right) {
+          throw disconnected(false);
+        }
+        if (left != right) {
+          (left ? near : far).add(at);
+        }
+      }
+    }
+
+    /// Start at the faces of one side and cross only drive cells in the splitter's offset range.
+    private Set<Position> adjoining(Set<Position> side) {
+      var reached = new HashSet<Position>();
+      var queue = new ArrayDeque<>(side);
+      while (!queue.isEmpty()) {
+        limit.poll();
+        for (var next : JunctionOutline.sides(queue.removeFirst())) {
+          if (middle.contains(next) && reached.add(next)) {
+            queue.add(next);
+          }
+        }
+      }
+      return reached;
     }
 
     /// A divider must stay in one piece. A median can divide a travel side into several paths, each
