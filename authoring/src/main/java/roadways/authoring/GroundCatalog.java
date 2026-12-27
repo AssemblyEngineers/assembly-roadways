@@ -317,6 +317,17 @@ final class GroundCatalog {
     return member != null && Collections.binarySearch(member.footprint, at, GroundWire.ORDER) >= 0;
   }
 
+  /// A withdrawal can leave this participant named only in an earlier claim or builder record.
+  boolean involves(Name name, Position at, Entry entry) {
+    var transfer = entry.transfer();
+    return name.equals(entry.keeper())
+        || name.equals(entry.writer())
+        || transfer != null
+            && (name.equals(transfer.builder()) || name.equals(transfer.successor()))
+        || name.equals(observed.get(at))
+        || pending.getOrDefault(name.text(), Map.of()).containsKey(at);
+  }
+
   /// Cross-check the index in both directions before opening the accepted or proposed history.
   void verify(GroundFile ground) throws LoweringRefusal {
     var clears = new TreeSet<Position>(GroundWire.ORDER);

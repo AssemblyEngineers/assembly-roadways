@@ -149,9 +149,18 @@ final class RoadHistory {
       }
     });
     full = history(catalog.anchor, bytes);
-    if (ground != null) {
-      ground.forEach((at, write) -> captured(at));
-    }
+    checkPriorCapture();
+  }
+
+  /// Require every outstanding position of this member, including a covered claim with no new
+  /// write. The current meeting and the final guards check new contacts when they use them.
+  private void checkPriorCapture() {
+    var name = road.name();
+    catalog.entries.forEach((at, entry) -> {
+      if (catalog.involves(name, at, entry)) {
+        captured(at);
+      }
+    });
   }
 
   /// The anchor can name another participant. Only this target can supply its full solution.

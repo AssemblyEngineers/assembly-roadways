@@ -580,9 +580,12 @@ final class RoadChanges {
     for (var entry : handover.witnesses().entrySet()) {
       var at = entry.getKey();
       var witness = entry.getValue();
+      boolean passing = handover.passingClear(at, witness);
+      if (!passing && !handover.checkingClearedWalk(at, witness)) {
+        continue;
+      }
       var before = history.captured(at);
-      if (!handover.passingClear(at, witness)
-          && !(before.equals(AIR) && handover.checkingClearedWalk(at, witness))) {
+      if (!passing && !before.equals(AIR)) {
         continue;
       }
       var below = new Position(at.x(), at.y() - 1, at.z());

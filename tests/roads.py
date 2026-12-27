@@ -281,6 +281,21 @@ class Roads(unittest.TestCase):
         self.solve("lake_walk")
         self.settled(["lake_walk"])
 
+    def world_reads(self, name):
+        """Expand the worker's recorded runs in x, z, y order for all three saved members."""
+        reads = None
+        for member in ROAD_MEMBERS:
+            data = (self.site / "data/solved" / f"{name}.{member}").read_bytes()
+            self.assertEqual(data[:9], b"AEJOBDAT\1")
+            end = 13 + struct.unpack_from(">I", data, 9)[0]
+            world = json.loads(data[13:end])["world"]
+            cells = {(x, y + step, z): world["cells"][index]
+                     for x, z, y, count, index in world["runs"] for step in range(count)}
+            if reads is not None:
+                self.assertEqual(reads, cells)
+            reads = cells
+        return reads
+
     def test_partial_capture(self):
         capture = self.capture()
         capture["box"].update(cx=0, count_x=1)
@@ -290,6 +305,21 @@ class Roads(unittest.TestCase):
             with self.subTest(x=x):
                 self.road([[x, 65, 16], [x, 65, 39]])
                 self.assertIn("capture misses Position[x=16", self.solve(stop=True))
+
+    def test_partial_capture_may_miss_a_disjoint_road_but_not_a_withdrawal(self):
+        self.road([[12, 65, 12], [25, 65, 12]])
+        self.road([[12, 65, 40], [25, 65, 40]], name="west")
+        self.stale(["lane", "west"])
+        before = self.payloads("west")
+        capture = self.capture()
+        capture["box"].update(cz=2, count_z=1)
+        capture["chunks"] = [c for c in capture["chunks"] if c["chunk"][1] == 2]
+        self.save(capture)
+        self.solve("west")
+        self.assertEqual(self.payloads("west"), before)
+        self.road([], extra="remove = yes")
+        self.assertIn("capture misses Position[x=12, y=65, z=9]", self.solve(stop=True))
+        self.assertEqual(self.payloads("west"), before)
 
     def test_handwritten_bridge(self):
         self.cross_river(7, "std_lane", 66)
@@ -2550,6 +2580,11 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         for step, x in enumerate((40, 48, 40, 54)):
             self.road([[x, 64, 12], [x, 64, 40]])
             self.stale(names)
+            if step == 1:
+                # The lane still keeps both empty cells after its mouth moves away.
+                reads = self.world_reads("lane")
+                for at in pair:
+                    self.assertEqual(reads[at]["state"], ["minecraft:air", {}])
             if step == 2:
                 lane, _ = handover(self.payloads("lane")[0])
                 self.assertEqual(lane[pair[0]], (1, ("minecraft:smooth_stone", {}), ("minecraft:air", {})))
@@ -3852,6 +3887,62 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertEqual(event["event"], "refused")
         self.assertTrue(any(f["name"] == "lane" for f in event["findings"]), event)
         self.assertEqual(read(self.capture(), (20, 65, 20))["block"], "minecraft:oak_planks")
+
+    def test_disjoint_history_does_not_make_the_other_road_stale(self):
+        self.road([[12, 65, 12], [25, 65, 12]])
+        self.road([[12, 65, 32], [25, 65, 32]], name="west")
+        self.stale(["lane", "west"])
+        # Compare two solves with the same saved columns, after the first full-height survey.
+        self.solve("west")
+        first = self.world_reads("west")
+        far = (15, 65, 12)
+        self.assertNotIn(far, first)
+        self.assertIn((15, 65, 32), first)
+        self.assertIn(far, self.world_reads("lane"))
+
+        capture = self.capture()
+        put(capture, far, "tall_grass", half="lower")
+        put(capture, (15, 66, 12), "tall_grass", half="upper")
+        self.save(capture)
+        event = run(self.ae, self.site, "plan", *self.inputs, expect=1)[-1]
+        self.assertEqual([(f["name"], f["cause"]) for f in event["findings"]], [("lane", "stale")])
+        self.assertIn("minecraft:tall_grass", self.solve("lane", stop=True))
+        self.assertEqual(first, self.world_reads("west"))
+        self.solve("west")
+        self.assertEqual(first, self.world_reads("west"))
+
+    def test_earthworks_still_checks_a_distant_pending_return(self):
+        self.road([[12, 65, 12], [25, 65, 12]])
+        self.road([[12, 65, 32], [25, 65, 32]], name="west")
+        self.stale(["lane", "west"])
+        self.build(self.plan())
+        self.road([], extra="remove = yes")
+        self.stale(["lane", "west"])
+        far = (15, 65, 12)
+        self.assertEqual(self.world_reads("west")[far]["state"], ["minecraft:gray_concrete", {}])
+        self.build(self.plan(["west"]))
+        self.stale(["lane", "west"])
+        self.assertNotIn(far, self.world_reads("west"))
+        self.settled(["lane", "west"])
+
+    def test_moved_crossing_still_records_the_old_keeper_and_new_writer(self):
+        self.street_and_lane()
+        self.road([[46, 65, 12], [46, 65, 40]])
+        self.stale(["lane", "west"])
+        old = (40, 65, 34)
+        new = (46, 65, 34)
+        capture = self.capture()
+        for name in ("lane", "west"):
+            reads = self.world_reads(name)
+            for at in (old, new):
+                state = read(capture, at)
+                self.assertEqual(reads[at]["state"], [state["block"], state["properties"]])
+        put(capture, old, "oak_planks")
+        self.save(capture)
+        event = run(self.ae, self.site, "plan", *self.inputs, expect=1)[-1]
+        self.assertEqual({f["name"] for f in event["findings"] if f["cause"] == "stale"},
+                         {"lane", "west"})
+        self.assertIn("minecraft:oak_planks", self.solve("west", stop=True))
 
     def test_disjoint_roads_repeat_and_remove(self):
         self.road([[12, 65, 12], [25, 65, 12]])

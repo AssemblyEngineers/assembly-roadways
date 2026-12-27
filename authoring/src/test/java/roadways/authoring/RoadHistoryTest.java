@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.BiFunction;
 import java.util.zip.CRC32;
 import org.assemblyengine.authoring.api.Problem;
@@ -64,6 +65,8 @@ final class RoadHistoryTest {
 
   private final Map<String, ByteBuffer> files = new HashMap<>();
   private final Map<Position, BlockState> capture = new HashMap<>();
+  private final Set<Position> observed = new TreeSet<>(GroundWire.ORDER);
+  private Set<Position> missing = Set.of();
   private Box bounds = new Box(new Position(0, -1, -1), new Position(6, 1, 1));
   private Name road = new Name("lane");
   private List<Name> peers = List.of();
@@ -637,6 +640,79 @@ final class RoadHistoryTest {
     assertEquals(DIRT.block(), open().select(CELLS).originalBlock(FIRST));
   }
 
+  /// Encode the three companion payloads with their ordinary input digests and checksums.
+  private ByteBuffer writeWithdrawal(
+      Map<Position, RoadWriter.Write> writes, List<Formation.Claim> claims) {
+    var pins = RoadFormation.write(List.of(), claims, 4);
+    var host = SolvedWriter.write(1, RoadForms.inputs(element()), pins, null, List.of());
+    var detail =
+        RoadWriter.write(
+            element(),
+            null,
+            RoadFiles.settings(0, 6, 8, 4),
+            host,
+            pins,
+            null,
+            writes,
+            claims,
+            List.of());
+    files.put("detail", detail);
+    files.put("formation", pins);
+    files.put("solved", host);
+    return detail;
+  }
+
+  @Test
+  void opensTheWholeStoreWithoutObservingADisjointMembersCells() throws IOException {
+    load();
+    peers = List.of(road);
+    road = WEST;
+    files.keySet().removeIf(name -> !name.startsWith("ground."));
+    missing = Set.copyOf(CELLS);
+
+    var history = open();
+    assertTrue(observed.isEmpty());
+    assertEquals(DIRT.block(), history.full().originalBlock(FIRST));
+    assertTrue(observed.isEmpty());
+    assertThrows(RoadDeck.Refusal.class, () -> history.original(FIRST));
+    assertEquals(Set.of(FIRST), observed);
+  }
+
+  @Test
+  void stillRequiresTheCellsOfAPendingRestorationAfterWithdrawal() throws Exception {
+    load();
+    CELLS.forEach(at -> capture.put(at, STONE));
+    withdraw();
+    observed.clear();
+    open();
+    assertEquals(Set.copyOf(CELLS), observed);
+    missing = Set.of(SECOND);
+    var stopped = assertThrows(earthworks.authoring.Refusal.class, this::open);
+    assertTrue(stopped.getMessage().contains("missing captured state"));
+    assertTrue(observed.contains(SECOND));
+  }
+
+  @Test
+  void onlyTheOutstandingTransferStillNeedsTheWithdrawnSuccessorsCapture() throws Exception {
+    loadSettledWithdrawal();
+    var bytes = files.get("ground.aeground");
+    var catalog = GroundCatalog.read(files.get("ground.aer"), bytes);
+    road = MEETING;
+    peers = List.of(WEST);
+    junctions = List.of();
+    var detail = writeWithdrawal(Map.of(), List.of());
+    var removed = SavedParticipant.of(RoadDetail.read(detail));
+    catalog.replace(detail, removed, digest(ownType).array(), Map.of());
+    var ground = GroundFile.read(bytes, fixture("v3/ground", "detail"));
+    bytes = ground.encode(detail);
+    files.put("ground.aer", catalog.encode(bytes));
+    files.put("ground.aeground", bytes);
+    open();
+    assertEquals(Set.of(FIRST), observed);
+    missing = Set.of(FIRST);
+    assertThrows(RoadDeck.Refusal.class, this::open);
+  }
+
   @Test
   void pendingRestorationsSurviveUntilTheCaptureShowsTheRestoredGround() throws Exception {
     load();
@@ -1010,6 +1086,10 @@ final class RoadHistoryTest {
 
   private Object world(String method, Object[] args) {
     var at = new Position((int) args[0], (int) args[1], (int) args[2]);
+    observed.add(at);
+    if (missing.contains(at)) {
+      throw new IllegalStateException("outside capture");
+    }
     var block = capture.getOrDefault(at, at.y() <= 0 ? DIRT : AIR);
     return switch (method) {
       case "blockState" -> block;

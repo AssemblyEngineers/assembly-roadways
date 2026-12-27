@@ -691,8 +691,9 @@ With no other entries the result is the exact output of `GroundHistory.encode`.
    and compare its predecessor with the guard or restoration returned by `finish`.
    Refuse a mismatch, a foreign restoration or any protected change before proposing
    bytes. Use the same check for a clear added after history processing.
-   Require a capture covering the history and columns of new writes. Report missing
-   capture or a size limit without dropping another road's history.
+   Require a capture covering the target's outstanding history, its new writes and
+   the cells needed to check their surroundings. Report missing capture or a size
+   limit without dropping another road's history.
 6. Determine the resulting holdings and originals before writing the formation.
    `GroundHistory.encode` can first produce a temporary footprint bound to the
    accepted anchor, or to an empty buffer on the first solve. Use only its
@@ -896,6 +897,37 @@ its target, or the new keeper has yet to publish its claim,
 solve the named roads again in that order and inspect their resulting members before
 planning. The catalog is private to the solver. A plan does not establish this agreement
 by reading the store.
+
+### Ground records and capture reads
+
+Every solve checks both complete files. The digest binds all of AEGS to the
+anchor, and a missing member anywhere can strand a claim, a writer or a transfer.
+Check these links, prior claims, original states, saved fitting evidence and the
+target's companions before using any part of the history. Peer queries still
+include all roads and junctions. Even a distant road can move into a crossing.
+
+Opening the history requires a captured state at each position that still
+names the target as keeper, writer, observed builder, transfer builder or
+successor, or has a superseded record for it. These positions can lie far
+from the new line. A covered claim, a pending return or a dormant original
+still needs this check. A row held only for a disjoint participant is carried
+forward from the verified files.
+
+The pinned Earthworks reader also judges pending restorations when it opens
+the full accepted and merged histories. It reads owed cells and writes that
+return the original over a different witness, even for a distant keeper.
+This happens before the caller can select positions. Retain the full opens
+so Earthworks can check both anchors and decide which originals and guards
+are still available. A change at one of these cells can still stale a
+disjoint solution. Once the keeper releases the record, that read ends.
+
+Read the other cells needed by the actual meeting, including current building
+evidence, support, clearance, restoration, connected vegetation and adjacent
+layers. For a passing plant clear or a repeated clear over a former walk,
+check the vacant cells and the live deck below. A marked junction may also
+need an approach just outside its outline. The independent check still reads
+the guards and checks for missing layers. A capture missing a required cell
+stops the solve.
 
 `Problem.storeNames` and `storeFile` put the entire captured component store under
 the proposal's acceptance guard, even for one lookup or a miss. Accepting after another
