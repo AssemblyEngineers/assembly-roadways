@@ -1,0 +1,11 @@
+kit loading_apron {
+  version = 1
+  roles = {
+    apron = "minecraft:smooth_stone"
+    paving = "minecraft:gray_concrete"
+    stripe = "minecraft:yellow_concrete"
+    step = "minecraft:polished_andesite_slab[type=bottom]"
+    railing = "minecraft:stone_brick_wall"
+  }
+  legend = { a = apron p = paving s = stripe t = step r = railing }
+}

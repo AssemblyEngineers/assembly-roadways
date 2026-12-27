@@ -1,0 +1,8 @@
+road_type skywalk {
+  railing = glass_rail
+  strips = [
+    { name = left use = edge width = 1 paint = edge },
+    { name = path use = walk paint = glass_floor },
+    { name = right use = edge width = 1 paint = edge }
+  ]
+}

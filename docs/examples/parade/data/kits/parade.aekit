@@ -1,0 +1,10 @@
+kit parade {
+  version = 1
+  roles = {
+    surface = "minecraft:bricks"
+    planter = "minecraft:oak_leaves[distance=7,persistent=true,waterlogged=false]"
+    step = "minecraft:polished_andesite_slab[type=bottom]"
+    railing = "minecraft:stone_brick_wall"
+  }
+  legend = { s = surface p = planter t = step r = railing }
+}

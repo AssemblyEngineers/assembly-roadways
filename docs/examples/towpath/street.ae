@@ -1,0 +1,5 @@
+road street {
+  line = [[24, 65, 12], [24, 65, 76]]
+  width = 13
+  type = std_street
+}

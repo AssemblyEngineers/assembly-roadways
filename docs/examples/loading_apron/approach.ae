@@ -1,0 +1,6 @@
+road approach {
+  line = [[24, 65, 42], [72, 65, 42]]
+  width = 9
+  type = loading_apron
+  kit = "kits/loading_apron.aekit"
+}

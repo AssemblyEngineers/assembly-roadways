@@ -1,0 +1,10 @@
+kit towpath {
+  version = 1
+  roles = {
+    edge = "minecraft:stone_bricks"
+    surface = "minecraft:oak_planks"
+    step = "minecraft:polished_andesite_slab[type=bottom]"
+    railing = "minecraft:stone_brick_wall"
+  }
+  legend = { e = edge s = surface t = step r = railing }
+}

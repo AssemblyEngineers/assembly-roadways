@@ -1,0 +1,10 @@
+road_type loading_apron {
+  min_radius = 4
+  strips = [
+    { name = lane use = drive paint = paving },
+    { name = dock use = walk width = 4 up = 1 paint = apron }
+  ]
+  lines = [
+    { on_strip = lane at = 1 paint = stripe on = 2 off = 2 }
+  ]
+}

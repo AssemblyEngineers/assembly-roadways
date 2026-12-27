@@ -1,0 +1,10 @@
+kit skywalk {
+  version = 1
+  roles = {
+    edge = "minecraft:polished_andesite"
+    glass_floor = "minecraft:glass"
+    glass_rail = "minecraft:light_blue_stained_glass"
+    step = "minecraft:polished_andesite_slab[type=bottom]"
+  }
+  legend = { e = edge g = glass_floor r = glass_rail t = step }
+}

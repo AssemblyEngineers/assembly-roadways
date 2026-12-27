@@ -1,0 +1,6 @@
+road approach {
+  line = [[23, 66, 42], [72, 66, 42]]
+  width = 5
+  type = skywalk
+  kit = "kits/skywalk.aekit"
+}

@@ -1,0 +1,6 @@
+road approach {
+  line = [[24, 65, 42], [72, 65, 42]]
+  width = 5
+  type = towpath
+  kit = "kits/towpath.aekit"
+}

@@ -1,0 +1,6 @@
+bridge span {
+  carries = approach
+  type = std_bents
+  from = 8
+  kit = "kits/bents.aekit"
+}

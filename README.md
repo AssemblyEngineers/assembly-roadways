@@ -1592,6 +1592,66 @@ To change the blocks, copy the plain kit to `data/kits/market.aekit`, edit its r
 and add `kit = "kits/market.aekit"` to the road. Use block IDs distinct from the
 site's natural ground so Earthworks can tell built blocks from terrain.
 
+## Four roads of your own
+
+Copy the contents of one example directory into a fresh site, keeping its
+`data/kits` directory. Each example defines a type in `type.ae`, uses it on
+`approach` and meets a `std_street` named `street`. The four examples reuse
+those road names. To combine them, give each road a distinct name and update
+the bridge's `carries` reference. Use a separate location for each meeting.
+
+Start with level ground at y = 64. The street runs toward increasing z.
+The approach runs toward increasing x, so its left edge faces smaller z.
+Solve the street and approach, then the bridge where present. Review the
+plan, apply it and check the receipt against a fresh capture.
+
+### Canal towpath
+
+[Type](docs/examples/towpath/type.ae) · [Kit](docs/examples/towpath/data/kits/towpath.aekit) · [Road](docs/examples/towpath/approach.ae) · [Street](docs/examples/towpath/street.ae)
+
+Cut a canal from x = 32 through 115 and z = 20 through 39, with its bed at
+y = 58 and water up to y = 63. The road runs along z = 42. Its first strip
+reserves one block for a stone brick bank at z = 40. The walk takes the
+remaining four blocks in oak planks. The water stays beside the bank.
+
+### Parade
+
+[Type](docs/examples/parade/type.ae) · [Kit](docs/examples/parade/data/kits/parade.aekit) · [Road](docs/examples/parade/approach.ae) · [Street](docs/examples/parade/street.ae)
+
+Give the left walk six blocks and the middle edge three. At width 15 the
+right walk gets another six. The kit plants a hedge of persistent oak leaves
+between the brick walks. The garden's `up = 1` repeats its paint above the
+deck, so the hedge fills z = 41 through 43 at y = 65 and 66. Both walks
+meet the raised street sidewalk on either side of the hedge.
+
+### Skywalk
+
+[Type](docs/examples/skywalk/type.ae) · [Kit](docs/examples/skywalk/data/kits/skywalk.aekit) · [Road](docs/examples/skywalk/approach.ae) · [Street](docs/examples/skywalk/street.ae) · [Bridge](docs/examples/skywalk/bridge.ae) · [Supports](docs/examples/skywalk/data/kits/bents.aekit)
+
+Place two buildings at x = 23 through 30 and x = 73 through 80, both
+spanning z = 36 through 48. Give each a floor at y = 65, a roof at y = 76
+and openings at z = 40 through 44, y = 66 through 71. In the west hall,
+leave natural ground at y = 65 across the five-block-wide passage so the
+approach stands on it. Lower the ground between the buildings to y = 54.
+The raised street sidewalk meets the glass walk at x = 22 and the walk
+reaches the far doorway at x = 73.
+
+The type has a three-block walk between two edges and no drive strip.
+The first eight stations run through the west building. The remaining
+42 hang above the gap, so the bridge starts at station 8. The road kit
+gives the walk a glass floor at y = 66 and blue glass railings at y = 67.
+The bridge kit supplies the masonry supports beneath the walk.
+
+### Loading apron
+
+[Type](docs/examples/loading_apron/type.ae) · [Kit](docs/examples/loading_apron/data/kits/loading_apron.aekit) · [Road](docs/examples/loading_apron/approach.ae) · [Street](docs/examples/loading_apron/street.ae)
+
+Reserve four blocks on the right for a raised loading walk. The remaining
+five form a lane. Put a line at `at = 1` on that lane to mark its right edge,
+next to the apron. The yellow stripe runs two blocks on and two off.
+Count from x = 24 through the meeting. The first full dash beyond the
+street falls at x = 32 and 33, along z = 42.
+
 ## Proof terrain
 
 Run `./gradlew --max-workers=4 proofTest` with the pinned Engine runtime. The task copies
