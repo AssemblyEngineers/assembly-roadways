@@ -378,7 +378,10 @@ cover the new surface. A grade step stays on that strip. A fixed raise replaces
 an automatic meeting step. Check any other affected faces after the edit.
 The first road can solve
 before the other supplies its paint. Solve both to see the warning. The
-check still requires bearing, headroom, railings and a safe crossing.
+check still requires bearing, headroom, railings and a safe crossing. At a
+standing face each road checks its own fitted cuts against its formation pins.
+The other road can see the accepted paint and occupied layers, but only
+the owner can verify its fit.
 
 To deliberately end a walk at a face, add its deck position and the other
 walk's deck position to `walk_ends` on the first road. For example, the path

@@ -2158,6 +2158,34 @@ class RoadCheckTest {
   }
 
   @Test
+  void aStandingWalkCanMeetAnotherWalkWithAnExactFittedCut() {
+    strips = List.of(fixedWalk(0));
+    report("road");
+    parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
+    var base = new Position(4, 64, 7);
+    peer("side", 2, 0, 0, List.of(base, new Position(5, 64, 7)));
+    peerSurfaces.put(new Name("side"), Map.of(base, WALL));
+    var earth = above(END, 1);
+    capture.put(earth, block("dirt"));
+    fitted = List.of(new Name("grade"));
+    rows = List.of(RoadFiles.pin(END, END.y(), Math.toIntExact(clearHeight)));
+    var result = walkCheck();
+    assertEquals(List.of(), result.stops());
+    assertEquals(earth, result.firstCut());
+
+    fitted = List.of();
+    assertFalse(walkCheck().stops().isEmpty());
+    fitted = List.of(new Name("grade"));
+    rows = List.of();
+    assertFalse(walkCheck().stops().isEmpty());
+    capture.clear();
+    capture.put(above(base, 1), block("dirt"));
+    assertEquals(List.of(), walkCheck().stops());
+    builders.put(above(base, 1), new Builder(new Name("house"), false));
+    assertFalse(walkCheck().stops().isEmpty());
+  }
+
+  @Test
   void anOrdinarySidewalkCannotHideKnownPaintOrHeadroomBehindAnEnd() {
     strips = List.of(fixedWalk(0));
     report("road");

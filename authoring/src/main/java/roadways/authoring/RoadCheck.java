@@ -193,7 +193,8 @@ final class RoadCheck {
               junctions,
               check::restoration,
               check::matchesVegetation,
-              check::walkingSurface);
+              check::walkingSurface,
+              check::standingSeamClear);
       election.fittings(junction);
       check.handover =
           new HandoverCheck(
@@ -360,6 +361,39 @@ final class RoadCheck {
     return state != null
         && (air(state) || paint.equals(state) || cell == null && handoverClears(rail, state))
         && crossingClear(rail, clearance(problem) - 1);
+  }
+
+  /// A standing seam can use the local road's exact fitted pin, just as clearance does. A peer can
+  /// only prove its own cut. Defer bare dry ground there, while checking actual obstructions,
+  /// occupied layers and protected blocks in this solve.
+  private boolean standingSeamClear(Position top, boolean local) {
+    for (long rise = 1; rise <= Math.max(1, clearance(problem)); rise++) {
+      var at = new Position(top.x(), top.y() + rise, top.z());
+      var cell = cells.get(at);
+      var state = cell == null ? captured(at) : cell.state();
+      if (state == null) {
+        return false;
+      }
+      if (local ? !leavesAir(top, at, state, cell) : !peerSeamClear(at, state, cell)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private boolean peerSeamClear(Position at, BlockState state, LoweredCell cell) {
+    if (air(state)) {
+      return true;
+    }
+    if (cell != null) {
+      return false;
+    }
+    var one = List.of(at);
+    return handoverClears(at, state)
+        || dryGround(state)
+            && !problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z())
+            && !problem.builders(one).containsKey(at)
+            && !problem.ownBlocks(one).contains(at);
   }
 
   /// A crossing needs the same clear space as the local walk. A peer without accepted paint still

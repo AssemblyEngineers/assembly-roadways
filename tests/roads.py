@@ -2139,6 +2139,30 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         cells, _ = handover(self.payloads("low")[0])
         self.assertEqual(cells[20, 67, 42][2][0], "minecraft:polished_andesite_slab")
 
+    def test_ordinary_walk_fitted_cut_at_an_end_in_both_orders(self):
+        for order in permutations(("path", "other")):
+            with self.subTest(order=order):
+                self.setUp()
+                capture = self.capture()
+                for y in (65, 66):
+                    put(capture, (30, y, 42), "dirt")
+                self.save(capture)
+                (self.site / "grade.ae").write_text(
+                    "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,72] } }] "
+                    "cut_slope = 1 fill_slope = 2 replant = none fits = [path] }\n")
+                self.road([[12, 65, 42], [30, 65, 42]], 1, "std_path", name="path")
+                self.road([[31, 65, 42], [49, 65, 42]], 1, "std_path", name="other")
+                for name in order + order:
+                    report = self.solve(name)
+                    self.assertNotIn("Warning.", report)
+                    if name == "path":
+                        self.assertIn("earthwork", report)
+                self.stale(["grade"])
+                plan = self.plan()
+                changes = {tuple(cell["at"]): cell for cell in planned_cells(plan)}
+                self.assertEqual(changes[30, 66, 42]["kind"], "clear")
+                self.assertEqual(changes[30, 66, 42]["from"]["block"], "minecraft:dirt")
+
     def test_ordinary_walk_obstruction_in_both_solve_orders(self):
         for blocked in ("paint", "headroom"):
             for order in permutations(("path", "street")):

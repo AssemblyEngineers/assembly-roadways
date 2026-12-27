@@ -78,6 +78,7 @@ final class MeetingCheck {
   private final BiPredicate<Position, LoweredCell> restoration;
   private final BiPredicate<Position, BlockState> vegetation;
   private final Function<Position, RoadCheck.WalkingSurface> localSurface;
+  private final BiPredicate<Position, Boolean> standingSeamClear;
   private final Map<Position, RoadMeeting.Column> records = new LinkedHashMap<>();
   private final Map<Position, List<Deck>> peers = new LinkedHashMap<>();
   private final Map<Position, List<Position>> writes = new LinkedHashMap<>();
@@ -100,7 +101,8 @@ final class MeetingCheck {
       CheckedJunctions junctions,
       BiPredicate<Position, LoweredCell> restoration,
       BiPredicate<Position, BlockState> vegetation,
-      Function<Position, RoadCheck.WalkingSurface> localSurface) {
+      Function<Position, RoadCheck.WalkingSurface> localSurface,
+      BiPredicate<Position, Boolean> standingSeamClear) {
     this.problem = problem;
     this.road = problem.element().name();
     this.cells = cells;
@@ -111,6 +113,7 @@ final class MeetingCheck {
     this.restoration = restoration;
     this.vegetation = vegetation;
     this.localSurface = localSurface;
+    this.standingSeamClear = standingSeamClear;
     if (lanes.footprint().values().stream().anyMatch(RoadLanes.Strip::drive)) {
       driveRoads.add(road);
     }
@@ -1270,8 +1273,9 @@ final class MeetingCheck {
     boolean retiring = retiringRail(peer, openingRail);
     var here = travelSurface(local);
     var there = peerSurface(peer, retiring);
+    boolean hanging = hangingContact(peer);
     if (here == null
-        || !clearCrossing(local, clearAbove)
+        || !clearCrossing(local, hanging ? clearAbove : top -> standingSeamClear.test(top, true))
         || blockedPeerSeam(peer, there, retiring, clearAbove)) {
       return stop(
           faceTop(local),
@@ -1296,9 +1300,13 @@ final class MeetingCheck {
           || states != null
               && (states.containsKey(peer.top()) || occupiedAbove(peer.top(), states, retiring));
     }
-    return !retiring
-        && (surface.state() != null || hangingContact(peer))
-        && !clearAbove.test(surface.at());
+    if (retiring) {
+      return false;
+    }
+    if (hangingContact(peer)) {
+      return !clearAbove.test(surface.at());
+    }
+    return surface.state() != null && !standingSeamClear.test(surface.at(), false);
   }
 
   private boolean hangingContact(Deck peer) {
