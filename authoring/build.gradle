@@ -62,6 +62,8 @@ tasks.jar { archiveFileName = 'authoring.jar' }
 
 tasks.test {
     inputs.file(preset).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(rootProject.file('docs/fixtures/v5/road')).withPropertyName('roadSlotsV5')
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootProject.file('docs/fixtures/v1')).withPropertyName('roadDetailsV1')
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootProject.file('docs/fixtures/v3/ground')).withPropertyName('roadHandoverV3')

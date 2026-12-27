@@ -19,6 +19,16 @@ from fixture_java import fixture_runtime
 from gate_engine import accept_offer
 from proof import terrain
 from road_runner import run as run_cases
+from runtime import ROOT, sha
+
+
+LEGACY = ROOT / "docs/fixtures/v4/road"
+LEGACY_FILES = (
+    "data/solved/lake_walk.detail", "data/solved/lake_walk.formation", "data/solved/lake_walk.solved",
+    "data/stores/roadways/ground.aer", "data/stores/roadways/ground.aeground",
+    "index/manifest.json", "index/minecraft/overworld/r.0.0/c.0.0.own",
+    "receipts/r-000000000001/request.json", "receipts/r-000000000001/receipt.json",
+)
 
 
 def columns(payload):
@@ -26,7 +36,7 @@ def columns(payload):
     return read_columns(BytesIO(payload))
 
 
-def read_columns(stream, allow_removed=False):
+def read_columns(stream, allow_removed=False, revision=8):
 
     def word():
         return struct.unpack(">i", stream.read(4))[0]
@@ -34,7 +44,7 @@ def read_columns(stream, allow_removed=False):
     def token():
         return stream.read(stream.read(1)[0]).decode("ascii")
 
-    if stream.read(5) != b"AERD\x02" or word() != 8 or token() != "road":
+    if stream.read(5) != b"AERD\x02" or word() != revision or token() != "road":
         raise AssertionError("Expected a meeting detail")
     name = token()
     removed = stream.read(1)
@@ -67,10 +77,10 @@ def pins(payload):
     return [struct.unpack_from(">5i", payload, 9 + 20 * index) for index in range(count)]
 
 
-def handover(payload, allow_removed=False):
+def handover(payload, allow_removed=False, revision=8):
     """Read the proposed cells and claims by elevation, using the wire order x, z, y."""
     stream = BytesIO(payload)
-    list(read_columns(stream, allow_removed))
+    list(read_columns(stream, allow_removed, revision))
 
     def word():
         return struct.unpack(">i", stream.read(4))[0]
@@ -199,6 +209,79 @@ class Roads(unittest.TestCase):
         road = [solved_payload(self.site, name, member) for member in ROAD_MEMBERS]
         ground = self.site / "data/stores/roadways"
         return road + [(ground / file).read_bytes() for file in ROAD_STORE[1]]
+
+    def lake_walk(self):
+        """The original ground and design used by both the archived solve and its upgrade."""
+        original = self.capture()
+        for y, half in ((65, "lower"), (66, "upper")):
+            put(original, (14, y, 12), "tall_grass", half=half)
+        self.save(original)
+        self.road([[12, 64, 12], [15, 64, 12]], 1, "std_path", name="lake_walk")
+        return original
+
+    def restore_built_lake_walk(self):
+        """Open the old solve and receipt under the current fixture's component lock."""
+        old = json.loads((LEGACY / "provenance.json").read_bytes())
+        lock = json.loads((self.site / "ae.lock").read_bytes())
+        for name, digest in lock["components"].items():
+            jar = self.site / ".ae/components" / (digest[7:] + ".jar")
+            self.assertEqual(digest, "sha256:" + sha(jar), name)
+        for name in ("earthworks", "vanilla_1_20_1"):
+            self.assertEqual(lock["components"][name], old["lock"]["components"][name])
+        for name in ("roadways", "urban_infrastructure"):
+            self.assertNotEqual(lock["components"][name], old["lock"]["components"][name])
+        library = self.site / ".ae/libraries" / lock["libraries"]["roadways"][7:]
+        self.assertEqual(sha(library / "data/kits/plain.aekit"), old["kit"])
+
+        for relative in LEGACY_FILES:
+            data = bytes.fromhex((LEGACY / (Path(relative).name + ".hex")).read_text())
+            target = self.site / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        built = self.capture()
+        for x in range(12, 16):
+            put(built, (x, 64, 12), "bricks")
+        for y in (65, 66):
+            put(built, (14, y, 12), "air")
+        built["tick"] = 1
+        self.save(built)
+        self.assertEqual(self.snapshot, old["built"])
+        check = run(self.ae, self.site, "index", "diff", "--snapshot", self.snapshot)[-1]
+        self.assertEqual(check["verdict"], "agrees", check)
+
+    def test_upgrade_built_aeui4_path(self):
+        original = self.lake_walk()
+        self.restore_built_lake_walk()
+        old_detail, formation, solved, _, _ = self.payloads("lake_walk")
+        self.assertEqual(solved[:5], b"AEUI\x04")
+        old_cells, old_claims = handover(old_detail, revision=6)
+        event = run(self.ae, self.site, "plan", *self.inputs, expect=1)[-1]
+        self.assertEqual(event["reason"], "needs_solve")
+        self.assertEqual([(f["name"], f["code"], f["cause"]) for f in event["findings"]],
+                         [("lake_walk", "AE3005", "stale")])
+
+        self.stale(["lake_walk"])
+        detail, upgraded_formation, solved, _, _ = self.payloads("lake_walk")
+        self.assertEqual(solved[:5], b"AEUI\x05")
+        self.assertEqual(upgraded_formation, formation)
+        cells, claims = handover(detail)
+        self.assertEqual(cells, old_cells)
+        self.assertEqual(claims, old_claims)
+        for y, half in ((65, "lower"), (66, "upper")):
+            at = (14, y, 12)
+            self.assertEqual(claims[at], (0, ("minecraft:tall_grass", {"half": half})))
+            self.assertEqual(cells[at], (1, ("minecraft:air", {}), ("minecraft:air", {})))
+        self.settled(["lake_walk"])
+        self.solve("lake_walk")
+        self.assertEqual(handover(self.payloads("lake_walk")[0]), (old_cells, old_claims))
+        self.settled(["lake_walk"])
+
+        self.road([], 1, "std_path", name="lake_walk", extra="remove = yes")
+        self.stale(["lake_walk"])
+        self.build(self.plan())
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+        self.solve("lake_walk")
+        self.settled(["lake_walk"])
 
     def test_partial_capture(self):
         capture = self.capture()

@@ -436,6 +436,10 @@ It writes a new host without changing the AERD layout. Do not delete a stale
 solution to force a solve. For a damaged or unsupported file, restore the
 [matching set](docs/formats.md#refusals-and-fixtures) first.
 
+The [offline upgrade test](docs/fixtures/v4/README.md) reopens a built path
+with its original receipt and ownership index. It checks the two held plant
+halves, a zero-write repeat and the original ground after withdrawal.
+
 ## Checks on a finished road
 
 Before proposing a solution the solver asks the Engine to lower the finished forms.

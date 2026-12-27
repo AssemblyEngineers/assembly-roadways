@@ -1,0 +1,19 @@
+{
+  "revision": "4a1b594c50ad20bc9c273be2881e6cf8166a50cd",
+  "engine": "f8a2aaee2e65e1613f35838e6cf8bea31e39b045",
+  "lock": {
+    "components": {
+      "earthworks": "sha256:fb5c3cb89bb63fd2548f80d8d9d837c8d60e269e140729f3aa0d9e3d266b4566",
+      "roadways": "sha256:9ac4c31c5e17efe0b3f53c746332888d749b114d4741d6eff455645f890dc200",
+      "roadways_fixture": "sha256:32b6e523a25117d9a228ac5d5bc52d951cf6dfddc0476364a6dfc33c8a22a5ff",
+      "urban_infrastructure": "sha256:1050ff38f9ef1213786d0250866640b6bcd6f4440b96dd6069776db909d1fc5e",
+      "vanilla_1_20_1": "sha256:6e8ff446edd5e4865a86b431d252c118888e618480ece42beeefbd1a28fc579d"
+    },
+    "libraries": {
+      "roadways": "sha256:257b5f5110023be73e2ddbc2855cb7b5cc6a09bee663da1d0f2b2edba614edcd",
+      "urban_infrastructure": "sha256:f20b3f6f6350845ce96566e48e6b161ffadb35e243cfec93eae8c512e3cc77d3"
+    }
+  },
+  "kit": "a29846497bd8262111c3e215a03fe67dcb5396eec28d5b01490f7fcdfc2c86d5",
+  "built": "3884e9a978c599498f0b45281a7d281dbc57d411b0e78596419a0e6b453787f5"
+}

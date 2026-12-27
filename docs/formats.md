@@ -302,6 +302,9 @@ requires recovery from a matching backup before solving. Remove fixture rows tha
 depend on a slot before it loses its last place. A retained name alone gives no
 place to build.
 
+The [built lake_walk fixture](fixtures/v4/README.md) exercises this upgrade
+with the saved index, receipt and both halves of a plant.
+
 The AEUI writer limits the file to 16 MiB, the line to 1,048,576 stations, offsets to
 4,096 blocks either way and tables to 65,536 entries. Use its coordinate and height limits.
 Check all three solved members against the Engine's payload limits and the store against
