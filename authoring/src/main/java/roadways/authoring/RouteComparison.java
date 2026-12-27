@@ -31,7 +31,8 @@ record RouteComparison(RouteMeasure straight, Option ground, Option shorter) {
       if (!failure.recoverable) {
         throw failure;
       }
-      return new Option(straight, straight == null ? failure : null);
+      var fallback = fit.fallback(straight, weights);
+      return new Option(fallback, fallback == null ? failure : null);
     }
   }
 

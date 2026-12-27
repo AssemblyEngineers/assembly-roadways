@@ -71,9 +71,13 @@ class ComponentJarTest {
               "roadways/RoadDetail$Step.class",
               "roadways/RoadDetail.class",
               "roadways/RoadForms.class",
+              "roadways/RoadPlan$Line.class",
+              "roadways/RoadPlan$Proposal.class",
+              "roadways/RoadPlan.class",
               "roadways/RoadRecords.class",
               "roadways/RoadType.class",
-              "roadways/RoadWire.class"),
+              "roadways/RoadWire.class",
+              "roadways/Route.class"),
           classes);
       var authoring = classesIn(jar, "authoring");
       assertTrue(authoring.contains("roadways/authoring/Library.class"));

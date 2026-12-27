@@ -88,8 +88,10 @@ Use the first survey at a recorded station and the verified original runs
 in a recorded column. Check captured changes against saved evidence and
 ownership where needed. A road's deck, fill or cut must never become a new
 hill or valley. On unrecorded columns check ownership of the bearing, the layer immediately
-above it and each observed non-air state above the bearing. A downstream
-owner without a matching original stops the search. On untouched columns
+above it and each observed non-air state above the bearing. Check every cell in each occupied and clearance interval for downstream
+ownership, including air and stone under the bearing. Batch these queries
+and check at most 524,288 distinct positions. A downstream owner without
+a matching original stops the search. On untouched columns
 use the capture. Stop on missing or
 contradictory evidence for changed ground. The pinned Engine has no
 `firstBlocks` query. An owner name alone cannot recover the ground beneath
@@ -137,7 +139,8 @@ Also try keeping the changes in heading and grade. Preserve each `through`
 point as an exact anchor. A turn at such a point must still meet the radius
 limit. On a right-angle turn between axis-aligned legs, try a diagonal
 through the exact point with rounded approaches on both sides. The
-point itself stays on a straight run. Use radius zero for a straight
+point itself stays on a straight run. A valid rounded approach remains
+available even if the grid misses it. Use radius zero for a straight
 change of grade. Try common turn
 radii 24, 16, 12, 8 and 6 in descending order, skipping values below the
 type minimum. Include the minimum itself, even when it exceeds 24.

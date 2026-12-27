@@ -36,6 +36,11 @@ final class RouteFit {
     return straight;
   }
 
+  /// A rounded approach is independently measured and may survive a failed grid leg.
+  RouteMeasure fallback(RouteMeasure straight, RouteWeights weights) {
+    return better(rounded, straight, weights);
+  }
+
   RouteRequest.Failure failure() {
     return failure;
   }

@@ -3,6 +3,7 @@ package roadways.authoring;
 import earthworks.authoring.NaturalGround;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import org.assemblyengine.authoring.api.Problem;
@@ -18,6 +19,8 @@ import org.assemblyengine.extension.api.space.Position;
 final class RouteTerrain implements RouteSurface {
   private static final int MAX_COLUMNS = 524288;
   private static final int MAX_READS = 16777216;
+  private static final int MAX_OWNERSHIP = 524288;
+  private final HashSet<Position> checked = new HashSet<>();
   private final RouteRequest request;
   private final Problem problem;
   private final NaturalGround natural;
@@ -112,8 +115,20 @@ final class RouteTerrain implements RouteSurface {
   /// A fitted earthwork can leave a new bearing block or clear the layer immediately above it. A
   /// downstream owner is evidence of a change, never evidence of the earlier state.
   private void verifyUnrecorded(List<Position> cells) {
-    var builders = problem.builders(cells);
+    var pending = new ArrayList<Position>();
     for (var cell : cells) {
+      if (checked.add(cell)) {
+        if (checked.size() > MAX_OWNERSHIP) {
+          throw exhausted((int) cell.x(), (int) cell.z(), "ownership observations", MAX_OWNERSHIP);
+        }
+        pending.add(cell);
+      }
+    }
+    if (pending.isEmpty()) {
+      return;
+    }
+    var builders = problem.builders(pending);
+    for (var cell : pending) {
       var owner = builders.get(cell);
       if (owner != null && owner.followsTarget()) {
         throw missingOriginal(
@@ -154,12 +169,20 @@ final class RouteTerrain implements RouteSurface {
   @Override
   public void check(int x, int z, int low, int high) {
     boolean recorded = ground != null && ground.hasColumn(new Position(x, 0, z));
+    if (!recorded) {
+      var cells = new ArrayList<Position>();
+      for (long y = low; y <= high; y++) {
+        cells.add(new Position(x, y, z));
+        if (cells.size() == 256 || y == high) {
+          request.poll();
+          verifyUnrecorded(cells);
+          cells.clear();
+        }
+      }
+    }
     for (long y = low; y <= high; y++) {
       var at = new Position(x, y, z);
       var state = original(at, recorded);
-      if (!recorded && !RoadCheck.air(state) && natural.kindOf(state) == NaturalGround.Kind.NONE) {
-        verifyUnrecorded(List.of(at));
-      }
       if (RoadCheck.waterLevel(state) != null) {
         throw new Obstruction(at, "water occupies the deck or clearance");
       }

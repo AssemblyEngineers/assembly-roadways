@@ -39,6 +39,41 @@ class RouteSolverTest {
   }
 
   @Test
+  void aHangingApproachNeedsNoStandingPin() throws Exception {
+    site.height = (x, z) -> 90;
+    site.members.put(
+        "through",
+        List.of(new Position(0, 65, 0), new Position(96, 65, 0), new Position(96, 65, 96)));
+    site.protections.add(new Box(new Position(0, 64, 0), new Position(0, 64, 0)));
+    var result = assertInstanceOf(Solution.class, site.solve());
+    var line = PlanWriter.read(result.data()).lines().getFirst();
+    assertTrue(line.radii().stream().anyMatch(radius -> radius >= 6));
+  }
+
+  @Test
+  void aZeroGradeCannotBeBlamedOnTheSidesOfANarrowSite() {
+    site.bounds = new Box(new Position(0, 40, -6), new Position(224, 100, 6));
+    site.type = RouteFixture.type(6, new Rational(0, 1));
+    site.members.put("through", List.of(new Position(0, 65, 0), new Position(224, 66, 0)));
+    var result = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(result.summary().contains("grade"), result.summary());
+    assertFalse(result.summary().contains("bounds"));
+  }
+
+  @Test
+  void anInteriorBarrierReportsTheDestinationOfTheFailedLeg() {
+    site.type = RouteFixture.type(6, new Rational(0, 1));
+    site.members.put(
+        "through",
+        List.of(new Position(0, 65, 0), new Position(112, 65, 0), new Position(224, 65, 0)));
+    site.protections.add(new Box(new Position(120, 65, -112), new Position(120, 65, 112)));
+    var result = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(result.summary().contains("Point 3"), result.summary());
+    assertTrue(result.summary().contains("protection"), result.summary());
+    assertEquals(2, result.stops().getFirst().subject().orElseThrow().row().orElseThrow());
+  }
+
+  @Test
   void theFirstBlockedDeckCellNamesPointOne() {
     site.protections.add(new Box(new Position(0, 65, 0), new Position(0, 65, 0)));
     var result = assertInstanceOf(Stopped.class, site.solve());

@@ -38,6 +38,20 @@ class RouteTerrainTest {
   }
 
   @Test
+  void anOwnedStoneOrAirCellUnderTheBearingNeedsOriginalEvidence() {
+    site.height = (x, z) -> 90;
+    var at = new Position(0, 65, 0);
+    site.builders.put(at, new Builder(new Name("ridge_road"), true));
+    for (String block : List.of("minecraft:stone", "minecraft:air")) {
+      site.changed.put(at, new BlockState(block, Map.of()));
+      var stopped =
+          org.junit.jupiter.api.Assertions.assertInstanceOf(
+              org.assemblyengine.authoring.api.Stopped.class, site.solve());
+      assertTrue(stopped.summary().contains("ridge_road changed this column"), stopped.summary());
+    }
+  }
+
+  @Test
   void aRaisedOwnedDeckWithoutOriginalGroundStopsTheWholeSolve() {
     var at = new Position(112, 72, 0);
     site.changed.put(at, new BlockState("minecraft:gray_concrete", Map.of()));

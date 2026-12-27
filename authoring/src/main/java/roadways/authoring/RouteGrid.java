@@ -64,12 +64,17 @@ final class RouteGrid {
     private final long[] next;
     private String reason = "the required height exceeds the grade or search range";
     private Position blocked;
+    private boolean obstructed;
 
     Leg(int index) {
       this.index = index;
       start = request.points.get(index - 1);
       finish = request.points.get(index);
       blocked = finish;
+      if (request.grade.numerator() == 0 && start.y() != finish.y()) {
+        throw request.blocked(
+            index, finish, "the type's maximum grade is zero but the heights differ");
+      }
       alongX = Math.abs(finish.x() - start.x()) >= Math.abs(finish.z() - start.z());
       direction = Long.compare(major(finish), major(start));
       span = Math.toIntExact(Math.abs(major(finish) - major(start)));
@@ -152,14 +157,32 @@ final class RouteGrid {
       for (int layer = 0; layer < steps; layer++) {
         request.progress();
         Arrays.fill(next, UNREACHED);
+        obstructed = false;
+        reason = "the required height exceeds the grade or search range";
+        blocked = finish;
         for (int slot = 0; slot < SLOTS; slot++) {
           if (Math.abs(target - slot) <= steps - layer) {
             expand(layer, slot);
           }
         }
         System.arraycopy(next, 0, costs, 0, size);
+        if (!aliveLayer()) {
+          throw request.blocked(
+              layer == 0 && major(blocked) == major(start) ? index - 1 : index, blocked, reason);
+        }
       }
       return recover();
+    }
+
+    /// A layer with no reachable successor ends the leg immediately. Later rejected headings cannot
+    /// replace the reason for this failure.
+    private boolean aliveLayer() {
+      for (long cost : costs) {
+        if (cost != UNREACHED) {
+          return true;
+        }
+      }
+      return false;
     }
 
     /// The cross-section for one heading is independent of height and incoming direction.
@@ -292,8 +315,10 @@ final class RouteGrid {
           xs[i] = alongX ? u : v;
           zs[i] = alongX ? v : u;
           if (!fits(xs[i], zs[i], half)) {
-            blocked = new Position(xs[i], finish.y(), zs[i]);
-            reason = "the full deck would leave the site bounds";
+            if (!obstructed) {
+              blocked = new Position(xs[i], finish.y(), zs[i]);
+              reason = "the full deck would leave the site bounds";
+            }
             return null;
           }
         }
@@ -367,6 +392,7 @@ final class RouteGrid {
       private int support(int i, int height) {
         var center = samples[i][samples[i].length / 2];
         if (center.submerged(height)) {
+          obstructed = true;
           reason = "the deck would be too low over water";
           blocked = new Position(xs[i], height, zs[i]);
           return -1;
@@ -385,6 +411,7 @@ final class RouteGrid {
         if (exclusion == null) {
           return false;
         }
+        obstructed = true;
         reason = exclusion;
         return true;
       }
@@ -394,8 +421,11 @@ final class RouteGrid {
         for (int side = -half; side <= half; side++) {
           int x = xs[i] + (alongX ? 0 : side);
           int z = zs[i] + (alongX ? side : 0);
-          String exclusion =
-              request.exclusion(x, height - 1L, height + request.settings.clearance(), z);
+          var section = samples[i];
+          boolean standing =
+              section != null && section[section.length / 2].support(height, request.settings) == 0;
+          long bottom = standing ? height - 1L : height;
+          String exclusion = request.exclusion(x, bottom, height + request.settings.clearance(), z);
           if (exclusion != null) {
             blocked = new Position(x, height, z);
             return exclusion;
