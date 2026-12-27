@@ -86,6 +86,7 @@ final class MeetingCheck {
   private final Map<Position, List<Deck>> joins = new LinkedHashMap<>();
   private final Map<Name, Element> roadPeers = new LinkedHashMap<>();
   private final Set<Name> driveRoads = new HashSet<>();
+  private final Set<Name> taperPartners = new HashSet<>();
   private final long clear;
 
   MeetingCheck(
@@ -1275,36 +1276,130 @@ final class MeetingCheck {
       return failure;
     }
     var zones = lanes.band(road).approaches();
-    var partners = new HashSet<Name>();
     for (var zone : zones) {
-      partners.add(zone.partner());
+      taperPartners.add(zone.partner());
     }
     for (var zone : zones) {
-      var sealed = sealedDrive(zone, partners);
-      if (sealed != null) {
-        return stop(
-            sealed,
-            "A drive strip ends inside the taper without an opening. "
-                + "Open the median or adjust the strips so the lane can reach another drive surface.");
+      if (walkTaper(zone)) {
+        continue;
+      }
+      failure = driveOpening(zone, Set.of());
+      if (failure != null) {
+        return failure;
       }
     }
     return null;
   }
 
+  /// A sidewalk alongside a drive remains part of a street. Only a continuation with a walk and no
+  /// drive can end a lane at a walking face.
+  private boolean walkTaper(RoadBand.Approach zone) {
+    if (lanes.hasDrive()) {
+      return !driveRoads.contains(zone.partner())
+          && approaches.get(zone.partner()).values().stream().anyMatch(this::walkOnly);
+    }
+    return driveRoads.contains(zone.partner())
+        && lanes.footprint().values().stream().anyMatch(RoadLanes.Strip::walk);
+  }
+
+  /// The completed travel pass knows which railings close a walk. Check the mixed approaches then,
+  /// with the same drive flood as an ordinary taper.
+  Stop walkTapers(Predicate<Position> clearAbove, BooleanSupplier cancelled) {
+    if (taperPartners.isEmpty()) {
+      return null;
+    }
+    for (var zone : lanes.band(road).approaches()) {
+      if (!walkTaper(zone)) {
+        continue;
+      }
+      var openings = new HashSet<Position>();
+      var failure = walkOpenings(zone, openings, clearAbove, cancelled);
+      if (failure == null) {
+        failure = driveOpening(zone, openings);
+      }
+      if (failure != null) {
+        return failure;
+      }
+    }
+    return null;
+  }
+
+  /// Work from the path's own walk strips in either solve order. At a shared column the drive wins,
+  /// so the first usable walk may be one face farther along the path.
+  private Stop walkOpenings(
+      RoadBand.Approach zone,
+      Set<Position> openings,
+      Predicate<Position> clearAbove,
+      BooleanSupplier cancelled) {
+    var path = lanes.hasDrive() ? zone.partner() : road;
+    var lane = lanes.hasDrive() ? road : zone.partner();
+    var walks = lanes.hasDrive() ? zone.continuation() : zone.local();
+    var drives = lanes.hasDrive() ? zone.local() : zone.continuation();
+    Position first = zone.joint();
+    for (var at : walks) {
+      var walk = namedWinner(path, at);
+      if (walk == null || !walk.strip().walk()) {
+        continue;
+      }
+      if (cancelled.getAsBoolean()) {
+        return stop(walk.base(), "The road solve was canceled.");
+      }
+      for (var next : RoadLanes.neighbors(at)) {
+        if (!drives.contains(next)) {
+          continue;
+        }
+        var drive = namedWinner(lane, next);
+        if (drive == null || !drive.strip().drive()) {
+          continue;
+        }
+        first = walk.top();
+        if (walkableFace(walk, drive, clearAbove)) {
+          openings.add(next);
+        }
+      }
+    }
+    if (!openings.isEmpty()) {
+      return null;
+    }
+    return stop(
+        first,
+        "The walk cannot meet the lane at the taper. Check the border, headroom and step heights.");
+  }
+
+  /// A third road can cover a column of the approach without extending either participating strip.
+  private Deck namedWinner(Name name, Position at) {
+    var winner = armColumn(name, at);
+    return winner != null && name.equals(winner.road()) ? winner : null;
+  }
+
+  /// Use lowered paint for the target and the accepted or provisional surface of its partner.
+  private boolean walkableFace(Deck walk, Deck drive, Predicate<Position> clearAbove) {
+    return lanes.hasDrive()
+        ? joinsWalk(drive, walk, clearAbove)
+        : joinsWalk(walk, drive, clearAbove);
+  }
+
   /// Start at each designed drive in this approach, then follow actual winners. A road through a
   /// median can open a route, but neighboring sealed strips cannot supply one for each other.
-  private Position sealedDrive(RoadBand.Approach zone, Set<Name> partners) {
+  private Stop driveOpening(RoadBand.Approach zone, Set<Position> openings) {
     var sealed =
         RoadConnections.sealedDrive(
             zone.local(),
             at -> lanes.footprint().containsKey(at) && lanes.footprint().get(at).drive(),
-            (at, next) -> passage(zone, partners, at, next));
-    return sealed == null ? null : top(sealed);
+            (at, next) -> passage(zone, at, next),
+            openings);
+    if (sealed == null) {
+      return null;
+    }
+    return stop(
+        top(sealed),
+        "A drive strip ends inside the taper without an opening. "
+            + "Open the median or adjust the strips so the lane can reach another drive surface.");
   }
 
   /// A side road through the continuation's median must still reach a designed lane of the
   /// continuation or leave both road footprints.
-  private Passage passage(RoadBand.Approach zone, Set<Name> partners, Position at, Position next) {
+  private Passage passage(RoadBand.Approach zone, Position at, Position next) {
     var surface = winners.get(at);
     if (surface == null) {
       surface = projected(at, approaches.get(zone.partner()).get(at));
@@ -1317,7 +1412,7 @@ final class MeetingCheck {
     }
     var member = approaches.get(zone.partner()).get(next);
     if (member == null || Math.abs(member.base().y() - surface.base().y()) > 1) {
-      return leavesRoad(surface, next, partners) ? Passage.EXIT : Passage.BLOCKED;
+      return leavesRoad(surface, next) ? Passage.EXIT : Passage.BLOCKED;
     }
     if (!zone.continuation().contains(next)) {
       return Passage.BLOCKED;
@@ -1334,14 +1429,14 @@ final class MeetingCheck {
 
   /// A separate pass-over or a raised border cannot carry a drive out. Use the elected approach at
   /// the neighboring column and the same physical step test as at a shared surface.
-  private boolean leavesRoad(Deck surface, Position next, Set<Name> partners) {
+  private boolean leavesRoad(Deck surface, Position next) {
     Deck side = null;
     for (var peer : peers.getOrDefault(next, List.of())) {
       if (Math.abs(surface.base().y() - peer.base().y()) > 1) {
         continue;
       }
       // A side road drawn over the opposite continuation is still inside that continuation.
-      if (partners.contains(peer.road())) {
+      if (taperPartners.contains(peer.road())) {
         return false;
       }
       if (peer.strip().drive() && (side == null || peer.outranks(side))) {

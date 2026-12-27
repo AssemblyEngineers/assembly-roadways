@@ -59,7 +59,7 @@ final class RoadBand {
   private record Taper(End partner, int length, long[] joint) {}
 
   /// Both halves of one selected taper, indexed by distance from the shared end.
-  record Approach(Name partner, Set<Position> local, Set<Position> continuation) {}
+  record Approach(Name partner, Position joint, Set<Position> local, Set<Position> continuation) {}
 
   private record EndWindow(End local, End other, int length, Approach approach) {}
 
@@ -249,9 +249,9 @@ final class RoadBand {
     var local = new LinkedHashSet<Position>();
     var other = new LinkedHashSet<Position>();
     approachZones.add(
-        new EndWindow(end, partner, length, new Approach(partner.road.name, local, other)));
+        new EndWindow(end, partner, length, new Approach(partner.road.name, end.at, local, other)));
     partner.road.approachZones.add(
-        new EndWindow(partner, end, length, new Approach(name, other, local)));
+        new EndWindow(partner, end, length, new Approach(name, end.at, other, local)));
     return new Taper(partner, length, joint);
   }
 

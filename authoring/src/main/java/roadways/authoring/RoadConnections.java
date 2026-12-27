@@ -119,6 +119,15 @@ final class RoadConnections {
       Set<Position> zone,
       Predicate<Position> drive,
       BiFunction<Position, Position, Passage> passage) {
+    return sealedDrive(zone, drive, passage, Set.of());
+  }
+
+  /// A lane can also end at a walking face whose step, headroom and railings have been checked.
+  static Position sealedDrive(
+      Set<Position> zone,
+      Predicate<Position> drive,
+      BiFunction<Position, Position, Passage> passage,
+      Set<Position> openings) {
     var visited = new HashSet<Position>();
     for (var first : zone) {
       if (!drive.test(first) || !visited.add(first)) {
@@ -129,6 +138,7 @@ final class RoadConnections {
       boolean opened = false;
       while (!queue.isEmpty()) {
         var at = queue.remove();
+        opened |= openings.contains(at);
         for (var next : RoadLanes.neighbors(at)) {
           var result = passage.apply(at, next);
           if (result == Passage.EXIT) {

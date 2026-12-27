@@ -70,10 +70,12 @@ inside a median can leave both lanes trapped. Connect it through the median
 to a continuing lane. See [Changing width](docs/types.md#changing-width)
 for the station and strip rules.
 
-The taper check currently needs a drive exit where a lane changes width.
-Joining a `std_lane` directly to a narrower `std_path` can give a warning
-about a closed median even on level ground. Keep a drive lane through the
-width change. Two footpaths can meet at different widths.
+A lane can end at a footpath. For example, join a 7-wide `std_lane` to a
+3-wide `std_path` at their common endpoint. Cars stop there. Leave a clear
+walking face between the lane and the path, with at most one block of rise
+between the finished surfaces. A raised curb can block that opening. A lane
+behind a median still needs its own way out. Two footpaths can also meet
+at different widths.
 
 The file that describes a road to its carriers has a 16 MiB limit. A very
 long or wide road, or one with tall raised strips, can exceed it. Split

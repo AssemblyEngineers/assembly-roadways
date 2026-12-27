@@ -9,6 +9,86 @@ import roads
 
 
 class Tapers(Junctions):
+    def test_taper_lane_and_path_meet_in_either_order(self):
+        for lane_west in (True, False):
+            for first in ("west", "east"):
+                with self.subTest(lane_west=lane_west, first=first):
+                    self.setUp()
+                    self.path_meeting(lane_west, first)
+
+    def test_taper_level_paths_meet(self):
+        self.path_meeting(None, "west")
+
+    def test_taper_a_wider_path_can_continue_a_narrow_lane(self):
+        self.road([[40, 65, 40], [16, 65, 40]], 3, "std_lane", name="west")
+        self.road([[40, 65, 40], [64, 65, 40]], 7, "std_path", name="east")
+        self.solve("east")
+        self.solve("west")
+        cells = {tuple(c["at"]): c for c in planned_cells(self.plan())}
+        self.assertEqual(cells[40, 65, 40]["to"]["block"], "minecraft:gray_concrete")
+        self.assertEqual(cells[41, 65, 40]["to"]["block"], "minecraft:bricks")
+
+    def path_meeting(self, lane_west, first):
+        """Check the shared column and both approaches against the installed plan."""
+        west = [[16, 65, 40], [40, 65, 40]]
+        east = [[40, 65, 40], [64, 65, 40]]
+        for name, line, lane in (("west", west, lane_west is True),
+                                 ("east", east, lane_west is False)):
+            self.road(line, 7 if lane else 3, "std_lane" if lane else "std_path", name=name)
+        self.solve(first)
+        self.solve("east" if first == "west" else "west")
+        cells = {tuple(c["at"]): c for c in planned_cells(self.plan())}
+        for x in range(16, 65):
+            lane = lane_west is not None and (x == 40 or (x < 40) == lane_west)
+            expected = "minecraft:gray_concrete" if lane else "minecraft:bricks"
+            for z in range(39, 42):
+                self.assertEqual(cells[x, 65, z]["to"]["block"], expected)
+                self.assertNotIn((x, 66, z), cells)
+        # The drive wins a mixed meeting. The path-only control breaks the tie by name.
+        winner = "west" if lane_west else "east"
+        self.assertEqual(cells[40, 65, 40]["owner"]["element"], winner)
+
+    def test_taper_a_raised_walk_cannot_open_a_lane(self):
+        (self.site / "custom.ae").write_text("""
+road_type raised {
+  strips = [{ name = path use = walk paint = surface up = 2 }]
+}
+""")
+        self.road([[16, 65, 40], [40, 65, 40]], 7, "std_lane", name="west")
+        self.road([[40, 65, 40], [64, 65, 40]], 3, "raised", name="east")
+        for name in ("west", "east"):
+            self.assertIn("The walk cannot meet the lane", self.solve(name, stop=True))
+
+    def test_taper_a_raised_curb_cannot_supply_a_walk(self):
+        (self.site / "custom.ae").write_text("""
+road_type barrier {
+  strips = [{ name = curb use = edge paint = curb up = 2 }]
+}
+""")
+        self.road([[16, 65, 40], [40, 65, 40]], 7, "std_lane", name="west")
+        self.road([[40, 65, 40], [64, 65, 40]], 3, "std_path", name="east")
+        self.road([[41, 65, 39], [41, 65, 41]], 1, "barrier", name="curb")
+        for name in ("west", "east"):
+            self.assertIn("The walk cannot meet the lane", self.solve(name, stop=True))
+
+    def test_taper_a_bordered_walk_meets_the_lane_through_its_center(self):
+        (self.site / "custom.ae").write_text("""
+road_type bordered {
+  strips = [
+    { name = left use = edge width = 1 paint = curb up = 2 },
+    { name = walk use = walk paint = surface },
+    { name = right use = edge width = 1 paint = curb up = 2 }
+  ]
+}
+""")
+        self.road([[16, 65, 40], [40, 65, 40]], 7, "std_lane", name="west")
+        self.road([[40, 65, 40], [64, 65, 40]], 3, "bordered", name="east")
+        self.solve("west")
+        self.solve("east")
+        cells = {tuple(c["at"]): c for c in planned_cells(self.plan())}
+        self.assertEqual(cells[40, 65, 40]["to"]["block"], "minecraft:gray_concrete")
+        self.assertEqual(cells[41, 65, 40]["to"]["block"], "minecraft:bricks")
+
     def test_taper_keeps_both_slots_when_an_edge_has_no_column(self):
         for y in (64, 65):
             with self.subTest(y=y):

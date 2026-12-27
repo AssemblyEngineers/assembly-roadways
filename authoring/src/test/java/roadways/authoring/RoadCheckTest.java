@@ -2961,6 +2961,83 @@ class RoadCheckTest {
   }
 
   @Test
+  void theTaperNeedsAReachableWalkBeyondTheWinningDrive() {
+    laneAndWalk(false);
+    passes();
+
+    // The full block above the lane is reachable until the lane ends on a bottom slab.
+    parts.put(END, part(SpatialClass.SURFACE, "paving", block("stone_slab")));
+    peerSurfaces.put(new Name("path"), Map.of(new Position(4, 65, 7), WALL));
+    stopped("The walk cannot meet the lane", new Position(4, 65, 7), "line");
+  }
+
+  @Test
+  void theWalkChecksTheAcceptedLaneAndItsOwnHeadroomAtTheTaper() {
+    laneAndWalk(true);
+    passes();
+    var lane = new Name("lane");
+    peerSurfaces.put(lane, Map.of(END, block("stone_slab")));
+    stopped("The walk cannot meet the lane", new Position(4, 65, 7), "line");
+    peerSurfaces.put(lane, Map.of(END, WALL));
+    passes();
+    capture.put(above(END, 1), WALL);
+    stopped("The walk cannot meet the lane", new Position(4, 65, 7), "line");
+  }
+
+  @Test
+  void aWalkCannotOpenAnIsolatedTurnLaneBehindTheMedian() {
+    sealedDrive(false);
+    peerRoads.clear();
+    peerTypes.clear();
+    peer(
+        "west",
+        3,
+        List.of(new Position(16, 65, 40), corners.getFirst()),
+        List.of(strip("trail", 2, 0)),
+        approachDeck(16));
+    stopped(
+        "A drive strip ends inside the taper without an opening", new Position(44, 65, 42), "line");
+    openSideRoad(46, "turn");
+    passes();
+  }
+
+  /// A three-wide lane narrows to one column at END. The path loses that shared column.
+  private void laneAndWalk(boolean pathTarget) {
+    var lane = new Name("lane");
+    var pathLine = List.of(END, new Position(5, 64, 7));
+    var pathDeck = List.of(END, new Position(4, 64, 7), pathLine.getLast());
+    var pathStrips = List.of(strip("trail", 2, 0, 1));
+    var laneDeck = new ArrayList<Position>();
+    for (var base : List.of(START, MIDDLE)) {
+      for (int z = 6; z <= 8; z++) {
+        laneDeck.add(new Position(base.x(), 64, z));
+      }
+    }
+    laneDeck.add(END);
+    parts.clear();
+    reported = new ArrayList<>();
+    if (pathTarget) {
+      corners = pathLine;
+      strips = pathStrips;
+      peer("lane", 3, List.of(START, END), List.of(strip("run", 0, 0)), laneDeck);
+      reported.add(new RoadMeeting.Column(END, lane));
+      for (var base : pathDeck.subList(1, pathDeck.size())) {
+        reported.add(new RoadMeeting.Column(base, targetName));
+        var walk = part(SpatialClass.EDGE, "paving", WALL);
+        parts.put(base, walk);
+        parts.put(above(base, 1), walk);
+      }
+    } else {
+      width = 3;
+      peer("path", 1, pathLine, pathStrips, pathDeck);
+      for (var base : laneDeck) {
+        reported.add(new RoadMeeting.Column(base, targetName));
+        parts.put(base, PAVING);
+      }
+    }
+  }
+
+  @Test
   void theNarrowerRoadCannotEndItsMiddleDriveAgainstBothMedians() {
     dividedRoad(true);
     var enclosed = new Position(40, 65, 39);
