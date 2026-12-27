@@ -308,6 +308,46 @@ class RoadCheckTest {
   }
 
   @Test
+  void aReturnedFlowerOverFormerAirNeedsTheExactWithdrawalAndLiveFit() {
+    report("road");
+    var grade = new Name("grade");
+    var flower = block("azure_bluet");
+    var paving = PAVING.content();
+    var prior =
+        new RoadMeeting.Witness(targetName, null, AIR, AIR, paving, null, null, null, null, false);
+    var restore = new RoadEvidence.Restoration(AIR, paving);
+    var release = new RoadEvidence.SoilRelease(restore, prior, flower, paving);
+    soilReleases.put(MIDDLE, release);
+    fitted = List.of(grade);
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    plants = new RoadEvidence.PlantHistory(true, Map.of());
+    claims = List.of(claim(MIDDLE, flower, Formation.Holding.HELD));
+    guardedPlants.put(MIDDLE, flower);
+    capture.put(MIDDLE, flower);
+    capture.put(above(MIDDLE, -1), block("grass_block"));
+    builders.put(MIDDLE, new Builder(grade, true));
+    passes();
+
+    var wrong = new RoadEvidence.Restoration(AIR, WALL);
+    soilReleases.put(MIDDLE, new RoadEvidence.SoilRelease(wrong, prior, flower, paving));
+    stopped("released soil", MIDDLE, "line");
+    var transfer =
+        new RoadMeeting.Witness(
+            targetName, null, AIR, AIR, paving, null, grade, targetName, paving, false);
+    soilReleases.put(MIDDLE, new RoadEvidence.SoilRelease(restore, transfer, flower, paving));
+    stopped("released soil", MIDDLE, "line");
+    soilReleases.put(MIDDLE, release);
+    builders.put(MIDDLE, new Builder(grade, false));
+    stopped("released soil", MIDDLE, "line");
+    builders.clear();
+    stopped("released soil", MIDDLE, "line");
+    capture.put(MIDDLE, AIR);
+    claims = List.of(claim(MIDDLE, AIR, Formation.Holding.HELD));
+    soilReleases.put(MIDDLE, new RoadEvidence.SoilRelease(restore, prior, AIR, paving));
+    stopped("released soil", MIDDLE, "line");
+  }
+
+  @Test
   void aReleasedSoilClaimOverGrassNeedsAFollowingFitAndExactRootedOriginal() {
     report("road");
     var grade = new Name("grade");

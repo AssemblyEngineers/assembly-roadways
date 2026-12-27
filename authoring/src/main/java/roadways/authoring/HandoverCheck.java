@@ -663,7 +663,8 @@ final class HandoverCheck {
         && !witnesses.containsKey(at)
         && before.equals(release.guard())
         && release.returned() != null
-        && release.returned().matchesSoil(release.witness(), road, ground)
+        && (release.returned().matchesSoil(release.witness(), road, ground)
+            || builder != null && release.returned().matchesAir(release.witness(), road))
         && holdsOriginal(at, before)
         && cells.get(at).state().equals(release.target())
         && RoadCheck.waterLevel(release.target()) == null

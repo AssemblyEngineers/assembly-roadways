@@ -454,7 +454,7 @@ final class RoadHistory {
         && entry != null
         && entry.holding() == 1
         && restoration != null
-        && witness.returnedAirBy(road.name(), restoration.predecessor());
+        && restoration.matchesAir(witness, road.name());
   }
 
   /// The public history released the temporary fill. Match the keeper's prior restoration against

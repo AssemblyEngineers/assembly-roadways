@@ -17,6 +17,13 @@ final class RoadEvidence {
 
   /// A verified giving-back write can be superseded when the fitted earthwork takes its fill away.
   record Restoration(BlockState original, BlockState predecessor) {
+    /// The fitted earthwork returned a plant where the road had given back original air.
+    boolean matchesAir(RoadMeeting.Witness witness, Name road) {
+      return witness != null
+          && original.equals(witness.original())
+          && witness.returnedAirBy(road, predecessor);
+    }
+
     boolean matchesSoil(RoadMeeting.Witness witness, Name road, NaturalGround ground) {
       return witness != null
           && witness.restoredBy(road)
