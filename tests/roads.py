@@ -3433,6 +3433,8 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                     2, 2, lambda x, z: (65 if z == 35 and x in plants else 64, None))
         registry = terrain.registry()
         for x, plant in plants.items():
+            if plant is None:
+                continue
             registry["blocks"]["minecraft:" + plant] = registry["blocks"]["minecraft:air"]
             put(original, (x, 66, 35), plant)
         self.registry, self.snapshot = save_capture(self.site, registry, original)
@@ -3446,6 +3448,75 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             self.assertIn("minecraft:grass_block covers the road at (36, 65, 35)", reason)
             self.assertIn("Fit an earthwork", reason)
             self.assertEqual(read(self.capture(), (36, 66, 35)), read(original, (36, 66, 35)))
+
+    def test_shared_curb_cannot_be_buried_by_returned_soil(self):
+        for keeper, winner in permutations(("west", "east")):
+            for order in permutations((keeper, winner)):
+                with self.subTest(keeper=keeper, order=order):
+                    self.setUp()
+                    original = self.curb_rise({36: "grass", 38: "azure_bluet"})
+                    self.shared_curb(keeper, winner)
+                    before = self.payloads(keeper)
+                    built = self.capture()
+                    for name in order:
+                        reason = self.solve(name, stop=True)
+                        self.assertIn("minecraft:grass_block covers the road at (36, 65, 35)", reason)
+                        self.assertIn("Fit an earthwork", reason)
+                        self.assertEqual(self.payloads(keeper), before)
+                        self.assertEqual(self.capture()["chunks"], built["chunks"])
+                    self.road([], name=keeper, extra="remove = yes")
+                    (self.site / (winner + ".ae")).unlink()
+                    self.solve(keeper)
+                    self.build(self.plan())
+                    self.assertEqual(self.capture()["chunks"], original["chunks"])
+
+    def shared_curb(self, keeper, winner):
+        """The wider street's curb wins the column formerly occupied by a raised walk."""
+        line = [[16, 64, 40], [44, 64, 40]]
+        self.road(line, 13, "std_street", name=keeper)
+        self.solve(keeper)
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), (36, 65, 35))["block"], "minecraft:smooth_stone")
+        self.road(line, 15, "std_street", name=winner)
+
+    def test_shared_curb_with_clear_air_above_it(self):
+        original = self.capture()
+        self.shared_curb("west", "east")
+        names = ["east", "west"]
+        self.stale(names)
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), (36, 64, 35))["block"], "minecraft:polished_andesite")
+        self.assertEqual(read(self.capture(), (36, 65, 35))["block"], "minecraft:air")
+        self.stale(names)
+        self.settled(names)
+        for name in names:
+            self.road([], name=name, extra="remove = yes")
+        self.stale(names)
+        self.build(self.plan())
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
+    def test_fitted_shared_curb_calls_out_the_returned_soil(self):
+        original = self.curb_rise({36: None})
+        self.shared_curb("west", "east")
+        (self.site / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,56] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [west, east] }\n")
+        names = ["east", "west", "grade"]
+        for name in names[:2]:
+            summary = self.solve(name)
+            self.assertIn("Needs an earthwork.", summary)
+            self.assertIn("(36, 65, 35)", summary)
+            self.assertIn("Check the plan for blocks left above the deck.", summary)
+        self.stale(["grade"])
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), (36, 65, 35))["block"], "minecraft:air")
+        self.stale(names)
+        self.settled(names)
+        for name in names[:2]:
+            self.road([], name=name, extra="remove = yes")
+        self.stale(names)
+        self.build(self.plan())
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
 
     def test_a_flower_over_a_gap_above_the_curb_stays_on_its_soil(self):
         original = self.capture()

@@ -401,9 +401,9 @@ report for rows outside its areas. Plants on intact dry soil or rock above a gap
 over a curb can stay when the road needs no cut there. Drive strips and walks on roads
 without a drive strip still need the full clear height.
 
-When a second street runs lengthwise over a built street, the first can return
-soil from its sidewalk over the second street's curb. Check the overlap and
-grade the curb where the returned soil would cover it.
+The same check applies when a built street gives back soil from its raised
+sidewalk over another street's curb. List both roads in `fits` and include the
+shared border in the earthwork areas, or adjust the lines to keep the curb clear.
 
 The road leaves a sugar cane stack together when its soil and stems stay in
 place. If paving would replace the soil under a sapling with a growth stage,
@@ -456,10 +456,10 @@ After accepting a raised sidewalk over a cleared plant, review and apply that pl
 and recapture the site before solving again. Repeating the solve on the old capture
 can stop at the air above the paving for lack of builder evidence.
 
-A width change can return the plant and the soil under it to
+A width change or a shared curb can return a plant and the soil under it to
 the fitted earthwork. If the earthwork cuts away that soil, the next solve can stop
 with "The restoration of minecraft:grass would be unsupported" at the old edge.
-This can happen after applying the width change, even when the design is unchanged.
+This can happen after applying the plan, even when the design is unchanged.
 
 A move or removal can leave a plant unsupported on the old deck. The solver clears
 that plant with a guard on the block it saw. On removal, these clears belong only
@@ -562,7 +562,7 @@ of a fitted earthwork can leave the road current.
 An earthwork can skip rows outside its areas. Check the full width, height and length of
 every required cut, including near the ends, and any fill against the combined areas.
 Inspect the plan after solving the earthwork, especially when it reports skipped rows.
-A plan can still leave ground above a lane or walk where the areas miss a cut.
+A plan can still leave ground above a lane, walk or shared curb where the areas miss a cut.
 
 ## Build and check
 

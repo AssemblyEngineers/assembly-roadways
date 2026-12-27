@@ -581,6 +581,11 @@ final class RoadCheck {
     for (var entry : election.borderTops().entrySet()) {
       var top = entry.getKey();
       var at = new Position(top.x(), top.y() + 1, top.z());
+      var winner = entry.getValue();
+      var returning = returnedGround(meeting, at, winner.road());
+      if (returning == null && !problem.element().name().equals(winner.road())) {
+        continue;
+      }
       if (cancelled.getAsBoolean()) {
         stop(at, location, "The road clearance check was canceled.");
         return;
@@ -592,21 +597,18 @@ final class RoadCheck {
         continue;
       }
       var cell = cells.get(at);
-      var state = cell == null ? captured(at) : cell.state();
+      var state = returning == null ? finished(at) : returning.original();
       if (state == null) {
+        missingCapture(at);
         return;
       }
-      if (!dryGround(state) || cell == null && tunnelCut(top, at, state)) {
+      if (returning == null && cell == null && tunnelCut(top, at, state)) {
         continue;
       }
-      var before = captured(top);
-      if (before == null) {
-        return;
-      }
-      if (!crossesGround(meeting, top, before, at, state)) {
+      if (!crossesGround(meeting, top, at, state)) {
         continue;
       }
-      if (!pinsClearance(at, entry.getValue()) || !fittedCut(at, state, cell)) {
+      if (!borderCut(at, winner.base(), returning, state, cell)) {
         stop(
             at,
             TYPE,
@@ -620,10 +622,47 @@ final class RoadCheck {
     }
   }
 
+  /// A shared upper layer can still show the former walk until the other road restores it.
+  private RoadMeeting.Witness returnedGround(RoadMeeting meeting, Position at, Name winner) {
+    var witness = meeting.witnesses().get(at);
+    var road = problem.element().name();
+    return witness != null
+            && witness.retired()
+            && !winner.equals(witness.keeper())
+            && (road.equals(winner) || road.equals(witness.keeper()))
+            && dryGround(witness.original())
+        ? witness
+        : null;
+  }
+
+  /// A keeper can check its yielding restoration even after losing the column. The winner checks
+  /// the exact pin and the retiring predecessor independently, in either solve order.
+  private boolean borderCut(
+      Position at,
+      Position base,
+      RoadMeeting.Witness returning,
+      BlockState state,
+      LoweredCell cell) {
+    if (returning == null) {
+      return pinsClearance(at, base) && fittedCut(at, state, cell);
+    }
+    if (problem.element().name().equals(returning.keeper())) {
+      return keeperLeavesRoom(at, returning, base, false);
+    }
+    return foreignLeavesRoom(at, state, base);
+  }
+
   /// A rise can be hidden under old paving. Conversely, a stone bank formerly in air can have an
   /// isolated block above it. Only the same block in the saved column establishes that gap.
   private boolean crossesGround(
-      RoadMeeting meeting, Position top, BlockState before, Position above, BlockState state) {
+      RoadMeeting meeting, Position top, Position above, BlockState state) {
+    if (!dryGround(state)) {
+      return false;
+    }
+    var before = captured(top);
+    if (before == null) {
+      return false;
+    }
     var original = heldUnderPaving(meeting, top, before);
     if (original == null) {
       return dryGround(before);
@@ -634,15 +673,21 @@ final class RoadCheck {
     return dryGround(before) && !(air(original) && state.equals(meeting.savedSoil().apply(above)));
   }
 
-  /// A built bank can hide a rise or look like ground itself. Use the original only when the
-  /// indexed writer, the captured paving and its matching held claim all agree.
+  /// A built bank can hide a rise or look like ground itself. A peer may have already proposed the
+  /// replacement, leaving the keeper's indexed predecessor in the capture.
   private BlockState heldUnderPaving(RoadMeeting meeting, Position top, BlockState before) {
     var witness = meeting.witnesses().get(top);
+    if (witness == null || witness.retired()) {
+      return null;
+    }
+    var road = problem.element().name();
+    if (!road.equals(witness.keeper()) && handover.sharedPaving(top, before, witness)) {
+      return witness.original();
+    }
     var claim = claimAt(top);
-    if (witness == null
-        || witness.retired()
-        || !problem.element().name().equals(witness.writer())
-        || !before.equals(witness.target())
+    boolean installed = road.equals(witness.writer()) && before.equals(witness.target());
+    boolean pending = road.equals(witness.keeper()) && before.equals(witness.witnessed());
+    if (!(installed || pending)
         || claim == null
         || claim.holding() != Formation.Holding.HELD
         || !claim.original().equals(witness.original())

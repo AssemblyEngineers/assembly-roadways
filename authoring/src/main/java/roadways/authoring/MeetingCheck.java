@@ -751,12 +751,12 @@ final class MeetingCheck {
         && at.y() <= top(column).y();
   }
 
-  /// Only the strip's own finished top can be buried. A lost column belongs to the winner.
-  Map<Position, Position> borderTops() {
-    var tops = new LinkedHashMap<Position, Position>();
+  /// A keeper can return ground immediately above a peer's winning border.
+  Map<Position, Deck> borderTops() {
+    var tops = new LinkedHashMap<Position, Deck>();
     winners.forEach((column, winner) -> {
-      if (road.equals(winner.road()) && !winner.junction() && !needsClearance(winner)) {
-        tops.put(top(column), winner.base());
+      if (!winner.junction() && !needsClearance(winner)) {
+        tops.put(top(column), winner);
       }
     });
     return tops;

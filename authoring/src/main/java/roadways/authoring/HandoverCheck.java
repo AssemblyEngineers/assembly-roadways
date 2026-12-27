@@ -1104,6 +1104,14 @@ final class HandoverCheck {
         || name.equals(lower.transferredFrom()) && transfer(below, before, lower);
   }
 
+  /// A peer's current paint or a still indexed predecessor can hide the original ground.
+  boolean sharedPaving(Position at, BlockState before, RoadMeeting.Witness witness) {
+    var builder = problem.builders(List.of(at)).get(at);
+    return builder != null
+        && RoadLanes.bearing(before)
+        && provesBuilder(at, before, witness, builder);
+  }
+
   /// An indexed clear can leave no builder on air. Only its keeper may restore the original over
   /// the exact cleared state. A pending debt may have no current writer.
   private boolean priorClear(Position at, RoadMeeting.Witness witness, BlockState before) {
