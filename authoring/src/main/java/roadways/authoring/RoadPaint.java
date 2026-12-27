@@ -76,7 +76,10 @@ final class RoadPaint {
     while (index < path.size()) {
       Position current = path.get(index).at();
       if (band.contains(current)) {
-        samples.putIfAbsent(current, new Sample(offset, (int) (distance / BLOCK), null, null));
+        var first = samples.get(current);
+        if (first == null || first.elbow()) {
+          samples.put(current, new Sample(offset, (int) (distance / BLOCK), null, null));
+        }
       }
 
       if (index + 2 < path.size() && !corners.contains(path.get(index + 1).at())) {

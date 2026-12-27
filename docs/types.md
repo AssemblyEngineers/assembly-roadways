@@ -246,6 +246,12 @@ that marking on another offset touches the elbow but cannot touch that endpoint.
 Count corner contact as touching. Use the midpoint of the diagonal for the elbow's
 distance. Apply the usual pattern and crossing rules there too.
 
+For a solid line, two consecutive samples on adjacent offsets can still leave a
+gap of two or three steps at a taper. Join them with the fewest corner or face
+steps within the rectangle they span. Use only columns of the same strip on
+those two offsets. Prefer an available column at the written fraction, then the
+earlier station and then plan order. Leave other markings and crossings clear.
+
 Count one block per face step and 1.414213562373 blocks per diagonal. Take the whole
 part of the cumulative distance at each sample and divide it by `on + off`. Paint
 when the remainder is less than `on`. A three-on, three-off stripe at 45 degrees

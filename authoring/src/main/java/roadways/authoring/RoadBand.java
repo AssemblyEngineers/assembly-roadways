@@ -317,7 +317,7 @@ final class RoadBand {
       var section = sections[station];
       indexApproach(cell.at(), station, walk.size() - 1 - station);
       var strip = section.at(cell.across());
-      paint.offer(cell, section);
+      paint.offer(cell, section, station);
       if (Math.abs(cell.across()) <= section.half()) {
         kept.put(cell.at(), strip);
       } else {

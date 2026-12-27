@@ -3,6 +3,7 @@ package roadways.authoring;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -35,7 +36,7 @@ public final class RoadSurface {
   /// One block of a strip, marking or step, in the state the kit gives it.
   public record Cell(Position at, Name role, BlockState block) {}
 
-  private record Mark(Name paint, Rational at, long on, long off) {
+  record Mark(Name strip, Name paint, Rational at, long on, long off) {
     long offset(Strip strip) {
       return strip.offset() + across(at, strip.width());
     }
@@ -54,7 +55,7 @@ public final class RoadSurface {
   private final Position start;
   private final Name owner;
   private Map<Name, List<Mark>> marks;
-  private final Map<Position, Column> tapered = new HashMap<>();
+  private final Map<Position, Column> tapered = new LinkedHashMap<>();
 
   private RoadSurface(Element owner, RoadDeck deck, Position start) {
     this.deck = deck;
@@ -150,7 +151,9 @@ public final class RoadSurface {
     }
 
     Name paint = row.name(PAINT);
-    marks.computeIfAbsent(strip.name(), _ -> new ArrayList<>()).add(new Mark(paint, at, on, off));
+    marks
+        .computeIfAbsent(strip.name(), _ -> new ArrayList<>())
+        .add(new Mark(strip.name(), paint, at, on, off));
   }
 
   private static Refusal invalid(Element type, Position start, int row, Name field, String reason) {
@@ -173,6 +176,7 @@ public final class RoadSurface {
   private List<Cell> cells() {
     var cells = new ArrayList<Cell>();
     var samples = samples();
+    var connected = deck.tapered() ? connect(samples) : Map.<Position, Mark>of();
     for (Column column : deck.ownedColumns()) {
       Position at = column.at();
       Strip strip = column.strip();
@@ -181,7 +185,9 @@ public final class RoadSurface {
         cells.add(cell(place, strip.paint()));
       }
       var top = new Position(at.x(), at.y() + strip.up(), at.z());
-      cells.add(cell(top, visible(column, samples)));
+      var mark = deck.tapered() ? connected.get(plan(column)) : marking(column, samples);
+      Name paint = mark == null || deck.crossed(column) ? strip.paint() : mark.paint();
+      cells.add(cell(top, paint));
       column.step().ifPresent(step -> cells.add(cell(step, deck.stepRole())));
     }
     return List.copyOf(cells);
@@ -205,24 +211,54 @@ public final class RoadSurface {
         }
       }
     }
+    if (deck.tapered()) {
+      // Restored notches keep their base paint even when the clamped section matches a stripe.
+      for (Column original : deck.fullColumns()) {
+        var at = plan(original);
+        var column = tapered.get(at);
+        if (column != null && column.offset() != original.offset()) {
+          tapered.remove(at);
+        }
+      }
+    }
     return RoadPaint.measure(deck, offsets);
   }
 
-  /// The last active marking wins. Suppress crossings only after measuring the complete stripe.
-  private Name visible(Column column, Map<Position, RoadPaint.Sample> samples) {
-    Name role = column.strip().paint();
+  /// Gather the complete stripe before suppressing crossing paint and losing columns.
+  private Map<Position, Mark> connect(Map<Position, RoadPaint.Sample> samples) {
+    var painted = new LinkedHashMap<Position, Mark>();
+    var reserved = new LinkedHashSet<Position>();
+    for (var entry : tapered.entrySet()) {
+      var column = entry.getValue();
+      for (var mark : marks.get(column.strip().name())) {
+        if (mark.offset(column.strip()) == column.offset()) {
+          reserved.add(entry.getKey());
+        }
+      }
+      var mark = marking(column, samples);
+      if (mark != null) {
+        painted.put(entry.getKey(), mark);
+      }
+    }
+    RoadConnect.join(tapered, samples, painted, reserved);
+    return painted;
+  }
+
+  /// The last active marking wins.
+  private Mark marking(Column column, Map<Position, RoadPaint.Sample> samples) {
+    Mark winner = null;
     var sample = samples.get(plan(column));
-    if (sample == null || sample.offset() != column.offset() || deck.crossed(column)) {
-      return role;
+    if (sample == null || sample.offset() != column.offset()) {
+      return null;
     }
     for (Mark mark : marks.getOrDefault(column.strip().name(), List.of())) {
       if (column.offset() == mark.offset(column.strip())
           && mark.covers(sample.distance())
           && (!sample.elbow() || bridges(column, mark, sample, samples))) {
-        role = mark.paint();
+        winner = mark;
       }
     }
-    return role;
+    return winner;
   }
 
   private static Position plan(Column column) {

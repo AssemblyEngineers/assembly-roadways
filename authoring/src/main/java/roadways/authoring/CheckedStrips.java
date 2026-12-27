@@ -25,7 +25,7 @@ final class CheckedStrips {
   private static final Name ON = new Name("on");
   private static final Name OFF = new Name("off");
 
-  private record Span(RoadLanes.Strip strip, long width, List<Mark> marks) {
+  private record Span(Name name, RoadLanes.Strip strip, long width, List<Mark> marks) {
     int use() {
       return strip.use();
     }
@@ -103,7 +103,12 @@ final class CheckedStrips {
       }
       var strip = new RoadLanes.Strip(use, group, raise, record.name(PAINT).text(), step, null);
       var marks = markings.getOrDefault(record.name(new Name("name")), List.of());
-      spans.add(new Span(strip, record.has(WIDTH) ? record.integer(WIDTH) : remaining, marks));
+      spans.add(
+          new Span(
+              record.name(new Name("name")),
+              strip,
+              record.has(WIDTH) ? record.integer(WIDTH) : remaining,
+              marks));
       if (!strip.drive()) {
         group++;
       }
@@ -210,7 +215,11 @@ final class CheckedStrips {
   }
 
   /// Keep the ordered candidates until the offset walk gives the actual distance at this column.
-  record Section(long half, TreeMap<Long, RoadLanes.Strip> starts, Map<Long, List<Mark>> marks) {
+  record Section(
+      long half,
+      TreeMap<Long, RoadLanes.Strip> starts,
+      Map<Long, Name> names,
+      Map<Long, List<Mark>> marks) {
     RoadLanes.Strip at(long across) {
       long offset = Math.clamp(across, -half, half);
       return starts.floorEntry(offset).getValue();
@@ -225,6 +234,7 @@ final class CheckedStrips {
     }
 
     var starts = new TreeMap<Long, RoadLanes.Strip>();
+    var names = new LinkedHashMap<Long, Name>();
     var marks = new LinkedHashMap<Long, List<Mark>>();
     for (int i = 0; i < spans.size(); i++) {
       long start = boundaries[i];
@@ -234,12 +244,13 @@ final class CheckedStrips {
       }
       var span = spans.get(i);
       starts.put(start, span.strip());
+      names.put(start, span.name());
       for (var mark : span.marks()) {
         long offset = start + mark.offset(size);
         marks.computeIfAbsent(offset, _ -> new ArrayList<>()).add(mark);
       }
     }
-    return new Section(-boundaries[0], starts, marks);
+    return new Section(-boundaries[0], starts, names, marks);
   }
 
   /// Work from left to right so a mirrored pair shares one rounded position. A full-width boundary

@@ -207,6 +207,73 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         self.assertEqual({at for at, block in blocks.items()
                           if block == "minecraft:white_concrete"}, expected)
 
+    def test_taper_returning_stripe_prefers_regular_sample(self):
+        (self.site / "custom.ae").write_text("""
+road_type main {
+  strips = [{ name = run use = drive paint = asphalt }]
+  lines = [{ on_strip = run at = 1/2 paint = line }]
+}
+road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
+""")
+        self.road([[12, 65, 12], [48, 65, 48], [48, 65, 68], [25, 65, 68],
+                   [25, 65, 12]], 7, "main", name="west")
+        self.road([[25, 65, 12], [25, 65, 4]], 5, "narrow", name="east")
+        self.stale(["east", "west"])
+        blocks = {tuple(c["at"]): c["to"]["block"] for c in planned_cells(self.plan())}
+        self.assertEqual(blocks[25, 65, 26], "minecraft:white_concrete")
+
+    def test_taper_solid_stripe_connects_adjacent_offsets(self):
+        (self.site / "custom.ae").write_text("""
+road_type main {
+  strips = [{ name = run use = drive paint = asphalt }]
+  lines = [{ on_strip = run at = 3/4 paint = line }]
+}
+road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
+""")
+        self.road([[12, 65, 12], [27, 65, 27]], 7, "main", name="forward")
+        self.road([[27, 65, 27], [39, 65, 39]], 5, "narrow", name="east")
+        self.road([[80, 65, 80], [65, 65, 65]], 7, "main", name="reverse")
+        self.road([[65, 65, 65], [53, 65, 53]], 5, "narrow", name="west")
+        self.stale(["east", "forward", "reverse", "west"])
+        blocks = {tuple(c["at"]): c["to"]["block"] for c in planned_cells(self.plan())}
+        expected = set()
+        for start, direction in ((12, 1), (80, -1)):
+            expected.update((start + direction * (n - 1), 65, start + direction * (n + 2))
+                            for n in range(13))
+            expected.add((start + direction * 13, 65, start + direction * 15))
+            expected.add((start + direction * 12, 65, start + direction * 14))
+        self.assertEqual({at for at, block in blocks.items()
+                          if block == "minecraft:white_concrete"}, expected)
+
+    def test_taper_solid_stripe_widens_on_a_slant(self):
+        (self.site / "custom.ae").write_text("""
+road_type main {
+  strips = [{ name = run use = drive paint = asphalt }]
+  lines = [{ on_strip = run at = 3/5 paint = line }]
+}
+road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
+""")
+        for start, joint, end in (([12, 65, 12], [24, 65, 24], [39, 65, 39]),
+                                  ([12, 65, 18], [24, 65, 24], [48, 65, 36])):
+            self.road([start, joint], 5, "narrow", name="west")
+            self.road([joint, end], 7, "main", name="east")
+            self.stale(["east", "west"])
+            blocks = {tuple(c["at"]): c["to"]["block"] for c in planned_cells(self.plan())}
+            stripe = {(x, z) for (x, y, z), block in blocks.items()
+                      if block == "minecraft:white_concrete"}
+            self.assertIn((25, 25), stripe)
+            if start[2] == 12:
+                self.assertIn((26, 28), stripe)
+            else:
+                self.assertIn((27, 27), stripe)
+            pending = [(25, 25)]
+            while pending:
+                x, z = pending.pop()
+                stripe.remove((x, z))
+                pending.extend(p for p in stripe if max(abs(p[0] - x), abs(p[1] - z)) == 1
+                               and p not in pending)
+            self.assertFalse(stripe)
+
     def test_taper_moving_dash_and_fixed_neighbor_keep_their_own_phases(self):
         (self.site / "custom.ae").write_text("""
 road_type main {

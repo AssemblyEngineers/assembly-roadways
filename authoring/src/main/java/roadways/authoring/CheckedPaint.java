@@ -22,6 +22,8 @@ final class CheckedPaint {
   private final Map<Position, Long> sampled = new HashMap<>();
   private final Map<Position, Elbow> elbows = new LinkedHashMap<>();
   private final boolean tapered;
+  private final Map<Position, CheckedConnect.Site> sites = new HashMap<>();
+  private final Map<Position, CheckedConnect.Anchor> anchors = new LinkedHashMap<>();
 
   private record Elbow(Position first, Position last, long offset, int phase) {}
 
@@ -30,8 +32,12 @@ final class CheckedPaint {
   }
 
   /// Remember all candidate roles, including the earlier ones a later dash may expose.
-  void offer(Path.BandCell cell, CheckedStrips.Section section) {
+  void offer(Path.BandCell cell, CheckedStrips.Section section, int station) {
     var marks = section.marks().get(cell.across());
+    if (tapered && Math.abs(cell.across()) <= section.half()) {
+      var strip = section.names().get(section.starts().floorKey(cell.across()));
+      sites.put(cell.at(), new CheckedConnect.Site(station, cell.across(), strip, marks));
+    }
     if (marks != null) {
       candidates.put(cell.at(), marks);
       offsets.computeIfAbsent(cell.across(), _ -> new HashSet<>());
@@ -63,9 +69,13 @@ final class CheckedPaint {
         for (var mark : candidates.get(at)) {
           if (mark.active(elbow.phase()) && connects(at, elbow, mark)) {
             kept.put(at, kept.get(at).marked(mark.paint()));
+            anchors.put(at, new CheckedConnect.Anchor(mark, elbow.phase()));
           }
         }
       }
+    }
+    if (tapered) {
+      CheckedConnect.fill(sites, anchors, kept);
     }
   }
 
@@ -184,6 +194,9 @@ final class CheckedPaint {
       for (var mark : marks) {
         if (mark.active(phase)) {
           kept.put(at, strip.marked(mark.paint()));
+          if (tapered) {
+            anchors.put(at, new CheckedConnect.Anchor(mark, phase));
+          }
         }
       }
     }
