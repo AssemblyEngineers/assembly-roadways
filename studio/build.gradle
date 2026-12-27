@@ -20,21 +20,22 @@ tasks.test {
 def studio = rootProject.file(providers.gradleProperty('studioCheckout').getOrElse('../assembly-studio'))
 def lib = new File(studio, 'build/install/assembly-studio/lib')
 def host = files("$lib/assembly-studio.jar", "$lib/app.jar")
+def hostApi = fileTree(lib) { include 'studio-api*.jar' }
 def libraries = fileTree(lib) {
     include '*.jar'
     exclude 'assembly-studio.jar', 'app.jar', 'studio-api*.jar'
 }
 sourceSets { hostTest {} }
 dependencies {
-    hostTestImplementation rootProject.studioApi
     hostTestImplementation platform('org.junit:junit-bom:6.1.3')
     hostTestImplementation 'org.junit.jupiter:junit-jupiter'
     hostTestRuntimeOnly 'org.junit.platform:junit-platform-launcher'
-    hostTestCompileOnly host, libraries
-    hostTestRuntimeOnly host, libraries
+    // Compile and run against the installed API so a newer package cannot mask an old host.
+    hostTestCompileOnly host, hostApi, libraries
+    hostTestRuntimeOnly host, hostApi, libraries
 }
 def available = {
-    if (host.files.every { it.isFile() }) return true
+    if (host.files.every { it.isFile() } && hostApi.files.size() == 1) return true
     logger.lifecycle("Skipping Studio host checks. Run :installDist in the pinned Studio checkout and set -PstudioCheckout=path.")
     false
 }
@@ -70,10 +71,17 @@ tasks.register('studioDiscoveryTest', Test) {
     hostCheck(it)
     filter { includeTestsMatching '*DiscoveryTest' }
 }
+tasks.register('studioRejectionTest', Test) {
+    hostCheck(it)
+    filter { includeTestsMatching '*RejectionTest' }
+}
 tasks.register('studioHostTest', Test) {
     hostCheck(it)
     dependsOn 'gridFixture'
-    filter { excludeTestsMatching '*ScreenshotTest' }
+    filter {
+        excludeTestsMatching '*ScreenshotTest'
+        excludeTestsMatching '*RejectionTest'
+    }
 }
 tasks.register('studioScreenshots', Test) {
     hostCheck(it)

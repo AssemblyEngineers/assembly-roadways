@@ -30,7 +30,9 @@ class RoadHostTest {
   void ignoresConfinedAliasesToNonDesignFilesAndLinkedDirectories() throws Exception {
     try (var window = new RoadWindow(temporary, Theme.DARK)) {
       Files.writeString(window.site.resolve("README.txt"), "A note for the builder");
+      Files.writeString(window.site.resolve("notes"), "road_type ignored {}");
       Files.createSymbolicLink(window.site.resolve("alias.ae"), Path.of("README.txt"));
+      Files.createSymbolicLink(window.site.resolve("notes.ae"), Path.of("notes"));
       var district = Files.createDirectory(window.site.resolve("district"));
       Files.createSymbolicLink(district.resolve("again.ae"), Path.of(".."));
       Files.createSymbolicLink(district.resolve("sibling.ae"), Path.of("../README.txt"));

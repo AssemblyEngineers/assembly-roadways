@@ -58,9 +58,8 @@ final class RoadTypes implements Contributions.ElementPictures {
     return entries.stream().filter(entry -> entry.startsWith(child + "/")).toList();
   }
 
-  /// Studio 2.2.0 checks the file type before opening it. Only its specific refusal is evidence of
-  /// a non-regular entry. A zero limit bounds the read even for large files. Listing a regular file
-  /// can close another thread's handle (JDK-8392711).
+  /// Keep the zero-byte probe even with Studio 2.2.1's directory check for JDK-8392711. Only the
+  /// host's specific refusal is evidence of a non-regular entry.
   private static List<String> listDirectory(SiteFiles files, String path) throws Exception {
     try {
       files.readBytes(path, 0);

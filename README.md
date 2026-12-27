@@ -431,7 +431,7 @@ or `build`. The `assemble` task builds the component without a runtime. The buil
 | Repository | Packages |
 | --- | --- |
 | Assembly Engine | `extension-api:0.5.25`, `authoring-api:0.2.10` |
-| Assembly Studio | `studio-api:2.2.0`, `studio-testkit:2.2.0` (tests only) |
+| Assembly Studio | `studio-api:2.2.1`, `studio-testkit:2.2.1` (tests only) |
 | Earthworks | `earthworks-authoring:0.1.4`, `earthworks:0.1.4` (offline site) |
 | Urban Infrastructure | `urban-infrastructure:0.0.0-8c2e5650`, `urban-infrastructure-authoring:0.0.0-8c2e5650` |
 
@@ -481,7 +481,7 @@ checkout. Each build stages packages in its own checkout. The final build uses t
 repository. Earthworks 0.1.4 itself builds against authoring API 0.2.7 and Studio API 2.0.0.
 Stage these first from separate worktrees, then stage the current APIs for Roadways.
 Earthworks needs the older Studio testkit only for its own tests. Urban Infrastructure
-builds against Studio 2.1.0. Roadways uses Studio 2.2.0 for the street grid question.
+builds against Studio 2.1.0. Roadways requires Studio 2.2.1 for safe directory listing.
 
 ```sh
 set -e
@@ -493,7 +493,7 @@ stage_sources() {
   git -C "$sources/$1" checkout --detach "$2"
 }
 stage_sources assembly-engine f8a2aaee2e65e1613f35838e6cf8bea31e39b045
-stage_sources assembly-studio b6c818cc4692bb92b006a80e530fb9311e8fb680
+stage_sources assembly-studio 1c05f3892db32a3698f9d709aa205c7a11f6eab8
 stage_sources assembly-earthworks a0c3342b19a07b001dbb4b143f80ebf743af0b57
 stage_sources assembly-urban-infrastructure 8c2e5650276b5ef0b60d606572cf440ccc9c10e1
 git -C "$sources/assembly-engine" worktree add --detach "$sources/earthworks-engine" \
@@ -875,11 +875,11 @@ Use ordinary design files for local types. Studio can read links inside the site
 and gives locked definitions precedence, but its file API cannot identify every
 link or show the original path. Keep linked aliases out of the design folders.
 
-With Studio 2.2.0, Roadways checks each directory candidate with a zero-byte read
-before listing it. This avoids a JDK-8392711 double close that can interrupt a save.
-The catalog skips unreadable designs and directories when Studio gives an ambiguous
-read error. The check and listing are separate calls, so replacing a directory with
-a file between them can still trigger the bug.
+Studio 2.2.1 checks the file type before opening a directory to avoid a JDK-8392711
+double close that can interrupt a save. Roadways also checks each directory candidate
+with a zero-byte read before listing it. The catalog skips unreadable designs and
+directories when Studio gives an ambiguous read error. Replacing a directory with a
+file between Studio's own check and open can still trigger the bug.
 
 The Inspector shows the strips from left to right, the effective limits and the
 accepted road's length and stretches. The last solve stays labeled when the road
@@ -902,8 +902,8 @@ together and review the results.
 ## Check Studio
 
 Run the headless checks with `./gradlew --max-workers=4 :studio:check`. To test the
-installed host, build `:installDist` in the Studio 2.2.0 checkout at
-`b6c818cc4692bb92b006a80e530fb9311e8fb680`. The separate Studio installer pin
+installed host, build `:installDist` in the Studio 2.2.1 checkout at
+`1c05f3892db32a3698f9d709aa205c7a11f6eab8`. The separate Studio installer pin
 in `gradle/engine-runtime.json` supplies the Engine runtime. With that runtime
 and the dependencies above, run these checks from Roadways.
 
@@ -911,9 +911,17 @@ and the dependencies above, run these checks from Roadways.
 ./gradlew --max-workers=4 -PstudioCheckout=../assembly-studio :studio:studioDiscoveryTest :studio:studioHostTest :studio:studioScreenshots
 ```
 
-The tests open private copies of `fixtureSite` off screen. Inspect the three themes
-in `studio/build/screenshots`. The host tasks report a skip if the installed Studio
-jars are missing.
+The tests use the installed Studio API and open private copies of `fixtureSite` off
+screen. Inspect the three themes in `studio/build/screenshots`. The host tasks report
+a skip if the installed Studio jars are missing.
+
+To check that Studio 2.2.0 rejects Roadways before asking for consent, build
+`:installDist` in a separate Studio checkout at `b6c818cc4692bb92b006a80e530fb9311e8fb680`
+and point the rejection test at that checkout.
+
+```sh
+./gradlew --max-workers=4 -PstudioCheckout=../studio-22 :studio:studioRejectionTest
+```
 
 ## Manual sandbox gate
 

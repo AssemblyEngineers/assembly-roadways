@@ -1,13 +1,17 @@
 package org.assemblyengine.studio.workspace;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
+import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.List;
+import org.assemblyengine.studio.api.StudioModule;
 import org.assemblyengine.studio.theme.Theme;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -20,6 +24,7 @@ class RoadDiscoveryTest {
 
   @Test
   void loadsAllThreeModules() throws Exception {
+    assertEquals("2.2.1", StudioModule.API_VERSION);
     try (var window = new RoadWindow(temporary, Theme.DARK)) {
       var names = List.of("earthworks", "urban_infrastructure", "roadways");
       assertEquals(names, window.modules);
@@ -39,6 +44,31 @@ class RoadDiscoveryTest {
           actions, groups.getLast().commands().stream().map(command -> command.id()).toList());
       for (String action : actions)
         assertTrue(RoadWindow.edt(() -> window.view.siteActions().has(action)));
+    }
+  }
+
+  @Test
+  void refusesFileListingsAndKeepsConfinedReadsWorking() throws Exception {
+    assertEquals("2.2.1", StudioModule.API_VERSION);
+    try (var window = new RoadWindow(temporary, Theme.DARK)) {
+      var files =
+          RoadWindow.edt(
+              () -> window.view.extensionSession().loadedModules().getLast().context().siteFiles());
+      var district = Files.createDirectory(window.site.resolve("district"));
+      Files.writeString(district.resolve("notes.txt"), "Builder notes");
+      Files.writeString(district.resolve("empty"), "");
+      Files.createSymbolicLink(district.resolve("alias"), Path.of("notes.txt"));
+      Files.createSymbolicLink(district.resolve("outside"), Path.of("../.."));
+
+      var entries = files.list("district");
+      assertEquals(List.of("district/alias", "district/empty", "district/notes.txt"), entries);
+      for (String entry : entries) {
+        assertThrows(NotDirectoryException.class, () -> files.list(entry));
+      }
+      assertThrows(IllegalArgumentException.class, () -> files.list("district/outside"));
+      assertFalse(files.list("").isEmpty());
+      assertEquals("Builder notes", files.readText("district/alias"));
+      assertEquals(0, files.readBytes("district/empty", 0).length);
     }
   }
 }

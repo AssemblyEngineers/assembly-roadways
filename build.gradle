@@ -82,8 +82,8 @@ apply from: 'gradle/java-quality.gradle'
 
 ext.extensionApi = 'org.assemblyengine:extension-api:0.5.25'
 ext.authoringApi = 'org.assemblyengine:authoring-api:0.2.10'
-ext.studioApi = 'org.assemblyengine:studio-api:2.2.0'
-ext.studioTestkit = 'org.assemblyengine:studio-testkit:2.2.0'
+ext.studioApi = 'org.assemblyengine:studio-api:2.2.1'
+ext.studioTestkit = 'org.assemblyengine:studio-testkit:2.2.1'
 ext.earthworksAuthoring = "org.assemblyengine:earthworks-authoring:${pin.earthworks}"
 ext.infrastructureVersion = stageInfrastructure ? "0.0.0-${pin.urbanInfrastructure.take(8)}" : pin.urbanInfrastructure
 ext.infrastructure = "org.assemblyengine:urban-infrastructure:$infrastructureVersion"
