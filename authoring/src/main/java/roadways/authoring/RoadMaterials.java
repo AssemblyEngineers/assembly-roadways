@@ -8,6 +8,8 @@ import org.assemblyengine.extension.api.space.BlockState;
 /// Known vanilla materials with different behavior under a lane and in water. Unfamiliar blocks
 /// retain their declared use. A block can hold water up without providing a walking surface.
 final class RoadMaterials {
+  static final String PINK_PETALS = "minecraft:pink_petals";
+
   private static final Set<String> CROPS =
       Set.of(
           "wheat",
@@ -141,7 +143,7 @@ final class RoadMaterials {
           "minecraft:lily_of_the_valley",
           "minecraft:torchflower" ->
           simplePlant(plant);
-      case "minecraft:pink_petals" -> petals(plant);
+      case PINK_PETALS -> petals(plant);
       default -> false;
     };
   }
@@ -149,7 +151,7 @@ final class RoadMaterials {
   /// A patch of petals occupies one cell. Its direction and flower count are both part of the guard
   /// and must describe a complete state.
   static boolean petals(BlockState plant) {
-    return plant.block().equals("minecraft:pink_petals")
+    return plant.block().equals(PINK_PETALS)
         && plant.properties().size() == 2
         && switch (plant.property("facing", "")) {
           case "north", "east", "south", "west" -> true;

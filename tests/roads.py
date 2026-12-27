@@ -3000,6 +3000,83 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         }
         put(original, at, "pink_petals", facing="west", flower_amount="3")
 
+    def lane_over_petals(self):
+        original = self.capture()
+        registry = terrain.registry()
+        self.place_petals(registry, original, (36, 65, 35))
+        self.registry, self.snapshot = save_capture(self.site, registry, original)
+        self.road([[16, 64, 40], [44, 64, 40]], 13)
+        self.solve()
+        self.build(self.plan())
+        self.solve()
+        self.settled(["lane"])
+        return original
+
+    def test_raising_and_lowering_a_sidewalk_keeps_petals_and_soil(self):
+        original = self.lane_over_petals()
+        plant, soil = (36, 65, 35), (36, 64, 35)
+        petals = ("minecraft:pink_petals", {"facing": "west", "flower_amount": "3"})
+        ground = read(original, soil)
+        held = {plant: (0, petals), soil: (0, (ground["block"], ground["properties"]))}
+        air = ("minecraft:air", {})
+        walk = ("minecraft:smooth_stone", {})
+        lane = ("minecraft:gray_concrete", {})
+        cells, claims = handover(self.payloads("lane")[0])
+        self.assertEqual(cells[plant], (1, air, air))
+        self.assertEqual({at: claims[at] for at in held}, held)
+        self.check_petal_withdrawal(original)
+
+        for _ in range(2):
+            for kind, upper, lower in (
+                    ("std_street", (0, air, walk), (0, lane, walk)),
+                    ("std_lane", (1, walk, air), (0, walk, lane))):
+                self.road([[16, 64, 40], [44, 64, 40]], 13, kind)
+                self.solve()
+                cells, claims = handover(self.payloads("lane")[0])
+                self.assertEqual(cells[plant], upper)
+                self.assertEqual(cells[soil], lower)
+                self.assertEqual({at: claims[at] for at in held}, held)
+                self.build(self.plan())
+                self.solve()
+                self.settled(["lane"])
+                cells, claims = handover(self.payloads("lane")[0])
+                self.assertEqual(cells[plant], (upper[0], upper[2], upper[2]))
+                self.assertEqual(cells[soil], (0, lower[2], lower[2]))
+                self.assertEqual({at: claims[at] for at in held}, held)
+                self.check_petal_withdrawal(original)
+
+    def check_petal_withdrawal(self, original):
+        """Withdraw on a copy of the applied site so the next edit keeps the same receipts."""
+        site, snapshot = self.site, self.snapshot
+        with tempfile.TemporaryDirectory(prefix="roadways-petals-") as folder:
+            self.site = Path(folder).resolve()
+            try:
+                shutil.copytree(site, self.site, dirs_exist_ok=True)
+                self.road([], extra="remove = yes")
+                self.solve()
+                self.build(self.plan())
+                self.assertEqual(self.capture()["chunks"], original["chunks"])
+            finally:
+                self.site, self.snapshot = site, snapshot
+
+    def test_raising_a_sidewalk_over_petals_needs_its_live_paving_and_clear(self):
+        self.lane_over_petals()
+        self.road([[16, 64, 40], [44, 64, 40]], 13, "std_street")
+        guard = self.site / "guard.ae"
+        guard.write_text("protection lawn { box = { min = [36,65,35] max = [36,65,35] } }\n")
+        self.assertIn("protection", self.solve(stop=True))
+        guard.unlink()
+
+        snapshot = self.snapshot
+        edited = self.capture()
+        put(edited, (36, 65, 35), "oak_planks")
+        self.save(edited)
+        self.assertIn("minecraft:oak_planks", self.solve(stop=True))
+        self.snapshot = snapshot
+        (self.site / "index").rename(self.site / "unavailable")
+        (self.site / "receipts").rename(self.site / "old_receipts")
+        self.assertIn("builder evidence", self.solve(stop=True))
+
     def planted_rise(self, petals=False):
         """Build a level lane, then raise it into the plant it cleared."""
         registry = terrain.registry()

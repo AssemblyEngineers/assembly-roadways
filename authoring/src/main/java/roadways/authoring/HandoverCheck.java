@@ -490,6 +490,10 @@ final class HandoverCheck {
         || witness.holdsPetals(road, lower, acceptedClears.get(at), ground)
             && solidPlacement(below)
             && heldClaim(below, lower)
+        || witness.retiresPetalPaving(road, lower, ground)
+            && indexedBase(at, witness)
+            && indexedPlacement(below, lower)
+            && heldClaim(below, lower)
         || restoredPetals(at, witness, below, lower);
   }
 
@@ -928,8 +932,8 @@ final class HandoverCheck {
         && RoadCheck.air(captured(at));
   }
 
-  /// Only the vacant, held half of the same plant may receive a new upper layer. The lower deck
-  /// must be present in this proposal and still indexed in the capture, even when its paint stays.
+  /// Only a vacant, held plant clear may receive a new upper layer. The lower deck must be present
+  /// in this proposal and still indexed in the capture, even when its paint stays.
   private boolean coversUpperClear(Position at, BlockState before, RoadMeeting.Witness upper) {
     if (!heldClear(upper, before, false) || !solidPlacement(at) || !heldByKeeper(at, upper)) {
       return false;
@@ -944,6 +948,17 @@ final class HandoverCheck {
         || !upper.keeper().equals(lower.keeper())
         || !solidPlacement(below)) {
       return false;
+    }
+    return coversOverPlacement(at, upper, below, lower);
+  }
+
+  /// A complete petal patch needs the keeper's exact accepted guard and dry paving at both levels.
+  private boolean coversOverPlacement(
+      Position at, RoadMeeting.Witness upper, Position below, RoadMeeting.Witness lower) {
+    if (RoadMaterials.PINK_PETALS.equals(upper.original().block())) {
+      return upper.coversPetals(road, lower, acceptedClears.get(at), ground)
+          && RoadCheck.waterLevel(cells.get(at).state()) == null
+          && indexedPlacement(below, lower);
     }
     boolean paired =
         upper.writer().equals(lower.writer()) && plantPair(upper.original(), lower.original());

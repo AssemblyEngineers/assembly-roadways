@@ -123,18 +123,41 @@ record RoadMeeting(
 
     /// Repeated solves keep a complete patch over the same keeper's paving and exact saved soil.
     boolean holdsPetals(Name road, Witness lower, BlockState guard, NaturalGround ground) {
+      return RoadCheck.air(target)
+          && matchesClearGuard(guard)
+          && ownsPetalColumn(road, lower, ground);
+    }
+
+    /// The keeper must have written both layers directly. The patch and original soil must still
+    /// agree.
+    private boolean ownsPetalColumn(Name road, Witness lower, NaturalGround ground) {
       return RoadMaterials.petals(original)
           && road.equals(keeper)
           && road.equals(writer)
           && direct()
-          && RoadCheck.air(target)
-          && matchesClearGuard(guard)
           && lower != null
           && !lower.retired()
           && road.equals(lower.keeper())
           && road.equals(lower.writer())
           && lower.direct()
           && RoadMaterials.rootedPlant(ground, original, lower.original());
+    }
+
+    /// A raised layer can consume this clear only over the same keeper's continuing dry paving.
+    boolean coversPetals(Name road, Witness lower, BlockState guard, NaturalGround ground) {
+      return !retired && holdsPetals(road, lower, guard, ground) && dryPaving(lower.target());
+    }
+
+    /// On descent the keeper retires its own upper paving while retaining the patch over the base.
+    boolean retiresPetalPaving(Name road, Witness lower, NaturalGround ground) {
+      return retired
+          && ownsPetalColumn(road, lower, ground)
+          && dryPaving(target)
+          && dryPaving(lower.target());
+    }
+
+    private static boolean dryPaving(BlockState state) {
+      return RoadMaterials.bearsLane(state) && RoadCheck.waterLevel(state) == null;
     }
 
     /// A newly applied withdrawal returned the patch over its own original soil. Both saved writes

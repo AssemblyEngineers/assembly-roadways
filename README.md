@@ -448,6 +448,11 @@ still match the saved block and the ownership index. On the way down, the keeper
 checks the returned soil against the saved column and clears its own paving while
 keeping the plant for a later withdrawal. Keep the receipts and index through both edits.
 
+A raised sidewalk can also cover cleared pink petals while the same road keeps the
+paving below. The solver checks the saved clear, the original soil and the indexed
+lower block. Lowering the sidewalk clears the upper block again. Withdrawing either
+layout returns the original soil and the patch with its saved direction and flower count.
+
 A width change can return the plant and the soil under it to
 the fitted earthwork. If the earthwork cuts away that soil, the next solve can stop
 with "The restoration of minecraft:grass would be unsupported" at the old edge.

@@ -228,6 +228,13 @@ final class RoadChanges {
     if (upper.holdsPetals(name, lower, history.acceptedClears().get(at), ground)) {
       return true;
     }
+    if (upper.retiresPetalPaving(name, lower, ground)) {
+      return built.contains(at)
+          && built.contains(below)
+          && upper.target().equals(history.captured(at))
+          && lower.target().equals(history.captured(below))
+          && RoadCheck.waterLevel(targets.get(below)) == null;
+    }
     return upper.restoredPetalsBy(name, lower, history.plants().returnedPetals().get(at), ground)
         && built.contains(at)
         && upper.original().equals(history.captured(at))
@@ -668,19 +675,44 @@ final class RoadChanges {
     if (lower != null && lower.retired()) {
       return own.contains(below) && restoresPlantSoil(at, witness, below, lower);
     }
-    if (witness.original().property("half", "").equals("lower")) {
-      var above = new Position(at.x(), at.y() + 1, at.z());
-      var clear = writes.get(above);
-      if (clear == null
-          || clear.action() != 1
-          || !clear.predecessor().equals(AIR)
-          || own.contains(above)
-          || builders.containsKey(above)) {
-        return false;
-      }
+    if (RoadMaterials.PINK_PETALS.equals(witness.original().block())) {
+      return (builder == null || name.equals(builder.element()))
+          && coversPetals(at, witness, below, lower);
     }
-    return handover.coversPlantClear(
-        at, below, writes.get(below), builder == null ? name : builder.element());
+    return keepsOtherHalf(at, witness, own, builders)
+        && handover.coversPlantClear(
+            at, below, writes.get(below), builder == null ? name : builder.element());
+  }
+
+  /// Covering the bottom of a pair still requires a guarded, vacant upper half.
+  private boolean keepsOtherHalf(
+      Position at,
+      RoadMeeting.Witness witness,
+      Set<Position> own,
+      Map<Position, Builder> builders) {
+    if (!witness.original().property("half", "").equals("lower")) {
+      return true;
+    }
+    var above = new Position(at.x(), at.y() + 1, at.z());
+    var clear = writes.get(above);
+    return clear != null
+        && clear.action() == 1
+        && clear.predecessor().equals(AIR)
+        && !own.contains(above)
+        && !builders.containsKey(above);
+  }
+
+  /// The former clear has no builder. Both new layers must belong to this road, and the indexed
+  /// lower predecessor must match the accepted placement even if it will be repainted.
+  private boolean coversPetals(
+      Position at, RoadMeeting.Witness upper, Position below, RoadMeeting.Witness lower) {
+    return kind.equals("road")
+        && handover.winsBoth(at, below)
+        && upper.coversPetals(name, lower, history.acceptedClears().get(at), ground)
+        && dryPlacement(at)
+        && dryPlacement(below)
+        && lower.target().equals(writes.get(below).predecessor())
+        && handover.verifies(below, name, lower.target());
   }
 
   /// A rising deck can occupy a saved plant clear as the keeper gives back its soil. The exact

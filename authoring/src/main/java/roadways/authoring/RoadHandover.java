@@ -737,10 +737,15 @@ final class RoadHandover {
             && before.equals(transfer.state());
   }
 
+  /// Both layers must belong to the road submitting this edit.
+  boolean winsBoth(Position at, Position below) {
+    return road.equals(coverage.get(at)) && road.equals(coverage.get(below));
+  }
+
   /// A solid upper layer can replace an earlier paired clear only while the same deck continues
   /// below. The builder must verify the exact lower block still standing, even for an adoption.
   boolean coversPlantClear(Position at, Position below, RoadWriter.Write base, Name builder) {
-    if (!road.equals(coverage.get(at)) || !road.equals(coverage.get(below))) {
+    if (!winsBoth(at, below)) {
       return false;
     }
     var upper = witnesses.get(at);

@@ -5820,14 +5820,18 @@ class RoadCheckTest {
   /// The lower paint is unchanged. Its builder must still be checked, although the upper layer is
   /// the only changed cell in this column.
   private Position raisedOverPlant() {
+    var top = new BlockState("minecraft:tall_grass", Map.of("half", "upper"));
+    var base = new BlockState("minecraft:tall_grass", Map.of("half", "lower"));
+    return raisedOverClear(top, base);
+  }
+
+  private Position raisedOverClear(BlockState top, BlockState base) {
     report("road");
     strips = List.of(strip("lane", 0, 0, 1));
     for (var at : cornersAlongLine()) {
       parts.put(above(at, 1), PAVING);
     }
     var upper = above(MIDDLE, 1);
-    var top = new BlockState("minecraft:tall_grass", Map.of("half", "upper"));
-    var base = new BlockState("minecraft:tall_grass", Map.of("half", "lower"));
     var road = new Name("road");
     capture.put(MIDDLE, PAVING.content());
     witnesses.put(
@@ -5995,6 +5999,79 @@ class RoadCheckTest {
   }
 
   @Test
+  void aRaisedWalkNeedsTheExactPetalClearAndItsIndexedPaving() {
+    var petals =
+        new BlockState("minecraft:pink_petals", Map.of("facing", "west", "flower_amount", "3"));
+    var upper = raisedOverClear(petals, block("grass_block"));
+    own = Set.of(MIDDLE);
+    stopped("Cannot verify", upper, "line");
+    for (var edited :
+        List.of(
+            new BlockState("minecraft:pink_petals", Map.of("facing", "east", "flower_amount", "3")),
+            new BlockState(
+                "minecraft:pink_petals", Map.of("facing", "west", "flower_amount", "2")))) {
+      acceptedClears.put(upper, edited);
+      stopped("Cannot verify", upper, "line");
+    }
+    acceptedClears.put(upper, petals);
+    passes();
+
+    own = Set.of();
+    stopped("Cannot verify", upper, "line");
+    builders.put(MIDDLE, new Builder(new Name("house"), false));
+    stopped("Cannot verify", upper, "line");
+    builders.put(MIDDLE, new Builder(targetName, false));
+    passes();
+    builders.put(upper, new Builder(targetName, false));
+    stopped("built by road", upper, "line");
+    builders.clear();
+    own = Set.of(MIDDLE);
+    capture.put(MIDDLE, WALL);
+    stopped("Cannot verify", MIDDLE, "line");
+  }
+
+  @Test
+  void aPetalClearCannotRelyOnIncompletePropertiesOrAChangedWriter() {
+    var petals =
+        new BlockState("minecraft:pink_petals", Map.of("facing", "west", "flower_amount", "3"));
+    var soil = block("grass_block");
+    var upper = raisedOverClear(petals, soil);
+    own = Set.of(MIDDLE);
+    acceptedClears.put(upper, AIR);
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(
+            targetName, targetName, petals, AIR, AIR, null, null, null, null, false));
+    passes();
+
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            targetName,
+            new Name("street"),
+            soil,
+            PAVING.content(),
+            soil,
+            null,
+            null,
+            null,
+            null,
+            false));
+    stopped("Cannot verify", upper, "line");
+    witnesses.put(MIDDLE, held("road", "road", PAVING.content(), false));
+    var incomplete = new BlockState("minecraft:pink_petals", Map.of("facing", "west"));
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(
+            targetName, targetName, incomplete, AIR, AIR, null, null, null, null, false));
+    claims =
+        List.of(
+            claim(MIDDLE, block("dirt"), Formation.Holding.HELD),
+            claim(upper, incomplete, Formation.Holding.HELD));
+    stopped("Cannot verify", upper, "line");
+  }
+
+  @Test
   void aRaisedDeckCanCoverItsPairedClearWithAnIndexedBase() {
     var upper = raisedOverPlant();
     own = Set.of(MIDDLE);
@@ -6156,6 +6233,47 @@ class RoadCheckTest {
     passes();
     acceptedClears.clear();
     stopped("Cannot verify", MIDDLE, "line");
+  }
+
+  @Test
+  void loweringAPetalWalkRequiresBothLiveLayersAndTheExactClearGuard() {
+    report("road");
+    var upper = above(MIDDLE, 1);
+    var petals =
+        new BlockState("minecraft:pink_petals", Map.of("facing", "west", "flower_amount", "3"));
+    var soil = block("grass_block");
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(
+            targetName, targetName, petals, WALL, AIR, null, null, null, null, true));
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            targetName, targetName, soil, PAVING.content(), soil, null, null, null, null, false));
+    capture.put(upper, WALL);
+    capture.put(MIDDLE, PAVING.content());
+    clears.add(new Form.Clear(new Box(upper, upper)));
+    claims =
+        List.of(
+            claim(upper, petals, Formation.Holding.HELD),
+            claim(MIDDLE, soil, Formation.Holding.HELD));
+    own = Set.of(upper, MIDDLE);
+    stopped("recorded original", upper, "line");
+    guardedClears.put(upper, PAVING.content());
+    stopped("recorded original", upper, "line");
+    guardedClears.put(upper, WALL);
+    passes();
+
+    own = Set.of(upper);
+    stopped("recorded original", upper, "line");
+    own = Set.of(MIDDLE);
+    stopped("recorded original", upper, "line");
+    own = Set.of(upper, MIDDLE);
+    claims =
+        List.of(
+            claim(upper, petals, Formation.Holding.HELD),
+            claim(MIDDLE, soil, Formation.Holding.OWED));
+    stopped("recorded original", upper, "line");
   }
 
   @Test
