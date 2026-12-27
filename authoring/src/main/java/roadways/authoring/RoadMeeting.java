@@ -159,6 +159,16 @@ record RoadMeeting(
       return RoadMaterials.bearsLane(state) && RoadCheck.waterLevel(state) == null;
     }
 
+    /// A pending placement must still belong to its keeper and carry its own exact guard.
+    boolean pendingPavingBy(Name road, BlockState guard) {
+      return !retired
+          && road.equals(keeper)
+          && road.equals(writer)
+          && direct()
+          && dryPaving(target)
+          && witnessed.equals(guard);
+    }
+
     /// A newly applied withdrawal returned the patch over its own original soil. Both saved writes
     /// must still describe that restoration, with the clear and former paving as predecessors.
     boolean restoredPetalsBy(Name road, Witness lower, BlockState restored, NaturalGround ground) {

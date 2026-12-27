@@ -47,9 +47,17 @@ final class RoadEvidence {
   record PlantHistory(
       boolean withdrawn,
       Map<Position, BlockState> guards,
-      Map<Position, BlockState> returnedPetals) {
+      Map<Position, BlockState> returnedPetals,
+      Map<Position, BlockState> placementGuards) {
     PlantHistory(boolean withdrawn, Map<Position, BlockState> guards) {
       this(withdrawn, guards, Map.of());
+    }
+
+    PlantHistory(
+        boolean withdrawn,
+        Map<Position, BlockState> guards,
+        Map<Position, BlockState> returnedPetals) {
+      this(withdrawn, guards, returnedPetals, Map.of());
     }
 
     static PlantHistory of(SavedParticipant prior, Map<Position, Restoration> restorations) {
@@ -57,7 +65,62 @@ final class RoadEvidence {
         return new PlantHistory(false, Map.of());
       }
       return new PlantHistory(
-          prior.removed(), plantGuards(prior.cells()), returnedPetals(restorations));
+          prior.removed(),
+          plantGuards(prior.cells()),
+          returnedPetals(restorations),
+          placementGuards(prior));
+    }
+
+    /// An accepted raise has two held placements. The new upper guard is air, so it no longer
+    /// appears among the clear guards. Keep the exact predecessors from the verified detail.
+    private static Map<Position, BlockState> placementGuards(SavedParticipant prior) {
+      if (prior.removed() || prior.junction()) {
+        return Map.of();
+      }
+      var candidates = new HashSet<Position>();
+      for (var claim : prior.claims()) {
+        if (claim.holding() == 0 && RoadMaterials.growsOnSoil(claim.original())) {
+          var at = claim.at();
+          candidates.add(at);
+          candidates.add(new Position(at.x(), at.y() - 1, at.z()));
+        }
+      }
+      if (candidates.isEmpty()) {
+        return Map.of();
+      }
+
+      var held = new HashSet<Position>();
+      for (var claim : prior.claims()) {
+        if (claim.holding() == 0 && candidates.contains(claim.at())) {
+          held.add(claim.at());
+        }
+      }
+      var result = new LinkedHashMap<Position, BlockState>();
+      for (var cell : prior.cells()) {
+        if (cell.action() == 0 && held.contains(cell.at())) {
+          result.put(cell.at(), cell.predecessor());
+        }
+      }
+      return result;
+    }
+
+    /// Match both accepted guards to their ground witnesses. The caller must still check the new
+    /// placements, the live lower builder and the vacancy of the upper cell.
+    boolean pendingRaise(
+        Name road,
+        Position at,
+        RoadMeeting.Witness upper,
+        Position below,
+        RoadMeeting.Witness lower,
+        NaturalGround ground) {
+      return !withdrawn
+          && upper.pendingPavingBy(road, placementGuards.get(at))
+          && upper.witnessed().equals(new BlockState("minecraft:air", Map.of()))
+          && lower != null
+          && lower.pendingPavingBy(road, placementGuards.get(below))
+          && RoadMaterials.bearsLane(lower.witnessed())
+          && RoadCheck.waterLevel(lower.witnessed()) == null
+          && RoadMaterials.rootedPlant(ground, upper.original(), lower.original());
     }
 
     /// A giving-back claim and its guarded restoration must describe the same complete patch.

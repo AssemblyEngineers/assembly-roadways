@@ -690,7 +690,8 @@ final class RoadChanges {
     return write.action() == 0
         && write.predecessor().equals(AIR)
         && witness != null
-        && witness.target().equals(AIR)
+        && (witness.target().equals(AIR)
+            || witness.witnessed().equals(AIR) && RoadMaterials.growsOnSoil(witness.original()))
         && !witness.original().equals(AIR);
   }
 
@@ -708,6 +709,9 @@ final class RoadChanges {
     }
     var witness = handover.witnesses().get(at);
     var lower = handover.witnesses().get(below);
+    if (!witness.target().equals(AIR)) {
+      return repeatsRaise(at, witness, below, lower, builder);
+    }
     if (lower != null && lower.retired()) {
       return own.contains(below) && restoresPlantSoil(at, witness, below, lower);
     }
@@ -719,6 +723,25 @@ final class RoadChanges {
     return keepsOtherHalf(at, witness, own, builders)
         && handover.coversPlantClear(
             at, below, writes.get(below), builder == null ? name : builder.element());
+  }
+
+  /// The previous proposal already paved the clear. Reuse its guard only for the same two writes
+  /// over the exact lower predecessor still indexed to this road.
+  private boolean repeatsRaise(
+      Position at,
+      RoadMeeting.Witness upper,
+      Position below,
+      RoadMeeting.Witness lower,
+      Builder builder) {
+    return kind.equals("road")
+        && (builder == null || name.equals(builder.element()))
+        && handover.winsBoth(at, below)
+        && history.plants().pendingRaise(name, at, upper, below, lower, ground)
+        && upper.target().equals(writes.get(at).target())
+        && dryPlacement(below)
+        && lower.target().equals(writes.get(below).target())
+        && lower.witnessed().equals(writes.get(below).predecessor())
+        && handover.verifies(below, name, lower.witnessed());
   }
 
   /// Covering the bottom of a pair still requires a guarded, vacant upper half.

@@ -492,13 +492,14 @@ still match the saved block and the ownership index. On the way down, the keeper
 checks the returned soil against the saved column and clears its own paving while
 keeping the plant for a later withdrawal. Keep the receipts and index through both edits.
 
-A raised sidewalk can also cover cleared pink petals while the same road keeps the
-paving below. The solver checks the saved clear, the original soil and the indexed
-lower block. Lowering the sidewalk clears the upper block again. Withdrawing either
-layout returns the original soil and the patch with its saved direction and flower count.
-After accepting a raised sidewalk over a cleared plant, review and apply that plan
-and recapture the site before solving again. Repeating the solve on the old capture
-can stop at the air above the paving for lack of builder evidence.
+A raised sidewalk can also cover cleared grass, flowers or pink petals while the same
+road keeps the paving below. You can solve the same raise again before applying it.
+The solver checks both saved guards, the original plant and soil, and the indexed
+lower block. It needs vacant air above that exact paving and the same two placements.
+If a block changes, the builder is missing or another road takes over, the solve can
+stop. Keep the receipts and ownership index with the saved road.
+Lowering the sidewalk clears the upper block again. Withdrawing either layout returns
+the original soil and plant, including the saved direction and flower count of pink petals.
 
 A width change or a shared curb can return a plant and the soil under it to
 the fitted earthwork. If the earthwork cuts away that soil, the next solve can stop

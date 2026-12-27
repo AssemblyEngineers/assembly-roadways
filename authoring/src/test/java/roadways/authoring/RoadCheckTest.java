@@ -6175,6 +6175,92 @@ class RoadCheckTest {
   }
 
   @Test
+  void aPendingRaiseNeedsBothAcceptedGuardsAndTheExactLowerPaving() {
+    var upper = pendingRaise();
+    passes();
+    for (var partial :
+        List.of(Map.of(upper, AIR), Map.of(MIDDLE, WALL), Map.of(upper, AIR, MIDDLE, AIR))) {
+      plants = new RoadEvidence.PlantHistory(false, Map.of(), Map.of(), partial);
+      stopped("Cannot verify", upper, "line");
+    }
+    plants =
+        new RoadEvidence.PlantHistory(false, Map.of(), Map.of(), Map.of(upper, AIR, MIDDLE, WALL));
+    capture.put(MIDDLE, PAVING.content());
+    stopped("Cannot verify", upper, "line");
+    capture.put(MIDDLE, WALL);
+    parts.put(upper, part(SpatialClass.SURFACE, "paving", WALL));
+    stopped("Cannot verify", upper, "line");
+  }
+
+  @Test
+  void aPendingRaiseNeedsItsOwnLiveBaseAndAnUnclaimedUpperCell() {
+    var upper = pendingRaise();
+    var base = PAVING.content();
+    capture.put(MIDDLE, base);
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            targetName,
+            targetName,
+            block("grass_block"),
+            base,
+            base,
+            null,
+            null,
+            null,
+            null,
+            false));
+    plants =
+        new RoadEvidence.PlantHistory(false, Map.of(), Map.of(), Map.of(upper, AIR, MIDDLE, base));
+    own = Set.of();
+    stopped("Cannot verify", upper, "line");
+    builders.put(MIDDLE, new Builder(new Name("other"), false));
+    stopped("Cannot verify", upper, "line");
+    builders.put(MIDDLE, new Builder(targetName, false));
+    passes();
+    builders.put(upper, new Builder(targetName, false));
+    stopped("built by road", upper, "line");
+    builders.clear();
+    own = Set.of(MIDDLE, upper);
+    stopped("Cannot verify", upper, "line");
+    own = Set.of(MIDDLE);
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            targetName,
+            new Name("other"),
+            block("grass_block"),
+            base,
+            base,
+            null,
+            null,
+            null,
+            null,
+            false));
+    stopped("Cannot verify", upper, "line");
+  }
+
+  /// The pending sidewalk repaints the indexed base and covers a vacant clear in the same edit.
+  private Position pendingRaise() {
+    var plant = block("short_grass");
+    var soil = block("grass_block");
+    var upper = raisedOverClear(plant, soil);
+    capture.put(MIDDLE, WALL);
+    own = Set.of(MIDDLE);
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(
+            targetName, targetName, plant, PAVING.content(), AIR, null, null, null, null, false));
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            targetName, targetName, soil, PAVING.content(), WALL, null, null, null, null, false));
+    plants =
+        new RoadEvidence.PlantHistory(false, Map.of(), Map.of(), Map.of(upper, AIR, MIDDLE, WALL));
+    return upper;
+  }
+
+  @Test
   void aRaisedWalkNeedsTheExactPetalClearAndItsIndexedPaving() {
     var petals =
         new BlockState("minecraft:pink_petals", Map.of("facing", "west", "flower_amount", "3"));

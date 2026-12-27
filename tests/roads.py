@@ -3475,10 +3475,18 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         }
         put(original, at, "pink_petals", facing="west", flower_amount="3")
 
-    def lane_over_petals(self):
+    def lane_over_plant(self, petals=True):
         original = self.capture()
         registry = terrain.registry()
-        self.place_petals(registry, original, (36, 65, 35))
+        if petals:
+            self.place_petals(registry, original, (36, 65, 35))
+        else:
+            registry["blocks"]["minecraft:short_grass"] = {
+                "mod": "minecraft",
+                "states": {"default": {}, "properties": {}},
+                "traits": {"block_entity": False, "support": [{"direction": "down", "when": {}}]},
+            }
+            put(original, (36, 65, 35), "short_grass")
         self.registry, self.snapshot = save_capture(self.site, registry, original)
         self.road([[16, 64, 40], [44, 64, 40]], 13)
         self.solve()
@@ -3487,8 +3495,75 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.settled(["lane"])
         return original
 
+    def test_repeat_pending_sidewalk_over_short_grass(self):
+        self.repeat_pending_sidewalk(petals=False)
+
+    def test_repeat_pending_sidewalk_over_petals(self):
+        self.repeat_pending_sidewalk(petals=True)
+
+    def repeat_pending_sidewalk(self, petals):
+        original = self.lane_over_plant(petals)
+        plant, soil = (36, 65, 35), (36, 64, 35)
+        before = self.capture()
+        self.assertEqual(read(before, plant)["block"], "minecraft:air")
+        self.assertEqual(read(before, soil)["block"], "minecraft:gray_concrete")
+        self.road([[16, 64, 40], [44, 64, 40]], 13, "std_street")
+        self.solve()
+        first = handover(self.payloads("lane")[0])
+        walk = {"block": "minecraft:smooth_stone", "properties": {}}
+        for _ in range(2):
+            self.solve()
+            cells, claims = handover(self.payloads("lane")[0])
+            self.assertEqual((cells, claims), first)
+            changes = {tuple(c["at"]): c for c in planned_cells(self.plan())}
+            for at in (plant, soil):
+                state = read(original, at)
+                self.assertEqual(claims[at], (0, (state["block"], state["properties"])))
+                self.assertEqual(changes[at]["from"], read(before, at))
+                self.assertEqual(changes[at]["to"], walk)
+                self.assertEqual(changes[at]["owner"]["element"], "lane")
+        self.build(self.plan())
+        self.solve()
+        self.settled(["lane"])
+        self.check_plant_withdrawal(original)
+
+        self.road([[16, 64, 40], [44, 64, 40]], 13)
+        self.solve()
+        lowered = handover(self.payloads("lane")[0])
+        self.solve()
+        self.assertEqual(handover(self.payloads("lane")[0]), lowered)
+        self.build(self.plan())
+        self.solve()
+        self.settled(["lane"])
+        self.check_plant_withdrawal(original)
+
+    def test_pending_sidewalk_needs_vacant_air_and_the_indexed_predecessor(self):
+        self.lane_over_plant()
+        self.road([[16, 64, 40], [44, 64, 40]], 13, "std_street")
+        self.solve()
+        pending = self.payloads("lane")
+        snapshot = self.snapshot
+        for at, block in (((36, 65, 35), "oak_planks"),
+                          ((36, 64, 35), "oak_planks"),
+                          ((36, 64, 35), "smooth_stone")):
+            with self.subTest(at=at, block=block):
+                edited = self.capture()
+                put(edited, at, block)
+                self.save(edited)
+                self.solve(stop=True)
+                self.assertEqual(self.payloads("lane"), pending)
+                self.snapshot = snapshot
+        guard = self.site / "guard.ae"
+        guard.write_text("protection lawn { box = { min = [36,65,35] max = [36,65,35] } }\n")
+        self.assertIn("protection", self.solve(stop=True))
+        guard.unlink()
+        (self.site / "index").rename(self.site / "unavailable")
+        (self.site / "receipts").rename(self.site / "old_receipts")
+        self.assertIn("builder evidence", self.solve(stop=True))
+        self.assertEqual(self.payloads("lane"), pending)
+
     def test_raising_and_lowering_a_sidewalk_keeps_petals_and_soil(self):
-        original = self.lane_over_petals()
+        original = self.lane_over_plant()
         plant, soil = (36, 65, 35), (36, 64, 35)
         petals = ("minecraft:pink_petals", {"facing": "west", "flower_amount": "3"})
         ground = read(original, soil)
@@ -3499,7 +3574,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         cells, claims = handover(self.payloads("lane")[0])
         self.assertEqual(cells[plant], (1, air, air))
         self.assertEqual({at: claims[at] for at in held}, held)
-        self.check_petal_withdrawal(original)
+        self.check_plant_withdrawal(original)
 
         for _ in range(2):
             for kind, upper, lower in (
@@ -3518,9 +3593,9 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                 self.assertEqual(cells[plant], (upper[0], upper[2], upper[2]))
                 self.assertEqual(cells[soil], (0, lower[2], lower[2]))
                 self.assertEqual({at: claims[at] for at in held}, held)
-                self.check_petal_withdrawal(original)
+                self.check_plant_withdrawal(original)
 
-    def check_petal_withdrawal(self, original):
+    def check_plant_withdrawal(self, original):
         """Withdraw on a copy of the applied site so the next edit keeps the same receipts."""
         site, snapshot = self.site, self.snapshot
         with tempfile.TemporaryDirectory(prefix="roadways-petals-") as folder:
@@ -3535,7 +3610,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                 self.site, self.snapshot = site, snapshot
 
     def test_raising_a_sidewalk_over_petals_needs_its_live_paving_and_clear(self):
-        self.lane_over_petals()
+        self.lane_over_plant()
         self.road([[16, 64, 40], [44, 64, 40]], 13, "std_street")
         guard = self.site / "guard.ae"
         guard.write_text("protection lawn { box = { min = [36,65,35] max = [36,65,35] } }\n")

@@ -950,7 +950,8 @@ final class HandoverCheck {
   /// ordinary ownership path could match an earlier name or a transfer.
   private boolean replacingUpperClear(Position at, RoadMeeting.Witness witness) {
     return meeting.writesDeck(at)
-        && RoadCheck.air(witness.target())
+        && (RoadCheck.air(witness.target())
+            || RoadCheck.air(witness.witnessed()) && RoadMaterials.growsOnSoil(witness.original()))
         && VanillaTraits.foliage().contains(witness.original().block())
         && RoadCheck.air(captured(at));
   }
@@ -958,6 +959,9 @@ final class HandoverCheck {
   /// Only a vacant, held plant clear may receive a new upper layer. The lower deck must be present
   /// in this proposal and still indexed in the capture, even when its paint stays.
   private boolean coversUpperClear(Position at, BlockState before, RoadMeeting.Witness upper) {
+    if (!RoadCheck.air(upper.target())) {
+      return repeatsRaise(at, before, upper);
+    }
     if (!heldClear(upper, before, false) || !solidPlacement(at) || !heldByKeeper(at, upper)) {
       return false;
     }
@@ -973,6 +977,24 @@ final class HandoverCheck {
       return false;
     }
     return coversOverPlacement(at, upper, below, lower);
+  }
+
+  /// Independently check the lowered layers, the two held originals and the live builder of the
+  /// guarded predecessor. An accepted placement alone cannot establish a vacant plant clear.
+  private boolean repeatsRaise(Position at, BlockState before, RoadMeeting.Witness upper) {
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var lower = witnesses.get(below);
+    return plants.pendingRaise(road, at, upper, below, lower, ground)
+        && before.equals(upper.witnessed())
+        && unclaimed(at)
+        && heldClaim(at, upper)
+        && heldClaim(below, lower)
+        && solidPlacement(at)
+        && solidPlacement(below)
+        && upper.target().equals(cells.get(at).state())
+        && lower.target().equals(cells.get(below).state())
+        && lower.witnessed().equals(captured(below))
+        && road.equals(indexedBuilder(below));
   }
 
   /// A cover with properties needs the keeper's exact accepted guard and dry paving at both levels.
