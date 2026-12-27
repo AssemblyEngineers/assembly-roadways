@@ -96,6 +96,7 @@ final class CheckedStrips {
     var names = new HashSet<Name>();
     int group = 0;
     int walkGroup = 0;
+    var openings = WalkRules.openings(type);
     for (var record : records) {
       int use = record.choice(new Name("use"));
       long raise = record.has(UP) ? record.integer(UP) : 0;
@@ -104,7 +105,15 @@ final class CheckedStrips {
       }
       var strip =
           new RoadLanes.Strip(
-              use, use == 2 ? walkGroup : group, raise, record.name(PAINT).text(), step, null);
+              use,
+              use == 2 ? walkGroup : group,
+              raise,
+              record.name(PAINT).text(),
+              step,
+              null,
+              openings[spans.size()],
+              use == 2 && !record.has(UP),
+              record.name(new Name("name")).text());
       var marks = markings.getOrDefault(record.name(new Name("name")), List.of());
       spans.add(
           new Span(

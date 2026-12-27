@@ -164,8 +164,7 @@ final class TaperProfile {
       Strip strip = full.get(i);
       long end = i + 1 == full.size() ? radius + 1 : boundary(i + 1, distance);
       if (end > start) {
-        result.add(
-            new Strip(strip.name(), strip.use(), start, end - start, strip.up(), strip.paint()));
+        result.add(strip.resized(start, end - start));
       }
       start = end;
     }

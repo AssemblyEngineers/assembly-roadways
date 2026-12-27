@@ -5,10 +5,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.assemblyengine.authoring.api.Stop;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Path;
 import org.assemblyengine.extension.api.space.Position;
@@ -27,7 +29,27 @@ public final class RoadDeck {
 
   /// A strip with its resolved width and its first offset from the centerline. The paint rises `up`
   /// blocks above the deck.
-  public record Strip(Name name, Use use, long offset, long width, long up, Name paint) {}
+  public record Strip(
+      Name name,
+      Use use,
+      long offset,
+      long width,
+      long up,
+      Name paint,
+      boolean opensWalk,
+      boolean adjustable) {
+    public Strip(Name name, Use use, long offset, long width, long up, Name paint) {
+      this(name, use, offset, width, up, paint, true, false);
+    }
+
+    int priority() {
+      return use == Use.EDGE && !opensWalk ? 3 : use.ordinal();
+    }
+
+    Strip resized(long start, long size) {
+      return new Strip(name, use, start, size, up, paint, opensWalk, adjustable);
+    }
+  }
 
   /// The block at deck height, its nearest station and its walked offset. A step is the extra block
   /// above the strip's paint at the low side of a rise or fall.
@@ -86,10 +108,15 @@ public final class RoadDeck {
   private final List<Position> stations;
   private final List<Column> fullColumns;
   private final List<Column> columns;
+  private final List<Column> graded;
+  private final Map<Position, Position> walkSteps;
+  private final Set<WalkRules.End> ends;
   private final Map<Position, RoadMeetings.Decision> meetings;
   private final List<Column> owned;
 
-  private RoadDeck(long width, Element type, RoadLine line, List<Strip> strips) {
+  private RoadDeck(
+      long width, Element type, RoadLine line, List<Strip> strips, Set<WalkRules.End> ends) {
+    this.ends = ends;
     name = line.road();
     typeName = type.name();
     this.width = width;
@@ -124,6 +151,8 @@ public final class RoadDeck {
     stations = line.place(deck, width);
     columns = columns(band, nearest);
     fullColumns = columns;
+    graded = columns;
+    walkSteps = Map.of();
     meetings = Map.of();
     owned = columns;
   }
@@ -131,9 +160,14 @@ public final class RoadDeck {
   private RoadDeck(
       RoadDeck bare,
       List<Column> columns,
+      List<Column> graded,
+      Map<Position, Position> walkSteps,
       RoadTapers.Profiles profiles,
       Map<Position, RoadMeetings.Decision> meetings) {
     this.profiles = profiles;
+    ends = bare.ends;
+    this.graded = graded;
+    this.walkSteps = walkSteps;
     line = bare.line;
     taper = bare.taper;
     name = bare.name;
@@ -159,7 +193,7 @@ public final class RoadDeck {
   public static RoadDeck lay(Element road, Element type) {
     RoadLine line = RoadLine.read(road, type);
     List<Strip> strips = RoadStrips.read(road, type, line.corners().getFirst());
-    return new RoadDeck(road.integer(WIDTH), type, line, strips);
+    return new RoadDeck(road.integer(WIDTH), type, line, strips, WalkRules.ends(road));
   }
 
   /// Fit an ordinary road from proposed members before any design edit exists.
@@ -167,7 +201,7 @@ public final class RoadDeck {
       Name name, long width, Element type, List<Position> corners, List<Long> radii) {
     RoadLine line = RoadLine.proposed(name, type, corners, radii);
     List<Strip> strips = RoadStrips.read(name, width, type, line.corners().getFirst());
-    return new RoadDeck(width, type, line, strips);
+    return new RoadDeck(width, type, line, strips, Set.of());
   }
 
   /// The road's name.
@@ -274,6 +308,56 @@ public final class RoadDeck {
     return columns;
   }
 
+  /// The tapered deck before any seam steps. Only these steps are evidence of a grade.
+  List<Column> graded() {
+    return graded;
+  }
+
+  Set<WalkRules.End> ends() {
+    return ends;
+  }
+
+  Map<Position, Position> walkSteps() {
+    return walkSteps;
+  }
+
+  /// An accepted base and step are evidence of what the peer can actually supply.
+  RoadDeck validSteps(Map<Position, BlockState> states) {
+    if (states == null || walkSteps.isEmpty()) {
+      return this;
+    }
+    var usable = new LinkedHashMap<Position, Position>();
+    walkSteps.forEach((base, toward) -> {
+      if (WalkHeights.canStep(base, toward, states.get(base), states.get(above(base)))) {
+        usable.put(base, toward);
+      }
+    });
+    return usable.size() == walkSteps.size() ? this : withWalkSteps(usable);
+  }
+
+  private static Position above(Position at) {
+    return new Position(at.x(), at.y() + 1, at.z());
+  }
+
+  /// Use the same occupied layer, kit role and ground guard as a step on a grade.
+  RoadDeck withWalkSteps(Map<Position, Position> bases) {
+    if (bases.isEmpty() && walkSteps.isEmpty()) {
+      return this;
+    }
+    var raised = new ArrayList<Column>(graded.size());
+    for (var column : graded) {
+      var at = column.at();
+      if (bases.containsKey(at)) {
+        var step = new Position(at.x(), column.top() + 1, at.z());
+        raised.add(
+            new Column(at, column.station(), column.offset(), column.strip(), Optional.of(step)));
+      } else {
+        raised.add(column);
+      }
+    }
+    return new RoadDeck(this, List.copyOf(raised), graded, bases, profiles, meetings);
+  }
+
   /// Measure the stripe against the walk that supplied this band, before any taper or losses.
   Path path() {
     return line.line().path();
@@ -292,7 +376,7 @@ public final class RoadDeck {
   }
 
   RoadDeck settled(Map<Position, RoadMeetings.Decision> decisions) {
-    return new RoadDeck(this, columns, profiles, decisions);
+    return new RoadDeck(this, columns, graded, walkSteps, profiles, decisions);
   }
 
   /// Keep the original station heights and place steps against the new neighbors.
@@ -302,7 +386,8 @@ public final class RoadDeck {
       Position at = column.at();
       byColumn.put(new Position(at.x(), 0, at.z()), column);
     }
-    return new RoadDeck(this, steps(byColumn), profiles, Map.of());
+    var tapered = steps(byColumn);
+    return new RoadDeck(this, tapered, tapered, Map.of(), profiles, Map.of());
   }
 
   /// The road or junction that builds this column at its joining height.

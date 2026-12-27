@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
@@ -149,7 +150,22 @@ final class RoadMeetingsTest {
     var d = straight("d", 64, Long.MAX_VALUE, 0);
     var e = straight("e", 64, Long.MAX_VALUE, 0);
 
-    assertEquals(b.name(), winner(a, List.of(b)));
+    assertEquals(a.name(), winner(a, List.of(b)));
+    var opening =
+        RoadDeck.lay(
+            element("opening", Map.of("line", b.corners(), "width", 3L)),
+            type(
+                strip(
+                    Map.of(
+                        "name",
+                        new Name("edge"),
+                        "use",
+                        1,
+                        "opens_walk",
+                        1,
+                        "paint",
+                        new Name("stone")))));
+    assertEquals(opening.name(), winner(a, List.of(opening)));
     assertEquals(c.name(), winner(b, List.of(c)));
     assertEquals(d.name(), winner(c, List.of(d)));
     assertEquals(d.name(), winner(e, List.of(d)));
@@ -158,6 +174,66 @@ final class RoadMeetingsTest {
       assertEquals(d.name(), winner(road, List.of(e, d, c, b, a)));
       assertTrue(road.owns(road.columns().getFirst()));
     }
+  }
+
+  @Test
+  void anEndOnlyClosesTheNamedFaceAndTheOtherWalkerStillGetsItsStep() {
+    var east = new Position(1, 64, 0);
+    var west = new Position(-1, 64, 0);
+    var trail =
+        RoadDeck.lay(
+            element(
+                "trail",
+                Map.of(
+                    "line",
+                    List.of(CENTER, new Position(0, 64, 5)),
+                    "width",
+                    1L,
+                    "walk_ends",
+                    List.of(CENTER, east))),
+            type(remainder("run", 2)));
+    var raised =
+        type(
+            strip(
+                Map.of("name", new Name("walk"), "use", 2, "up", 1L, "paint", new Name("stone"))));
+    var left =
+        RoadDeck.lay(
+            element("left", Map.of("line", List.of(west, new Position(-5, 64, 0)), "width", 1L)),
+            raised);
+    var right =
+        RoadDeck.lay(
+            element("right", Map.of("line", List.of(east, new Position(5, 64, 0)), "width", 1L)),
+            raised);
+    var joined = trail.meet(List.of(right), 4);
+    assertTrue(joined.walkSteps().isEmpty());
+    for (var order : List.of(List.of(left, right), List.of(right, left))) {
+      joined = trail.meet(order, 4);
+      assertEquals(Map.of(CENTER, west), joined.walkSteps());
+      assertEquals(65, joined.columns().getFirst().top());
+      assertTrue(joined.graded().getFirst().step().isEmpty());
+      var withdrawal = RoadMeetings.join(null, List.of(left, right, trail), 4);
+      var at = new Position(0, 65, 0);
+      assertEquals(trail.name(), withdrawal.coverage(Set.of(at), 4, new HashMap<>()).get(at));
+    }
+  }
+
+  @Test
+  void anOverpassCanLeaveRoomForTheWalkButNotAnExtraLayer() {
+    var low = straight("low", 64, 0, 2);
+    var above = straight("above", 69, 0, 0);
+    var next =
+        RoadDeck.lay(
+            element(
+                "path",
+                Map.of(
+                    "line",
+                    List.of(new Position(13, 65, 0), new Position(20, 65, 0)),
+                    "width",
+                    1L)),
+            type(remainder("run", 2)));
+    var free = low.meet(List.of(next), 4);
+    assertEquals(1, free.walkSteps().size());
+    assertTrue(low.meet(List.of(next, above), 4).walkSteps().isEmpty());
   }
 
   @Test
@@ -302,8 +378,8 @@ final class RoadMeetingsTest {
   }
 
   private static Name expected(RoadDeck a, Column left, RoadDeck b, Column right) {
-    if (left.strip().use() != right.strip().use()) {
-      return left.strip().use().ordinal() < right.strip().use().ordinal() ? a.name() : b.name();
+    if (left.strip().priority() != right.strip().priority()) {
+      return left.strip().priority() < right.strip().priority() ? a.name() : b.name();
     }
     if (a.rank() != b.rank()) {
       return a.rank() > b.rank() ? a.name() : b.name();

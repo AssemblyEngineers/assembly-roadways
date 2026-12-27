@@ -34,9 +34,13 @@ final class RoadCheck {
   /// The first cell that needs a cut for travel, in clearance check order. A fit records only that
   /// a design element names this one, even if its areas miss that cell.
   record Result(
-      List<Stop> stops, boolean hasFit, Position firstCut, List<String> pendingApproaches) {
+      List<Stop> stops,
+      boolean hasFit,
+      Position firstCut,
+      List<String> pendingApproaches,
+      List<Stop> warnings) {
     Result(List<Stop> stops) {
-      this(stops, false, null, List.of());
+      this(stops, false, null, List.of(), List.of());
     }
 
     boolean requiresCut() {
@@ -203,7 +207,9 @@ final class RoadCheck {
     check.changes(declaredWaterChanges, junction);
     check.rootedClears();
     var pending = election == null ? List.<String>of() : election.pendingApproaches();
-    return new Result(List.copyOf(check.stops), !check.fitted.isEmpty(), check.firstCut, pending);
+    var warnings = election == null ? List.<Stop>of() : election.warnings();
+    return new Result(
+        List.copyOf(check.stops), !check.fitted.isEmpty(), check.firstCut, pending, warnings);
   }
 
   /// A junction checks the opened strips as well as travel. An ordinary road checks the full travel
@@ -425,7 +431,11 @@ final class RoadCheck {
     }
   }
 
-  record WalkingSurface(Position at, long height) {
+  record WalkingSurface(Position at, long height, BlockState state) {
+    WalkingSurface(Position at, long height) {
+      this(at, height, null);
+    }
+
     /// A first solve can know the peer's geometry without having its paint. Compare only the
     /// occupied layers until its accepted blocks supply a physical height.
     static WalkingSurface pending(Position at) {
@@ -478,13 +488,13 @@ final class RoadCheck {
   /// The same physical comparison applies to this road's lowered cells and accepted peer layers.
   static WalkingSurface walkingSurface(Position top, BlockState state, BlockState below) {
     long height = (long) (2 * RoadMaterials.walkingHeight(state));
-    var surface = new WalkingSurface(top, top.y() * 32 + height);
+    var surface = new WalkingSurface(top, top.y() * 32 + height, state);
     if (height >= 16 || below == null || !RoadLanes.bearing(below)) {
       return surface;
     }
     var lower = new Position(top.x(), top.y() - 1, top.z());
     long lowerHeight = lower.y() * 32 + (long) (2 * RoadMaterials.walkingHeight(below));
-    return lowerHeight > surface.height() ? new WalkingSurface(lower, lowerHeight) : surface;
+    return lowerHeight > surface.height() ? new WalkingSurface(lower, lowerHeight, below) : surface;
   }
 
   /// A retiring rail may expose air or bring back solid ground. Check that result even when the
@@ -955,7 +965,7 @@ final class RoadCheck {
       MeetingCheck election,
       Formation.Decoded formation,
       RoadMeeting meeting) {
-    if (!junctions.active() && !junctions.target()) {
+    if (!junctions.active() && !junctions.target() && !election.hasMeetingStep()) {
       return null;
     }
     if (!junctions.target()) {

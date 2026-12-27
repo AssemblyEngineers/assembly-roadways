@@ -95,6 +95,7 @@ final class Road implements Lowerer {
                         "Blocks for the type's roles. Leave out for the plain kit.")
                     .defaultDataFile("roadways:kits/plain.aekit")
                     .build()),
+        walkEnds(),
         Declarations.minimumRadius(false),
         Declarations.maximumGrade(false),
         Member.optional(Member.choice(STRUCTURES, "auto", "none"))
@@ -126,6 +127,17 @@ final class Road implements Lowerer {
             "solved", "Host solution", "The host line, slots and cells for Urban Infrastructure."),
         solution("formation", "Formation", "The standing deck for Earthworks."),
         solution("detail", "Road solution", "The road's decisions and ground record binding."));
+  }
+
+  private static Declaration walkEnds() {
+    return Member.optional(new Name("walk_ends"), Member.Type.POSITIONS)
+        .withPresentation(
+            Declarations.facts(
+                    Declarations.SURFACE,
+                    "Walk ends",
+                    "For each deliberate end give this walk's deck position, then the one across the face.")
+                .singular("Position")
+                .build());
   }
 
   /// A missing reference must stay absent even when the structure library is installed.

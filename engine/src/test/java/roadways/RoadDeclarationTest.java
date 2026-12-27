@@ -33,6 +33,7 @@ class RoadDeclarationTest {
             "width",
             "type",
             "kit",
+            "walk_ends",
             "min_radius",
             "max_grade",
             "structures",
@@ -99,6 +100,9 @@ class RoadDeclarationTest {
     assertEquals(
         Member.openName(new Name("paint"), new Name("role")), strips.member().fields().getLast());
     assertEquals(List.of("drive", "edge", "walk"), strips.member().fields().get(1).choices());
+    assertEquals(
+        Member.optional(Member.choice(new Name("opens_walk"), "no", "yes")),
+        strips.member().fields().get(2));
     assertEquals(new NumberValue(new Rational(1, 6)), defaultOf(type.presentation(), "max_grade"));
     assertEquals(new IntegerValue(0), defaultOf(type.presentation(), "min_radius"));
     assertEquals(new ChoiceValue("no"), defaultOf(type.presentation(), "tunnel_railings"));

@@ -125,6 +125,7 @@ final class RoadStrips {
   private static List<Strip> allocate(Element type, Position start, long width, long remainder) {
     var strips = new ArrayList<Strip>();
     long offset = -(width / 2);
+    var openings = WalkRules.openings(type);
     for (int i = 0; i < type.count(STRIPS); i++) {
       RecordValue row = type.record(STRIPS, i);
       long size = row.has(WIDTH) ? row.integer(WIDTH) : remainder;
@@ -138,7 +139,16 @@ final class RoadStrips {
             "The raise up of strip " + row.name(NAME).text() + " must be at least 0.");
       }
       Use use = Use.values()[row.choice(USE)];
-      strips.add(new Strip(row.name(NAME), use, offset, size, up, row.name(PAINT)));
+      strips.add(
+          new Strip(
+              row.name(NAME),
+              use,
+              offset,
+              size,
+              up,
+              row.name(PAINT),
+              openings[i],
+              use == Use.WALK && !row.has(UP)));
       offset += size;
     }
     return List.copyOf(strips);

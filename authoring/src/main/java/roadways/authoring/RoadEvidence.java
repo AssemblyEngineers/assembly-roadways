@@ -191,7 +191,7 @@ final class RoadEvidence {
     for (var peer : meetings.others()) {
       peers.put(peer.name(), peer.columns().stream().map(RoadDeck.Column::at).toList());
       steps.put(
-          peer.name(), peer.columns().stream().flatMap(column -> column.step().stream()).toList());
+          peer.name(), peer.graded().stream().flatMap(column -> column.step().stream()).toList());
     }
     var surfaces = history.surfaces(peers.keySet(), types);
     var rims = new LinkedHashMap<Name, Set<Position>>();

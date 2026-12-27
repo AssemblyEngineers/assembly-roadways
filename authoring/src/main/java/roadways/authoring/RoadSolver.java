@@ -70,9 +70,11 @@ final class RoadSolver implements Solver {
     int clearance = settings.clearance();
     boolean removed = road.has(REMOVE) && road.choice(REMOVE) == 1;
     var bare = removed ? null : deck(road, type, problem.bounds());
-    var meetings = RoadMeetings.read(problem, bare, types, clearance, job::cancelled);
-    RoadDeck deck = meetings.deck();
     var history = RoadHistory.open(problem, type, NaturalGround.vegetation());
+    var meetings =
+        RoadMeetings.read(problem, bare, types, clearance, job::cancelled)
+            .painted(road, type, history, types);
+    RoadDeck deck = meetings.deck();
     var ground = new RoadGround(problem, history, settings.fill(), settings.cut());
     ground.survey(deck, job);
 

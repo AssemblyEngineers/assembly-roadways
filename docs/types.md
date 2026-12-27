@@ -71,6 +71,7 @@ member and the offending corner, run, strip, marking or cell where applicable.
 | `radius` | Corner radii | Line | Integers | Blocks | All sharp | One per inner corner, in order, each 0 to 33,554,432. Zero keeps the corner sharp. |
 | `width` | Width | Line | Integer | Blocks | Required | Odd, at least 1, within the site's horizontal span. The full deck width, including edges and walks. |
 | `type` | Road type | Surface | Element | - | Required | One `road_type`. Supplies the strips, markings and limits. |
+| `walk_ends` | Walk ends | Surface | Positions | Blocks on x, y, z | Empty | Pairs of deck positions, here then across the face, where a walk deliberately ends. |
 | `kit` | Kit | Surface | Kit file | - | `"roadways:kits/plain.aekit"` | One `.aekit` with every role the type uses. |
 | `min_radius` | Minimum radius | Limits | Integer | Blocks | Type's value | 0 to 33,554,432. Replaces the type's limit for this road. |
 | `max_grade` | Maximum grade | Limits | Number | Blocks per station | Type's value | At least 0. Replaces the type's limit for this road. |
@@ -205,8 +206,9 @@ new road's claim before deleting the old element and archiving its three files.
 | --- | --- | --- | --- | --- | --- | --- |
 | `name` | Strip name | Strips | Name | - | Required | Unique within the type. Names a strip for a marking and a slot where applicable. |
 | `use` | Use | Strips | Choice | - | Required | `drive` for lanes, `edge` for borders or medians, `walk` for paths and sidewalks. |
+| `opens_walk` | Open a walk | Strips | Choice | - | `no` | On an edge, `yes` lets it open another road's walk even without a drive strip. |
 | `width` | Strip width | Strips | Integer | Blocks | Remainder | At least 1. At most one strip may omit it. |
-| `up` | Raise | Strips | Integer | Blocks | 0 | At least 0. Extra blocks of the strip's paint above the deck. |
+| `up` | Raise | Strips | Integer | Blocks | 0 | At least 0. Extra blocks of the strip's paint above the deck. Omit on a walk to allow a meeting step. |
 | `paint` | Surface role | Strips | Name | - | Required | One kit role for this strip. |
 
 Count the fixed widths first. With a missing width, the remainder must be positive and
@@ -314,7 +316,7 @@ the two ends, even on a slant. All usable cells in that group must connect by
 faces. A median can separate two such routes. Widen a path where the railings
 leave only diagonal gaps. At an approach or shared side, open the railing
 where the winning deck extends beyond the rim at the joining height. A walk
-that meets a sidewalk across a shared face must reach its finished top. The
+that meets a sidewalk across a shared face uses the ordinary walk rules below. The
 same rule applies to two sidewalks on streets with drive strips. Count the
 raise, any climbing step and the height of the actual paint. Where sidewalks
 overlap, check the face between the two winning strips, even if it lies
@@ -337,13 +339,50 @@ additional rise needed on the upper road. A railing needs the
 same clear space above it. With four clear blocks, a rail at y = 73 needs
 the upper road at y = 78 or higher. At an opening, measure from the deck.
 
-At a join, `drive` wins over `edge`, and `edge` over `walk`. For the same use, the
-higher `rank` wins. A tie goes to the alphabetically first road name. The winner
+At an ordinary join, a `drive` wins first. Edges alongside a drive, including a
+median, come next. An edge with `opens_walk = yes` has the same priority. Then
+come walks, then other edges. A walk continues across an ordinary bank or planter
+wherever its walked band runs through that strip. Protect the whole walk, including
+the approach to its end. An edge belongs to the drive opening if it is in a run of
+edges next to a drive in the written cross section. A taper keeps each strip's
+purpose. A junction owns its outline first. At equal priority the higher `rank` wins. A tie goes to the alphabetically first road name. The winner
 builds the column. A lane can thus open a curb even on a higher-ranked street.
 The road that loses leaves out all its layers, including raised walks, planters,
 railings and steps. Where another drive strip meets the winning column, use the
 strip's own paint and pause the marking there. Continue counting the pattern
 along the whole line.
+
+### Joining walks
+
+Compare the winning walks across each shared face, including a face outside
+the overlap and a direct end. Where the lower walk leaves `up` out, put its
+step role on the low side of a one-layer rise. This uses the same placement as
+a grade step and leaves the line and grade alone. A written `up`, including
+zero, fixes the walk's layers. The step needs room in the site, and the walk
+needs its usual headroom. The election and the place for a possible step use the written roads alone.
+The local kit must supply a full supporting top and a half-block entry.
+A bottom slab on another bottom slab leaves space under it. A full block
+or a backward stair in place of a step needs a jump. In these cases leave
+the written surface and report the actual rise. Until peer paint is known,
+reserve the nominal step when checking clearance.
+
+Check the finished tops when both surfaces are available, including the approach
+to an automatic step. Use a half-block
+step in either direction, including the low and high sides of bottom stairs.
+A bottom slab is half a block high. An upside-down stair, top slab or double
+slab has a full top. An ordinary walk face that needs a jump gives a warning
+in the solve report, with both heights and an edit. The first road can solve
+before the other supplies its paint. Solve both to see the warning. The
+check still requires bearing, headroom, railings and a safe crossing.
+
+To deliberately end a walk at a face, add its deck position and the other
+walk's deck position to `walk_ends` on the first road. For example, the path
+at x = 31 ends against the street at x = 30 with
+`walk_ends = [[31, 65, 42], [30, 65, 42]]`. Repeat the pair for each face
+to close. This suppresses that warning and any automatic step there. It
+does not change ownership or excuse a blocked crossing.
+
+### Hanging walks
 
 A hanging walk can cross a lane on a flat, bearing border with clear space
 above it. A raised curb, wall or railing cannot supply that passage. Compare
@@ -364,6 +403,8 @@ when two different roads supply the crossing. Where the road crosses itself,
 leave its interior open. A one-column path beside another deck still needs a
 rail on its exposed side. Widen the path if the rail would occupy its only
 walking column.
+
+### Shared heights
 
 Use the deck height at the nearest station for the meeting. On a hand-drawn ramp,
 write the parent road's height into the line until the two decks part. Put the

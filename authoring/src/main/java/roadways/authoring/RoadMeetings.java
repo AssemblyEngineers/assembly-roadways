@@ -14,6 +14,7 @@ import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.authoring.RoadDeck.Column;
@@ -65,13 +66,26 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
 
   /// A junction uses its source road to distinguish a walk-only arm from a sidewalk. Its name and
   /// final layers come from the outline, including changes that replaced an original strip.
-  private record Candidate(Name owner, RoadDeck deck, Position at, Use use, long top) {
+  private record Candidate(
+      Name owner, RoadDeck deck, Position at, Use use, long top, int priority) {
     Candidate(RoadDeck deck, Column column) {
-      this(deck.name(), deck, column.at(), column.strip().use(), column.top());
+      this(
+          deck.name(),
+          deck,
+          column.at(),
+          column.strip().use(),
+          column.top(),
+          column.strip().priority());
     }
 
     Candidate(Name owner, JunctionOutline.Column column) {
-      this(owner, column.road(), column.at(), column.strip().use(), column.top());
+      this(
+          owner,
+          column.road(),
+          column.at(),
+          column.strip().use(),
+          column.top(),
+          column.strip().priority());
     }
 
     boolean needsClearance() {
@@ -85,7 +99,7 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
   }
 
   private static final Comparator<Candidate> STRENGTH =
-      Comparator.comparing(Candidate::use)
+      Comparator.comparingInt(Candidate::priority)
           .thenComparing(Comparator.comparingLong((Candidate c) -> c.deck.rank()).reversed())
           .thenComparing(c -> c.deck.name().text());
 
@@ -189,9 +203,93 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
       }
     }
     var outlines = outlines(target, others, specs, site, clearance, cancelled);
+    var steps = meetingSteps(target, others, outlines, clearance);
+    if (target != null) {
+      target = target.withWalkSteps(steps.getOrDefault(target.name(), Map.of()));
+    }
+    others.replaceAll(peer -> peer.withWalkSteps(steps.getOrDefault(peer.name(), Map.of())));
     var settled =
         target == null ? null : target.settled(settle(target, others, outlines, clearance));
     return new RoadMeetings(settled, List.copyOf(others), outlines);
+  }
+
+  /// A kit may rule out a tentative step. Resolve only the local paint and the already verified
+  /// peer surfaces. Keep the full reservation for a peer with no known paint.
+  RoadMeetings painted(Element road, Element type, RoadHistory history, List<Element> types) {
+    var local = deck;
+    if (local != null && !local.walkSteps().isEmpty()) {
+      var states = new LinkedHashMap<Position, BlockState>();
+      for (var cell : RoadSurface.paint(road, type, local)) {
+        states.put(cell.at(), cell.block());
+      }
+      local = local.validSteps(states);
+    }
+    if (others.stream().allMatch(peer -> peer.walkSteps().isEmpty())) {
+      return new RoadMeetings(local, others, junctions);
+    }
+
+    var names = new LinkedHashSet<Name>();
+    others.forEach(peer -> names.add(peer.name()));
+    var surfaces = history.surfaces(names, types);
+    var peers = others.stream().map(peer -> peer.validSteps(surfaces.get(peer.name()))).toList();
+    return new RoadMeetings(local, peers, junctions);
+  }
+
+  /// Find the winning walks on both sides of every face before changing any top. Include peers so
+  /// coverage and railings see the same steps as the builder.
+  private static Map<Name, Map<Position, Position>> meetingSteps(
+      RoadDeck target, List<RoadDeck> others, Map<Name, JunctionOutline> outlines, int clearance) {
+    var roads = new ArrayList<>(others);
+    if (target != null) {
+      roads.add(target);
+    }
+    if (roads.stream()
+            .filter(road -> road.strips().stream().anyMatch(s -> s.use() == Use.WALK))
+            .limit(2)
+            .count()
+        < 2) {
+      return Map.of();
+    }
+    var groups = new LinkedHashMap<Position, List<Candidate>>();
+    for (var road : roads) {
+      for (var column : road.columns()) {
+        if (junctionAt(outlines, column.at()) == null) {
+          groups
+              .computeIfAbsent(plan(column.at()), _ -> new ArrayList<>())
+              .add(new Candidate(road, column));
+        }
+      }
+    }
+    var walks = new ArrayList<WalkRules.Walk>();
+    for (var road : roads) {
+      for (var column : road.columns()) {
+        if (column.strip().use() == Use.WALK
+            && junctionAt(outlines, column.at()) == null
+            && wins(new Candidate(road, column), groups.get(plan(column.at())))) {
+          walks.add(
+              new WalkRules.Walk(
+                  road.name(),
+                  column.at(),
+                  column.top(),
+                  column.strip().adjustable()
+                      && column.step().isEmpty()
+                      && roomForStep(column, groups.get(plan(column.at())), clearance),
+                  road.ends()));
+        }
+      }
+    }
+    return WalkRules.steps(walks);
+  }
+
+  /// Leave the written surface if an overhead deck needs all the clear space.
+  private static boolean roomForStep(Column low, List<Candidate> nearby, int clearance) {
+    for (var other : nearby) {
+      long gap = other.height() - low.at().y();
+      if (gap > 1 && gap <= clearance + 1L) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// Every outline sees the same complete tapered roads, before any road has surrendered a column.

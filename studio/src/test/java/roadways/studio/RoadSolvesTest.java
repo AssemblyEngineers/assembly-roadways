@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 import javax.swing.SwingUtilities;
+import org.assemblyengine.studio.api.Background;
 import org.assemblyengine.studio.api.Contributions.SolveStanding;
 import org.assemblyengine.studio.api.Jobs;
 import org.assemblyengine.studio.api.Registration;
@@ -53,6 +54,39 @@ class RoadSolvesTest {
       assertEquals(
           decision.equals("accepted") ? SolveStanding.SOLVED : SolveStanding.FAILED,
           solves.standing(current));
+    }
+  }
+
+  @Test
+  void anAcceptedWalkWarningStaysWithItsOwnRoadAndSolution() throws Exception {
+    var summary =
+        "Road lane.\nWarning. Walk at (30, 65, 42) rises from lane at y = 66 "
+            + "to street at y = 67. Set up = 1 on low strip path.";
+    var reports = new RoadSolves(request -> job = new Job(), new ImmediateBackground(), () -> {});
+    var current = road(SolveState.CURRENT, RoadSelection.fingerprint(new byte[] {1}));
+    SwingUtilities.invokeAndWait(() -> {
+      reports.start(current);
+      job.state = new Jobs.Update("done", "", 1, Optional.of(new Jobs.Report(summary, List.of())));
+      job.listener.accept(job.state);
+      assertNull(reports.summary(current));
+      job.decision.accept("accepted");
+      assertEquals(summary, reports.summary(current));
+      assertNull(reports.summary(road(SolveState.STALE, current.saved().fingerprint())));
+      assertNull(reports.summary(road(SolveState.CURRENT, "other")));
+    });
+    SwingUtilities.invokeAndWait(() -> {});
+  }
+
+  private static final class ImmediateBackground implements Background {
+    @Override
+    public <T> Registration submit(
+        Callable<T> work, Consumer<T> success, Consumer<Throwable> failure) {
+      try {
+        success.accept(work.call());
+      } catch (Exception error) {
+        failure.accept(error);
+      }
+      return () -> {};
     }
   }
 
@@ -122,7 +156,7 @@ class RoadSolvesTest {
 
     @Override
     public byte[] read(int maxBytes) {
-      throw new AssertionError();
+      return new byte[] {1};
     }
 
     @Override

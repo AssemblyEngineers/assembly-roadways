@@ -36,7 +36,7 @@ def columns(payload):
     return read_columns(BytesIO(payload))
 
 
-def read_columns(stream, allow_removed=False, revision=8):
+def read_columns(stream, allow_removed=False, revision=9):
 
     def word():
         return struct.unpack(">i", stream.read(4))[0]
@@ -77,7 +77,7 @@ def pins(payload):
     return [struct.unpack_from(">5i", payload, 9 + 20 * index) for index in range(count)]
 
 
-def handover(payload, allow_removed=False, revision=8):
+def handover(payload, allow_removed=False, revision=9):
     """Read the proposed cells and claims by elevation, using the wire order x, z, y."""
     stream = BytesIO(payload)
     list(read_columns(stream, allow_removed, revision))
@@ -890,15 +890,17 @@ section deck_5 {
                                          [False, True, False])
 
     def test_hanging_walk_checks_the_whole_crossing_in_both_orders(self):
-        for case in ("standing", "inner", "flat"):
+        for case in ("standing", "fixed", "inner", "flat"):
             for first, second in (("path", "winner"), ("winner", "path")):
                 with self.subTest(case=case, first=first):
                     self.setUp()
-                    y = 66 if case == "standing" else 72
+                    y = 66 if case in ("standing", "fixed") else 72
                     self.road([[12, y, 40], [64, y, 40]], 3, "std_path", name="path")
-                    if case == "standing":
+                    if case in ("standing", "fixed"):
                         (self.site / "settings.ae").write_text("settings roadways { max_fill = 1 }\n")
                         kind = "road_type crossing { rank = 1 strips = [{ name = run use = walk paint = step }] }"
+                        if case == "fixed":
+                            kind = kind.replace("use = walk", "use = walk up = 0")
                         self.road([[40, 65, 12], [40, 65, 64]], 3, "crossing", name="winner")
                     else:
                         rise = int(case == "inner")
@@ -912,6 +914,9 @@ section deck_5 {
                         self.road([[40, 72, 12], [40, 72, 64]], 7, "crossing", name="winner")
                     (self.site / "type.ae").write_text(kind + "\n")
                     self.solve(first)
+                    if first == "winner" and case in ("standing", "fixed"):
+                        cells, _ = handover(self.payloads("winner")[0])
+                        self.assertNotIn((40, 66, 40), cells)
                     if case == "flat":
                         self.solve(second)
                     else:
@@ -961,6 +966,9 @@ section deck_5 {
                 first, second = order
                 self.solve(first)
                 if rise:
+                    if first == "slab":
+                        cells, _ = handover(self.payloads("slab")[0])
+                        self.assertNotIn((40, 73, 40), cells)
                     self.assertIn("the walk", self.solve(second, stop=True))
                 else:
                     self.solve(second)
@@ -1245,7 +1253,11 @@ section deck_5 {
                     self.road([[12, 73, 40], [64, 73, 40]], 13, "std_street", name="street")
                     self.road([[40, y, 12], [40, y, 33]], 3, "std_path", name="path")
                     if y == 72:
-                        self.assertIn("The walk cannot meet", self.solve(order[0], stop=True))
+                        self.solve(order[0])
+                        message = self.solve(order[1])
+                        self.assertIn("Warning.", message)
+                        self.assertIn("y = 73", message)
+                        self.assertIn("y = 75", message)
                         continue
                     for name in order + order:
                         self.solve(name)
@@ -1253,7 +1265,10 @@ section deck_5 {
                     self.assertEqual({(x, 75, 34) for x in range(12, 65) if not 39 <= x <= 41},
                                      {at for at in rails if at[2] == 34})
                     self.assertNotIn((40, y + 1, 33), rails)
-                    self.assertTrue({(x, y + 1, 33) for x in (39, 41)} <= rails)
+                    self.assertTrue({(x, 75, 33) for x in (39, 41)} <= rails)
+                    if y == 73:
+                        path, _ = handover(self.payloads("path")[0])
+                        self.assertEqual(path[40, 74, 33][2][0], "minecraft:polished_andesite_slab")
                     cells, _ = handover(self.payloads("street")[0])
                     self.assertEqual(cells[40, 74, 34][2][0], "minecraft:smooth_stone")
 
@@ -1320,25 +1335,37 @@ section deck_5 {
         for order in permutations(("one", "two")):
             self.check_sidewalk_seam(0, 50, "sidewalk", 73, order)
 
-    def check_sidewalk_seam(self, rank, center, paint, height, order):
+    def test_hanging_sidewalk_original_slab_warns_without_an_unsupported_step(self):
+        for order in permutations(("one", "two")):
+            self.check_sidewalk_seam(0, 50, "step", 72, order, fixed=False)
+
+    def check_sidewalk_seam(self, rank, center, paint, height, order, fixed=True):
         self.setUp()
         (self.site / "type.ae").write_text(f"""road_type side {{
   rank = {rank}
   strips = [
     {{ name = bank use = edge width = 1 paint = edge }},
     {{ name = lane use = drive paint = asphalt }},
-    {{ name = right use = walk width = 2 paint = {paint} }}
+    {{ name = right use = walk width = 2 {"up = 0" if fixed else ""} paint = {paint} }}
   ]
 }}
 """)
         self.road([[12, 72, 40], [64, 72, 40]], 7, "side", name="one")
         self.road([[12, height, center], [64, height, center]], 13, "std_street", name="two")
         self.solve(order[0])
-        if paint == "step" and height == 72:
-            self.assertIn("The walk cannot meet", self.solve(order[1], stop=True))
+        message = self.solve(order[1])
+        if height != 71 and fixed:
+            self.assertIn("Warning.", message)
+        for name in order:
+            report = self.solve(name)
+            if not fixed and name == "one":
+                self.assertIn("Warning.", report)
+                self.assertIn("y = 72.5", report)
+                self.assertIn("y = 74", report)
+                cells, _ = handover(self.payloads("one")[0])
+                self.assertNotIn((30, 73, 43), cells)
+        if not fixed:
             return
-        for name in (order[1], *order):
-            self.solve(name)
         expected = {(x, 73, 37) for x in range(12, 65)}
         expected.update((x, height + 2, center + 6) for x in range(12, 65))
         if height == 73:
@@ -1827,7 +1854,7 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         self.road([[14, 64, 50], [50, 66, 50], [80, 66, 71]], radius=[20])
         self.assertIn("Steepest climb 2/37", self.solve())
         detail = solved_payload(self.site, "lane", "detail")
-        self.assertEqual(detail[:9], b"AERD\x02\x00\x00\x00\x08")
+        self.assertEqual(detail[:9], b"AERD\x02\x00\x00\x00\x09")
         # The lane header has no followed plan. Its 88 stations each take 18 bytes.
         self.assertEqual(detail[237:241], (88).to_bytes(4))
         start = 241 + 88 * 18
@@ -1944,6 +1971,139 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         for place in shared:
             self.assertEqual(parent[place][1], branch[place][1])
         self.assertEqual(cells[72, 66, 72], "minecraft:gray_concrete")
+
+    def walk_examples(self, kind, opened=False):
+        # The original overlapping ASS-484 strips, before the face-only examples.
+        strips = {
+            "towpath": """{ name = bank use = edge width = 1 paint = edge },
+    { name = path use = walk paint = surface }""",
+            "parade": """{ name = left use = walk width = 6 paint = surface },
+    { name = garden use = edge width = 3 up = 1 paint = planter },
+    { name = right use = walk paint = surface }""",
+        }
+        body = strips[kind]
+        if opened:
+            body = body.replace("use = edge", "use = edge opens_walk = yes")
+        limits = "min_radius = 6 max_grade = 1/8" if kind == "parade" else ""
+        (self.site / "type.ae").write_text(f"road_type {kind} {{ {limits} strips = [{body}] }}\n")
+        self.road([[24, 65, 12], [24, 65, 76]], 13, "std_street", name="street")
+        self.road([[24, 65, 42], [72, 65, 42]], 5 if kind == "towpath" else 15, kind, name="path")
+
+    def test_ordinary_walk_meetings(self):
+        for kind in ("towpath", "parade"):
+            for order in permutations(("street", "path")):
+                with self.subTest(kind=kind, order=order):
+                    self.setUp()
+                    self.walk_examples(kind)
+                    for name in order + order:
+                        self.assertNotIn("Warning.", self.solve(name))
+                    cells = {tuple(cell["at"]): cell["to"] for cell in planned_cells(self.plan())}
+                    for z in range(40, 45) if kind == "towpath" else range(35, 50):
+                        for x in (29, 30):
+                            self.assertEqual(cells[x, 66, z]["block"], "minecraft:smooth_stone")
+                        if z not in ((40,) if kind == "towpath" else (41, 42, 43)):
+                            step = cells[31, 66, z]
+                            self.assertEqual(step["block"], "minecraft:polished_andesite_slab")
+                            self.assertEqual(step["properties"]["type"], "bottom")
+                    self.assertEqual(cells[28, 65, 42]["block"], "minecraft:polished_andesite")
+                    self.assertEqual(cells[27, 65, 42]["block"], "minecraft:gray_concrete")
+
+    def test_ordinary_walk_handover_and_withdrawal(self):
+        for order in permutations(("street", "path")):
+            with self.subTest(order=order):
+                self.setUp()
+                original = self.capture()
+                self.walk_examples("parade", opened=True)
+                for name in order:
+                    self.solve(name)
+                self.build(self.plan())
+                self.assertEqual(read(self.capture(), (29, 66, 42))["block"], "minecraft:green_concrete")
+                self.walk_examples("parade")
+                for name in order:
+                    self.solve(name)
+                self.build(self.plan(["path"]))
+                self.assertEqual(read(self.capture(), (29, 66, 42))["block"], "minecraft:smooth_stone")
+                for name in order:
+                    self.solve(name)
+                self.settled(list(order))
+                for name in order:
+                    self.road([], 13 if name == "street" else 15,
+                              "std_street" if name == "street" else "parade", name=name, extra="remove = yes")
+                for name in order:
+                    self.solve(name)
+                self.build(self.plan())
+                for name in order:
+                    self.solve(name)
+                self.settled(list(order))
+                self.assertEqual(self.capture()["chunks"], original["chunks"])
+
+    def test_ordinary_walk_step_uses_the_actual_kit(self):
+        for facing in ("east", "west"):
+            with self.subTest(facing=facing):
+                self.setUp()
+                registry = terrain.registry()
+                properties = {
+                    "facing": ["north", "east", "south", "west"],
+                    "half": ["bottom", "top"],
+                    "shape": ["straight", "inner_left", "inner_right", "outer_left", "outer_right"],
+                    "waterlogged": ["false", "true"],
+                }
+                registry["blocks"]["minecraft:stone_stairs"] = {
+                    "mod": "minecraft", "traits": {"block_entity": False},
+                    "states": {"default": {key: values[0] for key, values in properties.items()},
+                               "properties": properties},
+                }
+                self.registry, self.snapshot = save_capture(self.site, registry, self.capture())
+                self.road([[12, 65, 42], [30, 65, 42]], 1, "std_path",
+                          name="low", extra='kit = "kits/local.aekit"')
+                (self.site / "type.ae").write_text(
+                    "road_type raised { strips = [{ name = path use = walk up = 1 paint = surface }] }\n")
+                self.road([[31, 65, 42], [49, 65, 42]], 1, "raised", name="high")
+                kit = self.site / "data/kits/local.aekit"
+                kit.parent.mkdir(parents=True)
+                plain = (ROOT / "library/data/kits/plain.aekit").read_text()
+                stairs = f"minecraft:stone_stairs[facing={facing},half=bottom,shape=straight]"
+                kit.write_text(plain.replace("minecraft:polished_andesite_slab[type=bottom]", stairs))
+                self.solve("high")
+                message = self.solve("low")
+                cells, _ = handover(self.payloads("low")[0])
+                at = (30, 66, 42)
+                if facing == "east":
+                    self.assertNotIn("Warning.", message)
+                    self.assertEqual(cells[at][2][1]["facing"], facing)
+                else:
+                    self.assertIn("Warning.", message)
+                    self.assertNotIn(at, cells)
+                self.assertEqual(self.solve("high").count("Warning."), int(facing == "west"))
+                self.plan()
+
+    def test_ordinary_walk_warning_and_end(self):
+        for order in permutations(("low", "high")):
+            with self.subTest(order=order):
+                self.setUp()
+                (self.site / "type.ae").write_text(
+                    "road_type fixed { strips = [{ name = walk use = walk up = 0 paint = surface }] }\n"
+                    "road_type raised { strips = [{ name = walk use = walk up = 1 paint = sidewalk }] }\n")
+                line = [[12, 65, 42], [30, 65, 42]]
+                self.road(line, 1, "fixed", name="low")
+                self.road([[31, 65, 42], [49, 65, 42]], 1, "raised", name="high")
+                self.assertNotIn("Warning.", self.solve(order[0]))
+                message = self.solve(order[1])
+                for fragment in ("Warning.", "(30, 65, 42)", "y = 66", "y = 67", "up = 1",
+                                 "walk_ends = [[30, 65, 42], [31, 65, 42]]"):
+                    self.assertIn(fragment, message)
+                self.plan()
+                type_file = self.site / "type.ae"
+                original = type_file.read_text()
+                type_file.write_text(original.replace("up = 0", "up = 1"))
+                for name in order:
+                    self.assertNotIn("Warning.", self.solve(name))
+                self.plan()
+                type_file.write_text(original)
+                self.road(line, 1, "fixed", name="low", extra="walk_ends = [[30, 65, 42], [31, 65, 42]]")
+                for name in order + order:
+                    self.assertNotIn("Warning.", self.solve(name))
+                self.plan()
 
     def test_lane_opens_a_raised_median(self):
         roads = {
@@ -2485,10 +2645,34 @@ road_type raised { strips = [{ name = only use = edge paint = curb up = 1 }] }
             self.assertEqual(before, self.payloads("west"))
 
     def test_buried_walk(self):
-        (self.site / "paths.ae").write_text("""
+        self.buried_walk(fixed=True)
+        for name in ("east", "west"):
+            reason = self.solve(name, stop=True)
+            self.assertIn("Returning minecraft:dirt at 40, 66, 40 would block the walk of east", reason)
+
+    def test_meeting_step_takes_over_the_buried_walk(self):
+        self.buried_walk(fixed=False)
+        for name in ("east", "west"):
+            self.solve(name)
+        at = (40, 66, 40)
+        west, claims = handover(self.payloads("west")[0])
+        east, _ = handover(self.payloads("east")[0])
+        self.assertNotIn(at, west)
+        self.assertEqual(claims[at], (0, ("minecraft:dirt", {})))
+        self.assertEqual(east[at][2][0], "minecraft:polished_andesite_slab")
+        self.build(self.plan(["west"]))
+        for name in ("west", "east"):
+            self.solve(name)
+        self.settled(["west", "east"])
+
+    def buried_walk(self, fixed):
+        types = """
 road_type raised_walk { strips = [{ name = path use = walk up = 1 paint = surface }] }
 road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surface }] }
-""")
+"""
+        if fixed:
+            types = types.replace("use = walk paint", "use = walk up = 0 paint")
+        (self.site / "paths.ae").write_text(types)
         capture = self.capture()
         for y in (65, 66):
             put(capture, (40, y, 40), "dirt")
@@ -2497,9 +2681,6 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.solve("west")
         self.build(self.plan())
         self.road([[40, 65, 16], [40, 65, 64]], 1, "level_walk", name="east")
-        for name in ("east", "west"):
-            reason = self.solve(name, stop=True)
-            self.assertIn("Returning minecraft:dirt at 40, 66, 40 would block the walk of east", reason)
 
     def test_unapplied_withdrawals(self):
         line = [[12, 65, 20], [30, 65, 20]]

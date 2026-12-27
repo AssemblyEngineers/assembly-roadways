@@ -70,6 +70,7 @@ final class RoadBand {
   private final long rank;
   private final long requested;
   private final CheckedStrips strips;
+  private final Set<WalkRules.End> walkEnds;
   private final Line line;
   private final Map<Position, Name> taperPartners = new LinkedHashMap<>();
   private final List<EndWindow> approachZones = new ArrayList<>();
@@ -96,6 +97,7 @@ final class RoadBand {
       throw new IllegalArgumentException("Invalid road width or taper");
     }
     strips = CheckedStrips.read(type, width);
+    walkEnds = WalkRules.ends(road);
     var corners = road.positions(LINE);
     line = RoadLanes.line(road, corners);
     first = new End(this, corners.getFirst(), corners.get(1), true);
@@ -167,7 +169,7 @@ final class RoadBand {
         return null;
       }
       return candidate.readable(problem) ? candidate : null;
-    } catch (IllegalArgumentException | IllegalStateException unreadable) {
+    } catch (RoadDeck.Refusal | IllegalArgumentException | IllegalStateException unreadable) {
       return null;
     }
   }
@@ -263,8 +265,16 @@ final class RoadBand {
     return RoadLine.terminals(line, width);
   }
 
+  Name typeName() {
+    return type.name();
+  }
+
   long rank() {
     return rank;
+  }
+
+  Set<WalkRules.End> walkEnds() {
+    return walkEnds;
   }
 
   Position invalid() {

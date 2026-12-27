@@ -30,7 +30,24 @@ final class RoadLanes {
 
   /// Strip data comes from the design. A drive group can contain adjacent strips of different
   /// paint.
-  record Strip(int use, int group, long raise, String paint, String step, String marking) {
+  record Strip(
+      int use,
+      int group,
+      long raise,
+      String paint,
+      String step,
+      String marking,
+      boolean opensWalk,
+      boolean adjustable,
+      String name) {
+    Strip(int use, int group, long raise, String paint, String step, String marking) {
+      this(use, group, raise, paint, step, marking, true, false, paint);
+    }
+
+    int priority() {
+      return use == 1 && !opensWalk ? 3 : use;
+    }
+
     boolean drive() {
       return use == 0;
     }
@@ -44,7 +61,7 @@ final class RoadLanes {
     }
 
     Strip marked(String mark) {
-      return new Strip(use, group, raise, paint, step, mark);
+      return new Strip(use, group, raise, paint, step, mark, opensWalk, adjustable, name);
     }
   }
 
@@ -210,8 +227,7 @@ final class RoadLanes {
 
   /// A rise on any face takes one extra layer on the low side. Only a pair of drives compares
   /// raised surfaces. An unwalkable drive pair invalidates the deck.
-  private static int stepLayers(
-      Position column, Map<Position, Strip> band, Map<Position, Long> bases) {
+  static int stepLayers(Position column, Map<Position, Strip> band, Map<Position, Long> bases) {
     var strip = band.get(column);
     long base = bases.get(column);
     int step = 0;

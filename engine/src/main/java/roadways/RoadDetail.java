@@ -12,7 +12,7 @@ import org.assemblyengine.extension.api.space.Position;
 /// The checked AERD 1 or 2 payload, shared by the lowerer and authoring worker.
 public final class RoadDetail {
   /// The current solver revision. Earlier details remain readable for ground history.
-  public static final int REVISION = 8;
+  public static final int REVISION = 9;
 
   /// The three implicit solution members.
   public static final Name DETAIL = new Name("detail");

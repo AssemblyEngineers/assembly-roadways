@@ -34,6 +34,7 @@ import org.assemblyengine.extension.api.RoleName;
 import org.assemblyengine.extension.api.Scope;
 import org.assemblyengine.extension.api.Setting;
 import org.assemblyengine.extension.api.SpatialClass;
+import org.assemblyengine.extension.api.kit.Kit;
 import org.assemblyengine.extension.api.lowering.Firmness;
 import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.Part;
@@ -54,6 +55,7 @@ class RoadCheckTest {
   private static final BlockState WATER = block("water");
   private static final Part PAVING = part(SpatialClass.SURFACE, "paving", block("stone_bricks"));
 
+  private BlockState stepPaint = block("stone_slab");
   private final Map<Position, Part> parts = new LinkedHashMap<>();
   private final List<Form> clears = new ArrayList<>();
   private final Map<Position, BlockState> capture = new LinkedHashMap<>();
@@ -2037,7 +2039,7 @@ class RoadCheckTest {
   @Test
   void sidewalksBesideDrivesMeasureTheirOwnPaintAndHeadroom() {
     width = 3;
-    strips = List.of(strip("lane", 0, 2), strip("walk", 2, 1));
+    strips = List.of(strip("lane", 0, 2), fixedWalk(1));
     parts.clear();
     var columns = new ArrayList<RoadMeeting.Column>();
     var peerColumns = new ArrayList<Position>();
@@ -2085,9 +2087,13 @@ class RoadCheckTest {
     capture.clear();
     parts.put(edge, part(SpatialClass.EDGE, "paving", block("stone_slab")));
     forms = List.of(new Form.Cells(parts));
-    stop = RoadCheck.check(problem(forms), forms, declared, formation, meeting).stops().getFirst();
-    assertTrue(stop.reason().contains("cannot meet"));
-    assertEquals(new Box(edge, edge), stop.box());
+    var warning =
+        RoadCheck.check(problem(forms), forms, declared, formation, meeting).warnings().stream()
+            .filter(item -> item.box().min().equals(edge))
+            .findFirst()
+            .orElseThrow();
+    assertTrue(warning.reason().contains("y = 64.5"));
+    assertEquals(new Box(edge, edge), warning.box());
   }
 
   @Test
@@ -2152,7 +2158,7 @@ class RoadCheckTest {
 
   @Test
   void aSharedFaceUsesTheFinishedWalkingHeightEvenWithoutAnOverlap() {
-    strips = List.of(strip("walk", 2, 0));
+    strips = List.of(fixedWalk(0));
     var side = new Name("side");
     var neighbor = new Position(4, 64, 7);
     peer("side", 2, 0, 1, List.of(neighbor, new Position(5, 64, 7)));
@@ -2177,10 +2183,78 @@ class RoadCheckTest {
 
     parts.put(END, part(SpatialClass.EDGE, "paving", block("stone_slab")));
     forms = List.of(new Form.Cells(parts));
-    var stop =
-        RoadCheck.check(problem(forms), forms, declared, formation, meeting).stops().getFirst();
-    assertTrue(stop.reason().contains("cannot meet"));
-    assertEquals(new Box(END, END), stop.box());
+    var result = RoadCheck.check(problem(forms), forms, declared, formation, meeting);
+    assertEquals(List.of(), result.stops());
+    var warning = result.warnings().getFirst();
+    assertTrue(warning.reason().contains("y = 64.5"));
+    assertTrue(warning.reason().contains("y = 66"));
+    assertTrue(warning.reason().contains("up = 1"));
+    assertEquals(new Box(END, END), warning.box());
+  }
+
+  @Test
+  void anOrdinaryMeetingChecksTheActualStepOnBothSides() {
+    strips = List.of(strip("path", 2, 0));
+    var neighbor = new Position(4, 64, 7);
+    peer("side", 2, 0, 1, List.of(neighbor, new Position(5, 64, 7)));
+    report("road");
+    parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
+    peerSurfaces.put(new Name("side"), Map.of(neighbor, WALL, above(neighbor, 1), WALL));
+    var step = above(END, 1);
+    rows =
+        List.of(
+            RoadFiles.pin(START, 64, Math.toIntExact(clearHeight)),
+            RoadFiles.pin(MIDDLE, 64, Math.toIntExact(clearHeight)),
+            RoadFiles.pin(END, 65, Math.toIntExact(clearHeight)));
+    claims =
+        List.of(
+            claim(START, AIR, Formation.Holding.HELD),
+            claim(MIDDLE, AIR, Formation.Holding.HELD),
+            new Formation.Claim(3, 7, 64, 65, AIR, Formation.Holding.HELD));
+    stopped("omits its step", step, "line");
+    parts.put(step, part(SpatialClass.EDGE, "paving", block("stone_slab")));
+    stopped("omits its step", step, "line");
+
+    var slab = new BlockState("minecraft:stone_slab", Map.of("type", "bottom"));
+    parts.put(step, part(SpatialClass.EDGE, "step", slab));
+    var check = walkCheck();
+    assertEquals(List.of(), check.stops());
+    assertEquals(List.of(), check.warnings());
+    var stairs = new BlockState("minecraft:stone_stairs", Map.of("facing", "east"));
+    stepPaint = stairs;
+    parts.put(step, part(SpatialClass.EDGE, "step", stairs));
+    assertEquals(List.of(), walkCheck().warnings());
+
+    var reversed = new BlockState("minecraft:stone_stairs", Map.of("facing", "west"));
+    stepPaint = reversed;
+    parts.put(step, part(SpatialClass.EDGE, "step", reversed));
+    stopped("outside its winning layers", step, "line");
+    parts.remove(step);
+    rows =
+        List.of(
+            RoadFiles.pin(START, 64, Math.toIntExact(clearHeight)),
+            RoadFiles.pin(MIDDLE, 64, Math.toIntExact(clearHeight)),
+            RoadFiles.pin(END, 64, Math.toIntExact(clearHeight)));
+    claims =
+        List.of(
+            claim(START, AIR, Formation.Holding.HELD),
+            claim(MIDDLE, AIR, Formation.Holding.HELD),
+            claim(END, AIR, Formation.Holding.HELD));
+    var warning = walkCheck().warnings().getFirst();
+    assertTrue(warning.reason().contains("y = 65"));
+    assertTrue(warning.reason().contains("y = 66"));
+    assertTrue(warning.reason().contains("up = 1"));
+    assertEquals(new Box(END, END), warning.box());
+    stepPaint = WALL;
+    assertEquals(1, walkCheck().warnings().size());
+  }
+
+  private RoadCheck.Result walkCheck() {
+    var forms = List.<Form>of(new Form.Cells(parts));
+    var meeting =
+        new RoadMeeting(reported, peerDecks, peerSurfaces, guardedClears, witnesses, peerSteps);
+    return RoadCheck.check(
+        problem(forms), forms, declared, new Formation.Decoded(rows, List.of(), claims), meeting);
   }
 
   @Test
@@ -2241,7 +2315,12 @@ class RoadCheckTest {
   @Test
   void aWalkThatLostAllHangingBasesStillNeedsAnOpenEnd() {
     strips = List.of(strip("trail", 2, 0));
-    peer("side", 1, 0, 0, List.of(END, new Position(4, 64, 7)));
+    peer(
+        "side",
+        1,
+        List.of(END, new Position(4, 64, 7)),
+        List.of(openEdge()),
+        List.of(END, new Position(4, 64, 7)));
     reported =
         List.of(
             new RoadMeeting.Column(START, targetName),
@@ -2287,7 +2366,13 @@ class RoadCheckTest {
   @Test
   void aHangingWalkUsesOnlyABearingPeerBorderWithClearSpaceAboveIt() {
     strips = List.of(strip("trail", 2, 0));
-    crossing("side", 1, 0, 0, 64);
+    var positions = across(64);
+    peer(
+        "side",
+        1,
+        List.of(positions.getFirst(), positions.getLast()),
+        List.of(openEdge()),
+        positions);
     report("side");
     parts.remove(MIDDLE);
     parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
@@ -5477,7 +5562,8 @@ class RoadCheckTest {
     var earth = new Role(new RoleName("roadways:earth"), SpatialClass.EARTH, Scope.UNSCOPED);
     var dirt = block("dirt");
     strips = List.of(strip("path", 2, 0, 1));
-    crossing("flat", 2, 1, 0, 64);
+    var line = across(64);
+    peer("flat", 1L, List.of(line.getFirst(), line.getLast()), 1, List.of(fixedWalk(0)), line);
     report("flat");
     parts.clear();
     for (var at : List.of(START, END)) {
@@ -5493,7 +5579,7 @@ class RoadCheckTest {
 
     peerRoads.clear();
     peerTypes.clear();
-    strips = List.of(strip("path", 2, 0));
+    strips = List.of(fixedWalk(0));
     rank = 1;
     crossing("raised", 2, 0, 1, 64);
     report("road");
@@ -7188,6 +7274,14 @@ class RoadCheckTest {
             switch (method.getName()) {
               case "name" -> targetName;
               case "setting" -> RoadMembers.road(1, corners).setting((Name) args[0]);
+              case "kitOrDefault" ->
+                  view(
+                      Kit.class,
+                      (_, methodName, values) -> {
+                        assertEquals("role", methodName.getName());
+                        assertEquals(new Name("step"), values[0]);
+                        return stepPaint;
+                      });
               case "element" -> new Name("custom");
               case "positions" -> corners;
               case "integer" -> (long) width;
@@ -7213,6 +7307,23 @@ class RoadCheckTest {
                   args[0].equals(new Name("lines")) ? marking() : strips.get((int) args[1]);
               default -> throw new AssertionError(method);
             });
+  }
+
+  private static RecordValue fixedWalk(long width) {
+    var fields = new LinkedHashMap<String, Object>();
+    fields.put("name", new Name("walk"));
+    fields.put("use", 2);
+    fields.put("up", 0L);
+    fields.put("paint", new Name("paving"));
+    if (width > 0) {
+      fields.put("width", width);
+    }
+    return RoadMembers.strip(fields);
+  }
+
+  private static RecordValue openEdge() {
+    return RoadMembers.strip(
+        Map.of("name", new Name("strip"), "use", 1, "opens_walk", 1, "paint", new Name("paving")));
   }
 
   private static RecordValue strip(String name, int use, long width) {

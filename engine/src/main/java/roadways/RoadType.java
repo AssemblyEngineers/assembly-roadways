@@ -80,7 +80,15 @@ final class RoadType {
             Member.choice(new Name("use"), "drive", "edge", "walk")
                 .withPresentation(
                     Declarations.facts(
-                            STRIPS, "Use", "Lanes, edges and walks win meetings in that order.")
+                            STRIPS,
+                            "Use",
+                            "Lanes and their edges open walks. Walks win over other edges.")
+                        .build()),
+            Member.optional(Member.choice(new Name("opens_walk"), "no", "yes"))
+                .withPresentation(
+                    Declarations.facts(
+                            STRIPS, "Open a walk", "Let this edge open another road's walk.")
+                        .defaultValue("no")
                         .build()),
             Member.optional(new Name("width"), Member.Type.INTEGER)
                 .withPresentation(
@@ -93,7 +101,10 @@ final class RoadType {
                         .build()),
             Member.optional(new Name("up"), Member.Type.INTEGER)
                 .withPresentation(
-                    Declarations.facts(STRIPS, "Raise", "Extra blocks above the deck.")
+                    Declarations.facts(
+                            STRIPS,
+                            "Raise",
+                            "Extra blocks above the deck. Leave out on a walk to allow a meeting step.")
                         .unit("blocks")
                         .minimum(0)
                         .defaultValue(0)

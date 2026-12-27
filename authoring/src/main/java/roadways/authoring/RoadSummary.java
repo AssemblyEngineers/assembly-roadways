@@ -56,6 +56,10 @@ final class RoadSummary {
           .append(". Solve those roads again before planning.");
     }
 
+    for (var warning : check.warnings()) {
+      summary.append("\nWarning. ").append(warning.reason());
+    }
+
     var surviving = new HashSet<Name>();
     for (var column : deck.ownedColumns()) {
       surviving.add(column.strip().name());

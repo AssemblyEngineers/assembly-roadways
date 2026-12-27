@@ -543,6 +543,15 @@ Plan on the built capture. On a climbing bridge with its own deck, check the hig
 at each step and the adjoining parapet. After applying any changes, capture again,
 use Solve stale and repeat the plan. Check that the plan writes nothing a second time.
 
+### Upgrade ordinary meetings
+
+Revision 9 changes which road builds a shared column. A bank or planter now leaves
+a walk continuous unless it belongs to a drive opening or has `opens_walk = yes`.
+A walk with no written `up` can gain a step at a meeting. Solve the affected roads
+again with the built capture and ground history together. Review the handovers, plan
+and apply. Repeat the solve and check that the plan is settled before withdrawing
+a road. The next solve can return the ground a former meeting covered.
+
 ### Upgrade a built road
 
 Keep the solved members, both private ground files, the builder index and receipts
