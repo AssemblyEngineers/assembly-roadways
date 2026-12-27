@@ -2707,7 +2707,12 @@ class RoadCheckTest {
         List.of(block("grass"), new BlockState("minecraft:oak_sapling", Map.of("stage", "0")))) {
       capture.put(at, plant);
       guardedClears.put(at, plant);
-      stopped("Cannot give back the plant", at, "line");
+      stopped(
+          "Cannot give back the plant "
+              + plant.block()
+              + " at (2, 65, 7). Move the line to leave the plant and its support intact.",
+          at,
+          "line");
     }
     capture.put(at, block("grass"));
     guardedClears.put(at, block("grass"));

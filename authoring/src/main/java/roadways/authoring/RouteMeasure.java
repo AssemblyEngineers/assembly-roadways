@@ -25,7 +25,8 @@ record RouteMeasure(
     int starts,
     Fraction grade,
     int changes,
-    List<Integer> support) {
+    List<Integer> support,
+    String plantWarning) {
 
   /// A score is rational because grade changes and cut and fill per unit of width are fractional.
   record Fraction(BigInteger numerator, BigInteger denominator) implements Comparable<Fraction> {
@@ -120,6 +121,7 @@ record RouteMeasure(
     private final RouteEndpoints endpoints;
     private final RoadDeck deck;
     private final List<Integer> support = new ArrayList<>();
+    private String plantWarning = "";
     private int bridge;
     private int tunnel;
     private int starts;
@@ -280,15 +282,9 @@ record RouteMeasure(
         throw reject(at, column.station(), reason);
       }
       try {
-        int x = (int) at.x();
-        int z = (int) at.z();
-        int kind = support.get(column.station());
-        if (kind == 0) {
-          terrain.checkStanding(x, z, (int) low, (int) at.y() - 1, (int) high);
-        } else if (kind == 1) {
-          terrain.checkBridge(x, z, (int) low, (int) top, (int) high);
-        } else {
-          terrain.check(x, z, (int) low, (int) high);
+        String warning = terrain.checkDeck(column, support.get(column.station()), low, top, high);
+        if (plantWarning.isEmpty()) {
+          plantWarning = warning;
         }
       } catch (RouteTerrain.Exhausted exhausted) {
         throw exhausted.atPoint(request, pointFor(column.station()));
@@ -337,7 +333,8 @@ record RouteMeasure(
           starts,
           steepest,
           changes,
-          List.copyOf(support));
+          List.copyOf(support),
+          plantWarning);
     }
   }
 }

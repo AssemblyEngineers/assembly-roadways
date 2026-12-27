@@ -363,6 +363,67 @@ class RouteSolverTest {
   }
 
   @Test
+  void aPlantWarningFollowsOnlyTheOfferThatSplitsTheStem() throws Exception {
+    site.height = (x, z) -> x >= 84 && x <= 140 && Math.abs(z) < 36 ? 90 : 64;
+    site.members.put("choice", 0);
+    var original = assertInstanceOf(Solution.class, site.solve());
+    var ground = PlanWriter.read(original.data()).lines().getFirst();
+    var cane = new BlockState("minecraft:sugar_cane", Map.of("age", "0"));
+    site.changed.put(new Position(112, 65, 48), cane);
+    site.changed.put(new Position(112, 66, 48), cane);
+    site.members.remove("choice");
+
+    var preview = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(preview.stops().isEmpty());
+    assertTrue(
+        preview
+            .summary()
+            .contains(
+                members(ground)
+                    + "\nWarning. Cannot give back the plant minecraft:sugar_cane at (112, 66, 48)"),
+        preview.summary());
+    assertEquals(1, preview.summary().lines().filter(row -> row.startsWith("Warning.")).count());
+
+    site.members.put("choice", 0);
+    var selected = assertInstanceOf(Solution.class, site.solve());
+    assertEquals(original.data(), selected.data());
+    assertTrue(
+        selected.summary().contains("Warning. Cannot give back the plant minecraft:sugar_cane"));
+  }
+
+  @Test
+  void theDeckCannotCoverOnlyTheUpperHalfOfAPlant() {
+    site.type = RouteFixture.type(6, new Rational(0, 1));
+    site.height = (x, z) -> x == 8 && z == 0 ? 63 : 64;
+    site.changed.put(
+        new Position(8, 64, 0), new BlockState("minecraft:tall_grass", Map.of("half", "lower")));
+    site.changed.put(
+        new Position(8, 65, 0), new BlockState("minecraft:tall_grass", Map.of("half", "upper")));
+    var report = assertInstanceOf(Solution.class, site.solve());
+    assertTrue(
+        report
+            .summary()
+            .contains(
+                "Warning. The road covers only the top of minecraft:tall_grass at (8, 65, 0)."),
+        report.summary());
+  }
+
+  @Test
+  void aPlantBelowTheRoadAndAKeptPairDoNotNeedWarnings() {
+    site.type = RouteFixture.type(6, new Rational(0, 1));
+    site.height = (x, z) -> x == 8 && z == 0 ? 63 : 64;
+    site.changed.put(
+        new Position(8, 64, 0), new BlockState("minecraft:sugar_cane", Map.of("age", "0")));
+    site.changed.put(
+        new Position(10, 65, 0), new BlockState("minecraft:tall_grass", Map.of("half", "lower")));
+    site.changed.put(
+        new Position(10, 66, 0), new BlockState("minecraft:tall_grass", Map.of("half", "upper")));
+    site.changed.put(new Position(12, 66, 0), new BlockState("minecraft:poppy", Map.of()));
+    var report = assertInstanceOf(Solution.class, site.solve());
+    assertFalse(report.summary().contains("Warning."), report.summary());
+  }
+
+  @Test
   void aChosenRoadThatBecomesUnavailableNeedsAnotherDecision() throws Exception {
     site.type = RouteFixture.type(6, new Rational(0, 1));
     site.height = (x, z) -> x >= 84 && x <= 140 && Math.abs(z) < 36 ? 90 : 64;

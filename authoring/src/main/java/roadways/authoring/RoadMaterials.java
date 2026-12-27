@@ -4,6 +4,7 @@ import earthworks.authoring.NaturalGround;
 import earthworks.authoring.VanillaTraits;
 import java.util.Set;
 import org.assemblyengine.extension.api.space.BlockState;
+import org.assemblyengine.extension.api.space.Position;
 
 /// Known vanilla materials with different behavior under a lane and in water. Unfamiliar blocks
 /// retain their declared use. A block can hold water up without providing a walking surface.
@@ -83,6 +84,18 @@ final class RoadMaterials {
         && RoadCheck.waterLevel(state) == null;
   }
 
+  /// Upward columns taken together by Earthworks. A dripleaf head can have a different ID from the
+  /// stem that holds it.
+  static boolean sameStem(BlockState upper, BlockState lower) {
+    return switch (upper.block()) {
+      case "minecraft:bamboo", "minecraft:cactus", "minecraft:sugar_cane" ->
+          upper.block().equals(lower.block());
+      case "minecraft:big_dripleaf", "minecraft:big_dripleaf_stem" ->
+          lower.block().equals("minecraft:big_dripleaf_stem");
+      default -> false;
+    };
+  }
+
   /// Preserve a plant on a dry standing block even if the road has no permission to take that
   /// block. A site can declare a log or leaf as ground. Actual tree removals still belong to the
   /// vegetation pass.
@@ -94,6 +107,28 @@ final class RoadMaterials {
             || !VanillaTraits.logs().contains(state.block())
                 && !VanillaTraits.leaves().contains(state.block())
                 && bearsLane(state));
+  }
+
+  /// Replacing only the upper half leaves a lower half that has nowhere to stand.
+  static String coversOnlyTop(String kind, Position at, BlockState plant) {
+    return "The "
+        + kind
+        + " covers only the top of "
+        + plant.block()
+        + " at "
+        + RoadDeck.Refusal.coordinates(at)
+        + (kind.equals("road")
+            ? ". Raise or lower the line."
+            : ". Raise or lower the junction and its approaches to keep both halves together.");
+  }
+
+  /// A clear without a keeper cannot return the plant. Moving the line avoids taking either cell.
+  static String cannotReturnPlant(Position at, BlockState plant) {
+    return "Cannot give back the plant "
+        + plant.block()
+        + " at "
+        + RoadDeck.Refusal.coordinates(at)
+        + ". Move the line to leave the plant and its support intact.";
   }
 
   /// A dry single-cell plant has no attached parts, water or saved state to reconcile.

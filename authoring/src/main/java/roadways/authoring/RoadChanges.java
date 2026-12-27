@@ -895,17 +895,7 @@ final class RoadChanges {
   }
 
   private Refusal coversOnlyTop(VegetationClearing.Clear lower, Position upper) {
-    return stop(
-        lower.cell(),
-        "The "
-            + kind
-            + " covers only the top of "
-            + lower.predecessor().block()
-            + " at "
-            + Refusal.coordinates(upper)
-            + (kind.equals("road")
-                ? ". Raise or lower the line."
-                : ". Raise or lower the junction and its approaches to keep both halves together."));
+    return stop(lower.cell(), RoadMaterials.coversOnlyTop(kind, upper, lower.predecessor()));
   }
 
   private Refusal cannotReturn(Position at, BlockState plant) {

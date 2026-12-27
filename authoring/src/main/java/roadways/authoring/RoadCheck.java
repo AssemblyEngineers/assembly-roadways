@@ -1195,11 +1195,11 @@ final class RoadCheck {
         stop(
             at,
             location,
-            "Cannot give back the plant at "
-                + RoadDeck.Refusal.coordinates(at)
-                + (location.equals(LINE)
-                    ? ". Leave the plant for the earthwork or adjust the line."
-                    : ". Move the junction to leave the plant and its support intact."));
+            location.equals(LINE)
+                ? RoadMaterials.cannotReturnPlant(at, plant)
+                : "Cannot give back the plant at "
+                    + RoadDeck.Refusal.coordinates(at)
+                    + ". Move the junction to leave the plant and its support intact.");
         return;
       }
     }

@@ -128,6 +128,7 @@ record RouteComparison(RouteMeasure straight, Option ground, Option shorter) {
         + ".\nline = "
         + RoadLine.cornerText(line.deck().corners())
         + "\nradius = "
-        + line.deck().innerRadii();
+        + line.deck().innerRadii()
+        + (line.plantWarning().isEmpty() ? "" : "\nWarning. " + line.plantWarning());
   }
 }

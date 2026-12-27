@@ -147,7 +147,10 @@ final class RouteTerrain implements RouteSurface {
   /// A witness can still show the old state until a build. A different block must have a recorded
   /// explanation before a saved original can hide it.
   private BlockState original(Position at, boolean recorded) {
-    BlockState captured = captured(at);
+    return original(at, recorded, captured(at));
+  }
+
+  private BlockState original(Position at, boolean recorded, BlockState captured) {
     if (!recorded) {
       return captured;
     }
@@ -171,52 +174,77 @@ final class RouteTerrain implements RouteSurface {
     throw missingOriginal(at, "the captured block differs from the saved ground");
   }
 
-  /// The full deck must have a known, clear vertical interval. A known block entity is a physical
-  /// obstruction even where its block would otherwise count as natural.
+  /// Check the same interval used to fit the deck. A standing pin must be dry, and a bridge cannot
+  /// rely on a tunnel cut above its top. Only the live capture can supply a plant warning.
   @Override
-  public void check(int x, int z, int low, int high) {
-    inspect(x, z, low, low, high, high);
-  }
-
-  /// An open water layer below a standing pin can need separate support. Its full interval still
-  /// needs ownership and obstruction checks, including the air between water and pin.
-  @Override
-  public void checkStanding(int x, int z, int low, int pin, int high) {
-    inspect(x, z, low, pin, high, high);
-  }
-
-  /// A bridge has no standing pin or tunnel cut to clear rock above the finished surface.
-  @Override
-  public void checkBridge(int x, int z, int low, int top, int high) {
-    inspect(x, z, low, low, top, high);
-  }
-
-  private void inspect(int x, int z, int low, int firstDry, int top, int high) {
+  public String checkDeck(RoadDeck.Column column, int support, long low, long top, long high) {
+    var base = column.at();
+    int x = (int) base.x();
+    int z = (int) base.z();
+    long firstDry = support == 0 ? base.y() - 1 : low;
+    long rockLimit = support == 1 ? top : high;
     boolean recorded = ground != null && ground.hasColumn(new Position(x, 0, z));
     if (!recorded) {
-      verifyInterval(x, z, low, high);
+      verifyInterval(x, z, (int) low, (int) high);
     }
+
+    String warning = "";
+    BlockState below = null;
     for (long y = low; y <= high; y++) {
       var at = new Position(x, y, z);
-      var state = original(at, recorded);
-      if (RoadCheck.waterLevel(state) != null && (y >= firstDry || !RoadCheck.openWater(state))) {
-        throw new Obstruction(at, "water occupies the standing pin, deck or clearance");
+      var live = captured(at);
+      var state = original(at, recorded, live);
+      checkCell(at, state, firstDry, rockLimit);
+      if (warning.isEmpty()
+          && (y == base.y() || y == top + 1 && request.settings.clearance() > 0)) {
+        warning = plantWarning(at, live, below, y == base.y());
       }
-      if (y > top) {
-        var kind = natural.kindOf(state);
-        if (kind == NaturalGround.Kind.ROCK || kind == NaturalGround.Kind.SOIL) {
-          throw new Obstruction(at, "ground blocks the bridge clearance");
-        }
-      }
-      if (blockEntity(at)) {
-        throw new Obstruction(at, "a block entity occupies the deck or clearance");
-      }
-      if (natural.kindOf(state) == NaturalGround.Kind.NONE
-          && !RoadCheck.air(state)
-          && !RoadCheck.openWater(state)) {
-        throw new Obstruction(at, "a " + state.block() + " occupies the deck or clearance");
-      }
+      below = live;
     }
+    return warning;
+  }
+
+  private void checkCell(Position at, BlockState state, long firstDry, long rockLimit) {
+    if (RoadCheck.waterLevel(state) != null
+        && (at.y() >= firstDry || !RoadCheck.openWater(state))) {
+      throw new Obstruction(at, "water occupies the standing pin, deck or clearance");
+    }
+    var kind = natural.kindOf(state);
+    if (at.y() > rockLimit
+        && (kind == NaturalGround.Kind.ROCK || kind == NaturalGround.Kind.SOIL)) {
+      throw new Obstruction(at, "ground blocks the bridge clearance");
+    }
+    if (blockEntity(at)) {
+      throw new Obstruction(at, "a block entity occupies the deck or clearance");
+    }
+    if (kind == NaturalGround.Kind.NONE && !RoadCheck.air(state) && !RoadCheck.openWater(state)) {
+      throw new Obstruction(at, "a " + state.block() + " occupies the deck or clearance");
+    }
+  }
+
+  /// Earthworks takes an entire stem with its occupied part. A stem left below the deck cannot have
+  /// its clear held by the road. Above the deck a single plant or a complete pair can be recorded
+  /// with the placement below it.
+  private String plantWarning(Position at, BlockState plant, BlockState below, boolean atBase) {
+    if (natural.kindOf(plant) != NaturalGround.Kind.VEGETATION
+        || !RoadMaterials.upwardFoliage(plant)) {
+      return "";
+    }
+    if (atBase) {
+      if (below != null && RoadHandover.plantPair(plant, below)) {
+        return RoadMaterials.coversOnlyTop("road", at, plant);
+      }
+      if (below != null && RoadMaterials.sameStem(plant, below)) {
+        return RoadMaterials.cannotReturnPlant(new Position(at.x(), at.y() - 1, at.z()), below);
+      }
+      return "";
+    }
+    if (!plant.property("half", "").isEmpty()
+        || RoadMaterials.simplePlant(plant)
+        || RoadMaterials.rootedPlant(natural, plant, below)) {
+      return "";
+    }
+    return RoadMaterials.cannotReturnPlant(at, plant);
   }
 
   /// Ask about every layer in a bounded batch, including positions that currently hold air.

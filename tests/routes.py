@@ -9,7 +9,7 @@ import unittest
 from ae import ROAD_MEMBERS, ROAD_STORE, accept, run, solved_payload
 from capture import planned_cells, save_capture
 from proof import terrain
-from roads import columns, handover
+from roads import columns, handover, put
 
 
 class Routes(unittest.TestCase):
@@ -106,6 +106,30 @@ class Routes(unittest.TestCase):
         self.solution.unlink()
         self.design.write_text(f"road valley {{\n{members}\ntype = std_street width = 13\n}}\n")
         self.solve_road("valley")
+
+    def test_a_copied_line_cannot_split_a_cane_stack(self):
+        self.narrow_site()
+        registry = terrain.registry()
+        registry["blocks"]["minecraft:sugar_cane"] = {
+            "mod": "minecraft", "traits": {"block_entity": False},
+            "states": {"default": {"age": "0"}, "properties": {"age": list(map(str, range(16)))}},
+        }
+        registry["blocks"]["minecraft:sand"] = registry["blocks"]["minecraft:stone"]
+        put(self.capture, (32, 64, 96), "sand")
+        put(self.capture, (32, 64, 97), "water", level="0")
+        for y in (65, 66):
+            put(self.capture, (32, y, 96), "sugar_cane", age="0")
+        registry_hash, snapshot = save_capture(self.site, registry, self.capture)
+        self.inputs = ("--registry", registry_hash, "--snapshot", snapshot)
+        report = self.solve(line="[[16, 66, 96], [48, 66, 96]]", road_type="std_lane", width=7)
+        rows = report["summary"].splitlines()
+        self.assertEqual(rows[-1], "Warning. Cannot give back the plant minecraft:sugar_cane at (32, 65, 96). "
+                         "Move the line to leave the plant and its support intact.")
+        self.solution.unlink()
+        members = "\n".join(rows[-3:-1])
+        self.design.write_text(f"road valley {{\n{members}\ntype = std_lane width = 7\n}}\n")
+        stopped = self.solve_road("valley", stopped=True)
+        self.assertEqual(stopped["report"]["summary"], rows[-1].removeprefix("Warning. "))
 
     def test_a_named_road_must_reach_the_end_of_the_route(self):
         west = self.site / "west.ae"
