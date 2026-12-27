@@ -11,6 +11,10 @@ import roadways.authoring.RouteSurface.Column;
 /// A forward search per leg. Two rolling cost layers and one parent per state bound the memory
 /// independently of the number of ways to arrive at a given position.
 final class RouteGrid {
+  // A dense 500-block corridor can require over 20 million cells on a full-height capture.
+  // Reserve the finer search for short routes and leave room for every fitted deck.
+  private static final int DENSE_LENGTH = 256;
+  private static final int CENTER_LENGTH = 512;
   private static final int SLOTS = 25;
   private static final int MIDDLE = SLOTS / 2;
   private static final int MAX_STATES = 8388608;
@@ -327,7 +331,7 @@ final class RouteGrid {
           }
         }
         for (int i = 0; i <= run; i++) {
-          if (request.length <= 512 || i == 0 || i == run || i == run - 1) {
+          if (request.length <= CENTER_LENGTH || i == 0 || i == run || i == run - 1) {
             result[i] = crossSection(i, half);
           }
         }
@@ -345,7 +349,7 @@ final class RouteGrid {
 
       private Column[] crossSection(int i, int half) {
         int count = request.width;
-        if (request.length > 512 || count > 33) {
+        if (request.length > DENSE_LENGTH || count > 33) {
           count = i == run && half > 0 ? 3 : 1;
         }
         var columns = new Column[count];

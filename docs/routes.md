@@ -123,9 +123,10 @@ Keep heading and previous rise in the state. Price changes of heading and
 grade, vertical travel, standing cut and fill, and hanging spans. Use the
 type's grade to restrict rises. Check every transition against the limits
 and sample across the width. The grid estimates the cost of a bend.
-Use longer steps for gentler grades. For routes over 512 blocks, sample
-the center just before the end of each step and the center and sides at
-its end. Check every fitted column regardless of the sampling interval.
+Use longer steps for gentler grades. For routes over 256 blocks, sample
+the center at each advance and the sides at the end of each step.
+Beyond 512 blocks, sample the center just before the end of each step
+and the center and sides at its end. Check every fitted column regardless of the sampling interval.
 
 Keep the first equal-cost arrival in fixed order by layer, lateral slot,
 height, heading and rise, with increasing values within each. Use checked

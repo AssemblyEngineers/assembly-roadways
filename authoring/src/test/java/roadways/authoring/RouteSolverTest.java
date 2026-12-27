@@ -277,18 +277,29 @@ class RouteSolverTest {
 
   @Test
   void aLongRouteKeepsTheFullDeckAndBoundedSnapshotReads() throws Exception {
-    site.bounds = new Box(new Position(0, -64, 0), new Position(2031, 319, 191));
+    checkProfile(2000);
+  }
+
+  @Test
+  void aFullHeightFiveHundredBlockProfileFitsTheReadBudget() throws Exception {
+    checkProfile(500);
+  }
+
+  private void checkProfile(int length) throws Exception {
+    site.bounds = new Box(new Position(0, -64, 0), new Position(length + 31, 319, 191));
     site.height = (x, z) -> surface(x) - (wet(x) ? 6 : 0);
     site.water = (x, z) -> wet(x) ? surface(x) - 2 : -64;
-    site.members.put("through", List.of(new Position(16, 69, 96), new Position(2016, 71, 96)));
+    var end = new Position(length + 16, surface(length + 16) + 1, 96);
+    site.members.put("through", List.of(new Position(16, 69, 96), end));
     site.members.put("choice", 0);
 
-    var result = assertInstanceOf(Solution.class, site.solve());
+    var outcome = site.solve();
+    var result = assertInstanceOf(Solution.class, outcome, outcome.toString());
     var line = PlanWriter.read(result.data()).lines().getFirst();
     var deck =
         RoadDeck.proposed(new Name("ridge"), line.width(), site.type, line.corners(), line.radii());
-    assertEquals(2001, deck.stations().size());
-    assertEquals(new Position(2016, 71, 96), deck.stations().getLast());
+    assertEquals(length + 1, deck.stations().size());
+    assertEquals(end, deck.stations().getLast());
     assertTrue(site.reads < 16777216);
   }
 
