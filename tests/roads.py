@@ -2617,6 +2617,12 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.build(self.plan())
         self.assertEqual(self.capture()["chunks"], original["chunks"])
 
+    def checked_plan(self, warnings=()):
+        path = self.plan(warnings)
+        writes = [tuple(cell["at"]) for cell in planned_cells(path) if cell["kind"] != "confirm"]
+        self.assertEqual(len(writes), len(set(writes)))
+        return path
+
     def standing_street(self, moving=False):
         """Accept the walk above a standing pair, optionally with a mouth eight blocks west."""
         site = self.site / "site.ae"
