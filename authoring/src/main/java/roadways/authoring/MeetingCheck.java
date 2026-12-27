@@ -23,6 +23,7 @@ import org.assemblyengine.extension.api.SpatialClass;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.authoring.RoadConnections.Passage;
 
 /// Reconstruct the election from road members and the walked strips. A peer contributes its bare
 /// deck heights, never a saved decision. Accepted blocks can establish physical contact only.
@@ -893,11 +894,11 @@ final class MeetingCheck {
   }
 
   private boolean walkableCrossing(Deck winner) {
-    return needsClearance(winner)
-        || !winner.junction()
-            && !winner.strip().walk()
-            && winner.strip().raise() == 0
-            && !winner.step();
+    return RoadConnections.walkableCrossing(
+        needsClearance(winner),
+        winner.junction(),
+        winner.strip().walk(),
+        winner.strip().raise() != 0 || winner.step());
   }
 
   /// A standing walk still has to cross a hanging winner on its own route.
@@ -1296,62 +1297,42 @@ final class MeetingCheck {
   /// Start at each designed drive in this approach, then follow actual winners. A road through a
   /// median can open a route, but neighboring sealed strips cannot supply one for each other.
   private Position sealedDrive(RoadBand.Approach zone, Set<Name> partners) {
-    var visited = new HashSet<Position>();
-    for (var start : zone.local()) {
-      var strip = lanes.footprint().get(start);
-      if (strip == null || !strip.drive() || !visited.add(start)) {
-        continue;
-      }
-      if (!reachesExit(start, zone, visited, partners)) {
-        return top(start);
-      }
-    }
-    return null;
+    var sealed =
+        RoadConnections.sealedDrive(
+            zone.local(),
+            at -> lanes.footprint().containsKey(at) && lanes.footprint().get(at).drive(),
+            (at, next) -> passage(zone, partners, at, next));
+    return sealed == null ? null : top(sealed);
   }
 
-  /// Flood each component once. A side road through the continuation's median must still reach a
-  /// designed lane of that continuation or leave both road footprints.
-  private boolean reachesExit(
-      Position start, RoadBand.Approach zone, Set<Position> visited, Set<Name> partners) {
-    var queue = new ArrayDeque<Deck>();
-    queue.add(winners.get(start));
-    var continuation = approaches.get(zone.partner());
-    boolean open = false;
-    while (!queue.isEmpty()) {
-      var surface = queue.remove();
-      for (var next : RoadLanes.neighbors(plan(surface.base()))) {
-        var neighbor = winners.get(next);
-        if (neighbor != null) {
-          if (zone.local().contains(next)) {
-            follow(surface, neighbor, next, visited, queue);
-          }
-          continue;
-        }
-
-        var member = continuation.get(next);
-        if (member == null || Math.abs(member.base().y() - surface.base().y()) > 1) {
-          open |= leavesRoad(surface, next, partners);
-        } else if (zone.continuation().contains(next)) {
-          var actual = projected(next, member);
-          if (member.strip().drive()) {
-            open |= meets(surface, actual);
-          } else {
-            follow(surface, actual, next, visited, queue);
-          }
-        }
-      }
+  /// A side road through the continuation's median must still reach a designed lane of the
+  /// continuation or leave both road footprints.
+  private Passage passage(RoadBand.Approach zone, Set<Name> partners, Position at, Position next) {
+    var surface = winners.get(at);
+    if (surface == null) {
+      surface = projected(at, approaches.get(zone.partner()).get(at));
     }
-    return open;
-  }
-
-  /// Walk only an elected drive at a reachable height. A failed side can still be reached through
-  /// another neighbor, so mark the column only after its step passes.
-  private void follow(
-      Deck surface, Deck neighbor, Position next, Set<Position> visited, ArrayDeque<Deck> queue) {
-    if (neighbor.strip().drive() && !visited.contains(next) && meets(surface, neighbor)) {
-      visited.add(next);
-      queue.add(neighbor);
+    var neighbor = winners.get(next);
+    if (neighbor != null) {
+      return zone.local().contains(next) && neighbor.strip().drive() && meets(surface, neighbor)
+          ? Passage.DRIVE
+          : Passage.BLOCKED;
     }
+    var member = approaches.get(zone.partner()).get(next);
+    if (member == null || Math.abs(member.base().y() - surface.base().y()) > 1) {
+      return leavesRoad(surface, next, partners) ? Passage.EXIT : Passage.BLOCKED;
+    }
+    if (!zone.continuation().contains(next)) {
+      return Passage.BLOCKED;
+    }
+    var actual = projected(next, member);
+    if (!meets(surface, actual)) {
+      return Passage.BLOCKED;
+    }
+    if (member.strip().drive()) {
+      return Passage.EXIT;
+    }
+    return actual.strip().drive() ? Passage.DRIVE : Passage.BLOCKED;
   }
 
   /// A separate pass-over or a raised border cannot carry a drive out. Use the elected approach at
@@ -1384,60 +1365,29 @@ final class MeetingCheck {
       if (approaches.get(peer).values().stream().noneMatch(deck -> deck.strip().drive())) {
         continue;
       }
-      var visited = new HashSet<Position>();
-      for (var column : entry.getValue().keySet()) {
-        if (visited.add(column)) {
-          var failure = mouth(column, entry.getValue(), visited);
-          if (failure != null) {
-            return failure;
-          }
-        }
+      var overlap = entry.getValue();
+      var end =
+          RoadConnections.shortMouth(
+              overlap.keySet(),
+              at -> lanes.footprint().get(at).drive(),
+              at -> overlap.get(at).strip().drive(),
+              (at, local) -> touchesDrive(at, local ? peer : road),
+              (at, local) -> throughTaper(at, local ? road : peer, local ? peer : road));
+      if (end != null) {
+        var entering = end.local() ? road : peer;
+        var other = end.local() ? peer : road;
+        return stop(
+            top(end.at()),
+            "The lane of "
+                + entering.text()
+                + " ends short of the lanes of "
+                + other.text()
+                + ". Extend the lane"
+                + direction(end.at(), entering, overlap)
+                + " until the drive surfaces meet.");
       }
     }
     return null;
-  }
-
-  private Stop mouth(Position first, Map<Position, Deck> overlap, Set<Position> visited) {
-    var queue = new ArrayDeque<Position>();
-    queue.add(first);
-    Position shortEnd = null;
-    Name entering = null;
-    boolean connected = false;
-    while (!queue.isEmpty()) {
-      var column = queue.remove();
-      var peer = overlap.get(column);
-      boolean ownDrive = lanes.footprint().get(column).drive();
-      boolean peerDrive = peer.strip().drive();
-      if (ownDrive && peerDrive) {
-        connected = true;
-      } else if (ownDrive || peerDrive) {
-        shortEnd = column;
-        entering = ownDrive ? road : peer.road();
-        var other = ownDrive ? peer.road() : road;
-        connected |= touchesDrive(column, other);
-      }
-      for (var next : RoadLanes.neighbors(column)) {
-        if (overlap.containsKey(next) && visited.add(next)) {
-          queue.add(next);
-        }
-      }
-    }
-    if (connected || shortEnd == null) {
-      return null;
-    }
-    var other = entering.equals(road) ? overlap.get(shortEnd).road() : road;
-    if (throughTaper(shortEnd, entering, other)) {
-      return null;
-    }
-    return stop(
-        top(shortEnd),
-        "The lane of "
-            + entering.text()
-            + " ends short of the lanes of "
-            + other.text()
-            + ". Extend the lane"
-            + direction(shortEnd, entering, overlap)
-            + " until the drive surfaces meet.");
   }
 
   /// A jagged end can split the shared columns even while the wider drive continues along a column

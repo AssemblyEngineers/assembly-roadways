@@ -3,6 +3,7 @@ package roadways.authoring;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.extension.api.Element;
@@ -14,8 +15,12 @@ import roadways.RoadDetail;
 /// A route can directly name a road but cannot look up that road's type transitively. The saved
 /// deck gives the actual columns and heights, including its taper and the layers that it won.
 final class RouteEndpoints {
-  private record Deck(
-      Name name, Map<Position, RoadDetail.Column> columns, Map<Position, Long> tops) {}
+  record Deck(
+      Name name,
+      Map<Position, RoadDetail.Column> columns,
+      Map<Position, Long> tops,
+      RoadDetail detail,
+      boolean drives) {}
 
   private final RouteRequest request;
   private final List<PlanWriter.Input> inputs = new ArrayList<>();
@@ -79,12 +84,19 @@ final class RouteEndpoints {
     if (continuation.narrowerEnd()) {
       tapers.index(continuation.band());
     }
-    return new Deck(road.name(), columns, tops);
+    boolean drives = detail.columns().stream().anyMatch(column -> column.use() == 0);
+    return new Deck(road.name(), columns, tops, detail, drives);
   }
 
   /// Use only the named continuations. Check the resulting deck against the saved meetings below.
   RoadDeck taper(RoadDeck deck) {
     return tapers.apply(deck);
+  }
+
+  void connections(RoadDeck deck, List<Integer> support, Set<Position> rails) {
+    if (!roads.isEmpty()) {
+      new RouteConnections(request, deck, roads, tapers.approaches(deck)).check(support, rails);
+    }
   }
 
   List<PlanWriter.Input> inputs() {

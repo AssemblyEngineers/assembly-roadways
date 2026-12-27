@@ -210,6 +210,69 @@ class Routes(unittest.TestCase):
         self.assertIn("32 blocks in tunnel", report["summary"])
         self.ordinary(higher)
 
+    def connection(self, line, width, kind, ends, reason=None):
+        """Compare the route with an ordinary road on the same written line."""
+        (self.site / "middle.ae").write_text(
+            f"road middle {{ line = {line} width = {width} type = {kind} }}\n")
+        road = self.solve_road("middle", stopped=reason is not None)
+        (self.site / "middle.ae").unlink()
+        if reason:
+            self.assertIn(reason, road["report"]["summary"])
+        route = self.solve(ends, stopped=reason is not None, line=line, road_type=kind, width=width)
+        if reason:
+            self.assertIn(reason, route["summary"])
+            self.assertFalse(self.solution.exists())
+
+    def named(self, name, line, width, kind):
+        (self.site / f"{name}.ae").write_text(
+            f"road {name} {{ line = {line} width = {width} type = {kind} }}\n")
+        accept(self.site, self.solve_road(name), name, ROAD_MEMBERS, store=ROAD_STORE)
+
+    def test_a_lane_needs_to_reach_the_drive_beyond_the_sidewalk(self):
+        self.named("west", "[[16, 65, 40], [64, 65, 40]]", 13, "std_street")
+        self.connection("[[40, 65, 12], [40, 65, 34]]", 7, "std_lane", "end_road = west", "ends short")
+        self.connection("[[40, 65, 12], [40, 65, 40]]", 7, "std_lane", "end_road = west")
+
+    def test_a_turn_lane_cannot_end_inside_both_tapers(self):
+        (self.site / "types.ae").write_text("""
+road_type narrow { strips = [{ name = through use = drive paint = asphalt }] }
+road_type divided {
+  strips = [
+    { name = through use = drive paint = asphalt },
+    { name = divide use = edge width = 2 paint = planter up = 2 },
+    { name = turn use = drive width = 1 paint = asphalt },
+    { name = path use = walk width = 3 paint = sidewalk up = 2 }
+  ]
+}
+""")
+        self.named("west", "[[16, 65, 40], [40, 65, 40]]", 3, "narrow")
+        self.named("east", "[[60, 65, 40], [84, 65, 40]]", 3, "narrow")
+        self.connection("[[40, 65, 40], [60, 65, 40]]", 11, "divided",
+                        "start_road = west end_road = east", "drive strip ends inside the taper")
+
+    def test_the_named_drive_must_be_reachable_in_one_step(self):
+        (self.site / "types.ae").write_text("""
+road_type raised { rank = 10 strips = [{ name = lane use = drive up = 3 paint = asphalt }] }
+road_type level { rank = 0 strips = [{ name = lane use = drive paint = asphalt }] }
+""")
+        self.named("crossroad", "[[40, 65, 20], [40, 65, 60]]", 1, "raised")
+        self.connection("[[16, 65, 40], [40, 65, 40]]", 1, "level", "end_road = crossroad", "one block")
+
+    def test_the_hanging_walk_needs_a_passable_named_crossing(self):
+        (self.site / "types.ae").write_text("""
+road_type border {
+  strips = [
+    { name = left use = edge width = 1 paint = edge up = 1 },
+    { name = street use = drive paint = asphalt },
+    { name = right use = edge width = 1 paint = edge }
+  ]
+}
+""")
+        (self.site / "middle.ae").write_text(
+            "road middle { line = [[40, 72, 40], [64, 72, 40]] width = 3 type = std_path }\n")
+        self.named("lane", "[[40, 72, 12], [40, 72, 64]]", 7, "border")
+        self.connection("[[40, 72, 40], [64, 72, 40]]", 3, "std_path", "start_road = lane", "the walk")
+
     def meeting(self, clearance, west, east, keeper=None):
         """The named roads share only the column at (32, 96), halfway along the route."""
         self.capture["chunks"] = [

@@ -141,6 +141,31 @@ final class RoadTapers {
     return deck.tapered(columns, new Profiles(lengths.start, lengths.finish, left, right));
   }
 
+  /// The connection check needs the selected partner and the first full-width station at each end.
+  record Approach(Name partner, int length, boolean first) {
+    boolean includes(int station, int last) {
+      return (first ? station : last - station) <= length;
+    }
+  }
+
+  List<Approach> approaches(RoadDeck deck) {
+    if (!deck.tapered()) {
+      return List.of();
+    }
+    var band = Band.of(deck);
+    var start = continuation(new End(band, true));
+    var finish = continuation(new End(band, false));
+    var lengths = lengths(deck, start, finish, deck.stations().size() - 1);
+    var result = new ArrayList<Approach>();
+    if (start != null) {
+      result.add(new Approach(start.deck.name(), lengths.start, true));
+    }
+    if (finish != null) {
+      result.add(new Approach(finish.deck.name(), lengths.finish, false));
+    }
+    return result;
+  }
+
   /// Keep only the two interpolation rules for later station reads. The section cache used to lay
   /// individual columns is temporary, even on a long taper.
   record Profiles(int startLength, int finishLength, TaperProfile start, TaperProfile finish) {

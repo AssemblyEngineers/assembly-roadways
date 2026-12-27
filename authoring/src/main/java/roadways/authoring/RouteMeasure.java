@@ -255,6 +255,7 @@ record RouteMeasure(
         }
         check(column, top, low, high);
       }
+      endpoints.connections(deck, support, rails);
     }
 
     private void check(RoadDeck.Column column, long top, long low, long high) {

@@ -52,6 +52,13 @@ without reading another type. If the saved band is clipped or ambiguous,
 stop only when a fit needs that continuation. A crossing still uses the saved
 deck. A wider named road checks its own taper when it solves again.
 
+Check each connected overlap separately. A lane ending on a sidewalk must
+reach a drive surface, and each drive strip in a taper must have an opening
+to the continuation. Check the step to a named road's saved drive surface
+when it can win the meeting. A hanging walk needs a usable crossing through
+the named deck, including its borders. A separate crossing above or below
+another deck needs clearance.
+
 ## Choosing a line
 
 Run both searches on every solve. Compare the best valid line for each
