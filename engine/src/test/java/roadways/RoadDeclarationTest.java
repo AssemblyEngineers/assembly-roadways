@@ -15,12 +15,34 @@ import org.assemblyengine.extension.api.MemberPresentation.Kind;
 import org.assemblyengine.extension.api.MemberPresentation.NumberValue;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.Rational;
+import org.assemblyengine.extension.api.SpatialClass;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.read.Read;
 import org.junit.jupiter.api.Test;
 
 /// Holds the declarations to the road contract before solvers start reading their members.
 class RoadDeclarationTest {
+  @Test
+  void bothWritersCanTakeOutEveryStandingRoleAndLeaveRestoredGround() {
+    var takeOut = RoadForms.takeOut();
+    assertEquals(new Name("remove"), takeOut.member());
+    assertEquals("yes", takeOut.value());
+    assertEquals(
+        List.of("roadways:surface", "roadways:edge", "roadways:body"),
+        takeOut.roles().stream().map(role -> role.name().text()).toList());
+    assertEquals(
+        List.of(SpatialClass.SURFACE, SpatialClass.EDGE, SpatialClass.BODY),
+        takeOut.roles().stream().map(role -> role.spatialClass()).toList());
+    assertEquals(List.of(RoadForms.role(0), RoadForms.role(1), RoadForms.role(3)), takeOut.roles());
+    assertEquals(RoadForms.role(1), RoadForms.role(2));
+
+    var remove = Member.optional(Member.choice(takeOut.member(), "no", takeOut.value()));
+    for (var kind : List.of(Road.declaration(), Junction.declaration())) {
+      assertTrue(kind.members().contains(remove), kind.name().text());
+      assertEquals(new ChoiceValue("no"), defaultOf(kind.presentation(), "remove"));
+    }
+  }
+
   @Test
   void roadHasTheHostLineAndOnlyExplicitStructureReads() {
     var road = Road.declaration();

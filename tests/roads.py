@@ -262,11 +262,13 @@ class Roads(unittest.TestCase):
             accept_offer(self.site, name, offer)
         return {name: offer["report"]["summary"] for name, offer in offers.items()}
 
-    def plan(self, warnings=()):
+    def plan(self, warnings=(), skipped_fills=()):
         event = run(self.ae, self.site, "plan", *self.inputs)[-1]
         self.assertEqual(event["event"], "finished")
-        self.assertEqual(sorted(f["name"] for f in event["findings"]), sorted(warnings), event)
-        self.assertTrue(all(f["code"] == "AE5007" for f in event["findings"]), event)
+        findings = sorted((f["name"], f["code"]) for f in event["findings"])
+        expected = [(name, "AE5007") for name in warnings]
+        expected.extend((name, "AE5008") for name in skipped_fills)
+        self.assertEqual(findings, sorted(expected), event)
         path = self.site / event["path"]
         self.assertFalse(json.loads((path / "manifest.json").read_bytes())["blocking"])
         return path
@@ -276,9 +278,35 @@ class Roads(unittest.TestCase):
         check = run(self.ae, self.site, "check", receipt, "--snapshot", self.snapshot)[-1]
         self.assertEqual(check["verdict"], "landed")
 
-    def settled(self, names):
-        path = self.plan(names)
+    def settled(self, names, **kwargs):
+        path = self.plan(names, **kwargs)
         self.assertFalse([cell for cell in planned_cells(path) if cell["kind"] != "confirm"])
+
+    def archive(self, name, members=ROAD_MEMBERS):
+        """Remove one element and its solved files, leaving both shared ground files in place."""
+        (self.site / (name + ".ae")).unlink()
+        for member in members:
+            (self.site / "data/solved" / f"{name}.{member}").unlink()
+
+    def check_release(self, remaining, releases=(), **kwargs):
+        """The surviving elements can solve and confirm their blocks without the old files."""
+        self.stale(remaining)
+        path = self.plan(remaining, **kwargs)
+        self.assertFalse([cell for cell in planned_cells(path) if cell["kind"] != "confirm"])
+        manifest = json.loads((path / "manifest.json").read_bytes())
+        self.assertEqual(manifest.get("releases", []), list(releases))
+
+    def check_still_built(self, name, count, stale=False):
+        """A missing owner blocks the plan even when its removal was solved but never applied."""
+        event = run(self.ae, self.site, "plan", *self.inputs, expect=int(stale))[-1]
+        finding, = [f for f in event["findings"] if f["code"] == "AE5009"]
+        self.assertEqual((finding["name"], finding["cause"]), (name, "blocks_stand"))
+        self.assertIn("set remove = yes, solve, apply the plan, then delete it", finding["message"])
+        self.assertEqual(len(finding["cells"]) + finding.get("cells_omitted", 0), count)
+        if not stale:
+            manifest = json.loads((self.site / event["path"] / "manifest.json").read_bytes())
+            self.assertTrue(manifest["blocking"])
+            self.assertIn(name, manifest["releases"])
 
     def payloads(self, name):
         road = [solved_payload(self.site, name, member) for member in ROAD_MEMBERS]
@@ -1157,6 +1185,65 @@ section deck_5 {
                     for name, offer in solve_stale(self.ae, self.site, self.inputs).items():
                         accept_offer(self.site, name, offer)
                     self.settled(["west", "east", "arch"])
+                    # The replacement only confirms the deck and rails. Its new name owns no cell.
+                    self.archive("west")
+                    self.check_still_built("west", 37 * (7 + 2), stale=True)
+                    self.assertIn("Restore the element and complete the handover first.",
+                                  self.solve("east", stop=True))
+
+    def test_a_fitted_bridge_keeps_its_supports_when_a_new_road_takes_the_deck(self):
+        """Rebind the carrier before taking out its road. Keep the fit through the exchange."""
+        self.bents_kit()
+        line = [[12, 72, 40], [48, 72, 40]]
+        bridge = self.site / "arch.ae"
+        grade = self.site / "grade.ae"
+        fit = ("earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,56] } }] "
+               "cut_slope = 1 fill_slope = 1 replant = none fits = [%s] }\n")
+        carries = 'bridge arch { carries = %s type = std_bents kit = "kits/bents.aekit" }\n'
+        self.road(line, name="west")
+        bridge.write_text(carries % "west")
+        grade.write_text(fit % "west, arch")
+        names = ["west", "arch", "grade"]
+        self.stale(names)
+        path = self.plan()
+        built = planned_cells(path)
+        self.assertIn("roadways:body", {c["owner"]["role"] for c in built})
+        self.assertTrue(any(c["owner"]["element"] == "arch" for c in built))
+        self.build(path)
+        self.stale(names)
+        # Earthworks skips its guarded fill where the bridge already stands.
+        self.settled(names, skipped_fills=["grade"])
+        original = self.capture()
+        _, claims = handover(self.payloads("west")[0])
+
+        # A new name needs an actual write before its confirmations can release the old owner.
+        kit = self.site / "data/kits/other.aekit"
+        plain = ROOT / "library/data/kits/plain.aekit"
+        kit.write_text(plain.read_text().replace("minecraft:gray_concrete", "minecraft:bricks")
+                       .replace("minecraft:stone_brick_wall", "minecraft:bricks"))
+        self.road(line, name="east", extra='kit = "kits/other.aekit"')
+        self.road(line, name="west", extra="remove = yes")
+        bridge.write_text(carries % "east")
+        grade.write_text(fit % "west, east, arch")
+        self.solve("east")
+        self.solve("west")
+        self.assertEqual(handover(self.payloads("east")[0])[1], claims)
+        self.stale(["arch", "grade"])
+        path = self.plan(["west", "arch", "grade"], skipped_fills=["grade"])
+        changes = [c for c in planned_cells(path) if c["kind"] != "confirm"]
+        self.assertTrue(changes)
+        for change in changes:
+            self.assertEqual(change["owner"]["element"], "east")
+            self.assertEqual(change["to"], {"block": "minecraft:bricks", "properties": {}})
+            put(original, tuple(change["at"]), "bricks")
+        self.build(path)
+        self.stale(["east", "arch", "west", "grade"])
+        self.settled(["east", "west", "arch", "grade"], skipped_fills=["grade"])
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
+        self.archive("west")
+        grade.write_text(fit % "east, arch")
+        self.check_release(["east", "arch", "grade"], ["west"], skipped_fills=["grade"])
 
     def test_hanging_walk_opens_its_own_crossing(self):
         for width in (3, 5, 7):
@@ -6549,6 +6636,126 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         capture = self.capture()
         self.assertEqual(read(capture, (15, 65, 12))["block"], "minecraft:air")
         self.assertEqual(read(capture, (15, 65, 32))["block"], "minecraft:gray_concrete")
+
+    def test_deleting_a_built_road_blocks_the_plan_and_missing_ground_stops_the_neighbor(self):
+        self.road([[12, 65, 12], [25, 65, 12]])
+        self.road([[12, 65, 32], [25, 65, 32]], name="west")
+        self.stale(["lane", "west"])
+        self.build(self.plan())
+        self.stale(["lane", "west"])
+        self.archive("lane")
+        self.check_still_built("lane", 14 * 7, stale=True)
+        self.assertIn("Road lane is missing. Restore the element and use removal first.",
+                      self.solve("west", stop=True))
+
+    def test_deleting_the_last_built_road_before_or_after_solving_removal_blocks(self):
+        line = [[12, 65, 12], [25, 65, 12]]
+        for marked in (False, True):
+            with self.subTest(marked=marked):
+                self.setUp()
+                self.road(line)
+                self.solve()
+                self.build(self.plan())
+                self.solve()
+                if marked:
+                    self.road(line, extra="remove = yes")
+                    self.solve()
+                    self.plan()
+                self.archive("lane")
+                self.check_still_built("lane", 14 * 7)
+                self.assertEqual(read(self.capture(), (15, 65, 12))["block"], "minecraft:gray_concrete")
+
+    def test_renaming_a_built_road_without_a_handover_leaves_the_old_name_standing(self):
+        line = [[12, 65, 12], [25, 65, 12]]
+        self.road(line)
+        self.solve()
+        self.build(self.plan())
+        self.archive("lane")
+        self.road(line, name="east")
+        self.assertIn("Road lane is missing", self.solve("east", stop=True))
+        self.check_still_built("lane", 14 * 7, stale=True)
+
+    def test_deleting_an_unbuilt_road_has_no_standing_blocks(self):
+        self.road([[12, 65, 12], [25, 65, 12]])
+        self.solve()
+        self.plan()
+        self.archive("lane")
+        self.settled([])
+
+    def test_deleting_the_last_road_after_restoring_ground_releases_its_record(self):
+        original = self.capture()
+        for y, half in ((65, "lower"), (66, "upper")):
+            put(original, (15, y, 12), "tall_grass", half=half)
+        self.save(original)
+        line = [[12, 65, 12], [25, 65, 12]]
+        self.road(line)
+        self.solve()
+        self.build(self.plan())
+        self.road(line, extra="remove = yes")
+        self.solve()
+        path = self.plan()
+        restored = {tuple(c["at"]) for c in planned_cells(path)
+                    if c["kind"] == "write" and c["owner"]["role"] == "roadways:ground"}
+        self.assertEqual(restored, {(15, 65, 12), (15, 66, 12)})
+        self.build(path)
+        self.solve()
+        self.settled(["lane"])
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+        self.archive("lane")
+        self.check_release([], ["lane"])
+        self.road(line, name="east")
+        self.solve("east")
+        self.plan()
+
+    def take_out_crossing(self, leaving, staying):
+        """Use the complete, independently built survivor as the expected street after withdrawal."""
+        lines = {"west": [[16, 65, 48], [80, 65, 48]], "lane": [[48, 65, 80], [48, 65, 16]]}
+        self.road(lines[staying], 13, "std_street", name=staying)
+        self.solve(staying)
+        self.build(self.plan())
+        single = self.capture()["chunks"]
+
+        self.setUp()
+        original = self.capture()["chunks"]
+        self.road(lines["west"], 13, "std_street", name="west")
+        self.solve("west")
+        self.build(self.plan())
+        self.solve("west")
+        self.road(lines["lane"], 13, "std_street")
+        names = ["lane", "west"]
+        self.stale(names)
+        self.build(self.plan())
+        self.stale(names)
+        self.settled(names)
+        _, first = handover(self.payloads("west")[0])
+        self.assertIn((48, 65, 48), first)
+
+        self.road(lines[leaving], 13, "std_street", name=leaving, extra="remove = yes")
+        self.stale(names)
+        self.build(self.plan())
+        self.stale(names)
+        self.settled(names)
+        self.assertEqual(self.capture()["chunks"], single)
+        _, claims = handover(self.payloads(staying)[0])
+        self.assertEqual(claims[48, 65, 48], first[48, 65, 48])
+        self.archive(leaving)
+        # When the first keeper leaves, the survivor confirms some unchanged paving.
+        self.check_release([staying], ["west"] if leaving == "west" else [])
+
+        self.road(lines[staying], 13, "std_street", name=staying, extra="remove = yes")
+        self.solve(staying)
+        self.build(self.plan())
+        self.solve(staying)
+        self.settled([staying])
+        self.archive(staying)
+        self.check_release([])
+        self.assertEqual(self.capture()["chunks"], original)
+
+    def test_removing_the_second_street_closes_the_first_streets_gap(self):
+        self.take_out_crossing("lane", "west")
+
+    def test_removing_the_original_keeper_passes_its_ground_to_the_second_street(self):
+        self.take_out_crossing("west", "lane")
 
     def test_finished_lane_check_stops_before_replacing_any_file(self):
         registry = terrain.registry()

@@ -11,6 +11,7 @@ import org.assemblyengine.extension.api.RoleDeclaration;
 import org.assemblyengine.extension.api.RoleName;
 import org.assemblyengine.extension.api.Scope;
 import org.assemblyengine.extension.api.SpatialClass;
+import org.assemblyengine.extension.api.TakeOutDeclaration;
 import org.assemblyengine.extension.api.lowering.Firmness;
 import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
@@ -55,6 +56,12 @@ public final class RoadForms {
     registry.role(new RoleDeclaration(new Name("edge"), EDGE.spatialClass(), Scope.UNSCOPED));
     registry.role(new RoleDeclaration(new Name("body"), BODY.spatialClass(), Scope.UNSCOPED));
     registry.role(new RoleDeclaration(new Name("ground"), GROUND.spatialClass(), Scope.UNSCOPED));
+    registry.takeOut(takeOut());
+  }
+
+  /// Roads and junctions share these placements. Ground stays behind when either leaves.
+  static TakeOutDeclaration takeOut() {
+    return new TakeOutDeclaration(new Name("remove"), "yes", List.of(SURFACE, EDGE, BODY));
   }
 
   /// Both consumers use the same AEUI inputs. The host projection never supplies extra writes.

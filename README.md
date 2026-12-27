@@ -155,11 +155,40 @@ restoration that a new road supersedes before apply. Changing the private store 
 leave the earlier solution current. Check that only one road writes each block and
 one road claims the original before planning.
 
+### Take out a built road or junction
+
+Keep the element under its original name and set `remove = yes`. Solve stale
+elements, review the ground claims and apply the plan. A departing junction
+leaves the plain meeting to its roads. When a road leaves, the survivor closes
+the gap in its curbs, sidewalk and markings. If the first road held the original
+ground, the survivor takes that record and can return it on its own withdrawal.
+
+Recapture and solve again with the departing name still present. Check the
+restored ground, the successor's claims and a plan with no further writes.
+Remove references to the departing name, including any `fits` entry. Delete
+the element and archive its solved files outside `data/solved/`. Keep both
+shared ground files, the receipts and the ownership index. Solve the remaining
+elements and check the plan again.
+
+Deleting a built road or junction, even the last one, can give `AE5009`.
+The plan names the missing element and shows where its blocks still stand.
+Restore its original name and files and finish the take-out. Accepting a solve
+without applying the plan leaves the blocks in place. An unbuilt element has
+no standing blocks. If a solve already recorded it in the shared ground
+store, use the same removal sequence and skip the apply when nothing changes.
+
 To rename a built lane, add the same lane under the new name and set
 `remove = yes` on the old one. Solve the new name first, then the old name,
 then the new name again. The new lane takes the original ground record and
 keeps the upper half of a two-block plant clear when its deck covers the lower
 half. The solver checks the saved pair and the builder index under the clear.
+
+The Engine treats a rename as a deletion and a new element. A new name that
+only confirms identical blocks has no writes of its own. The old name can
+still get `AE5009` after the handover. Keep both names until the successor
+has built at least one cell and the plan shows it taking over the remaining
+blocks. To change only the name, you can also take out the old road completely
+and then build the new one.
 
 For a paint change alone, you can set `remove = yes` on the former keeper
 before applying that change. Solve the former keeper first, then the winner.
@@ -385,6 +414,29 @@ A bridge with `carries` leaves the road's deck, steps, curbs and railings to the
 A bridge with its own `path` draws its deck from its kit. The shipped kits use a top slab
 for the curb on level runs and a full block (`curb_step`) on the high side of each step.
 A site kit can add the same role beside `curb`.
+
+For a fitted bridge that stays under a replacement road, keep the original
+road, bridge and earthwork through the handover. For example, start with
+`arch` carrying `west` and `fits = [west, arch]` on `grade`.
+
+1. Add `east` on the same line. In this example the new kit changes the
+   asphalt and the wall railings to bricks. Set `remove = yes` on `west`,
+   change `arch` to `carries = east` and set `fits = [west, east, arch]`.
+2. Solve `east`, then `west`, then `arch` and finally `grade`. Verify the
+   claims and apply the plan. A new deck color below an unchanged wall can
+   stop the next solve if the deck and railing have different builders.
+3. Recapture and solve stale elements. Check that the supports and
+   surrounding ground are unchanged. A fitted earthwork can report
+   `AE5008` where a support already stands over its guarded fill.
+4. Set `fits = [east, arch]`, delete `west` and archive its three files.
+   Solve again and check the plan for any remaining work.
+
+To take out the last road and its fitted bridge, set `remove = yes` on both
+`west` and `arch` in the original example. Keep `carries = west` and
+`fits = [west, arch]`. Solve all three elements and apply the plan together.
+Recapture and solve again. Check that the supports and deck are gone, the
+original ground is back and the plan has no more writes. Keep the names
+through these checks.
 
 To end a hanging footpath at a raised sidewalk, put the path's last block beside the
 sidewalk. The walking surfaces must meet with a step of at most one block. Extending

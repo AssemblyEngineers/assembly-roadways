@@ -169,9 +169,10 @@ supports following, remove both to solve a detached road. The Engine already
 binds the design after deleting `follows` alone.
 
 To take out a built road, keep its members and set `remove = yes`. The road leaves every
-meeting. Solve, review and apply the removal. Check that the original ground is back
-where no road remains and that the remaining roads have taken over their columns and
-ground records.
+meeting. Solve, review and apply the removal. Recapture and solve again before deleting
+the road. Check that the original ground is back where no road remains and that the
+remaining roads have taken over their columns and ground records. Remove the old name
+from `fits` and other references.
 
 Only then delete the element and remove its three solution files or archive them outside
 `data/solved/`. For `market_street`, take out these files with the element.
@@ -182,9 +183,16 @@ Only then delete the element and remove its three solution files or archive them
 
 Leave the shared ground store in place. If any old solution file remains under
 `data/solved/`, the next plan or solve reports `AE2342` for the orphan file.
+If blocks still stand under a missing name, the plan reports `AE5009` and names the
+element to restore. This also applies to the last road and to an accepted removal
+that has yet to be applied. A later solve can stop on a missing participant in the
+shared ground history even if the plan has no standing blocks to report.
+
 A rename creates a new element. Add the road under its new name and set `remove = yes`
 on the old one. Keep both names while solving and applying the handover. Verify the
 new road's claim before deleting the old element and archiving its three files.
+If the new name has only confirmed the old paving, it can still lack an ownership
+record. See [Take out a built road or junction](../README.md#take-out-a-built-road-or-junction).
 
 ## Road type
 
@@ -1180,8 +1188,9 @@ kit or the order of solving.
 To take out a built junction, keep it in the design with `remove = yes`. Its
 outline disappears from the meeting calculation. The roads take back the plain
 meeting and any ground records they now need. Restore cells left uncovered.
-Solve, review and apply, then verify the handover and restorations. Only then
-delete the element and archive both solution files outside `data/solved/`.
+Solve, review and apply, then recapture and solve again. Verify the handover
+and restorations. Only then delete the element and archive both solution files
+outside `data/solved/`. The same `AE5009` check applies to missing junctions.
 Keep the shared store. A rename uses the same exchange with a new element.
 
 ## Interchange
