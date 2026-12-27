@@ -19,6 +19,7 @@ import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import org.assemblyengine.studio.ui.Buttons;
+import org.assemblyengine.studio.ui.kit.NumberField;
 import org.assemblyengine.studio.ui.kit.ReferenceList;
 import org.assemblyengine.studio.ui.kit.RoadReferences;
 import org.assemblyengine.studio.workspace.editor.FileTabs;
@@ -127,13 +128,15 @@ final class JunctionFlow {
     question("Junction", "junction");
     SwingUtilities.invokeAndWait(() -> {
       var list = find(window.question, ReferenceList.class, item -> true);
-      RoadReferences.choose(list, "west", false);
+      if (!picked(list).contains("west")) RoadReferences.choose(list, "west", false);
+      assertEquals(List.of("west"), picked(list));
     });
     choose("std_signals");
     SwingUtilities.invokeAndWait(() -> {
       enterPoint("0", "65", "20");
       var list = find(window.question, ReferenceList.class, item -> true);
       RoadReferences.choose(list, "north", false);
+      assertEquals(List.of("west", "north"), picked(list));
     });
     window.await(() -> coordinate("X").equals("48"), "the inferred point");
     SwingUtilities.invokeAndWait(() -> {
@@ -152,7 +155,10 @@ final class JunctionFlow {
     enterAxis("X", x);
     enterAxis("Y", y);
     enterAxis("Z", z);
-    assertTrue(Buttons.acts(window.question.primaryButton()));
+    var review = window.question.primaryButton();
+    assertTrue(
+        Buttons.acts(review),
+        () -> "Review blocked for [" + x + ", " + y + ", " + z + "]. " + review.getToolTipText());
   }
 
   private void enterAxis(String axis, String value) {
@@ -161,6 +167,11 @@ final class JunctionFlow {
     field.setText(value);
     var event = new FocusEvent(field, FocusEvent.FOCUS_LOST);
     for (var listener : field.getFocusListeners()) listener.focusLost(event);
+    var number = find(window.question, NumberField.class, item -> item.input() == field);
+    assertEquals(
+        Long.parseLong(value),
+        number.value(),
+        () -> "Uncommitted " + axis + ". " + window.question.primaryButton().getToolTipText());
   }
 
   private String coordinate(String axis) {
