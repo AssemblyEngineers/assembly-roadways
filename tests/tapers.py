@@ -34,7 +34,8 @@ class Tapers(Junctions):
         east = [[40, 65, 40], [64, 65, 40]]
         for name, line, lane in (("west", west, lane_west is True),
                                  ("east", east, lane_west is False)):
-            self.road(line, 7 if lane else 3, "std_lane" if lane else "std_path", name=name)
+            wide = lane or lane_west is None and name == "west"
+            self.road(line, 7 if wide else 3, "std_lane" if lane else "std_path", name=name)
         self.solve(first)
         self.solve("east" if first == "west" else "west")
         cells = {tuple(c["at"]): c for c in planned_cells(self.plan())}
@@ -44,6 +45,10 @@ class Tapers(Junctions):
             for z in range(39, 42):
                 self.assertEqual(cells[x, 65, z]["to"]["block"], expected)
                 self.assertNotIn((x, 66, z), cells)
+        if lane_west is None:
+            for x, width in ((16, 7), (40, 3)):
+                self.assertEqual({z for a, y, z in cells if a == x and y == 65},
+                                 set(range(40 - width // 2, 41 + width // 2)))
         # The drive wins a mixed meeting. The path-only control breaks the tie by name.
         winner = "west" if lane_west else "east"
         self.assertEqual(cells[40, 65, 40]["owner"]["element"], winner)

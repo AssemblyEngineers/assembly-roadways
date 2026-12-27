@@ -24,7 +24,8 @@ final class RouteEndpoints {
       Map<Position, RoadDetail.Cell> tops,
       Set<Position> rails,
       boolean hanging,
-      boolean drives) {
+      boolean drives,
+      boolean walks) {
     long top(Position key) {
       var cell = tops.get(key);
       return cell == null
@@ -100,6 +101,8 @@ final class RouteEndpoints {
       tapers.index(continuation.band());
     }
     boolean drives = detail.columns().stream().anyMatch(column -> column.use() == 0);
+    boolean walks =
+        detail.columns().stream().anyMatch(column -> column.use() == RoadDeck.Use.WALK.ordinal());
     boolean hanging = detail.stations().stream().anyMatch(station -> station.support() != 0);
     var rails = new HashSet<Position>();
     for (var body : bodies) {
@@ -110,7 +113,7 @@ final class RouteEndpoints {
       var face = new RoadMeetings.Face(columns.get(key).at().y(), entry.getValue().at().y());
       faces.computeIfAbsent(key, _ -> new ArrayList<>()).add(face);
     }
-    return new Deck(road.name(), columns, tops, rails, hanging, drives);
+    return new Deck(road.name(), columns, tops, rails, hanging, drives, walks);
   }
 
   /// A kit can paint a wall on the deck. Only the host identifies separate railing bodies.

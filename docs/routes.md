@@ -54,7 +54,12 @@ deck. A wider named road checks its own taper when it solves again.
 
 Check each connected overlap separately. A lane ending on a sidewalk must
 reach a drive surface, and each drive strip in a taper must have an opening
-to the continuation. Check the drive approaches on both sides of a meeting,
+to the continuation. A walk-only continuation can open a drive strip at a
+clear face between the lane and the path. Check that face even on standing
+ground and when the proposed road is the path. The drive wins the shared
+column, so the walk must reach it from outside the lane's footprint. A raised
+border or a step of more than one block can close the opening. Check the
+drive approaches on both sides of a meeting,
 including the adjacent stations where the grades diverge or a drive takes
 over an edge. Use the saved walking height of each named drive surface,
 including a slab. A hanging walk on either road

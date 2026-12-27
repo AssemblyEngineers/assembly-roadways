@@ -71,7 +71,7 @@ final class RouteConnections {
       }
     }
     for (var approach : approaches) {
-      taper(approach);
+      taper(approach, rails);
     }
   }
 
@@ -169,7 +169,7 @@ final class RouteConnections {
                     && approach.includes(station, deck.stations().size() - 1));
   }
 
-  private void taper(RoadTapers.Approach approach) {
+  private void taper(RoadTapers.Approach approach, Set<Position> rails) {
     var peer = roads.get(approach.partner().text());
     var zone = new LinkedHashSet<Position>();
     for (var entry : local.entrySet()) {
@@ -177,8 +177,15 @@ final class RouteConnections {
         zone.add(entry.getKey());
       }
     }
+    var openings = Set.<Position>of();
+    if (mixedTaper(peer)) {
+      var joint = approach.first() ? deck.corners().getFirst() : deck.corners().getLast();
+      openings =
+          new RouteWalk(local, drives, peer, rails).taperOpenings(zone, joint, approach.length());
+    }
     var sealed =
-        RoadConnections.sealedDrive(zone, this::drive, (at, next) -> passage(peer, zone, at, next));
+        RoadConnections.sealedDrive(
+            zone, this::drive, (at, next) -> passage(peer, zone, at, next), openings);
     if (sealed != null) {
       throw new RouteMeasure.Rejected(
           local.get(sealed).at(),
@@ -186,6 +193,13 @@ final class RouteConnections {
               + peer.name().text()
               + " without an opening. Open the median or adjust the strips");
     }
+  }
+
+  /// Only a walk-only road can terminate a drive strip. A sidewalk belongs to its street.
+  private boolean mixedTaper(Deck peer) {
+    return drives
+        ? !peer.drives() && peer.walks()
+        : peer.drives() && deck.strips().stream().anyMatch(strip -> strip.use() == Use.WALK);
   }
 
   private Passage passage(Deck peer, Set<Position> zone, Position at, Position next) {

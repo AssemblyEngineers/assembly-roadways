@@ -1,5 +1,6 @@
 package roadways.authoring;
 
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import org.assemblyengine.extension.api.space.Position;
@@ -21,6 +22,53 @@ final class RouteWalk {
     this.drives = drives;
     this.peer = peer;
     this.rails = rails;
+  }
+
+  /// A standing taper needs a walking face too. The drive wins a shared column, so look for the
+  /// first surviving walk beyond the other footprint. Only its adjacent drive can open.
+  Set<Position> taperOpenings(Set<Position> zone, Position joint, int length) {
+    var openings = new LinkedHashSet<Position>();
+    int end = peer.columns().get(GroundWire.column(joint)).station();
+    var use = drives ? Use.DRIVE : Use.WALK;
+    for (var key : zone) {
+      var own = local.get(key);
+      if (own.strip().use() != use || localRail(key) || !drives && joined(key)) {
+        continue;
+      }
+      for (var next : RoadLanes.neighbors(key)) {
+        var saved = peer.columns().get(next);
+        if (saved == null
+            || Math.abs(saved.station() - end) > length
+            || Math.abs(own.at().y() - saved.at().y()) > 1) {
+          continue;
+        }
+        var top = taperSurface(next);
+        if (top != null && RoadConnections.proposedTop(own).meets(top)) {
+          openings.add(drives ? key : next);
+        }
+      }
+    }
+    if (openings.isEmpty()) {
+      throw new RouteMeasure.Rejected(
+          joint,
+          "the walk cannot meet the lane at the taper to "
+              + peer.name().text()
+              + ". Check the border, headroom and step heights");
+    }
+    return openings;
+  }
+
+  /// An intervening road, rail or overlapping drive can take the named strip out of use.
+  private WalkingSurface taperSurface(Position key) {
+    var saved = peer.columns().get(key);
+    var use = drives ? Use.WALK : Use.DRIVE;
+    if (saved.use() != use.ordinal()
+        || !saved.winner().equals(peer.name())
+        || peer.rails().contains(key)
+        || drives && joined(key)) {
+      return null;
+    }
+    return namedTop(key);
   }
 
   /// Two exposed walking faces can meet outside the overlap. A mixed sidewalk also needs a usable

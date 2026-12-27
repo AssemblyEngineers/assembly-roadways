@@ -232,6 +232,25 @@ class Routes(unittest.TestCase):
             f"road {name} {{ line = {line} width = {width} type = {kind} }}\n")
         accept(self.site, self.solve_road(name), name, ROAD_MEMBERS, store=ROAD_STORE)
 
+    def test_a_taper_can_join_a_lane_and_a_path_in_either_direction(self):
+        for proposed, named in (("std_lane", "std_path"), ("std_path", "std_lane")):
+            with self.subTest(proposed=proposed):
+                self.setUp()
+                self.narrow_site()
+                self.named("west", "[[16, 65, 96], [40, 65, 96]]", 3, named)
+                self.connection("[[40, 65, 96], [64, 65, 96]]", 7, proposed, "start_road = west")
+
+    def test_a_taper_cannot_open_onto_a_raised_walk(self):
+        for proposed, named in (("std_lane", "raised"), ("raised", "std_lane")):
+            with self.subTest(proposed=proposed):
+                self.setUp()
+                self.narrow_site()
+                (self.site / "raised.ae").write_text(
+                    "road_type raised { strips = [{ name = path use = walk up = 2 paint = surface }] }\n")
+                self.named("east", "[[40, 65, 96], [64, 65, 96]]", 3, named)
+                self.connection("[[16, 65, 96], [40, 65, 96]]", 7, proposed, "end_road = east",
+                                "walk cannot meet the lane")
+
     def test_a_lane_needs_to_reach_the_drive_beyond_the_sidewalk(self):
         self.named("west", "[[16, 65, 40], [64, 65, 40]]", 13, "std_street")
         self.connection("[[40, 65, 12], [40, 65, 34]]", 7, "std_lane", "end_road = west", "ends short")

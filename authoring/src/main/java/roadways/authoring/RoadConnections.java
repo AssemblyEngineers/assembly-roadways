@@ -114,15 +114,8 @@ final class RoadConnections {
   }
 
   /// Visit each drive component in a taper once, including the first full-width station. A
-  /// neighboring lane outside the approach cannot excuse a strip that closes inside it.
-  static Position sealedDrive(
-      Set<Position> zone,
-      Predicate<Position> drive,
-      BiFunction<Position, Position, Passage> passage) {
-    return sealedDrive(zone, drive, passage, Set.of());
-  }
-
-  /// A lane can also end at a walking face whose step, headroom and railings have been checked.
+  /// neighboring lane outside the approach cannot excuse a strip that closes inside it. A lane can
+  /// also end at a walking face whose step, headroom and railings have been checked.
   static Position sealedDrive(
       Set<Position> zone,
       Predicate<Position> drive,
