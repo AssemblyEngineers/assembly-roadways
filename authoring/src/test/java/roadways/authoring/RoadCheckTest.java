@@ -4014,6 +4014,18 @@ class RoadCheckTest {
     guardedClears.put(at, grass);
     passes();
 
+    fitted = List.of();
+    stopped("Fit an earthwork", at, "line");
+    fitted = List.of(new Name("grade"));
+    rows = List.of(new Formation.Row(2, 7, 63, 2, 0));
+    stopped("Fit an earthwork", at, "line");
+    rows = List.of(new Formation.Row(2, 7, 64, 5, 0));
+    stopped("Fit an earthwork", at, "line");
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    builders.put(below, new Builder(new Name("house"), false));
+    stopped("Fit an earthwork", at, "line");
+    builders.clear();
+
     guardedClears.clear();
     stopped("recorded original", at, "line");
     guardedClears.put(at, block("azure_bluet"));

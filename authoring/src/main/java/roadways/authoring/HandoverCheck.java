@@ -26,7 +26,7 @@ final class HandoverCheck {
   private final Map<Position, RoadMeeting.Witness> witnesses;
   private final Map<Position, LoweredCell> cells;
   private final Function<Position, Formation.Claim> claims;
-  private final BiPredicate<Position, BlockState> rootedPlant;
+  private final BiPredicate<Position, Position> fittedPlantRelease;
 
   HandoverCheck(
       Problem problem,
@@ -34,14 +34,14 @@ final class HandoverCheck {
       RoadMeeting evidence,
       Map<Position, LoweredCell> cells,
       Function<Position, Formation.Claim> claims,
-      BiPredicate<Position, BlockState> rootedPlant) {
+      BiPredicate<Position, Position> fittedPlantRelease) {
     this.problem = problem;
     this.road = problem.element().name();
     this.meeting = meeting;
     this.witnesses = evidence.witnesses();
     this.cells = cells;
     this.claims = claims;
-    this.rootedPlant = rootedPlant;
+    this.fittedPlantRelease = fittedPlantRelease;
   }
 
   /// A keeper keeps the original when a different road wins. Only a departing keeper may pass that
@@ -84,14 +84,36 @@ final class HandoverCheck {
             at,
             "The road needs the indexed deck below this plant clear. Check the saved roads and ownership index.");
       }
-      if (witness.retired() && !validRetirement(at, witness, claim)) {
-        return stop(
-            at,
-            "The road must give back the recorded original here. Check the ground "
-                + "record and solve the keeper again.");
+      if (witness.retired()) {
+        var failure = retirementFailure(at, witness, claim);
+        if (failure != null) {
+          return failure;
+        }
       }
     }
     return null;
+  }
+
+  /// A standing plant can pass to a fitted cut when the earlier placement never ran. Otherwise the
+  /// keeper must continue to account for the original.
+  private Stop retirementFailure(Position at, RoadMeeting.Witness witness, Formation.Claim claim) {
+    if (validRetirement(at, witness, claim)) {
+      return null;
+    }
+    if (standingPlantClear(at, witness, claim)) {
+      var base = meeting.roadRoomBase(at);
+      if (base != null && fittedPlantRelease.test(at, base)) {
+        return null;
+      }
+      return stop(
+          at,
+          "The road must give back the recorded original here. Fit an earthwork to cut "
+              + "the soil beneath the plant or adjust the road to leave it in place.");
+    }
+    return stop(
+        at,
+        "The road must give back the recorded original here. Check the ground "
+            + "record and solve the keeper again.");
   }
 
   private boolean validRetirement(Position at, RoadMeeting.Witness witness, Formation.Claim claim) {
@@ -102,16 +124,14 @@ final class HandoverCheck {
           && RoadCheck.air(cell.state())
           && holdsClearance(at, witness, claim, cell);
     }
-    return cell == null
-        || restores(at, cell)
-        || continuesPlantClear(at, witness, claim)
-        || releasesStandingPlant(at, witness, claim, cell);
+    return cell == null || restores(at, cell) || continuesPlantClear(at, witness, claim);
   }
 
   /// When an unbuilt deck drops below its former plant clear, the original can still stand in the
-  /// road's room. The new clear is an ordinary vegetation removal with no road claim.
-  private boolean releasesStandingPlant(
-      Position at, RoadMeeting.Witness witness, Formation.Claim claim, LoweredCell cell) {
+  /// road's room. Only a fitted cut can take over its restoration.
+  private boolean standingPlantClear(
+      Position at, RoadMeeting.Witness witness, Formation.Claim claim) {
+    var cell = cells.get(at);
     var original = witness.original();
     var below = new Position(at.x(), at.y() - 1, at.z());
     return claim == null
@@ -121,11 +141,9 @@ final class HandoverCheck {
         && cell.part().isEmpty()
         && cell.state().equals(witness.target())
         && !meeting.covers(below)
-        && meeting.inRoadRoom(at)
         && meeting.guardedClear(at)
         && meeting.guardedVegetation(at, original)
-        && unclaimed(at)
-        && rootedPlant.test(at, original);
+        && unclaimed(at);
   }
 
   /// Only the keeper's own unapplied write can leave the original in place without a restoration.

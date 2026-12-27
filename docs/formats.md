@@ -183,10 +183,11 @@ the clear while the original keeper retains the grass for final withdrawal.
 
 If an unbuilt road moves its deck farther below a held plant, the original can
 still stand in the new road's clearance. Check the exact saved and captured
-plant, its soil and the winning strip's room. If the finished history releases
-the unbuilt write, record the new guarded clear in the footprint alone. A fitted
-earthwork records the plant when it cuts the soil beneath it. This release needs
-the same keeper and writer and no outstanding handover or live builder.
+plant, its soil and the winning strip's room. Require a fitted earthwork and a
+pin covering both soil and plant. If the finished history releases the unbuilt
+write, record the new guarded clear in the footprint alone. The earthwork records
+the plant when it cuts the soil beneath it. This release needs the same keeper
+and writer and no outstanding handover or live builder.
 
 For tall grass at (66, 67, 137) and (66, 68, 137) above a lane at y = 66,
 record a guarded air write and a held claim for each half. When a raised walk

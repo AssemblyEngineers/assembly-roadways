@@ -163,7 +163,7 @@ final class RoadCheck {
       election.fittings(junction);
       check.handover =
           new HandoverCheck(
-              problem, election, meeting, check.cells, check::claimAt, check::rootedPlant);
+              problem, election, meeting, check.cells, check::claimAt, check::fittedPlantRelease);
       var failure = election.check();
       if (failure == null) {
         failure = check.meetingFormation(junctions, election, formation, meeting);
@@ -716,6 +716,18 @@ final class RoadCheck {
   private boolean rootedPlant(Position at, BlockState before) {
     var below = new Position(at.x(), at.y() - 1, at.z());
     return RoadMaterials.rootedPlant(natural, before, observe(below));
+  }
+
+  /// A fitted earthwork records the plant when it cuts the soil. The new pin must cover both
+  /// elevations and the supporting block must be available for that cut.
+  private boolean fittedPlantRelease(Position at, Position base) {
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var soil = observe(below);
+    return pinsClearance(at, base)
+        && !cells.containsKey(below)
+        && claimAt(below) == null
+        && RoadMaterials.rootedPlant(natural, observe(at), soil)
+        && fittedCut(below, soil, null);
   }
 
   /// Only an explicit change at this position to this exact state can move water. A source in a

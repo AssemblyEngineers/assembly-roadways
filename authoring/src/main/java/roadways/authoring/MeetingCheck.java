@@ -701,16 +701,18 @@ final class MeetingCheck {
 
   /// The road clears above every strip it lays, including curbs and walks beside a drive. Require
   /// the actual winning surface and its step before counting the room above it.
-  boolean inRoadRoom(Position at) {
+  Position roadRoomBase(Position at) {
     var column = plan(at);
     var winner = winners.get(column);
     if (winner == null || winner.junction() || !road.equals(winner.road())) {
-      return false;
+      return null;
     }
     var top = top(column);
     return at.y() > top.y()
-        && at.y() - top.y() <= clear
-        && surface(cells.get(top), winner.strip(), false);
+            && at.y() - top.y() <= clear
+            && surface(cells.get(top), winner.strip(), false)
+        ? winner.base()
+        : null;
   }
 
   /// Find the route whose headroom contains this layer, including a separate passing deck or a peer

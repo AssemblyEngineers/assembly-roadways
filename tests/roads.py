@@ -1699,6 +1699,26 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         for at in plants:
             self.assertEqual(read(final, at), read(original, at))
 
+    def test_widening_an_unbuilt_street_without_a_fit_keeps_the_plant_claim(self):
+        at = (36, 66, 35)
+        original = self.capture()
+        for index, chunk in enumerate(original["chunks"]):
+            if chunk["chunk"] == [2, 2]:
+                original["chunks"][index] = terrain.chunk(
+                    2, 2, lambda x, z: (65 if (x, z) == (36, 35) else 64, None))
+        registry = terrain.registry()
+        registry["blocks"]["minecraft:grass"] = registry["blocks"]["minecraft:air"]
+        put(original, at, "grass")
+        self.registry, self.snapshot = save_capture(self.site, registry, original)
+        line = [[16, 64, 40], [44, 64, 40]]
+        self.road(line, 13, "std_street")
+        self.solve()
+        first = self.payloads("lane")
+        self.assertEqual(handover(first[0])[1][at], (0, ("minecraft:grass", {})))
+        self.road(line, 15, "std_street")
+        self.assertIn("Fit an earthwork", self.solve(stop=True))
+        self.assertEqual(self.payloads("lane"), first)
+
     def test_widening_an_unbuilt_street_leaves_the_plant_to_its_fit(self):
         self.edit_unbuilt_street(15, 65)
 
