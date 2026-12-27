@@ -2135,9 +2135,9 @@ class RoadCheckTest {
     var westDrives = new HashSet<Position>();
     // Half-width and half-open drive intervals from the joint to the full avenue.
     int[][] sections = {
-      {6, -4, 1, 1, 5}, {7, -4, 1, 1, 5}, {7, -5, 1, 1, 6},
-      {8, -5, 0, 1, 6}, {8, -6, 0, 2, 7}, {9, -6, 0, 2, 7},
-      {9, -7, 0, 2, 8}, {10, -7, -1, 2, 8}, {10, -8, -1, 2, 9}
+      {6, -4, 1, 1, 5}, {7, -5, 1, 1, 6}, {7, -5, 1, 1, 6},
+      {8, -6, 0, 1, 7}, {8, -6, 0, 2, 7}, {9, -7, 0, 2, 8},
+      {9, -7, 0, 2, 8}, {10, -8, -1, 2, 9}, {10, -8, -1, 2, 9}
     };
     for (var cell : diagonal(west, 21)) {
       var section = sections[Math.min(8, 48 - cell.station())];
@@ -2296,13 +2296,13 @@ class RoadCheckTest {
         straightDeck(-2, 6, 6, 6));
     rows(
         "wwlllllrrrrww",
-        "wwwlllllrrrrwww",
         "wwllllllrrrrrww",
-        "wwwlllllmrrrrrwww",
+        "wwllllllrrrrrww",
+        "wwllllllmrrrrrrww",
         "wwllllllmmrrrrrww",
-        "wwwllllllmmrrrrrwww",
         "wwlllllllmmrrrrrrww",
-        "wwwllllllmmmrrrrrrwww",
+        "wwlllllllmmrrrrrrww",
+        "wwlllllllmmmrrrrrrrww",
         "wwlllllllmmmrrrrrrrww");
     passes();
 
@@ -2329,11 +2329,11 @@ class RoadCheckTest {
     rows(
         "cllrw",
         "cllrw",
-        "ccllrww",
+        "clllrww",
         "clllrww",
         "clllrrw",
         "clllrrw",
-        "cclllrrww",
+        "cllllrrww",
         "cllllrrww",
         "cllllrrww");
     passes();
@@ -2369,7 +2369,7 @@ class RoadCheckTest {
         List.of(
             strip("left", 1, 1), strip("lane", 0, 3), strip("inner", 2, 2), strip("outer", 2, 1)),
         deck);
-    rows("cdddwwc", "ccdddwwcc", "cddddwwcc", "ccdddmwwccc", "cddddmwwccc");
+    rows("cdddwwc", "cddddwwcc", "cddddwwcc", "cddddmwwccc", "cddddmwwccc");
     passes();
 
     Collections.reverse(peerRoads);

@@ -167,6 +167,37 @@ road_type narrow {
                           "minecraft:gray_concrete", "minecraft:white_concrete",
                           "minecraft:gray_concrete", "minecraft:gray_concrete"])
 
+    def test_taper_keeps_a_one_column_walk(self):
+        self.check_moving_strip(9, 7, "walk width = 1 up = 1 paint = sidewalk",
+                                "edge width = 2 paint = curb", 66, 42)
+
+    def test_taper_keeps_a_one_column_median(self):
+        self.check_moving_strip(13, 11, "edge width = 1 up = 2 paint = curb",
+                                "drive width = 2 paint = asphalt", 67, 44)
+
+    def check_moving_strip(self, wide, narrow, raised, right, height, full_z):
+        """A translated strip stays one column wide and moves once at the tie."""
+        (self.site / "custom.ae").write_text(f"""
+road_type mixed {{
+  strips = [
+    {{ name = left use = edge width = 2 paint = curb }},
+    {{ name = run use = drive paint = asphalt }},
+    {{ name = raised use = {raised} }},
+    {{ name = right use = {right} }}
+  ]
+}}
+""")
+        self.road([[16, 65, 40], [40, 65, 40]], wide, "mixed", name="west")
+        self.road([[40, 65, 40], [64, 65, 40]], narrow, "mixed", name="east")
+        self.stale(["east", "west"])
+        plan = self.plan()
+        actual = {tuple(c["at"]) for c in planned_cells(plan) if c["at"][1] == height}
+        expected = {(x, height, full_z if x <= 36 else full_z - 1) for x in range(16, 65)}
+        self.assertEqual(actual, expected)
+        self.build(plan)
+        self.stale(["east", "west"])
+        self.settled(["east", "west"])
+
     def test_taper_shared_offset_endpoint_keeps_its_own_gap(self):
         (self.site / "custom.ae").write_text("""
 road_type main {

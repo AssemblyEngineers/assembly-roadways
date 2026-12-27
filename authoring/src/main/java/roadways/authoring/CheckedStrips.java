@@ -226,7 +226,7 @@ final class CheckedStrips {
     }
   }
 
-  /// Reflect the right edge and any interior boundaries paired at both ends of the taper.
+  /// Check the motion of each group of boundaries before assigning the visible strips.
   Section section(long[] joint, int distance, int length) {
     long[] boundaries = full;
     if (joint != null) {
@@ -253,22 +253,38 @@ final class CheckedStrips {
     return new Section(-boundaries[0], starts, names, marks);
   }
 
-  /// Work from left to right so a mirrored pair shares one rounded position. A full-width boundary
-  /// has at most one opposite because every written strip has positive width.
+  /// Interpolate the first boundary of each run of constant widths, then add the written widths.
   private long[] interpolate(long[] joint, int distance, int length) {
     long[] boundaries = new long[full.length];
-    int last = full.length - 1;
-    for (int i = 1; i <= last; i++) {
-      int opposite = full[i] > 0 ? Arrays.binarySearch(full, 1 - full[i]) : -1;
-      if (opposite > 0 && joint[i] + joint[opposite] == 1) {
-        boundaries[i] = 1 - boundaries[opposite];
-      } else {
-        long weighted = joint[i] * (length - distance) + full[i] * distance;
-        boundaries[i] = rounded(weighted, length);
+    int first = 0;
+    while (first < full.length) {
+      int last = first;
+      long shift = full[first] - joint[first];
+      while (last + 1 < full.length && full[last + 1] - joint[last + 1] == shift) {
+        last++;
+      }
+      long weighted = joint[first] * (length - distance) + full[first] * distance;
+      boolean left = first == 0 || roundsLeft(joint, first, last, shift);
+      boundaries[first] = left ? -rounded(-weighted, length) : rounded(weighted, length);
+      for (int i = first + 1; i <= last; i++) {
+        boundaries[i] = boundaries[first] + full[i] - full[first];
+      }
+      first = last + 1;
+    }
+    return boundaries;
+  }
+
+  /// A full-width boundary has at most one opposite. Only a pair following the outer edges takes
+  /// the outward tie. Every other mirrored pair takes the inward tie.
+  private boolean roundsLeft(long[] joint, int first, int last, long shift) {
+    long expansion = joint[0] - full[0];
+    for (int i = first; i <= last; i++) {
+      int opposite = Arrays.binarySearch(full, 1 - full[i]);
+      if (opposite >= 0 && joint[i] + joint[opposite] == 1) {
+        return shift == -expansion || full[i] > 0 && shift != expansion;
       }
     }
-    boundaries[0] = 1 - boundaries[last];
-    return boundaries;
+    return false;
   }
 
   private static long rounded(long numerator, long denominator) {

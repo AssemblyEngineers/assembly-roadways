@@ -120,6 +120,38 @@ final class RoadTaperTest {
   }
 
   @Test
+  void aOneColumnWalkKeepsItsWidthAcrossAMirroredDriveBoundary() {
+    var mixed =
+        type(strip("left", 1, 2), remainder("run", 0), strip("walk", 2, 1), strip("right", 1, 2));
+    checkTranslation(mixed, 9, 7, List.of(-4L, -2L, 2L, 3L), List.of(-3L, -1L, 1L, 2L));
+  }
+
+  @Test
+  void aOneColumnMedianKeepsItsWidthAcrossAMirroredDriveBoundary() {
+    var mixed =
+        type(strip("left", 1, 2), remainder("run", 0), strip("median", 1, 1), strip("right", 0, 2));
+    checkTranslation(mixed, 13, 11, List.of(-6L, -4L, 4L, 5L), List.of(-5L, -3L, 3L, 4L));
+  }
+
+  /// Verify the two readers independently against the four expected starts at every station.
+  private static void checkTranslation(
+      Element type, int wide, int narrow, List<Long> outer, List<Long> inner) {
+    var checked = CheckedStrips.read(type, wide);
+    var joint = checked.joint(CheckedStrips.read(type, narrow), false);
+    for (boolean reverse : List.of(false, true)) {
+      var main = deck("wide", type, wide, point(-20), JOINT, reverse);
+      var peer = deck("narrow", type, narrow, JOINT, point(20), reverse);
+      var joined = main.meet(List.of(peer), 4);
+      for (int d = 0; d <= 8; d++) {
+        var expected = d < 4 ? inner : outer;
+        var section = joined.stripsAt(reverse ? d : 20 - d);
+        assertEquals(expected, section.stream().map(RoadDeck.Strip::offset).toList());
+        assertEquals(expected, List.copyOf(checked.section(joint, d, 8).starts().keySet()));
+      }
+    }
+  }
+
+  @Test
   void aShortTurnLaneReachesFullWidthBetweenBothTapers() {
     var first = deck("first", LANE, 7, point(-20), JOINT, false);
     var middle = deck("middle", STREET, 13, JOINT, point(9), false);

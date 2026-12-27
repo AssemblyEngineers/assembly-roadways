@@ -20,25 +20,43 @@ final class TaperProfile {
     this.length = length;
     List<Strip> other = reverse ? narrow.strips().reversed() : narrow.strips();
     joint = boundaries(full, other, narrow.width());
-    roundLeft = mirroredBoundaries();
+    roundLeft = tieDirections();
   }
 
-  /// Half-open boundaries reflected about offset zero sum to one. Find pairs in the full section
-  /// from the outside in, then check the same pair at the joint. The two sides may have different
-  /// numbers of strips, so matching by index alone would miss some pairs.
-  private boolean[] mirroredBoundaries() {
-    boolean[] paired = new boolean[full.size()];
+  /// A mirrored pair moves inward on a tie, except when it follows the outward motion of the edges.
+  /// Find pairs by offset because the two sides can have different numbers of strips.
+  private boolean[] tieDirections() {
+    boolean[] leftward = new boolean[full.size()];
+    leftward[0] = true;
+    long expansion = joint[0] - full.getFirst().offset();
     int right = full.size() - 1;
     for (int left = 1; left < right; left++) {
       long opposite = 1 - full.get(left).offset();
       while (right > left && full.get(right).offset() > opposite) {
         right--;
       }
-      if (left < right && full.get(right).offset() == opposite) {
-        paired[right] = joint[left] + joint[right] == 1;
+      if (left < right && full.get(right).offset() == opposite && joint[left] + joint[right] == 1) {
+        int roundDown = opposite - joint[right] == expansion ? left : right;
+        leftward[roundDown] = true;
       }
     }
-    return paired;
+
+    // Carry the same decision across each strip whose two boundaries move together.
+    for (int i = 1; i < full.size(); i++) {
+      if (constantWidth(i - 1)) {
+        leftward[i] |= leftward[i - 1];
+      }
+    }
+    for (int i = full.size() - 1; i > 0; i--) {
+      if (constantWidth(i - 1)) {
+        leftward[i - 1] |= leftward[i];
+      }
+    }
+    return leftward;
+  }
+
+  private boolean constantWidth(int strip) {
+    return joint[strip + 1] - joint[strip] == full.get(strip).width();
   }
 
   /// The travel envelope includes any interior median. A path can have only walks, and a type with
@@ -128,7 +146,7 @@ final class TaperProfile {
     }
   }
 
-  /// Move the outer edges symmetrically. Round mirrored inner boundaries inward on a tie.
+  /// Move the outer edges symmetrically and keep translated strips at their original width.
   /// Zero-width strips disappear, including their paint and slots.
   List<Strip> at(int distance) {
     long radius =
@@ -147,7 +165,7 @@ final class TaperProfile {
     return result;
   }
 
-  /// The left boundary of a pair and all unpaired boundaries still take the rightward tie.
+  /// A leftward tie decreases the bias by one only when the length is even.
   private long boundary(int index, int distance) {
     long first = joint[index];
     long last = full.get(index).offset();

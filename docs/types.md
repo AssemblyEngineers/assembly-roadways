@@ -411,9 +411,15 @@ boundary. A boundary belongs to the strip on its right. Interpolate each
 interior boundary from its joint offset to its full offset by d/L and round
 to the nearest integer.
 
+Keep every strip that has the same width at both ends at that width throughout.
+Its two boundaries move together and share a rounding direction. The outer
+edges and any strips moving with them round outward on a tie.
+
 Two boundaries mirror each other when their offsets add to 1 at the joint
-and also at full width. On a tie, round both boundaries of such a pair toward
-the centerline. All other ties go to the right.
+and also at full width. If they move outward by the same distance as the
+outer edges, round them outward on a tie. Otherwise round them toward the
+centerline. Carry that choice across any strips moving with those boundaries.
+All other ties go to the right.
 Omit zero-width strips. Markings use the current strip width and first offset,
 with the pattern measured from the start of the selected offset walk. A marking at
 `1/2` stays on the road's centerline when its strip is centered at both ends.
@@ -429,8 +435,8 @@ at the joint. The sidewalks close and the curbs continue. Halfway through
 the eight-step taper the drive boundaries at -2½ and 3½ round to -2 and 3.
 The five drive columns run from -2 through 2. Each sidewalk has two columns
 here and shares an offset with the sidewalk at the next station on either side.
-A 21-wide
-`std_avenue` meeting a 13-wide `std_street` has widths 2, 5, 0, 4, 2.
+A 21-wide `std_avenue` meeting a 13-wide `std_street` has widths 2, 5, 0, 4, 2.
+Both sidewalks stay two columns wide.
 The median closes and the two carriageways meet. The street supplies its own
 curbs wherever its columns win.
 
