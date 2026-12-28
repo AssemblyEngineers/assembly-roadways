@@ -191,6 +191,7 @@ final class RoadCheck {
               lanes,
               meeting,
               junctions,
+              check::observe,
               check::restoration,
               check::matchesVegetation,
               check::walkingSurface,

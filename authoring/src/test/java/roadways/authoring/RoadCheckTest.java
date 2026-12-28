@@ -4408,6 +4408,44 @@ class RoadCheckTest {
   }
 
   @Test
+  void aDebtOutsideThePeerRoomStillNeedsAnExactGuardForStandingGrass() {
+    report("road");
+    var deck = List.of(new Position(1, 64, 10), new Position(2, 64, 10), new Position(3, 64, 10));
+    peer("lane", 0, 0, 0, deck);
+    var at = above(deck.get(1), 5);
+    var plant = block("grass");
+    capture.put(at, plant);
+    clears.add(new Form.Clear(new Box(at, at)));
+    witnesses.put(
+        at,
+        new RoadMeeting.Witness(
+            targetName, targetName, plant, AIR, plant, null, null, null, null, true));
+    claims = List.of(claim(at, plant, Formation.Holding.OWED));
+    stopped("exact guard", at, "line");
+    guardedClears.put(at, AIR);
+    stopped("exact guard", at, "line");
+    guardedClears.put(at, plant);
+    passes();
+    missing = at;
+    stopped("exact guard", at, "line");
+  }
+
+  @Test
+  void aWithdrawnRoadStillChecksTheGuardOfStrandedVegetation() {
+    remove = true;
+    corners = List.of();
+    reported = List.of();
+    parts.clear();
+    var at = above(MIDDLE, 1);
+    var plant = block("grass");
+    capture.put(at, plant);
+    clears.add(new Form.Clear(new Box(at, at)));
+    stopped("exact guard", at, "line");
+    guardedClears.put(at, plant);
+    passes();
+  }
+
+  @Test
   void aCrownClearReservesTheActualStepAndAllPassingDecks() {
     crossing("avenue", 0, 1, 0, 64);
     report("avenue");

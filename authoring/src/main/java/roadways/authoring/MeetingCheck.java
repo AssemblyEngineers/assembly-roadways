@@ -75,6 +75,7 @@ final class MeetingCheck {
   private final Set<Position> localSteps = new HashSet<>();
   private final Set<Position> meetingSteps = new HashSet<>();
   private final Map<Position, LoweredCell> cells;
+  private final Function<Position, BlockState> capture;
   private final BiPredicate<Position, LoweredCell> restoration;
   private final BiPredicate<Position, BlockState> vegetation;
   private final Function<Position, RoadCheck.WalkingSurface> localSurface;
@@ -99,6 +100,7 @@ final class MeetingCheck {
       RoadLanes lanes,
       RoadMeeting evidence,
       CheckedJunctions junctions,
+      Function<Position, BlockState> capture,
       BiPredicate<Position, LoweredCell> restoration,
       BiPredicate<Position, BlockState> vegetation,
       Function<Position, RoadCheck.WalkingSurface> localSurface,
@@ -110,6 +112,7 @@ final class MeetingCheck {
     walkWarnings = new WalkWarnings(lanes, this::gradeStep);
     this.evidence = evidence;
     this.junctions = junctions;
+    this.capture = capture;
     this.restoration = restoration;
     this.vegetation = vegetation;
     this.localSurface = localSurface;
@@ -181,11 +184,8 @@ final class MeetingCheck {
     if (!junctions.target()) {
       deriveMeetingSteps();
     }
-    if (records.isEmpty()) {
-      return null;
-    }
     var writeFailure = indexWrites();
-    if (writeFailure != null) {
+    if (writeFailure != null || records.isEmpty()) {
       return writeFailure;
     }
     for (var entry : records.entrySet()) {
@@ -432,7 +432,7 @@ final class MeetingCheck {
 
   /// The surface must end at the tapered band. Clears and restorations can still lie outside it.
   private Stop indexWrites() {
-    boolean tapered = !junctions.target() && lanes.band(road).tapered();
+    boolean tapered = !junctions.target() && !records.isEmpty() && lanes.band(road).tapered();
     for (var at : cells.keySet()) {
       var column = plan(at);
       var part = cells.get(at).part().orElse(null);
@@ -469,12 +469,30 @@ final class MeetingCheck {
                 + ". Leave the winning road's column open and solve again.");
       }
     }
-    if (!evidence.witnesses().containsKey(at)
-        && !vegetation.test(at, evidence.guardedClears().get(at))) {
+    if (!vegetation.test(at, evidence.guardedClears().get(at)) && !returnsAir(at)) {
       return stop(
           at, "The clear outside the road needs the exact guard of the captured vegetation.");
     }
     return null;
+  }
+
+  /// Action-2 restorations have no action-1 clear guard. A keeper can return original air or leave
+  /// an owed layer clear. A standing original still needs the exact vegetation guard.
+  private boolean returnsAir(Position at) {
+    var witness = evidence.witnesses().get(at);
+    var cell = cells.get(at);
+    if (witness == null || !restoration.test(at, cell)) {
+      return false;
+    }
+    if (evidence.guardedClears().containsKey(at) && !guardedClear(at)) {
+      return false;
+    }
+    var before = capture.apply(at);
+    if (before == null || vegetation.test(at, before)) {
+      return false;
+    }
+    return witness.original().equals(cell.state())
+        || !before.equals(witness.original()) && before.equals(witness.target());
   }
 
   /// Zero clearance still protects the deck, an accepted extra layer and a possible low-side step.
@@ -1551,9 +1569,7 @@ final class MeetingCheck {
   /// A held clear can retire paving. Its guard must still describe the exact captured state.
   boolean guardedClear(Position at) {
     var guard = evidence.guardedClears().get(at);
-    return guard != null
-        && guard.equals(problem.world().blockState((int) at.x(), (int) at.y(), (int) at.z()))
-        && RoadCheck.waterLevel(guard) == null;
+    return guard != null && guard.equals(capture.apply(at)) && RoadCheck.waterLevel(guard) == null;
   }
 
   boolean joins(Position at, Name name) {
@@ -1951,8 +1967,8 @@ final class MeetingCheck {
     return couldStep(difference < 0 ? first : second);
   }
 
-  /// Only two drive strips compare their raised heights. A border follows the bare grade, and
-  /// a neighbor's own step cannot create another rise.
+  /// Only two drive strips compare their raised heights. A border follows the bare grade, and a
+  /// neighbor's own step cannot create another rise.
   private boolean couldStep(Deck lower) {
     var deck = approaches.get(lower.road());
     if (deck == null) {
