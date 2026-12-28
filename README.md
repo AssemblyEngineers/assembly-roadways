@@ -501,8 +501,12 @@ A raised sidewalk can also cover cleared grass, flowers or pink petals while the
 road keeps the paving below. You can solve the same raise again before applying it.
 The solver checks both saved guards, the original plant and soil, and the indexed
 lower block. It needs vacant air above that exact paving and the same two placements.
-If a block changes, the builder is missing or another road takes over, the solve can
-stop. Keep the receipts and ownership index with the saved road.
+You can also cancel the raise by returning to the lane before applying it. The solver
+keeps the clear and both originals when the same indexed paving remains below vacant air.
+The solve stops if the original plant reappears because the air guard no longer matches.
+Even matching sidewalk paint needs the road's indexed writes at both levels to prove
+the raise was built.
+Keep the receipts and ownership index with the saved road.
 Lowering the sidewalk clears the upper block again. Withdrawing either layout returns
 the original soil and plant, including the saved direction and flower count of pink petals.
 

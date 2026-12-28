@@ -3926,6 +3926,41 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
     def test_repeat_pending_sidewalk_over_petals(self):
         self.repeat_pending_sidewalk(petals=True)
 
+    def test_cancel_pending_sidewalk_over_short_grass(self):
+        self.cancel_pending_sidewalk(petals=False)
+
+    def test_cancel_pending_sidewalk_over_petals(self):
+        self.cancel_pending_sidewalk(petals=True)
+
+    def cancel_pending_sidewalk(self, petals):
+        original = self.lane_over_plant(petals)
+        plant, soil = (36, 65, 35), (36, 64, 35)
+        lane = handover(self.payloads("lane")[0])
+        self.road([[16, 64, 40], [44, 64, 40]], 13, "std_street")
+        self.solve()
+        if petals:
+            self.solve()
+        pending = self.payloads("lane")
+        self.road([[16, 64, 40], [44, 64, 40]], 13)
+        snapshot = self.snapshot
+        edited = self.capture()
+        if petals:
+            self.place_petals(terrain.registry(), edited, plant)
+        else:
+            put(edited, plant, "smooth_stone")
+        self.save(edited)
+        self.solve(stop=True)
+        self.assertEqual(self.payloads("lane"), pending)
+        self.snapshot = snapshot
+        for _ in range(2):
+            self.solve()
+            cells, claims = handover(self.payloads("lane")[0])
+            for at in (plant, soil):
+                self.assertEqual(cells[at], lane[0][at])
+                self.assertEqual(claims[at], lane[1][at])
+        self.settled(["lane"])
+        self.check_plant_withdrawal(original)
+
     def repeat_pending_sidewalk(self, petals):
         original = self.lane_over_plant(petals)
         plant, soil = (36, 65, 35), (36, 64, 35)
@@ -3969,6 +4004,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         pending = self.payloads("lane")
         snapshot = self.snapshot
         for at, block in (((36, 65, 35), "oak_planks"),
+                          ((36, 65, 35), "smooth_stone"),
                           ((36, 64, 35), "oak_planks"),
                           ((36, 64, 35), "smooth_stone")):
             with self.subTest(at=at, block=block):
@@ -3978,9 +4014,16 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                 self.solve(stop=True)
                 self.assertEqual(self.payloads("lane"), pending)
                 self.snapshot = snapshot
+        edited = self.capture()
+        put(edited, (36, 65, 35), "pink_petals", facing="west", flower_amount="3")
+        self.save(edited)
+        self.solve(stop=True)
+        self.assertEqual(self.payloads("lane"), pending)
+        self.snapshot = snapshot
         guard = self.site / "guard.ae"
         guard.write_text("protection lawn { box = { min = [36,65,35] max = [36,65,35] } }\n")
         self.assertIn("protection", self.solve(stop=True))
+        self.assertEqual(self.payloads("lane"), pending)
         guard.unlink()
         (self.site / "index").rename(self.site / "unavailable")
         (self.site / "receipts").rename(self.site / "old_receipts")

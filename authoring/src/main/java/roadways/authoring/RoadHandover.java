@@ -346,7 +346,8 @@ final class RoadHandover {
                 || upper.passesAdoptedCover(lower, natural) && acceptedAdoption(at, upper, guard))
         || road.equals(winner)
             && (upper.holdsCover(road, lower, guard, natural)
-                || upper.adoptedCover(road, lower, guard, natural));
+                || upper.adoptedCover(road, lower, guard, natural)
+                || history.plants().pendingRaise(road, at, upper, below, lower, natural));
   }
 
   /// A keeper-first withdrawal drops the writer's footprint before the winner takes the clear. The

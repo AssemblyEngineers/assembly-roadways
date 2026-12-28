@@ -110,7 +110,56 @@ final class HandoverCheck {
           at,
           "The road needs the indexed deck below this plant clear. Check the saved roads and ownership index.");
     }
+    if (!witness.retired()
+        && RoadEvidence.PlantHistory.raisedClear(witness)
+        && !verifiedRaise(at, witness)) {
+      return stop(
+          at,
+          "Cannot verify the raised plant clear here. Check the saved guards and ownership index.");
+    }
     return witness.retired() ? retirementFailure(at, witness, claim) : null;
+  }
+
+  /// A matching upper block counts as installed only with the live builder. A still vacant clear
+  /// can be reused only over the exact indexed predecessor of the proposed lower placement.
+  private boolean verifiedRaise(Position at, RoadMeeting.Witness upper) {
+    var before = captured(at);
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var lower = witnesses.get(below);
+    if (before.equals(upper.target())) {
+      return plants.installedRaise(road, at, upper, below, lower, ground)
+          && heldClaim(at, upper)
+          && road.equals(indexedBuilder(at))
+          && (lower == null
+              || lower.retired()
+              || heldClaim(below, lower)
+                  && lower.target().equals(captured(below))
+                  && road.equals(indexedBuilder(below)));
+    }
+    var cell = cells.get(at);
+    if (!before.equals(upper.witnessed()) || cell == null) {
+      return false;
+    }
+    if (!RoadCheck.air(cell.state())) {
+      return true;
+    }
+    return cell.part().isEmpty()
+        && meeting.guardedClear(at)
+        && canceledRaise(at, upper, below, lower);
+  }
+
+  /// Keep the original plant above the original soil when the earlier raise never ran.
+  private boolean canceledRaise(
+      Position at, RoadMeeting.Witness upper, Position below, RoadMeeting.Witness lower) {
+    return plants.pendingRaise(road, at, upper, below, lower, ground)
+        && upper.witnessed().equals(captured(at))
+        && unclaimedPlant(at)
+        && heldClaim(at, upper)
+        && heldClaim(below, lower)
+        && solidPlacement(below)
+        && lower.witnessed().equals(captured(below))
+        && lower.witnessed().equals(cells.get(below).state())
+        && road.equals(indexedBuilder(below));
   }
 
   /// A standing plant can pass to a fitted cut when the earlier placement never ran. Otherwise the
@@ -509,6 +558,7 @@ final class HandoverCheck {
             && indexedBase(at, witness)
             && indexedPlacement(below, lower)
             && heldClaim(below, lower)
+        || canceledRaise(at, witness, below, lower)
         || restoredPetals(at, witness, below, lower);
   }
 
@@ -1063,7 +1113,7 @@ final class HandoverCheck {
     var lower = witnesses.get(below);
     return plants.pendingRaise(road, at, upper, below, lower, ground)
         && before.equals(upper.witnessed())
-        && unclaimed(at)
+        && unclaimedPlant(at)
         && heldClaim(at, upper)
         && heldClaim(below, lower)
         && solidPlacement(at)

@@ -104,6 +104,31 @@ final class RoadEvidence {
       return result;
     }
 
+    /// A placement over a vacant plant clear needs proof even if the capture now matches its paint.
+    static boolean raisedClear(RoadMeeting.Witness upper) {
+      return upper != null
+          && RoadMaterials.growsOnSoil(upper.original())
+          && RoadCheck.air(upper.witnessed())
+          && !RoadCheck.air(upper.target());
+    }
+
+    /// A rise can instead have returned the soil below. That earlier edit has no lower placement
+    /// guard. A two-layer raise must still have the complete pair of accepted guards.
+    boolean installedRaise(
+        Name road,
+        Position at,
+        RoadMeeting.Witness upper,
+        Position below,
+        RoadMeeting.Witness lower,
+        NaturalGround ground) {
+      if (lower == null || lower.retired()) {
+        return !withdrawn
+            && !placementGuards.containsKey(below)
+            && upper.pendingPavingBy(road, placementGuards.get(at));
+      }
+      return pendingRaise(road, at, upper, below, lower, ground);
+    }
+
     /// Match both accepted guards to their ground witnesses. The caller must still check the new
     /// placements, the live lower builder and the vacancy of the upper cell.
     boolean pendingRaise(

@@ -236,6 +236,9 @@ final class RoadChanges {
     if (!kind.equals("road")) {
       return false;
     }
+    if (history.plants().pendingRaise(name, at, upper, below, lower, ground)) {
+      return true;
+    }
     if (upper.retiresCoverPaving(name, lower, ground)) {
       return built.contains(at)
           && built.contains(below)
@@ -596,6 +599,7 @@ final class RoadChanges {
         }
         throw missingBuilder(at, write.predecessor());
       }
+      verifyRaisedClear(at, write, own, builders);
       if (builder != null) {
         if (handover.verifies(at, builder.element(), write.predecessor())) {
           continue;
@@ -628,6 +632,62 @@ final class RoadChanges {
       }
       verifyUnclaimed(at, write, own.contains(at), !fits.isEmpty());
     }
+  }
+
+  /// A matching block can be a player's copy of the proposed paving. Require the indexed write
+  /// before treating the raise as installed. A canceled raise must still have its original guards.
+  private void verifyRaisedClear(
+      Position at, Write write, Set<Position> own, Map<Position, Builder> builders) {
+    var upper = handover.witnesses().get(at);
+    if (!RoadEvidence.PlantHistory.raisedClear(upper)
+        || upper.retired()
+        || !name.equals(upper.keeper())) {
+      return;
+    }
+    var before = write.predecessor();
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var lower = handover.witnesses().get(below);
+    if (before.equals(AIR)
+        && write.action() == 1
+        && cancelsRaise(at, upper, below, lower, own, builders)) {
+      return;
+    }
+    if (before.equals(upper.target())
+        && history.plants().installedRaise(name, at, upper, below, lower, ground)
+        && indexedByRoad(at, own, builders)
+        && (lower == null
+            || lower.retired()
+            || lower.target().equals(history.captured(below))
+                && indexedByRoad(below, own, builders))) {
+      return;
+    }
+    throw missingBuilder(at, before);
+  }
+
+  /// The lane can keep its original clear only over the exact lower block it already built.
+  private boolean cancelsRaise(
+      Position at,
+      RoadMeeting.Witness upper,
+      Position below,
+      RoadMeeting.Witness lower,
+      Set<Position> own,
+      Map<Position, Builder> builders) {
+    return !own.contains(at)
+        && !builders.containsKey(at)
+        && !hasBlockEntity(at)
+        && handover.winsBoth(at, below)
+        && history.plants().pendingRaise(name, at, upper, below, lower, ground)
+        && dryPlacement(below)
+        && lower.witnessed().equals(writes.get(below).predecessor())
+        && lower.witnessed().equals(writes.get(below).target())
+        && indexedByRoad(below, own, builders);
+  }
+
+  /// Only the target road's own indexed placement can prove that the proposed paint is installed.
+  private boolean indexedByRoad(Position at, Set<Position> own, Map<Position, Builder> builders) {
+    var builder = builders.get(at);
+    return (builder == null ? own.contains(at) : name.equals(builder.element()))
+        && handover.verifies(at, name, history.captured(at));
   }
 
   /// A raised walk or step can replace snow directly, bypassing the vegetation clear. The lower
@@ -766,6 +826,7 @@ final class RoadChanges {
       RoadMeeting.Witness lower,
       Builder builder) {
     return kind.equals("road")
+        && !hasBlockEntity(at)
         && (builder == null || name.equals(builder.element()))
         && handover.winsBoth(at, below)
         && history.plants().pendingRaise(name, at, upper, below, lower, ground)

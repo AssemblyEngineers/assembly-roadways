@@ -6581,6 +6581,47 @@ class RoadCheckTest {
   }
 
   @Test
+  void matchingPaintNeedsBothIndexedPlacementsAfterARaise() {
+    var upper = pendingRaise();
+    capture.put(upper, PAVING.content());
+    capture.put(MIDDLE, PAVING.content());
+    stopped("Cannot verify", upper, "line");
+    own = Set.of(upper);
+    stopped("Cannot verify", upper, "line");
+    own = Set.of(MIDDLE, upper);
+    passes();
+    builders.put(upper, new Builder(new Name("other"), false));
+    stopped("Cannot verify", upper, "line");
+    builders.clear();
+    capture.put(upper, block("short_grass"));
+    own = Set.of(MIDDLE);
+    stopped("Cannot verify", upper, "line");
+  }
+
+  @Test
+  void cancelingARaiseNeedsTheVacantClearAndTheExactIndexedBase() {
+    var upper = pendingRaise();
+    strips = List.of(strip("lane", 0, 0, 0));
+    for (var at : cornersAlongLine()) {
+      parts.remove(above(at, 1));
+    }
+    parts.put(MIDDLE, part(SpatialClass.SURFACE, "paving", WALL));
+    clears.add(new Form.Clear(new Box(upper, upper)));
+    guardedClears.put(upper, AIR);
+    passes();
+    own = Set.of();
+    stopped("Cannot verify", upper, "line");
+    own = Set.of(MIDDLE, upper);
+    stopped("Cannot verify", upper, "line");
+    own = Set.of(MIDDLE);
+    guardedClears.clear();
+    stopped("Cannot verify", upper, "line");
+    guardedClears.put(upper, AIR);
+    plants = new RoadEvidence.PlantHistory(false, Map.of(), Map.of(), Map.of(upper, AIR));
+    stopped("Cannot verify", upper, "line");
+  }
+
+  @Test
   void aPendingRaiseNeedsBothAcceptedGuardsAndTheExactLowerPaving() {
     var upper = pendingRaise();
     passes();
