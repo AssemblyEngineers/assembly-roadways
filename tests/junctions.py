@@ -536,10 +536,10 @@ road_type raised {
         self.settled(["lane", "west"])
         return result
 
-    def test_archived_junction_plants_pass_to_lane_when_west_leaves(self):
+    def test_junction_archived_plants_pass_to_lane_when_west_leaves(self):
         self.pass_plants_to_lane(keeper_first=False, archived=True)
 
-    def test_archived_junction_plants_pass_to_lane_when_west_solves_first(self):
+    def test_junction_archived_plants_pass_to_lane_when_west_solves_first(self):
         self.pass_plants_to_lane(keeper_first=True, archived=True)
 
     def test_junction_plants_pass_to_lane_when_west_leaves(self):
