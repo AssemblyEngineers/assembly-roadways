@@ -216,6 +216,16 @@ final class RoadEvidence {
       if (witness.owedPlantBy(road, plant)) {
         return returnedPlantSupport(problem, at, soil, savedSoil);
       }
+      return unbuiltPlant(at, plant, witness, road);
+    }
+
+    /// A follower cannot settle a plant debt held for a fitted grade.
+    boolean permitsFollower(Position at, BlockState plant, RoadMeeting.Witness witness, Name road) {
+      return witness == null || unbuiltPlant(at, plant, witness, road);
+    }
+
+    private boolean unbuiltPlant(
+        Position at, BlockState plant, RoadMeeting.Witness witness, Name road) {
       return witness.unbuiltBy(road)
           && plant.equals(witness.original())
           && plant.equals(guards.get(at));

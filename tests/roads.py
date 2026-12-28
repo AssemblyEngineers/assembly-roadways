@@ -296,6 +296,7 @@ class Roads(unittest.TestCase):
                              for z in range(5, 11) for x in range(1, 7)]
         self.save(capture)
         registry = terrain.registry()
+        registry["blocks"]["minecraft:grass"] = registry["blocks"]["minecraft:air"]
         for block in ("cobblestone", "dark_oak_fence", "dark_oak_planks", "glowstone",
                       "iron_bars", "lantern", "spruce_planks", "spruce_slab", "stone_brick_slab",
                       "stripped_spruce_log"):
@@ -307,8 +308,13 @@ class Roads(unittest.TestCase):
                 "states": {"default": {"facing": "north", "half": "bottom"}, "properties": stairs}}
         self.registry = save(self.site / ".ae/registry", registry)
 
-    def build_lamps(self, road, name, offset, faces="road"):
+    def build_lamps(self, road, name, offset, faces="road", grass=()):
         self.guide_ground()
+        if grass:
+            capture = self.capture()
+            for at in grass:
+                put(capture, at, "grass")
+            self.save(capture)
         (self.site / (name + ".ae")).write_text(
             f"fixtures {name} {{ carries = {road} side = both offset = {offset} "
             f"part = lamp_single every = 12 faces = {faces} }}\n")
@@ -431,11 +437,43 @@ class Roads(unittest.TestCase):
         self.stale(["high_street", "street_lamps"])
         self.settled(["high_street", "street_lamps"])
 
+    def test_lamps_give_back_grass_before_a_lane_moves(self):
+        road, fixtures = "lawn_lane", "lane_lamps"
+        plants = ((52, 67, 136), (64, 67, 148))
+        self.road([[52, 66, 142], [88, 66, 142], [88, 66, 112]], radius=[8], name=road)
+        lamps = self.build_lamps(road, fixtures, 6, grass=plants)
+        self.assertTrue(set(plants) <= lamps.keys())
+        source = self.site / "lane_lamps.ae"
+        original = source.read_text()
+        keep = "keep = [{ box = { min = [32, 40, 96] max = [95, 120, 159] } }]"
+        source.write_text(original.replace("}", keep + " }"))
+        self.stale([road, fixtures])
+        self.build(self.plan([road]))
+        self.stale([fixtures])
+        self.settled([road, fixtures])
+        for at in plants:
+            self.assertEqual("minecraft:grass", read(self.capture(), at)["block"])
+
+        source.write_text(original)
+        self.road([[52, 66, 138], [88, 66, 138], [88, 66, 112]], radius=[8], name=road)
+        self.stale([road, fixtures])
+        cells, claims = handover(self.payloads(road)[0])
+        plant = ("minecraft:grass", {})
+        self.assertEqual((1, plant, ("minecraft:air", {})), cells[plants[0]])
+        self.assertEqual((0, plant), claims[plants[0]])
+        self.build(self.plan())
+        self.stale([road, fixtures])
+        self.settled([road, fixtures])
+        self.assertEqual("minecraft:air", read(self.capture(), plants[0])["block"])
+
     def test_lamp_in_drive_clearance(self):
         self.guide_street()
         self.build_lamps("high_street", "street_lamps", 5)
         self.guide_street(z=140)
-        self.assertIn("Move street_lamps", self.solve("high_street", stop=True))
+        reason = self.solve("high_street", stop=True)
+        self.assertIn("Move street_lamps", reason)
+        self.assertIn("keep box over the fixtures", reason)
+        self.assertIn("remove the box and move the road in the same edit", reason)
 
     def test_unindexed_lamp_on_sidewalk(self):
         self.guide_street()
@@ -468,7 +506,9 @@ class Roads(unittest.TestCase):
         self.guide_street(46, 88)
         self.assertEqual(
             "The road would leave street_lamps unsupported at (44, 68, 140). "
-            "Move street_lamps off this support and build before shortening the road.",
+            "Move street_lamps off this support and build before shortening the road. "
+            "If street_lamps is a fixtures element, try a keep box over the fixtures. "
+            "Solve and build, then remove the box and move the road in the same edit.",
             self.solve("high_street", stop=True))
 
         self.guide_street()

@@ -65,6 +65,8 @@ class RoadCheckTest {
   private final Map<Position, BlockState> declared = new LinkedHashMap<>();
   private final Map<Position, Builder> builders = new LinkedHashMap<>();
   private List<Name> fitted = List.of();
+  private List<Name> carriers = List.of();
+  private final Map<Position, BlockState> firstBlocks = new LinkedHashMap<>();
   private List<Formation.Row> rows = List.of();
   private List<Formation.Claim> claims = List.of();
   private Set<Position> own = Set.of();
@@ -667,6 +669,46 @@ class RoadCheckTest {
     stopped("built by grade", MIDDLE, "line");
     builders.put(MIDDLE, new Builder(new Name("house"), true));
     stopped("built by house", MIDDLE, "line");
+  }
+
+  @Test
+  void aFollowerCanYieldOnlyItsOwnReturnOverAnExactHeldBase() {
+    report("road");
+    var at = above(MIDDLE, 1);
+    var grass = block("grass");
+    var soil = block("grass_block");
+    var lamps = new Name("lamps");
+    carriers = List.of(lamps);
+    builders.put(at, new Builder(lamps, true));
+    capture.put(at, grass);
+    capture.put(MIDDLE, soil);
+    clears.add(new Form.Clear(new Box(at, at)));
+    guardedClears.put(at, grass);
+    guardedPlants.put(at, grass);
+    claims =
+        List.of(
+            claim(MIDDLE, soil, Formation.Holding.HELD), claim(at, grass, Formation.Holding.HELD));
+
+    stopped("built by lamps", at, "line");
+    firstBlocks.put(at, AIR);
+    stopped("built by lamps", at, "line");
+    firstBlocks.put(at, grass);
+    passes();
+    builders.put(at, new Builder(lamps, false));
+    stopped("built by lamps", at, "line");
+    builders.put(at, new Builder(new Name("house"), true));
+    stopped("built by house", at, "line");
+    builders.put(at, new Builder(lamps, true));
+    claims =
+        List.of(
+            claim(MIDDLE, soil, Formation.Holding.HELD),
+            claim(at, grass, Formation.Holding.GIVING_BACK));
+    stopped("built by lamps", at, "line");
+    claims =
+        List.of(
+            claim(MIDDLE, soil, Formation.Holding.HELD), claim(at, grass, Formation.Holding.HELD));
+    guardedClears.clear();
+    stopped("built by lamps", at, "line");
   }
 
   @Test
@@ -7645,7 +7687,11 @@ class RoadCheckTest {
               case "world" -> world();
               case "defaultBlockState" -> Optional.ofNullable(defaults.get(args[0]));
               case "builders" -> builders;
+              case "firstBlocks" -> firstBlocks;
               case "namedBy" -> {
+                if (args[0].equals(new Name("carries"))) {
+                  yield carriers;
+                }
                 assertEquals(new Name("fits"), args[0]);
                 yield fitted;
               }

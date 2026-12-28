@@ -1034,10 +1034,21 @@ final class HandoverCheck {
   /// placement immediately below, holding the exact soil that still supports the plant.
   boolean holdsFittedPlant(Position at, BlockState before) {
     var below = new Position(at.x(), at.y() - 1, at.z());
-    if (!before.equals(guardedPlants.get(at))
-        || !plants.permits(
+    return plants.permits(
             at, before, witnesses.get(at), road, problem, captured(below), savedSoil.apply(below))
-        || !holdsOriginal(at, before)) {
+        && holdsPlant(at, before, below);
+  }
+
+  /// A follower's return can supply a fresh original. Existing witnesses need the same proof as a
+  /// fitted plant, including the keeper's earlier unapplied guard.
+  boolean holdsReturnedPlant(Position at, BlockState before) {
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    return plants.permitsFollower(at, before, witnesses.get(at), road)
+        && holdsPlant(at, before, below);
+  }
+
+  private boolean holdsPlant(Position at, BlockState before, Position below) {
+    if (!before.equals(guardedPlants.get(at)) || !holdsOriginal(at, before)) {
       return false;
     }
     if (solidPlacement(at)) {

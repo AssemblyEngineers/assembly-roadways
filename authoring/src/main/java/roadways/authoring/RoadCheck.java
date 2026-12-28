@@ -809,7 +809,8 @@ final class RoadCheck {
               + RoadDeck.Refusal.coordinates(at)
               + ". Move "
               + builder.element().text()
-              + " or adjust the line and strips to leave room.");
+              + " or adjust the line and strips to leave room."
+              + RoadFollowers.fixtureAdvice(problem, builder));
       return;
     }
     if (gap) {
@@ -1175,13 +1176,14 @@ final class RoadCheck {
       if (handover != null && handover.permits(at, before, builder)) {
         continue;
       }
-      if (builder != null && !fittedReplacement(at, before, builder, own)) {
+      if (builder != null && !canReplace(at, before, builder, own)) {
         stop(
             at,
             location,
             "The road would change a block built by "
                 + builder.element().text()
-                + ". Move the line or narrow the road to leave it in place.");
+                + ". Move the line or narrow the road to leave it in place."
+                + RoadFollowers.fixtureAdvice(problem, builder));
         return;
       }
       if (builder == null && handover != null && handover.conflicts(at, before, own.contains(at))) {
@@ -1225,10 +1227,18 @@ final class RoadCheck {
         && handover.verifiesSoilRelease(at, before, own, builder);
   }
 
-  /// A named fit that follows this road can yield dry ground or a verified plant.
-  private boolean fittedReplacement(
-      Position at, BlockState before, Builder builder, Set<Position> own) {
-    return fits(builder) && (dryGround(before) || fittedPlant(at, before, own));
+  /// A named fit can yield dry ground or a verified plant. For another follower recheck the
+  /// returned original against the finished dry placement and its held claim.
+  private boolean canReplace(Position at, BlockState before, Builder builder, Set<Position> own) {
+    if (fits(builder)) {
+      return dryGround(before) || fittedPlant(at, before, own);
+    }
+    return location.equals(LINE)
+        && handover != null
+        && !own.contains(at)
+        && RoadFollowers.returnedPlant(problem, at, before, builder)
+        && rootedPlant(at, before)
+        && handover.holdsReturnedPlant(at, before);
   }
 
   /// Recheck the exact guard, live support and finished pin. A tree clear or a stray cell outside

@@ -553,6 +553,19 @@ to that element. After building, solve stale elements and accept the results
 together. A block placed by hand still stops the road, as does a block that
 obstructs a drive lane or a path's walking surface.
 
+If lamps block a sideways move, first add a `keep` box to the `fixtures` element
+that covers all the lamps. For example, on the road-first guide site use
+
+```ae
+keep = [{ box = { min = [0, 40, 0] max = [191, 140, 191] } }]
+```
+
+Solve and build with the road in its old position. Once the lamps are gone,
+remove the box and move the road in the same edit. Solve and build again.
+A lane can clear grass that its lamps put back when the index and receipts
+confirm the exact original plant on soil. The new lamp positions still need
+support and room for the parts.
+
 If shortening a street would leave a lamp unsupported, move the lamps off the
 old support and build that change first. For a 13-block `std_street` with lamps
 at offset 5, try offset 8 where the ground can carry the posts. Then shorten

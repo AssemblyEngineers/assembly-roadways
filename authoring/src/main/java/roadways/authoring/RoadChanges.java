@@ -220,7 +220,8 @@ final class RoadChanges {
                 + obstacle
                 + " or the "
                 + kind
-                + ".");
+                + "."
+                + RoadFollowers.fixtureAdvice(problem, builder));
       }
       var witness = handover.witnesses().get(at);
       if (retainsUpperClear(at, witness) || keepsPlantAboveReturnedSoil(at, witness, current)) {
@@ -239,10 +240,26 @@ final class RoadChanges {
   /// later guard check still decides whether an actual fitted write is permitted.
   private boolean obstructsRoom(Position at, BlockState current, Builder builder) {
     boolean foreignPlant =
-        builder != null && NaturalGround.vegetation().contains(current.block()) && !fitted(builder);
+        builder != null
+            && NaturalGround.vegetation().contains(current.block())
+            && !fitted(builder)
+            && !returnedPlant(at, current, builder);
     return (foreignPlant || !targets.containsKey(at) && !full.fillAllows(current.block()))
         && !built.contains(at)
         && !retiring(at, current);
+  }
+
+  /// A fresh rooted plant can be the follower's returned original. An earlier road claim still
+  /// needs its own exact unapplied guard. Never use the follower to settle a debt.
+  private boolean returnedPlant(Position at, BlockState current, Builder builder) {
+    if (!kind.equals("road") || !RoadFollowers.returnedPlant(problem, at, current, builder)) {
+      return false;
+    }
+    var witness = handover.witnesses().get(at);
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    return history.plants().permitsFollower(at, current, witness, name)
+        && current.equals(history.original(at))
+        && RoadMaterials.rootedPlant(ground, current, history.captured(below));
   }
 
   /// A fitted cut must be checked against the live terrain and its own pin.
@@ -504,7 +521,8 @@ final class RoadChanges {
                   + builder.element().text()
                   + " off this support and build before shortening the "
                   + kind
-                  + ".");
+                  + "."
+                  + RoadFollowers.fixtureAdvice(problem, builder));
         }
         throw stop(
             at,
@@ -714,13 +732,8 @@ final class RoadChanges {
         if (handover.verifies(at, builder.element(), write.predecessor())) {
           continue;
         }
-        if (fitted(builder)) {
-          var kind = ground.kindOf(write.predecessor());
-          if (kind == NaturalGround.Kind.ROCK
-              || kind == NaturalGround.Kind.SOIL
-              || takesFittedPlant(at, write, own)) {
-            continue;
-          }
+        if (canTake(at, write, builder, own)) {
+          continue;
         }
         throw stop(
             at,
@@ -738,10 +751,25 @@ final class RoadChanges {
                 + builder.element().text()
                 + ". Check its ground record or move the "
                 + kind
-                + ".");
+                + "."
+                + RoadFollowers.fixtureAdvice(problem, builder));
       }
       verifyUnclaimed(at, write, own.contains(at), !fits.isEmpty());
     }
+  }
+
+  /// A fit can yield soil or rock. A follower may only yield its own returned, rooted cover.
+  private boolean canTake(Position at, Write write, Builder builder, Set<Position> own) {
+    if (fitted(builder)) {
+      var groundKind = ground.kindOf(write.predecessor());
+      return groundKind == NaturalGround.Kind.ROCK
+          || groundKind == NaturalGround.Kind.SOIL
+          || takesFittedPlant(at, write, own);
+    }
+    return !own.contains(at)
+        && room.contains(at)
+        && returnedPlant(at, write.predecessor(), builder)
+        && dryPlantReplacement(at, write);
   }
 
   /// A matching block can be a player's copy of the proposed paving. Require the indexed write
@@ -836,7 +864,7 @@ final class RoadChanges {
       return false;
     }
     var witness = handover.witnesses().get(at);
-    if (!dryPlantReplacement(at, below, write, soil)) {
+    if (!dryPlantReplacement(at, write)) {
       return false;
     }
     if (!history
@@ -855,11 +883,14 @@ final class RoadChanges {
 
   /// A clear needs a new placement on the captured soil. A solid replacement can take the plant
   /// directly, but still needs a dry deck at its own elevation.
-  private boolean dryPlantReplacement(Position at, Position below, Write write, BlockState soil) {
+  private boolean dryPlantReplacement(Position at, Write write) {
     if (write.action() == 0) {
       return dryPlacement(at);
     }
-    return write.action() == 1 && dryPlacement(below) && history.original(below).equals(soil);
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    return write.action() == 1
+        && dryPlacement(below)
+        && history.original(below).equals(history.captured(below));
   }
 
   /// An older solve may have released the last proof. Only the built line can be withdrawn safely.
