@@ -716,9 +716,7 @@ final class RoadHistory {
               at,
               new Entry(keeper, entry.writer(), entry.target(), entry.holding(), entry.transfer()));
         }
-        boolean cleared =
-            RoadCheck.air(entry.target()) && (handover == null || !handover.places(at));
-        claim(builder, at, keeper, entry.holding(), cleared);
+        claim(builder, at, keeper, entry.holding(), retainedClear(at, entry.target()));
       }
     });
     proposed.forEach((at, write) -> {
@@ -735,6 +733,15 @@ final class RoadHistory {
 
   private Name keeper(Position at, Entry entry) {
     return handover == null ? entry.keeper() : handover.keeper(at, entry);
+  }
+
+  /// A winner can pave a former clear or clear a former placement. Only an unelected layer keeps
+  /// the old target as its answer.
+  private boolean retainedClear(Position at, BlockState target) {
+    if (handover != null && handover.covered(at)) {
+      return !handover.places(at);
+    }
+    return RoadCheck.air(target);
   }
 
   private void claim(
@@ -760,8 +767,7 @@ final class RoadHistory {
     }
   }
 
-  /// Check the actual published runs against the merged ground file. A foreign winner can replace a
-  /// retained clear before its new target appears in the store.
+  /// Check local writes against the merged ground file and retained claims against the election.
   void verifyClaims(Formation.Decoded formation) throws LoweringRefusal {
     for (var claim : formation.claims()) {
       if (claim.holding() != Formation.Holding.HELD) {
@@ -770,8 +776,14 @@ final class RoadHistory {
       for (long y = claim.fromY(); y <= claim.toY(); y++) {
         var at = new Position(claim.x(), y, claim.z());
         var write = proposal.write(at);
-        boolean placement = !selection.contains(at) && handover != null && handover.places(at);
-        if (write == null || claim.cleared() != (RoadCheck.air(write.target()) && !placement)) {
+        if (write == null) {
+          throw new LoweringRefusal("The formation has no ground write at " + at + ".");
+        }
+        boolean cleared =
+            selection.contains(at)
+                ? RoadCheck.air(write.target())
+                : retainedClear(at, write.target());
+        if (claim.cleared() != cleared) {
           throw new LoweringRefusal("The formation clear does not match the ground at " + at + ".");
         }
       }

@@ -3193,6 +3193,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         other, foreign = handover(self.payloads("lane")[0])
         if not applied and pair:
             cells, other = other, cells
+            self.check_unbuilt_pair_codes()
         before = read(self.capture(), at)
         self.assertEqual(cells[at], (1, (before["block"], before["properties"]), ("minecraft:air", {})))
         plant = read(original, at)
@@ -3214,6 +3215,8 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         if settle:
             self.stale(names)
             self.settled(names)
+            if not applied and pair:
+                self.check_unbuilt_pair_codes()
         if above:
             for name in order or names:
                 self.solve(name)
@@ -3239,6 +3242,11 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                 for y in range(63, 66):
                     pos = (x, y, 35)
                     self.assertEqual(read(self.capture(), pos), read(original, pos), pos)
+
+    def check_unbuilt_pair_codes(self):
+        """The street holds the plant while the lane paves its base and clears its top."""
+        codes = formation_codes(solved_payload(self.site, "west", "formation"))
+        self.assertEqual([codes[46, y, 35] for y in (64, 65)], [0, 6])
 
     def test_add_lane_over_grass_under_a_walk(self):
         self.join_planted_walk(["west", "lane"])
@@ -3840,6 +3848,9 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
 
     def test_lane_joins_an_unbuilt_raised_walk_over_tall_grass(self):
         self.join_planted_walk(pair=True, applied=False)
+
+    def test_unbuilt_raised_walk_over_tall_grass_street_first(self):
+        self.join_planted_walk(["west", "lane"], pair=True, applied=False)
 
     def test_lane_joins_an_unbuilt_raised_walk_over_grass(self):
         self.join_planted_walk(applied=False)
