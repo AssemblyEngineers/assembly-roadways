@@ -26,6 +26,7 @@ import roadways.authoring.RoadHistory.Survey;
 final class GroundCatalog {
   private static final int MAGIC = 0x41455247;
   static final int DORMANT = 4;
+  static final int RETURNED_PLANT = 5;
   private static final BlockState AIR = new BlockState("minecraft:air", Map.of());
 
   /// The footprint includes vegetation clears. A junction lists its actual columns instead of
@@ -126,11 +127,20 @@ final class GroundCatalog {
       BlockState target = in.state();
       int holding = in.octet();
       require(
-          holding == 0 || holding == 1 || holding == 3 || holding == DORMANT, "invalid holding");
+          holding == 0
+              || holding == 1
+              || holding == 3
+              || holding == DORMANT
+              || version == 6 && holding == RETURNED_PLANT,
+          "invalid holding");
       require(
           holding == 0 ? writer != null : writer == null, "invalid writer for " + keeper.text());
       require(version >= 3 || writer == null || keeper.equals(writer), "unexpected handover");
       return new Entry(keeper, writer, target, holding);
+    }
+
+    boolean claimed() {
+      return holding != DORMANT && holding != RETURNED_PLANT;
     }
 
     void write(Writer out) {
@@ -158,7 +168,7 @@ final class GroundCatalog {
   static GroundCatalog read(ByteBuffer bytes, ByteBuffer ground) {
     var in = new Reader(bytes, MAGIC);
     int version = in.octet();
-    require(version >= 1 && version <= 5, "unsupported AERG version");
+    require(version >= 1 && version <= 6, "unsupported AERG version");
     var catalog = new GroundCatalog();
     catalog.anchor = in.blob();
     require(
@@ -175,8 +185,8 @@ final class GroundCatalog {
       previous = name;
     }
     catalog.readPositions(in, version);
-    if (version == 5) {
-      catalog.readEvidence(in);
+    if (version >= 5) {
+      catalog.readEvidence(in, version);
     }
     in.end();
     require(catalog.version() == Math.max(2, version), "inconsistent AERG version");
@@ -185,7 +195,7 @@ final class GroundCatalog {
 
   /// A copied solution must be the exact accepted payload. Its digest is already bound to the
   /// member's primary file, so a second copy cannot independently change the participant's history.
-  private void readEvidence(Reader in) {
+  private void readEvidence(Reader in, int version) {
     String previous = "";
     for (int left = in.count(6); left > 0; left--) {
       String name = in.name().text();
@@ -198,7 +208,7 @@ final class GroundCatalog {
       junctionEvidence.put(name, bytes);
       previous = name;
     }
-    require(!junctionEvidence.isEmpty(), "missing junction evidence");
+    require(version == 6 || !junctionEvidence.isEmpty(), "missing junction evidence");
   }
 
   private void readPending(Reader in, String name) {
@@ -281,7 +291,7 @@ final class GroundCatalog {
         }
       }
     });
-    if (version == 5) {
+    if (version >= 5) {
       out.word(junctionEvidence.size());
       junctionEvidence.forEach((name, evidence) -> {
         out.token(name);
@@ -292,6 +302,9 @@ final class GroundCatalog {
   }
 
   private int version() {
+    if (entries.values().stream().anyMatch(entry -> entry.holding == RETURNED_PLANT)) {
+      return 6;
+    }
     if (!junctionEvidence.isEmpty()) {
       return 5;
     }
@@ -359,6 +372,9 @@ final class GroundCatalog {
           entry.holding != 0 || !members.get(entry.keeper.text()).removed,
           "retired keeper at " + at);
       checkTarget(ground, at, entry);
+      if (entry.holding == RETURNED_PLANT) {
+        verifyReturnedPlant(ground, at, entry);
+      }
       verifyEvidence(ground, at, entry);
     });
     var detail = SavedParticipant.anchor(anchor);
@@ -374,6 +390,25 @@ final class GroundCatalog {
           "junction evidence owner");
       verifyDetail(saved, bytes, ground);
     }
+  }
+
+  /// A completed return cannot be a live debt or a superseded claim. Its keeper and the exact
+  /// original and air states must still agree with the accepted files.
+  private void verifyReturnedPlant(GroundFile ground, Position at, Entry entry) {
+    var keeper = members.get(entry.keeper.text());
+    var write = ground.write(at);
+    require(
+        !keeper.removed
+            && !keeper.junction
+            && entry.writer == null
+            && entry.transfer == null
+            && !observed.containsKey(at)
+            && pending.values().stream().noneMatch(rows -> rows.containsKey(at))
+            && RoadMaterials.growsOnSoil(ground.original(at))
+            && AIR.equals(write.target())
+            && AIR.equals(write.witness())
+            && AIR.equals(write.applied()),
+        "invalid completed plant return at " + at);
   }
 
   /// Only an exact accepted solution can distinguish a former fitting from a raised strip.
@@ -500,7 +535,7 @@ final class GroundCatalog {
     var claims = detail.claims().iterator();
     for (var item : entries.entrySet()) {
       var entry = visible(detail.name().text(), item.getKey());
-      if (!entry.keeper.equals(detail.name()) || entry.holding == DORMANT) {
+      if (!entry.keeper.equals(detail.name()) || !entry.claimed()) {
         continue;
       }
       var at = item.getKey();
@@ -581,12 +616,12 @@ final class GroundCatalog {
   /// A previous claim becomes stale only if its holding or keeper changes. A previous writer needs
   /// another solve if a different road now writes that cell or the target has changed.
   private boolean affected(String name, Position at, Entry old, Entry current) {
-    boolean claimed = old.keeper.text().equals(name) && old.holding != DORMANT;
+    boolean claimed = old.keeper.text().equals(name) && old.claimed();
     boolean written = old.writer != null && old.writer.text().equals(name) && lists(old.writer, at);
     boolean gained =
         current.keeper.text().equals(name)
-            && current.holding != DORMANT
-            && (!old.keeper.equals(current.keeper) || old.holding == DORMANT);
+            && current.claimed()
+            && (!old.keeper.equals(current.keeper) || !old.claimed());
     return gained
         || claimed && (!old.keeper.equals(current.keeper) || old.holding != current.holding)
         || written && (!old.writer.equals(current.writer) || !old.target.equals(current.target));
@@ -620,6 +655,9 @@ final class GroundCatalog {
   private void recordPrior(
       Name road, Position at, Name other, Entry previous, Entry next, BlockState original) {
     if (!other.equals(road) && affected(other.text(), at, previous, next)) {
+      if (previous.holding == RETURNED_PLANT) {
+        previous = new Entry(previous.keeper, null, previous.target, DORMANT);
+      }
       pending
           .computeIfAbsent(other.text(), _ -> new TreeMap<>(GroundWire.ORDER))
           .putIfAbsent(at, new Prior(previous, original));

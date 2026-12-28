@@ -92,6 +92,36 @@ final class RoadHistoryTest {
   private byte peerDigest = 1;
 
   @Test
+  void checksTheCompletedPlantReturnAndItsExactGroundRecord() throws Exception {
+    var index = fixture("v6/ground", "ground.aer");
+    var bytes = fixture("v6/ground", "ground.aeground");
+    var catalog = GroundCatalog.read(index, bytes);
+    var ground = GroundFile.read(bytes, catalog.anchor);
+    catalog.verify(ground);
+    assertEquals(index, catalog.encode(bytes));
+    assertEquals(bytes, ground.encode(catalog.anchor));
+    var plant = new Position(0, 1, -1);
+    var entry = catalog.entries.get(plant);
+    assertEquals(GroundCatalog.RETURNED_PLANT, entry.holding());
+    assertFalse(entry.claimed());
+    assertEquals(new BlockState("minecraft:grass", Map.of()), ground.original(plant));
+    assertEquals(new GroundFile.Write(AIR, AIR, AIR), ground.write(plant));
+
+    catalog.entries.put(plant, new GroundCatalog.Entry(WEST, null, AIR, entry.holding()));
+    assertThrows(IllegalArgumentException.class, () -> catalog.verify(ground));
+    catalog.entries.put(plant, entry);
+    catalog.observed.put(plant, road);
+    assertThrows(IllegalArgumentException.class, () -> catalog.verify(ground));
+    catalog.observed.clear();
+    catalog.entries.put(FIRST, new GroundCatalog.Entry(road, null, STONE, entry.holding()));
+    assertThrows(IllegalArgumentException.class, () -> catalog.verify(ground));
+
+    index.put(1417, (byte) GroundCatalog.DORMANT);
+    repairChecksum(index);
+    assertThrows(IllegalArgumentException.class, () -> GroundCatalog.read(index, bytes));
+  }
+
+  @Test
   void checksExactFittingEvidenceAgainstItsMemberAndHistory() throws Exception {
     var index = fixture("v5/junction-ground", "ground.aer");
     var history = fixture("v5/junction-ground", "ground.aeground");

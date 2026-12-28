@@ -5072,8 +5072,9 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             for record in handover(self.payloads("lane")[0]):
                 self.assertNotIn(plant, record)
             if cycle == 0:
-                # The released cell keeps evidence of the debt, but no live road claim.
+                # The completed return keeps the old evidence without a live road claim.
                 before = self.payloads("lane")
+                self.assertEqual(before[3][:5], b"AERG\x06")
                 self.assertEqual(ground_writes(before[-1])[plant],
                                  (read(original, plant), air, air, air))
                 self.road(line, 13, "std_street")
@@ -5095,6 +5096,35 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
 
         move([], extra="remove = yes")
         self.assertEqual(self.capture()["chunks"], original["chunks"])
+
+    def test_removing_returned_grass_does_not_revive_the_debt(self):
+        plant = (36, 67, 34)
+        self.climbing_ground({plant: "grass"})
+        line = [[16, 63, 40], [44, 65, 40]]
+        side = [[16, 63, 44], [44, 65, 44]]
+        names = ["lane", "grade"]
+        for points, width in ((line, 13), (line, 11), (line, 13), (side, 13)):
+            self.road(points, width, "std_street")
+            self.stale(names)
+            self.build(self.plan())
+            self.stale(names)
+            self.settled(names)
+
+        before = self.payloads("lane")
+        self.assertEqual(before[3][:5], b"AERG\x06")
+        self.assertIn(plant, ground_writes(before[-1]))
+        edited = self.capture()
+        self.assertEqual(read(edited, plant)["block"], "minecraft:grass")
+        put(edited, plant, "air")
+        self.save(edited)
+        self.stale(names)
+        self.settled(names)
+        after = self.payloads("lane")
+        for record in handover(after[0]):
+            self.assertNotIn(plant, record)
+        self.assertNotIn(plant, ground_writes(after[-1]))
+        self.assertEqual(after[3][:5], b"AERG\x02")
+        self.assertEqual(read(self.capture(), plant)["block"], "minecraft:air")
 
     def test_narrow_climbing_street_does_not_float_grass_over_another_cut(self):
         original = self.cut_climbing_street()

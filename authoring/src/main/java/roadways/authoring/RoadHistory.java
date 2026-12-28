@@ -632,10 +632,16 @@ final class RoadHistory {
       }
     }
 
+    // A completed return must never enter Earthworks as a debt, even if the plant is now gone.
+    var writable = new TreeSet<>(selection);
+    writable.removeIf(at -> {
+      var entry = catalog.entries.get(at);
+      return entry != null && entry.holding() == GroundCatalog.RETURNED_PLANT;
+    });
     var bytes =
         ground == null
             ? Optional.<ByteBuffer>empty()
-            : Optional.of(ground.subset(selection, true).encode(catalog.anchor));
+            : Optional.of(ground.subset(writable, true).encode(catalog.anchor));
     selected = history(catalog.anchor, bytes);
     return selected;
   }
@@ -702,15 +708,17 @@ final class RoadHistory {
       return;
     }
     selection.removeIf(at -> {
-      if (proposed.write(at) != null
-          || !catalog.neededByOther(at, road.name()) && !retainsReturnedPlant(at)) {
+      if (proposed.write(at) != null) {
+        return false;
+      }
+      boolean needed = catalog.neededByOther(at, road.name());
+      if (!needed && !retainsReturnedPlant(at)) {
         return false;
       }
       var prior = catalog.entries.get(at);
-      updates.put(
-          at,
-          new Entry(prior.keeper(), null, prior.target(), GroundCatalog.DORMANT, prior.transfer()));
-      if (handover != null) {
+      int holding = needed ? GroundCatalog.DORMANT : GroundCatalog.RETURNED_PLANT;
+      updates.put(at, new Entry(prior.keeper(), null, prior.target(), holding, prior.transfer()));
+      if (needed && handover != null) {
         handover.awaitWithdrawal(at);
       }
       return true;
@@ -718,7 +726,7 @@ final class RoadHistory {
   }
 
   /// The fitted earthwork restored an owed plant after the road moved. Earthworks now releases its
-  /// write. Keep only the verified original as dormant evidence while this road is active.
+  /// write. Keep only the verified original as completed evidence while this road is active.
   private boolean retainsReturnedPlant(Position at) {
     if (junction
         || handover == null
@@ -727,7 +735,9 @@ final class RoadHistory {
       return false;
     }
     var prior = catalog.entries.get(at);
-    if (prior.holding() != 3 && prior.holding() != GroundCatalog.DORMANT) {
+    if (prior.holding() != 3
+        && prior.holding() != GroundCatalog.DORMANT
+        && prior.holding() != GroundCatalog.RETURNED_PLANT) {
       return false;
     }
     var witness = handover.witnesses().get(at);
@@ -787,7 +797,9 @@ final class RoadHistory {
 
   private void claim(
       Formation.Builder builder, Position at, Name keeper, int holding, boolean cleared) {
-    if (!keeper.equals(road.name()) || holding == GroundCatalog.DORMANT) {
+    if (!keeper.equals(road.name())
+        || holding == GroundCatalog.DORMANT
+        || holding == GroundCatalog.RETURNED_PLANT) {
       return;
     }
     int x = Math.toIntExact(at.x());

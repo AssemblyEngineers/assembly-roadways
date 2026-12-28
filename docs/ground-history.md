@@ -84,3 +84,33 @@ must be in the same plan.
 
 Use the [version 5 fixture](fixtures/v5/junction-ground/README.md) for
 the additional list. The file limit still includes every copy and the checksum.
+
+## Ground catalog, AERG 6
+
+Use version 6 only while at least one completed plant return is recorded.
+Keep the complete version 5 layout, allowing its final fitting list to be
+empty. The record holding byte adds value 5 for a completed return. This
+value belongs only to current catalog records. Write a superseded record
+with the ordinary dormant holding 4 because neither has a public claim.
+When the last completed return leaves, use the earliest applicable version
+under the earlier rules. Versions 1 through 5 retain their original meanings.
+In particular, a dormant debt can still become due when an obstruction leaves.
+
+A completed return has an active road keeper, no writer, no transfer and
+no observed builder. Its cell is absent from all member footprints and claims.
+The matching AEGS row contains a single rooted plant as the original, with
+exact air as target, witness and applied state. Reject a mismatch, a withdrawn
+keeper, a junction keeper or an entry with any outstanding supersession.
+
+Use holding 5 only after Earthworks has released the owed write and the
+capture shows the exact plant returned by a named following fit. Check the
+original soil, or require that the same fit returned the soil when the stored
+support was air. Omit this row from the writable selection. Recheck the
+standing plant and its support on every solve of the keeper. If the plant
+disappears, its evidence expires. Never revive the debt, claim the cell or
+write the plant back. Release the evidence on withdrawal. A fresh clear or
+placement needs the usual exact guard, builder, support, claim and pin checks.
+The completed return supplies no permission to write.
+
+The [version 6 fixture](fixtures/v6/ground/README.md) shows one completed
+return beside a road with no junctions.

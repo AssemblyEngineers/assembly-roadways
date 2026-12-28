@@ -12,7 +12,7 @@ protections, queries and declared reads separately.
 | Road's `solved` | AEUI 5 | Urban Infrastructure's `HostSlots` and Roadways |
 | Junction's `solved` | [AERJ 1 and 2](#junction-solution-aerj-1-and-2) | Roadways lowerer and solver |
 | `formation` | AEFM 1, 2, 3 or 4 | Earthworks |
-| `data/stores/roadways/ground.aer` | AERG 1, 2, 3 or [4 and 5](ground-history.md#ground-catalog-aerg-4) | Roadways solver |
+| `data/stores/roadways/ground.aer` | AERG 1, 2, 3 or [4 through 6](ground-history.md#ground-catalog-aerg-4) | Roadways solver |
 | `data/stores/roadways/ground.aeground` | AEGS 4, 5 or 6 | Earthworks' `GroundHistory` |
 
 For a road, use `Solution` with `detail` as its primary member and `solved` and `formation`
@@ -246,13 +246,13 @@ follows the road. Check the complete rooted plant and its new guard and hold
 the plant's original in place of the released soil.
 
 An active road can move away from a plant it still owes. When its fitted
-earthwork restores the exact plant, retain the owed air record as dormant
+earthwork restores the exact plant, retain the owed air record as completed
 evidence without a claim or a road write. Check the original plant, the air
 target, witness and applied state, and the live following builder. If the
 road widened over air after the cut, the same builder must have returned
 the supporting soil. Otherwise match the saved soil. Check this evidence
 again on return, including the new pin, plant guard and held original.
-Release the dormant record on withdrawal or when that evidence no longer
+Release the completed record on withdrawal or when that evidence no longer
 matches.
 
 For tall grass at (66, 67, 137) and (66, 68, 137) above a lane at y = 66,
@@ -493,7 +493,7 @@ include a turned part with a gap below its overhang.
 ## Ground, AERG 1 to 3
 
 One history covers the component. While the catalog includes a junction, use
-[AERG 4 or 5](ground-history.md). The road-only versions below also define the fields it shares.
+[AERG 4 through 6](ground-history.md). The road-only versions below also define the fields it shares.
 
 Active cells have one keeper each. A keeper remembers what was there first.
 The road or junction entitled to place the current block is its writer. The two
@@ -633,7 +633,8 @@ original, target, witness and optional applied state for every saved position.
 For a solve select the target's own writes and clears, including any cells it will
 take over, and the cells it keeps that have no continuing writer and are ready for
 restoration. Include its pending and dormant records unless a continuing writer
-needs the cell. Use the same withdrawal test below for every elevation. Preserve
+needs the cell. Omit completed plant returns from the temporary history even
+when a new write selects the cell. Use the same withdrawal test below for every elevation. Preserve
 all other entries untouched, including the target's records held for another writer.
 Sort by x, z, y. A position belongs to one selection only. For a transfer, change
 the keeper independently of the original and the writer. A transfer alone needs
