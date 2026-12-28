@@ -213,33 +213,41 @@ final class RoadHistory {
     for (var above : positions) {
       var placement = catalog.entries.get(above);
       var builder = builders.get(above);
-      if (installedCover(above, placement, own.contains(above), builder)) {
-        ground.cover(new Position(above.x(), above.y() - 1, above.z()));
-        recovered = true;
+      if (placement == null) {
+        continue;
       }
+      require(
+          installedCover(above, placement, own.contains(above), builder),
+          "Cannot verify the placement above the returned soil at "
+              + Refusal.coordinates(above)
+              + ". Check the ownership index and the saved ground, then solve again.");
+      ground.cover(new Position(above.x(), above.y() - 1, above.z()));
+      recovered = true;
     }
     return recovered;
   }
 
   /// An unchanged adoption can still have the former writer's receipt.
   private boolean installedCover(Position at, Entry placement, boolean own, Builder builder) {
-    if (placement == null
-        || placement.holding() != 0
-        || !placement.target().equals(captured(at))
-        || RoadCheck.air(placement.target())) {
-      return false;
-    }
     var owner = builder == null ? own ? road.name() : null : builder.element();
-    if (own && !road.name().equals(owner)) {
+    var standing = captured(at);
+    if (owner == null || own && !road.name().equals(owner) || RoadCheck.air(standing)) {
       return false;
     }
-    var transfer = placement.transfer();
-    return catalog.lists(placement.writer(), at)
-        && (placement.writer().equals(owner)
-            || transfer != null
-                && transfer.builder().equals(owner)
-                && transfer.successor().equals(placement.writer())
-                && transfer.state().equals(placement.target()));
+    if (placement.holding() == 0) {
+      var transfer = placement.transfer();
+      return placement.target().equals(standing)
+          && catalog.lists(placement.writer(), at)
+          && (placement.writer().equals(owner)
+              || transfer != null
+                  && transfer.builder().equals(owner)
+                  && transfer.state().equals(standing)
+                  && transfer.successor().equals(placement.writer()));
+    }
+    // The successor has solved its withdrawal, but the former builder's paving still stands.
+    var keeper = catalog.members.get(placement.keeper().text());
+    return keeper.removed()
+        && placement.pendingCover(owner, standing, ground.original(at), ground.write(at));
   }
 
   /// A completed return is private evidence, not a standing clear. Drop it before opening the

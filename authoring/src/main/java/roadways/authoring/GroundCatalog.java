@@ -140,6 +140,20 @@ final class GroundCatalog {
       return new Entry(keeper, writer, target, holding);
     }
 
+    /// A pending withdrawal can still have its former builder's exact placement standing.
+    boolean pendingCover(
+        Name owner, BlockState standing, BlockState original, GroundFile.Write saved) {
+      return holding == 1
+          && writer == null
+          && transfer != null
+          && keeper.equals(transfer.successor())
+          && transfer.builder().equals(owner)
+          && transfer.state().equals(standing)
+          && target.equals(original)
+          && saved.applied() == null
+          && saved.witness().equals(standing);
+    }
+
     boolean claimed() {
       return holding != DORMANT && holding != RETURNED_PLANT;
     }

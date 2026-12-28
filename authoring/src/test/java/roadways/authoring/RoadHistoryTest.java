@@ -274,6 +274,24 @@ final class RoadHistoryTest {
   }
 
   @Test
+  void onlyTheStandingTransferredPredecessorCanProveCoverAfterWithdrawal() {
+    var transfer = new GroundCatalog.Transfer(WEST, MEETING, new byte[32], STONE);
+    var pending = new GroundCatalog.Entry(MEETING, null, AIR, 1, transfer);
+    var saved = new GroundFile.Write(AIR, STONE, null);
+
+    assertTrue(pending.pendingCover(WEST, STONE, AIR, saved));
+    assertFalse(pending.pendingCover(new Name("east"), STONE, AIR, saved));
+    assertFalse(pending.pendingCover(WEST, AIR, AIR, saved));
+    assertFalse(pending.pendingCover(WEST, STONE, DIRT, saved));
+    assertFalse(pending.pendingCover(WEST, STONE, AIR, new GroundFile.Write(AIR, DIRT, null)));
+    assertFalse(pending.pendingCover(WEST, STONE, AIR, new GroundFile.Write(AIR, STONE, AIR)));
+    var dormant = new GroundCatalog.Entry(MEETING, null, AIR, GroundCatalog.DORMANT, transfer);
+    assertFalse(dormant.pendingCover(WEST, STONE, AIR, saved));
+    var wrongKeeper = new GroundCatalog.Entry(road, null, AIR, 1, transfer);
+    assertFalse(wrongKeeper.pendingCover(WEST, STONE, AIR, saved));
+  }
+
+  @Test
   void wrongBuilderOrStateCannotReleaseTheWithdrawnSuccessor() throws Exception {
     loadSettledWithdrawal();
     var history = open();
