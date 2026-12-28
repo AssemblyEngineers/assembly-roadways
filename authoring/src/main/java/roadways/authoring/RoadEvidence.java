@@ -67,7 +67,8 @@ final class RoadEvidence {
       Map<Position, BlockState> guards,
       Map<Position, BlockState> returnedPetals,
       Map<Position, BlockState> placementGuards,
-      Map<Position, Restoration> priorReturns) {
+      Map<Position, Restoration> priorReturns,
+      Map<Position, Restoration> dormantReturns) {
     PlantHistory(boolean withdrawn, Map<Position, BlockState> guards) {
       this(withdrawn, guards, Map.of());
     }
@@ -84,10 +85,13 @@ final class RoadEvidence {
         Map<Position, BlockState> guards,
         Map<Position, BlockState> returnedPetals,
         Map<Position, BlockState> placementGuards) {
-      this(withdrawn, guards, returnedPetals, placementGuards, Map.of());
+      this(withdrawn, guards, returnedPetals, placementGuards, Map.of(), Map.of());
     }
 
-    static PlantHistory of(SavedParticipant prior, Map<Position, Restoration> restorations) {
+    static PlantHistory of(
+        SavedParticipant prior,
+        Map<Position, Restoration> restorations,
+        Map<Position, Restoration> dormantReturns) {
       if (prior == null) {
         return new PlantHistory(false, Map.of());
       }
@@ -96,7 +100,37 @@ final class RoadEvidence {
           plantGuards(prior.cells()),
           prior.removed() ? returnedPetals(restorations) : Map.of(),
           placementGuards(prior),
-          restorations);
+          restorations,
+          dormantReturns);
+    }
+
+    /// A fixture can occupy the road's clear while the soil is returned. Its release leaves air
+    /// without a builder. Require the exact outstanding return and the keeper's indexed soil.
+    boolean returnsOverRestoredSoil(
+        Problem problem,
+        NaturalGround ground,
+        Position at,
+        RoadMeeting.Witness upper,
+        BlockState before,
+        BlockState target,
+        BlockState savedSoil) {
+      var prior = priorReturns.getOrDefault(at, dormantReturns.get(at));
+      if (prior == null
+          || !before.equals(new BlockState("minecraft:air", Map.of()))
+          || !prior.repeats(problem.element().name(), upper, before, target)
+          || !RoadMaterials.rootedPlant(ground, target, savedSoil)) {
+        return false;
+      }
+
+      var below = new Position(at.x(), at.y() - 1, at.z());
+      var soil = problem.world().blockState((int) below.x(), (int) below.y(), (int) below.z());
+      var positions = List.of(at, below);
+      var own = problem.ownBlocks(positions);
+      return soil.equals(savedSoil)
+          && own.contains(below)
+          && !own.contains(at)
+          && savedSoil.equals(problem.firstBlocks(List.of(below)).get(below))
+          && problem.builders(positions).isEmpty();
     }
 
     /// An accepted raise has two held placements. The new upper guard is air, so it no longer

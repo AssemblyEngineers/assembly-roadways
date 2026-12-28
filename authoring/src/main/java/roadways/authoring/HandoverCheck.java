@@ -1123,24 +1123,39 @@ final class HandoverCheck {
                 && (priorClear(at, witness, before) || repeatsPlantReturn(at, witness, before)));
   }
 
-  /// Check the pair independently on the lowered cells. The air guard needs the keeper's live slab
-  /// below it and both giving-back claims, even when the earthwork will cut the column.
+  /// The air guard needs either the indexed slab under a paired return or the keeper's already
+  /// restored soil with no remaining claim below.
   private boolean repeatsPlantReturn(Position at, RoadMeeting.Witness upper, BlockState before) {
-    var prior = plants.priorReturns().get(at);
-    if (prior == null
-        || !RoadCheck.air(before)
-        || !prior.repeats(road, upper, before, cells.get(at).state())
-        || !RoadMaterials.growsOnSoil(upper.original())) {
+    if (!RoadCheck.air(before) || !RoadMaterials.growsOnSoil(upper.original())) {
       return false;
     }
 
     var below = new Position(at.x(), at.y() - 1, at.z());
-    var soil = plants.priorReturns().get(below);
     var lower = witnesses.get(below);
     var restoration = cells.get(below);
+    var target = cells.get(at).state();
+    if (lower == null && restoration == null) {
+      return plants.returnsOverRestoredSoil(
+          problem, ground, at, upper, before, target, savedSoil.apply(below));
+    }
+    return repeatsPairedReturn(at, upper, before, below, lower, restoration);
+  }
+
+  /// Check the two giving-back claims against the live paving and the exact earlier guards.
+  private boolean repeatsPairedReturn(
+      Position at,
+      RoadMeeting.Witness upper,
+      BlockState before,
+      Position below,
+      RoadMeeting.Witness lower,
+      LoweredCell restoration) {
+    var prior = plants.priorReturns().get(at);
+    var soil = plants.priorReturns().get(below);
     var positions = List.of(at, below);
     var own = problem.ownBlocks(positions);
-    return soil != null
+    return prior != null
+        && prior.repeats(road, upper, before, cells.get(at).state())
+        && soil != null
         && restoration != null
         && restores(below, restoration)
         && soil.repeats(road, lower, captured(below), restoration.state())

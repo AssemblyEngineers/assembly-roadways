@@ -701,6 +701,7 @@ final class RoadChanges {
     var builders = problem.builders(positions);
     checkRestoredClearance();
     verifyClearTransfers();
+    verifyDormantReturns();
     for (var entry : writes.entrySet()) {
       var at = entry.getKey();
       var write = entry.getValue();
@@ -1150,20 +1151,56 @@ final class RoadChanges {
     }
   }
 
-  /// An unapplied width change can still show air above the old slab. Only repeat the pair of
-  /// guarded restorations, with the former paving still indexed to this road.
+  /// Earthworks can leave an unapplied return dormant under another element. A newly placed block
+  /// may hide that return only with a live builder and the exact first block it covered.
+  private void verifyDormantReturns() {
+    history
+        .plants()
+        .dormantReturns()
+        .forEach((at, pending) -> {
+          if (writes.containsKey(at)
+              || handover.covered(at)
+              || !pending.predecessor().equals(AIR)) {
+            return;
+          }
+          var before = history.captured(at);
+          if (before.equals(pending.original())) {
+            return;
+          }
+          var positions = List.of(at);
+          if (!problem.builders(positions).containsKey(at)
+              || !AIR.equals(problem.firstBlocks(positions).get(at))) {
+            throw missingBuilder(at, before);
+          }
+        });
+  }
+
+  /// Repeat the same guarded restoration over indexed paving or its already restored soil.
   private boolean repeatsPlantReturn(Position at, Write write, RoadMeeting.Witness upper) {
     if (!kind.equals("road")
+        || write.action() != 2
         || !write.predecessor().equals(AIR)
-        || !RoadMaterials.growsOnSoil(write.target())
-        || !history.repeatsReturn(at, upper, write)) {
+        || !RoadMaterials.growsOnSoil(write.target())) {
       return false;
     }
 
     var below = new Position(at.x(), at.y() - 1, at.z());
     var lower = handover.witnesses().get(below);
     var soil = writes.get(below);
-    return history.repeatsReturn(below, lower, soil)
+    if (lower == null && soil == null) {
+      return history
+          .plants()
+          .returnsOverRestoredSoil(
+              problem,
+              ground,
+              at,
+              upper,
+              write.predecessor(),
+              write.target(),
+              history.savedSoil(below));
+    }
+    return history.repeatsReturn(at, upper, write)
+        && history.repeatsReturn(below, lower, soil)
         && RoadMaterials.rootedPlant(ground, write.target(), soil.target())
         && RoadMaterials.bearsLane(soil.predecessor())
         && RoadCheck.waterLevel(soil.predecessor()) == null

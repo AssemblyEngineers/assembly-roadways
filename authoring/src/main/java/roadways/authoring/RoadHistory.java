@@ -135,7 +135,9 @@ final class RoadHistory {
     }
     var prior = verifyMembers(accepted);
     acceptedClears = prior == null ? Map.of() : RoadEvidence.guardedClears(prior.cells());
-    plants = RoadEvidence.PlantHistory.of(prior, RoadEvidence.restorations(prior));
+    plants =
+        RoadEvidence.PlantHistory.of(
+            prior, RoadEvidence.restorations(prior), dormantReturns(accepted));
     restorations = plants.withdrawn() ? plants.priorReturns() : Map.of();
     checkPeers();
     ground = releaseCompletedReturns(accepted);
@@ -154,6 +156,25 @@ final class RoadHistory {
     });
     full = history(catalog.anchor, bytes);
     checkPriorCapture();
+  }
+
+  /// A fixture can hide an unapplied return from the accepted detail. Only an outstanding dormant
+  /// row belonging to this road can preserve the original and its guard.
+  private Map<Position, RoadEvidence.Restoration> dormantReturns(GroundFile accepted) {
+    var result = new TreeMap<Position, RoadEvidence.Restoration>(GroundWire.ORDER);
+    if (accepted == null || junction) {
+      return result;
+    }
+    catalog.entries.forEach((at, entry) -> {
+      if (entry.holding() == GroundCatalog.DORMANT && entry.keeper().equals(road.name())) {
+        var write = accepted.write(at);
+        if (write.target().equals(accepted.original(at))
+            && RoadMaterials.growsOnSoil(write.target())) {
+          result.put(at, new RoadEvidence.Restoration(write.target(), write.witness()));
+        }
+      }
+    });
+    return result;
   }
 
   /// A completed return is private evidence, not a standing clear. Drop it before opening the

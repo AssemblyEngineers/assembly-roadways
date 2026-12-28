@@ -343,6 +343,112 @@ class Roads(unittest.TestCase):
         capture = self.capture()
         self.assertEqual(lamps, {at: read(capture, at) for at in lamps})
 
+    def release_lamp_over_plant(self):
+        """Let a lamp take an old clear while the road returns the soil beneath it."""
+        self.guide_ground()
+        registry = json.loads((self.site / ".ae/registry" / (self.registry + ".json")).read_bytes())
+        for plant in ("grass", "azure_bluet"):
+            registry["blocks"]["minecraft:" + plant] = registry["blocks"]["minecraft:air"]
+        self.registry = save(self.site / ".ae/registry", registry)
+        original = self.capture()
+        at = (64, 67, 140)
+        below = (64, 66, 140)
+        put(original, at, "grass")
+        put(original, (76, 67, 140), "azure_bluet")
+        self.save(original)
+        road = "lawn_lane"
+        lamps = "lane_lamps"
+        design = self.site / "lamps.ae"
+        fixtures = ("fixtures lane_lamps { carries = lawn_lane side = both offset = 6 "
+                    "part = lamp_single every = 12 faces = road ")
+        keep = "keep = [{ box = { min = [0, 40, 0] max = [191, 140, 191] } }]"
+        self.road([[52, 66, 142], [88, 66, 142], [88, 66, 112]], radius=[8], name=road)
+        design.write_text(fixtures + "}\n")
+        self.stale([road, lamps])
+        self.build(self.plan())
+        design.write_text(fixtures + keep + "}\n")
+        self.stale([road, lamps])
+        self.build(self.plan([road]))
+        self.stale([lamps])
+        self.settled([road, lamps])
+
+        design.write_text(fixtures + "}\n")
+        self.road([[52, 66, 146], [88, 66, 146], [88, 66, 112]], radius=[8], name=road)
+        self.stale([road, lamps])
+        path = self.plan()
+        changes = {tuple(cell["at"]): cell for cell in planned_cells(path)}
+        self.assertEqual(changes[at]["owner"]["element"], lamps)
+        self.assertEqual(changes[below]["owner"]["element"], road)
+        self.assertEqual(changes[below]["to"], read(original, below))
+        self.build(path)
+        self.stale([road, lamps])
+        self.settled([road, lamps])
+        detail, *_, ground = self.payloads(road)
+        cells, claims = handover(detail)
+        self.assertNotIn(at, cells)
+        self.assertNotIn(at, claims)
+        soil = {below: None}
+        writes = ground_writes(ground, soil)
+        self.assertNotIn(below, writes)
+        self.assertEqual(soil[below], read(original, below))
+        air = {"block": "minecraft:air", "properties": {}}
+        self.assertEqual(writes[at], (read(original, at), read(original, at), air, None))
+
+        design.write_text(fixtures + keep + "}\n")
+        self.stale([lamps])
+        self.build(self.plan([road]))
+        self.assertEqual(read(self.capture(), at), air)
+        return original
+
+    def test_lamp_releases_a_pending_plant_return(self):
+        original = self.release_lamp_over_plant()
+        self.stale(["lawn_lane", "lane_lamps"])
+        self.solve("lawn_lane")
+        path = self.plan(["lane_lamps"])
+        changes = {tuple(cell["at"]): cell for cell in planned_cells(path) if cell["kind"] != "confirm"}
+        plants = {(64, 67, 140), (76, 67, 140)}
+        self.assertEqual(changes.keys(), plants)
+        for at in plants:
+            self.assertEqual(changes[at]["owner"]["element"], "lawn_lane")
+            self.assertEqual(changes[at]["to"], read(original, at))
+        self.build(path)
+        capture = self.capture()
+        for at in plants:
+            self.assertEqual(read(capture, at), read(original, at))
+        self.stale(["lawn_lane", "lane_lamps"])
+        self.settled(["lawn_lane", "lane_lamps"])
+        self.assertTrue(plants.isdisjoint(ground_writes(self.payloads("lawn_lane")[-1])))
+
+        (self.site / "lamps.ae").unlink()
+        for suffix in ("formation", "solved"):
+            (self.site / "data/solved" / ("lane_lamps." + suffix)).unlink()
+        self.road([], name="lawn_lane", extra="remove = yes")
+        self.solve("lawn_lane")
+        self.build(self.plan())
+        self.solve("lawn_lane")
+        self.settled(["lawn_lane"])
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
+    def test_lamp_releases_a_pending_plant_without_ownership(self):
+        self.release_lamp_over_plant()
+        (self.site / "index").rename(self.site / "unavailable")
+        (self.site / "receipts").rename(self.site / "old_receipts")
+        self.assertIn("builder evidence", self.solve("lawn_lane", stop=True))
+
+    def test_lamp_releases_a_pending_plant_over_changed_soil(self):
+        self.release_lamp_over_plant()
+        capture = self.capture()
+        put(capture, (64, 66, 140), "dirt")
+        self.save(capture)
+        self.assertIn("builder evidence", self.solve("lawn_lane", stop=True))
+
+    def test_lamp_releases_a_pending_plant_under_a_player_block(self):
+        self.release_lamp_over_plant()
+        capture = self.capture()
+        put(capture, (64, 67, 140), "bricks")
+        self.save(capture)
+        self.assertIn("minecraft:bricks", self.solve("lawn_lane", stop=True))
+
     def test_lamps_inside_a_bend(self):
         self.road([[52, 66, 142], [88, 66, 142], [88, 66, 112]], radius=[8], name="lawn_lane")
         self.check_lamps("lawn_lane", "lane_lamps", 5, (82, 70, 138))
