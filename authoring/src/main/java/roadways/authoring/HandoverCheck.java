@@ -94,7 +94,7 @@ final class HandoverCheck {
             "The road has lost its claim under a covered cell. Restore the ground "
                 + "record and solve the keeper again.");
       }
-      if (unverifiedClearTransfer(at, witness)) {
+      if (unverifiedClearTransfer(at, witness) || unverifiedAdoptedCover(at, witness)) {
         return stop(
             at,
             "The road needs the indexed deck below this plant clear. Check the saved roads and ownership index.");
@@ -520,6 +520,19 @@ final class HandoverCheck {
     }
     var positions = List.of(at, below);
     return problem.ownBlocks(positions).contains(at) && problem.builders(positions).isEmpty();
+  }
+
+  /// Recheck an adopted deck against the lowered claims and the current index after withdrawal.
+  private boolean unverifiedAdoptedCover(Position at, RoadMeeting.Witness upper) {
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var lower = witnesses.get(below);
+    if (upper.retired() || !upper.adoptedCover(road, lower, acceptedClears.get(at), ground)) {
+      return false;
+    }
+    return !heldClaim(at, upper)
+        || !heldClaim(below, lower)
+        || !vacantClear(at, upper)
+        || !indexedPlacement(below, lower);
   }
 
   /// A departing writer can leave a vacant plant clear only with the still indexed deck below.

@@ -223,6 +223,19 @@ final class RoadChanges {
   /// petals.
   private boolean keepsCover(Position at, RoadMeeting.Witness upper, Position below) {
     var lower = handover.witnesses().get(below);
+    if (upper.adoptedCover(name, lower, history.acceptedClears().get(at), ground)) {
+      var target = targets.get(below);
+      if (!RoadMaterials.bearsLane(target)
+          || RoadCheck.waterLevel(target) != null
+          || !handover.verifiedAdoption(below, lower)
+          || !history.captured(at).equals(AIR)
+          || !problem.ownBlocks(List.of(at)).isEmpty()
+          || !problem.builders(List.of(at)).isEmpty()
+          || hasBlockEntity(at)) {
+        throw missingBuilder(at, history.captured(at));
+      }
+      return true;
+    }
     if (upper.holdsCover(name, lower, history.acceptedClears().get(at), ground)) {
       if (RoadMaterials.SNOW.equals(upper.original().block())) {
         verifySnowClear(at, upper, below, lower);

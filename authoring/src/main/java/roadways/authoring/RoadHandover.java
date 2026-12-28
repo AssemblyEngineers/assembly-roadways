@@ -340,9 +340,19 @@ final class RoadHandover {
     }
     var upper = witness(at, entry, false);
     var lower = witness(below, base, false);
+    var guard = history.acceptedClears().get(at);
     return passing(entry) && upper.passesCover(lower, natural)
         || road.equals(winner)
-            && upper.holdsCover(road, lower, history.acceptedClears().get(at), natural);
+            && (upper.holdsCover(road, lower, guard, natural)
+                || upper.adoptedCover(road, lower, guard, natural));
+  }
+
+  /// The unchanged paving must still have a positive answer for its original builder or successor.
+  boolean verifiedAdoption(Position at, RoadMeeting.Witness lower) {
+    var answer = builders.get(at);
+    return answer != null
+        && lower.target().equals(answer.state())
+        && (road.equals(answer.builder()) || lower.transferredFrom().equals(answer.builder()));
   }
 
   /// A proposed raise over a standing pair has yet to displace the plant. The winning lower

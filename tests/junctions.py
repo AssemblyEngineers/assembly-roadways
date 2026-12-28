@@ -473,11 +473,13 @@ road_type raised {
             self.assertEqual(writes[x, 65, 40], (1, air, air))
         self.build(self.plan())
         self.stale(names)
-        self.settled(names)
+        # The withdrawn junction sets no cells. Both streets confirm their existing work.
+        settled = roads.Roads.plan(self, names)
+        self.assertTrue(all(cell["kind"] == "confirm" for cell in planned_cells(settled)))
         self.road([], extra="remove = yes")
         self.road([], name="west", extra="remove = yes")
         self.stale(names)
-        path = self.plan()
+        path = roads.Roads.plan(self, ["meeting"])
         returned = [tuple(cell["at"]) for cell in planned_cells(path) if tuple(cell["at"]) in cells]
         self.assertCountEqual(returned, cells)
         for x in (40, 41):

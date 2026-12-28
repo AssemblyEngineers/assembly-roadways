@@ -140,6 +140,31 @@ record RoadMeeting(
           && rootedCover(lower, ground);
     }
 
+    /// An unchanged deck can still carry the previous builder's transfer after the keeper takes the
+    /// plant clear. Only the exact accepted air guard and the matching adoption qualify.
+    boolean adoptedCover(Name road, Witness lower, BlockState guard, NaturalGround ground) {
+      return road.equals(keeper)
+          && road.equals(writer)
+          && direct()
+          && RoadCheck.air(target)
+          && target.equals(witnessed)
+          && target.equals(guard)
+          && lower != null
+          && !lower.retired()
+          && road.equals(lower.keeper())
+          && road.equals(lower.writer())
+          && road.equals(lower.successor())
+          && lower.transferredFrom() != null
+          && !road.equals(lower.transferredFrom())
+          && lower.transferredFrom().equals(lower.observedBuilder())
+          && lower.target().equals(lower.transferredState())
+          && lower.target().equals(lower.witnessed())
+          && lower.applied() == null
+          && lower.settled() == null
+          && dryPaving(lower.target())
+          && rootedCover(lower, ground);
+    }
+
     /// A departing writer can pass a vacant cover with its dry deck. The keeper may already have
     /// changed, but both records must still describe the same direct write and original pair.
     boolean passesCover(Witness lower, NaturalGround ground) {
