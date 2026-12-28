@@ -129,16 +129,18 @@ final class RoadHistory {
         index.isPresent() == bytes.isPresent(),
         "missing " + (index.isEmpty() ? CATALOG.path() : GROUND.path()));
     catalog = index.isEmpty() ? new GroundCatalog() : GroundCatalog.read(index.get(), bytes.get());
-    ground = bytes.isEmpty() ? null : GroundFile.read(bytes.get(), catalog.anchor);
-    if (ground != null) {
-      catalog.verify(ground);
+    var accepted = bytes.isEmpty() ? null : GroundFile.read(bytes.get(), catalog.anchor);
+    if (accepted != null) {
+      catalog.verify(accepted);
     }
-    var prior = verifyMembers();
+    var prior = verifyMembers(accepted);
     acceptedClears = prior == null ? Map.of() : RoadEvidence.guardedClears(prior.cells());
     plants = RoadEvidence.PlantHistory.of(prior, RoadEvidence.restorations(prior));
     restorations = plants.withdrawn() ? plants.priorReturns() : Map.of();
     checkPeers();
-    if (prior != null && !junction && recoverClears(prior)) {
+    ground = releaseCompletedReturns(accepted);
+    boolean recovered = prior != null && !junction && recoverClears(prior);
+    if (ground != accepted || recovered) {
       bytes = Optional.of(ground.encode(catalog.anchor));
     }
     catalog.members.forEach((name, member) -> {
@@ -154,6 +156,40 @@ final class RoadHistory {
     checkPriorCapture();
   }
 
+  /// A completed return is private evidence, not a standing clear. Drop it before opening the
+  /// working history or forming handover witnesses, even when a peer covers the departing road.
+  private GroundFile releaseCompletedReturns(GroundFile accepted) {
+    if (accepted == null || junction) {
+      return accepted;
+    }
+    boolean withdrawing = road.has(REMOVE) && road.choice(REMOVE) == 1;
+    var expired = new TreeSet<Position>(GroundWire.ORDER);
+    catalog.entries.forEach((at, entry) -> {
+      if (entry.holding() == GroundCatalog.RETURNED_PLANT
+          && entry.keeper().equals(road.name())
+          && (withdrawing || !standingReturn(at, accepted))) {
+        expired.add(at);
+      }
+    });
+    if (expired.isEmpty()) {
+      return accepted;
+    }
+    expired.forEach(at -> catalog.release(at, road.name(), null, accepted));
+    return accepted.subset(expired, false);
+  }
+
+  /// Only the exact returning fit and its live support can keep the completed proof.
+  private boolean standingReturn(Position at, GroundFile saved) {
+    var plant = saved.original(at);
+    if (!plant.equals(captured(at))) {
+      return false;
+    }
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var soil = captured(below);
+    return RoadMaterials.rootedPlant(natural(), plant, soil)
+        && RoadEvidence.PlantHistory.returnedPlantSupport(problem, at, soil, saved.original(below));
+  }
+
   /// Require every outstanding position of this member, including a covered claim with no new
   /// write. The current meeting and the final guards check new contacts when they use them.
   private void checkPriorCapture() {
@@ -166,7 +202,7 @@ final class RoadHistory {
   }
 
   /// The anchor can name another participant. Only this target can supply its full solution.
-  private SavedParticipant verifyMembers() throws LoweringRefusal {
+  private SavedParticipant verifyMembers(GroundFile accepted) throws LoweringRefusal {
     var member = catalog.members.get(road.name().text());
     boolean saved = member != null;
     require(!saved || member.junction() == junction, "changed participant kind");
@@ -186,7 +222,7 @@ final class RoadHistory {
     ByteBuffer payload = road.dataFile(primary);
     var detail = verifySolution(payload);
     require(detail.name().equals(road.name()), "wrong participant in saved solution");
-    catalog.verifyDetail(detail, payload, ground);
+    catalog.verifyDetail(detail, payload, accepted);
     if (ByteBuffer.wrap(detail.namedType()).equals(road.digestOf(TYPE))) {
       require(Arrays.equals(member.type(), ownType()), "type digest mismatch");
     }
@@ -618,7 +654,9 @@ final class RoadHistory {
       }
       if (entry != null
           && !entry.keeper().equals(road.name())
-          && (handover == null || !handover.covered(at))) {
+          && (entry.holding() == GroundCatalog.RETURNED_PLANT
+              || handover == null
+              || !handover.covered(at))) {
         throw keeperConflict(at, entry.keeper());
       }
       writes.add(at);
@@ -741,14 +779,9 @@ final class RoadHistory {
       return false;
     }
     var witness = handover.witnesses().get(at);
-    if (witness == null || !witness.owedPlantBy(road.name(), captured(at))) {
-      return false;
-    }
-    var below = new Position(at.x(), at.y() - 1, at.z());
-    var soil = captured(below);
-    return RoadMaterials.rootedPlant(natural(), witness.original(), soil)
-        && RoadEvidence.PlantHistory.returnedPlantSupport(
-            problem, at, soil, ground.original(below));
+    return witness != null
+        && witness.owedPlantBy(road.name(), ground.original(at))
+        && standingReturn(at, ground);
   }
 
   /// Keep even a claim with no write in this member's new detail. An adopted cell still has its
@@ -756,7 +789,9 @@ final class RoadHistory {
   private List<Formation.Claim> publishClaims(GroundFile proposed) {
     var builder = Formation.builder();
     catalog.entries.forEach((at, entry) -> {
-      if (!selection.contains(at) && !updates.containsKey(at)) {
+      if (entry.holding() != GroundCatalog.RETURNED_PLANT
+          && !selection.contains(at)
+          && !updates.containsKey(at)) {
         var keeper = keeper(at, entry);
         if (handover != null
             && (road.name().equals(entry.writer()) || road.name().equals(entry.keeper()))) {

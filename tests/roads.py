@@ -5097,16 +5097,21 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         move([], extra="remove = yes")
         self.assertEqual(self.capture()["chunks"], original["chunks"])
 
-    def test_removing_returned_grass_does_not_revive_the_debt(self):
+    def climbing_street_with_returned_grass(self, west=False):
         plant = (36, 67, 34)
         self.climbing_ground({plant: "grass"})
         line = [[16, 63, 40], [44, 65, 40]]
         side = [[16, 63, 44], [44, 65, 44]]
         names = ["lane", "grade"]
-        for points, width in ((line, 13), (line, 11), (line, 13), (side, 13)):
+        if west:
+            self.road([[16, 65, 55], [44, 65, 55]], name="west")
+            grade = self.site / "grade.ae"
+            grade.write_text(grade.read_text().replace("[lane]", "[lane, west]"))
+            names = ["lane", "west", "grade"]
+        for step, (points, width) in enumerate(((line, 13), (line, 11), (line, 13), (side, 13))):
             self.road(points, width, "std_street")
             self.stale(names)
-            self.build(self.plan())
+            self.build(self.plan(["west"] if west and step else []))
             self.stale(names)
             self.settled(names)
 
@@ -5115,16 +5120,54 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertIn(plant, ground_writes(before[-1]))
         edited = self.capture()
         self.assertEqual(read(edited, plant)["block"], "minecraft:grass")
+        return plant
+
+    def test_removing_returned_grass_does_not_revive_the_debt(self):
+        plant = self.climbing_street_with_returned_grass()
+        edited = self.capture()
         put(edited, plant, "air")
         self.save(edited)
-        self.stale(names)
-        self.settled(names)
+        self.stale(["lane", "grade"])
+        self.settled(["lane", "grade"])
         after = self.payloads("lane")
         for record in handover(after[0]):
             self.assertNotIn(plant, record)
         self.assertNotIn(plant, ground_writes(after[-1]))
         self.assertEqual(after[3][:5], b"AERG\x02")
         self.assertEqual(read(self.capture(), plant)["block"], "minecraft:air")
+
+    def test_paving_over_vacant_former_grass_uses_the_new_air_guard(self):
+        plant = self.climbing_street_with_returned_grass()
+        edited = self.capture()
+        put(edited, plant, "air")
+        self.save(edited)
+        self.road([[16, 67, 34], [44, 67, 34]])
+        self.stale(["lane", "grade"])
+        cells, claims = handover(self.payloads("lane")[0])
+        self.assertEqual(cells[plant][:2], (0, ("minecraft:air", {})))
+        self.assertEqual(claims[plant], (0, ("minecraft:air", {})))
+        self.build(self.plan())
+        self.stale(["lane", "grade"])
+        self.settled(["lane", "grade"])
+        self.assertEqual(read(self.capture(), plant)["block"], cells[plant][2][0])
+        self.road([], extra="remove = yes")
+        self.stale(["lane", "grade"])
+        self.build(self.plan())
+        self.stale(["lane", "grade"])
+        self.settled(["lane", "grade"])
+        self.assertEqual(read(self.capture(), plant)["block"], "minecraft:air")
+
+    def test_withdrawing_a_road_does_not_pass_returned_grass_to_a_peer(self):
+        plant = self.climbing_street_with_returned_grass(west=True)
+        self.road([[16, 67, 34], [44, 67, 34]], name="west")
+        self.road([], extra="remove = yes")
+        self.solve()
+        after = self.payloads("lane")
+        self.assertNotIn(plant, ground_writes(after[-1]))
+        self.assertNotEqual(after[3][:5], b"AERG\x06")
+        self.assertIn("minecraft:grass at (36, 67, 34), built by grade",
+                      self.solve("west", stop=True))
+        self.assertEqual(self.payloads("lane"), after)
 
     def test_narrow_climbing_street_does_not_float_grass_over_another_cut(self):
         original = self.cut_climbing_street()

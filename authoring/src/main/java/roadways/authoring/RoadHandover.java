@@ -653,6 +653,9 @@ final class RoadHandover {
   /// A continuing winner can be the keeper's successor or a different writer. A first solve never
   /// guesses its paint. A departing keeper waits for the successor's first accepted row.
   Name keeper(Position at, Entry entry) {
+    if (entry.holding() == GroundCatalog.RETURNED_PLANT) {
+      return entry.keeper();
+    }
     var winner = coverage.get(at);
     if (winner != null
         && removed.contains(entry.keeper())
