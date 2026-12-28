@@ -137,9 +137,29 @@ record RoadMeeting(
           && road.equals(lower.keeper())
           && road.equals(lower.writer())
           && lower.direct()
-          && (RoadMaterials.petals(original)
-                  && RoadMaterials.rootedPlant(ground, original, lower.original())
-              || RoadMaterials.snowOnGrass(ground, original, lower.original()));
+          && rootedCover(lower, ground);
+    }
+
+    /// A departing writer can pass a vacant cover with its dry deck. The keeper may already have
+    /// changed, but both records must still describe the same direct write and original pair.
+    boolean passesCover(Witness lower, NaturalGround ground) {
+      return lower != null
+          && !lower.retired()
+          && keeper.equals(lower.keeper())
+          && writer != null
+          && writer.equals(lower.writer())
+          && direct()
+          && lower.direct()
+          && RoadCheck.air(target)
+          && (witnessed.equals(original) || witnessed.equals(target))
+          && dryPaving(lower.target())
+          && rootedCover(lower, ground);
+    }
+
+    private boolean rootedCover(Witness lower, NaturalGround ground) {
+      return RoadMaterials.petals(original)
+              && RoadMaterials.rootedPlant(ground, original, lower.original())
+          || RoadMaterials.snowOnGrass(ground, original, lower.original());
     }
 
     /// A raised layer can consume this clear only over the same keeper's continuing dry paving.

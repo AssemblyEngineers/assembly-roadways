@@ -1,6 +1,7 @@
 package roadways.authoring;
 
 import earthworks.authoring.GroundHistory;
+import earthworks.authoring.NaturalGround;
 import earthworks.authoring.VanillaTraits;
 import java.nio.ByteBuffer;
 import java.util.HashMap;
@@ -34,6 +35,7 @@ final class RoadHandover {
   private final GroundCatalog catalog;
   private final GroundFile ground;
   private final GroundHistory full;
+  private final NaturalGround natural;
   private final Map<Position, Name> coverage;
   private final Map<Position, RoadMeetings.Clearance> clearances = new HashMap<>();
   private final Map<Name, JunctionDetail> priorJunctions = new HashMap<>();
@@ -64,6 +66,7 @@ final class RoadHandover {
     this.catalog = catalog;
     this.ground = ground;
     full = history.full();
+    natural = history.natural();
     road = participants.target();
     kind = participants.junction() ? "junction" : "road";
     subject = new Name(participants.junction() ? "at" : "line");
@@ -265,7 +268,8 @@ final class RoadHandover {
     return rooms;
   }
 
-  /// An upper half held clear belongs to the continuing lower placement, even before apply.
+  /// A held clear belongs to the continuing lower placement. Stateful covers must still match the
+  /// original soil and the same writer's dry deck.
   private void retainPlantClears(
       Set<Position> relevant, RoadHistory history, Map<Name, Set<Position>> rooms) {
     for (var at : relevant) {
@@ -283,6 +287,10 @@ final class RoadHandover {
         if (passing(entry)) {
           coverage.putIfAbsent(at, winner);
         }
+        continue;
+      }
+      if (retainsCover(at, entry, winner, history)) {
+        coverage.putIfAbsent(at, winner);
         continue;
       }
       if (original.property("half", "").equals("lower") && passing(entry)) {
@@ -321,6 +329,20 @@ final class RoadHandover {
   private boolean passing(Entry entry) {
     return entry.target().block().equals("minecraft:air")
         && (removed.contains(entry.keeper()) || removed.contains(entry.writer()));
+  }
+
+  /// Once the winner has written both cells, its verified clear must survive the next solve too.
+  private boolean retainsCover(Position at, Entry entry, Name winner, RoadHistory history) {
+    var below = below(at);
+    var base = catalog.entries.get(below);
+    if (base == null || base.holding() != 0) {
+      return false;
+    }
+    var upper = witness(at, entry, false);
+    var lower = witness(below, base, false);
+    return passing(entry) && upper.passesCover(lower, natural)
+        || road.equals(winner)
+            && upper.holdsCover(road, lower, history.acceptedClears().get(at), natural);
   }
 
   /// A proposed raise over a standing pair has yet to displace the plant. The winning lower
@@ -601,6 +623,7 @@ final class RoadHandover {
         && winner != null
         && winner.equals(coverage.get(below(at)))
         && (RoadMaterials.simplePlant(upper.original())
+            || upper.passesCover(witnesses.get(below(at)), natural)
             || upper.original().property("half", "").equals("upper")
             || upper.original().property("half", "").equals("lower"))
         && upper.target().block().equals("minecraft:air")
@@ -638,7 +661,11 @@ final class RoadHandover {
         || !(heldClear(clear, removed.contains(clear.writer())) || clearedWalkPair(at, clear))) {
       return false;
     }
-    var base = RoadMaterials.simplePlant(clear.original()) ? below(at) : pairBase(at, clear);
+    var below = below(at);
+    boolean single =
+        RoadMaterials.simplePlant(clear.original())
+            || clear.passesCover(witnesses.get(below), natural);
+    var base = single ? below : pairBase(at, clear);
     if (base == null) {
       return false;
     }

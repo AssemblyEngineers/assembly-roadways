@@ -536,17 +536,21 @@ final class HandoverCheck {
         && !meeting.covers(at)
         && RoadCheck.air(witness.target())
         && (RoadMaterials.simplePlant(witness.original())
+            || witness.passesCover(witnesses.get(new Position(at.x(), at.y() - 1, at.z())), ground)
             || VanillaTraits.foliage().contains(witness.original().block())
                 && witness.original().properties().containsKey("half"));
   }
 
   /// The former writer can still appear on the clear after its keeper has changed.
   private boolean takingClear(Position at, RoadMeeting.Witness upper) {
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var lower = witnesses.get(below);
+    if (upper.passesCover(lower, ground)) {
+      return vacantClear(at, upper) && heldClaim(below, lower) && indexedPlacement(below, lower);
+    }
     if (!RoadMaterials.simplePlant(upper.original())) {
       return takingPair(at, upper);
     }
-    var below = new Position(at.x(), at.y() - 1, at.z());
-    var lower = witnesses.get(below);
     return vacantClear(at, upper)
         && lower != null
         && upper.keeper().equals(lower.keeper())

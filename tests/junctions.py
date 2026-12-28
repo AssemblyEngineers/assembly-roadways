@@ -453,6 +453,40 @@ road_type raised {
         for at in states:
             self.assertEqual(roads.read(restored, at), roads.read(original, at))
 
+    def test_junction_passes_plants_to_the_streets(self):
+        original = self.planted_junction("true")
+        cells = [(x, y, 40) for x in (40, 41) for y in (64, 65)]
+        names = ["lane", "west", "meeting"]
+        self.stale(names)
+        self.build(self.plan())
+        self.stale(names)
+        self.settled(names)
+        self.junction(["west", "lane"], at=(40, 64, 40), extra="remove = yes")
+        self.stale(names)
+        _, claims = self.verify(names[:2], self.plan())
+        for at in cells:
+            state = roads.read(original, at)
+            self.assertEqual(claims[at], ("west", 0, (state["block"], state["properties"])))
+        writes, _ = roads.handover(solved_payload(self.site, "west", "detail"))
+        for x in (40, 41):
+            air = ("minecraft:air", {})
+            self.assertEqual(writes[x, 65, 40], (1, air, air))
+        self.build(self.plan())
+        self.stale(names)
+        self.settled(names)
+        self.road([], extra="remove = yes")
+        self.road([], name="west", extra="remove = yes")
+        self.stale(names)
+        path = self.plan()
+        returned = [tuple(cell["at"]) for cell in planned_cells(path) if tuple(cell["at"]) in cells]
+        self.assertCountEqual(returned, cells)
+        for x in (40, 41):
+            self.assertLess(returned.index((x, 64, 40)), returned.index((x, 65, 40)))
+        self.build(path)
+        restored = self.capture()
+        for at in cells:
+            self.assertEqual(roads.read(restored, at), roads.read(original, at))
+
     def test_junction_refuses_snow_on_unmarked_grass(self):
         self.planted_junction("false")
         self.assertEqual(self.solve_junction(stop=True),

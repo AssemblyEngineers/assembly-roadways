@@ -526,6 +526,10 @@ final class RoadHistory {
     return full;
   }
 
+  NaturalGround natural() {
+    return NaturalGround.read(problem);
+  }
+
   Optional<Survey> survey(Position station) {
     return Optional.ofNullable(catalog.surveys.get(column(station)));
   }

@@ -444,6 +444,11 @@ the snow above it together. It records the exact layer count from 1 through 8.
 A path or curb clears the snow above the paving. A raised sidewalk can occupy
 that cell too. Moving or withdrawing the road returns both original states.
 
+When you remove a built junction and a street still covers the same soil, the
+street keeps the original soil and the cleared pink petals or marked snow
+above it. Keep the ownership index and receipts for the paving. Removing the
+last covering street returns the soil before the plant or snow.
+
 If the capture shows snow on `snowy=false` grass or without support, move the
 line or correct the ground and capture it again. The game sets the snow mark
 when it places snow, so a return could change unmarked grass. A fresh layer on

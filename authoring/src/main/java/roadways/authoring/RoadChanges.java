@@ -831,11 +831,11 @@ final class RoadChanges {
         continue;
       }
       var state = write == null ? witness.original() : write.target();
-      var kind = ground.kindOf(state);
+      var material = ground.kindOf(state);
       if (state.equals(AIR)
-          || kind == NaturalGround.Kind.VEGETATION && write == null
+          || material == NaturalGround.Kind.VEGETATION && write == null
           || !fits.isEmpty()
-              && (kind == NaturalGround.Kind.SOIL || kind == NaturalGround.Kind.ROCK)) {
+              && (material == NaturalGround.Kind.SOIL || material == NaturalGround.Kind.ROCK)) {
         continue;
       }
       throw stop(
@@ -852,9 +852,9 @@ final class RoadChanges {
               + clearance.surface()
               + " of "
               + clearance.road().text()
-              + ". Fit the "
-              + kind
-              + " to an earthwork or adjust the line.");
+              + (kind.equals("junction")
+                  ? ". Move the junction or adjust its approaches to leave room for the original block."
+                  : ". Fit the " + material + " to an earthwork or adjust the line."));
     }
   }
 
