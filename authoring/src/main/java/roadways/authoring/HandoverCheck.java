@@ -26,6 +26,7 @@ final class HandoverCheck {
   private final Name road;
   private final MeetingCheck meeting;
   private final Map<Position, RoadMeeting.Witness> witnesses;
+  private final Map<Name, Map<Position, BlockState>> peerSurfaces;
   private final Map<Position, RoadMeeting.Witness> openingRails;
   private final Map<Position, BlockState> acceptedClears;
   private final Function<Position, BlockState> savedSoil;
@@ -48,6 +49,7 @@ final class HandoverCheck {
     this.road = problem.element().name();
     this.meeting = meeting;
     this.witnesses = evidence.witnesses();
+    this.peerSurfaces = evidence.surfaces();
     this.openingRails = evidence.openingRails();
     this.acceptedClears = evidence.acceptedClears();
     this.savedSoil = evidence.savedSoil();
@@ -126,6 +128,9 @@ final class HandoverCheck {
     var before = captured(at);
     var below = new Position(at.x(), at.y() - 1, at.z());
     var lower = witnesses.get(below);
+    if (!road.equals(upper.writer())) {
+      return verifiedPeerRaise(at, upper, below, lower);
+    }
     if (before.equals(upper.target())) {
       return plants.installedRaise(road, at, upper, below, lower, ground)
           && heldClaim(at, upper)
@@ -146,6 +151,37 @@ final class HandoverCheck {
     return cell.part().isEmpty()
         && meeting.guardedClear(at)
         && canceledRaise(at, upper, below, lower);
+  }
+
+  /// The keeper has no local writes here. The peer's current footprint must attest both targets.
+  /// Before apply the keeper's indexed paving still stands below the unclaimed clear.
+  private boolean verifiedPeerRaise(
+      Position at, RoadMeeting.Witness upper, Position below, RoadMeeting.Witness lower) {
+    var writer = upper.writer();
+    if (!upper.raisedByPeer(lower, ground)
+        || !heldPeerLayer(at, upper)
+        || !heldPeerLayer(below, lower)) {
+      return false;
+    }
+    if (upper.target().equals(captured(at))) {
+      return writer.equals(indexedBuilder(at))
+          && lower.target().equals(captured(below))
+          && writer.equals(indexedBuilder(below));
+    }
+    return upper.witnessed().equals(captured(at))
+        && unclaimedPlant(at)
+        && lower.witnessed().equals(captured(below))
+        && road.equals(indexedBuilder(below));
+  }
+
+  /// The keeper holds the original while the accepted peer supplies the occupied layer.
+  private boolean heldPeerLayer(Position at, RoadMeeting.Witness witness) {
+    var surfaces = peerSurfaces.get(witness.writer());
+    return surfaces != null
+        && witness.target().equals(surfaces.get(at))
+        && heldClaim(at, witness)
+        && meeting.covers(at)
+        && !cells.containsKey(at);
   }
 
   /// Keep the original plant above the original soil when the earlier raise never ran.

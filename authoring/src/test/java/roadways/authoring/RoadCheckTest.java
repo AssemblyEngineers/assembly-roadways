@@ -6593,6 +6593,52 @@ class RoadCheckTest {
   }
 
   @Test
+  void aPeerRaiseNeedsBothCurrentSurfacesAndTheCorrectLiveOwners() {
+    report("road");
+    var west = new Name("west");
+    var below = new Position(5, 64, 7);
+    var upper = above(below, 1);
+    peer("west", 2, 0, 1, List.of(new Position(5, 64, 6), below, new Position(5, 64, 8)));
+    var plant = block("short_grass");
+    var soil = block("grass_block");
+    var paint = PAVING.content();
+    claims =
+        List.of(
+            claim(upper, plant, Formation.Holding.HELD),
+            claim(below, soil, Formation.Holding.HELD));
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(
+            targetName, west, plant, paint, AIR, null, null, null, null, false));
+    witnesses.put(
+        below,
+        new RoadMeeting.Witness(
+            targetName, west, soil, paint, WALL, null, null, null, null, false));
+    capture.put(below, WALL);
+    own = Set.of(below);
+    stopped("Cannot verify", upper, "line");
+    peerSurfaces.put(west, Map.of(upper, paint, below, paint));
+    passes();
+    own = Set.of();
+    stopped("Cannot verify", upper, "line");
+    own = Set.of(below);
+    capture.put(upper, plant);
+    stopped("Cannot verify", upper, "line");
+    capture.put(upper, paint);
+    capture.put(below, paint);
+    own = Set.of();
+    builders.put(below, new Builder(west, false));
+    stopped("Cannot verify", upper, "line");
+    builders.put(upper, new Builder(west, false));
+    passes();
+    builders.put(below, new Builder(new Name("other"), false));
+    stopped("Cannot verify", upper, "line");
+    builders.put(below, new Builder(west, false));
+    peerSurfaces.put(west, Map.of(upper, paint, below, WALL));
+    stopped("Cannot verify", upper, "line");
+  }
+
+  @Test
   void aFormerLowerBuilderCanOnlyDescribeThePredecessorOfAnInstalledRaise() {
     var upper = pendingRaise();
     witnesses.put(

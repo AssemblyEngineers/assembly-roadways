@@ -234,6 +234,24 @@ record RoadMeeting(
       return RoadMaterials.bearsLane(state) && RoadCheck.waterLevel(state) == null;
     }
 
+    /// A peer can raise a sidewalk over the keeper's clear. Both layers must be its direct writes
+    /// over vacant air and the keeper's former paving, with the original plant still rooted below.
+    boolean raisedByPeer(Witness lower, NaturalGround ground) {
+      return writer != null
+          && !writer.equals(keeper)
+          && direct()
+          && witnessed.equals(new BlockState("minecraft:air", Map.of()))
+          && dryPaving(target)
+          && lower != null
+          && !lower.retired()
+          && keeper.equals(lower.keeper())
+          && writer.equals(lower.writer())
+          && lower.direct()
+          && dryPaving(lower.target())
+          && dryPaving(lower.witnessed())
+          && RoadMaterials.rootedPlant(ground, original, lower.original());
+    }
+
     /// A pending placement must still belong to its keeper and carry its own exact guard.
     boolean pendingPavingBy(Name road, BlockState guard) {
       return observedBuilder == null && guardedPavingBy(road, guard);
