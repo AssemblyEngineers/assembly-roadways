@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 from ae import run
 from fixture import build_snapshot
-from fixture_java import CLEAR, MAIN, fixture_runtime, offline_host, reuse_host
+from fixture_java import CLEAR, MAIN, fixture_runtime, offline_host, reuse_host, separate_processes
 
 
 class Selection(unittest.TestCase):
@@ -180,6 +180,43 @@ class OfflineWorker(unittest.TestCase):
             self.assertEqual(refused["pid"], result["pid"])
             with self.assertRaisesRegex(ValueError, "NUL"):
                 run(ae, self.site, "plan", "a\0b")
+
+    def test_separate_case_restores_the_host_after_an_exception(self):
+        with fixture_runtime(self.runtime) as private:
+            ae = private / "ae"
+            first, = run(ae, self.site, "solve")
+
+            @separate_processes
+            def large_case():
+                self.assertEqual(run(ae, self.site, "solve", "--stale"), [{"direct": True}])
+                self.assertEqual(run(ae, self.site, "plan"), [{"direct": True}])
+                self.assertIsNone(offline_host(ae))
+                raise RuntimeError("case failed")
+
+            with self.assertRaisesRegex(RuntimeError, "case failed"):
+                large_case()
+            again, = run(ae, self.site, "plan")
+            self.assertEqual(again["pid"], first["pid"])
+
+    def test_separate_case_only_bypasses_its_own_worker(self):
+        barrier = Barrier(2)
+        with fixture_runtime(self.runtime) as private:
+            ae = private / "ae"
+
+            @separate_processes
+            def large_case():
+                barrier.wait(timeout=10)
+                self.assertEqual(run(ae, self.site, "plan"), [{"direct": True}])
+                barrier.wait(timeout=10)
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                case = pool.submit(large_case)
+                barrier.wait(timeout=10)
+                first, = run(ae, self.site, "plan")
+                barrier.wait(timeout=10)
+                case.result()
+                again, = run(ae, self.site, "solve")
+                self.assertEqual(again["pid"], first["pid"])
 
     def test_each_worker_reuses_its_host_across_sites_and_reaps_it(self):
         barrier = Barrier(2)

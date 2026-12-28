@@ -1,6 +1,8 @@
 """Select the offline launcher and own one reusable host per active Python worker."""
 
 from contextlib import contextmanager
+from contextvars import ContextVar
+from functools import wraps
 import os
 from pathlib import Path
 import signal
@@ -21,6 +23,7 @@ PLAN_HEAP = '"-Xmx${AE_PLAN_MAX_HEAP:-6g}"'
 TESTS = Path(__file__).resolve().parent
 MAX_REQUEST = 1 << 20
 RUNTIMES = {}
+SEPARATE_PROCESSES = ContextVar("separate_processes", default=False)
 
 
 def java_environment():
@@ -109,8 +112,23 @@ def fixture_runtime(runtime):
                 host.close()
 
 
+def separate_processes(case):
+    """Use the normal launcher and receipt helper for one memory-intensive case."""
+    @wraps(case)
+    def run_case(*args, **kwargs):
+        previous = SEPARATE_PROCESSES.set(True)
+        try:
+            return case(*args, **kwargs)
+        finally:
+            SEPARATE_PROCESSES.reset(previous)
+
+    return run_case
+
+
 def offline_host(launcher):
     """Only an exact, active private launcher can use its fixture's hosts."""
+    if SEPARATE_PROCESSES.get():
+        return None
     runtime = RUNTIMES.get(Path(launcher))
     if runtime is None:
         return None

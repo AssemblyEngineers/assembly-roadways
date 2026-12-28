@@ -12,6 +12,7 @@ import unittest
 from ae import ROAD_MEMBERS, check_path, run, solve_stale, solved_payload
 from capture import save_capture
 from fixture import build_snapshot
+from fixture_java import separate_processes
 from gate_diff import Capture
 from gate_engine import accept_offer
 from gate_roads import LANES
@@ -192,6 +193,7 @@ class Grid(unittest.TestCase):
     def test_level(self):
         self.check_grid("grid", 65)
 
+    @separate_processes
     def test_rolling(self):
         self.check_grid("rolling", 64)
 
