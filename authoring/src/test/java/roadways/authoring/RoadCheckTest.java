@@ -4431,6 +4431,26 @@ class RoadCheckTest {
   }
 
   @Test
+  void aReturnedLogDeckNeedsTheExactBuiltBlockToRestoreAir() {
+    remove = true;
+    corners = List.of();
+    reported = List.of();
+    parts.clear();
+    var log = new BlockState("minecraft:oak_log", Map.of("axis", "y"));
+    capture.put(MIDDLE, log);
+    clears.add(new Form.Clear(new Box(MIDDLE, MIDDLE)));
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(targetName, null, AIR, AIR, log, null, null, null, null, true));
+    claims = List.of(claim(MIDDLE, AIR, Formation.Holding.GIVING_BACK));
+    stopped("exact guard", MIDDLE, "line");
+    own = Set.of(MIDDLE);
+    passes();
+    capture.put(MIDDLE, new BlockState("minecraft:oak_log", Map.of("axis", "x")));
+    stopped("exact guard", MIDDLE, "line");
+  }
+
+  @Test
   void aWithdrawnRoadStillChecksTheGuardOfStrandedVegetation() {
     remove = true;
     corners = List.of();
@@ -4466,20 +4486,30 @@ class RoadCheckTest {
     stopped("writes a column owned by avenue", crown, "line");
 
     var avenue = new Name("avenue");
+    peerSurfaces.clear();
+    peerSteps.put(avenue, List.of(above(MIDDLE, 1)));
+    stopped("writes a column owned by avenue", crown, "line");
+    var higher = above(MIDDLE, 6);
+    capture.put(higher, block("oak_log"));
+    guardedClears.put(higher, block("oak_log"));
+    clears.clear();
+    clears.add(new Form.Clear(new Box(higher, higher)));
+    passes();
+    peerSteps.clear();
+    clears.clear();
+    clears.add(new Form.Clear(new Box(crown, crown)));
+
     peerSurfaces.put(avenue, Map.of(MIDDLE, PAVING.content()));
     passes();
     peerSurfaces.put(
         avenue, Map.of(MIDDLE, PAVING.content(), above(MIDDLE, 1), block("stone_slab")));
     stopped("writes a column owned by avenue", crown, "line");
 
-    var upper = above(MIDDLE, 6);
-    capture.put(upper, block("oak_log"));
-    guardedClears.put(upper, block("oak_log"));
     clears.clear();
-    clears.add(new Form.Clear(new Box(upper, upper)));
+    clears.add(new Form.Clear(new Box(higher, higher)));
     passes();
     crossing("upper", 0, 0, 0, 70);
-    stopped("writes a column owned by avenue", upper, "line");
+    stopped("writes a column owned by avenue", higher, "line");
   }
 
   @Test

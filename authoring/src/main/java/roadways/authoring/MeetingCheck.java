@@ -488,8 +488,15 @@ final class MeetingCheck {
       return false;
     }
     var before = capture.apply(at);
-    if (before == null || vegetation.test(at, before)) {
+    if (before == null) {
       return false;
+    }
+    // A log can be a built deck block. Require the exact former placement and live ownership
+    // before treating its removal as a return to original air.
+    if (vegetation.test(at, before)) {
+      return witness.original().equals(cell.state())
+          && (before.equals(witness.witnessed()) || before.equals(witness.target()))
+          && problem.ownBlocks(List.of(at)).contains(at);
     }
     return witness.original().equals(cell.state())
         || !before.equals(witness.original()) && before.equals(witness.target());
@@ -1971,7 +1978,7 @@ final class MeetingCheck {
   /// neighbor's own step cannot create another rise.
   private boolean couldStep(Deck lower) {
     var deck = approaches.get(lower.road());
-    if (deck == null) {
+    if (deck == null || lower.step()) {
       return false;
     }
     for (var neighbor : RoadLanes.neighbors(plan(lower.base()))) {
