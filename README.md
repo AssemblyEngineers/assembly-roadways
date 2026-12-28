@@ -536,8 +536,10 @@ from both `components` and `libraries`. Install the matching jars from the site 
 The two shipped kits changed. Use Solve stale on the built capture and accept the
 reviewed offers for every structure using either kit, including those using the default
 and bridges carrying roads. A site copy of a kit keeps its own roles. If you add
-`curb_step` to a copy, solve the structures using it again. Solve a changed host before
-its carrier. A road whose inputs still match can keep its accepted solution.
+`curb_step` to a copy, solve the structures using it again. Solve every road with a
+saved detail from revision 8 or earlier before solving its carriers, even if its inputs
+still match. A current revision 9 road can keep its accepted solution. Solve any
+changed host before its carrier.
 
 Plan on the built capture. On a climbing bridge with its own deck, check the high curb
 at each step and the adjoining parapet. After applying any changes, capture again,
