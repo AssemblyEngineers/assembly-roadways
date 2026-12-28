@@ -610,6 +610,22 @@ class Roads(unittest.TestCase):
         self.solve("second")
         self.settled(["high_street", "second"])
 
+    def test_peer_one_block_above_a_withdrawing_lane_requires_a_separate_return(self):
+        self.road([[20, 64, 20], [31, 64, 20]])
+        self.solve()
+        self.build(self.plan())
+        self.solve()
+        self.settled(["lane"])
+        self.road([], extra="remove = yes")
+        self.road([[20, 65, 20], [31, 65, 20]], name="second")
+        previous = self.payloads("lane")
+        self.assertIn("Solve second first", self.solve(stop=True))
+        self.assertEqual(previous, self.payloads("lane"))
+        self.solve("second")
+        previous = self.payloads("lane")
+        self.assertIn("needs a return before its placement", self.solve(stop=True))
+        self.assertEqual(previous, self.payloads("lane"))
+
     def test_held_slab_covers_soil_but_untouched_grass_stays(self):
         self.guide_ground()
         self.guide_street()
@@ -5155,11 +5171,11 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.solve()
         raised, held = handover(self.payloads("lane")[0])
         self.assertEqual(raised[plant], (0, ("minecraft:air", {}), cells[soil][2]))
-        self.assertEqual(raised[soil], (2, cells[soil][2], cells[soil][1]))
+        self.assertEqual(raised[soil], (2, cells[soil][2], ("minecraft:dirt", {})))
         self.assertEqual(held[plant], claims[plant])
         self.assertEqual(held[soil], (1, claims[soil][1]))
         self.build(self.plan())
-        self.assertEqual(read(self.capture(), soil), read(original, soil))
+        self.assertEqual(read(self.capture(), soil), {"block": "minecraft:dirt", "properties": {}})
         self.solve()
         self.settled(["lane"])
 

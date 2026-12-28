@@ -310,18 +310,35 @@ record RoadMeeting(
           && RoadMaterials.rootedPlant(ground, original, lower.original());
     }
 
-    /// An older plan recorded grass. Its dirt can lack a live owner, but the exact accepted
-    /// placement above must still carry the keeper's receipt.
-    boolean coveredSoilBy(Name road, BlockState before, Witness above, BlockState standing) {
+    /// A descent can take an installed dirt return only from its own exact ground record.
+    boolean holdsReturnedSoil(Name road, BlockState soil, BlockState before) {
       return road.equals(keeper)
           && writer == null
-          && target.equals(before)
-          && CoveredGround.temporary(original, target)
           && direct()
+          && original.equals(soil)
+          && target.equals(before)
+          && CoveredGround.temporary(original, target);
+    }
+
+    /// An older plan recorded grass. Its dirt may have lost its receipt, so require the exact
+    /// indexed placement above, including an unchanged adoption awaiting withdrawal.
+    boolean coveredSoilBy(
+        Name road, BlockState before, Witness above, BlockState standing, Name builder) {
+      return holdsReturnedSoil(road, original, before)
           && above != null
-          && road.equals(above.writer())
-          && above.target().equals(standing)
-          && !RoadCheck.air(standing);
+          && builder != null
+          && !RoadCheck.air(standing)
+          && above.indexedCover(standing, builder);
+    }
+
+    private boolean indexedCover(BlockState standing, Name builder) {
+      if (builder.equals(writer) && target.equals(standing)) {
+        return true;
+      }
+      return builder.equals(transferredFrom)
+          && keeper.equals(successor)
+          && standing.equals(transferredState)
+          && (target.equals(standing) || retired && writer == null && witnessed.equals(standing));
     }
 
     boolean restoredBy(Name road) {

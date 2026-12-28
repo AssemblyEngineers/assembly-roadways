@@ -73,7 +73,14 @@ final class RoadHandover {
     kind = participants.junction() ? "junction" : "road";
     subject = new Name(participants.junction() ? "at" : "line");
     var relevant = relevantPositions(meetings);
-    coverage = meetings.coverage(relevant, clearance, clearances);
+    var inspected = new TreeSet<>(relevant);
+    for (var at : relevant) {
+      if (road.equals(catalog.entries.get(at).keeper())
+          && CoveredGround.changesUnderCover(ground.original(at))) {
+        inspected.add(CoveredGround.above(at));
+      }
+    }
+    coverage = meetings.coverage(inspected, clearance, clearances);
     active.addAll(meetings.activeJunctions());
     if (meetings.deck() != null) {
       active.add(road);
@@ -886,6 +893,12 @@ final class RoadHandover {
         || transfer != null
             && builder.equals(transfer.builder())
             && before.equals(transfer.state());
+  }
+
+  /// Only a verified observation can identify the builder of an adopted placement.
+  Name observedBuilder(Position at) {
+    var answer = builders.get(at);
+    return answer == null ? null : answer.builder();
   }
 
   /// Both layers must belong to the road submitting this edit.

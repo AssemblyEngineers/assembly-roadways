@@ -353,15 +353,17 @@ final class RoadChanges {
     }
     var below = new Position(at.x(), at.y() - 1, at.z());
     var placement = targets.get(below);
-    if (placement == null
-        || !RoadMaterials.bearsLane(placement)
-        || handover.witnesses().containsKey(below)) {
+    if (placement == null || !RoadMaterials.bearsLane(placement)) {
       return false;
     }
 
-    var soil = history.captured(below);
-    return soil.equals(history.savedSoil(below))
-        && RoadMaterials.rootedPlant(ground, upper.original(), soil);
+    var soil = history.savedSoil(below);
+    var before = history.captured(below);
+    var lower = handover.witnesses().get(below);
+    return RoadMaterials.rootedPlant(ground, upper.original(), soil)
+        && (lower == null
+            ? before.equals(soil)
+            : built.contains(below) && lower.holdsReturnedSoil(name, soil, before));
   }
 
   /// Keep a two-block plant's upper half or a held cover over its lower placement.
@@ -1133,7 +1135,8 @@ final class RoadChanges {
   private boolean restoresBase(RoadMeeting.Witness lower, Write restore) {
     return restore != null
         && restore.action() == 2
-        && restore.target().equals(lower.original())
+        && (restore.target().equals(lower.original())
+            || CoveredGround.temporary(lower.original(), restore.target()))
         && restore.predecessor().equals(lower.target())
         && RoadMaterials.bearsLane(lower.target())
         && RoadCheck.waterLevel(lower.target()) == null;
@@ -1226,7 +1229,11 @@ final class RoadChanges {
       var above = CoveredGround.above(at);
       return built.contains(above)
           && witness.coveredSoilBy(
-              name, before, handover.witnesses().get(above), history.captured(above));
+              name,
+              before,
+              handover.witnesses().get(above),
+              history.captured(above),
+              handover.observedBuilder(above));
     }
     return repeatsPlantReturn(at, write, witness)
         || fitted && reclaimsReturnedSoil(at, write, witness);

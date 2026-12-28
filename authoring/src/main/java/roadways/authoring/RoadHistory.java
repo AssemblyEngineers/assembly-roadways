@@ -21,6 +21,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
+import org.assemblyengine.authoring.api.Builder;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.authoring.api.StoreFile;
@@ -186,8 +187,8 @@ final class RoadHistory {
   }
 
   /// Older solves named the grass itself. Accept dirt only where the exact accepted placement above
-  /// still stands and belongs to this participant. Keep the original guard for an edit that has yet
-  /// to land.
+  /// still stands with its indexed builder or an exact transfer. Keep the original guard for an
+  /// edit that has yet to land.
   private boolean recoverTurnedSoil() {
     if (ground == null) {
       return false;
@@ -206,18 +207,39 @@ final class RoadHistory {
       return false;
     }
     boolean recovered = false;
-    for (var above : problem.ownBlocks(List.copyOf(candidates))) {
+    var positions = List.copyOf(candidates);
+    var own = problem.ownBlocks(positions);
+    var builders = problem.builders(positions);
+    for (var above : positions) {
       var placement = catalog.entries.get(above);
-      if (placement != null
-          && placement.holding() == 0
-          && road.name().equals(placement.writer())
-          && placement.target().equals(captured(above))
-          && !RoadCheck.air(placement.target())) {
+      var builder = builders.get(above);
+      if (installedCover(above, placement, own.contains(above), builder)) {
         ground.cover(new Position(above.x(), above.y() - 1, above.z()));
         recovered = true;
       }
     }
     return recovered;
+  }
+
+  /// An unchanged adoption can still have the former writer's receipt.
+  private boolean installedCover(Position at, Entry placement, boolean own, Builder builder) {
+    if (placement == null
+        || placement.holding() != 0
+        || !placement.target().equals(captured(at))
+        || RoadCheck.air(placement.target())) {
+      return false;
+    }
+    var owner = builder == null ? own ? road.name() : null : builder.element();
+    if (own && !road.name().equals(owner)) {
+      return false;
+    }
+    var transfer = placement.transfer();
+    return catalog.lists(placement.writer(), at)
+        && (placement.writer().equals(owner)
+            || transfer != null
+                && transfer.builder().equals(owner)
+                && transfer.successor().equals(placement.writer())
+                && transfer.state().equals(placement.target()));
   }
 
   /// A completed return is private evidence, not a standing clear. Drop it before opening the
@@ -852,6 +874,13 @@ final class RoadHistory {
       return false;
     }
     var above = CoveredGround.above(at);
+    var peer = handover.peerCover(above);
+    if (peer != null) {
+      require(
+          handover.holdsCover(above, peer),
+          "Solve " + peer.text() + " first to check the placement above this ground.");
+      return true;
+    }
     var cover = proposed.write(above);
     return cover != null
         && Integer.valueOf(0).equals(holdings.get(above))

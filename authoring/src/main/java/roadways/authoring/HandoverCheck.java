@@ -260,13 +260,19 @@ final class HandoverCheck {
 
   private boolean holdsReturnedSoil(Position below, BlockState plant) {
     var base = claims.apply(below);
-    return !witnesses.containsKey(below)
-        && solidPlacement(below)
-        && base != null
-        && base.holding() == Formation.Holding.HELD
-        && base.original().equals(captured(below))
-        && base.original().equals(savedSoil.apply(below))
-        && RoadMaterials.rootedPlant(ground, plant, base.original());
+    if (!solidPlacement(below)
+        || base == null
+        || base.holding() != Formation.Holding.HELD
+        || !base.original().equals(savedSoil.apply(below))
+        || !RoadMaterials.rootedPlant(ground, plant, base.original())) {
+      return false;
+    }
+    var lower = witnesses.get(below);
+    var before = captured(below);
+    return lower == null
+        ? base.original().equals(before)
+        : road.equals(indexedBuilder(below))
+            && lower.holdsReturnedSoil(road, base.original(), before);
   }
 
   /// When an unbuilt deck drops below its former plant clear, the original can still stand in the
@@ -1035,8 +1041,8 @@ final class HandoverCheck {
     }
     if (!own && CoveredGround.temporary(witness.original(), before)) {
       var above = CoveredGround.above(at);
-      if (problem.ownBlocks(List.of(above)).contains(above)
-          && witness.coveredSoilBy(road, before, witnesses.get(above), captured(above))) {
+      if (witness.coveredSoilBy(
+          road, before, witnesses.get(above), captured(above), indexedBuilder(above))) {
         return false;
       }
     }
