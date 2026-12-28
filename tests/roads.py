@@ -467,6 +467,27 @@ class Roads(unittest.TestCase):
     def test_different_plant_after_an_accepted_lamp_plant_return(self):
         self.check_player_replacement_after_plant_return("grass")
 
+    def test_missing_soil_after_an_accepted_lamp_plant_return(self):
+        self.release_lamp_over_plant()
+        self.solve("lawn_lane")
+        plant = (76, 67, 140)
+        soil = (76, 66, 140)
+        before = self.payloads("lawn_lane")
+        self.assertEqual(handover(before[0])[1][plant], (1, ("minecraft:azure_bluet", {})))
+        self.assertNotIn(soil, ground_writes(before[-1]))
+        capture = self.capture()
+        self.assertEqual(read(capture, plant)["block"], "minecraft:air")
+        put(capture, soil, "air")
+        self.save(capture)
+        self.assertIn("builder evidence", self.solve("lawn_lane", stop=True))
+        self.assertEqual(before, self.payloads("lawn_lane"))
+
+        (self.site / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [32,48,96] max = [48,84,112] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [lawn_lane] }\n")
+        self.assertIn("builder evidence", self.solve("lawn_lane", stop=True))
+        self.assertEqual(before, self.payloads("lawn_lane"))
+
     def test_original_plant_already_stands_after_an_accepted_lamp_plant_return(self):
         self.release_lamp_over_plant()
         self.solve("lawn_lane")

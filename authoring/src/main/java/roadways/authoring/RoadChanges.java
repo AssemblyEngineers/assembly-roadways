@@ -1159,14 +1159,36 @@ final class RoadChanges {
         .plants()
         .priorReturns()
         .forEach((at, pending) -> {
-          // An accepted return can yield to a fitted cut, leaving its vacant guard in place.
           if (AIR.equals(pending.predecessor())
               && RoadMaterials.growsOnSoil(pending.original())
               && pending.repeats(name, handover.witnesses().get(at), AIR, pending.original())
-              && !AIR.equals(history.captured(at))) {
+              && !fittedCutVacancy(at, pending.original())) {
             verifyPendingReturn(at, pending);
           }
         });
+  }
+
+  /// A fitted cut can leave both elevations empty after a paired return. A named fit alone cannot
+  /// explain the loss of soil whose return had already settled.
+  private boolean fittedCutVacancy(Position at, BlockState plant) {
+    if (fits.isEmpty() || !AIR.equals(history.captured(at))) {
+      return false;
+    }
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var soil = history.plants().priorReturns().get(below);
+    var lower = handover.witnesses().get(below);
+    if (soil == null
+        || lower == null
+        || !lower.retired()
+        || !soil.matchesSoil(lower, name, ground)
+        || !RoadMaterials.rootedPlant(ground, plant, soil.original())
+        || !AIR.equals(history.captured(below))
+        || writes.containsKey(below)) {
+      return false;
+    }
+
+    var positions = List.of(at, below);
+    return problem.ownBlocks(positions).isEmpty() && problem.builders(positions).isEmpty();
   }
 
   /// Earthworks can park or release the original without proposing a write. A different block may
