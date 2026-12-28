@@ -690,13 +690,13 @@ or `build`. The `assemble` task builds the component without a runtime. The buil
 | Assembly Engine | `extension-api:0.5.27`, `authoring-api:0.2.12` |
 | Assembly Studio | `studio-api:2.2.1`, `studio-testkit:2.2.1` (tests only) |
 | Earthworks | `earthworks-authoring:0.1.6`, `earthworks:0.1.6` (offline site) |
-| Urban Infrastructure | `urban-infrastructure:0.0.0-e61aa814`, `urban-infrastructure-authoring:0.0.0-e61aa814` |
+| Urban Infrastructure | `urban-infrastructure:0.0.0-c4b502b2`, `urban-infrastructure-authoring:0.0.0-c4b502b2` |
 
 Urban Infrastructure has no published packages yet. Stage both jars and their Maven metadata
 locally. The version identifies the source revision used for this build.
 
 Earthworks 0.1.6 declares extension API 0.5.26, authoring API 0.2.12 and Studio API 2.0.0.
-Urban Infrastructure e61aa814 and Roadways both use extension API 0.5.27, authoring API
+Urban Infrastructure c4b502b2 and Roadways both use extension API 0.5.27, authoring API
 0.2.12 and Studio API 2.2.1. The offline fixture checks each dependency against its own
 manifest and loads both with Roadways and the pinned Engine.
 
@@ -723,10 +723,10 @@ git clone https://github.com/AssemblyEngineers/assembly-roadways.git
 cd assembly-roadways
 sources=$(mktemp -d)
 git clone https://github.com/AssemblyEngineers/assembly-urban-infrastructure.git "$sources/urban"
-git -C "$sources/urban" checkout --detach e61aa814a6bd2fcdc5f32e23fa37932057c28fda
+git -C "$sources/urban" checkout --detach c4b502b2e137e43680f9db1472edea3b244cb309
 (
   cd "$sources/urban" &&
-  ./gradlew --max-workers=4 -Pversion=0.0.0-e61aa814 publishAllPublicationsToStagingRepository
+  ./gradlew --max-workers=4 -Pversion=0.0.0-c4b502b2 publishAllPublicationsToStagingRepository
 )
 export ORG_GRADLE_PROJECT_urbanInfrastructureRepository="$sources/urban/build/api-repository"
 ./gradlew --max-workers=4 spotlessCheck javaQuality build
@@ -757,7 +757,7 @@ stage_sources() {
 stage_sources assembly-engine 3065746e057dc471004a91a263f7be1edbefc003
 stage_sources assembly-studio 432f16c983e017802e5fe69db145dae57859df51
 stage_sources assembly-earthworks 6ba6b30e794553de072d864e89446eab21a36467
-stage_sources assembly-urban-infrastructure e61aa814a6bd2fcdc5f32e23fa37932057c28fda
+stage_sources assembly-urban-infrastructure c4b502b2e137e43680f9db1472edea3b244cb309
 git -C "$sources/assembly-engine" worktree add --detach "$sources/earthworks-engine" \
   e5450da1360ecf7d63f7d951e5db5b5c65450079
 git -C "$sources/assembly-studio" worktree add --detach "$sources/earthworks-studio" \
@@ -776,7 +776,7 @@ stage_apis earthworks-studio :studio-api:publishAllPublicationsToStagingReposito
 stage_apis assembly-earthworks -PapiRepository="$maven" publishAllPublicationsToStagingRepository
 stage_apis assembly-engine/engine publishAllPublicationsToStagingRepository
 stage_apis assembly-studio publishAllPublicationsToStagingRepository
-stage_apis assembly-urban-infrastructure -PapiRepository="$maven" -Pversion=0.0.0-e61aa814 \
+stage_apis assembly-urban-infrastructure -PapiRepository="$maven" -Pversion=0.0.0-c4b502b2 \
   publishAllPublicationsToStagingRepository
 export ORG_GRADLE_PROJECT_apiRepository="$maven"
 ./gradlew --max-workers=4 spotlessCheck javaQuality build
@@ -809,10 +809,6 @@ runtime. Studio installer 432f16c9 selects Engine 3065746e for Roadways. Provisi
 checks the source revisions and the installer selection. Urban Infrastructure must
 record the same Engine revision and path, Studio installer, vanilla pack digest and
 Earthworks version as Roadways.
-
-Urban Infrastructure e61aa814 still pins Earthworks 0.1.4. Provisioning stops at the
-Earthworks check until Urban Infrastructure merges #103 and Roadways pins the resulting
-commit. The offline fixture can use an existing installation of the pinned runtime.
 
 ```sh
 set -e

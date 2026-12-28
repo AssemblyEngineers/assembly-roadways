@@ -19,7 +19,7 @@ MODULES = {"cli", "engine", "extension-api", "authoring", "authoring-api", "worl
 # A new dependency revision needs its own reviewed entry, even if its APIs stay the same.
 COMPONENT_APIS = {
     ("earthworks", "0.1.6"): ("0.5.26", "0.2.12", "2.0.0"),
-    ("urban_infrastructure", "e61aa814a6bd2fcdc5f32e23fa37932057c28fda"):
+    ("urban_infrastructure", "c4b502b2e137e43680f9db1472edea3b244cb309"):
         ("0.5.27", "0.2.12", "2.2.1"),
 }
 
