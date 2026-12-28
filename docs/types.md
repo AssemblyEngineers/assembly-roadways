@@ -359,23 +359,28 @@ the overlap and a direct end. Where the lower walk leaves `up` out, put its
 step role on the low side of a one-layer rise. This uses the same placement as
 a grade step and leaves the line and grade alone. A written `up`, including
 zero, fixes the walk's layers. The step needs room in the site, and the walk
-needs its usual headroom. The election and the place for a possible step use the written roads alone.
+needs its usual headroom. If adding the step would put a roof or an overpass
+inside that clearance, leave the written surface and warn about the rise.
 The local kit must supply a full supporting top and a half-block entry.
+For a stair, check both halves of the face and each raised neighbor.
 A bottom slab on another bottom slab leaves space under it. A full block
 or a backward stair in place of a step needs a jump. In these cases leave
 the written surface and report the actual rise. Until peer paint is known,
 reserve the nominal step when checking clearance.
 
 Check the finished tops when both surfaces are available, including the approach
-to an automatic step. Use a half-block
-step in either direction, including the low and high sides of bottom stairs.
+to an automatic step. Use a half-block step in either direction, including the
+low and high sides of bottom stairs.
 A bottom slab is half a block high. An upside-down stair, top slab or double
 slab has a full top. An ordinary walk face that needs a jump gives a warning
-in the solve report, with both heights and an edit for that face. Copy the type
-and kit for the lower road alone. Set the indicated raise and a new full-block
-paint role on the named strip. Remove its painted lines so a marking cannot
-cover the new surface. A grade step stays on that strip. A fixed raise replaces
-an automatic meeting step. Check any other affected faces after the edit.
+in the solve report, with both heights and an edit for that face. For a strip
+edit, copy the type and kit for the named road alone. Set the indicated raise
+or leave `up` out as directed. Give the named strip a new full-block paint
+role. Remove its painted lines so a marking cannot cover the new surface.
+A grade step stays on that strip.
+A fixed raise replaces an automatic meeting step. If a roof or an overpass
+leaves no room to raise the lower walk, the warning can suggest lowering
+the higher strip instead. Check any other affected faces after the edit.
 The first road can solve
 before the other supplies its paint. Solve both to see the warning. The
 check still requires bearing, headroom, railings and a safe crossing. At a
@@ -384,7 +389,8 @@ The other road can see the accepted paint and occupied layers, but only
 the owner can verify its fit.
 
 To deliberately end a walk at a face, add its deck position and the other
-walk's deck position to `walk_ends` on the first road. For example, the path
+walk's deck position to `walk_ends` on the first road. Both positions can
+belong to the same road at the approach to a step. For example, the path
 at x = 31 ends against the street at x = 30 with
 `walk_ends = [[31, 65, 42], [30, 65, 42]]`. Repeat the pair for each face
 to close. This suppresses that warning and any automatic step there. It

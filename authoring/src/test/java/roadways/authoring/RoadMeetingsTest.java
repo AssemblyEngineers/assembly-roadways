@@ -208,7 +208,7 @@ final class RoadMeetingsTest {
     assertTrue(joined.walkSteps().isEmpty());
     for (var order : List.of(List.of(left, right), List.of(right, left))) {
       joined = trail.meet(order, 4);
-      assertEquals(Map.of(CENTER, west), joined.walkSteps());
+      assertEquals(Map.of(CENTER, List.of(west)), joined.walkSteps());
       assertEquals(65, joined.columns().getFirst().top());
       assertTrue(joined.graded().getFirst().step().isEmpty());
       var withdrawal = RoadMeetings.join(null, List.of(left, right, trail), 4);

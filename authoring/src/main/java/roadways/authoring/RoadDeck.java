@@ -109,7 +109,7 @@ public final class RoadDeck {
   private final List<Column> fullColumns;
   private final List<Column> columns;
   private final List<Column> graded;
-  private final Map<Position, Position> walkSteps;
+  private final Map<Position, List<Position>> walkSteps;
   private final Set<WalkRules.End> ends;
   private final Map<Position, RoadMeetings.Decision> meetings;
   private final List<Column> owned;
@@ -161,7 +161,7 @@ public final class RoadDeck {
       RoadDeck bare,
       List<Column> columns,
       List<Column> graded,
-      Map<Position, Position> walkSteps,
+      Map<Position, List<Position>> walkSteps,
       RoadTapers.Profiles profiles,
       Map<Position, RoadMeetings.Decision> meetings) {
     this.profiles = profiles;
@@ -317,7 +317,7 @@ public final class RoadDeck {
     return ends;
   }
 
-  Map<Position, Position> walkSteps() {
+  Map<Position, List<Position>> walkSteps() {
     return walkSteps;
   }
 
@@ -326,7 +326,7 @@ public final class RoadDeck {
     if (states == null || walkSteps.isEmpty()) {
       return this;
     }
-    var usable = new LinkedHashMap<Position, Position>();
+    var usable = new LinkedHashMap<Position, List<Position>>();
     walkSteps.forEach((base, toward) -> {
       if (WalkHeights.canStep(base, toward, states.get(base), states.get(above(base)))) {
         usable.put(base, toward);
@@ -340,7 +340,7 @@ public final class RoadDeck {
   }
 
   /// Use the same occupied layer, kit role and ground guard as a step on a grade.
-  RoadDeck withWalkSteps(Map<Position, Position> bases) {
+  RoadDeck withWalkSteps(Map<Position, List<Position>> bases) {
     if (bases.isEmpty() && walkSteps.isEmpty()) {
       return this;
     }

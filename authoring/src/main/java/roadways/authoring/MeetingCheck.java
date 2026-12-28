@@ -3,6 +3,7 @@ package roadways.authoring;
 import earthworks.authoring.Formation;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -74,6 +75,8 @@ final class MeetingCheck {
   private final Map<Position, Long> fittingPeaks = new LinkedHashMap<>();
   private final Set<Position> localSteps = new HashSet<>();
   private final Set<Position> meetingSteps = new HashSet<>();
+  private final Set<Deck> peerMeetingSteps = new HashSet<>();
+  private final Map<StripRaise, Boolean> raiseRoom = new HashMap<>();
   private final Map<Position, LoweredCell> cells;
   private final Function<Position, BlockState> capture;
   private final BiPredicate<Position, LoweredCell> restoration;
@@ -109,7 +112,7 @@ final class MeetingCheck {
     this.road = problem.element().name();
     this.cells = cells;
     this.lanes = lanes;
-    walkWarnings = new WalkWarnings(lanes, this::gradeStep);
+    walkWarnings = new WalkWarnings(lanes, this::gradeStep, this::roomForRaise);
     this.evidence = evidence;
     this.junctions = junctions;
     this.capture = capture;
@@ -181,9 +184,7 @@ final class MeetingCheck {
     if (peerFailure != null) {
       return peerFailure;
     }
-    if (!junctions.target()) {
-      deriveMeetingSteps();
-    }
+    deriveMeetingSteps();
     var writeFailure = indexWrites();
     if (writeFailure != null || records.isEmpty()) {
       return writeFailure;
@@ -238,14 +239,17 @@ final class MeetingCheck {
 
   /// The local kit is available even when a proposed step was omitted. Reject missing and
   /// superfluous meeting layers against the independently measured base.
-  private void localMeetingStep(Position base, Position toward) {
+  private void localMeetingStep(Position base, List<Position> toward) {
     var at = plan(base);
     var cell = cells.get(base);
     var strip = lanes.footprint().get(at);
     var role = new Name(strip.step());
     var state = problem.element().kitOrDefault(RoadSurface.KIT).role(role);
     meetingSteps.add(at);
-    if (cell != null && WalkHeights.canStep(base, toward, cell.state(), state)) {
+    if (cell != null
+        && WalkHeights.canStep(base, toward, cell.state(), state)
+        && roomBelowDeck(base, 1)
+        && WalkRules.room(problem, base, clear + 1)) {
       localSteps.add(at);
     }
   }
@@ -267,7 +271,7 @@ final class MeetingCheck {
     for (var entry : records.entrySet()) {
       var at = entry.getKey();
       var strip = lanes.footprint().get(at);
-      if (strip.walk()) {
+      if (!junctions.target() && strip.walk()) {
         var base = entry.getValue().at();
         boolean grade = localSteps.contains(at) || risesBeside(base);
         var local = new Deck(road, lanes.band(road).rank(), base, strip, grade);
@@ -305,28 +309,78 @@ final class MeetingCheck {
         deck.road(),
         deck.base(),
         deck.top().y(),
-        deck.strip().adjustable() && !deck.step() && roomForStep(deck),
+        deck.strip().adjustable() && !deck.step(),
         lanes.band(deck.road()).walkEnds());
   }
 
-  /// A separate deck above the low side may already use the last clear layer.
-  private boolean roomForStep(Deck low) {
-    var at = plan(low.base());
-    var local = records.get(at);
-    if (local != null && !low.road().equals(road) && tooNearAbove(low, local.at())) {
+  private record StripRaise(Name road, String strip, long up) {}
+
+  /// A strip edit changes every column of that strip, including any beneath an overpass.
+  private boolean roomForRaise(Deck low, long up) {
+    if (up <= low.strip().raise()) {
+      return true;
+    }
+    var edit = new StripRaise(low.road(), low.strip().name(), up);
+    return raiseRoom.computeIfAbsent(edit, _ -> stripHasRoom(low, up));
+  }
+
+  private boolean stripHasRoom(Deck low, long up) {
+    if (low.road().equals(road)) {
+      for (var column : winners.values()) {
+        if (sameStrip(low, column) && !roomForRaiseAt(column, up)) {
+          return false;
+        }
+      }
+    } else {
+      for (var column : approaches.get(low.road()).values()) {
+        if (sameStrip(low, column)
+            && projected(plan(column.base()), column).equals(column)
+            && !roomForRaiseAt(column, up)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  private boolean sameStrip(Deck first, Deck second) {
+    return first.road().equals(second.road()) && first.strip().name().equals(second.strip().name());
+  }
+
+  /// A native grade step remains above the raised paint. An optional meeting step disappears.
+  private boolean roomForRaiseAt(Deck column, long up) {
+    boolean nativeStep = column.step() && !isMeetingStep(column);
+    long rise = up + (nativeStep ? 1 : 0);
+    if (!roomBelowDeck(column.base(), rise)) {
       return false;
     }
-    for (var peer : peers.getOrDefault(at, List.of())) {
-      if (tooNearAbove(low, peer.base())) {
+    long current = column.top().y() - column.base().y();
+    for (long layer = current + 1; layer <= rise; layer++) {
+      if (!WalkRules.room(problem, column.base(), layer + clear)) {
         return false;
       }
     }
     return true;
   }
 
-  private boolean tooNearAbove(Deck low, Position other) {
-    long gap = other.y() - low.base().y();
-    return gap > 1 && gap <= clear + 1;
+  /// A separate deck above the low side may already use the last clear layer.
+  private boolean roomBelowDeck(Position low, long rise) {
+    var at = plan(low);
+    var local = records.get(at);
+    if (local != null && tooNearAbove(low, local.at(), rise)) {
+      return false;
+    }
+    for (var peer : peers.getOrDefault(at, List.of())) {
+      if (tooNearAbove(low, peer.base(), rise)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private boolean tooNearAbove(Position low, Position other, long rise) {
+    long gap = other.y() - low.y();
+    return gap > 1 && gap <= clear + rise;
   }
 
   private boolean localWins(Deck peer, Position at) {
@@ -334,14 +388,23 @@ final class MeetingCheck {
     if (local == null || Math.abs(local.at().y() - peer.base().y()) > 1) {
       return false;
     }
-    return new Deck(road, lanes.band(road).rank(), local.at(), lanes.footprint().get(at), false)
-        .outranks(peer);
+    return junctions.target()
+        || new Deck(road, lanes.band(road).rank(), local.at(), lanes.footprint().get(at), false)
+            .outranks(peer);
   }
 
-  private void addMeetingStep(Name name, Position base, Position toward) {
+  private boolean isMeetingStep(Deck deck) {
+    return deck.road().equals(road)
+        ? meetingSteps.contains(plan(deck.base()))
+        : peerMeetingSteps.contains(deck);
+  }
+
+  private void addMeetingStep(Name name, Position base, List<Position> toward) {
     var states = evidence.surfaces().get(name);
     var upper = new Position(base.x(), base.y() + 1, base.z());
-    if (states != null && !WalkHeights.canStep(base, toward, states.get(base), states.get(upper))) {
+    if (states != null && !WalkHeights.canStep(base, toward, states.get(base), states.get(upper))
+        || !roomBelowDeck(base, 1)
+        || !WalkRules.room(problem, base, clear + 1)) {
       return;
     }
     var at = plan(base);
@@ -349,6 +412,7 @@ final class MeetingCheck {
     var bare = columns.get(at);
     var stepped = new Deck(name, bare.rank(), bare.base(), bare.strip(), true);
     columns.put(at, stepped);
+    peerMeetingSteps.add(stepped);
     var nearby = peers.get(at);
     nearby.set(nearby.indexOf(bare), stepped);
   }
@@ -1190,7 +1254,7 @@ final class MeetingCheck {
   /// since ordinary grades can be checked without a junction outline.
   private boolean gradeStep(Deck deck, RoadCheck.WalkingSurface surface) {
     if (!deck.road().equals(road)) {
-      return evidence.peerSteps().getOrDefault(deck.road(), List.of()).contains(surface.at());
+      return deck.step() && !isMeetingStep(deck) && surface.at().equals(deck.top());
     }
     return !meetingSteps.contains(plan(deck.base()))
         && surface.at().y() == deck.base().y() + deck.strip().raise() + 1;
@@ -1215,7 +1279,7 @@ final class MeetingCheck {
       if (cancelled.getAsBoolean()) {
         return stop(local.base(), "The road solve was canceled.");
       }
-      if (meetingSteps.contains(entry.getKey()) && local.step()) {
+      if (meetingSteps.contains(entry.getKey())) {
         checkStepEntrance(local);
       }
       for (var side : RoadLanes.neighbors(entry.getKey())) {
@@ -1264,7 +1328,8 @@ final class MeetingCheck {
       if (other != null
           && other.road().equals(road)
           && other.strip().walk()
-          && !meetingSteps.contains(side)
+          && (!meetingSteps.contains(side) || step.base().compareTo(other.base()) < 0)
+          && !walk(other).endsAt(walk(step))
           && !guardedWalk(other)
           && !guardedWalk(step)) {
         walkWarnings.compare(other, travelSurface(other), step, travelSurface(step));

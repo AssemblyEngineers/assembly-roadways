@@ -2389,8 +2389,11 @@ class RoadCheckTest {
     assertEquals(List.of(), check.warnings());
     parts.put(MIDDLE, part(SpatialClass.EDGE, "paving", slab));
     var entrance = walkCheck().warnings().getFirst();
-    assertTrue(entrance.reason().contains("set up = 1 on strip path"));
-    assertFalse(entrance.reason().contains("walk_ends"));
+    assertTrue(entrance.reason().contains("leave up out on strip path"));
+    assertTrue(entrance.reason().contains("walk_ends = [[2, 64, 7], [3, 64, 7]]"));
+    walkEnds = List.of(MIDDLE, END);
+    assertEquals(List.of(), walkCheck().warnings());
+    walkEnds = List.of();
     parts.put(MIDDLE, part(SpatialClass.EDGE, "paving", WALL));
 
     var stairs = new BlockState("minecraft:stone_stairs", Map.of("facing", "east"));
@@ -2420,6 +2423,15 @@ class RoadCheckTest {
     assertEquals(new Box(END, END), warning.box());
     stepPaint = WALL;
     assertEquals(1, walkCheck().warnings().size());
+
+    stepPaint = slab;
+    var roof = above(END, 5);
+    capture.put(roof, WALL);
+    var underRoof = walkCheck();
+    assertEquals(List.of(), underRoof.stops());
+    assertTrue(underRoof.warnings().getFirst().reason().contains("for side alone"));
+    parts.put(step, part(SpatialClass.EDGE, "step", slab));
+    stopped("outside its winning layers", step, "line");
   }
 
   private RoadCheck.Result walkCheck() {

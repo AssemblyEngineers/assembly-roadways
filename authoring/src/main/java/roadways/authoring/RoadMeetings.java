@@ -174,7 +174,7 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
                 () -> problem.element().setting(new Name("drive_on")).choiceOrDefault()));
       }
     }
-    return join(bare, others, clearance, specs, problem.bounds(), cancelled);
+    return join(bare, others, clearance, specs, problem, cancelled);
   }
 
   /// Read all terminal directions before clipping any road. In particular, a third road crossing
@@ -188,7 +188,7 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
       List<RoadDeck> peers,
       int clearance,
       List<JunctionSpec> specs,
-      Box site,
+      Problem problem,
       BooleanSupplier cancelled) {
     var tapers = new RoadTapers(bare, peers);
     RoadDeck target = bare == null ? null : tapers.apply(bare);
@@ -202,8 +202,9 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
         }
       }
     }
+    var site = problem == null ? null : problem.bounds();
     var outlines = outlines(target, others, specs, site, clearance, cancelled);
-    var steps = meetingSteps(target, others, outlines, clearance);
+    var steps = meetingSteps(target, others, outlines, clearance, problem);
     if (target != null) {
       target = target.withWalkSteps(steps.getOrDefault(target.name(), Map.of()));
     }
@@ -237,8 +238,12 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
 
   /// Find the winning walks on both sides of every face before changing any top. Include peers so
   /// coverage and railings see the same steps as the builder.
-  private static Map<Name, Map<Position, Position>> meetingSteps(
-      RoadDeck target, List<RoadDeck> others, Map<Name, JunctionOutline> outlines, int clearance) {
+  private static Map<Name, Map<Position, List<Position>>> meetingSteps(
+      RoadDeck target,
+      List<RoadDeck> others,
+      Map<Name, JunctionOutline> outlines,
+      int clearance,
+      Problem problem) {
     var roads = new ArrayList<>(others);
     if (target != null) {
       roads.add(target);
@@ -278,7 +283,11 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
         }
       }
     }
-    return WalkRules.steps(walks);
+    var candidates = WalkRules.steps(walks);
+    for (var steps : candidates.values()) {
+      steps.keySet().removeIf(base -> !WalkRules.room(problem, base, clearance + 1L));
+    }
+    return candidates;
   }
 
   /// Leave the written surface if an overhead deck needs all the clear space.

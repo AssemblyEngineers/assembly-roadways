@@ -558,7 +558,9 @@ use Solve stale and repeat the plan. Check that the plan writes nothing a second
 
 Revision 9 changes which road builds a shared column. A bank or planter now leaves
 a walk continuous unless it belongs to a drive opening or has `opens_walk = yes`.
-A walk with no written `up` can gain a step at a meeting. Solve the affected roads
+A walk with no written `up` can gain a step at a meeting when its paint and
+headroom allow it. A jump gives a warning with the finished heights and an edit
+for that face. Use `walk_ends` for a deliberate end. Solve the affected roads
 again with the built capture and ground history together. Review the handovers, plan
 and apply. Repeat the solve and check that the plan is settled before withdrawing
 a road. The next solve can return the ground a former meeting covered.

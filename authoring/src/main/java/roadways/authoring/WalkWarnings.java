@@ -16,10 +16,15 @@ final class WalkWarnings {
   private final List<Stop> warnings = new ArrayList<>();
   private final RoadLanes lanes;
   private final BiPredicate<Deck, WalkingSurface> gradeStep;
+  private final BiPredicate<Deck, Long> roomForRaise;
 
-  WalkWarnings(RoadLanes lanes, BiPredicate<Deck, WalkingSurface> gradeStep) {
+  WalkWarnings(
+      RoadLanes lanes,
+      BiPredicate<Deck, WalkingSurface> gradeStep,
+      BiPredicate<Deck, Long> roomForRaise) {
     this.lanes = lanes;
     this.gradeStep = gradeStep;
+    this.roomForRaise = roomForRaise;
   }
 
   List<Stop> warnings() {
@@ -61,16 +66,13 @@ final class WalkWarnings {
             + " across the face toward "
             + RoadDeck.Refusal.coordinates(other)
             + ". "
-            + edit(lower, lowerSurface, low, high)
+            + edit(lower, lowerSurface, low, higher, a < b ? second : first, high)
             + end(lower, higher);
     warnings.add(
         new Stop(reason, new Box(at, at), new StopSubject(lower.road(), new Name("line"))));
   }
 
   private String end(Deck lower, Deck higher) {
-    if (lower.road().equals(higher.road())) {
-      return "";
-    }
     return " Or end the walk on "
         + lower.road().text()
         + " with walk_ends = ["
@@ -82,16 +84,42 @@ final class WalkWarnings {
 
   /// A written raise replaces an automatic meeting step. A native grade step stays above the new
   /// paint, so subtract its actual lip before rounding to a layer.
-  private String edit(Deck low, WalkingSurface surface, long lip, long high) {
+  private String edit(
+      Deck low, WalkingSurface lower, long bottom, Deck high, WalkingSurface upper, long top) {
+    if (low.road().equals(high.road())
+        && low.strip().name().equals(high.strip().name())
+        && low.strip().adjustable()) {
+      return editStrip(low, "leave up out");
+    }
+    long up = matchingRaise(low, lower, bottom, top);
+    if (roomForRaise.test(low, up)) {
+      return editStrip(low, "set up = " + up);
+    }
+    long down = matchingRaise(high, upper, top, bottom);
+    if (down >= 0 && down <= high.strip().raise()) {
+      return editStrip(high, "set up = " + down);
+    }
+    return "Lower the line of "
+        + high.road().text()
+        + " by "
+        + (high.strip().raise() - down)
+        + " blocks to meet the lower walk.";
+  }
+
+  private long matchingRaise(Deck deck, WalkingSurface surface, long lip, long target) {
+    long offset =
+        gradeStep.test(deck, surface) ? lip - (deck.base().y() + deck.strip().raise()) * 32 : 32;
+    return Math.floorDiv(target - offset + 16, 32) - deck.base().y();
+  }
+
+  private String editStrip(Deck low, String raise) {
     var strip = low.strip();
-    long offset = gradeStep.test(low, surface) ? lip - (low.base().y() + strip.raise()) * 32 : 32;
-    long up = Math.floorDiv(high - offset + 16, 32) - low.base().y();
     return "For this face, copy type "
         + lanes.band(low.road()).typeName().text()
         + " and kit for "
         + low.road().text()
-        + " alone. In the copies set up = "
-        + up
+        + " alone. In the copies "
+        + raise
         + " on strip "
         + strip.name()
         + ", give it a new full-block paint role and remove any lines on that strip.";

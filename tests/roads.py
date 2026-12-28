@@ -2037,33 +2037,37 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
                 self.settled(list(order))
                 self.assertEqual(self.capture()["chunks"], original["chunks"])
 
+    def stair_walk(self, facing, shape="straight"):
+        registry = terrain.registry()
+        properties = {
+            "facing": ["north", "east", "south", "west"],
+            "half": ["bottom", "top"],
+            "shape": ["straight", "inner_left", "inner_right", "outer_left", "outer_right"],
+            "waterlogged": ["false", "true"],
+        }
+        registry["blocks"]["minecraft:stone_stairs"] = {
+            "mod": "minecraft", "traits": {"block_entity": False},
+            "states": {"default": {key: values[0] for key, values in properties.items()},
+                       "properties": properties},
+        }
+        self.registry, self.snapshot = save_capture(self.site, registry, self.capture())
+        (self.site / "type.ae").write_text(
+            "road_type raised { strips = [{ name = path use = walk up = 1 paint = surface }] }\n")
+        self.road([[31, 65, 42], [49, 65, 42]], 1, "raised", name="high")
+        kit = self.site / "data/kits/local.aekit"
+        kit.parent.mkdir(parents=True)
+        plain = (ROOT / "library/data/kits/plain.aekit").read_text()
+        stairs = f"minecraft:stone_stairs[facing={facing},half=bottom,shape={shape}]"
+        kit.write_text(plain.replace("minecraft:polished_andesite_slab[type=bottom]", stairs))
+
     def test_ordinary_walk_step_uses_the_actual_kit(self):
-        for facing in ("east", "west"):
-            with self.subTest(facing=facing):
+        for facing, shape in (("east", "straight"), ("west", "straight"),
+                              ("east", "outer_left"), ("east", "outer_right")):
+            with self.subTest(facing=facing, shape=shape):
                 self.setUp()
-                registry = terrain.registry()
-                properties = {
-                    "facing": ["north", "east", "south", "west"],
-                    "half": ["bottom", "top"],
-                    "shape": ["straight", "inner_left", "inner_right", "outer_left", "outer_right"],
-                    "waterlogged": ["false", "true"],
-                }
-                registry["blocks"]["minecraft:stone_stairs"] = {
-                    "mod": "minecraft", "traits": {"block_entity": False},
-                    "states": {"default": {key: values[0] for key, values in properties.items()},
-                               "properties": properties},
-                }
-                self.registry, self.snapshot = save_capture(self.site, registry, self.capture())
+                self.stair_walk(facing, shape)
                 self.road([[12, 65, 42], [30, 65, 42]], 1, "std_path",
                           name="low", extra='kit = "kits/local.aekit"')
-                (self.site / "type.ae").write_text(
-                    "road_type raised { strips = [{ name = path use = walk up = 1 paint = surface }] }\n")
-                self.road([[31, 65, 42], [49, 65, 42]], 1, "raised", name="high")
-                kit = self.site / "data/kits/local.aekit"
-                kit.parent.mkdir(parents=True)
-                plain = (ROOT / "library/data/kits/plain.aekit").read_text()
-                stairs = f"minecraft:stone_stairs[facing={facing},half=bottom,shape=straight]"
-                kit.write_text(plain.replace("minecraft:polished_andesite_slab[type=bottom]", stairs))
                 self.solve("high")
                 message = self.solve("low")
                 cells, _ = handover(self.payloads("low")[0])
@@ -2076,6 +2080,99 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
                     self.assertNotIn(at, cells)
                 self.assertEqual(self.solve("high").count("Warning."), int(facing == "west"))
                 self.plan()
+
+    def test_ordinary_walk_step_can_face_either_neighbor(self):
+        self.stair_walk("east")
+        self.road([[30, 65, 42], [30, 65, 60]], 1, "std_path",
+                  name="low", extra='kit = "kits/local.aekit"')
+        self.road([[12, 65, 42], [29, 65, 42]], 1, "raised", name="left")
+        for name in ("high", "left", "low", "high", "left"):
+            self.assertNotIn("Warning.", self.solve(name))
+        cells, _ = handover(self.payloads("low")[0])
+        self.assertEqual(cells[30, 66, 42][2][1]["facing"], "east")
+        self.plan()
+
+    def test_ordinary_walk_step_checks_the_finished_approach(self):
+        registry = terrain.registry()
+        for block in ("mud", "white_carpet"):
+            registry["blocks"]["minecraft:" + block] = registry["blocks"]["minecraft:air"]
+        self.registry, self.snapshot = save_capture(self.site, registry, self.capture())
+        kit = self.site / "data/kits/local.aekit"
+        kit.parent.mkdir(parents=True)
+        plain = (ROOT / "library/data/kits/plain.aekit").read_text()
+        kit.write_text(plain.replace("minecraft:white_concrete", "minecraft:mud")
+                       .replace("minecraft:smooth_stone", "minecraft:white_carpet"))
+        (self.site / "type.ae").write_text("""
+road_type marked {
+  strips = [{ name = path use = walk paint = surface }]
+  lines = [{ on_strip = path at = 0 paint = line on = 1 off = 1 }]
+}
+road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }] }
+""")
+        line = [[12, 65, 42], [30, 65, 42]]
+        extra = 'kit = "kits/local.aekit"'
+        self.road(line, 1, "marked", name="low", extra=extra)
+        self.road([[12, 65, 43], [30, 65, 43]], 1, "raised", name="high", extra=extra)
+        self.solve("low")
+        self.solve("high")
+        message = self.solve("low")
+        for fragment in ("Warning.", "(14, 65, 42)", "y = 65.875", "y = 66.5",
+                         "leave up out on strip path", "walk_ends = [[14, 65, 42], [15, 65, 42]]"):
+            self.assertIn(fragment, message)
+        (self.site / "private.ae").write_text(
+            "road_type private_path { strips = [{ name = path use = walk paint = join }] }\n")
+        private = kit.read_text().replace("    surface =", '    join = "minecraft:bricks"\n    surface =')
+        (kit.parent / "private.aekit").write_text(private)
+        self.road(line, 1, "private_path", name="low", extra='kit = "kits/private.aekit"')
+        for name in ("low", "high", "low"):
+            self.assertNotIn("Warning.", self.solve(name))
+        self.plan()
+
+        ends = [[side, 65, 42] for x in range(12, 30) for side in (x, x + 1)]
+        self.road(line, 1, "marked", name="low", extra=f"{extra} walk_ends = {ends}")
+        for name in ("low", "high", "low"):
+            self.assertNotIn("Warning.", self.solve(name))
+        self.plan()
+
+    def test_ordinary_walk_step_leaves_room_under_a_roof(self):
+        capture = self.capture()
+        put(capture, (30, 70, 42), "bricks")
+        self.save(capture)
+        self.road([[12, 65, 42], [30, 65, 42]], 1, "std_path", name="low")
+        (self.site / "type.ae").write_text(
+            "road_type raised { strips = [{ name = path use = walk up = 1 paint = surface }] }\n")
+        self.road([[31, 65, 42], [49, 65, 42]], 1, "raised", name="high")
+        self.solve("high")
+        message = self.solve("low")
+        self.assertIn("Warning.", message)
+        self.assertIn("up = 0", message)
+        self.assertIn("for high alone", message)
+        cells, _ = handover(self.payloads("low")[0])
+        self.assertNotIn((30, 66, 42), cells)
+        self.plan()
+
+    def test_ordinary_walk_edit_respects_a_supported_overpass(self):
+        capture = self.capture()
+        for z in (12, 55):
+            for y in range(65, 70):
+                put(capture, (30, y, z), "stone")
+        self.save(capture)
+        self.road([[12, 65, 42], [30, 65, 42]], 1, "std_path", name="low")
+        self.road([[31, 65, 42], [49, 65, 42]], 1, "raised", name="high")
+        self.road([[30, 70, 12], [30, 70, 55]], 1, "std_path", name="above")
+        kind = self.site / "type.ae"
+        kind.write_text("road_type raised { strips = [{ name = path use = walk up = 1 paint = surface }] }\n")
+        for name in ("low", "high", "above"):
+            self.solve(name)
+        for name in ("low", "high"):
+            message = self.solve(name)
+            self.assertIn("for high alone", message)
+            self.assertIn("up = 0", message)
+        self.plan()
+        kind.write_text(kind.read_text().replace("up = 1", "up = 0"))
+        for name in ("high", "low", "above", "high"):
+            self.assertNotIn("Warning.", self.solve(name))
+        self.plan()
 
     def test_ordinary_walk_edit_is_private_and_removes_the_marking(self):
         registry = terrain.registry()

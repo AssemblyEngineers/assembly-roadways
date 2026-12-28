@@ -1,11 +1,13 @@
 package roadways.authoring;
 
+import earthworks.authoring.NaturalGround;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
@@ -59,12 +61,12 @@ final class WalkRules {
 
   /// Use the original tops on both sides. A step at one face cannot trigger another across the next
   /// face, or depend on which road happened to be solved first.
-  static Map<Name, Map<Position, Position>> steps(List<Walk> walks) {
+  static Map<Name, Map<Position, List<Position>>> steps(List<Walk> walks) {
     var byPlan = new LinkedHashMap<Position, List<Walk>>();
     for (var walk : walks) {
       byPlan.computeIfAbsent(GroundWire.column(walk.base), _ -> new ArrayList<>()).add(walk);
     }
-    var steps = new LinkedHashMap<Name, Map<Position, Position>>();
+    var steps = new LinkedHashMap<Name, Map<Position, List<Position>>>();
     for (var low : walks) {
       if (!low.adjustable) {
         continue;
@@ -77,12 +79,46 @@ final class WalkRules {
               && !low.endsAt(high)) {
             steps
                 .computeIfAbsent(low.road, _ -> new LinkedHashMap<>())
-                .putIfAbsent(low.base, high.base);
+                .computeIfAbsent(low.base, _ -> new ArrayList<>())
+                .add(high.base);
           }
         }
       }
     }
     return steps;
+  }
+
+  /// The extra layer takes one more cell above the written clearance. Check that cell even when it
+  /// lies beyond the original pin, without changing the clearance for the road itself.
+  static boolean room(Problem problem, Position base, long rise) {
+    if (problem == null) {
+      return true;
+    }
+    var at = new Position(base.x(), base.y() + rise, base.z());
+    if (at.y() > problem.bounds().max().y()) {
+      return false;
+    }
+
+    var world = problem.world();
+    int x = Math.toIntExact(at.x());
+    int y = Math.toIntExact(at.y());
+    int z = Math.toIntExact(at.z());
+    try {
+      var state = world.blockState(x, y, z);
+      if (RoadCheck.air(state)) {
+        return true;
+      }
+      var kind = NaturalGround.read(problem).kindOf(state);
+      if (kind == NaturalGround.Kind.VEGETATION) {
+        return true;
+      }
+      return (kind == NaturalGround.Kind.SOIL || kind == NaturalGround.Kind.ROCK)
+          && RoadCheck.waterLevel(state) == null
+          && !problem.namedBy(new Name("fits")).isEmpty()
+          && !world.hasBlockEntity(x, y, z);
+    } catch (IllegalStateException missing) {
+      return false;
+    }
   }
 
   /// Keep both deck heights so an end cannot hide a new crossing after a line moves.

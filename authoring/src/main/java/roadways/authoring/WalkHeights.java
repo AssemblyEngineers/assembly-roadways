@@ -1,6 +1,7 @@
 package roadways.authoring;
 
 import java.math.BigDecimal;
+import java.util.List;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.authoring.RoadCheck.WalkingSurface;
@@ -12,11 +13,10 @@ final class WalkHeights {
 
   /// A meeting step needs a full supporting top and a half-block entry. An unknown peer keeps the
   /// nominal reservation until it has supplied a surface.
-  static boolean canStep(Position base, Position toward, BlockState below, BlockState step) {
-    if (below == null) {
-      return true;
-    }
-    if (step == null
+  static boolean canStep(
+      Position base, List<Position> neighbors, BlockState below, BlockState step) {
+    if (below == null
+        || step == null
         || !RoadConnections.walkableBlock(below)
         || RoadMaterials.walkingHeight(below) != 16
         || below.block().endsWith("_stairs") && !below.property("half", "bottom").equals("top")) {
@@ -30,8 +30,18 @@ final class WalkHeights {
     }
     var top = new Position(base.x(), base.y() + 1, base.z());
     var stair = RoadCheck.walkingSurface(top, step, below);
-    var from = new Position(2 * base.x() - toward.x(), base.y(), 2 * base.z() - toward.z());
-    return lip(stair, from, -1) == top.y() * 32 + 16 && lip(stair, toward, -1) == top.y() * 32 + 32;
+    for (var toward : neighbors) {
+      var from = new Position(2 * base.x() - toward.x(), base.y(), 2 * base.z() - toward.z());
+      if (climbs(stair, from, toward, -1) || climbs(stair, from, toward, 1)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean climbs(WalkingSurface stair, Position from, Position toward, int half) {
+    long bottom = stair.at().y() * 32;
+    return lip(stair, from, half) == bottom + 16 && lip(stair, toward, half) == bottom + 32;
   }
 
   /// A player can step half a block. Keep the one-block tolerance used by the separate drive and

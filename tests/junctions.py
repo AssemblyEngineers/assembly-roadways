@@ -234,6 +234,28 @@ road_type raised {
         self.road([[40, 64, 12], [40, 64, 78]], 1, "raised", extra='kit = "kits/local.aekit"')
         return kit, plain
 
+    def test_junction_checks_the_finished_meeting_step(self):
+        registry = roads.terrain.registry()
+        registry["blocks"]["minecraft:white_carpet"] = registry["blocks"]["minecraft:air"]
+        self.registry, self.snapshot = roads.save_capture(self.site, registry, self.capture())
+        kit = self.site / "data/kits/local.aekit"
+        kit.parent.mkdir(parents=True)
+        plain = (roads.ROOT / "library/data/kits/plain.aekit").read_text()
+        kit.write_text(plain.replace("minecraft:bricks", "minecraft:white_carpet"))
+        (self.site / "custom.ae").write_text(
+            "road_type raised { strips = [{ name = run use = walk up = 1 paint = surface }] }\n")
+        self.road([[16, 65, 40], [78, 65, 40]], 1, "std_path", name="west")
+        self.road([[38, 65, 41], [38, 65, 78]], 1, "raised")
+        self.junction(["west"], corner=1, extra='kit = "kits/local.aekit"')
+        for name in ("west", "lane", "west"):
+            self.solve(name)
+        cells, _ = roads.handover(roads.solved_payload(self.site, "west", "detail"))
+        self.assertEqual(cells[38, 66, 40][2][0], "minecraft:polished_andesite_slab")
+        self.assertIn("cannot reach the junction in one step", self.solve_junction(stop=True))
+        kit.write_text(plain)
+        self.solve_junction()
+        self.plan()
+
     def test_junction_checks_an_accepted_peer_below_the_walk(self):
         kit, plain = self.raised_walk()
         self.solve()
