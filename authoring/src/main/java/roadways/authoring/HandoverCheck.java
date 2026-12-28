@@ -546,17 +546,23 @@ final class HandoverCheck {
       return true;
     }
     if (departing) {
-      return claims.apply(at) != null
-          || claims.apply(below) != null
-          || cells.containsKey(at)
-          || cells.containsKey(below)
-          || !upper.target().equals(captured(at))
-          || !adoptedBase(below, lower);
+      return !releasedCover(at, upper, below, lower);
     }
     return !heldClaim(at, upper)
         || !heldClaim(below, lower)
         || !vacantClear(at, upper)
         || !adoptedPlacement(below, lower);
+  }
+
+  /// A departing keeper must leave both layers to the successor without writing or claiming them.
+  private boolean releasedCover(
+      Position at, RoadMeeting.Witness upper, Position below, RoadMeeting.Witness lower) {
+    return claims.apply(at) == null
+        && claims.apply(below) == null
+        && !cells.containsKey(at)
+        && !cells.containsKey(below)
+        && upper.target().equals(captured(at))
+        && adoptedBase(below, lower);
   }
 
   /// Recheck the exact adopted block independently of the changed-cell list. A missing answer can
