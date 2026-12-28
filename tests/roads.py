@@ -1197,6 +1197,39 @@ section deck_5 {
                     self.assertIn("Restore the element and complete the handover first.",
                                   self.solve("east", stop=True))
 
+    def test_removing_a_fitted_bridge_and_its_last_road_restores_the_site(self):
+        """Keep the fit through both solves so the grade can return the original ground."""
+        original = self.capture()["chunks"]
+        self.bents_kit()
+        line = [[12, 72, 40], [48, 72, 40]]
+        bridge = self.site / "arch.ae"
+        grade = self.site / "grade.ae"
+        fit = ("earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,56] } }] "
+               "cut_slope = 1 fill_slope = 1 replant = none fits = [%s] }\n")
+        carries = 'bridge arch { carries = %s type = std_bents kit = "kits/bents.aekit" }\n'
+        names = ["west", "arch", "grade"]
+        self.road(line, name="west")
+        bridge.write_text(carries % "west")
+        grade.write_text(fit % "west, arch")
+        self.stale(names)
+        path = self.plan()
+        writes = [cell for cell in planned_cells(path) if cell["kind"] == "write"]
+        self.assertEqual({cell["owner"]["element"] for cell in writes}, set(names))
+        self.build(path)
+        self.stale(names)
+        self.settled(names, skipped_fills=["grade"])
+
+        self.road(line, name="west", extra="remove = yes")
+        bridge.write_text((carries % "west").replace("{", "{ remove = yes", 1))
+        self.stale(names)
+        path = self.plan()
+        changes = [cell for cell in planned_cells(path) if cell["kind"] != "confirm"]
+        self.assertEqual(len(changes), len({tuple(cell["at"]) for cell in changes}))
+        self.build(path)
+        self.stale(names)
+        self.settled(names)
+        self.assertEqual(self.capture()["chunks"], original)
+
     def test_a_fitted_bridge_keeps_its_supports_when_a_new_road_takes_the_deck(self):
         """Rebind the carrier before taking out its road. Keep the fit through the exchange."""
         self.bents_kit()
