@@ -6631,6 +6631,10 @@ class RoadCheckTest {
     stopped("Cannot verify", upper, "line");
     builders.put(upper, new Builder(west, false));
     passes();
+    builders.remove(below);
+    own = Set.of(below);
+    stopped("Cannot verify", upper, "line");
+    own = Set.of();
     builders.put(below, new Builder(new Name("other"), false));
     stopped("Cannot verify", upper, "line");
     builders.put(below, new Builder(west, false));
