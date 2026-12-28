@@ -468,6 +468,12 @@ class Roads(unittest.TestCase):
         self.check_player_replacement_after_plant_return("grass")
 
     def test_missing_soil_after_an_accepted_lamp_plant_return(self):
+        self.check_changed_soil_after_plant_return("air")
+
+    def test_changed_soil_after_an_accepted_lamp_plant_return(self):
+        self.check_changed_soil_after_plant_return("dirt")
+
+    def check_changed_soil_after_plant_return(self, replacement):
         self.release_lamp_over_plant()
         self.solve("lawn_lane")
         plant = (76, 67, 140)
@@ -477,7 +483,7 @@ class Roads(unittest.TestCase):
         self.assertNotIn(soil, ground_writes(before[-1]))
         capture = self.capture()
         self.assertEqual(read(capture, plant)["block"], "minecraft:air")
-        put(capture, soil, "air")
+        put(capture, soil, replacement)
         self.save(capture)
         self.assertIn("builder evidence", self.solve("lawn_lane", stop=True))
         self.assertEqual(before, self.payloads("lawn_lane"))
@@ -5398,6 +5404,22 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
 
     def test_narrow_climbing_street_does_not_float_grass_over_another_cut(self):
         original = self.cut_climbing_street()
+        self.repeat_soil_cut()
+        self.stale(["lane", "grade"])
+        self.check_owed_grass(original)
+        self.settled(["lane", "grade"])
+
+    def test_repeated_cut_rejects_a_changed_fitted_surface(self):
+        self.cut_climbing_street()
+        self.repeat_soil_cut()
+        before = self.payloads("lane")
+        current = self.capture()
+        put(current, (36, 64, 34), "dirt")
+        self.save(current)
+        self.assertIn("builder evidence", self.solve(stop=True))
+        self.assertEqual(self.payloads("lane"), before)
+
+    def repeat_soil_cut(self):
         plant = (36, 67, 34)
         soil = (36, 66, 34)
         current = self.capture()
@@ -5410,9 +5432,12 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertEqual(changes[soil]["kind"], "clear")
         self.assertEqual(changes[soil]["from"], read(current, soil))
         self.build(plan)
-        self.stale(["lane", "grade"])
-        self.check_owed_grass(original)
-        self.settled(["lane", "grade"])
+        cells, claims = handover(self.payloads("lane")[0])
+        self.assertEqual(cells[plant], (2, ("minecraft:air", {}), ("minecraft:grass", {})))
+        self.assertEqual(claims[plant], (1, ("minecraft:grass", {})))
+        self.assertNotIn(soil, cells)
+        self.assertNotIn(soil, claims)
+        self.assertNotIn(soil, ground_writes(self.payloads("lane")[-1]))
 
     def test_narrow_climbing_street_rejects_replaced_paving(self):
         _, old = self.narrow_climbing_street(stepped=False)

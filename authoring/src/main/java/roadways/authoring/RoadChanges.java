@@ -1168,27 +1168,68 @@ final class RoadChanges {
         });
   }
 
-  /// A fitted cut can leave both elevations empty after a paired return. A named fit alone cannot
-  /// explain the loss of soil whose return had already settled.
+  /// A fitted cut can leave both elevations empty after a paired return. Once the lower claim
+  /// settles, require the live fitted surface in this column to explain the missing soil.
   private boolean fittedCutVacancy(Position at, BlockState plant) {
     if (fits.isEmpty() || !AIR.equals(history.captured(at))) {
       return false;
     }
     var below = new Position(at.x(), at.y() - 1, at.z());
+    if (!AIR.equals(history.captured(below)) || writes.containsKey(below)) {
+      return false;
+    }
     var soil = history.plants().priorReturns().get(below);
     var lower = handover.witnesses().get(below);
-    if (soil == null
-        || lower == null
-        || !lower.retired()
-        || !soil.matchesSoil(lower, name, ground)
-        || !RoadMaterials.rootedPlant(ground, plant, soil.original())
-        || !AIR.equals(history.captured(below))
-        || writes.containsKey(below)) {
-      return false;
+    if (soil == null && lower == null) {
+      return repeatsFittedCut(at, below, plant);
     }
 
     var positions = List.of(at, below);
-    return problem.ownBlocks(positions).isEmpty() && problem.builders(positions).isEmpty();
+    return soil != null
+        && lower != null
+        && lower.retired()
+        && soil.matchesSoil(lower, name, ground)
+        && RoadMaterials.rootedPlant(ground, plant, soil.original())
+        && problem.ownBlocks(positions).isEmpty()
+        && problem.builders(positions).isEmpty();
+  }
+
+  /// A second cut can leave the plant owed after the soil return has dropped out of the detail. The
+  /// fit must have moved the saved support down through vacant, unclaimed soil.
+  private boolean repeatsFittedCut(Position at, Position below, BlockState plant) {
+    var support = history.savedSoil(below);
+    if (!RoadMaterials.rootedPlant(ground, plant, support)) {
+      return false;
+    }
+
+    var column = new ArrayList<Position>();
+    column.add(at);
+    for (long y = below.y(); y >= problem.bounds().min().y(); y--) {
+      var cell = new Position(at.x(), y, at.z());
+      var original = history.savedSoil(cell);
+      if (writes.containsKey(cell)
+          || handover.witnesses().containsKey(cell)
+          || ground.kindOf(original) != NaturalGround.Kind.SOIL) {
+        return false;
+      }
+      column.add(cell);
+      var current = history.captured(cell);
+      if (!AIR.equals(current)) {
+        return support.equals(current) && fittedSurface(column, cell, original);
+      }
+    }
+    return false;
+  }
+
+  /// Only the surface itself may have a builder, with the exact first block from the saved column.
+  private boolean fittedSurface(List<Position> column, Position surface, BlockState original) {
+    var builders = problem.builders(column);
+    var builder = builders.get(surface);
+    return builder != null
+        && builders.size() == 1
+        && fitted(builder)
+        && problem.ownBlocks(column).isEmpty()
+        && original.equals(problem.firstBlocks(List.of(surface)).get(surface));
   }
 
   /// Earthworks can park or release the original without proposing a write. A different block may
