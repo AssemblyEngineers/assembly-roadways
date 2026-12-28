@@ -810,7 +810,7 @@ final class RoadCheck {
               + ". Move "
               + builder.element().text()
               + " or adjust the line and strips to leave room."
-              + RoadFollowers.fixtureAdvice(problem, builder));
+              + RoadFollowers.clearanceAdvice(problem, at, builder));
       return;
     }
     if (gap) {
@@ -1183,7 +1183,7 @@ final class RoadCheck {
             "The road would change a block built by "
                 + builder.element().text()
                 + ". Move the line or narrow the road to leave it in place."
-                + RoadFollowers.fixtureAdvice(problem, builder));
+                + placementAdvice(at, builder));
         return;
       }
       if (builder == null && handover != null && handover.conflicts(at, before, own.contains(at))) {
@@ -1209,6 +1209,14 @@ final class RoadCheck {
         return;
       }
     }
+  }
+
+  /// The bridge sequence applies only to a road placement that meets a built block.
+  private String placementAdvice(Position at, Builder builder) {
+    if (!location.equals(LINE) || air(cells.get(at).state())) {
+      return "";
+    }
+    return RoadFollowers.placementAdvice(problem, at, builder);
   }
 
   /// A new claim over a released fill must sit inside the current road's fitted pin.

@@ -1107,6 +1107,9 @@ section deck_5 {
                         self.assertEqual(cells[x, 55, z][2][0], "minecraft:" + material)
 
     def test_bored_tunnel_claims_a_road_through_rock(self):
+        self.build_bored_lane()
+
+    def build_bored_lane(self):
         self.road([[20, 52, 40], [35, 52, 40]], 7, "std_lane")
         self.assertIn("through high ground at stations 0 to 15", self.solve())
         kit = self.site / "data/kits/bore.aekit"
@@ -1128,6 +1131,76 @@ section deck_5 {
         self.build(self.plan())
         self.assertIn("through high ground at stations 0 to 15", self.stale(["lane", "tube"])["lane"])
         self.settled(["lane", "tube"])
+
+    def blocked_contact(self, at, member):
+        """Check the addressed stop and that the refused solve offered no changes."""
+        event = run(self.ae, self.site, "solve", "lane", "--component", "roadways",
+                    "--solver", "road", *self.inputs, expect=1)[-1]
+        result = event["result"]
+        self.assertEqual(result["outcome"], "stopped")
+        self.assertIsNone(result["edit"])
+        self.assertFalse(result["files"])
+        stop, = result["report"]["stops"]
+        self.assertEqual(stop["subject"], {"element": "lane", "member": member})
+        self.assertEqual(stop["box"], {"min": list(at), "max": list(at)})
+        return stop["reason"]
+
+    def test_built_tunnel_blocks_a_move_and_a_wider_edge(self):
+        self.build_bored_lane()
+        self.road([[20, 52, 44], [35, 52, 44]])
+        reason = self.blocked_contact((20, 53, 44), "line")
+        self.assertIn("Road lane needs clear space at (20, 53, 44).", reason)
+        self.assertIn("The indexed builder tube carries lane.", reason)
+        self.assertIn("For a tunnel, restore the last built road design", reason)
+        self.assertIn("If tube is a fixtures element", reason)
+        self.assertIn("If tube is a bridge", reason)
+
+        self.road([[20, 52, 40], [35, 52, 40]], 9)
+        at = (20, 52, 36)
+        reason = self.blocked_contact(at, "detail")
+        self.assertIn("cannot replace minecraft:polished_andesite with minecraft:light_gray_concrete", reason)
+        self.assertIn("The indexed builder tube carries lane.", reason)
+        self.assertNotIn("keep box", reason)
+
+        guard = self.site / "protection.ae"
+        guard.write_text(f"protection obstruction {{ box = {{ min = {list(at)} max = {list(at)} }} "
+                         "allows = [tube] }\n")
+        self.assertEqual(self.blocked_contact(at, "detail"), "Site protection prevents the change here.")
+        guard.unlink()
+        capture = self.capture()
+        put(capture, at, "bricks")
+        self.save(capture)
+        self.assertEqual(self.blocked_contact(at, "detail"),
+                         "The planned change cannot replace minecraft:bricks with minecraft:light_gray_concrete.")
+
+    def test_built_bridge_blocks_a_lower_edge_but_allows_a_clear_move(self):
+        self.save(terrain.capture("river"))
+        self.bents_kit()
+        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        (self.site / "arch.ae").write_text(
+            'bridge arch { carries = lane type = std_bents in_water = yes kit = "kits/bents.aekit" }\n')
+        self.road([[12, 65, 40], [89, 65, 40]])
+        self.stale(["lane", "arch"])
+        self.build(self.plan())
+        self.stale(["lane", "arch"])
+        self.settled(["lane", "arch"])
+
+        self.road([[12, 64, 40], [89, 64, 40]])
+        reason = self.blocked_contact((12, 64, 37), "detail")
+        self.assertIn("cannot replace minecraft:stone_bricks with minecraft:light_gray_concrete", reason)
+        self.assertIn("The indexed builder arch carries lane.", reason)
+        self.assertIn("If arch is a bridge", reason)
+        self.assertIn("remove = yes on arch", reason)
+        self.assertIn("temporarily downgrading AE4173 on lane", reason)
+        self.assertIn("remove = no on arch", reason)
+        self.assertIn("Remove the downgrade after AE5470", reason)
+        self.assertNotIn("keep box", reason)
+
+        self.road([[12, 65, 44], [89, 65, 44]], 9)
+        self.stale(["lane", "arch"])
+        self.build(self.plan())
+        self.stale(["lane", "arch"])
+        self.settled(["lane", "arch"])
 
     def test_railings_on_a_rising_slant(self):
         line = [[12, 72, 12], [48, 75, 36]]

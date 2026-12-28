@@ -27,11 +27,52 @@ final class RoadFollowers {
         && before.equals(problem.firstBlocks(List.of(at)).get(at));
   }
 
-  /// A carries reference identifies the host but does not tell us the kind of structure.
-  static String fixtureAdvice(Problem problem, Builder builder) {
-    if (builder == null || !carries(problem, builder)) {
+  /// The index gives the builder and carries gives its host. Neither identifies its kind.
+  private static boolean canAdvise(Problem problem, Position at, Builder builder) {
+    return builder != null
+        && carries(problem, builder)
+        && problem.protections().stream().noneMatch(box -> JunctionOutline.inside(box, at));
+  }
+
+  /// A fixture can vacate the road's clearance before the line moves. A placement that would take a
+  /// built block has no such clearance remedy.
+  static String clearanceAdvice(Problem problem, Position at, Builder builder) {
+    if (!canAdvise(problem, at, builder)) {
       return "";
     }
+    return contact(problem, builder) + fixtureAdvice(builder);
+  }
+
+  static String placementAdvice(Problem problem, Position at, Builder builder) {
+    return canAdvise(problem, at, builder) ? contact(problem, builder) : "";
+  }
+
+  /// Require a check of the named element before taking any steps specific to a kind.
+  private static String contact(Problem problem, Builder builder) {
+    String owner = builder.element().text();
+    String road = problem.element().name().text();
+    return " The indexed builder "
+        + owner
+        + " carries "
+        + road
+        + ". Check its declaration. If "
+        + owner
+        + " is a bridge, keep the road unchanged and set remove = yes on "
+        + owner
+        + ". Check every uncovered span before temporarily downgrading AE4173 on "
+        + road
+        + ". Solve and build, then check for an empty repeat plan. Edit the road, solve and build."
+        + " Set remove = no on "
+        + owner
+        + ", solve and build again. Remove the downgrade after AE5470 and check the final plan."
+        + " For a tunnel, restore the last built road design and check the plan before retrying.";
+  }
+
+  static String supportAdvice(Problem problem, Position at, Builder builder) {
+    return canAdvise(problem, at, builder) ? fixtureAdvice(builder) : "";
+  }
+
+  private static String fixtureAdvice(Builder builder) {
     return " If "
         + builder.element().text()
         + " is a fixtures element, try a keep box over the fixtures. Solve and build, then remove"

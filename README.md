@@ -410,6 +410,41 @@ of width. Leave room for the railing on both outer edges above the strip and ste
 The railing opens at a joining road and along a shared edge. A tunnel uses railings
 only when its road type sets `tunnel_railings = yes`.
 
+### Removing a bridge before a road edit
+
+Try the road edit with the bridge in place first. If the road stops at a block
+whose indexed builder carries it, check the named element in the design. The
+index gives its name and the `carries` reference identifies the road. Check that
+the element is a bridge and that the proposed road still has room for its supports.
+
+1. Restore the last built road design. On the bridge alone, set `remove = yes`.
+   Solve stale elements and inspect the plan. AE4173 blocks the build while a
+   span is uncovered. Check each station range against the bridge being removed.
+2. If those are the only spans that will lose support, temporarily downgrade
+   AE4173 on that road. The downgrade covers every uncovered span on the road.
+   For the `river_road` example, use a separate design file.
+
+   ```ae
+   downgrade river_road {
+     code = "AE4173"
+     reason = "The crossing is out for a width and alignment change."
+   }
+   ```
+
+3. Check the plan again and apply the bridge removal. Capture the result, solve
+   stale elements and check that the repeat plan has no writes.
+4. Edit the road. Solve, inspect every uncovered span again and build. Capture
+   and check the repeat plan after each edit. For example, widen from 7 to 9
+   blocks, then move the line from z40 to z44.
+5. Set `remove = no` on the bridge. Solve and build, then capture and check the
+   repeat plan. When AE5470 reports the unused downgrade, remove its declaration.
+   Check that the final plan has no uncovered spans or writes.
+
+For a tunnel collision, restore the last built road design and check the plan.
+Taking out a tunnel can return rock over the road or leave the proposed line
+blocked by restored stone. Check the intended route on a separate copy of the
+site before changing the built road.
+
 A bridge with `carries` leaves the road's deck, steps, curbs and railings to the road.
 A bridge with its own `path` draws its deck from its kit. The shipped kits use a top slab
 for the curb on level runs and a full block (`curb_step`) on the high side of each step.

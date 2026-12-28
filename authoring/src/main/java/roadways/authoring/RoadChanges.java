@@ -15,6 +15,7 @@ import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
+import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.RoadDetail;
 import roadways.authoring.RoadDeck.Refusal;
@@ -106,7 +107,11 @@ final class RoadChanges {
     for (Position at : clears) {
       selected.noteRemoval(at);
     }
-    targets.forEach(selected::write);
+    try {
+      targets.forEach(selected::write);
+    } catch (earthworks.authoring.Refusal refusal) {
+      throw explainPlacement(refusal);
+    }
     var changes = selected.finish();
     for (var guard : changes.sourceGuards()) {
       Position at = guard.cell();
@@ -127,6 +132,32 @@ final class RoadChanges {
             at, "The " + kind + " would both write and restore " + Refusal.coordinates(at) + ".");
       }
     }
+  }
+
+  /// Keep the ground refusal intact unless a new placement met a live follower. A prior claim, a
+  /// changed predecessor or a protected cell still needs its own ground check.
+  private RuntimeException explainPlacement(earthworks.authoring.Refusal refusal) {
+    var failure = refusal.stopped().stops().getFirst();
+    var member = new StopSubject(name, RoadDetail.DETAIL);
+    var at = failure.box().min();
+    var target = targets.get(at);
+    if (!kind.equals("road")
+        || !member.equals(failure.subject().orElse(null))
+        || !failure.box().equals(new Box(at, at))
+        || target == null
+        || target.equals(AIR)
+        || previous.contains(at)
+        || full.fillAllows(history.captured(at).block())
+        || hasBlockEntity(at)) {
+      return refusal;
+    }
+
+    var builder = problem.builders(List.of(at)).get(at);
+    String advice = RoadFollowers.placementAdvice(problem, at, builder);
+    if (advice.isEmpty()) {
+      return refusal;
+    }
+    return new Refusal(member, at, failure.reason() + advice);
   }
 
   /// Include the occupied layers, the railing above a finished step and the requested clearance.
@@ -225,7 +256,7 @@ final class RoadChanges {
                 + " or the "
                 + kind
                 + "."
-                + RoadFollowers.fixtureAdvice(problem, builder));
+                + RoadFollowers.clearanceAdvice(problem, at, builder));
       }
       var witness = handover.witnesses().get(at);
       if (retainsUpperClear(at, witness) || keepsPlantAboveReturnedSoil(at, witness, current)) {
@@ -526,7 +557,7 @@ final class RoadChanges {
                   + " off this support and build before shortening the "
                   + kind
                   + "."
-                  + RoadFollowers.fixtureAdvice(problem, builder));
+                  + RoadFollowers.supportAdvice(problem, at, builder));
         }
         throw stop(
             at,
@@ -740,6 +771,10 @@ final class RoadChanges {
         if (canTake(at, write, builder, own)) {
           continue;
         }
+        String advice =
+            kind.equals("road") && write.action() == 0
+                ? RoadFollowers.placementAdvice(problem, at, builder)
+                : "";
         throw stop(
             at,
             (kind.equals("road") ? "Road " : "Junction ")
@@ -757,7 +792,7 @@ final class RoadChanges {
                 + ". Check its ground record or move the "
                 + kind
                 + "."
-                + RoadFollowers.fixtureAdvice(problem, builder));
+                + advice);
       }
       verifyUnclaimed(at, write, own.contains(at), !fits.isEmpty());
     }
