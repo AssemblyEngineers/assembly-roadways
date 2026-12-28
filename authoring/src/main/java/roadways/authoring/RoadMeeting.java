@@ -178,16 +178,21 @@ record RoadMeeting(
       return !retired
           && road.equals(writer)
           && (road.equals(successor) || handedOn && road.equals(keeper))
-          && successor != null
-          && transferredFrom != null
-          && !successor.equals(transferredFrom)
-          && !road.equals(transferredFrom)
-          && (observedBuilder == null || transferredFrom.equals(observedBuilder))
-          && target.equals(transferredState)
+          && matchesTransfer(road)
           && target.equals(witnessed)
           && applied == null
           && settled == null
           && dryPaving(target);
+    }
+
+    /// The original adoption keeps its builder, successor and exact state through later custody.
+    private boolean matchesTransfer(Name road) {
+      return successor != null
+          && transferredFrom != null
+          && !successor.equals(transferredFrom)
+          && !road.equals(transferredFrom)
+          && (observedBuilder == null || transferredFrom.equals(observedBuilder))
+          && target.equals(transferredState);
     }
 
     /// A departing writer can pass a vacant cover with its dry deck. The keeper may already have
