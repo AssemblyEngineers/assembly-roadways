@@ -17,6 +17,7 @@ import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.CoveredGround;
 import roadways.JunctionDetail;
 import roadways.authoring.GroundCatalog.Entry;
 import roadways.authoring.GroundCatalog.Transfer;
@@ -523,6 +524,12 @@ final class RoadHandover {
           || road.equals(entry.writer())
           || plans.contains(GroundWire.column(at))) {
         relevant.add(at);
+        if (road.equals(entry.keeper()) && CoveredGround.changesUnderCover(ground.original(at))) {
+          var above = CoveredGround.above(at);
+          if (catalog.entries.containsKey(above)) {
+            relevant.add(above);
+          }
+        }
       }
     });
     return relevant;
@@ -674,6 +681,23 @@ final class RoadHandover {
       return winner;
     }
     return entry.keeper();
+  }
+
+  /// Only a current, accepted peer can keep a returned original under its placement.
+  Name peerCover(Position at) {
+    var winner = coverage.get(at);
+    return winner != null && !winner.equals(road) && places(at) ? winner : null;
+  }
+
+  boolean holdsCover(Position at, Name winner) {
+    verifyParticipant(at, winner);
+    var entry = catalog.entries.get(at);
+    return entry != null
+        && entry.holding() == 0
+        && winner.equals(entry.writer())
+        && !followUp.contains(winner.text())
+        && catalog.lists(winner, at)
+        && !RoadCheck.air(entry.target());
   }
 
   boolean covered(Position at) {

@@ -40,6 +40,7 @@ final class RoadRecords {
     columns();
     cells();
     claims();
+    CoveredGround.verifyClaims(road.claims, cells, wire);
     slots();
   }
 
@@ -285,9 +286,6 @@ final class RoadRecords {
   private void checkClaim(Claim claim, Cell cell) throws LoweringRefusal {
     if ((cell.action() == 2) == (claim.holding() == 0)) {
       throw RoadWire.broken("claim holding");
-    }
-    if (claim.holding() == 1 && !claim.original().equals(cell.target())) {
-      throw RoadWire.broken("restored original");
     }
     if (claim.holding() == 3 && !AIR.equals(cell.target())) {
       throw RoadWire.broken("owed restoration");

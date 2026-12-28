@@ -27,6 +27,7 @@ import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.CoveredGround;
 import roadways.JunctionDetail;
 
 /// Checks a road's finished blocks against the design and the captured world before any proposal.
@@ -1017,7 +1018,23 @@ final class RoadCheck {
     var claim = claimAt(at);
     return claim != null
         && claim.holding() == Formation.Holding.GIVING_BACK
-        && claim.original().equals(cell.state());
+        && (claim.original().equals(cell.state())
+            || CoveredGround.temporary(claim.original(), cell.state())
+                && heldPlacement(
+                    cells.get(CoveredGround.above(at)), claimAt(CoveredGround.above(at))));
+  }
+
+  /// A held placement can cover soil even if the paint is a partial block.
+  static boolean heldPlacement(LoweredCell above, Formation.Claim claim) {
+    return above != null
+        && claim != null
+        && claim.holding() == Formation.Holding.HELD
+        && !claim.cleared()
+        && !claim.keptOpen()
+        && !claim.spill()
+        && above.part().isPresent()
+        && above.part().orElseThrow().role().spatialClass() != SpatialClass.EARTH
+        && !RoadCheck.air(above.state());
   }
 
   /// Check ordinary road pins as well as custody on both sides of a junction handover.

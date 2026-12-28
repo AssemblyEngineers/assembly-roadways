@@ -163,6 +163,12 @@ steps and railings. A railing occupies one layer above the finished strip and st
 Its body role is distinct from the surface and edge roles. Clear uses `clear` and
 targets air. Restore uses `restore` and requires a keeper claim at the same x, z and y.
 A giving-back claim restores the exact original state, including its properties.
+When a road or junction would restore grass or mycelium directly under its own
+held placement, write plain dirt with the same guard and keep the exact original
+in the claim. The placement one block above must have a held claim and a local
+placement cell. A clear, a restoration or an open or spilling cell cannot serve
+as the cover. This applies to partial placements too. Leave existing ground alone
+where there was no restoration. When the cell opens, restore the saved original.
 An owed claim restores `minecraft:air` with no properties. Either claim may remain
 without a write while the return is deferred. Include the guarded write even
 when the capture already holds its target. An omitted column contributes no deck writes.
@@ -410,7 +416,8 @@ explicit property to match. The lowerer gives the Engine the kit role as written
 so the registry supplies omitted defaults. A clear uses `clear` and targets air.
 A restoration
 uses `restore` and requires a keeper claim at that exact position. A giving-back
-claim restores the original. An owed claim restores air. Either claim can
+claim restores the original or temporarily returns dirt under a held placement
+as described in the road cell rules. An owed claim restores air. Either claim can
 remain without a write while the return is deferred. Vegetation clears and
 restorations may lie outside the outline. A removal can retain clears,
 restorations and giving-back or owed claims. A claim at a placement or clear
@@ -595,6 +602,15 @@ are authoritative. A catalog record indexes a saved write, including a waiting o
 Holding 0 has a last writer and its latest accepted complete target. The last writer
 can have withdrawn. In that case keep its name and last target until the keeper settles
 the cell. Holding 1 or 3 has no writer and gives the restoration target or air.
+For a covered return, the AERG and AEGS targets both name dirt. The AEGS run
+and the giving-back claim still name the original grass or mycelium. Keep the
+same predecessor as the guarded restoration. An earlier return that still shows
+grass under its placement keeps its original record without a new write.
+When a peer takes over the placement, keep an already settled dirt return
+without a local write. The target and witness are both plain dirt. The keeper
+retains the original claim until it can restore it, including when the peer
+leaves first. A new dirt write still requires the local placement and held
+claim above it.
 Holding 4 means dormant, with no current claim or writer. It retains the keeper and
 the saved target. This code belongs only to AERG. Never write it into a formation
 or AERD claim. The anchor is always

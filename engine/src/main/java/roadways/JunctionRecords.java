@@ -16,6 +16,7 @@ import urban_infrastructure.Solved;
 final class JunctionRecords {
   private static final BlockState AIR = new BlockState("minecraft:air", Map.of());
   private final TreeMap<Position, Column> columns = new TreeMap<Position, Column>();
+  private final TreeMap<Position, Cell> cells = new TreeMap<Position, Cell>();
   private final TreeMap<Position, Cell> extras = new TreeMap<Position, Cell>();
   private final RoadWire wire;
   private final JunctionDetail detail;
@@ -29,6 +30,7 @@ final class JunctionRecords {
     columns();
     cells();
     claims();
+    CoveredGround.verifyClaims(detail.claims, cells, wire);
     if (detail.version == 2) {
       fittings();
     }
@@ -93,6 +95,7 @@ final class JunctionRecords {
       var keys = new ArrayList<String>();
       var cell = new Cell(at, action, role, wire.state(), wire.state(keys));
       checkAction(cell);
+      cells.put(at, cell);
       if (action == 0) {
         if (keys.size() > 0) {
           detail.properties.put(at, keys);
@@ -242,9 +245,6 @@ final class JunctionRecords {
   private void checkClaim(Claim claim, Cell cell) throws LoweringRefusal {
     if ((cell.action() == 2) == (claim.holding() == 0)) {
       throw wire.invalid("claim holding");
-    }
-    if (claim.holding() == 1 && !claim.original().equals(cell.target())) {
-      throw wire.invalid("restored original");
     }
     if (claim.holding() == 3 && !cell.target().block().equals("minecraft:air")) {
       throw wire.invalid("owed restoration");

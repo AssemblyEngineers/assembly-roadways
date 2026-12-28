@@ -529,6 +529,11 @@ the solve stops before clearing the sapling. Move the line to keep its support.
 The road can still hold and return ordinary flowers and flowering azalea above
 the paving.
 
+When a raised road gives back grass or mycelium directly under a held placement,
+it lays dirt there and keeps the original in its ground record. The first solve
+that exposes the cell restores the original. Ground already standing there stays
+in place. Kit paint, including grass under a fixture, keeps its specified block.
+
 When the deck replaces grass marked `snowy=true`, the road keeps the grass and
 the snow above it together. It records the exact layer count from 1 through 8.
 A path or curb clears the snow above the paving. A raised sidewalk can occupy

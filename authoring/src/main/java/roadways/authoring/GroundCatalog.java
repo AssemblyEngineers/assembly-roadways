@@ -15,6 +15,7 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.CoveredGround;
 import roadways.JunctionDetail;
 import roadways.RoadDetail;
 import roadways.authoring.GroundWire.Reader;
@@ -473,10 +474,12 @@ final class GroundCatalog {
     return old == null ? entries.get(at) : old.entry;
   }
 
-  private static void checkTarget(GroundFile ground, Position at, Entry entry) {
+  private void checkTarget(GroundFile ground, Position at, Entry entry) {
     if (entry.holding == 1) {
       require(
-          ground.original(at).equals(entry.target) || AIR.equals(entry.target),
+          ground.original(at).equals(entry.target)
+              || AIR.equals(entry.target)
+              || coveredReturn(ground, at, entry),
           "invalid restoration at " + at);
     }
     if (entry.holding == 3) {
@@ -484,6 +487,23 @@ final class GroundCatalog {
           AIR.equals(entry.target) && AIR.equals(ground.write(at).applied()),
           "missing debt at " + at);
     }
+  }
+
+  /// A deferred return can outlive the peer's placement. Its exact dirt witness proves the keeper
+  /// already saw the target, while the detail readers still require cover for a write.
+  private boolean coveredReturn(GroundFile ground, Position at, Entry entry) {
+    if (!CoveredGround.temporary(ground.original(at), entry.target)) {
+      return false;
+    }
+    var saved = ground.write(at);
+    if (saved.witness().equals(entry.target) && saved.applied() == null) {
+      return true;
+    }
+    var above = entries.get(CoveredGround.above(at));
+    return above != null
+        && above.holding == 0
+        && above.writer != null
+        && !RoadCheck.air(above.target);
   }
 
   /// Verify the anchor and the actual target separately. Either kind can supply the anchor.

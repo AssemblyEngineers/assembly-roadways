@@ -14,6 +14,7 @@ import java.util.TreeMap;
 import java.util.function.BiConsumer;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.CoveredGround;
 import roadways.authoring.GroundWire.Reader;
 import roadways.authoring.GroundWire.Writer;
 
@@ -215,6 +216,19 @@ final class GroundFile {
   Write write(Position at) {
     var column = columns.get(column(at));
     return column == null ? null : column.writes.get(Math.toIntExact(at.y()));
+  }
+
+  /// Keep the exact ground and witness, changing only the target of a covered restoration.
+  void cover(Position at) {
+    var old = write(at);
+    require(
+        old.target().equals(original(at)) && CoveredGround.changesUnderCover(old.target()),
+        "invalid covered restoration at " + at);
+    var dirt = new BlockState("minecraft:dirt", Map.of());
+    columns
+        .get(column(at))
+        .writes
+        .put(Math.toIntExact(at.y()), new Write(dirt, old.witness(), null));
   }
 
   /// Recover a verified earlier clear in the working view using the unchanged original run.

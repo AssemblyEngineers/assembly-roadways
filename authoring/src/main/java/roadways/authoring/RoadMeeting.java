@@ -8,6 +8,7 @@ import java.util.function.Function;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.CoveredGround;
 
 /// The target's finished column records and the bare deck positions of participating peers.
 /// Positions are at deck height before any strip raises. Peer entries carry no ownership decisions.
@@ -307,6 +308,20 @@ record RoadMeeting(
           && RoadMaterials.bearsLane(lower.witnessed())
           && RoadCheck.waterLevel(lower.witnessed()) == null
           && RoadMaterials.rootedPlant(ground, original, lower.original());
+    }
+
+    /// An older plan recorded grass. Its dirt can lack a live owner, but the exact accepted
+    /// placement above must still carry the keeper's receipt.
+    boolean coveredSoilBy(Name road, BlockState before, Witness above, BlockState standing) {
+      return road.equals(keeper)
+          && writer == null
+          && target.equals(before)
+          && CoveredGround.temporary(original, target)
+          && direct()
+          && above != null
+          && road.equals(above.writer())
+          && above.target().equals(standing)
+          && !RoadCheck.air(standing);
     }
 
     boolean restoredBy(Name road) {

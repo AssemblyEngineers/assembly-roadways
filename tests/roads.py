@@ -539,6 +539,109 @@ class Roads(unittest.TestCase):
     def guide_street(self, start=44, end=86, z=145):
         self.road([[start, 66, z], [end, 66, z]], 13, "std_street", name="high_street")
 
+    def test_covered_soil_returns_when_a_raised_street_leaves(self):
+        self.guide_ground()
+        original = self.capture()
+        name = "high_street"
+        grass = ("minecraft:grass_block", {"snowy": "false"})
+        dirt = ("minecraft:dirt", {})
+        soil = {(x, 66, z) for x in range(44, 87) for z in range(139, 152)}
+        for y in (66, 67, 66, 67, None):
+            if y is None:
+                self.road([], name=name, extra="remove = yes")
+            else:
+                self.road([[44, y, 145], [86, y, 145]], 13, "std_street", name=name)
+            self.stale([name])
+            plan = self.plan()
+            changes = {tuple(cell["at"]): cell for cell in planned_cells(plan)
+                       if cell["kind"] != "confirm"}
+            detail, _, _, _, store = self.payloads(name)
+            cells, claims = handover(detail, allow_removed=True)
+            saved = ground_writes(store)
+            if y == 67:
+                self.assertEqual(soil, {at for at, cell in changes.items()
+                                        if cell["owner"]["role"] == "roadways:ground"})
+                for at in soil:
+                    self.assertEqual((1, grass), claims[at])
+                    self.assertEqual((2, dirt), (cells[at][0], cells[at][2]))
+                    self.assertEqual("minecraft:dirt", changes[at]["to"]["block"])
+                    self.assertEqual(read(original, at), saved[at][0])
+                    self.assertEqual(changes[at]["to"], saved[at][1])
+                    self.assertEqual(changes[at]["from"], saved[at][2])
+                self.assertEqual(172, sum((x, y + 1, z) not in changes for x, y, z in soil))
+            elif y is None:
+                self.assertEqual(soil, {at for at, cell in changes.items()
+                                        if cell.get("to", {}).get("block") == grass[0]})
+            else:
+                self.assertTrue(all(claims[at] == (0, grass) for at in soil))
+            self.build(plan)
+            self.stale([name])
+            self.settled([name])
+        self.assertEqual(original["chunks"], self.capture()["chunks"])
+
+    def test_a_peer_keeps_the_covered_return_until_it_leaves(self):
+        self.guide_ground()
+        original = self.capture()
+        for y in (66, 67):
+            self.road([[44, y, 145], [86, y, 145]], 13, "std_street", name="high_street")
+            self.stale(["high_street"])
+            self.build(self.plan())
+            self.stale(["high_street"])
+            self.settled(["high_street"])
+
+        self.road([], name="high_street", extra="remove = yes")
+        self.road([[44, 67, 145], [86, 67, 145]], 13, "std_street", name="second")
+        self.solve("second")
+        self.solve("high_street")
+        cells, claims = handover(self.payloads("high_street")[0], allow_removed=True)
+        second, held = handover(self.payloads("second")[0])
+        self.assertEqual((1, ("minecraft:grass_block", {"snowy": "false"})), claims[44, 66, 145])
+        self.assertNotIn((44, 66, 145), cells)
+        self.assertEqual(0, held[44, 67, 145][0])
+        self.assertEqual(0, second[44, 67, 145][0])
+        self.settled(["high_street", "second"])
+
+        self.road([], name="second", extra="remove = yes")
+        self.solve("second")
+        self.solve("high_street")
+        self.build(self.plan())
+        self.assertEqual(original["chunks"], self.capture()["chunks"])
+        self.solve("high_street")
+        self.solve("second")
+        self.settled(["high_street", "second"])
+
+    def test_held_slab_covers_soil_but_untouched_grass_stays(self):
+        self.guide_ground()
+        self.guide_street()
+        name = "high_street"
+        self.stale([name])
+        self.build(self.plan())
+        kit = self.site / "data/kits/partial.aekit"
+        kit.parent.mkdir(parents=True, exist_ok=True)
+        plain = (ROOT / "library/data/kits/plain.aekit").read_text()
+        kit.write_text(plain.replace("minecraft:gray_concrete",
+                                     "minecraft:polished_andesite_slab[type=bottom]"))
+        self.road([[44, 67, 145], [87, 67, 145]], 13, "std_street", name=name,
+                  extra='kit = "kits/partial.aekit"')
+        self.stale([name])
+        cells, claims = handover(self.payloads(name)[0])
+        plan = self.plan()
+        changes = {tuple(cell["at"]): cell for cell in planned_cells(plan)
+                   if cell["kind"] != "confirm"}
+        slabs = [at for at, cell in changes.items()
+                 if cell.get("to", {}).get("block") == "minecraft:polished_andesite_slab"]
+        self.assertTrue(slabs)
+        for x, y, z in slabs:
+            self.assertEqual(0, claims[x, y, z][0])
+            if x == 87:
+                self.assertNotIn((x, y - 1, z), cells)
+                self.assertNotIn((x, y - 1, z), changes)
+            else:
+                self.assertEqual("minecraft:dirt", changes[x, y - 1, z]["to"]["block"])
+        self.build(plan)
+        self.stale([name])
+        self.settled([name])
+
     def test_lamps_on_a_street(self):
         self.guide_street()
         self.check_lamps("high_street", "street_lamps", 5, (44, 68, 140))

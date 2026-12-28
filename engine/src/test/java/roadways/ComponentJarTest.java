@@ -48,6 +48,7 @@ class ComponentJarTest {
 
       assertEquals(
           List.of(
+              "roadways/CoveredGround.class",
               "roadways/Declarations.class",
               "roadways/Engine.class",
               "roadways/Interchange.class",

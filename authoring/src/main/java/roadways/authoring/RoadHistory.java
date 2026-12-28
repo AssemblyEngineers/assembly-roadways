@@ -30,6 +30,7 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.CoveredGround;
 import roadways.JunctionDetail;
 import roadways.RoadDetail;
 import roadways.authoring.GroundCatalog.Entry;
@@ -77,6 +78,7 @@ final class RoadHistory {
   private final Map<Position, RoadEvidence.Restoration> restorations;
   private final Map<Position, RoadMeeting.Witness> releasedSoil = new TreeMap<>(GroundWire.ORDER);
   private final Map<Position, String> unclaimedClears = new TreeMap<>(GroundWire.ORDER);
+  private final Set<Position> coveredReturns = new TreeSet<>(GroundWire.ORDER);
   private final Set<Position> selection = new TreeSet<>(GroundWire.ORDER);
   private final Set<Position> writes = new TreeSet<>(GroundWire.ORDER);
   private final Map<Position, Integer> holdings = new TreeMap<>(GroundWire.ORDER);
@@ -141,8 +143,7 @@ final class RoadHistory {
     restorations = plants.withdrawn() ? plants.priorReturns() : Map.of();
     checkPeers();
     ground = releaseCompletedReturns(accepted);
-    boolean recovered = prior != null && !junction && recoverClears(prior);
-    if (ground != accepted || recovered) {
+    if (recoverGround(accepted, prior)) {
       bytes = Optional.of(ground.encode(catalog.anchor));
     }
     catalog.members.forEach((name, member) -> {
@@ -175,6 +176,48 @@ final class RoadHistory {
       }
     });
     return result;
+  }
+
+  /// Reopen the working view only if it differs from the accepted files.
+  private boolean recoverGround(GroundFile accepted, SavedParticipant prior) {
+    boolean recovered = prior != null && !junction && recoverClears(prior);
+    boolean turned = recoverTurnedSoil();
+    return ground != accepted || recovered || turned;
+  }
+
+  /// Older solves named the grass itself. Accept dirt only where the exact accepted placement above
+  /// still stands and belongs to this participant. Keep the original guard for an edit that has yet
+  /// to land.
+  private boolean recoverTurnedSoil() {
+    if (ground == null) {
+      return false;
+    }
+    var candidates = new TreeSet<Position>(GroundWire.ORDER);
+    catalog.entries.forEach((at, entry) -> {
+      if (entry.holding() == 1
+          && road.name().equals(entry.keeper())
+          && entry.target().equals(ground.original(at))
+          && CoveredGround.changesUnderCover(entry.target())
+          && CoveredGround.temporary(entry.target(), captured(at))) {
+        candidates.add(CoveredGround.above(at));
+      }
+    });
+    if (candidates.isEmpty()) {
+      return false;
+    }
+    boolean recovered = false;
+    for (var above : problem.ownBlocks(List.copyOf(candidates))) {
+      var placement = catalog.entries.get(above);
+      if (placement != null
+          && placement.holding() == 0
+          && road.name().equals(placement.writer())
+          && placement.target().equals(captured(above))
+          && !RoadCheck.air(placement.target())) {
+        ground.cover(new Position(above.x(), above.y() - 1, above.z()));
+        recovered = true;
+      }
+    }
+    return recovered;
   }
 
   /// A completed return is private evidence, not a standing clear. Drop it before opening the
@@ -711,7 +754,14 @@ final class RoadHistory {
     require(selected != null && temporary == null, "cannot retry a claimed selection");
     selected = null;
     selection.clear();
+    coveredReturns.clear();
     writes.clear();
+  }
+
+  /// Keep the original in the claim and record what the covered cell will actually hold.
+  BlockState cover(Position at) {
+    coveredReturns.add(at);
+    return new BlockState("minecraft:dirt", Map.of());
   }
 
   /// Read the public claim runs and check them against the temporary encoding. An encoded write
@@ -749,6 +799,7 @@ final class RoadHistory {
     for (var at : writes) {
       require(Integer.valueOf(0).equals(holdings.get(at)), "missing held claim at " + at);
     }
+    coveredReturns.forEach(proposed::cover);
     deferReleases(proposed);
     proposal = ground == null ? proposed : ground.merge(selection, proposed);
     firstBlocks.forEach((at, first) -> {
@@ -770,6 +821,9 @@ final class RoadHistory {
       if (proposed.write(at) != null) {
         return false;
       }
+      if (retainsCoveredGrass(at, proposed)) {
+        return true;
+      }
       boolean needed = catalog.neededByOther(at, road.name());
       if (!needed && !retainsReturnedPlant(at)) {
         return false;
@@ -782,6 +836,26 @@ final class RoadHistory {
       }
       return true;
     });
+  }
+
+  /// An older solve returned grass instead of dirt. While it still shows grass, keep the exact
+  /// accepted record and publish its claim without adding a write. If it turns later, the original
+  /// remains available to the keeper.
+  private boolean retainsCoveredGrass(Position at, GroundFile proposed) {
+    var prior = catalog.entries.get(at);
+    if (prior == null
+        || prior.holding() != 1
+        || !road.name().equals(prior.keeper())
+        || !CoveredGround.changesUnderCover(prior.target())
+        || !prior.target().equals(ground.original(at))
+        || !prior.target().equals(captured(at))) {
+      return false;
+    }
+    var above = CoveredGround.above(at);
+    var cover = proposed.write(above);
+    return cover != null
+        && Integer.valueOf(0).equals(holdings.get(above))
+        && !RoadCheck.air(cover.target());
   }
 
   /// The fitted earthwork restored an owed plant after the road moved. Earthworks now releases its
@@ -965,6 +1039,7 @@ final class RoadHistory {
       // Only the 32-byte anchor digest and the checksum change between the two encodings.
       require(body(temporary).equals(body(encoded)), "selection changed after claiming it");
 
+      coveredReturns.forEach(fresh::cover);
       var bytes = ground == null && firstBlocks.isEmpty() ? encoded : proposal.encode(detail);
       catalog.replace(detail, accepted, ownType(), stations);
       var digest = RoadFiles.digest(detail);

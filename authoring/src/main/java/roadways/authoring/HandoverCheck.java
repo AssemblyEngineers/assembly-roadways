@@ -17,6 +17,7 @@ import org.assemblyengine.extension.api.SpatialClass;
 import org.assemblyengine.extension.api.lowering.Firmness;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.CoveredGround;
 
 /// Cross-check one road's finished blocks against verified history and the current election.
 /// History identifies the old participants. Only the Engine can identify a live builder.
@@ -545,8 +546,16 @@ final class HandoverCheck {
           || claim.holding() == Formation.Holding.GIVING_BACK && RoadCheck.air(witness.original());
     }
     return claim.holding() == Formation.Holding.GIVING_BACK
-        && cell.state().equals(witness.original())
+        && restoredState(at, witness.original(), cell.state())
         && yieldingRestoration(cell);
+  }
+
+  /// The placement directly above can keep a covered original under dirt for this solve.
+  private boolean restoredState(Position at, BlockState original, BlockState target) {
+    var above = CoveredGround.above(at);
+    return target.equals(original)
+        || CoveredGround.temporary(original, target)
+            && RoadCheck.heldPlacement(cells.get(above), claims.apply(above));
   }
 
   private static boolean yieldingRestoration(LoweredCell cell) {
@@ -1023,6 +1032,13 @@ final class HandoverCheck {
         return own || partner == null || !takingRaisedPair(above, partner);
       }
       return own || !coversUpperClear(at, before, witness);
+    }
+    if (!own && CoveredGround.temporary(witness.original(), before)) {
+      var above = CoveredGround.above(at);
+      if (problem.ownBlocks(List.of(above)).contains(above)
+          && witness.coveredSoilBy(road, before, witnesses.get(above), captured(above))) {
+        return false;
+      }
     }
     if (own) {
       return !matches(witness, before) && !settled(witness, before, road);

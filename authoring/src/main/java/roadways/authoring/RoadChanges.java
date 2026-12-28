@@ -17,6 +17,7 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.CoveredGround;
 import roadways.RoadDetail;
 import roadways.authoring.RoadDeck.Refusal;
 import roadways.authoring.RoadWriter.Write;
@@ -126,8 +127,16 @@ final class RoadChanges {
     }
     for (var restore : changes.restorations()) {
       var at = restore.cell();
-      if (writes.put(at, new Write(2, "restore", restore.predecessor(), restore.original()))
-          != null) {
+      var target = restore.original();
+      var above = targets.get(CoveredGround.above(at));
+      if (CoveredGround.changesUnderCover(target)) {
+        if (above != null && !RoadCheck.air(above)) {
+          target = history.cover(at);
+        } else if (keepsPeerCover(at, target, restore.predecessor())) {
+          continue;
+        }
+      }
+      if (writes.put(at, new Write(2, "restore", restore.predecessor(), target)) != null) {
         throw stop(
             at, "The " + kind + " would both write and restore " + Refusal.coordinates(at) + ".");
       }
@@ -158,6 +167,32 @@ final class RoadChanges {
       return refusal;
     }
     return new Refusal(member, at, failure.reason() + advice);
+  }
+
+  /// A peer's accepted placement can retain dirt already in place. Only the local deck can
+  /// authorize a new dirt write in this detail.
+  private boolean keepsPeerCover(Position at, BlockState original, BlockState before) {
+    var above = CoveredGround.above(at);
+    var peer = handover.peerCover(above);
+    if (peer == null) {
+      return false;
+    }
+    if (!handover.holdsCover(above, peer)) {
+      throw stop(at, "Solve " + peer.text() + " first to check the placement above this ground.");
+    }
+    var prior = handover.witnesses().get(at);
+    if (prior == null
+        || !prior.target().equals(before)
+        || !CoveredGround.temporary(original, before)) {
+      throw stop(
+          at,
+          "The ground under "
+              + peer.text()
+              + " needs a return before its placement. "
+              + "Move the covering road away, solve and build the return, then bring the road back.");
+    }
+    history.cover(at);
+    return true;
   }
 
   /// Include the occupied layers, the railing above a finished step and the requested clearance.
@@ -1175,15 +1210,26 @@ final class RoadChanges {
     if (clearedByKeeper(at, write, witness)) {
       return;
     }
-    if (!own && repeatsPlantReturn(at, write, witness)) {
-      return;
-    }
-    if (!own && fitted && reclaimsReturnedSoil(at, write, witness)) {
+    if (!own && acceptsReturn(at, write, witness, fitted)) {
       return;
     }
     if (!full.fillAllows(before.block()) || witness != null && !witness.original().equals(before)) {
       throw missingBuilder(at, before);
     }
+  }
+
+  /// An old grass receipt can have lost its owner when the game turned it into dirt.
+  private boolean acceptsReturn(
+      Position at, Write write, RoadMeeting.Witness witness, boolean fitted) {
+    var before = write.predecessor();
+    if (witness != null && CoveredGround.temporary(witness.original(), before)) {
+      var above = CoveredGround.above(at);
+      return built.contains(above)
+          && witness.coveredSoilBy(
+              name, before, handover.witnesses().get(above), history.captured(above));
+    }
+    return repeatsPlantReturn(at, write, witness)
+        || fitted && reclaimsReturnedSoil(at, write, witness);
   }
 
   /// A fixture can hide a return before or after the keeper accepts its giving-back claim. After
