@@ -236,10 +236,21 @@ record RoadMeeting(
 
     /// A pending placement must still belong to its keeper and carry its own exact guard.
     boolean pendingPavingBy(Name road, BlockState guard) {
+      return observedBuilder == null && guardedPavingBy(road, guard);
+    }
+
+    /// After a repaint, the former builder's observation describes only the old predecessor. The
+    /// caller must still prove the new placement with the keeper's live index answer.
+    boolean guardedPavingBy(Name road, BlockState guard) {
       return !retired
           && road.equals(keeper)
           && road.equals(writer)
-          && direct()
+          && applied == null
+          && settled == null
+          && transferredFrom == null
+          && successor == null
+          && transferredState == null
+          && (observedBuilder == null || !road.equals(observedBuilder) && !target.equals(witnessed))
           && dryPaving(target)
           && witnessed.equals(guard);
     }

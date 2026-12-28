@@ -6581,6 +6581,37 @@ class RoadCheckTest {
   }
 
   @Test
+  void aFormerLowerBuilderCanOnlyDescribeThePredecessorOfAnInstalledRaise() {
+    var upper = pendingRaise();
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            targetName,
+            targetName,
+            block("grass_block"),
+            PAVING.content(),
+            WALL,
+            null,
+            null,
+            null,
+            null,
+            false,
+            new Name("lane")));
+    stopped("Cannot verify", upper, "line");
+    capture.put(upper, PAVING.content());
+    capture.put(MIDDLE, PAVING.content());
+    own = Set.of(upper, MIDDLE);
+    passes();
+    own = Set.of(upper);
+    builders.put(MIDDLE, new Builder(new Name("lane"), false));
+    stopped("Cannot verify", upper, "line");
+    builders.clear();
+    own = Set.of(upper, MIDDLE);
+    plants = new RoadEvidence.PlantHistory(false, Map.of(), Map.of(), Map.of(upper, AIR));
+    stopped("Cannot verify", upper, "line");
+  }
+
+  @Test
   void matchingPaintNeedsBothIndexedPlacementsAfterARaise() {
     var upper = pendingRaise();
     capture.put(upper, PAVING.content());

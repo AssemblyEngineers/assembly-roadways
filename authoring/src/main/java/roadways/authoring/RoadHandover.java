@@ -268,8 +268,8 @@ final class RoadHandover {
     return rooms;
   }
 
-  /// A held clear belongs to the continuing lower placement. Stateful covers must still match the
-  /// original soil and the same writer's dry deck.
+  /// Check a pending raise before passing ordinary single-plant clears. Both grass and petals need
+  /// the same held soil and dry deck when the keeper returns to the lower placement.
   private void retainPlantClears(
       Set<Position> relevant, RoadHistory history, Map<Name, Set<Position>> rooms) {
     for (var at : relevant) {
@@ -283,14 +283,14 @@ final class RoadHandover {
       if (winner == null) {
         continue;
       }
+      if (retainsCover(at, entry, winner, history)) {
+        coverage.putIfAbsent(at, winner);
+        continue;
+      }
       if (RoadMaterials.simplePlant(original)) {
         if (passing(entry)) {
           coverage.putIfAbsent(at, winner);
         }
-        continue;
-      }
-      if (retainsCover(at, entry, winner, history)) {
-        coverage.putIfAbsent(at, winner);
         continue;
       }
       if (original.property("half", "").equals("lower") && passing(entry)) {

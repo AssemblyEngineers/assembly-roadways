@@ -3932,16 +3932,36 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
     def test_cancel_pending_sidewalk_over_petals(self):
         self.cancel_pending_sidewalk(petals=True)
 
-    def cancel_pending_sidewalk(self, petals):
+    def test_cancel_pending_sidewalk_over_grass_needs_the_indexed_lane(self):
+        self.prepare_sidewalk_cancellation(petals=False)
+        pending = self.payloads("lane")
+        (self.site / "index").rename(self.site / "unavailable")
+        (self.site / "receipts").rename(self.site / "old_receipts")
+        self.assertIn("builder evidence", self.solve(stop=True))
+        self.assertEqual(self.payloads("lane"), pending)
+
+    def test_cancel_pending_sidewalk_refuses_replanted_grass(self):
+        self.prepare_sidewalk_cancellation(petals=False)
+        pending = self.payloads("lane")
+        edited = self.capture()
+        put(edited, (36, 65, 35), "short_grass")
+        self.save(edited)
+        self.solve(stop=True)
+        self.assertEqual(self.payloads("lane"), pending)
+
+    def prepare_sidewalk_cancellation(self, petals):
         original = self.lane_over_plant(petals)
-        plant, soil = (36, 65, 35), (36, 64, 35)
         lane = handover(self.payloads("lane")[0])
         self.road([[16, 64, 40], [44, 64, 40]], 13, "std_street")
         self.solve()
-        if petals:
-            self.solve()
-        pending = self.payloads("lane")
+        self.solve()
         self.road([[16, 64, 40], [44, 64, 40]], 13)
+        return original, lane
+
+    def cancel_pending_sidewalk(self, petals):
+        original, lane = self.prepare_sidewalk_cancellation(petals)
+        plant, soil = (36, 65, 35), (36, 64, 35)
+        pending = self.payloads("lane")
         snapshot = self.snapshot
         edited = self.capture()
         if petals:

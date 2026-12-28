@@ -126,7 +126,7 @@ final class RoadEvidence {
             && !placementGuards.containsKey(below)
             && upper.pendingPavingBy(road, placementGuards.get(at));
       }
-      return pendingRaise(road, at, upper, below, lower, ground);
+      return guardedRaise(road, at, upper, below, lower, ground);
     }
 
     /// Match both accepted guards to their ground witnesses. The caller must still check the new
@@ -138,11 +138,23 @@ final class RoadEvidence {
         Position below,
         RoadMeeting.Witness lower,
         NaturalGround ground) {
+      return guardedRaise(road, at, upper, below, lower, ground) && lower.observedBuilder() == null;
+    }
+
+    /// The exact pair survives an applied repaint even if the lower guard still names the former
+    /// builder. Only the current road's indexed targets can establish installation.
+    private boolean guardedRaise(
+        Name road,
+        Position at,
+        RoadMeeting.Witness upper,
+        Position below,
+        RoadMeeting.Witness lower,
+        NaturalGround ground) {
       return !withdrawn
           && upper.pendingPavingBy(road, placementGuards.get(at))
           && upper.witnessed().equals(new BlockState("minecraft:air", Map.of()))
           && lower != null
-          && lower.pendingPavingBy(road, placementGuards.get(below))
+          && lower.guardedPavingBy(road, placementGuards.get(below))
           && RoadMaterials.bearsLane(lower.witnessed())
           && RoadCheck.waterLevel(lower.witnessed()) == null
           && RoadMaterials.rootedPlant(ground, upper.original(), lower.original());
