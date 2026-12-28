@@ -105,7 +105,7 @@ final class HandoverCheck {
           "The road has lost its claim under a covered cell. Restore the ground "
               + "record and solve the keeper again.");
     }
-    if (unverifiedClearTransfer(at, witness) || unverifiedAdoptedCover(at, witness)) {
+    if (unverifiedClearTransfer(at, witness) || unverifiedCover(at, witness, departing)) {
       return stop(
           at,
           "The road needs the indexed deck below this plant clear. Check the saved roads and ownership index.");
@@ -526,17 +526,59 @@ final class HandoverCheck {
     return problem.ownBlocks(positions).contains(at) && problem.builders(positions).isEmpty();
   }
 
-  /// Recheck an adopted deck against the lowered claims and the current index after withdrawal.
-  private boolean unverifiedAdoptedCover(Position at, RoadMeeting.Witness upper) {
+  /// An accepted air guard over unchanged paving needs either its own indexed write or an exact
+  /// adoption. A direct write with no owner cannot stand in for a missing transfer.
+  private boolean unverifiedCover(Position at, RoadMeeting.Witness upper, boolean departing) {
     var below = new Position(at.x(), at.y() - 1, at.z());
     var lower = witnesses.get(below);
-    if (upper.retired() || !upper.adoptedCover(road, lower, acceptedClears.get(at), ground)) {
+    if (!road.equals(upper.writer())
+        || !upper.settledCover(lower, ground)
+        || !road.equals(lower.writer())) {
       return false;
+    }
+    if (!upper.target().equals(acceptedClears.get(at)) || !unclaimedPlant(at)) {
+      return true;
+    }
+    if (upper.passesCover(lower, ground)) {
+      return !indexedBase(below, lower);
+    }
+    if (!upper.passesAdoptedCover(lower, ground)) {
+      return true;
+    }
+    if (departing) {
+      return claims.apply(at) != null
+          || claims.apply(below) != null
+          || cells.containsKey(at)
+          || cells.containsKey(below)
+          || !upper.target().equals(captured(at))
+          || !adoptedBase(below, lower);
     }
     return !heldClaim(at, upper)
         || !heldClaim(below, lower)
         || !vacantClear(at, upper)
-        || !indexedPlacement(below, lower);
+        || !adoptedPlacement(below, lower);
+  }
+
+  /// Recheck the exact adopted block independently of the changed-cell list. A missing answer can
+  /// rely only on the recorded transfer. A contradictory live answer always takes precedence.
+  private boolean adoptedPlacement(Position below, RoadMeeting.Witness lower) {
+    return solidPlacement(below)
+        && lower.target().equals(cells.get(below).state())
+        && adoptedBase(below, lower);
+  }
+
+  private boolean adoptedBase(Position below, RoadMeeting.Witness lower) {
+    var before = captured(below);
+    if (!before.equals(lower.target()) || !transfer(below, before, lower)) {
+      return false;
+    }
+    var positions = List.of(below);
+    var builder = problem.builders(positions).get(below);
+    if (builder == null && !problem.ownBlocks(positions).contains(below)) {
+      return true;
+    }
+    var name = indexedBuilder(below);
+    return lower.transferredFrom().equals(name) || lower.successor().equals(name);
   }
 
   /// A departing writer can leave a vacant plant clear only with the still indexed deck below.
@@ -549,11 +591,13 @@ final class HandoverCheck {
   }
 
   private boolean plantClear(Position at, RoadMeeting.Witness witness) {
+    var lower = witnesses.get(new Position(at.x(), at.y() - 1, at.z()));
     return !witness.retired()
         && !meeting.covers(at)
         && RoadCheck.air(witness.target())
         && (RoadMaterials.simplePlant(witness.original())
-            || witness.passesCover(witnesses.get(new Position(at.x(), at.y() - 1, at.z())), ground)
+            || witness.passesCover(lower, ground)
+            || witness.passesAdoptedCover(lower, ground)
             || VanillaTraits.foliage().contains(witness.original().block())
                 && witness.original().properties().containsKey("half"));
   }
@@ -562,6 +606,12 @@ final class HandoverCheck {
   private boolean takingClear(Position at, RoadMeeting.Witness upper) {
     var below = new Position(at.x(), at.y() - 1, at.z());
     var lower = witnesses.get(below);
+    if (upper.passesAdoptedCover(lower, ground)) {
+      return vacantClear(at, upper)
+          && unclaimedPlant(at)
+          && heldClaim(below, lower)
+          && adoptedPlacement(below, lower);
+    }
     if (upper.passesCover(lower, ground)) {
       return vacantClear(at, upper) && heldClaim(below, lower) && indexedPlacement(below, lower);
     }

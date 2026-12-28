@@ -249,18 +249,28 @@ final class RoadChanges {
         && lower.original().equals(history.captured(below));
   }
 
-  /// An adopted deck must remain dry and indexed, with vacant, unclaimed air above it.
+  /// An adopted deck must retain the exact paving and vacant, unclaimed air above it.
   private void verifyAdoptedCover(Position at, Position below, RoadMeeting.Witness lower) {
-    var target = targets.get(below);
-    if (!RoadMaterials.bearsLane(target)
-        || RoadCheck.waterLevel(target) != null
-        || !handover.verifiedAdoption(below, lower)
+    var positions = List.of(at);
+    if (!verifiedAdoptedBase(below, lower)
         || !history.captured(at).equals(AIR)
-        || !problem.ownBlocks(List.of(at)).isEmpty()
-        || !problem.builders(List.of(at)).isEmpty()
+        || !problem.ownBlocks(positions).isEmpty()
+        || !problem.builders(positions).isEmpty()
         || hasBlockEntity(at)) {
       throw missingBuilder(at, history.captured(at));
     }
+  }
+
+  /// A departing keeper has no new placement. Its successor must supply the same dry paving.
+  private boolean verifiedAdoptedBase(Position below, RoadMeeting.Witness lower) {
+    var positions = List.of(below);
+    var builder = problem.builders(positions).get(below);
+    return handover.verifiedAdoption(below, lower, history.captured(below))
+        && (builder == null
+            || !problem.ownBlocks(positions).contains(below)
+                && (lower.transferredFrom().equals(builder.element())
+                    || lower.successor().equals(builder.element())))
+        && (!targets.containsKey(below) || lower.target().equals(targets.get(below)));
   }
 
   /// A snow clear needs the original pair or vacant headroom over indexed paving. A new layer on
@@ -693,9 +703,13 @@ final class RoadChanges {
       var above = new Position(at.x(), at.y() + 1, at.z());
       boolean pair = witness.original().property("half", "").equals("lower");
       var positions = pair ? List.of(at, above) : List.of(at);
+      var below = new Position(at.x(), at.y() - 1, at.z());
+      var lower = handover.witnesses().get(below);
       if (!problem.ownBlocks(positions).isEmpty()
           || !problem.builders(positions).isEmpty()
           || pair && !AIR.equals(history.captured(above))
+          || witness.passesAdoptedCover(lower, ground)
+              && (hasBlockEntity(at) || !verifiedAdoptedBase(below, lower))
           || !handover.verifiedClear(at, before)) {
         throw missingBuilder(at, before);
       }

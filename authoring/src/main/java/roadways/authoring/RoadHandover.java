@@ -341,18 +341,39 @@ final class RoadHandover {
     var upper = witness(at, entry, false);
     var lower = witness(below, base, false);
     var guard = history.acceptedClears().get(at);
-    return passing(entry) && upper.passesCover(lower, natural)
+    return passing(entry)
+            && (upper.passesCover(lower, natural)
+                || upper.passesAdoptedCover(lower, natural) && acceptedAdoption(at, upper, guard))
         || road.equals(winner)
             && (upper.holdsCover(road, lower, guard, natural)
                 || upper.adoptedCover(road, lower, guard, natural));
   }
 
-  /// The unchanged paving must still have a positive answer for its original builder or successor.
-  boolean verifiedAdoption(Position at, RoadMeeting.Witness lower) {
+  /// A keeper-first withdrawal drops the writer's footprint before the winner takes the clear. The
+  /// remaining exact guards and transfer must still belong to that withdrawn writer.
+  private boolean acceptedAdoption(Position at, RoadMeeting.Witness upper, BlockState guard) {
+    var writer = upper.writer();
+    if (road.equals(writer)) {
+      return upper.target().equals(guard);
+    }
+    var member = catalog.members.get(writer.text());
+    return member.removed() && removed.contains(writer)
+        || catalog.lists(writer, at) && catalog.lists(writer, below(at));
+  }
+
+  /// The former builder's observation leaves with its name. The verified transfer stays with this
+  /// position. A live answer must still agree with the original builder or successor.
+  boolean verifiedAdoption(Position at, RoadMeeting.Witness lower, BlockState before) {
+    if (!lower.target().equals(before)) {
+      return false;
+    }
     var answer = builders.get(at);
-    return answer != null
-        && lower.target().equals(answer.state())
-        && (road.equals(answer.builder()) || lower.transferredFrom().equals(answer.builder()));
+    if (answer == null) {
+      return lower.successor().equals(road) && transferred(at, before);
+    }
+    return before.equals(answer.state())
+        && (lower.successor().equals(answer.builder())
+            || lower.transferredFrom().equals(answer.builder()));
   }
 
   /// A proposed raise over a standing pair has yet to displace the plant. The winning lower
@@ -634,6 +655,7 @@ final class RoadHandover {
         && winner.equals(coverage.get(below(at)))
         && (RoadMaterials.simplePlant(upper.original())
             || upper.passesCover(witnesses.get(below(at)), natural)
+            || upper.passesAdoptedCover(witnesses.get(below(at)), natural)
             || upper.original().property("half", "").equals("upper")
             || upper.original().property("half", "").equals("lower"))
         && upper.target().block().equals("minecraft:air")
@@ -672,6 +694,10 @@ final class RoadHandover {
       return false;
     }
     var below = below(at);
+    var deck = witnesses.get(below);
+    if (clear.passesAdoptedCover(deck, natural)) {
+      return verifiedAdoption(below, deck, deck.target());
+    }
     boolean single =
         RoadMaterials.simplePlant(clear.original())
             || clear.passesCover(witnesses.get(below), natural);

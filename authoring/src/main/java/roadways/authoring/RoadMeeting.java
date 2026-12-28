@@ -145,24 +145,40 @@ record RoadMeeting(
     boolean adoptedCover(Name road, Witness lower, BlockState guard, NaturalGround ground) {
       return road.equals(keeper)
           && road.equals(writer)
-          && direct()
-          && RoadCheck.air(target)
-          && target.equals(witnessed)
           && target.equals(guard)
+          && passesAdoptedCover(lower, ground);
+    }
+
+    /// A keeper-only change may have moved both claims before the former writer withdraws. The same
+    /// writer must still supply the accepted air clear and the adopted paving.
+    boolean passesAdoptedCover(Witness lower, NaturalGround ground) {
+      return settledCover(lower, ground)
+          && writer != null
+          && direct()
+          && keeper.equals(lower.keeper())
+          && lower.adoptedPaving(writer);
+    }
+
+    /// The saved air guard and original pair identify a settled cover. Its lower layer still needs
+    /// either direct ownership or the complete adoption record.
+    boolean settledCover(Witness lower, NaturalGround ground) {
+      return !retired
+          && target.block().equals("minecraft:air")
+          && target.properties().isEmpty()
+          && target.equals(witnessed)
           && lower != null
-          && lower.adoptedPaving(road)
+          && !lower.retired()
           && rootedCover(lower, ground);
     }
 
     /// The successor must still hold the exact dry paving recorded by the former builder.
     private boolean adoptedPaving(Name road) {
       return !retired
-          && road.equals(keeper)
           && road.equals(writer)
           && road.equals(successor)
           && transferredFrom != null
           && !road.equals(transferredFrom)
-          && transferredFrom.equals(observedBuilder)
+          && (observedBuilder == null || transferredFrom.equals(observedBuilder))
           && target.equals(transferredState)
           && target.equals(witnessed)
           && applied == null

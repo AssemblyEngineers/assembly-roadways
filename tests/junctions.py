@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import struct
 import sys
+import tempfile
 import zlib
 
 from ae import ROAD_MEMBERS, ROAD_STORE, accept, run, solved_payload
@@ -454,6 +455,13 @@ road_type raised {
             self.assertEqual(roads.read(restored, at), roads.read(original, at))
 
     def test_junction_passes_plants_to_the_streets(self):
+        original, cells = self.settle_planted_handover()
+        self.road([], extra="remove = yes")
+        self.road([], name="west", extra="remove = yes")
+        self.stale(["lane", "west", "meeting"])
+        self.check_planted_return(original, cells, ["meeting"])
+
+    def settle_planted_handover(self):
         original = self.planted_junction("true")
         cells = [(x, y, 40) for x in (40, 41) for y in (64, 65)]
         names = ["lane", "west", "meeting"]
@@ -470,16 +478,32 @@ road_type raised {
         writes, _ = roads.handover(solved_payload(self.site, "west", "detail"))
         for x in (40, 41):
             air = ("minecraft:air", {})
+            paving = ("minecraft:gray_concrete", {})
+            self.assertEqual(writes[x, 64, 40], (0, paving, paving))
             self.assertEqual(writes[x, 65, 40], (1, air, air))
         self.build(self.plan())
         self.stale(names)
         # The withdrawn junction sets no cells. Both streets confirm their existing work.
         settled = roads.Roads.plan(self, names)
         self.assertTrue(all(cell["kind"] == "confirm" for cell in planned_cells(settled)))
-        self.road([], extra="remove = yes")
-        self.road([], name="west", extra="remove = yes")
-        self.stale(names)
-        path = roads.Roads.plan(self, ["meeting"])
+        return original, cells
+
+    def check_planted_return(self, original, cells, warnings):
+        before = self.capture()
+        restored_cells = {}
+        for name in ("lane", "west"):
+            writes, claims = roads.handover(solved_payload(self.site, name, "detail"), True)
+            for at in cells:
+                if at in claims:
+                    self.assertNotIn(at, restored_cells)
+                    state = roads.read(original, at)
+                    expected = state["block"], state["properties"]
+                    self.assertEqual(claims[at], (1, expected))
+                    guard = roads.read(before, at)
+                    self.assertEqual(writes[at], (2, (guard["block"], guard["properties"]), expected))
+                    restored_cells[at] = name
+        self.assertCountEqual(restored_cells, cells)
+        path = roads.Roads.plan(self, warnings)
         returned = [tuple(cell["at"]) for cell in planned_cells(path) if tuple(cell["at"]) in cells]
         self.assertCountEqual(returned, cells)
         for x in (40, 41):
@@ -488,6 +512,64 @@ road_type raised {
         restored = self.capture()
         for at in cells:
             self.assertEqual(roads.read(restored, at), roads.read(original, at))
+
+    def test_junction_archived_after_passing_plants_to_the_streets(self):
+        original, cells = self.settle_planted_handover()
+        archive = tempfile.TemporaryDirectory()
+        self.addCleanup(archive.cleanup)
+        for path in [self.site / "meeting.ae", self.site / "data/solved/meeting.solved",
+                     self.site / "data/solved/meeting.formation"]:
+            path.rename(Path(archive.name) / path.name)
+
+        self.solve("west")
+        self.stale(["lane"])
+        self.settled(["lane", "west"])
+        self.road([], extra="remove = yes")
+        self.road([], name="west", extra="remove = yes")
+        self.stale(["lane", "west"])
+        self.check_planted_return(original, cells, [])
+        self.stale(["lane", "west"])
+        settled = roads.Roads.plan(self, ["lane", "west"])
+        self.assertTrue(all(cell["kind"] == "confirm" for cell in planned_cells(settled)))
+
+    def test_junction_plants_pass_to_lane_when_west_leaves(self):
+        self.pass_plants_to_lane(keeper_first=False)
+
+    def test_junction_plants_pass_to_lane_when_west_solves_first(self):
+        self.pass_plants_to_lane(keeper_first=True)
+
+    def pass_plants_to_lane(self, keeper_first):
+        original, cells = self.settle_planted_handover()
+        self.road([], name="west", extra="remove = yes")
+        if keeper_first:
+            self.solve("west")
+            self.solve("lane")
+            self.stale(["meeting"])
+        else:
+            self.stale(["lane", "west", "meeting"])
+        writes, claims = roads.handover(solved_payload(self.site, "lane", "detail"))
+        _, old_claims = roads.handover(solved_payload(self.site, "west", "detail"), True)
+        for at in cells:
+            state = roads.read(original, at)
+            self.assertEqual(claims[at], (0, (state["block"], state["properties"])))
+            self.assertNotIn(at, old_claims)
+            if at[1] == 65:
+                air = ("minecraft:air", {})
+                self.assertEqual(writes[at], (1, air, air))
+            else:
+                paving = ("minecraft:gray_concrete", {})
+                self.assertEqual(writes[at], (0, paving, paving))
+
+        self.build(roads.Roads.plan(self, ["meeting"]))
+        self.stale(["lane", "west", "meeting"])
+        settled = roads.Roads.plan(self, ["lane", "west", "meeting"])
+        self.assertTrue(all(cell["kind"] == "confirm" for cell in planned_cells(settled)))
+        self.road([], extra="remove = yes")
+        self.stale(["lane", "west", "meeting"])
+        self.check_planted_return(original, cells, ["west", "meeting"])
+        self.stale(["lane", "west", "meeting"])
+        settled = roads.Roads.plan(self, ["lane", "west", "meeting"])
+        self.assertTrue(all(cell["kind"] == "confirm" for cell in planned_cells(settled)))
 
     def test_junction_refuses_snow_on_unmarked_grass(self):
         self.planted_junction("false")

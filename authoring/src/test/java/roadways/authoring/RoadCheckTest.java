@@ -425,6 +425,61 @@ class RoadCheckTest {
   }
 
   @Test
+  void anAdoptedPetalClearNeedsTheMatchingTransferAndVacantGuard() {
+    report("road");
+    var upper = above(MIDDLE, 1);
+    var soil = block("grass_block");
+    var petals =
+        new BlockState("minecraft:pink_petals", Map.of("facing", "west", "flower_amount", "3"));
+    var paving = PAVING.content();
+    var former = new Name("meeting");
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            targetName, targetName, soil, paving, paving, null, former, targetName, paving, false));
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(
+            targetName, targetName, petals, AIR, AIR, null, null, null, null, false));
+    capture.put(MIDDLE, paving);
+    clears.add(new Form.Clear(new Box(upper, upper)));
+    guardedClears.put(upper, AIR);
+    acceptedClears.put(upper, AIR);
+    claims =
+        List.of(
+            claim(MIDDLE, soil, Formation.Holding.HELD),
+            claim(upper, petals, Formation.Holding.HELD));
+    passes();
+
+    acceptedClears.clear();
+    stopped("plant clear", upper, "line");
+    acceptedClears.put(upper, AIR);
+    own = Set.of(upper);
+    stopped("plant clear", upper, "line");
+    own = Set.of(MIDDLE);
+    builders.put(MIDDLE, new Builder(new Name("other"), false));
+    stopped("plant clear", upper, "line");
+    own = Set.of();
+    builders.clear();
+    capture.put(MIDDLE, WALL);
+    stopped("plant clear", upper, "line");
+    capture.put(MIDDLE, paving);
+    capture.put(upper, WALL);
+    stopped("plant clear", upper, "line");
+    capture.put(upper, AIR);
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            targetName, targetName, soil, paving, paving, null, former, targetName, WALL, false));
+    stopped("plant clear", upper, "line");
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            targetName, targetName, soil, paving, paving, null, null, null, null, false));
+    stopped("plant clear", upper, "line");
+  }
+
+  @Test
   void reclaimingReturnedPetalsNeedsBothOriginalsTheWithdrawalAndItsLiveKeeper() {
     report("road");
     var at = above(MIDDLE, 1);
