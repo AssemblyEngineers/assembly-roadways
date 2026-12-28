@@ -520,9 +520,8 @@ withdrawal while that return is pending.
 If a solve after the build stopped with "The restoration of minecraft:grass
 would be unsupported" at the old edge on Earthworks 0.1.4, keep the accepted
 road and earthwork solutions, their stores, the builder index and the receipt
-from that build together. Back up the site. Install a compatible Earthworks
-and update the site lock. This recovery requires Earthworks 0.1.5 once released.
-The private trial used Earthworks commit `5cdb33298b5f7092ef9255899a5cbd42615b2627`.
+from that build together. Back up the site. Install Earthworks 0.1.6 and the
+matching Roadways, Infrastructure and Engine versions. Update the site lock.
 
 Keep the edited width and take a fresh capture of the built site. Run
 `ae solve --stale` with that capture and registry, review and accept the road
@@ -563,9 +562,9 @@ The two shipped kits changed. Use Solve stale on the built capture and accept th
 reviewed offers for every structure using either kit, including those using the default
 and bridges carrying roads. A site copy of a kit keeps its own roles. If you add
 `curb_step` to a copy, solve the structures using it again. Solve every road with a
-saved detail from revision 8 or earlier before solving its carriers, even if its inputs
-still match. A current revision 9 road can keep its accepted solution. Solve any
-changed host before its carrier.
+saved detail from revision 9 or earlier before solving its carriers, even if its inputs
+still match. The new formation distinguishes a cell cleared to air from a held block.
+Solve any changed host before its carrier.
 
 Plan on the built capture. On a climbing bridge with its own deck, check the high curb
 at each step and the adjoining parapet. After applying any changes, capture again,
