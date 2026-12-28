@@ -234,19 +234,29 @@ final class RoadHistory {
   }
 
   /// A pending return already names dirt as its predecessor. Keep that guard intact when the keeper
-  /// repeats or cancels the edit, but require its exact receipt and accepted restoration.
+  /// repeats or cancels the edit. Older grass receipts can lose ownership when the grass turns to
+  /// dirt. In that case require the still-standing predecessor of a verified peer withdrawal.
   private void verifyPendingSoil(Set<Position> pending) {
     if (pending.isEmpty()) {
       return;
     }
-    var positions = List.copyOf(pending);
+    var inspected = new TreeSet<>(pending);
+    pending.forEach(at -> inspected.add(CoveredGround.above(at)));
+    var positions = List.copyOf(inspected);
     var own = problem.ownBlocks(positions);
     var builders = problem.builders(positions);
-    for (var at : positions) {
+    for (var at : pending) {
       var saved = ground.write(at);
       var accepted = plants.priorReturns().get(at);
+      var above = CoveredGround.above(at);
+      var cover = catalog.entries.get(above);
+      boolean transferred =
+          !own.contains(at)
+              && cover != null
+              && cover.holding() == 1
+              && installedCover(above, cover, own.contains(above), builders.get(above));
       require(
-          own.contains(at)
+          (own.contains(at) || transferred)
               && !builders.containsKey(at)
               && saved.applied() == null
               && accepted != null

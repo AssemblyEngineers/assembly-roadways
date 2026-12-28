@@ -39,6 +39,25 @@ final class RoadChangesTest {
   }
 
   @Test
+  void repeatsTurnedSoilOnlyUnderTheTransferredPredecessor() {
+    var grass = new BlockState("minecraft:grass_block", Map.of("snowy", "false"));
+    var dirt = new BlockState("minecraft:dirt", Map.of());
+    var soil = new Witness(KEEPER, null, grass, grass, dirt, null, null, null, null, true);
+    var cover = new Witness(WRITER, null, AIR, AIR, STONE, null, KEEPER, WRITER, STONE, true);
+
+    assertTrue(soil.coveredSoilBy(KEEPER, dirt, cover, STONE, KEEPER));
+    assertFalse(soil.coveredSoilBy(KEEPER, dirt, cover, STONE, null));
+    assertFalse(soil.coveredSoilBy(KEEPER, dirt, cover, STONE, WRITER));
+    assertFalse(soil.coveredSoilBy(KEEPER, dirt, cover, AIR, KEEPER));
+    assertFalse(soil.coveredSoilBy(KEEPER, dirt, cover, dirt, KEEPER));
+    assertFalse(soil.coveredSoilBy(WRITER, dirt, cover, STONE, KEEPER));
+    var missing = new Witness(WRITER, null, AIR, AIR, STONE, null, null, null, null, true);
+    assertFalse(soil.coveredSoilBy(KEEPER, dirt, missing, STONE, KEEPER));
+    var changed = new Witness(KEEPER, null, grass, grass, STONE, null, null, null, null, true);
+    assertFalse(changed.coveredSoilBy(KEEPER, dirt, cover, STONE, KEEPER));
+  }
+
+  @Test
   void returningAirNeedsTheKeepersExactFormerPavingWithoutADebtOrTransfer() {
     var restored = new Witness(KEEPER, null, AIR, AIR, STONE, null, null, null, null, false);
     assertTrue(restored.returnedAirBy(KEEPER, STONE));

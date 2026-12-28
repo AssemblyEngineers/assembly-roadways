@@ -324,10 +324,17 @@ record RoadMeeting(
     /// indexed placement above, including an unchanged adoption awaiting withdrawal.
     boolean coveredSoilBy(
         Name road, BlockState before, Witness above, BlockState standing, Name builder) {
-      return holdsReturnedSoil(road, original, before)
-          && above != null
-          && builder != null
-          && !RoadCheck.air(standing)
+      if (above == null || builder == null || RoadCheck.air(standing)) {
+        return false;
+      }
+      if (holdsReturnedSoil(road, original, before)) {
+        return above.indexedCover(standing, builder);
+      }
+      return restoredBy(road)
+          && CoveredGround.temporary(original, before)
+          && witnessed.equals(before)
+          && above.retired()
+          && above.writer() == null
           && above.indexedCover(standing, builder);
     }
 
