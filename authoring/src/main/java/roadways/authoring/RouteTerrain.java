@@ -196,9 +196,9 @@ final class RouteTerrain implements RouteSurface {
       var live = captured(at);
       var state = original(at, recorded, live);
       checkCell(at, state, firstDry, rockLimit);
-      if (warning.isEmpty()
-          && (y == base.y() || y == top + 1 && request.settings.clearance() > 0)) {
-        warning = plantWarning(at, live, below, y == base.y(), originalBelow && live.equals(state));
+      if (warning.isEmpty() && (y == base.y() || y == top || y == top + 1) && isPlant(live)) {
+        warning =
+            plantWarning(at, live, below, y == base.y(), top, originalBelow && live.equals(state));
       }
       below = live;
       originalBelow = live.equals(state);
@@ -224,24 +224,62 @@ final class RouteTerrain implements RouteSurface {
     }
   }
 
-  /// Earthworks takes an entire stem with its occupied part. A stem left below the deck cannot have
-  /// its clear held by the road. Above the deck a single plant or a complete pair can be recorded
-  /// with the placement below it. Snow needs both original states, including the marked grass.
+  private boolean isPlant(BlockState state) {
+    return natural.kindOf(state) == NaturalGround.Kind.VEGETATION
+        && RoadMaterials.upwardFoliage(state);
+  }
+
+  /// A split at the base takes priority when a single deck layer cuts through both ends of a stem.
   private String plantWarning(
-      Position at, BlockState plant, BlockState below, boolean atBase, boolean originalPair) {
-    if (natural.kindOf(plant) != NaturalGround.Kind.VEGETATION
-        || !RoadMaterials.upwardFoliage(plant)) {
+      Position at,
+      BlockState plant,
+      BlockState below,
+      boolean atBase,
+      long top,
+      boolean originalPair) {
+    String warning = atBase ? baseWarning(at, plant, below) : "";
+    if (warning.isEmpty() && at.y() == top && request.settings.clearance() == 0) {
+      return continuationWarning(at, plant);
+    }
+    if (at.y() == top + 1 && request.settings.clearance() > 0) {
+      return clearanceWarning(at, plant, below, originalPair);
+    }
+    return warning;
+  }
+
+  /// A hanging deck starts at the base. Read the lower half or stem for advice without treating its
+  /// cell as a standing pin.
+  private String baseWarning(Position at, BlockState plant, BlockState below) {
+    if (at.y() <= floor) {
       return "";
     }
-    if (atBase) {
-      if (below != null && RoadHandover.plantPair(plant, below)) {
-        return RoadMaterials.coversOnlyTop("road", at, plant);
-      }
-      if (below != null && RoadMaterials.sameStem(plant, below)) {
-        return RoadMaterials.cannotReturnPlant(new Position(at.x(), at.y() - 1, at.z()), below);
-      }
+    var lower = new Position(at.x(), at.y() - 1, at.z());
+    var support = below == null ? captured(lower) : below;
+    if (RoadHandover.plantPair(plant, support)) {
+      return RoadMaterials.coversOnlyTop("road", at, plant);
+    }
+    return isPlant(support) && RoadMaterials.sameStem(plant, support)
+        ? RoadMaterials.cannotReturnPlant(lower, support)
+        : "";
+  }
+
+  /// Earthworks takes an entire stem even at zero clearance. Only a continuation of the plant
+  /// covered by the deck needs a warning outside the occupied interval.
+  private String continuationWarning(Position at, BlockState plant) {
+    if (at.y() >= ceiling) {
       return "";
     }
+    var upper = new Position(at.x(), at.y() + 1, at.z());
+    var above = captured(upper);
+    return isPlant(above) && RoadMaterials.sameStem(above, plant)
+        ? RoadMaterials.cannotReturnPlant(upper, above)
+        : "";
+  }
+
+  /// Above the deck a single plant or a complete pair can be recorded with the placement below it.
+  /// Snow needs both original states, including the marked grass.
+  private String clearanceWarning(
+      Position at, BlockState plant, BlockState below, boolean originalPair) {
     if (!plant.property("half", "").isEmpty()
         || RoadMaterials.simplePlant(plant)
         || RoadMaterials.rootedPlant(natural, plant, below)

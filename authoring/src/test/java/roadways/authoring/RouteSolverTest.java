@@ -127,6 +127,34 @@ class RouteSolverTest {
   }
 
   @Test
+  void aBridgeWarnsWhenItCoversOnlyTheUpperHalfOfTallGrass() {
+    bridge();
+    site.height = (x, z) -> 58;
+    site.water = (x, z) -> -64;
+    site.changed.put(
+        new Position(8, 64, 0), new BlockState("minecraft:tall_grass", Map.of("half", "lower")));
+    site.changed.put(
+        new Position(8, 65, 0), new BlockState("minecraft:tall_grass", Map.of("half", "upper")));
+    var report = assertInstanceOf(Solution.class, site.solve());
+    assertTrue(report.summary().contains("16 blocks on bridges"), report.summary());
+    assertTrue(
+        report
+            .summary()
+            .contains(
+                "Warning. The road covers only the top of minecraft:tall_grass at (8, 65, 0)."),
+        report.summary());
+  }
+
+  @Test
+  void aBridgeDoesNotTreatAPlantSupportAsAnOccupiedPin() {
+    bridge();
+    site.changed.put(new Position(8, 64, 0), new BlockState("minecraft:gray_concrete", Map.of()));
+    site.changed.put(new Position(8, 65, 0), new BlockState("minecraft:poppy", Map.of()));
+    var report = assertInstanceOf(Solution.class, site.solve());
+    assertFalse(report.summary().contains("Warning."), report.summary());
+  }
+
+  @Test
   void tiedRoadsDescribeTheirDifferentEarthwork() {
     site.bounds = new Box(new Position(0, 40, -3), new Position(96, 100, 3));
     site.members.put("width", 7L);

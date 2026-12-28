@@ -132,7 +132,7 @@ class Routes(unittest.TestCase):
             if not marked:
                 self.assertIn("cannot give back minecraft:snow at (18, 65, 96)", copy["report"]["summary"])
 
-    def test_a_copied_line_cannot_split_a_cane_stack(self):
+    def cane_stack(self):
         self.narrow_site()
         registry = terrain.registry()
         registry["blocks"]["minecraft:sugar_cane"] = {
@@ -146,15 +146,51 @@ class Routes(unittest.TestCase):
             put(self.capture, (32, y, 96), "sugar_cane", age="0")
         registry_hash, snapshot = save_capture(self.site, registry, self.capture)
         self.inputs = ("--registry", registry_hash, "--snapshot", snapshot)
-        report = self.solve(line="[[16, 66, 96], [48, 66, 96]]", road_type="std_lane", width=7)
+
+    def test_a_copied_line_cannot_split_a_cane_stack(self):
+        self.check_cane_warning()
+
+    def test_a_bridge_warns_about_cane_below_the_deck(self):
+        (self.site / "settings.ae").write_text("settings roadways { max_fill = 1 }\n")
+        self.check_cane_warning(bridge=32)
+
+    def test_a_path_warns_about_cane_above_zero_clearance(self):
+        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 0 }\n")
+        self.check_cane_warning(y=65, road_type="std_path", width=1)
+
+    def test_a_path_can_cover_the_lower_half_of_tall_grass_at_zero_clearance(self):
+        self.narrow_site()
+        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 0 }\n")
+        put(self.capture, (32, 65, 96), "tall_grass", half="lower")
+        put(self.capture, (32, 66, 96), "tall_grass", half="upper")
+        self.save()
+        report = self.solve(line="[[16, 65, 96], [48, 65, 96]]", road_type="std_path", width=1)
+        self.assertNotIn("Warning.", report["summary"])
+        members = "\n".join(report["summary"].splitlines()[-2:])
+        self.solution.unlink()
+        self.design.write_text(f"road valley {{\n{members}\ntype = std_path width = 1\n}}\n")
+        self.solve_road("valley")
+
+    def check_cane_warning(self, y=66, road_type="std_lane", width=7, bridge=0):
+        self.cane_stack()
+        line = f"[[16, {y}, 96], [48, {y}, 96]]"
+        report = self.solve(line=line, road_type=road_type, width=width)
         rows = report["summary"].splitlines()
-        self.assertEqual(rows[-1], "Warning. Cannot give back the plant minecraft:sugar_cane at (32, 65, 96). "
+        self.assertIn(f"{bridge} blocks on bridges", report["summary"])
+        self.assertEqual(rows[-3:-1], [f"line = {line}", "radius = []"])
+        affected = 65 if y == 66 else 66
+        self.assertEqual(rows[-1], f"Warning. Cannot give back the plant minecraft:sugar_cane at (32, {affected}, 96). "
                          "Move the line to leave the plant and its support intact.")
         self.solution.unlink()
         members = "\n".join(rows[-3:-1])
-        self.design.write_text(f"road valley {{\n{members}\ntype = std_lane width = 7\n}}\n")
+        self.design.write_text(f"road valley {{\n{members}\ntype = {road_type} width = {width}\n}}\n")
         stopped = self.solve_road("valley", stopped=True)
-        self.assertEqual(stopped["report"]["summary"], rows[-1].removeprefix("Warning. "))
+        if y == 66:
+            self.assertEqual(stopped["report"]["summary"], rows[-1].removeprefix("Warning. "))
+        else:
+            self.assertEqual(stopped["report"]["summary"],
+                             "The road cannot give back minecraft:sugar_cane at (32, 66, 96). "
+                             "Move the line to leave its support intact.")
 
     def test_a_named_road_must_reach_the_end_of_the_route(self):
         west = self.site / "west.ae"
