@@ -356,13 +356,29 @@ class Roads(unittest.TestCase):
         self.guide_street()
         self.check_lamps("high_street", "street_lamps", 7, (44, 70, 139))
 
-    def test_street_under_a_built_part(self):
+    def build_posts(self, z=141, block=None, ground=None):
         self.guide_ground()
+        at = (44, 67, z)
+        if ground:
+            capture = self.capture()
+            put(capture, at, ground)
+            self.save(capture)
+        kit = ""
+        if block:
+            source, = (self.site / ".ae/libraries").glob("*/data/kits/plain_stone.aekit")
+            target = self.site / "data/kits/posts.aekit"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(source.read_text().replace("minecraft:dark_oak_fence", block))
+            kit = 'kit = "kits/posts.aekit"'
         (self.site / "posts.ae").write_text(
-            "fixtures posts { path = [[44, 66, 141], [86, 66, 141]] part = bollard every = 12 }\n")
+            f"fixtures posts {{ path = [[44, 66, {z}], [86, 66, {z}]] part = bollard every = 12 {kit} }}\n")
         self.stale(["posts"])
         self.build(self.plan())
+        self.assertEqual((block or "minecraft:dark_oak_fence").split("[")[0], read(self.capture(), at)["block"])
         self.guide_street()
+
+    def test_street_under_a_built_part(self):
+        self.build_posts()
         self.stale(["high_street", "posts"])
         self.build(self.plan(["posts"]))
         self.stale(["high_street", "posts"])
@@ -371,6 +387,26 @@ class Roads(unittest.TestCase):
         writes = ground_writes(self.payloads("high_street")[-1], ground)
         self.assertNotIn((44, 67, 141), writes)
         self.assertEqual({"block": "minecraft:air", "properties": {}}, ground[(44, 67, 141)])
+
+    def test_post_hides_stone_above_curb(self):
+        self.build_posts(ground="stone")
+        self.assertIn("minecraft:stone covers the road at (44, 67, 141)", self.solve("high_street", stop=True))
+
+    def test_stone_post_over_air(self):
+        self.build_posts(block="minecraft:stone")
+        self.stale(["high_street", "posts"])
+        self.build(self.plan(["posts"]))
+        self.stale(["high_street", "posts"])
+        self.settled(["high_street", "posts"])
+
+    def test_post_hides_stone_with_zero_clearance(self):
+        self.build_posts(ground="stone")
+        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 0 }\n")
+        self.assertIn("minecraft:stone covers the road at (44, 67, 141)", self.solve("high_street", stop=True))
+
+    def test_built_leaves_in_drive_clearance(self):
+        self.build_posts(145, "minecraft:oak_leaves[distance=7,persistent=true,waterlogged=false]")
+        self.assertIn("Move posts or the road", self.solve("high_street", stop=True))
 
     def test_player_block_on_sidewalk(self):
         self.guide_street()

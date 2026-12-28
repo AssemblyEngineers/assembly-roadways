@@ -145,9 +145,14 @@ final class RoadChanges {
           column instanceof RoadDeck.Column road
               && road.strip().use() != RoadDeck.Use.DRIVE
               && (drives || road.strip().use() == RoadDeck.Use.EDGE);
-      for (long y = at.y(); y <= highest; y++) {
+      // Even with no headroom requested, the burial check reads the first block above a border.
+      long inspected =
+          border && clearance == 0 ? Math.min(problem.bounds().max().y(), top + 1) : highest;
+      for (long y = at.y(); y <= inspected; y++) {
         var cell = new Position(at.x(), y, at.z());
-        room.add(cell);
+        if (y <= highest) {
+          room.add(cell);
+        }
         if (border && y > top && !previous.contains(cell)) {
           borders.add(cell);
         }
@@ -159,13 +164,26 @@ final class RoadChanges {
   /// A live builder identifies the other element. The first block proves a continuous run of writes
   /// and must itself have left room. Only unclaimed cells above a border can hold decoration.
   private Map<Position, Builder> findBuilders(Set<Position> borders) {
-    var occupied =
-        room.stream()
-            .filter(at -> !targets.containsKey(at) && !built.contains(at))
-            .filter(at -> !RoadCheck.air(history.captured(at)))
-            .toList();
+    var occupied = new ArrayList<Position>();
+    for (var at : room) {
+      var state = history.captured(at);
+      if (!built.contains(at)
+          && !RoadCheck.air(state)
+          && (!targets.containsKey(at) || NaturalGround.vegetation().contains(state.block()))) {
+        occupied.add(at);
+      }
+    }
+    for (var at : borders) {
+      if (!room.contains(at) && !RoadCheck.air(history.captured(at))) {
+        occupied.add(at);
+      }
+    }
     var builders = problem.builders(occupied);
-    var candidates = builders.keySet().stream().filter(borders::contains).toList();
+    var candidates =
+        builders.keySet().stream()
+            .filter(borders::contains)
+            .filter(at -> !fitted(builders.get(at)))
+            .toList();
     if (!candidates.isEmpty()) {
       problem
           .firstBlocks(candidates)
@@ -188,11 +206,8 @@ final class RoadChanges {
       if (decorations.containsKey(at)) {
         continue;
       }
-      if (!targets.containsKey(at)
-          && !full.fillAllows(current.block())
-          && !built.contains(at)
-          && !retiring(at, current)) {
-        var builder = builders.get(at);
+      var builder = builders.get(at);
+      if (obstructsRoom(at, current, builder)) {
         var obstacle = builder == null ? "the " + current.block() : builder.element().text();
         throw stop(
             at,
@@ -217,6 +232,21 @@ final class RoadChanges {
         targets.put(at, AIR);
       }
     }
+  }
+
+  /// A foreign log or leaf must stop here, before a tree search can mistake it for vegetation. The
+  /// later guard check still decides whether an actual fitted write is permitted.
+  private boolean obstructsRoom(Position at, BlockState current, Builder builder) {
+    boolean foreignPlant =
+        builder != null && NaturalGround.vegetation().contains(current.block()) && !fitted(builder);
+    return (foreignPlant || !targets.containsKey(at) && !full.fillAllows(current.block()))
+        && !built.contains(at)
+        && !retiring(at, current);
+  }
+
+  /// A fitted cut must be checked against the live terrain and its own pin.
+  private boolean fitted(Builder builder) {
+    return builder.followsTarget() && fits.contains(builder.element());
   }
 
   /// A settled rise can release the soil claim. The original column still binds the plant to that
@@ -683,7 +713,7 @@ final class RoadChanges {
         if (handover.verifies(at, builder.element(), write.predecessor())) {
           continue;
         }
-        if (builder.followsTarget() && fits.contains(builder.element())) {
+        if (fitted(builder)) {
           var kind = ground.kindOf(write.predecessor());
           if (kind == NaturalGround.Kind.ROCK
               || kind == NaturalGround.Kind.SOIL

@@ -553,12 +553,13 @@ final class RoadHistory {
     return proposal.original(at);
   }
 
-  /// Only the first survey needs a substitute for the decoration. An accepted column already holds
-  /// its own context, including the originals of earlier writes.
+  /// Keep the verified ground beneath a decoration for the independent burial check.
   void rememberFirst(Position at, BlockState first) {
-    if (ground == null || !ground.hasColumn(at)) {
-      firstBlocks.put(at, first);
-    }
+    firstBlocks.put(at, first);
+  }
+
+  Map<Position, BlockState> firstBlocks() {
+    return firstBlocks;
   }
 
   /// Use the same meeting decisions as the deck, including the other roads at a withdrawn column.
@@ -684,7 +685,11 @@ final class RoadHistory {
     }
     deferReleases(proposed);
     proposal = ground == null ? proposed : ground.merge(selection, proposed);
-    firstBlocks.forEach(proposal::remember);
+    firstBlocks.forEach((at, first) -> {
+      if (ground == null || !ground.hasColumn(at)) {
+        proposal.remember(at, first);
+      }
+    });
     return publishClaims(proposed);
   }
 

@@ -270,6 +270,7 @@ final class RoadEvidence {
         steps,
         history.acceptedClears(),
         history::savedSoil,
+        history.firstBlocks(),
         history.plants(),
         plantGuards(cells),
         history.soilReleases(cells),

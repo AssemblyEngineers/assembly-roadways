@@ -647,18 +647,22 @@ final class RoadCheck {
         continue;
       }
       var cell = cells.get(at);
-      var state = returning == null ? finished(at) : returning.original();
-      if (state == null) {
+      var visible = returning == null ? finished(at) : returning.original();
+      if (visible == null) {
         missingCapture(at);
         return;
       }
-      if (returning == null && cell == null && tunnelCut(top, at, state)) {
+      // Only burial looks through the decoration. The cut and support checks still see the
+      // actual builder and the captured block.
+      boolean standing = returning == null && cell == null;
+      var state = standing ? meeting.firstBlocks().getOrDefault(at, visible) : visible;
+      if (standing && tunnelCut(top, at, visible)) {
         continue;
       }
       if (!crossesGround(meeting, top, at, state)) {
         continue;
       }
-      if (!borderCut(at, winner.base(), returning, state, cell)) {
+      if (!borderCut(at, winner.base(), returning, visible, cell)) {
         stop(
             at,
             TYPE,
