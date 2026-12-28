@@ -1613,6 +1613,8 @@ x = 30 and 31.
 
 ### Canal towpath
 
+People walking beside the canal use the wooden path, with a stone bank between their feet and the water.
+
 [Type](docs/examples/towpath/type.ae) · [Kit](docs/examples/towpath/data/kits/towpath.aekit) · [Road](docs/examples/towpath/approach.ae) · [Street](docs/examples/towpath/street.ae)
 
 Cut a canal from x = 32 through 115 and z = 20 through 39, with its bed at
@@ -1623,6 +1625,8 @@ beside the bank.
 
 ### Parade
 
+Pedestrians can take either brick path along this broad walkway, with a three-block strip of oak leaves between them.
+
 [Type](docs/examples/parade/type.ae) · [Kit](docs/examples/parade/data/kits/parade.aekit) · [Road](docs/examples/parade/approach.ae) · [Street](docs/examples/parade/street.ae)
 
 Give the left walk six blocks and the middle edge three. At width 15 the
@@ -1632,6 +1636,8 @@ deck, so the hedge fills z = 41 through 43 at y = 65 and 66. Both walks
 meet the raised street sidewalk on either side of the hedge.
 
 ### Skywalk
+
+People crossing between the two buildings walk on glass above the gap, between blue glass railings.
 
 [Type](docs/examples/skywalk/type.ae) · [Kit](docs/examples/skywalk/data/kits/skywalk.aekit) · [Road](docs/examples/skywalk/approach.ae) · [Street](docs/examples/skywalk/street.ae) · [Bridge](docs/examples/skywalk/bridge.ae) · [Supports](docs/examples/skywalk/data/kits/bents.aekit)
 
@@ -1650,6 +1656,8 @@ gives the walk a glass floor at y = 66 and blue glass railings at y = 67.
 The bridge kit supplies the masonry supports beneath the walk.
 
 ### Loading apron
+
+Drivers pull up beside the raised platform where workers load goods, with a broken yellow line marking the edge of the lane.
 
 [Type](docs/examples/loading_apron/type.ae) · [Kit](docs/examples/loading_apron/data/kits/loading_apron.aekit) · [Road](docs/examples/loading_apron/approach.ae) · [Street](docs/examples/loading_apron/street.ae)
 
