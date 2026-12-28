@@ -449,6 +449,34 @@ class Roads(unittest.TestCase):
         self.save(capture)
         self.assertIn("minecraft:bricks", self.solve("lawn_lane", stop=True))
 
+    def check_player_replacement_after_plant_return(self, block):
+        self.release_lamp_over_plant()
+        self.solve("lawn_lane")
+        at = (76, 67, 140)
+        cells, claims = handover(self.payloads("lawn_lane")[0])
+        self.assertEqual(cells[at], (2, ("minecraft:air", {}), ("minecraft:azure_bluet", {})))
+        self.assertEqual(claims[at], (1, ("minecraft:azure_bluet", {})))
+        capture = self.capture()
+        put(capture, at, block)
+        self.save(capture)
+        self.assertIn("minecraft:" + block, self.solve("lawn_lane", stop=True))
+
+    def test_player_block_after_an_accepted_lamp_plant_return(self):
+        self.check_player_replacement_after_plant_return("bricks")
+
+    def test_different_plant_after_an_accepted_lamp_plant_return(self):
+        self.check_player_replacement_after_plant_return("grass")
+
+    def test_original_plant_already_stands_after_an_accepted_lamp_plant_return(self):
+        self.release_lamp_over_plant()
+        self.solve("lawn_lane")
+        at = (76, 67, 140)
+        capture = self.capture()
+        put(capture, at, "azure_bluet")
+        self.save(capture)
+        self.solve("lawn_lane")
+        self.assertNotIn(at, ground_writes(self.payloads("lawn_lane")[-1]))
+
     def test_lamps_inside_a_bend(self):
         self.road([[52, 66, 142], [88, 66, 142], [88, 66, 112]], radius=[8], name="lawn_lane")
         self.check_lamps("lawn_lane", "lane_lamps", 5, (82, 70, 138))

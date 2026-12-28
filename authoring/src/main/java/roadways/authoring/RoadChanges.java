@@ -701,7 +701,7 @@ final class RoadChanges {
     var builders = problem.builders(positions);
     checkRestoredClearance();
     verifyClearTransfers();
-    verifyDormantReturns();
+    verifyPendingReturns();
     for (var entry : writes.entrySet()) {
       var at = entry.getKey();
       var write = entry.getValue();
@@ -1151,28 +1151,39 @@ final class RoadChanges {
     }
   }
 
-  /// Earthworks can leave an unapplied return dormant under another element. A newly placed block
-  /// may hide that return only with a live builder and the exact first block it covered.
-  private void verifyDormantReturns() {
+  /// A fixture can hide a return before or after the keeper accepts its giving-back claim. After
+  /// acceptance the exact guard lives in the detail instead of a dormant row.
+  private void verifyPendingReturns() {
+    history.plants().dormantReturns().forEach(this::verifyPendingReturn);
     history
         .plants()
-        .dormantReturns()
+        .priorReturns()
         .forEach((at, pending) -> {
-          if (writes.containsKey(at)
-              || handover.covered(at)
-              || !pending.predecessor().equals(AIR)) {
-            return;
-          }
-          var before = history.captured(at);
-          if (before.equals(pending.original())) {
-            return;
-          }
-          var positions = List.of(at);
-          if (!problem.builders(positions).containsKey(at)
-              || !AIR.equals(problem.firstBlocks(positions).get(at))) {
-            throw missingBuilder(at, before);
+          // An accepted return can yield to a fitted cut, leaving its vacant guard in place.
+          if (AIR.equals(pending.predecessor())
+              && RoadMaterials.growsOnSoil(pending.original())
+              && pending.repeats(name, handover.witnesses().get(at), AIR, pending.original())
+              && !AIR.equals(history.captured(at))) {
+            verifyPendingReturn(at, pending);
           }
         });
+  }
+
+  /// Earthworks can park or release the original without proposing a write. A different block may
+  /// hide the return only with a live builder and the exact first block it covered.
+  private void verifyPendingReturn(Position at, RoadEvidence.Restoration pending) {
+    if (writes.containsKey(at) || handover.covered(at) || !pending.predecessor().equals(AIR)) {
+      return;
+    }
+    var before = history.captured(at);
+    if (before.equals(pending.original())) {
+      return;
+    }
+    var positions = List.of(at);
+    if (!problem.builders(positions).containsKey(at)
+        || !AIR.equals(problem.firstBlocks(positions).get(at))) {
+      throw missingBuilder(at, before);
+    }
   }
 
   /// Repeat the same guarded restoration over indexed paving or its already restored soil.
