@@ -230,6 +230,7 @@ final class HandoverCheck {
     return cell == null
         || restores(at, cell)
         || continuesPlantClear(at, witness, claim)
+        || witness.owedPlantBy(road, witness.original()) && holdsFittedPlant(at, witness.original())
         || holdsAboveReturnedSoil(at, witness, claim, cell);
   }
 
@@ -1032,15 +1033,16 @@ final class HandoverCheck {
   /// Check a new held original against the finished deck. A clear above the deck needs its own
   /// placement immediately below, holding the exact soil that still supports the plant.
   boolean holdsFittedPlant(Position at, BlockState before) {
+    var below = new Position(at.x(), at.y() - 1, at.z());
     if (!before.equals(guardedPlants.get(at))
-        || !plants.permits(at, before, witnesses.get(at), road)
+        || !plants.permits(
+            at, before, witnesses.get(at), road, problem, captured(below), savedSoil.apply(below))
         || !holdsOriginal(at, before)) {
       return false;
     }
     if (solidPlacement(at)) {
       return RoadCheck.waterLevel(cells.get(at).state()) == null;
     }
-    var below = new Position(at.x(), at.y() - 1, at.z());
     var cell = cells.get(at);
     return cell.part().isEmpty()
         && RoadCheck.air(cell.state())

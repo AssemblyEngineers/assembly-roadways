@@ -125,6 +125,24 @@ record RoadMeeting(
           && direct();
     }
 
+    /// A fitted cut returned the keeper's owed plant. The earlier clear, its witness and the
+    /// applied debt must all still be vacant. A transfer or a different writer cannot prove it.
+    boolean owedPlantBy(Name road, BlockState plant) {
+      var air = new BlockState("minecraft:air", Map.of());
+      return road.equals(keeper)
+          && writer == null
+          && original.equals(plant)
+          && RoadMaterials.growsOnSoil(plant)
+          && air.equals(target)
+          && air.equals(witnessed)
+          && air.equals(applied)
+          && transferredFrom == null
+          && successor == null
+          && transferredState == null
+          && observedBuilder == null
+          && settled == null;
+    }
+
     /// Repeated solves keep the exact cover over the same keeper's paving and saved soil.
     boolean holdsCover(Name road, Witness lower, BlockState guard, NaturalGround ground) {
       return RoadCheck.air(target) && matchesClearGuard(guard) && ownsCover(road, lower, ground);

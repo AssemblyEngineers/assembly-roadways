@@ -313,6 +313,43 @@ class RoadCheckTest {
   }
 
   @Test
+  void anOwedPlantAboveFormerAirNeedsTheFitToHaveReturnedBothBlocks() {
+    report("road");
+    var grade = new Name("grade");
+    var grass = block("grass");
+    var soil = above(MIDDLE, -1);
+    var debt =
+        new RoadMeeting.Witness(targetName, null, grass, AIR, AIR, AIR, null, null, null, false);
+    witnesses.put(MIDDLE, debt);
+    savedSoils.put(soil, AIR);
+    fitted = List.of(grade);
+    rows = List.of(new Formation.Row(2, 7, 63, 5, 0));
+    claims = List.of(claim(MIDDLE, grass, Formation.Holding.HELD));
+    guardedPlants.put(MIDDLE, grass);
+    capture.put(MIDDLE, grass);
+    capture.put(soil, block("grass_block"));
+    builders.put(MIDDLE, new Builder(grade, true));
+    builders.put(soil, new Builder(grade, true));
+    passes();
+
+    builders.remove(soil);
+    stopped("built by grade", MIDDLE, "line");
+    builders.put(soil, new Builder(new Name("other"), true));
+    stopped("built by grade", MIDDLE, "line");
+    builders.put(soil, new Builder(grade, true));
+    builders.put(MIDDLE, new Builder(grade, false));
+    stopped("built by grade", MIDDLE, "line");
+    builders.put(MIDDLE, new Builder(grade, true));
+    fitted = List.of();
+    stopped("built by grade", MIDDLE, "line");
+    fitted = List.of(grade);
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(targetName, null, grass, AIR, AIR, null, null, null, null, false));
+    stopped("built by grade", MIDDLE, "line");
+  }
+
+  @Test
   void aReturnedFlowerOverFormerAirNeedsTheExactWithdrawalAndLiveFit() {
     report("road");
     var grade = new Name("grade");

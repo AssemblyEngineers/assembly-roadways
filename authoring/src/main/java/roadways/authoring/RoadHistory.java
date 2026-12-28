@@ -41,6 +41,7 @@ final class RoadHistory {
   private static final StoreName CATALOG = StoreName.parse("ground.aer");
   private static final StoreName GROUND = StoreName.parse("ground.aeground");
   private static final Name TYPE = new Name("type");
+  private static final Name REMOVE = new Name("remove");
 
   /// The first bearing height and water observation for a station or outline column.
   record Survey(int height, boolean water) {}
@@ -701,7 +702,8 @@ final class RoadHistory {
       return;
     }
     selection.removeIf(at -> {
-      if (proposed.write(at) != null || !catalog.neededByOther(at, road.name())) {
+      if (proposed.write(at) != null
+          || !catalog.neededByOther(at, road.name()) && !retainsReturnedPlant(at)) {
         return false;
       }
       var prior = catalog.entries.get(at);
@@ -713,6 +715,30 @@ final class RoadHistory {
       }
       return true;
     });
+  }
+
+  /// The fitted earthwork restored an owed plant after the road moved. Earthworks now releases its
+  /// write. Keep only the verified original as dormant evidence while this road is active.
+  private boolean retainsReturnedPlant(Position at) {
+    if (junction
+        || handover == null
+        || handover.covered(at)
+        || road.has(REMOVE) && road.choice(REMOVE) == 1) {
+      return false;
+    }
+    var prior = catalog.entries.get(at);
+    if (prior.holding() != 3 && prior.holding() != GroundCatalog.DORMANT) {
+      return false;
+    }
+    var witness = handover.witnesses().get(at);
+    if (witness == null || !witness.owedPlantBy(road.name(), captured(at))) {
+      return false;
+    }
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var soil = captured(below);
+    return RoadMaterials.rootedPlant(natural(), witness.original(), soil)
+        && RoadEvidence.PlantHistory.returnedPlantSupport(
+            problem, at, soil, ground.original(below));
   }
 
   /// Keep even a claim with no write in this member's new detail. An adopted cell still has its

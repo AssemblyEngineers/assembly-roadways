@@ -16,6 +16,7 @@ import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.RoadDetail;
 import roadways.authoring.RoadDeck.Refusal;
 import roadways.authoring.RoadWriter.Write;
 
@@ -830,21 +831,47 @@ final class RoadChanges {
       return false;
     }
     var below = new Position(at.x(), at.y() - 1, at.z());
-    if (!RoadMaterials.rootedPlant(ground, write.predecessor(), history.captured(below))) {
+    var soil = history.captured(below);
+    if (!RoadMaterials.rootedPlant(ground, write.predecessor(), soil)) {
       return false;
     }
     var witness = handover.witnesses().get(at);
-    if (!history.plants().permits(at, write.predecessor(), witness, name)
-        && !history.returnedAir(at, witness)
-        && !history.returnedSoil(at, witness, ground)) {
+    if (!dryPlantReplacement(at, below, write, soil)) {
       return false;
     }
+    if (!history
+            .plants()
+            .permits(
+                at, write.predecessor(), witness, name, problem, soil, history.savedSoil(below))
+        && !history.returnedAir(at, witness)
+        && !history.returnedSoil(at, witness, ground)) {
+      if (witness == null && write.action() == 1 && problem.element().has(RoadDetail.DETAIL)) {
+        throw missingPlantHistory(at);
+      }
+      return false;
+    }
+    return true;
+  }
+
+  /// A clear needs a new placement on the captured soil. A solid replacement can take the plant
+  /// directly, but still needs a dry deck at its own elevation.
+  private boolean dryPlantReplacement(Position at, Position below, Write write, BlockState soil) {
     if (write.action() == 0) {
       return dryPlacement(at);
     }
-    return write.action() == 1
-        && dryPlacement(below)
-        && history.original(below).equals(history.captured(below));
+    return write.action() == 1 && dryPlacement(below) && history.original(below).equals(soil);
+  }
+
+  /// An older solve may have released the last proof. Only the built line can be withdrawn safely.
+  private Refusal missingPlantHistory(Position at) {
+    return stop(
+        at,
+        "Road "
+            + name.text()
+            + " has no saved original for the plant at "
+            + Refusal.coordinates(at)
+            + ". Restore the last built line and set remove = yes. Keep the fitted earthwork, "
+            + "solve and build the withdrawal, then set remove = no and solve the new line.");
   }
 
   private boolean dryPlacement(Position at) {

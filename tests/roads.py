@@ -5037,6 +5037,65 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertEqual(handover(self.payloads("lane")[0])[1][36, 67, 34],
                          (0, ("minecraft:grass", {})))
 
+    def test_climbing_street_returns_over_grass_restored_by_its_fit(self):
+        plant = (36, 67, 34)
+        original = self.climbing_ground({plant: "grass"})
+        line = [[16, 63, 40], [44, 65, 40]]
+        side = [[16, 63, 44], [44, 65, 44]]
+        names = ["lane", "grade"]
+        air = {"block": "minecraft:air", "properties": {}}
+
+        def move(points, width=13, extra=""):
+            self.road(points, width, "std_street", extra=extra)
+            self.stale(names)
+            plan = self.plan()
+            changes = [cell for cell in planned_cells(plan) if tuple(cell["at"]) == plant]
+            self.build(plan)
+            self.stale(names)
+            self.settled(names)
+            return changes
+
+        move(line)
+        move(line, 11)
+        self.check_owed_grass(original)
+        move(line)
+        cells, claims = handover(self.payloads("lane")[0])
+        self.assertEqual(claims[plant], (0, ("minecraft:grass", {})))
+        self.assertEqual(cells[plant], (1, ("minecraft:air", {}), ("minecraft:air", {})))
+
+        for cycle in range(2):
+            restored, = move(side)
+            if cycle == 0:
+                self.assertEqual(restored["owner"]["element"], "grade")
+            self.assertEqual((restored["from"], restored["to"]), (air, read(original, plant)))
+            self.assertEqual(read(self.capture(), plant), read(original, plant))
+            for record in handover(self.payloads("lane")[0]):
+                self.assertNotIn(plant, record)
+            if cycle == 0:
+                # The released cell keeps evidence of the debt, but no live road claim.
+                before = self.payloads("lane")
+                self.assertEqual(ground_writes(before[-1])[plant],
+                                 (read(original, plant), air, air, air))
+                self.road(line, 13, "std_street")
+                snapshot = self.snapshot
+                edited = self.capture()
+                put(edited, plant, "oak_planks")
+                self.save(edited)
+                self.assertIn("minecraft:oak_planks", self.solve(stop=True))
+                self.assertEqual(self.payloads("lane"), before)
+                self.snapshot = snapshot
+
+            clear, = move(line)
+            self.assertEqual((clear["kind"], clear["from"]), ("clear", read(original, plant)))
+            self.assertEqual(read(self.capture(), plant), air)
+            cells, claims = handover(self.payloads("lane")[0])
+            self.assertEqual(cells[plant], (1, ("minecraft:air", {}), ("minecraft:air", {})))
+            self.assertEqual(claims[plant], (0, ("minecraft:grass", {})))
+            self.assertEqual(claims[36, 66, 34], (0, ("minecraft:grass_block", {"snowy": "false"})))
+
+        move([], extra="remove = yes")
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
     def test_narrow_climbing_street_does_not_float_grass_over_another_cut(self):
         original = self.cut_climbing_street()
         plant = (36, 67, 34)

@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
@@ -201,13 +202,39 @@ final class RoadEvidence {
       return restored;
     }
 
-    boolean permits(Position at, BlockState plant, RoadMeeting.Witness witness, Name road) {
+    boolean permits(
+        Position at,
+        BlockState plant,
+        RoadMeeting.Witness witness,
+        Name road,
+        Problem problem,
+        BlockState soil,
+        BlockState savedSoil) {
       if (witness == null) {
         return withdrawn;
+      }
+      if (witness.owedPlantBy(road, plant)) {
+        return returnedPlantSupport(problem, at, soil, savedSoil);
       }
       return witness.unbuiltBy(road)
           && plant.equals(witness.original())
           && plant.equals(guards.get(at));
+    }
+
+    /// A cut can remove the original soil before the road widens over air. In that case the same
+    /// fitted earthwork must have returned both the plant and its supporting block.
+    static boolean returnedPlantSupport(
+        Problem problem, Position at, BlockState soil, BlockState savedSoil) {
+      var below = new Position(at.x(), at.y() - 1, at.z());
+      var builders = problem.builders(List.of(at, below));
+      var builder = builders.get(at);
+      return builder != null
+          && builder.followsTarget()
+          && problem.namedBy(new Name("fits")).contains(builder.element())
+          && !problem.ownBlocks(List.of(at)).contains(at)
+          && (soil.equals(savedSoil)
+              || new BlockState("minecraft:air", Map.of()).equals(savedSoil)
+                  && builder.equals(builders.get(below)));
     }
   }
 

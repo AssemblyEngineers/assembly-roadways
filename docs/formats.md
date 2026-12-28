@@ -245,6 +245,16 @@ a plant at that elevation, require its live builder to be a named fit that
 follows the road. Check the complete rooted plant and its new guard and hold
 the plant's original in place of the released soil.
 
+An active road can move away from a plant it still owes. When its fitted
+earthwork restores the exact plant, retain the owed air record as dormant
+evidence without a claim or a road write. Check the original plant, the air
+target, witness and applied state, and the live following builder. If the
+road widened over air after the cut, the same builder must have returned
+the supporting soil. Otherwise match the saved soil. Check this evidence
+again on return, including the new pin, plant guard and held original.
+Release the dormant record on withdrawal or when that evidence no longer
+matches.
+
 For tall grass at (66, 67, 137) and (66, 68, 137) above a lane at y = 66,
 record a guarded air write and a held claim for each half. When a raised walk
 replaces the lane, the walk writes its paving at y = 67 and keeps y = 68 clear.
