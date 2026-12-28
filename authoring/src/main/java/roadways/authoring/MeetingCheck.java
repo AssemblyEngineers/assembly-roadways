@@ -379,8 +379,7 @@ final class MeetingCheck {
   }
 
   private boolean tooNearAbove(Position low, Position other, long rise) {
-    long gap = other.y() - low.y();
-    return gap > 1 && gap <= clear + rise;
+    return other.y() > low.y() + 1 && other.y() <= WalkRules.clearanceEnd(low, rise, clear);
   }
 
   private boolean localWins(Deck peer, Position at) {

@@ -2156,11 +2156,19 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
         self.plan()
 
     def test_ordinary_walk_step_leaves_room_under_a_roof(self):
-        for clearance, roof in ((4, 70), (0, 67)):
-            with self.subTest(clearance=clearance):
+        for clearance, block in ((4, "bricks"), (0, "bricks"), (0, "dirt"), (0, "oak_leaves")):
+            with self.subTest(clearance=clearance, block=block):
                 self.setUp()
                 capture = self.capture()
-                put(capture, (30, roof, 42), "bricks")
+                roof = (30, 66 + max(1, clearance), 42)
+                properties = {}
+                if block == "oak_leaves":
+                    properties = dict(distance="1", persistent="false", waterlogged="false")
+                if block == "dirt":
+                    (self.site / "grade.ae").write_text(
+                        "earthwork grade { areas = [{ box = { min = [5,48,5] max = [90,84,81] } }] "
+                        "cut_slope = 1 fill_slope = 2 replant = none fits = [low] }\n")
+                put(capture, roof, block, **properties)
                 self.save(capture)
                 self.walk_under_roof(clearance)
                 self.solve("high")
@@ -2170,6 +2178,9 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
                 self.assertIn("for high alone", message)
                 cells, _ = handover(self.payloads("low")[0])
                 self.assertNotIn((30, 66, 42), cells)
+                self.assertNotIn(roof, cells)
+                if block == "dirt":
+                    self.stale(["grade"])
                 self.plan()
 
     def walk_under_roof(self, clearance):
@@ -2191,27 +2202,45 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
         self.settled(["low", "high"])
 
     def test_ordinary_walk_edit_respects_a_supported_overpass(self):
+        for clearance, height in ((4, 70), (0, 67)):
+            with self.subTest(clearance=clearance):
+                self.setUp()
+                self.walk_under_overpass(clearance, height)
+                kind = self.site / "type.ae"
+                kind.write_text(kind.read_text().replace("up = 1", "up = 0"))
+                for name in ("high", "low", "above", "high"):
+                    self.assertNotIn("Warning.", self.solve(name))
+                self.plan()
+
+    def test_ordinary_walk_overpass_settles_with_zero_clearance(self):
+        self.walk_under_overpass(0, 67)
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), (30, 66, 42))["block"], "minecraft:air")
+        self.assertEqual(read(self.capture(), (30, 67, 42))["block"], "minecraft:bricks")
+        self.check_walk_under_overpass()
+        self.solve("above")
+        self.settled(["low", "high", "above"])
+
+    def walk_under_overpass(self, clearance, height):
         capture = self.capture()
         for z in (12, 55):
-            for y in range(65, 70):
+            for y in range(65, height):
                 put(capture, (30, y, z), "stone")
         self.save(capture)
-        self.road([[12, 65, 42], [30, 65, 42]], 1, "std_path", name="low")
-        self.road([[31, 65, 42], [49, 65, 42]], 1, "raised", name="high")
-        self.road([[30, 70, 12], [30, 70, 55]], 1, "std_path", name="above")
-        kind = self.site / "type.ae"
-        kind.write_text("road_type raised { strips = [{ name = path use = walk up = 1 paint = surface }] }\n")
+        self.walk_under_roof(clearance)
+        self.road([[30, height, 12], [30, height, 55]], 1, "std_path", name="above")
         for name in ("low", "high", "above"):
             self.solve(name)
+        self.check_walk_under_overpass()
+
+    def check_walk_under_overpass(self):
         for name in ("low", "high"):
             message = self.solve(name)
+            self.assertIn("Warning.", message)
             self.assertIn("for high alone", message)
             self.assertIn("up = 0", message)
-        self.plan()
-        kind.write_text(kind.read_text().replace("up = 1", "up = 0"))
-        for name in ("high", "low", "above", "high"):
-            self.assertNotIn("Warning.", self.solve(name))
-        self.plan()
+        cells, _ = handover(self.payloads("low")[0])
+        self.assertNotIn((30, 66, 42), cells)
 
     def test_ordinary_walk_edit_is_private_and_removes_the_marking(self):
         registry = terrain.registry()

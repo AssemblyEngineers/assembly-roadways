@@ -294,9 +294,9 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
 
   /// Leave the written surface if an overhead deck needs all the clear space.
   private static boolean roomForStep(Column low, List<Candidate> nearby, int clearance) {
+    long end = WalkRules.clearanceEnd(low.at(), 1, clearance);
     for (var other : nearby) {
-      long gap = other.height() - low.at().y();
-      if (gap > 1 && gap <= clearance + 1L) {
+      if (other.height() > low.at().y() + 1 && other.height() <= end) {
         return false;
       }
     }

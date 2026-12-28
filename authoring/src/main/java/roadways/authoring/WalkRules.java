@@ -88,13 +88,18 @@ final class WalkRules {
     return steps;
   }
 
-  /// An open walk face needs at least one free block even when the road setting is zero. Check the
-  /// added clearance cell above the proposed layer, clear of any step already built there.
+  /// An open walk face needs at least one free block even when the road setting is zero.
+  static long clearanceEnd(Position base, long rise, long clearance) {
+    return base.y() + rise + Math.max(1, clearance);
+  }
+
+  /// Check the added clearance cell above the proposed layer, clear of any step already built
+  /// there.
   static boolean room(Problem problem, Position base, long rise, long clearance) {
     if (problem == null) {
       return true;
     }
-    var at = new Position(base.x(), base.y() + rise + Math.max(1, clearance), base.z());
+    var at = new Position(base.x(), clearanceEnd(base, rise, clearance), base.z());
     if (at.y() > problem.bounds().max().y()) {
       return false;
     }
@@ -107,6 +112,10 @@ final class WalkRules {
       var state = world.blockState(x, y, z);
       if (RoadCheck.air(state)) {
         return true;
+      }
+      // At zero clearance the pin ends at the step. No cut or clear reaches this cell.
+      if (clearance == 0) {
+        return false;
       }
       var kind = NaturalGround.read(problem).kindOf(state);
       if (kind == NaturalGround.Kind.VEGETATION) {
