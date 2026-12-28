@@ -528,6 +528,28 @@ final class RoadHistoryTest {
   }
 
   @Test
+  void distinguishesClearedAndPavedCellsWithTheSameOriginal() {
+    var history = open();
+    var selected = history.select(List.of(FIRST, SECOND));
+    selected.write(FIRST, AIR);
+    selected.write(SECOND, STONE);
+    selected.finish();
+
+    var claims = history.claims();
+    assertEquals(2, claims.size());
+    assertTrue(claims.getFirst().cleared());
+    assertFalse(claims.getLast().cleared());
+    for (var claim : claims) {
+      assertEquals(Formation.Holding.HELD, claim.holding());
+      assertEquals(DIRT, claim.original());
+    }
+    var formation = RoadFormation.write(List.of(), claims, 4);
+    assertEquals(4, formation.get(4));
+    assertEquals(claims, Formation.decode(formation).claims());
+    assertEquals(3, RoadFormation.write(List.of(), List.of(claims.getLast()), 4).get(4));
+  }
+
+  @Test
   void reproducesBothStoresAndReopensThem() throws IOException {
     var history = open();
     var selected = history.select(CELLS);

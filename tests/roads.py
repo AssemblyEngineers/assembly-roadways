@@ -41,7 +41,7 @@ def columns(payload):
     return read_columns(BytesIO(payload))
 
 
-def read_columns(stream, allow_removed=False, revision=9):
+def read_columns(stream, allow_removed=False, revision=10):
 
     def word():
         return struct.unpack(">i", stream.read(4))[0]
@@ -76,13 +76,13 @@ def read_columns(stream, allow_removed=False, revision=9):
 
 def pins(payload):
     """Read each standing row directly from the published Earthworks formation."""
-    if payload[:5] != b"AEFM\x03":
+    if payload[:5] not in (b"AEFM\x03", b"AEFM\x04"):
         raise AssertionError("Expected a formation carrying ground claims")
     count, = struct.unpack_from(">i", payload, 5)
     return [struct.unpack_from(">5i", payload, 9 + 20 * index) for index in range(count)]
 
 
-def handover(payload, allow_removed=False, revision=9):
+def handover(payload, allow_removed=False, revision=10):
     """Read the proposed cells and claims by elevation, using the wire order x, z, y."""
     stream = BytesIO(payload)
     list(read_columns(stream, allow_removed, revision))
@@ -299,7 +299,9 @@ class Roads(unittest.TestCase):
         self.stale(["lake_walk"])
         detail, upgraded_formation, solved, _, _ = self.payloads("lake_walk")
         self.assertEqual(solved[:5], b"AEUI\x05")
-        self.assertEqual(upgraded_formation, formation)
+        self.assertEqual(formation[:5], b"AEFM\x03")
+        self.assertEqual(upgraded_formation[:5], b"AEFM\x04")
+        self.assertEqual(pins(upgraded_formation), pins(formation))
         cells, claims = handover(detail)
         self.assertEqual(cells, old_cells)
         self.assertEqual(claims, old_claims)
@@ -1888,7 +1890,7 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         self.road([[14, 64, 50], [50, 66, 50], [80, 66, 71]], radius=[20])
         self.assertIn("Steepest climb 2/37", self.solve())
         detail = solved_payload(self.site, "lane", "detail")
-        self.assertEqual(detail[:9], b"AERD\x02\x00\x00\x00\x09")
+        self.assertEqual(detail[:9], b"AERD\x02\x00\x00\x00\x0a")
         # The lane header has no followed plan. Its 88 stations each take 18 bytes.
         self.assertEqual(detail[237:241], (88).to_bytes(4))
         start = 241 + 88 * 18
@@ -3597,6 +3599,9 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             lane, held = handover(self.payloads("lane")[0])
             street, foreign = handover(self.payloads("west")[0])
             writer, other = (lane, street) if x == 40 else (street, lane)
+            # The keeper still publishes the upper clear when the street writes both layers.
+            formation = solved_payload(self.site, "lane", "formation")
+            self.assertEqual(formation[:5], b"AEFM\x04")
             built = self.capture()
             for at in pair:
                 plant = read(original, at)

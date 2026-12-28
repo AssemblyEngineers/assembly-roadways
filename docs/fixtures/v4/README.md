@@ -26,8 +26,9 @@ Run the regression with the current dependencies and installed runtime.
 ./gradlew --max-workers=4 roadTest -ProadTests=Roads.test_upgrade_built_aeui4_path
 ```
 
-Expect a stale plan, followed by an AEUI 5 solve with the same formation,
-both plant claims and two guarded clears. The repeat plan writes nothing.
+Expect a stale plan, followed by an AEUI 5 solve with the same pins,
+both plant claims and two guarded clears. The formation advances from AEFM 3
+to AEFM 4 to mark the two held clears. The repeat plan writes nothing.
 Withdrawal must restore every captured chunk, including the original plants.
 
 ## Regenerate the fixture

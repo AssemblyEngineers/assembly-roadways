@@ -11,7 +11,7 @@ protections, queries and declared reads separately.
 | `detail` | AERD 1 and 2 | Roadways lowerer, solver and Studio |
 | Road's `solved` | AEUI 5 | Urban Infrastructure's `HostSlots` and Roadways |
 | Junction's `solved` | [AERJ 1 and 2](#junction-solution-aerj-1-and-2) | Roadways lowerer and solver |
-| `formation` | AEFM 1, 2 or 3 | Earthworks |
+| `formation` | AEFM 1, 2, 3 or 4 | Earthworks |
 | `data/stores/roadways/ground.aer` | AERG 1, 2, 3 or [4 and 5](ground-history.md#ground-catalog-aerg-4) | Roadways solver |
 | `data/stores/roadways/ground.aeground` | AEGS 4, 5 or 6 | Earthworks' `GroundHistory` |
 
@@ -49,7 +49,7 @@ bytes. The writer reads back its answer before proposing it.
 ## Road detail, AERD 1 and 2
 
 Read the fields below in order. The first four bytes are ASCII `AERD`, followed by version
-byte 1 or 2 and solver revision integer 1 through 9. New solves write version 2, revision 9.
+byte 1 or 2 and solver revision integer 1 through 10. New solves write version 2, revision 10.
 Version 2 adds the corner station list and its checksum coverage. Revision 2 settles
 meetings. Revision 3 requires room above the walks of roads with no drive strip.
 Revision 4 preserves the first keeper when roads exchange blocks.
@@ -60,7 +60,8 @@ Revision 8 saves hanging stations, omits their pins and paints the required rail
 Revision 9 protects walks across ordinary edges and places meeting steps. A meeting
 step is an ordinary placement in the cell table, with its height in the host and
 formation. The grade list still describes only changes between stations.
-Read earlier revisions for history and drawings. A plan requires revision 9 and
+Revision 10 distinguishes held clears from placements in the Earthworks formation.
+Read earlier revisions for history and drawings. A plan requires revision 10 and
 treats older revisions as stale. Advance the revision when a solver changes its answer
 for identical inputs. A different wire layout needs a new format version and a fixture.
 
@@ -173,7 +174,11 @@ include the original states and only the cells this element keeps in trust. For 
 standing column the winner pins the cell immediately below the deck. Set `clearAbove`
 to the distance from this pin to the highest occupied deck layer, plus
 `clear_over_road`. No pin belongs under a hanging or lost column. Use `Formation.Builder` and its canonical version selection.
-With a claim it writes version 3. Use `GroundHistory.addClaimsTo` on a temporary builder
+With claims it writes version 3, or version 4 when a held claim clears a cell.
+Use `Builder.clear` for each held cell whose checked target is air and `Builder.hold`
+for other held cells. Use the current target even when the keeper has no local write
+or the claim passes to a successor. AERD and AERJ still record both as holding 0.
+Use `GroundHistory.addClaimsTo` on a temporary builder
 for the selected cells. Combine them with the keeper's retained claims from the catalog
 and ground record as described below. Retain the Earthworks holding and state,
 including properties. A claim at a placement or clear must be held. The keeper can hold

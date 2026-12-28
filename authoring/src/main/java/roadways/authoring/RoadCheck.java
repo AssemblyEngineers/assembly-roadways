@@ -1019,7 +1019,7 @@ final class RoadCheck {
     for (var claim : formation.claims()) {
       for (long y = claim.fromY(); y <= claim.toY(); y++) {
         var at = new Position(claim.x(), y, claim.z());
-        if (!positions.add(at) || claim.sealing() || claim.spill()) {
+        if (!positions.add(at) || claim.sealing() || claim.spill() || claim.keptOpen()) {
           return claimFailure(at);
         }
         if (!meeting.witnesses().containsKey(at)

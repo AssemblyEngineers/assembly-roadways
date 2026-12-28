@@ -650,8 +650,12 @@ final class RoadHistory {
     for (var claim : claims) {
       for (long y = claim.fromY(); y <= claim.toY(); y++) {
         var at = new Position(claim.x(), y, claim.z());
+        var write = proposed.write(at);
         require(
-            proposed.write(at) != null && proposed.original(at).equals(claim.original()),
+            write != null
+                && proposed.original(at).equals(claim.original())
+                && (claim.holding() != Formation.Holding.HELD
+                    || claim.cleared() == RoadCheck.air(write.target())),
             "ground claim mismatch at " + at);
         require(
             holdings.put(at, RoadFiles.holding(claim.holding())) == null,
@@ -740,7 +744,13 @@ final class RoadHistory {
     int z = Math.toIntExact(at.z());
     var original = proposal.original(at);
     switch (holding) {
-      case 0 -> builder.hold(x, z, y, y, original);
+      case 0 -> {
+        if (RoadCheck.air(proposal.write(at).target())) {
+          builder.clear(x, z, y, y, original);
+        } else {
+          builder.hold(x, z, y, y, original);
+        }
+      }
       case 1 -> builder.giveBack(x, z, y, y, original);
       case 3 -> builder.owe(x, z, y, y, original);
       default -> throw new IllegalArgumentException("invalid claim at " + at);

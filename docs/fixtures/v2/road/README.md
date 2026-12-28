@@ -12,10 +12,10 @@ Read the exact indices, compare the forms with version 1 and verify the companio
 With a repaired checksum, refuse a negative or excessive count, a missing end,
 a repeated index or an index beyond the walk. A removed road has no corner stations.
 
-## Ordinary meetings in revision 9
+## Ordinary meetings and held clears
 
-The two-station fixture also exercises revision 9. Replace the word at byte 5
-with 9 and recompute the CRC32. The road has no meeting, so its projection is
+The two-station fixture also exercises revisions 9 and 10. Replace the word at byte 5
+with 9 or 10 and recompute the CRC32. The road has no meeting or clear, so its projection is
 identical. The original revision remains readable for history and drawings.
 
 ## Hanging stations in revision 8

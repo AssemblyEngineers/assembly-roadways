@@ -234,6 +234,7 @@ final class RoadFiles {
             || !claim.original().equals(run.original())
             || !claim.at().equals(new Position(run.x(), y, run.z()))
             || run.sealing()
+            || run.keptOpen()
             || run.spill()) {
           throw new LoweringRefusal("The formation claims do not match the saved claims.");
         }

@@ -17,12 +17,12 @@ import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import org.junit.jupiter.api.Test;
 
-/// Apply revision 9 to the two-station fixture and check its exact projection.
+/// Apply the current revision to the two-station fixture and check its exact projection.
 final class RoadFormsTest {
   private static ByteBuffer fixture() throws IOException {
     String hex = Files.readString(Path.of("../docs/fixtures/v2/road/detail.hex"));
     var bytes = ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s+", "")));
-    bytes.putInt(5, 9);
+    bytes.putInt(5, RoadDetail.REVISION);
     return bytes;
   }
 

@@ -6,7 +6,7 @@ import struct
 from zlib import crc32
 
 # Do not accept a saved road from before the span solve.
-REVISION = 9
+REVISION = 10
 
 
 @dataclass(frozen=True)

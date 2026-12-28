@@ -25,8 +25,13 @@ final class RoadFormation {
     }
     for (var claim : claims) {
       switch (claim.holding()) {
-        case HELD ->
+        case HELD -> {
+          if (claim.cleared()) {
+            builder.clear(claim.x(), claim.z(), claim.fromY(), claim.toY(), claim.original());
+          } else {
             builder.hold(claim.x(), claim.z(), claim.fromY(), claim.toY(), claim.original());
+          }
+        }
         case GIVING_BACK ->
             builder.giveBack(claim.x(), claim.z(), claim.fromY(), claim.toY(), claim.original());
         case OWED ->
