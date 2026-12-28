@@ -8,6 +8,8 @@ capture. Each hex file holds the original bytes of one file listed in
 [`tests/roads.py`](../../../tests/roads.py), including the Engine envelopes.
 The test verifies the archived pack digest against the original Engine and the
 installed pack digest against the current pin before reopening the saved road.
+It checks the archived Earthworks 0.1.4 digest and the installed Earthworks
+digest independently against the expected jar for each version.
 
 The road is a one-block `std_path` from (12, 64, 12) through (15, 64, 12).
 The level capture has a tall grass pair at (14, 65, 12) and (14, 66, 12).

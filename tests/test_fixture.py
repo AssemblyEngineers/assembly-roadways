@@ -25,8 +25,8 @@ class Pins(unittest.TestCase):
                         "id": name, "api": extension, "authoring": {"api": authoring}, "studio": {"api": studio},
                     }))
 
-            earth_pin = ("earthworks", PIN["earthworks"], "0.5.25", "0.2.7", "2.0.0")
-            urban_pin = ("urban_infrastructure", infrastructure_version(PIN), "0.5.26", "0.2.12", "2.2.1")
+            earth_pin = ("earthworks", PIN["earthworks"], "0.5.26", "0.2.12", "2.0.0")
+            urban_pin = ("urban_infrastructure", infrastructure_version(PIN), "0.5.27", "0.2.12", "2.2.1")
             component(earth, *earth_pin)
             component(urban, *urban_pin)
             validate_components(earth, urban)
@@ -35,8 +35,7 @@ class Pins(unittest.TestCase):
                                                "authoring API", "studio API")):
                     with self.subTest(path=path, field=field):
                         wrong = list(pinned)
-                        other_apis = ("0.5.25", "0.2.11", "2.2.0") if path == urban else urban_pin[2:]
-                        wrong[index] = ("other", "0.0.0", *other_apis)[index]
+                        wrong[index] = ("other", "0.0.0", "0.5.25", "0.2.11", "2.2.0")[index]
                         component(path, *wrong)
                         with self.assertRaisesRegex(ValueError, field):
                             validate_components(earth, urban)

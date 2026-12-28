@@ -18,9 +18,9 @@ MODULES = {"cli", "engine", "extension-api", "authoring", "authoring-api", "worl
 # These are the APIs declared by each pinned component's own manifest.
 # A new dependency revision needs its own reviewed entry, even if its APIs stay the same.
 COMPONENT_APIS = {
-    ("earthworks", "0.1.4"): ("0.5.25", "0.2.7", "2.0.0"),
-    ("urban_infrastructure", "c5123be954f169597cc3263a2af0a5337667092b"):
-        ("0.5.26", "0.2.12", "2.2.1"),
+    ("earthworks", "0.1.6"): ("0.5.26", "0.2.12", "2.0.0"),
+    ("urban_infrastructure", "e61aa814a6bd2fcdc5f32e23fa37932057c28fda"):
+        ("0.5.27", "0.2.12", "2.2.1"),
 }
 
 

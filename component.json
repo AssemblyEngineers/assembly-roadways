@@ -1,6 +1,6 @@
 {
   "id": "roadways",
-  "api": "0.5.26",
+  "api": "0.5.27",
   "entry": "roadways.Engine",
   "exports": ["roadways"],
   "requires": ["urban_infrastructure"],

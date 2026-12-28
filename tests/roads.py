@@ -24,6 +24,10 @@ from runtime import PIN, ROOT, sha
 LEGACY = ROOT / "docs/fixtures/v4/road"
 LEGACY_ENGINE = "f8a2aaee2e65e1613f35838e6cf8bea31e39b045"
 LEGACY_PACK = "6e8ff446edd5e4865a86b431d252c118888e618480ece42beeefbd1a28fc579d"
+EARTHWORKS_DIGESTS = {
+    "0.1.4": "sha256:fb5c3cb89bb63fd2548f80d8d9d837c8d60e269e140729f3aa0d9e3d266b4566",
+    "0.1.6": "sha256:e163d1af972dffa8f869f7deaa773a4b94a4283b90dc85cba15be96e9f8b381c",
+}
 LEGACY_FILES = (
     "data/solved/lake_walk.detail", "data/solved/lake_walk.formation", "data/solved/lake_walk.solved",
     "data/stores/roadways/ground.aer", "data/stores/roadways/ground.aeground",
@@ -258,7 +262,8 @@ class Roads(unittest.TestCase):
         self.assertEqual(old["engine"], LEGACY_ENGINE)
         self.assertEqual(old["lock"]["components"]["vanilla_1_20_1"], "sha256:" + LEGACY_PACK)
         self.assertEqual(lock["components"]["vanilla_1_20_1"], "sha256:" + PIN["vanillaSha256"])
-        self.assertEqual(lock["components"]["earthworks"], old["lock"]["components"]["earthworks"])
+        self.assertEqual(old["lock"]["components"]["earthworks"], EARTHWORKS_DIGESTS["0.1.4"])
+        self.assertEqual(lock["components"]["earthworks"], EARTHWORKS_DIGESTS[PIN["earthworks"]])
         for name in ("roadways", "urban_infrastructure"):
             self.assertNotEqual(lock["components"][name], old["lock"]["components"][name])
         library = self.site / ".ae/libraries" / lock["libraries"]["roadways"][7:]
