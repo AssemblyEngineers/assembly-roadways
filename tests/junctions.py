@@ -514,7 +514,17 @@ road_type raised {
             self.assertEqual(roads.read(restored, at), roads.read(original, at))
 
     def test_junction_archived_after_passing_plants_to_the_streets(self):
-        original, cells = self.settle_planted_handover()
+        original, cells = self.archive_planted_junction()
+        self.road([], extra="remove = yes")
+        self.road([], name="west", extra="remove = yes")
+        self.stale(["lane", "west"])
+        self.check_planted_return(original, cells, [])
+        self.stale(["lane", "west"])
+        settled = roads.Roads.plan(self, ["lane", "west"])
+        self.assertTrue(all(cell["kind"] == "confirm" for cell in planned_cells(settled)))
+
+    def archive_planted_junction(self):
+        result = self.settle_planted_handover()
         archive = tempfile.TemporaryDirectory()
         self.addCleanup(archive.cleanup)
         for path in [self.site / "meeting.ae", self.site / "data/solved/meeting.solved",
@@ -524,13 +534,13 @@ road_type raised {
         self.solve("west")
         self.stale(["lane"])
         self.settled(["lane", "west"])
-        self.road([], extra="remove = yes")
-        self.road([], name="west", extra="remove = yes")
-        self.stale(["lane", "west"])
-        self.check_planted_return(original, cells, [])
-        self.stale(["lane", "west"])
-        settled = roads.Roads.plan(self, ["lane", "west"])
-        self.assertTrue(all(cell["kind"] == "confirm" for cell in planned_cells(settled)))
+        return result
+
+    def test_archived_junction_plants_pass_to_lane_when_west_leaves(self):
+        self.pass_plants_to_lane(keeper_first=False, archived=True)
+
+    def test_archived_junction_plants_pass_to_lane_when_west_solves_first(self):
+        self.pass_plants_to_lane(keeper_first=True, archived=True)
 
     def test_junction_plants_pass_to_lane_when_west_leaves(self):
         self.pass_plants_to_lane(keeper_first=False)
@@ -538,15 +548,22 @@ road_type raised {
     def test_junction_plants_pass_to_lane_when_west_solves_first(self):
         self.pass_plants_to_lane(keeper_first=True)
 
-    def pass_plants_to_lane(self, keeper_first):
-        original, cells = self.settle_planted_handover()
+    def pass_plants_to_lane(self, keeper_first, archived=False):
+        if archived:
+            original, cells = self.archive_planted_junction()
+            warnings = []
+        else:
+            original, cells = self.settle_planted_handover()
+            warnings = ["meeting"]
+        names = ["lane", "west", *warnings]
         self.road([], name="west", extra="remove = yes")
         if keeper_first:
             self.solve("west")
             self.solve("lane")
-            self.stale(["meeting"])
+            if not archived:
+                self.stale(["meeting"])
         else:
-            self.stale(["lane", "west", "meeting"])
+            self.stale(names)
         writes, claims = roads.handover(solved_payload(self.site, "lane", "detail"))
         _, old_claims = roads.handover(solved_payload(self.site, "west", "detail"), True)
         for at in cells:
@@ -560,15 +577,15 @@ road_type raised {
                 paving = ("minecraft:gray_concrete", {})
                 self.assertEqual(writes[at], (0, paving, paving))
 
-        self.build(roads.Roads.plan(self, ["meeting"]))
-        self.stale(["lane", "west", "meeting"])
-        settled = roads.Roads.plan(self, ["lane", "west", "meeting"])
+        self.build(roads.Roads.plan(self, warnings))
+        self.stale(names)
+        settled = roads.Roads.plan(self, names)
         self.assertTrue(all(cell["kind"] == "confirm" for cell in planned_cells(settled)))
         self.road([], extra="remove = yes")
-        self.stale(["lane", "west", "meeting"])
-        self.check_planted_return(original, cells, ["west", "meeting"])
-        self.stale(["lane", "west", "meeting"])
-        settled = roads.Roads.plan(self, ["lane", "west", "meeting"])
+        self.stale(names)
+        self.check_planted_return(original, cells, ["west", *warnings])
+        self.stale(names)
+        settled = roads.Roads.plan(self, names)
         self.assertTrue(all(cell["kind"] == "confirm" for cell in planned_cells(settled)))
 
     def test_junction_refuses_snow_on_unmarked_grass(self):

@@ -356,9 +356,18 @@ final class RoadHandover {
     if (road.equals(writer)) {
       return upper.target().equals(guard);
     }
-    var member = catalog.members.get(writer.text());
-    return member.removed() && removed.contains(writer)
-        || catalog.lists(writer, at) && catalog.lists(writer, below(at));
+    return withdrawnMember(writer) || catalog.lists(writer, at) && catalog.lists(writer, below(at));
+  }
+
+  /// An empty footprint only counts as withdrawal when the member still has the accepted removal.
+  private boolean withdrawnMember(Name name) {
+    var member = catalog.members.get(name.text());
+    return member != null
+        && member.removed()
+        && member.footprint().isEmpty()
+        && removed.contains(name)
+        && peers.containsKey(name)
+        && ByteBuffer.wrap(member.road()).equals(peers.get(name).digest());
   }
 
   /// The former builder's observation leaves with its name. The verified transfer stays with this
@@ -369,10 +378,12 @@ final class RoadHandover {
     }
     var answer = builders.get(at);
     if (answer == null) {
-      return lower.successor().equals(road) && transferred(at, before);
+      return transferred(at, before)
+          && (road.equals(lower.writer())
+              || removed.contains(lower.writer()) && road.equals(coverage.get(at)));
     }
     return before.equals(answer.state())
-        && (lower.successor().equals(answer.builder())
+        && (lower.writer().equals(answer.builder())
             || lower.transferredFrom().equals(answer.builder()));
   }
 
@@ -563,7 +574,22 @@ final class RoadHandover {
         transfer == null ? null : transfer.state(),
         retired,
         catalog.observed.get(at),
-        null);
+        null,
+        handedOn(at, entry));
+  }
+
+  /// The catalog already checked the transfer digest for a listed position. After withdrawal the
+  /// successor's empty row preserves that earlier digest. Require the new keeper's own footprint.
+  private boolean handedOn(Position at, Entry entry) {
+    var transfer = entry.transfer();
+    if (transfer == null
+        || !entry.keeper().equals(entry.writer())
+        || transfer.successor().equals(entry.writer())
+        || !removed.contains(transfer.successor())
+        || !catalog.lists(entry.keeper(), at)) {
+      return false;
+    }
+    return withdrawnMember(transfer.successor()) || catalog.lists(transfer.successor(), at);
   }
 
   /// Observe a neighbor's old upper layer without adding it to the selection, clearance, or

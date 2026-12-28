@@ -426,29 +426,10 @@ class RoadCheckTest {
 
   @Test
   void anAdoptedPetalClearNeedsTheMatchingTransferAndVacantGuard() {
-    report("road");
-    var upper = above(MIDDLE, 1);
+    var upper = adoptedPetalClear();
     var soil = block("grass_block");
-    var petals =
-        new BlockState("minecraft:pink_petals", Map.of("facing", "west", "flower_amount", "3"));
     var paving = PAVING.content();
     var former = new Name("meeting");
-    witnesses.put(
-        MIDDLE,
-        new RoadMeeting.Witness(
-            targetName, targetName, soil, paving, paving, null, former, targetName, paving, false));
-    witnesses.put(
-        upper,
-        new RoadMeeting.Witness(
-            targetName, targetName, petals, AIR, AIR, null, null, null, null, false));
-    capture.put(MIDDLE, paving);
-    clears.add(new Form.Clear(new Box(upper, upper)));
-    guardedClears.put(upper, AIR);
-    acceptedClears.put(upper, AIR);
-    claims =
-        List.of(
-            claim(MIDDLE, soil, Formation.Holding.HELD),
-            claim(upper, petals, Formation.Holding.HELD));
     passes();
 
     acceptedClears.clear();
@@ -477,6 +458,72 @@ class RoadCheckTest {
         new RoadMeeting.Witness(
             targetName, targetName, soil, paving, paving, null, null, null, null, false));
     stopped("plant clear", upper, "line");
+  }
+
+  @Test
+  void aLaterKeeperNeedsTheDepartingSuccessorsEvidenceAtThisPosition() {
+    var upper = adoptedPetalClear();
+    var soil = block("grass_block");
+    var paving = PAVING.content();
+    var former = new Name("meeting");
+    var west = new Name("west");
+    crossing("west", 0, 0, 0, 64);
+    removedPeers.add(west);
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            targetName, targetName, soil, paving, paving, null, former, west, paving, false));
+    stopped("plant clear", upper, "line");
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            targetName,
+            targetName,
+            soil,
+            paving,
+            paving,
+            null,
+            former,
+            west,
+            paving,
+            false,
+            null,
+            null,
+            true));
+    passes();
+    builders.put(MIDDLE, new Builder(west, false));
+    stopped("plant clear", upper, "line");
+    builders.clear();
+    data = upper;
+    stopped("plant clear", upper, "line");
+  }
+
+  /// The keeper has an exact accepted air guard over dry, unchanged paving.
+  private Position adoptedPetalClear() {
+    report("road");
+    var upper = above(MIDDLE, 1);
+    var soil = block("grass_block");
+    var petals =
+        new BlockState("minecraft:pink_petals", Map.of("facing", "west", "flower_amount", "3"));
+    var paving = PAVING.content();
+    var former = new Name("meeting");
+    witnesses.put(
+        MIDDLE,
+        new RoadMeeting.Witness(
+            targetName, targetName, soil, paving, paving, null, former, targetName, paving, false));
+    witnesses.put(
+        upper,
+        new RoadMeeting.Witness(
+            targetName, targetName, petals, AIR, AIR, null, null, null, null, false));
+    capture.put(MIDDLE, paving);
+    clears.add(new Form.Clear(new Box(upper, upper)));
+    guardedClears.put(upper, AIR);
+    acceptedClears.put(upper, AIR);
+    claims =
+        List.of(
+            claim(MIDDLE, soil, Formation.Holding.HELD),
+            claim(upper, petals, Formation.Holding.HELD));
+    return upper;
   }
 
   @Test

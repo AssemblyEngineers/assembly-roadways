@@ -584,7 +584,7 @@ final class HandoverCheck {
       return true;
     }
     var name = indexedBuilder(below);
-    return lower.transferredFrom().equals(name) || lower.successor().equals(name);
+    return lower.transferredFrom().equals(name) || lower.writer().equals(name);
   }
 
   /// A departing writer can leave a vacant plant clear only with the still indexed deck below.
@@ -1371,8 +1371,8 @@ final class HandoverCheck {
         || name.equals(witness.transferredFrom()) && transfer(at, before, witness);
   }
 
-  /// A transfer is specific to its position and state. Its successor must still participate in the
-  /// meeting or be the recorded writer or keeper of this particular block.
+  /// A transfer is specific to its position and state. A departing successor can still vouch for
+  /// the earlier adoption when the current keeper has accepted this exact position.
   private boolean transfer(Position at, BlockState before, RoadMeeting.Witness witness) {
     var successor = witness.successor();
     var from = witness.transferredFrom();
@@ -1385,6 +1385,9 @@ final class HandoverCheck {
     }
     return successor.equals(witness.writer())
         || successor.equals(witness.keeper())
+        || witness.handedOn()
+            && witness.keeper().equals(witness.writer())
+            && meeting.departing(successor)
         || meeting.joins(at, successor)
         || successor.equals(road) && meeting.writesDeck(at);
   }

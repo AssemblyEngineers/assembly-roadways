@@ -81,7 +81,8 @@ record RoadMeeting(
   record Column(Position at, Name winner) {}
 
   /// Verified prior history at one elevation. The writer, applied block and transfer group can be
-  /// absent. A retired layer has a verified withdrawal. Builder answers come from the Engine.
+  /// absent. A retired layer has a verified withdrawal. A later keeper can rely on the original
+  /// transfer only after checking the successor's row and the current footprint at this position.
   record Witness(
       Name keeper,
       Name writer,
@@ -94,7 +95,8 @@ record RoadMeeting(
       BlockState transferredState,
       boolean retired,
       Name observedBuilder,
-      BlockState settled) {
+      BlockState settled,
+      boolean handedOn) {
     /// Only the keeper's own unapplied write can leave its original in place.
     boolean unbuiltBy(Name road) {
       return unbuiltWrite(road, road);
@@ -171,12 +173,14 @@ record RoadMeeting(
           && rootedCover(lower, ground);
     }
 
-    /// The successor must still hold the exact dry paving recorded by the former builder.
+    /// A later keeper can hold the same dry paving while the recorded successor withdraws.
     private boolean adoptedPaving(Name road) {
       return !retired
           && road.equals(writer)
-          && road.equals(successor)
+          && (road.equals(successor) || handedOn && road.equals(keeper))
+          && successor != null
           && transferredFrom != null
+          && !successor.equals(transferredFrom)
           && !road.equals(transferredFrom)
           && (observedBuilder == null || transferredFrom.equals(observedBuilder))
           && target.equals(transferredState)
@@ -271,6 +275,36 @@ record RoadMeeting(
           && (witnessed.equals(original)
               || witnessed.equals(target)
               || RoadMaterials.bearsLane(witnessed) && RoadCheck.waterLevel(witnessed) == null);
+    }
+
+    /// A standalone observation does not establish a later handover.
+    Witness(
+        Name keeper,
+        Name writer,
+        BlockState original,
+        BlockState target,
+        BlockState witnessed,
+        BlockState applied,
+        Name transferredFrom,
+        Name successor,
+        BlockState transferredState,
+        boolean retired,
+        Name observedBuilder,
+        BlockState settled) {
+      this(
+          keeper,
+          writer,
+          original,
+          target,
+          witnessed,
+          applied,
+          transferredFrom,
+          successor,
+          transferredState,
+          retired,
+          observedBuilder,
+          settled,
+          false);
     }
 
     /// An observed builder belongs only to the exact witnessed or verified settled state.

@@ -269,7 +269,7 @@ final class RoadChanges {
         && (builder == null
             || !problem.ownBlocks(positions).contains(below)
                 && (lower.transferredFrom().equals(builder.element())
-                    || lower.successor().equals(builder.element())))
+                    || lower.writer().equals(builder.element())))
         && (!targets.containsKey(below) || lower.target().equals(targets.get(below)));
   }
 
