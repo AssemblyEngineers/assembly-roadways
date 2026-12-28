@@ -481,7 +481,7 @@ class Roads(unittest.TestCase):
         cells, claims = handover(self.payloads(road)[0])
         self.assertEqual((1, ("minecraft:grass", {}), ("minecraft:air", {})), cells.get(at))
         self.assertEqual((0, ("minecraft:grass", {})), claims.get(at))
-        self.build(self.plan())
+        self.build(self.plan(["lane_lamps"]))
         self.stale([road, "lane_lamps"])
         self.settled([road, "lane_lamps"])
         self.assertEqual("minecraft:air", read(self.capture(), at)["block"])
