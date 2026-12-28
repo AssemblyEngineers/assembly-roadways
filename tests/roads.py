@@ -3679,7 +3679,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.build(self.checked_plan(["west"]))
         self.assertEqual(self.capture()["chunks"], original["chunks"])
 
-    def test_repaint_pair_foreign_builder(self):
+    def start_repaint_with_foreign_index(self):
         self.plant_pair()
         site = self.site
         donor = site.with_name(site.name + "-other")
@@ -3697,10 +3697,27 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         for name in ("index", "receipts"):
             shutil.rmtree(site / name)
             shutil.copytree(donor / name, site / name)
+
+    def check_repaint_pair_refused(self):
         for name in ("east", "west"):
             before = self.payloads(name)
             self.assertIn("builder evidence", self.solve(name, stop=True))
             self.assertEqual(before, self.payloads(name))
+
+    def test_repaint_pair_missing_builder(self):
+        self.start_repaint_with_foreign_index()
+        self.check_repaint_pair_refused()
+
+    def test_repaint_pair_foreign_builder(self):
+        self.start_repaint_with_foreign_index()
+        self.road([], name="other", extra="remove = yes")
+        site = self.site / "site.ae"
+        site.write_text(site.read_text().replace('"roadways"]', '"roadways", "roadways_fixture"]'))
+        (self.site / "post.ae").write_text("fixture_marker post { points = [[12, 65, 12], [20, 65, 20]] }\n")
+        result = run(self.ae, self.site, "solve", "post", "--component", "roadways_fixture",
+                     "--solver", "survey", *self.inputs)[-1]["result"]
+        self.assertEqual(result["report"]["summary"], "Neighbor other")
+        self.check_repaint_pair_refused()
 
     def test_repaint_pair_refuses_player_replacements(self):
         self.plant_pair()
