@@ -213,13 +213,16 @@ final class RoadHistory {
       return false;
     }
     boolean recovered = false;
-    var positions = List.copyOf(candidates);
+    var inspected = new TreeSet<>(candidates);
+    candidates.forEach(above -> inspected.add(new Position(above.x(), above.y() - 1, above.z())));
+    var positions = List.copyOf(inspected);
     var own = problem.ownBlocks(positions);
     var builders = problem.builders(positions);
-    for (var above : positions) {
+    for (var above : candidates) {
       var placement = catalog.entries.get(above);
       var builder = builders.get(above);
-      if (placement == null) {
+      var soil = new Position(above.x(), above.y() - 1, above.z());
+      if (placement == null || fittedReturns(soil, above, own, builders)) {
         continue;
       }
       require(
@@ -227,10 +230,43 @@ final class RoadHistory {
           "Cannot verify the placement above the returned soil at "
               + Refusal.coordinates(above)
               + ". Check the ownership index and the saved ground, then solve again.");
-      ground.cover(new Position(above.x(), above.y() - 1, above.z()));
+      ground.cover(soil);
       recovered = true;
     }
     return recovered;
+  }
+
+  /// The fit can rebuild the column as dirt and a grass surface when a road moves away. Leave its
+  /// two guarded returns to Earthworks when the same fitted builder owns both cells.
+  private boolean fittedReturns(
+      Position soil, Position above, Set<Position> own, Map<Position, Builder> builders) {
+    var builder = builders.get(soil);
+    return builder != null
+        && builder.equals(builders.get(above))
+        && builder.followsTarget()
+        && problem.namedBy(new Name("fits")).contains(builder.element())
+        && !own.contains(soil)
+        && !own.contains(above)
+        && RoadCheck.air(ground.original(above))
+        && (ground.original(soil).equals(captured(above)) || captured(soil).equals(captured(above)))
+        && priorReturn(soil)
+        && priorReturn(above);
+  }
+
+  /// Both previous writes must be the keeper's exact, still recorded returns over its paving.
+  private boolean priorReturn(Position at) {
+    var entry = catalog.entries.get(at);
+    var saved = ground.write(at);
+    var prior = plants.priorReturns().get(at);
+    return entry.holding() == 1
+        && road.name().equals(entry.keeper())
+        && entry.transfer() == null
+        && prior != null
+        && prior.original().equals(ground.original(at))
+        && prior.predecessor().equals(saved.witness())
+        && saved.applied() == null
+        && RoadMaterials.bearsLane(saved.witness())
+        && RoadCheck.waterLevel(saved.witness()) == null;
   }
 
   /// A pending return already names dirt as its predecessor. Keep that guard intact when the keeper
