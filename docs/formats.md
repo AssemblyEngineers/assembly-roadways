@@ -176,8 +176,9 @@ to the distance from this pin to the highest occupied deck layer, plus
 `clear_over_road`. No pin belongs under a hanging or lost column. Use `Formation.Builder` and its canonical version selection.
 With claims it writes version 3, or version 4 when a held claim clears a cell.
 Use `Builder.clear` for each held cell whose checked target is air and `Builder.hold`
-for other held cells. Use the current target even when the keeper has no local write
-or the claim passes to a successor. AERD and AERJ still record both as holding 0.
+for other held cells. When another road wins the placement, use its elected layer
+even if the keeper still records the previous air target. AERD and AERJ record
+both kinds of held cell as holding 0.
 Use `GroundHistory.addClaimsTo` on a temporary builder
 for the selected cells. Combine them with the keeper's retained claims from the catalog
 and ground record as described below. Retain the Earthworks holding and state,
@@ -577,7 +578,7 @@ that member's own successful solve. The list can explain a pending solve but
 cannot establish an owner, a capture or a new ground record.
 
 The anchor names one member and has that member's digest. The ground record is the complete AEGS history bound
-to the anchor. Earthworks 0.1.4 chooses AEGS 4 for ordinary writes, 5
+to the anchor. Earthworks 0.1.6 chooses AEGS 4 for ordinary writes, 5
 when exact witnesses are needed and 6 when applied states are needed. Its header binds
 the anchor digest and the site height interval. Its original runs and write footprint
 are authoritative. A catalog record indexes a saved write, including a waiting one.

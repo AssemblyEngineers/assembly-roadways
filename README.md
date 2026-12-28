@@ -412,7 +412,10 @@ survey where it already covered the ground. At a new edge it can record the
 graded surface and the air above it. For example, a cut can replace stone
 with grass and clear the dirt above. The wider road can then record grass
 and air where a fresh solve would record stone and dirt. The formation rows
-can agree even when the saved ground claims differ.
+can agree even when the saved ground claims differ. Narrowing a street and
+returning to its former width can likewise leave different soil under the road.
+In the valley example, a change from 13 to 11 and back left buried dirt where
+the first build had stone. Withdrawing the road restored the original ground.
 
 To start from the original hill, keep the road in `fits`, set `remove = yes`
 and solve and build the withdrawal with the earthwork. Capture the restored
