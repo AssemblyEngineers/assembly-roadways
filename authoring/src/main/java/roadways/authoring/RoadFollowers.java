@@ -57,11 +57,15 @@ final class RoadFollowers {
         + road
         + ". Check its declaration. If "
         + owner
-        + " is a bridge, keep the road unchanged and set remove = yes on "
+        + " is a bridge, restore the last built road design. Before removing the bridge, verify"
+        + " on a separate copy that its supports fit the proposed road. If they do, set"
+        + " remove = yes on "
         + owner
-        + ". Check every uncovered span before temporarily downgrading AE4173 on "
+        + " alone. Solve and check the plan. Only if the bridge removal accounts for every"
+        + " uncovered span, temporarily downgrade AE4173 on "
         + road
-        + ". Solve and build, then check for an empty repeat plan. Edit the road, solve and build."
+        + ". Solve and recheck every uncovered span before each downgraded build, including"
+        + " the removal and each road edit. Check for an empty repeat plan after each build."
         + " Set remove = no on "
         + owner
         + ", solve and build again. Remove the downgrade after AE5470 and check the final plan."

@@ -1189,9 +1189,13 @@ section deck_5 {
         reason = self.blocked_contact((12, 64, 37), "detail")
         self.assertIn("cannot replace minecraft:stone_bricks with minecraft:light_gray_concrete", reason)
         self.assertIn("The indexed builder arch carries lane.", reason)
-        self.assertIn("If arch is a bridge", reason)
-        self.assertIn("remove = yes on arch", reason)
-        self.assertIn("temporarily downgrading AE4173 on lane", reason)
+        self.assertIn("If arch is a bridge, restore the last built road design. "
+                      "Before removing the bridge, verify on a separate copy that its supports "
+                      "fit the proposed road. If they do, set remove = yes on arch alone.", reason)
+        self.assertIn("Solve and check the plan. Only if the bridge removal accounts for every "
+                      "uncovered span, temporarily downgrade AE4173 on lane. "
+                      "Solve and recheck every uncovered span before each downgraded build, including the "
+                      "removal and each road edit.", reason)
         self.assertIn("remove = no on arch", reason)
         self.assertIn("Remove the downgrade after AE5470", reason)
         self.assertNotIn("keep box", reason)
