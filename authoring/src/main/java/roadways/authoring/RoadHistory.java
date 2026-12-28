@@ -194,15 +194,21 @@ final class RoadHistory {
       return false;
     }
     var candidates = new TreeSet<Position>(GroundWire.ORDER);
+    var pending = new TreeSet<Position>(GroundWire.ORDER);
     catalog.entries.forEach((at, entry) -> {
       if (entry.holding() == 1
           && road.name().equals(entry.keeper())
           && entry.target().equals(ground.original(at))
           && CoveredGround.changesUnderCover(entry.target())
           && CoveredGround.temporary(entry.target(), captured(at))) {
-        candidates.add(CoveredGround.above(at));
+        if (CoveredGround.temporary(entry.target(), ground.write(at).witness())) {
+          pending.add(at);
+        } else {
+          candidates.add(CoveredGround.above(at));
+        }
       }
     });
+    verifyPendingSoil(pending);
     if (candidates.isEmpty()) {
       return false;
     }
@@ -225,6 +231,31 @@ final class RoadHistory {
       recovered = true;
     }
     return recovered;
+  }
+
+  /// A pending return already names dirt as its predecessor. Keep that guard intact when the keeper
+  /// repeats or cancels the edit, but require its exact receipt and accepted restoration.
+  private void verifyPendingSoil(Set<Position> pending) {
+    if (pending.isEmpty()) {
+      return;
+    }
+    var positions = List.copyOf(pending);
+    var own = problem.ownBlocks(positions);
+    var builders = problem.builders(positions);
+    for (var at : positions) {
+      var saved = ground.write(at);
+      var accepted = plants.priorReturns().get(at);
+      require(
+          own.contains(at)
+              && !builders.containsKey(at)
+              && saved.applied() == null
+              && accepted != null
+              && accepted.original().equals(ground.original(at))
+              && accepted.predecessor().equals(saved.witness()),
+          "Cannot verify the returned soil at "
+              + Refusal.coordinates(at)
+              + ". Check the ownership index and the saved ground, then solve again.");
+    }
   }
 
   /// An unchanged adoption can still have the former writer's receipt.

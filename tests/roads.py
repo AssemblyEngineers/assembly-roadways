@@ -572,6 +572,26 @@ class Roads(unittest.TestCase):
             elif y is None:
                 self.assertEqual(soil, {at for at, cell in changes.items()
                                         if cell.get("to", {}).get("block") == grass[0]})
+                pending = self.payloads(name)
+                self.solve(name)
+                self.assertEqual(pending, self.payloads(name))
+                self.assertEqual(plan, self.plan())
+                (self.site / "index").rename(self.site / "old_index")
+                (self.site / "receipts").rename(self.site / "old_receipts")
+                try:
+                    self.assertIn("Cannot verify the returned soil", self.solve(name, stop=True))
+                    self.assertEqual(pending, self.payloads(name))
+                finally:
+                    (self.site / "old_index").rename(self.site / "index")
+                    (self.site / "old_receipts").rename(self.site / "receipts")
+                self.road([[44, 67, 145], [86, 67, 145]], 13, "std_street", name=name)
+                self.solve(name)
+                self.settled([name])
+                self.assertEqual(soil, {at for at, cell in handover(self.payloads(name)[0])[0].items()
+                                        if cell[0] == 2 and cell[2] == dirt})
+                self.road([], name=name, extra="remove = yes")
+                self.solve(name)
+                self.assertEqual(plan, self.plan())
             else:
                 self.assertTrue(all(claims[at] == (0, grass) for at in soil))
             self.build(plan)
