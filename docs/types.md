@@ -362,7 +362,8 @@ zero, fixes the walk's layers. The step needs room in the site, and the walk
 needs its usual headroom. If adding the step would put a roof or an overpass
 inside that clearance, leave the written surface and warn about the rise.
 The local kit must supply a full supporting top and a half-block entry.
-For a stair, check both halves of the face and each raised neighbor.
+For a stair, check both halves of the face and each raised neighbor. An open
+face needs at least one free block above the step even with `clear_over_road = 0`.
 A bottom slab on another bottom slab leaves space under it. A full block
 or a backward stair in place of a step needs a jump. In these cases leave
 the written surface and report the actual rise. Until peer paint is known,
@@ -377,7 +378,8 @@ in the solve report, with both heights and an edit for that face. For a strip
 edit, copy the type and kit for the named road alone. Set the indicated raise
 or leave `up` out as directed. Give the named strip a new full-block paint
 role. Remove its painted lines so a marking cannot cover the new surface.
-A grade step stays on that strip.
+A grade step stays on that strip. If a stair leaves a jump on the approach,
+the warning can call for a bottom slab in its step role.
 A fixed raise replaces an automatic meeting step. If a roof or an overpass
 leaves no room to raise the lower walk, the warning can suggest lowering
 the higher strip instead. Check any other affected faces after the edit.

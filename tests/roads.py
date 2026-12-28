@@ -2092,6 +2092,27 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         self.assertEqual(cells[30, 66, 42][2][1]["facing"], "east")
         self.plan()
 
+    def test_ordinary_walk_edit_replaces_a_stair_with_a_blocked_approach(self):
+        self.stair_walk("east", "inner_left")
+        line = [[30, 65, 12], [30, 65, 42]]
+        self.road(line, 1, "std_path", name="low", extra='kit = "kits/local.aekit"')
+        self.solve("high")
+        message = self.solve("low")
+        self.assertIn("(30, 65, 41)", message)
+        self.assertIn("leave up out on strip path", message)
+        self.assertIn("kit role step to a bottom slab", message)
+        self.plan()
+
+        (self.site / "private.ae").write_text(
+            "road_type private_path { strips = [{ name = path use = walk paint = join }] }\n")
+        plain = (ROOT / "library/data/kits/plain.aekit").read_text()
+        kit = plain.replace("    surface =", '    join = "minecraft:bricks"\n    surface =')
+        (self.site / "data/kits/private.aekit").write_text(kit)
+        self.road(line, 1, "private_path", name="low", extra='kit = "kits/private.aekit"')
+        for name in ("low", "high", "low"):
+            self.assertNotIn("Warning.", self.solve(name))
+        self.plan()
+
     def test_ordinary_walk_step_checks_the_finished_approach(self):
         registry = terrain.registry()
         for block in ("mud", "white_carpet"):
@@ -2135,21 +2156,39 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
         self.plan()
 
     def test_ordinary_walk_step_leaves_room_under_a_roof(self):
-        capture = self.capture()
-        put(capture, (30, 70, 42), "bricks")
-        self.save(capture)
+        for clearance, roof in ((4, 70), (0, 67)):
+            with self.subTest(clearance=clearance):
+                self.setUp()
+                capture = self.capture()
+                put(capture, (30, roof, 42), "bricks")
+                self.save(capture)
+                self.walk_under_roof(clearance)
+                self.solve("high")
+                message = self.solve("low")
+                self.assertIn("Warning.", message)
+                self.assertIn("up = 0", message)
+                self.assertIn("for high alone", message)
+                cells, _ = handover(self.payloads("low")[0])
+                self.assertNotIn((30, 66, 42), cells)
+                self.plan()
+
+    def walk_under_roof(self, clearance):
+        (self.site / "settings.ae").write_text(
+            f"settings urban_infrastructure {{ clear_over_road = {clearance} }}\n")
         self.road([[12, 65, 42], [30, 65, 42]], 1, "std_path", name="low")
         (self.site / "type.ae").write_text(
             "road_type raised { strips = [{ name = path use = walk up = 1 paint = surface }] }\n")
         self.road([[31, 65, 42], [49, 65, 42]], 1, "raised", name="high")
-        self.solve("high")
-        message = self.solve("low")
-        self.assertIn("Warning.", message)
-        self.assertIn("up = 0", message)
-        self.assertIn("for high alone", message)
-        cells, _ = handover(self.payloads("low")[0])
-        self.assertNotIn((30, 66, 42), cells)
-        self.plan()
+
+    def test_ordinary_walk_step_survives_recapture_with_zero_clearance(self):
+        self.walk_under_roof(0)
+        for name in ("low", "high", "low"):
+            self.assertNotIn("Warning.", self.solve(name))
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), (30, 66, 42))["block"], "minecraft:polished_andesite_slab")
+        for name in ("low", "high"):
+            self.assertNotIn("Warning.", self.solve(name))
+        self.settled(["low", "high"])
 
     def test_ordinary_walk_edit_respects_a_supported_overpass(self):
         capture = self.capture()

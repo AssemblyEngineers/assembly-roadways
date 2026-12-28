@@ -284,8 +284,10 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
       }
     }
     var candidates = WalkRules.steps(walks);
-    for (var steps : candidates.values()) {
-      steps.keySet().removeIf(base -> !WalkRules.room(problem, base, clearance + 1L));
+    // Only the owner can establish whether its own earthwork can cut the added headroom.
+    if (target != null && candidates.containsKey(target.name())) {
+      var local = candidates.get(target.name());
+      local.keySet().removeIf(base -> !WalkRules.room(problem, base, 1, clearance));
     }
     return candidates;
   }

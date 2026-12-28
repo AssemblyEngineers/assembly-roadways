@@ -88,13 +88,13 @@ final class WalkRules {
     return steps;
   }
 
-  /// The extra layer takes one more cell above the written clearance. Check that cell even when it
-  /// lies beyond the original pin, without changing the clearance for the road itself.
-  static boolean room(Problem problem, Position base, long rise) {
+  /// An open walk face needs at least one free block even when the road setting is zero. Check the
+  /// added clearance cell above the proposed layer, clear of any step already built there.
+  static boolean room(Problem problem, Position base, long rise, long clearance) {
     if (problem == null) {
       return true;
     }
-    var at = new Position(base.x(), base.y() + rise, base.z());
+    var at = new Position(base.x(), base.y() + rise + Math.max(1, clearance), base.z());
     if (at.y() > problem.bounds().max().y()) {
       return false;
     }

@@ -235,6 +235,12 @@ road_type raised {
         return kit, plain
 
     def test_junction_checks_the_finished_meeting_step(self):
+        for fitted in (False, True):
+            with self.subTest(fitted=fitted):
+                self.setUp()
+                self.junction_meeting_step(fitted)
+
+    def junction_meeting_step(self, fitted):
         registry = roads.terrain.registry()
         registry["blocks"]["minecraft:white_carpet"] = registry["blocks"]["minecraft:air"]
         self.registry, self.snapshot = roads.save_capture(self.site, registry, self.capture())
@@ -247,6 +253,15 @@ road_type raised {
         self.road([[16, 65, 40], [78, 65, 40]], 1, "std_path", name="west")
         self.road([[38, 65, 41], [38, 65, 78]], 1, "raised")
         self.junction(["west"], corner=1, extra='kit = "kits/local.aekit"')
+        if fitted:
+            capture = self.capture()
+            roads.put(capture, (38, 70, 40), "dirt")
+            self.save(capture)
+            (self.site / "grade.ae").write_text(
+                "earthwork grade { areas = [{ box = { min = [5,48,5] max = [90,84,81] } }] "
+                "cut_slope = 1 fill_slope = 2 replant = none fits = [west] }\n")
+            self.solve("west")
+            self.assertIn("cannot reach the junction in one step", self.solve_junction(stop=True))
         for name in ("west", "lane", "west"):
             self.solve(name)
         cells, _ = roads.handover(roads.solved_payload(self.site, "west", "detail"))
@@ -254,6 +269,8 @@ road_type raised {
         self.assertIn("cannot reach the junction in one step", self.solve_junction(stop=True))
         kit.write_text(plain)
         self.solve_junction()
+        if fitted:
+            self.stale(["grade"])
         self.plan()
 
     def test_junction_checks_an_accepted_peer_below_the_walk(self):

@@ -249,7 +249,7 @@ final class MeetingCheck {
     if (cell != null
         && WalkHeights.canStep(base, toward, cell.state(), state)
         && roomBelowDeck(base, 1)
-        && WalkRules.room(problem, base, clear + 1)) {
+        && WalkRules.room(problem, base, 1, clear)) {
       localSteps.add(at);
     }
   }
@@ -356,7 +356,7 @@ final class MeetingCheck {
     }
     long current = column.top().y() - column.base().y();
     for (long layer = current + 1; layer <= rise; layer++) {
-      if (!WalkRules.room(problem, column.base(), layer + clear)) {
+      if (!WalkRules.room(problem, column.base(), layer, clear)) {
         return false;
       }
     }
@@ -402,9 +402,10 @@ final class MeetingCheck {
   private void addMeetingStep(Name name, Position base, List<Position> toward) {
     var states = evidence.surfaces().get(name);
     var upper = new Position(base.x(), base.y() + 1, base.z());
+    // The accepted step carries its owner's clearance decision. A different road cannot
+    // establish the owner's fit with its own earthwork or reject the step for lack of a fit.
     if (states != null && !WalkHeights.canStep(base, toward, states.get(base), states.get(upper))
-        || !roomBelowDeck(base, 1)
-        || !WalkRules.room(problem, base, clear + 1)) {
+        || !roomBelowDeck(base, 1)) {
       return;
     }
     var at = plan(base);

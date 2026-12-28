@@ -89,7 +89,11 @@ final class WalkWarnings {
     if (low.road().equals(high.road())
         && low.strip().name().equals(high.strip().name())
         && low.strip().adjustable()) {
-      return editStrip(low, "leave up out");
+      var change = editStrip(low, "leave up out");
+      if (high.step() && upper.state().block().endsWith("_stairs")) {
+        return change + " Set the kit role " + high.strip().step() + " to a bottom slab.";
+      }
+      return change;
     }
     long up = matchingRaise(low, lower, bottom, top);
     if (roomForRaise.test(low, up)) {
