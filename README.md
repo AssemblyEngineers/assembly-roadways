@@ -546,6 +546,18 @@ the empty slots and the lost strips. Road fixture places await ASS-455. Give fix
 their own `path` for now. Remove any fixture rows that rely on a slot before its
 last place goes away.
 
+Fixtures can follow a road by `offset` today. A lamp on a sidewalk or verge can
+stay through another solve when the ownership index and receipts show which
+element built it and what stood there before. The road leaves the lamp's cells
+to that element. After building, solve stale elements and accept the results
+together. A block placed by hand still stops the road, as does a block that
+obstructs a drive lane or a path's walking surface.
+
+If shortening a street would leave a lamp unsupported, move the lamps off the
+old support and build that change first. For a 13-block `std_street` with lamps
+at offset 5, try offset 8 where the ground can carry the posts. Then shorten
+the street and return the lamps to offset 5 in the same edit.
+
 The host also lists the winning drive columns at their finished height, including
 raised paint and steps. A road with no drive columns declares an empty list.
 Withdrawal removes the line and its declarations.

@@ -37,6 +37,8 @@ final class RoadChanges {
   private final Map<Position, BlockState> targets = new TreeMap<>(RoadSolver.ORDER);
   private final Set<Position> clears = new TreeSet<>(RoadSolver.ORDER);
   private final Set<Position> room = new TreeSet<>(RoadSolver.ORDER);
+  private final Map<Position, Builder> decorations = new TreeMap<>(RoadSolver.ORDER);
+  private final Set<Position> previous = new TreeSet<>(RoadSolver.ORDER);
   private final Set<Position> built;
   private final Set<Position> byPeer = new TreeSet<>(RoadSolver.ORDER);
   private final Set<Position> felled = new TreeSet<>(RoadSolver.ORDER);
@@ -58,11 +60,10 @@ final class RoadChanges {
     fits = problem.namedBy(new Name("fits"));
     this.handover = handover;
     built = new TreeSet<>(RoadSolver.ORDER);
-    var prior = new TreeSet<>(RoadSolver.ORDER);
-    prior.addAll(history.previousPositions());
-    prior.addAll(handover.witnesses().keySet());
-    var previous = List.copyOf(prior);
-    var own = problem.ownBlocks(previous);
+    previous.addAll(history.previousPositions());
+    previous.addAll(handover.witnesses().keySet());
+    var positions = List.copyOf(previous);
+    var own = problem.ownBlocks(positions);
     built.addAll(own);
     for (var at : previous) {
       if (own.contains(at) && handover.witnesses().containsKey(at)) {
@@ -70,7 +71,7 @@ final class RoadChanges {
       }
     }
     problem
-        .builders(previous)
+        .builders(positions)
         .forEach((at, builder) -> {
           if (handover.verifies(at, builder.element(), history.captured(at))) {
             built.add(at);
@@ -81,7 +82,7 @@ final class RoadChanges {
   /// Plan a single edit, then independently check the exact guard and permission at every cell.
   Map<Position, Write> finish(RoadMeetings meetings, int clearance) {
     targets.putAll(placement.paint(problem));
-    findRoom(clearance);
+    findRoom(meetings.deck(), clearance);
     handover.keepClearance(targets, AIR);
 
     while (true) {
@@ -128,7 +129,11 @@ final class RoadChanges {
   }
 
   /// Include the occupied layers, the railing above a finished step and the requested clearance.
-  private void collectRoom(int clearance) {
+  private Set<Position> collectRoom(RoadDeck deck, int clearance) {
+    var borders = new TreeSet<Position>(RoadSolver.ORDER);
+    boolean drives =
+        deck != null
+            && deck.columns().stream().anyMatch(c -> c.strip().use() == RoadDeck.Use.DRIVE);
     for (var column : placement.columns()) {
       Position at = column.at();
       long top = placement.formationTop(column);
@@ -136,30 +141,67 @@ final class RoadChanges {
         top++;
       }
       long highest = Math.min(problem.bounds().max().y(), top + clearance);
+      boolean border =
+          column instanceof RoadDeck.Column road
+              && road.strip().use() != RoadDeck.Use.DRIVE
+              && (drives || road.strip().use() == RoadDeck.Use.EDGE);
       for (long y = at.y(); y <= highest; y++) {
-        room.add(new Position(at.x(), y, at.z()));
+        var cell = new Position(at.x(), y, at.z());
+        room.add(cell);
+        if (border && y > top && !previous.contains(cell)) {
+          borders.add(cell);
+        }
       }
     }
+    return borders;
+  }
+
+  /// A live builder identifies the other element. The first block proves a continuous run of writes
+  /// and must itself have left room. Only unclaimed cells above a border can hold decoration.
+  private Map<Position, Builder> findBuilders(Set<Position> borders) {
+    var occupied =
+        room.stream()
+            .filter(at -> !targets.containsKey(at) && !built.contains(at))
+            .filter(at -> !RoadCheck.air(history.captured(at)))
+            .toList();
+    var builders = problem.builders(occupied);
+    var candidates = builders.keySet().stream().filter(borders::contains).toList();
+    if (!candidates.isEmpty()) {
+      problem
+          .firstBlocks(candidates)
+          .forEach((at, first) -> {
+            if (full.fillAllows(first.block())) {
+              decorations.put(at, builders.get(at));
+              history.rememberFirst(at, first);
+            }
+          });
+    }
+    return builders;
   }
 
   /// A built obstruction cannot be cut away by an earthwork. The road's own old layer can retire.
-  private void findRoom(int clearance) {
-    collectRoom(clearance);
+  private void findRoom(RoadDeck deck, int clearance) {
+    var builders = findBuilders(collectRoom(deck, clearance));
     for (Position at : room) {
       BlockState current = history.captured(at);
       String original = full.originalBlock(at);
+      if (decorations.containsKey(at)) {
+        continue;
+      }
       if (!targets.containsKey(at)
           && !full.fillAllows(current.block())
           && !built.contains(at)
           && !retiring(at, current)) {
+        var builder = builders.get(at);
+        var obstacle = builder == null ? "the " + current.block() : builder.element().text();
         throw stop(
             at,
             (kind.equals("road") ? "Road " : "Junction ")
                 + name.text()
                 + " needs clear space at "
                 + Refusal.coordinates(at)
-                + ". Move the "
-                + current.block()
+                + ". Move "
+                + obstacle
                 + " or the "
                 + kind
                 + ".");
@@ -322,7 +364,7 @@ final class RoadChanges {
     if (room.isEmpty()) {
       return;
     }
-    var removals = VegetationClearing.plan(problem, room, built::contains);
+    var removals = VegetationClearing.plan(problem, room, this::builtBlock);
     felled.clear();
     for (var clear : removals) {
       var block = clear.predecessor().block();
@@ -352,6 +394,12 @@ final class RoadChanges {
     }
   }
 
+  /// A decoration may itself be made of logs or plants. It is invisible to vegetation clearing
+  /// alone. Only the road's own verified layers can serve as evidence for a replacement.
+  private boolean builtBlock(Position at) {
+    return built.contains(at) || decorations.containsKey(at);
+  }
+
   /// The winning room has priority. Outside it, an owner that clears a tree keeps its own vertical
   /// columns through the crown. Only a peer that actually needs a cell removed can take it. Equal
   /// claims go to the earlier name, including where neither road covers the column.
@@ -365,7 +413,7 @@ final class RoadChanges {
       }
       boolean earlier = entry.getKey().text().compareTo(name.text()) < 0;
       byPeer.addAll(peer.triggers());
-      for (var clear : VegetationClearing.plan(problem, peer.triggers(), built::contains)) {
+      for (var clear : VegetationClearing.plan(problem, peer.triggers(), this::builtBlock)) {
         var at = clear.cell();
         boolean ours = here != null && here.owns(at);
         boolean theirs = peer.owns(at);
@@ -408,7 +456,25 @@ final class RoadChanges {
         continue;
       }
       String block = before.block();
-      if (!VanillaTraits.foliage().contains(block) || !room.add(at)) {
+      if (decorations.containsKey(at)
+          || !VanillaTraits.foliage().contains(block)
+          || !room.add(at)) {
+        var builder = problem.builders(List.of(at)).get(at);
+        if (builder != null) {
+          throw stop(
+              at,
+              "The "
+                  + kind
+                  + " would leave "
+                  + builder.element().text()
+                  + " unsupported at "
+                  + Refusal.coordinates(at)
+                  + ". Move "
+                  + builder.element().text()
+                  + " off this support and build before shortening the "
+                  + kind
+                  + ".");
+        }
         throw stop(
             at,
             "The "
@@ -593,6 +659,19 @@ final class RoadChanges {
       }
       verifySnow(at, write);
       var builder = builders.get(at);
+      if (decorations.containsKey(at)) {
+        throw stop(
+            at,
+            "The "
+                + kind
+                + " would take a built block at "
+                + Refusal.coordinates(at)
+                + ". Move "
+                + decorations.get(at).element().text()
+                + " or adjust the "
+                + kind
+                + " to leave room.");
+      }
       if (replacesClear(at, write)) {
         if (coversPlantClear(at, write, own, builders)) {
           continue;

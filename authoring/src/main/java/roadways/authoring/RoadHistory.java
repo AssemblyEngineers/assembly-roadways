@@ -81,6 +81,7 @@ final class RoadHistory {
   private final Map<Position, Integer> holdings = new TreeMap<>(GroundWire.ORDER);
   private RoadHandover handover;
   private final Map<Position, Entry> updates = new TreeMap<>(GroundWire.ORDER);
+  private final Map<Position, BlockState> firstBlocks = new TreeMap<>(GroundWire.ORDER);
   private GroundHistory selected;
   private ByteBuffer temporary;
   private GroundFile proposal;
@@ -552,6 +553,14 @@ final class RoadHistory {
     return proposal.original(at);
   }
 
+  /// Only the first survey needs a substitute for the decoration. An accepted column already holds
+  /// its own context, including the originals of earlier writes.
+  void rememberFirst(Position at, BlockState first) {
+    if (ground == null || !ground.hasColumn(at)) {
+      firstBlocks.put(at, first);
+    }
+  }
+
   /// Use the same meeting decisions as the deck, including the other roads at a withdrawn column.
   RoadHandover meetings(RoadMeetings meetings, List<Element> types, int clearance) {
     return meetings(meetings, types, clearance, Set.of(), () -> false);
@@ -675,6 +684,7 @@ final class RoadHistory {
     }
     deferReleases(proposed);
     proposal = ground == null ? proposed : ground.merge(selection, proposed);
+    firstBlocks.forEach(proposal::remember);
     return publishClaims(proposed);
   }
 
@@ -856,7 +866,7 @@ final class RoadHistory {
       // Only the 32-byte anchor digest and the checksum change between the two encodings.
       require(body(temporary).equals(body(encoded)), "selection changed after claiming it");
 
-      var bytes = ground == null ? encoded : proposal.encode(detail);
+      var bytes = ground == null && firstBlocks.isEmpty() ? encoded : proposal.encode(detail);
       catalog.replace(detail, accepted, ownType(), stations);
       var digest = RoadFiles.digest(detail);
       release(accepted, fresh);

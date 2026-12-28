@@ -18,7 +18,7 @@ import roadways.authoring.GroundWire.Reader;
 import roadways.authoring.GroundWire.Writer;
 
 /// AEGS 4 to 6. Only Earthworks decides what a write does. This view selects and merges its encoded
-/// evidence without changing the original or witness of an untouched cell.
+/// evidence while keeping the original or witness of every recorded write.
 final class GroundFile {
   private static final int MAGIC = 0x41454753;
   private static final BlockState WATER = new BlockState("minecraft:water", Map.of("level", "0"));
@@ -44,6 +44,17 @@ final class GroundFile {
       return runs.floorEntry(y).getValue();
     }
 
+    /// A fresh column may sample a building above it. Replace just that unwritten elevation with
+    /// the block the building found, splitting the run on either side as needed.
+    void remember(int y, int maxY, BlockState first) {
+      require(!writes.containsKey(y), "cannot change the original of a write");
+      if (y < maxY) {
+        runs.put(y + 1, original(y + 1));
+      }
+      runs.put(y, first);
+      compact(runs);
+    }
+
     /// Overlay only the new writes' original elevations. The intervening context and every retained
     /// original come from the accepted runs.
     Column merge(Column fresh, int maxY) {
@@ -55,8 +66,15 @@ final class GroundFile {
         }
       });
 
+      compact(combined);
+      var merged = new TreeMap<>(writes);
+      merged.putAll(fresh.writes);
+      return new Column(combined, merged);
+    }
+
+    private static void compact(NavigableMap<Integer, BlockState> runs) {
       BlockState previous = null;
-      var entries = combined.values().iterator();
+      var entries = runs.values().iterator();
       while (entries.hasNext()) {
         var state = entries.next();
         if (state.equals(previous)) {
@@ -64,10 +82,6 @@ final class GroundFile {
         }
         previous = state;
       }
-
-      var merged = new TreeMap<>(writes);
-      merged.putAll(fresh.writes);
-      return new Column(combined, merged);
     }
   }
 
@@ -226,6 +240,11 @@ final class GroundFile {
 
   BlockState original(Position at) {
     return columns.get(column(at)).original(Math.toIntExact(at.y()));
+  }
+
+  /// Supply the first block only for the unclaimed context of a newly sampled column.
+  void remember(Position at, BlockState first) {
+    columns.get(column(at)).remember(Math.toIntExact(at.y()), maxY, first);
   }
 
   /// Use the earliest layout that preserves all of the evidence.

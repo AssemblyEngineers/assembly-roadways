@@ -143,11 +143,14 @@ def handover(payload, allow_removed=False, revision=10):
     return cells, claims
 
 
-def ground_writes(data):
-    """Read the originals and guards in the accepted AEGS 6 store for a road."""
+def ground_writes(data, context=None):
+    """Read the original columns and guards from the accepted ground store."""
     wire = Reader(data)
-    if wire.take(5) != b"AEGS\x06":
-        raise AssertionError("Expected a ground store with applied states")
+    if wire.take(4) != b"AEGS":
+        raise AssertionError("Expected a ground store")
+    version = wire.choice(6)
+    if version < 4:
+        raise AssertionError("Expected a ground store with original states")
     wire.take(32)
     low, high = wire.word(), wire.word()
     if wire.word() != 0:
@@ -162,8 +165,18 @@ def ground_writes(data):
             originals.extend([palette[wire.word()]] * length)
         if len(originals) != high - low + 1:
             raise AssertionError("Incomplete original column")
-        for _ in wire.count(16):
-            y, target, guard, applied = (wire.word() for _ in range(4))
+        if context is not None:
+            for a, y, b in context:
+                if (a, b) == (x, z):
+                    context[a, y, b] = originals[y - low]
+        for _ in wire.count({4: 6, 5: 12, 6: 16}[version]):
+            y = wire.word()
+            if version == 4:
+                writes[x, y, z] = (originals[y - low], {"block": wire.token(), "properties": {}},
+                                   originals[y - low], None)
+                continue
+            target, guard = wire.word(), wire.word()
+            applied = wire.word() if version == 6 else -1
             writes[x, y, z] = (originals[y - low], palette[target], palette[guard],
                                None if applied == -1 else palette[applied])
     if wire.offset != len(wire.data):
@@ -271,6 +284,170 @@ class Roads(unittest.TestCase):
         road = [solved_payload(self.site, name, member) for member in ROAD_MEMBERS]
         ground = self.site / "data/stores/roadways"
         return road + [(ground / file).read_bytes() for file in ROAD_STORE[1]]
+
+    def guide_ground(self):
+        """A flat patch at the guide coordinates with room for both shipped kits."""
+        (self.site / "site.ae").write_text(
+            'site roads { language = 1 uses = ["earthworks", "urban_infrastructure", "roadways"] '
+            'dimension = "minecraft:overworld" bounds = { min = [32, -64, 96] max = [95, 120, 159] } }\n')
+        capture = self.capture()
+        capture["box"] = {"cx": 1, "cz": 5, "count_x": 6, "count_z": 6}
+        capture["chunks"] = [terrain.chunk(x, z, lambda x, z: (66, None))
+                             for z in range(5, 11) for x in range(1, 7)]
+        self.save(capture)
+        registry = terrain.registry()
+        for block in ("cobblestone", "dark_oak_fence", "dark_oak_planks", "glowstone",
+                      "iron_bars", "lantern", "spruce_planks", "spruce_slab", "stone_brick_slab",
+                      "stripped_spruce_log"):
+            registry["blocks"]["minecraft:" + block] = registry["blocks"]["minecraft:bricks"]
+        stairs = {"facing": ["north", "south", "east", "west"], "half": ["bottom", "top"]}
+        for block in ("polished_andesite_stairs", "spruce_stairs", "stone_brick_stairs"):
+            registry["blocks"]["minecraft:" + block] = {
+                **registry["blocks"]["minecraft:bricks"],
+                "states": {"default": {"facing": "north", "half": "bottom"}, "properties": stairs}}
+        self.registry = save(self.site / ".ae/registry", registry)
+
+    def build_lamps(self, road, name, offset, faces="road"):
+        self.guide_ground()
+        (self.site / (name + ".ae")).write_text(
+            f"fixtures {name} {{ carries = {road} side = both offset = {offset} "
+            f"part = lamp_single every = 12 faces = {faces} }}\n")
+
+        summaries = self.stale([road, name])
+        self.assertIn("places take a part.", summaries[name])
+        plan = self.plan()
+        lamps = {tuple(cell["at"]): cell["to"] for cell in planned_cells(plan)
+                 if (cell["owner"] or {}).get("element") == name}
+        self.build(plan)
+        return lamps
+
+    def check_lamps(self, road, name, offset, obstruction):
+        lamps = self.build_lamps(road, name, offset)
+        self.assertEqual("minecraft:dark_oak_fence", lamps[obstruction]["block"])
+        before = self.payloads(road)
+        self.stale([road, name])
+        after = self.payloads(road)
+        self.assertEqual(handover(before[0])[1], handover(after[0])[1])
+        self.assertEqual(before[1], after[1])
+        self.assertEqual(before[2], after[2])
+        cells, _ = handover(after[0])
+        self.assertTrue(lamps.keys().isdisjoint(cells))
+        self.stale([])
+        self.settled([road, name])
+        capture = self.capture()
+        self.assertEqual(lamps, {at: read(capture, at) for at in lamps})
+
+    def test_lamps_inside_a_bend(self):
+        self.road([[52, 66, 142], [88, 66, 142], [88, 66, 112]], radius=[8], name="lawn_lane")
+        self.check_lamps("lawn_lane", "lane_lamps", 5, (82, 70, 138))
+
+    def guide_street(self, start=44, end=86, z=145):
+        self.road([[start, 66, z], [end, 66, z]], 13, "std_street", name="high_street")
+
+    def test_lamps_on_a_street(self):
+        self.guide_street()
+        self.check_lamps("high_street", "street_lamps", 5, (44, 68, 140))
+
+    def test_lamps_on_outer_sidewalk(self):
+        self.guide_street()
+        self.check_lamps("high_street", "street_lamps", 6, (44, 68, 139))
+
+    def test_lamps_on_verge(self):
+        self.guide_street()
+        self.check_lamps("high_street", "street_lamps", 7, (44, 70, 139))
+
+    def test_street_under_a_built_part(self):
+        self.guide_ground()
+        (self.site / "posts.ae").write_text(
+            "fixtures posts { path = [[44, 66, 141], [86, 66, 141]] part = bollard every = 12 }\n")
+        self.stale(["posts"])
+        self.build(self.plan())
+        self.guide_street()
+        self.stale(["high_street", "posts"])
+        self.build(self.plan(["posts"]))
+        self.stale(["high_street", "posts"])
+        self.settled(["high_street", "posts"])
+        ground = {(44, 67, 141): None}
+        writes = ground_writes(self.payloads("high_street")[-1], ground)
+        self.assertNotIn((44, 67, 141), writes)
+        self.assertEqual({"block": "minecraft:air", "properties": {}}, ground[(44, 67, 141)])
+
+    def test_player_block_on_sidewalk(self):
+        self.guide_street()
+        self.build_lamps("high_street", "street_lamps", 5)
+        capture = self.capture()
+        put(capture, (44, 68, 140), "bricks")
+        self.save(capture)
+        self.assertIn("Move the minecraft:bricks", self.solve("high_street", stop=True))
+
+    def test_lamp_over_a_new_edge(self):
+        self.guide_street()
+        old = self.build_lamps("high_street", "street_lamps", 7, faces="line")
+        at = (44, 67, 152)
+        self.assertIn(at, old)
+        self.road([[44, 66, 149], [86, 66, 149]], name="high_street")
+        self.stale(["high_street", "street_lamps"])
+        ground = {at: None}
+        self.assertNotIn(at, ground_writes(self.payloads("high_street")[-1], ground))
+        self.assertEqual({"block": "minecraft:air", "properties": {}}, ground[at])
+        self.build(self.plan())
+        self.assertEqual(ground[at], read(self.capture(), at))
+        self.stale(["high_street", "street_lamps"])
+        self.settled(["high_street", "street_lamps"])
+
+    def test_lamp_in_drive_clearance(self):
+        self.guide_street()
+        self.build_lamps("high_street", "street_lamps", 5)
+        self.guide_street(z=140)
+        self.assertIn("Move street_lamps", self.solve("high_street", stop=True))
+
+    def test_unindexed_lamp_on_sidewalk(self):
+        self.guide_street()
+        self.build_lamps("high_street", "street_lamps", 5)
+        (self.site / "index").rename(self.site / "unavailable")
+        (self.site / "receipts").rename(self.site / "old_receipts")
+        self.assertIn("Move the minecraft:dark_oak_fence", self.solve("high_street", stop=True))
+
+    def test_move_lamps_along_a_sidewalk(self):
+        self.guide_street()
+        old = self.build_lamps("high_street", "street_lamps", 5)
+        self.guide_street(42, 88)
+        self.stale(["high_street", "street_lamps"])
+        plan = self.plan()
+        new = {tuple(cell["at"]): cell["to"] for cell in planned_cells(plan)
+               if (cell["owner"] or {}).get("element") == "street_lamps"}
+        self.assertTrue(new)
+        self.assertTrue(old.keys().isdisjoint(new))
+        self.build(plan)
+        capture = self.capture()
+        for at in old:
+            self.assertEqual({"block": "minecraft:air", "properties": {}}, read(capture, at))
+        self.assertEqual(new, {at: read(capture, at) for at in new})
+        self.stale(["high_street", "street_lamps"])
+        self.settled(["high_street", "street_lamps"])
+
+    def test_lamp_left_without_support(self):
+        self.guide_street()
+        self.build_lamps("high_street", "street_lamps", 5)
+        self.guide_street(46, 88)
+        self.assertEqual(
+            "The road would leave street_lamps unsupported at (44, 68, 140). "
+            "Move street_lamps off this support and build before shortening the road.",
+            self.solve("high_street", stop=True))
+
+        self.guide_street()
+        lamps = self.site / "street_lamps.ae"
+        lamps.write_text(lamps.read_text().replace("offset = 5", "offset = 8"))
+        self.stale(["high_street", "street_lamps"])
+        self.build(self.plan(["high_street"]))
+        self.stale(["high_street", "street_lamps"])
+        self.settled(["high_street", "street_lamps"])
+        self.guide_street(46, 88)
+        lamps.write_text(lamps.read_text().replace("offset = 8", "offset = 5"))
+        self.stale(["high_street", "street_lamps"])
+        self.build(self.plan())
+        self.stale(["high_street", "street_lamps"])
+        self.settled(["high_street", "street_lamps"])
 
     def lake_walk(self):
         """The original ground and design used by both the archived solve and its upgrade."""

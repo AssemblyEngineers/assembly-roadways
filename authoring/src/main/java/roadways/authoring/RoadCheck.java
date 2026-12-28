@@ -784,27 +784,48 @@ final class RoadCheck {
         if (railing(lanes, entry.getKey(), top, at, cell) || leavesAir(top, at, state, cell)) {
           continue;
         }
-        if (junction != null && y - top.y() > clear) {
-          stop(
-              at,
-              location,
-              state.block()
-                  + " occupies the required air gap at "
-                  + RoadDeck.Refusal.coordinates(at)
-                  + ". Clear the space or fit an earthwork.");
-          return;
-        }
-        stop(
-            at,
-            TYPE,
-            state.block()
-                + " blocks the "
-                + surface
-                + " within clear_over_road. "
-                + "Move the obstruction or adjust the line and strips to leave room.");
+        blockedClearance(at, state, cell, surface, junction != null && y - top.y() > clear);
         return;
       }
     }
+  }
+
+  /// Only a block that stays in the finished gap can be attributed to its captured builder.
+  private void blockedClearance(
+      Position at, BlockState state, LoweredCell cell, String surface, boolean gap) {
+    var builder = cell == null ? problem.builders(List.of(at)).get(at) : null;
+    if (builder != null) {
+      stop(
+          at,
+          TYPE,
+          builder.element().text()
+              + " blocks the "
+              + surface
+              + " at "
+              + RoadDeck.Refusal.coordinates(at)
+              + ". Move "
+              + builder.element().text()
+              + " or adjust the line and strips to leave room.");
+      return;
+    }
+    if (gap) {
+      stop(
+          at,
+          location,
+          state.block()
+              + " occupies the required air gap at "
+              + RoadDeck.Refusal.coordinates(at)
+              + ". Clear the space or fit an earthwork.");
+      return;
+    }
+    stop(
+        at,
+        TYPE,
+        state.block()
+            + " blocks the "
+            + surface
+            + " within clear_over_road. "
+            + "Move the obstruction or adjust the line and strips to leave room.");
   }
 
   /// A foreign keeper's retirement is admissible only after its original has passed
