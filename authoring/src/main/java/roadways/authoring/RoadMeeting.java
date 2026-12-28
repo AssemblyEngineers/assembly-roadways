@@ -150,19 +150,24 @@ record RoadMeeting(
           && target.equals(witnessed)
           && target.equals(guard)
           && lower != null
-          && !lower.retired()
-          && road.equals(lower.keeper())
-          && road.equals(lower.writer())
-          && road.equals(lower.successor())
-          && lower.transferredFrom() != null
-          && !road.equals(lower.transferredFrom())
-          && lower.transferredFrom().equals(lower.observedBuilder())
-          && lower.target().equals(lower.transferredState())
-          && lower.target().equals(lower.witnessed())
-          && lower.applied() == null
-          && lower.settled() == null
-          && dryPaving(lower.target())
+          && lower.adoptedPaving(road)
           && rootedCover(lower, ground);
+    }
+
+    /// The successor must still hold the exact dry paving recorded by the former builder.
+    private boolean adoptedPaving(Name road) {
+      return !retired
+          && road.equals(keeper)
+          && road.equals(writer)
+          && road.equals(successor)
+          && transferredFrom != null
+          && !road.equals(transferredFrom)
+          && transferredFrom.equals(observedBuilder)
+          && target.equals(transferredState)
+          && target.equals(witnessed)
+          && applied == null
+          && settled == null
+          && dryPaving(target);
     }
 
     /// A departing writer can pass a vacant cover with its dry deck. The keeper may already have

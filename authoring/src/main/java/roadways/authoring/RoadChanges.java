@@ -224,16 +224,7 @@ final class RoadChanges {
   private boolean keepsCover(Position at, RoadMeeting.Witness upper, Position below) {
     var lower = handover.witnesses().get(below);
     if (upper.adoptedCover(name, lower, history.acceptedClears().get(at), ground)) {
-      var target = targets.get(below);
-      if (!RoadMaterials.bearsLane(target)
-          || RoadCheck.waterLevel(target) != null
-          || !handover.verifiedAdoption(below, lower)
-          || !history.captured(at).equals(AIR)
-          || !problem.ownBlocks(List.of(at)).isEmpty()
-          || !problem.builders(List.of(at)).isEmpty()
-          || hasBlockEntity(at)) {
-        throw missingBuilder(at, history.captured(at));
-      }
+      verifyAdoptedCover(at, below, lower);
       return true;
     }
     if (upper.holdsCover(name, lower, history.acceptedClears().get(at), ground)) {
@@ -256,6 +247,20 @@ final class RoadChanges {
         && built.contains(at)
         && upper.original().equals(history.captured(at))
         && lower.original().equals(history.captured(below));
+  }
+
+  /// An adopted deck must remain dry and indexed, with vacant, unclaimed air above it.
+  private void verifyAdoptedCover(Position at, Position below, RoadMeeting.Witness lower) {
+    var target = targets.get(below);
+    if (!RoadMaterials.bearsLane(target)
+        || RoadCheck.waterLevel(target) != null
+        || !handover.verifiedAdoption(below, lower)
+        || !history.captured(at).equals(AIR)
+        || !problem.ownBlocks(List.of(at)).isEmpty()
+        || !problem.builders(List.of(at)).isEmpty()
+        || hasBlockEntity(at)) {
+      throw missingBuilder(at, history.captured(at));
+    }
   }
 
   /// A snow clear needs the original pair or vacant headroom over indexed paving. A new layer on

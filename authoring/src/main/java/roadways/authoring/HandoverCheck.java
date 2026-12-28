@@ -81,32 +81,36 @@ final class HandoverCheck {
             "The ground record has a different original block here. Restore its "
                 + "matching saved history and solve again.");
       }
-      if (!road.equals(witness.keeper())) {
-        var failure = foreignCustody(at, witness, claim);
-        if (failure != null) {
-          return failure;
-        }
-        continue;
-      }
-      if (covered && !departing && claim == null) {
-        return stop(
-            at,
-            "The road has lost its claim under a covered cell. Restore the ground "
-                + "record and solve the keeper again.");
-      }
-      if (unverifiedClearTransfer(at, witness) || unverifiedAdoptedCover(at, witness)) {
-        return stop(
-            at,
-            "The road needs the indexed deck below this plant clear. Check the saved roads and ownership index.");
-      }
-      if (witness.retired()) {
-        var failure = retirementFailure(at, witness, claim);
-        if (failure != null) {
-          return failure;
-        }
+      var failure =
+          road.equals(witness.keeper())
+              ? keeperFailure(at, witness, claim, covered, departing)
+              : foreignCustody(at, witness, claim);
+      if (failure != null) {
+        return failure;
       }
     }
     return null;
+  }
+
+  /// The keeper must account for each covered original, transferred clear and retirement.
+  private Stop keeperFailure(
+      Position at,
+      RoadMeeting.Witness witness,
+      Formation.Claim claim,
+      boolean covered,
+      boolean departing) {
+    if (covered && !departing && claim == null) {
+      return stop(
+          at,
+          "The road has lost its claim under a covered cell. Restore the ground "
+              + "record and solve the keeper again.");
+    }
+    if (unverifiedClearTransfer(at, witness) || unverifiedAdoptedCover(at, witness)) {
+      return stop(
+          at,
+          "The road needs the indexed deck below this plant clear. Check the saved roads and ownership index.");
+    }
+    return witness.retired() ? retirementFailure(at, witness, claim) : null;
   }
 
   /// A standing plant can pass to a fitted cut when the earlier placement never ran. Otherwise the
