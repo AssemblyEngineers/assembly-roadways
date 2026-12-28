@@ -1951,6 +1951,8 @@ final class MeetingCheck {
     return couldStep(difference < 0 ? first : second);
   }
 
+  /// Only two drive strips compare their raised heights. A border follows the bare grade, and
+  /// a neighbor's own step cannot create another rise.
   private boolean couldStep(Deck lower) {
     var deck = approaches.get(lower.road());
     if (deck == null) {
@@ -1958,7 +1960,14 @@ final class MeetingCheck {
     }
     for (var neighbor : RoadLanes.neighbors(plan(lower.base()))) {
       var beside = deck.get(neighbor);
-      if (beside != null && beside.top().y() == lower.top().y() + 1) {
+      if (beside == null) {
+        continue;
+      }
+      long rise = beside.base().y() - lower.base().y();
+      if (lower.strip().drive() && beside.strip().drive()) {
+        rise += beside.strip().raise() - lower.strip().raise();
+      }
+      if (rise == 1) {
         return true;
       }
     }

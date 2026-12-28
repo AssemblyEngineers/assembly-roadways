@@ -2607,6 +2607,49 @@ road_type high { rank = 1 strips = [{ name = run use = drive paint = asphalt }] 
                 with self.subTest(order=order):
                     self.disjoint_bands(True, order)
 
+    def test_disjoint_tree_beside_a_raised_drive(self):
+        for order in permutations(("west", "east")):
+            with self.subTest(order=order):
+                self.setUp()
+                (self.site / "types.ae").write_text("""
+road_type low { strips = [{ name = run use = drive paint = asphalt }] }
+road_type raised {
+  strips = [
+    { name = left use = edge width = 1 up = 0 paint = edge },
+    { name = run use = drive up = 1 paint = asphalt },
+    { name = right use = edge width = 1 up = 0 paint = edge }
+  ]
+}
+""")
+                self.road([[32, 65, 40], [48, 65, 40]], 1, "low", name="west")
+                self.road([[32, 65, 43], [48, 65, 43]], 3, "raised", name="east")
+                original = self.capture()
+                for y in range(65, 70):
+                    put(original, (40, y, 40), "oak_log", axis="y")
+                for z in range(40, 43):
+                    put(original, (40, 70, z), "oak_leaves", distance="1", persistent="false", waterlogged="false")
+                self.save(original)
+                for name in order:
+                    self.solve(name)
+                path = self.plan()
+                cells = {tuple(c["at"]): c for c in planned_cells(path)}
+                self.assertEqual(cells[40, 70, 42]["kind"], "clear")
+                self.assertNotIn((40, 66, 42), cells)
+                self.assertIn((40, 66, 43), cells)
+                self.build(path)
+                for name in order:
+                    self.solve(name)
+                self.settled(order)
+                self.road([], 1, "low", name="west", extra="remove = yes")
+                self.road([], 3, "raised", name="east", extra="remove = yes")
+                for name in order:
+                    self.solve(name)
+                self.build(self.plan())
+                after = self.capture()
+                for at in cells:
+                    expected = read(original, at) if at[1] == 65 else {"block": "minecraft:air", "properties": {}}
+                    self.assertEqual(read(after, at), expected, at)
+
     def test_disjoint_plant(self):
         for order in (("west", "east", "third"), ("third", "east", "west")):
             with self.subTest(order=order):
