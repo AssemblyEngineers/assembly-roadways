@@ -314,10 +314,15 @@ public final class RoadDetail {
     return detail;
   }
 
+  /// Historical formations predating the current solver could hold air without a clear flag.
+  public boolean currentRevision() {
+    return revision == REVISION;
+  }
+
   /// Compare the inputs available to the lowerer. The authoring worker also verifies the settings
   /// digest and the foreign clearance, which is tracked as a solver setting read.
   public void requireCurrent(Element road) throws LoweringRefusal {
-    if (revision != REVISION) {
+    if (!currentRevision()) {
       throw new LoweringRefusal("stale_solution");
     }
     if (!name.equals(road.name())

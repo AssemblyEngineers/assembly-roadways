@@ -282,7 +282,7 @@ final class RoadHistory {
           ByteBuffer.wrap(detail.formationDigest())
               .equals(road.dataFileDigest(JunctionDetail.FORMATION)),
           "formation digest mismatch");
-      JunctionFiles.verify(detail, road.dataFile(JunctionDetail.FORMATION));
+      JunctionFiles.verifyHistory(detail, road.dataFile(JunctionDetail.FORMATION));
       return SavedParticipant.of(detail);
     }
 
@@ -716,7 +716,9 @@ final class RoadHistory {
               at,
               new Entry(keeper, entry.writer(), entry.target(), entry.holding(), entry.transfer()));
         }
-        claim(builder, at, keeper, entry.holding());
+        boolean cleared =
+            RoadCheck.air(entry.target()) && (handover == null || !handover.places(at));
+        claim(builder, at, keeper, entry.holding(), cleared);
       }
     });
     proposed.forEach((at, write) -> {
@@ -726,7 +728,7 @@ final class RoadHistory {
       var writer = holding == 0 ? road.name() : null;
       var transfer = prior == null ? null : prior.transfer();
       updates.put(at, new Entry(keeper, writer, write.target(), holding, transfer));
-      claim(builder, at, keeper, holding);
+      claim(builder, at, keeper, holding, RoadCheck.air(write.target()));
     });
     return decode(builder);
   }
@@ -735,7 +737,8 @@ final class RoadHistory {
     return handover == null ? entry.keeper() : handover.keeper(at, entry);
   }
 
-  private void claim(Formation.Builder builder, Position at, Name keeper, int holding) {
+  private void claim(
+      Formation.Builder builder, Position at, Name keeper, int holding, boolean cleared) {
     if (!keeper.equals(road.name()) || holding == GroundCatalog.DORMANT) {
       return;
     }
@@ -745,7 +748,7 @@ final class RoadHistory {
     var original = proposal.original(at);
     switch (holding) {
       case 0 -> {
-        if (RoadCheck.air(proposal.write(at).target())) {
+        if (cleared) {
           builder.clear(x, z, y, y, original);
         } else {
           builder.hold(x, z, y, y, original);
@@ -754,6 +757,24 @@ final class RoadHistory {
       case 1 -> builder.giveBack(x, z, y, y, original);
       case 3 -> builder.owe(x, z, y, y, original);
       default -> throw new IllegalArgumentException("invalid claim at " + at);
+    }
+  }
+
+  /// Check the actual published runs against the merged ground file. A foreign winner can replace a
+  /// retained clear before its new target appears in the store.
+  void verifyClaims(Formation.Decoded formation) throws LoweringRefusal {
+    for (var claim : formation.claims()) {
+      if (claim.holding() != Formation.Holding.HELD) {
+        continue;
+      }
+      for (long y = claim.fromY(); y <= claim.toY(); y++) {
+        var at = new Position(claim.x(), y, claim.z());
+        var write = proposal.write(at);
+        boolean placement = !selection.contains(at) && handover != null && handover.places(at);
+        if (write == null || claim.cleared() != (RoadCheck.air(write.target()) && !placement)) {
+          throw new LoweringRefusal("The formation clear does not match the ground at " + at + ".");
+        }
+      }
     }
   }
 

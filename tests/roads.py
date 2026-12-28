@@ -82,6 +82,35 @@ def pins(payload):
     return [struct.unpack_from(">5i", payload, 9 + 20 * index) for index in range(count)]
 
 
+def formation_codes(payload):
+    """Read the holding code of each AEFM 4 claim, including cleared runs."""
+    stream = BytesIO(payload)
+    if stream.read(5) != b"AEFM\x04":
+        raise AssertionError("Expected a formation with held clears")
+
+    def word():
+        return struct.unpack(">i", stream.read(4))[0]
+
+    def token():
+        stream.read(stream.read(1)[0])
+
+    stream.read(20 * word())
+    if word() != 0:
+        raise AssertionError("Unexpected opening")
+    for _ in range(word()):
+        token()
+        for _ in range(2 * word()):
+            token()
+    codes = {}
+    for _ in range(word()):
+        x, z, bottom, top, _, code = struct.unpack(">5iB", stream.read(21))
+        for y in range(bottom, top + 1):
+            codes[x, y, z] = code
+    if stream.read():
+        raise AssertionError("Trailing formation data")
+    return codes
+
+
 def handover(payload, allow_removed=False, revision=10):
     """Read the proposed cells and claims by elevation, using the wire order x, z, y."""
     stream = BytesIO(payload)
@@ -3570,6 +3599,12 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
 
     def test_reopen_lane_over_a_pair(self):
         """The first lane keeps the plant even when the street takes its clear for a walk."""
+        self.reopen_lane_over_a_pair(["lane", "west"])
+
+    def test_street_first_reopens_lane_over_a_pair(self):
+        self.reopen_lane_over_a_pair(["west", "lane"])
+
+    def reopen_lane_over_a_pair(self, order):
         original = self.capture()
         pair = [(38, y, 35) for y in (65, 66)]
         for at, half in zip(pair, ("lower", "upper"), strict=True):
@@ -3579,12 +3614,19 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         names = ["lane", "west"]
         for step, x in enumerate((40, 48, 40, 54)):
             self.road([[x, 64, 12], [x, 64, 40]])
-            self.stale(names)
+            if step == 1 and order != names:
+                for name in order:
+                    self.solve(name)
+            else:
+                self.stale(names)
             if step == 1:
                 # The lane still keeps both empty cells after its mouth moves away.
                 reads = self.world_reads("lane")
                 for at in pair:
                     self.assertEqual(reads[at]["state"], ["minecraft:air", {}])
+                # Before planning, west paves the lower half and clears the upper half.
+                codes = formation_codes(solved_payload(self.site, "lane", "formation"))
+                self.assertEqual([codes[at] for at in pair], [0, 6])
             if step == 2:
                 lane, _ = handover(self.payloads("lane")[0])
                 self.assertEqual(lane[pair[0]], (1, ("minecraft:smooth_stone", {}), ("minecraft:air", {})))

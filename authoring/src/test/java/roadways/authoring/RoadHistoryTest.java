@@ -547,6 +547,56 @@ final class RoadHistoryTest {
     assertEquals(4, formation.get(4));
     assertEquals(claims, Formation.decode(formation).claims());
     assertEquals(3, RoadFormation.write(List.of(), List.of(claims.getLast()), 4).get(4));
+
+    var paved = new Formation.Claim(0, 0, 0, 0, DIRT, Formation.Holding.HELD);
+    var cleared =
+        new Formation.Claim(1, 0, 0, 0, DIRT, Formation.Holding.HELD, false, false, false, true);
+    var wrongClear = new Formation.Decoded(List.of(), List.of(), List.of(paved, claims.getLast()));
+    var wrongPaving =
+        new Formation.Decoded(List.of(), List.of(), List.of(claims.getFirst(), cleared));
+    assertThrows(LoweringRefusal.class, () -> history.verifyClaims(wrongClear));
+    assertThrows(LoweringRefusal.class, () -> history.verifyClaims(wrongPaving));
+  }
+
+  @Test
+  void rejectsBothWrongFlagsOnSavedWrites() throws Exception {
+    load();
+    var detail = RoadDetail.read(files.get("detail"));
+    var formation = Formation.decode(files.get("formation"));
+    var first = formation.claims().getFirst();
+    var cleared =
+        new Formation.Claim(
+            first.x(),
+            first.z(),
+            first.fromY(),
+            first.toY(),
+            first.original(),
+            Formation.Holding.HELD,
+            false,
+            false,
+            false,
+            true);
+    var claims = new ArrayList<>(formation.claims());
+    claims.set(0, cleared);
+    var wrong = new Formation.Decoded(formation.rows(), List.of(), claims);
+    assertThrows(
+        LoweringRefusal.class,
+        () -> RoadFiles.verifyFormation(formation.rows(), detail.claims(), detail.cells(), wrong));
+
+    var clear = new Position(0, 1, 0);
+    var writes = Map.of(clear, new RoadWriter.Write(1, "clear", DIRT, AIR));
+    var paved = new Formation.Claim(0, 0, 1, 1, DIRT, Formation.Holding.HELD);
+    var bytes = pavedRoad(writes, List.of(paved));
+    var saved = RoadDetail.read(bytes);
+    assertThrows(
+        LoweringRefusal.class,
+        () -> RoadFiles.verify(saved, files.get("solved"), files.get("formation")));
+    assertThrows(
+        LoweringRefusal.class,
+        () -> RoadFiles.verifyHistory(saved, files.get("solved"), files.get("formation")));
+    bytes.putInt(5, 9);
+    repairChecksum(bytes);
+    RoadFiles.verifyHistory(RoadDetail.read(bytes), files.get("solved"), files.get("formation"));
   }
 
   @Test
@@ -883,6 +933,22 @@ final class RoadHistoryTest {
   @Test
   void aHandoverCanPlaceWithoutOwningTheClaim() throws Exception {
     load();
+    var claims =
+        Formation.decode(files.get("formation")).claims().stream()
+            .filter(claim -> claim.x() != 0 || claim.z() != 0)
+            .toList();
+    var detail = RoadDetail.read(pavedRoad(Map.of(), claims));
+    RoadFiles.verify(detail, files.get("solved"), files.get("formation"));
+    assertEquals(5, detail.claims().size());
+    assertEquals(6, RoadForms.forms(detail).size());
+    assertTrue(detail.claims().stream().noneMatch(claim -> claim.at().equals(FIRST)));
+    assertEquals(FIRST, detail.cells().get(1).at());
+    assertEquals(0, detail.cells().get(1).action());
+  }
+
+  /// Bind a standing deck to its own claims and any additional guarded clears.
+  private ByteBuffer pavedRoad(Map<Position, RoadWriter.Write> extra, List<Formation.Claim> claims)
+      throws Exception {
     var lane = RoadDetail.read(files.get("detail"));
     var deck =
         RoadDeck.lay(
@@ -893,37 +959,31 @@ final class RoadHistoryTest {
       var predecessor = cell.at().equals(FIRST) ? STONE : cell.predecessor();
       writes.put(cell.at(), new RoadWriter.Write(0, cell.role(), predecessor, cell.target()));
     }
-    var claims =
-        Formation.decode(files.get("formation")).claims().stream()
-            .filter(claim -> claim.x() != 0 || claim.z() != 0)
-            .toList();
+    writes.putAll(extra);
     var pins = RoadFormation.write(deck.ownedColumns(), claims, 4);
     var inputs = RoadForms.inputs(element());
     var host =
         Solved.read(
             fixture("v5/road", "solved"), StructureRoles.ALL, inputs, files.get("formation"));
-    var solved = SolvedWriter.write(1, inputs, pins, host.line(), host.cells());
+    var cells = new ArrayList<>(host.cells());
+    extra.forEach((at, write) -> cells.add(new SolvedCell(at, write.predecessor(), null)));
+    cells.sort((a, b) -> GroundWire.ORDER.compare(a.at(), b.at()));
+    var solved = SolvedWriter.write(1, inputs, pins, host.line(), cells);
     var ground = open().peerGround();
     var job = view(Job.class, (method, args) -> method.equals("cancelled") ? false : null);
     ground.survey(deck, job);
-    var detail =
-        RoadDetail.read(
-            RoadWriter.write(
-                element(),
-                deck,
-                RoadFiles.settings(0, 6, 8, 4),
-                solved,
-                pins,
-                ground,
-                writes,
-                claims,
-                List.of(new Name("curb"))));
-    RoadFiles.verify(detail, solved, pins);
-    assertEquals(5, detail.claims().size());
-    assertEquals(6, RoadForms.forms(detail).size());
-    assertTrue(detail.claims().stream().noneMatch(claim -> claim.at().equals(FIRST)));
-    assertEquals(FIRST, detail.cells().get(1).at());
-    assertEquals(0, detail.cells().get(1).action());
+    files.put("solved", solved);
+    files.put("formation", pins);
+    return RoadWriter.write(
+        element(),
+        deck,
+        RoadFiles.settings(0, 6, 8, 4),
+        solved,
+        pins,
+        ground,
+        writes,
+        claims,
+        List.of(new Name("curb")));
   }
 
   @Test

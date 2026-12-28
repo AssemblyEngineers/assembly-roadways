@@ -37,6 +37,7 @@ final class RoadHandover {
   private final GroundHistory full;
   private final NaturalGround natural;
   private final Map<Position, Name> coverage;
+  private final Set<Position> placements = new TreeSet<>(GroundWire.ORDER);
   private final Map<Position, RoadMeetings.Clearance> clearances = new HashMap<>();
   private final Map<Name, JunctionDetail> priorJunctions = new HashMap<>();
   private final Map<Name, Element> peers = new HashMap<>();
@@ -84,6 +85,9 @@ final class RoadHandover {
     index(participants.junctions(), participants.junctionTypes());
     retainUpperLayers(meetings, relevant, placed);
     RoadRailings.reservePeers(meetings, peerTypes, history, relevant, coverage);
+    // The next pass adds retained vegetation clears to coverage. Only the elected layers
+    // above are placements, even when their previous writer left air.
+    placements.addAll(coverage.keySet());
     retainPlantClears(relevant, history, pairRooms(meetings, relevant, clearance));
 
     for (var at : relevant) {
@@ -671,6 +675,10 @@ final class RoadHandover {
 
   boolean covered(Position at) {
     return coverage.containsKey(at);
+  }
+
+  boolean places(Position at) {
+    return placements.contains(at);
   }
 
   /// During a departure the clear travels with the continuing base. Both solve orders need the

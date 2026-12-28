@@ -1019,11 +1019,7 @@ final class RoadCheck {
     for (var claim : formation.claims()) {
       for (long y = claim.fromY(); y <= claim.toY(); y++) {
         var at = new Position(claim.x(), y, claim.z());
-        if (!positions.add(at) || claim.sealing() || claim.spill() || claim.keptOpen()) {
-          return claimFailure(at);
-        }
-        if (!meeting.witnesses().containsKey(at)
-            && (!cells.containsKey(at) || claim.holding() != Formation.Holding.HELD)) {
+        if (!positions.add(at) || !matchesClaim(claim, at, meeting)) {
           return claimFailure(at);
         }
       }
@@ -1038,6 +1034,19 @@ final class RoadCheck {
       }
     }
     return null;
+  }
+
+  /// A keeper can retain a claim without a local write only with a prior witness.
+  private boolean matchesClaim(Formation.Claim claim, Position at, RoadMeeting meeting) {
+    if (claim.sealing() || claim.spill() || claim.keptOpen()) {
+      return false;
+    }
+    var cell = cells.get(at);
+    boolean held = claim.holding() == Formation.Holding.HELD;
+    if (cell != null && held && claim.cleared() != air(cell.state())) {
+      return false;
+    }
+    return meeting.witnesses().containsKey(at) || cell != null && held;
   }
 
   private Stop claimFailure(Position at) {

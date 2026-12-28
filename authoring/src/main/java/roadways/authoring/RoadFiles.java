@@ -89,7 +89,9 @@ final class RoadFiles {
       verifyLanes(detail, host);
     }
     var decoded = Formation.decode(formation.duplicate());
-    verifyFormation(detail, decoded);
+    boolean legacyClaims =
+        history && !detail.currentRevision() && formation.get(formation.position() + 4) == 3;
+    verifyFormation(detail, decoded, legacyClaims);
     return new Verified(decoded, host);
   }
 
@@ -178,8 +180,8 @@ final class RoadFiles {
   }
 
   /// Check the pins, the highest occupied layers and the exact original of every claim.
-  private static void verifyFormation(RoadDetail detail, Formation.Decoded formation)
-      throws LoweringRefusal {
+  private static void verifyFormation(
+      RoadDetail detail, Formation.Decoded formation, boolean legacyClaims) throws LoweringRefusal {
     var rows = new ArrayList<Formation.Row>();
     int cell = 0;
     for (RoadDetail.Column column : detail.columns()) {
@@ -201,7 +203,7 @@ final class RoadFiles {
       }
       rows.add(pin(at, top, detail.clearance()));
     }
-    verifyFormation(rows, detail.claims(), formation);
+    verifyFormation(rows, detail.claims(), legacyClaims ? List.of() : detail.cells(), formation);
   }
 
   /// A standing column pins the block immediately below its base and clears through its top.
@@ -212,17 +214,23 @@ final class RoadFiles {
 
   /// Both participants publish exactly their own pins and the claims they keep in trust.
   static void verifyFormation(
-      List<Formation.Row> rows, List<RoadDetail.Claim> claims, Formation.Decoded formation)
+      List<Formation.Row> rows,
+      List<RoadDetail.Claim> claims,
+      List<RoadDetail.Cell> cells,
+      Formation.Decoded formation)
       throws LoweringRefusal {
     if (!formation.rows().equals(rows) || !formation.openings().isEmpty()) {
       throw new LoweringRefusal("The formation pins do not match the saved columns.");
     }
-    verifyClaims(claims, formation.claims());
+    verifyClaims(claims, cells, formation.claims());
   }
 
-  private static void verifyClaims(List<RoadDetail.Claim> expected, List<Formation.Claim> runs)
+  /// Compare held flags to local writes in the same signed x, z, y order as the claim runs.
+  private static void verifyClaims(
+      List<RoadDetail.Claim> expected, List<RoadDetail.Cell> cells, List<Formation.Claim> runs)
       throws LoweringRefusal {
     int index = 0;
+    int cell = 0;
     for (Formation.Claim run : runs) {
       int holding = holding(run.holding());
       for (long y = run.fromY(); y <= run.toY(); y++) {
@@ -230,6 +238,7 @@ final class RoadFiles {
           throw new LoweringRefusal("The formation has an extra claim.");
         }
         var claim = expected.get(index++);
+        cell = verifyWrite(run, claim.at(), cells, cell);
         if (claim.holding() != holding
             || !claim.original().equals(run.original())
             || !claim.at().equals(new Position(run.x(), y, run.z()))
@@ -243,6 +252,23 @@ final class RoadFiles {
     if (index != expected.size()) {
       throw new LoweringRefusal("The formation is missing claims.");
     }
+  }
+
+  /// Advance through the local writes once. A retained claim may have no local write.
+  private static int verifyWrite(
+      Formation.Claim run, Position at, List<RoadDetail.Cell> cells, int index)
+      throws LoweringRefusal {
+    while (index < cells.size() && GroundWire.ORDER.compare(cells.get(index).at(), at) < 0) {
+      index++;
+    }
+    if (run.holding() == Formation.Holding.HELD
+        && index < cells.size()
+        && cells.get(index).at().equals(at)
+        && run.cleared() != RoadCheck.air(cells.get(index).target())) {
+      throw new LoweringRefusal(
+          "The formation clear does not match the saved write at " + at + ".");
+    }
+    return index;
   }
 
   static int holding(Formation.Holding holding) {

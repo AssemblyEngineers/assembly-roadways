@@ -72,6 +72,7 @@ final class JunctionSolver implements Solver {
     var accepted = JunctionDetail.read(solved);
     accepted.requireInputs(junction);
     var verified = JunctionFiles.verify(accepted, formation);
+    history.verifyClaims(verified);
     var meeting =
         RoadEvidence.meeting(
             accepted.columns().stream()

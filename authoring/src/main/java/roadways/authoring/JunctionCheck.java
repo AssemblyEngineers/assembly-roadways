@@ -332,7 +332,7 @@ final class JunctionCheck {
       rows.add(RoadFiles.pin(column.at(), column.formationTop(), detail.clearance()));
     }
     try {
-      RoadFiles.verifyFormation(rows, detail.claims(), formation);
+      RoadFiles.verifyFormation(rows, detail.claims(), detail.cells(), formation);
     } catch (LoweringRefusal mismatch) {
       return stop(mismatch.getMessage());
     }
