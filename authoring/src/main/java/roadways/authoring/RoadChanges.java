@@ -189,7 +189,11 @@ final class RoadChanges {
       problem
           .firstBlocks(candidates)
           .forEach((at, first) -> {
-            if (full.fillAllows(first.block())) {
+            // Returned cover in the room must reach vegetation clearing like a fresh plant.
+            // A border inspected only for burial still needs its first block.
+            if (full.fillAllows(first.block())
+                && !(room.contains(at)
+                    && returnedPlant(at, history.captured(at), builders.get(at)))) {
               decorations.put(at, builders.get(at));
               history.rememberFirst(at, first);
             }

@@ -437,7 +437,7 @@ class Roads(unittest.TestCase):
         self.stale(["high_street", "street_lamps"])
         self.settled(["high_street", "street_lamps"])
 
-    def test_lamps_give_back_grass_before_a_lane_moves(self):
+    def return_lamp_grass(self):
         road, fixtures = "lawn_lane", "lane_lamps"
         plants = ((52, 67, 136), (64, 67, 148))
         self.road([[52, 66, 142], [88, 66, 142], [88, 66, 112]], radius=[8], name=road)
@@ -454,7 +454,12 @@ class Roads(unittest.TestCase):
         for at in plants:
             self.assertEqual("minecraft:grass", read(self.capture(), at)["block"])
 
-        source.write_text(original)
+        return plants, original
+
+    def test_lamps_give_back_grass_before_a_lane_moves(self):
+        road, fixtures = "lawn_lane", "lane_lamps"
+        plants, original = self.return_lamp_grass()
+        (self.site / "lane_lamps.ae").write_text(original)
         self.road([[52, 66, 138], [88, 66, 138], [88, 66, 112]], radius=[8], name=road)
         self.stale([road, fixtures])
         cells, claims = handover(self.payloads(road)[0])
@@ -465,6 +470,33 @@ class Roads(unittest.TestCase):
         self.stale([road, fixtures])
         self.settled([road, fixtures])
         self.assertEqual("minecraft:air", read(self.capture(), plants[0])["block"])
+
+    def test_returned_grass_above_the_edge_matches_a_fresh_lane(self):
+        road = "lawn_lane"
+        line = [[52, 66, 139], [88, 66, 139], [88, 66, 112]]
+        plants, _ = self.return_lamp_grass()
+        at = plants[0]
+        self.road(line, radius=[8], name=road)
+        self.stale([road, "lane_lamps"])
+        cells, claims = handover(self.payloads(road)[0])
+        self.assertEqual((1, ("minecraft:grass", {}), ("minecraft:air", {})), cells.get(at))
+        self.assertEqual((0, ("minecraft:grass", {})), claims.get(at))
+        self.build(self.plan())
+        self.stale([road, "lane_lamps"])
+        self.settled([road, "lane_lamps"])
+        self.assertEqual("minecraft:air", read(self.capture(), at)["block"])
+
+        self.setUp()
+        self.guide_ground()
+        capture = self.capture()
+        for plant in plants:
+            put(capture, plant, "grass")
+        self.save(capture)
+        self.road(line, radius=[8], name=road)
+        self.solve(road)
+        fresh_cells, fresh_claims = handover(self.payloads(road)[0])
+        self.assertEqual(fresh_cells[at], cells[at])
+        self.assertEqual(fresh_claims[at], claims[at])
 
     def test_lamp_in_drive_clearance(self):
         self.guide_street()
