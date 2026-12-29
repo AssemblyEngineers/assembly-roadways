@@ -1235,7 +1235,7 @@ final class RoadChanges {
     var before = write.predecessor();
     if (witness != null && CoveredGround.temporary(witness.original(), before)) {
       var above = CoveredGround.above(at);
-      return history.fittedSoil(at)
+      return history.verifiedSoil(at)
           || built.contains(above)
               && witness.coveredSoilBy(
                   name,

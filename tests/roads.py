@@ -557,13 +557,28 @@ class Roads(unittest.TestCase):
 
     def test_fitted_street_returns_soil_under_its_fill(self):
         self.guide_ground()
-        (self.site / "grade.ae").write_text(
-            "earthwork grade { areas = [{ box = { min = [36,48,120] max = [92,84,155] } }] "
-            "cut_slope = 1 fill_slope = 2 replant = none fits = [high_street] }")
+        self.fit_raised_street()
         self.check_soil_return(self.capture(), [(66, 13), (68, 13), (67, 13), (66, 13),
                                                 (68, 13), (68, 11)], fitted=True)
 
-    def check_soil_return(self, original, heights, fitted=False):
+    def fit_raised_street(self):
+        (self.site / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [36,48,120] max = [92,84,155] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [high_street] }")
+
+    def test_cancel_pending_removal_over_fitted_dirt(self):
+        self.guide_ground()
+        self.fit_raised_street()
+        self.check_soil_return(self.capture(), [(66, 13), (68, 13)], fitted=True, cancel=True)
+
+    def test_repeat_pending_removal_over_turned_grass(self):
+        self.guide_ground()
+        original = self.capture()
+        put(original, (47, 67, 145), "grass")
+        self.save(original)
+        self.check_soil_return(original, [(66, 13), (68, 13), (67, 13)], repeat=True)
+
+    def check_soil_return(self, original, heights, fitted=False, cancel=False, repeat=False):
         """Turn the recorded grass beneath the deck or fill as soon as each build lands."""
         name = "high_street"
         names = [name, "grade"] if fitted else [name]
@@ -572,7 +587,8 @@ class Roads(unittest.TestCase):
             self.stale(names)
             self.build(self.plan())
             capture = self.capture()
-            for at in [(47, 66, 139), (47, 66, 145)]:
+            soil = (47, 66, 145)
+            for at in [soil] if cancel or repeat else [(47, 66, 139), soil]:
                 above = (at[0], at[1] + 1, at[2])
                 if (read(capture, at) == read(original, at)
                         and read(capture, above)["block"] not in ("minecraft:air", "minecraft:grass")):
@@ -582,6 +598,37 @@ class Roads(unittest.TestCase):
             self.settled(names)
         self.road([], name=name, extra="remove = yes")
         self.stale(names)
+        if cancel:
+            self.road([[44, 68, 145], [54, 68, 145]], 13, "std_street", name=name)
+            self.stale(names)
+            dirt = read(self.capture(), soil)
+            self.assertEqual(dirt["block"], "minecraft:dirt")
+            self.assertEqual(ground_writes(self.payloads(name)[-1])[soil],
+                             (read(original, soil), dirt, dirt, None))
+            self.solve(name)
+            self.stale(["grade"])
+            self.settled(names)
+            self.road([], name=name, extra="remove = yes")
+            self.stale(names)
+        if repeat:
+            saved = self.payloads(name)
+            self.solve(name)
+            self.assertEqual(saved, self.payloads(name))
+            snapshot = self.snapshot
+            changed = self.capture()
+            put(changed, (47, 67, 145), "stone")
+            self.save(changed)
+            self.assertIn("Cannot verify the returned soil", self.solve(name, stop=True))
+            self.assertEqual(saved, self.payloads(name))
+            self.snapshot = snapshot
+            (self.site / "index").rename(self.site / "old_index")
+            (self.site / "receipts").rename(self.site / "old_receipts")
+            try:
+                self.assertIn("Cannot verify the returned soil", self.solve(name, stop=True))
+                self.assertEqual(saved, self.payloads(name))
+            finally:
+                (self.site / "old_index").rename(self.site / "index")
+                (self.site / "old_receipts").rename(self.site / "receipts")
         self.build(self.plan())
         self.stale(names)
         self.settled(names)
