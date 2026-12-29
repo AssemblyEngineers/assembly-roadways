@@ -94,7 +94,7 @@ public final class RoadwaysStudio implements StudioModule {
     action(
         "take-out",
         "Take out",
-        "Mark a road or junction for removal. Solve and apply under its current name before deleting.",
+        "Mark a road or junction for removal. Keep its name through apply, recapture and a second solve.",
         "close",
         this::takeOutReason,
         this::takeOut);

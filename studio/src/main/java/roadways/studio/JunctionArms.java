@@ -72,8 +72,10 @@ record JunctionArms(Coordinate center, long radius) {
       if (line == null) return List.of();
       try {
         var bytes = files.readBytes("data/solved/" + road + ".detail", RoadDetail.MAX_FILE);
-        var stations = RoadDetail.fromFile(bytes, road).stations();
-        if (!addArms(arms, line, stations, square)) return List.of();
+        var detail = RoadDetail.fromFile(bytes, road);
+        if (!matchesWalk(line, detail) || !addArms(arms, line, detail.stations(), square)) {
+          return List.of();
+        }
       } catch (InterruptedException cancelled) {
         throw cancelled;
       } catch (Exception unavailable) {
@@ -87,9 +89,6 @@ record JunctionArms(Coordinate center, long radius) {
   /// identifies the outgoing direction, including at a slant or a bend.
   private boolean addArms(
       List<String> arms, RoadLine line, List<RoadDetail.Station> stations, boolean square) {
-    if (stations.size() < 2
-        || !matches(line.points().getFirst(), stations.getFirst())
-        || !matches(line.points().getLast(), stations.getLast())) return false;
     int first = -1;
     int last = -1;
     for (int i = 0; i < stations.size(); i++) {
@@ -110,6 +109,23 @@ record JunctionArms(Coordinate center, long radius) {
     long z = station.z() - center.z();
     long distance = square ? Math.max(x * x, z * z) : x * x + z * z;
     return distance <= radius * radius;
+  }
+
+  /// A junction solve can leave an older walk at the same endpoints. Verify all written corners in
+  /// order. Rounded corners can miss the written point, so use the preview for those roads.
+  static boolean matchesWalk(RoadLine line, RoadDetail detail) {
+    var points = line.points();
+    var stations = detail.stations();
+    var indices = detail.cornerStations();
+    if (line.rounded() || stations.size() < 2) return false;
+    if (indices.isEmpty() && points.size() == 2) {
+      indices = List.of(0, stations.size() - 1);
+    }
+    if (indices.size() != points.size()) return false;
+    for (int i = 0; i < points.size(); i++) {
+      if (!matches(points.get(i), stations.get(indices.get(i)))) return false;
+    }
+    return true;
   }
 
   private static boolean matches(Coordinate point, RoadDetail.Station station) {

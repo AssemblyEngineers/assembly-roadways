@@ -274,6 +274,11 @@ class JunctionStudioTest {
       assertTrue(refusal().contains("selection changed"));
       context.cancelQuestion();
       ask("take-out");
+      String words = ((JTextArea) dialog()).getText();
+      assertTrue(words.contains("Before solving, edit each junction that names this road"));
+      assertTrue(words.contains("mark that junction for removal"));
+      assertTrue(words.contains("Recapture and solve again"));
+      assertTrue(words.contains("no further writes"));
       context.confirmQuestion();
       var removal =
           (ProposedEdits.Replace) context.proposedChanges().getFirst().changes().getFirst();

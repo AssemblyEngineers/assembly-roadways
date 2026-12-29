@@ -157,8 +157,10 @@ one road claims the original before planning.
 
 ### Take out a built road or junction
 
-Keep the element under its original name and set `remove = yes`. Solve stale
-elements, review the ground claims and apply the plan. A departing junction
+Keep the element under its original name and set `remove = yes`. Before
+solving, drop a departing road from each active junction that names it or
+mark that junction for removal. Solve stale elements, review the ground claims
+and apply the plan. A departing junction
 leaves the plain meeting to its roads. When a road leaves, the survivor closes
 the gap in its curbs, sidewalk and markings. If the first road held the original
 ground, the survivor takes that record and can return it on its own withdrawal.
@@ -1382,21 +1384,25 @@ Choose a junction type, save and solve again.
 
 The Inspector shows the type, the meeting point and each arm with its road.
 Design preview shows the written approaches until Studio can read a current
-junction core and the corresponding road walks. Solve a selected junction to
+junction core and verify each written corner against the saved road walks.
+Rounded roads keep the design preview. Solve a selected junction to
 see its stop reasons and use Show stop to locate a reported box. If the report
 is no longer available, rerun Solve for the selected junction.
 
 ## Take out a road or junction in Studio
 
 Select a road or junction and choose Take out. Review the change to
-`remove = yes`. A road leaves its meetings. Removing a junction gives the
-roads back the plain meeting. Remaining roads take over shared columns and
-ground returns where nothing else covers it.
+`remove = yes`. Before solving, edit each active junction that names a departing
+road to drop it, or mark that junction for removal. Removing a junction gives
+the roads back the plain meeting. Remaining roads take over shared columns
+and ground returns where nothing else covers it.
 
 Keep the element under its current name. Use Solve stale, review the results
-and apply the removal. Verify the restored ground and the handover to any
-remaining roads. Only then delete the element and archive its solution files
-outside `data/solved/`. Keep the shared ground store. See the
+and apply the removal. Recapture and solve again with the name still present.
+Check the restored ground, the successor's claims and a plan with no further
+writes. Remove remaining references, including any `fits` entry. Only then delete
+the element and archive its solution files outside `data/solved/`. Keep the
+shared ground store, receipts and ownership index. See the
 [road removal steps](docs/types.md#road) and
 [junction removal steps](docs/types.md#junction) for the files and the order
 of a rename.

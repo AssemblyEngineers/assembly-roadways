@@ -9,7 +9,7 @@ import org.assemblyengine.studio.api.Controls.Coordinate;
 
 /// Written center lines for suggesting a place. A suggestion is a starting point for the worker's
 /// meeting search. The worker also considers widths, radii and shared or neighboring columns.
-record RoadLine(String name, List<Coordinate> points, long width) {
+record RoadLine(String name, List<Coordinate> points, long width, boolean rounded) {
   static final long LIMIT = 33_554_432;
 
   /// Only active roads with usable coordinates are candidates. Incomplete drafts can be repaired in
@@ -27,7 +27,10 @@ record RoadLine(String name, List<Coordinate> points, long width) {
         var current = points.get(i);
         if (previous.x() == current.x() && previous.z() == current.z()) return Optional.empty();
       }
-      return Optional.of(new RoadLine(block.name(), points, width(fields.get("width"))));
+      var radii = fields.get("radius");
+      boolean rounded =
+          radii != null && radii.items().stream().anyMatch(value -> !"0".equals(value.scalar()));
+      return Optional.of(new RoadLine(block.name(), points, width(fields.get("width")), rounded));
     } catch (IllegalArgumentException invalid) {
       return Optional.empty();
     }

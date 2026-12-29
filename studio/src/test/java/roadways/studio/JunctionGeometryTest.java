@@ -1,6 +1,7 @@
 package roadways.studio;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -9,6 +10,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
@@ -98,6 +100,9 @@ class JunctionGeometryTest {
     var expected = Optional.of(new Coordinate(0, 64, 3));
     assertEquals(expected, RoadLine.crossing(List.of(divided, branch)));
     assertEquals(expected, RoadLine.crossing(List.of(branch, divided)));
+    var split = deck("divided", 7, "[-40, 64, 0], [-1, 64, 0], [40, 64, 0]");
+    assertEquals(expected, RoadLine.crossing(List.of(split, branch)));
+    assertEquals(expected, RoadLine.crossing(List.of(branch, split)));
     var rising = deck("rising", 3, "[0, 64, 4], [0, 64, 40], [0, 65, 80]");
     assertEquals(expected, RoadLine.crossing(List.of(divided, rising)));
     assertEquals(expected, RoadLine.crossing(List.of(rising, divided)));
@@ -217,6 +222,19 @@ class JunctionGeometryTest {
     for (var other : List.of(two, overlap, overpass)) {
       assertTrue(RoadLine.crossing(List.of(west, other)).isEmpty());
     }
+  }
+
+  @Test
+  void rejectsAnOldWalkAfterReroutingBetweenTheSameEndpoints() {
+    var stations = new ArrayList<RoadDetail.Station>();
+    for (int x = -3; x <= 3; x++) {
+      stations.add(new RoadDetail.Station(x, 64, 0, 63, 0, ""));
+    }
+    var detail = new RoadDetail(stations, List.of(0, 2, 3, 6));
+    var straight = line("west", "[-3, 64, 0], [-1, 64, 0], [0, 64, 0], [3, 64, 0]");
+    var rerouted = line("west", "[-3, 64, 0], [0, 64, 2], [0, 64, 0], [3, 64, 0]");
+    assertTrue(JunctionArms.matchesWalk(straight, detail));
+    assertFalse(JunctionArms.matchesWalk(rerouted, detail));
   }
 
   private static byte[] file(int version, String name) throws Exception {

@@ -14,7 +14,8 @@ final class RoadEdits {
     try {
       String value = Design.scalar(source.block().fields(), "remove", "no");
       if (value.equals("yes"))
-        return Optional.of("Already marked for removal. Solve and apply before deleting.");
+        return Optional.of(
+            "Already marked for removal. Keep the name through apply, recapture and a second solve.");
       if (value.equals("no")) return Optional.empty();
     } catch (IllegalArgumentException invalid) {
       // A malformed field must be repaired before the module can replace it.
@@ -25,18 +26,18 @@ final class RoadEdits {
   static String instructions(SolveTarget target) {
     String effect =
         target.kind().equals("road")
-            ? "The road leaves its meetings. Remaining roads take back their columns."
+            ? "Before solving, edit each junction that names this road to drop it, or mark that junction for removal. Remaining roads take back their columns."
             : "The roads take back the plain meeting.";
     return effect
         + " Ground returns where nothing else covers it.\n\n"
         + "Keep "
         + target.name()
         + " under its current name. Solve stale, review and apply the removal. "
-        + "Verify the handover and restored ground before deleting the element and archiving its solution files.";
+        + "Recapture and solve again. Check the ground, handover and a plan with no further writes. Remove references before deleting the element and archiving its solution files.";
   }
 
   static JTextArea explanation(StudioContext context, SolveTarget target) {
-    var note = new JTextArea(instructions(target), 7, 32);
+    var note = new JTextArea(instructions(target), 11, 32);
     note.setEditable(false);
     note.setFocusable(false);
     note.setOpaque(false);

@@ -52,12 +52,25 @@ final class RoadContacts {
     var decks = new ArrayList<Deck>();
     for (var road : roads) {
       var points = road.points();
+      int start = 0;
       for (int i = 1; i < points.size(); i++) {
         if (Thread.interrupted()) throw new InterruptedException();
-        decks.add(Deck.of(road, points.get(i - 1), points.get(i)));
+        if (i + 1 < points.size()
+            && straightRun(points.get(start), points.get(i), points.get(i + 1))) {
+          continue;
+        }
+        decks.add(Deck.of(road, points.get(start), points.get(i)));
+        start = i;
       }
     }
     return decks;
+  }
+
+  /// Project onto the full level run, even when a written point splits its contact with a stem.
+  private static boolean straightRun(Coordinate a, Coordinate b, Coordinate c) {
+    if (a.y() != b.y() || b.y() != c.y()) return false;
+    if (a.z() == b.z() && b.z() == c.z()) return (b.x() - a.x()) * (c.x() - b.x()) > 0;
+    return a.x() == b.x() && b.x() == c.x() && (b.z() - a.z()) * (c.z() - b.z()) > 0;
   }
 
   /// Only a connected group touching all the chosen roads can be their meeting.
