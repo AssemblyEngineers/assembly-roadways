@@ -52,7 +52,7 @@ final class RoadSolver implements Solver {
     } catch (RoadDeck.Refusal refused) {
       return new Stopped(Objects.requireNonNull(refused.getMessage()), List.of(refused.stop()));
     } catch (Refusal refused) {
-      return refused.at(new StopSubject(problem.element().name(), new Name("line"))).stopped();
+      return groundStop(problem, refused);
     } catch (LoweringRefusal
         | IllegalArgumentException
         | ArithmeticException
@@ -61,6 +61,28 @@ final class RoadSolver implements Solver {
       String reason = "Road " + problem.element().name().text() + ". " + refused.getMessage();
       return new Stopped(reason, List.of(new Stop(reason, problem.bounds())));
     }
+  }
+
+  /// A rollback can restore the road's former paving while the accepted ground still describes the
+  /// move. Only a live ownership answer for this exact cell warrants recovery advice.
+  private static Stopped groundStop(Problem problem, Refusal refused) {
+    var name = problem.element().name();
+    var stopped = refused.at(new StopSubject(name, new Name("line"))).stopped();
+    var stop = stopped.stops().getFirst();
+    var at = stop.box().min();
+    var detail = new StopSubject(name, RoadDetail.DETAIL);
+    if (!detail.equals(stop.subject().orElse(null))
+        || !stop.box().equals(new Box(at, at))
+        || !problem.ownBlocks(List.of(at)).contains(at)) {
+      return stopped;
+    }
+    String reason =
+        stop.reason()
+            + " This is road "
+            + name.text()
+            + "'s own block from an earlier build. If you rolled back a build, restore the design"
+            + " and the saved files under data/ together from before that build, then solve again.";
+    return new Stopped(reason, List.of(new Stop(reason, stop.box(), detail)));
   }
 
   private Outcome propose(Problem problem, Job job) throws LoweringRefusal {

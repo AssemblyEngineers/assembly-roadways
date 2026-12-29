@@ -5521,6 +5521,39 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertEqual(read(capture, (46, 66, 34))["block"], "minecraft:smooth_stone")
         self.assertEqual(read(capture, (52, 66, 34))["block"], "minecraft:air")
 
+    def test_rolled_back_lane_needs_its_design_and_saved_files_together(self):
+        line = [[12, 65, 20], [32, 65, 20]]
+        self.road(line)
+        self.solve()
+        self.build(self.plan())
+        self.solve()
+        self.settled(["lane"])
+        # Restore the first build's world and ownership while leaving the moved road's files.
+        before = self.site / "before"
+        original = self.snapshot
+        for name in ("data", "index", "receipts"):
+            shutil.copytree(self.site / name, before / name)
+        self.road([[12, 65, 21], [32, 65, 21]])
+        self.solve()
+        self.build(self.plan())
+        self.solve()
+        self.settled(["lane"])
+        self.snapshot = original
+        for name in ("index", "receipts"):
+            (self.site / name).rename(self.site / ("moved_" + name))
+            (before / name).rename(self.site / name)
+        self.road(line)
+        moved = self.payloads("lane")
+        reason = self.solve(stop=True)
+        self.assertIn("own block from an earlier build", reason)
+        self.assertIn("restore the design and the saved files under data/ together", reason)
+        self.assertEqual(moved, self.payloads("lane"))
+
+        (self.site / "data").rename(self.site / "moved")
+        (before / "data").rename(self.site / "data")
+        self.solve()
+        self.settled(["lane"])
+
     def test_handover_refuses_a_player_block(self):
         self.street_and_lane()
         capture = self.capture()
@@ -5528,7 +5561,9 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.save(capture)
         self.road([[46, 65, 12], [46, 65, 40]])
         before = self.payloads("west")
-        self.assertIn("minecraft:oak_planks", self.solve(stop=True))
+        reason = self.solve(stop=True)
+        self.assertIn("minecraft:oak_planks", reason)
+        self.assertNotIn("saved files under data/", reason)
         self.assertEqual(before, self.payloads("west"))
         self.assertEqual(read(self.capture(), (46, 65, 34))["block"], "minecraft:oak_planks")
 
