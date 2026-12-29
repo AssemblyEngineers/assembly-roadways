@@ -16,6 +16,7 @@ import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Path;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.RoadDeck.Refusal;
 import urban_infrastructure.Solved;
 import urban_infrastructure.SteppedHeights;
@@ -601,7 +602,7 @@ record RoadLine(
 
   /// Retain the first height and the first different height. A difference between adjacent runs is
   /// normal at their shared corner. Any later run must agree with all non-neighbors.
-  private record Visit(int run, long height, Visit different) {}
+  private record Visit(int run, long height, @Nullable Visit different) {}
 
   private void compareVisit(
       Map<Position, Visit> visits, Position column, Visit first, int run, long height) {

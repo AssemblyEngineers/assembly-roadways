@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.assemblyengine.extension.api.Name;
@@ -104,7 +105,7 @@ final class JunctionMarks {
       }
       for (var source : band(road, station)) {
         limit.poll();
-        var column = surface.get(source.at());
+        var column = Objects.requireNonNull(surface.get(source.at()));
         if (column.strip().use() == Use.DRIVE) {
           queue.add(column.at());
         } else if (column.opened()) {
@@ -153,7 +154,7 @@ final class JunctionMarks {
       var section = new Section(road.stripsAt(station), travel, fromRight);
       for (var source : band(road, station)) {
         limit.poll();
-        var column = surface.get(source.at());
+        var column = Objects.requireNonNull(surface.get(source.at()));
         long index = section.selected(column, mark);
         selected |= index >= 0;
         var result = section.paint(column, mark, index);
@@ -199,7 +200,8 @@ final class JunctionMarks {
     boolean raised = false;
     for (var source : band(road, boundary.inside())) {
       limit.poll();
-      if (source.strip().use() == travel && surface.get(source.at()).rise() == 1) {
+      if (source.strip().use() == travel
+          && Objects.requireNonNull(surface.get(source.at())).rise() == 1) {
         raised = true;
         break;
       }
@@ -209,7 +211,7 @@ final class JunctionMarks {
     }
     for (var source : band(road, boundary.outside())) {
       limit.poll();
-      var column = surface.get(source.at());
+      var column = Objects.requireNonNull(surface.get(source.at()));
       if (column.strip().use() == travel && column.rise() == 0) {
         var at = column.at();
         surface.put(at, column.withStep(new Position(at.x(), at.y() + 1, at.z())));

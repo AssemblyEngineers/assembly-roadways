@@ -4,12 +4,14 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.kit.Kit;
 import org.assemblyengine.extension.api.lowering.Part;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.RoadForms;
 
 /// Unmarked junctions continue the winning strips through the meeting and around its corners.
@@ -25,12 +27,16 @@ final class JunctionSurface {
 
   /// The source road supplies the role name, including the step role. Only the junction's kit
   /// supplies its block. Do not extend a road's painted lines across the junction.
-  static RoadPlacement paint(Element junction, JunctionOutline outline, List<Element> types) {
+  static RoadPlacement paint(
+      Element junction, @Nullable JunctionOutline outline, List<Element> types) {
     return paint(junction, outline, types, () -> false);
   }
 
   static RoadPlacement paint(
-      Element junction, JunctionOutline outline, List<Element> types, BooleanSupplier cancelled) {
+      Element junction,
+      @Nullable JunctionOutline outline,
+      List<Element> types,
+      BooleanSupplier cancelled) {
     if (outline == null) {
       return new RoadPlacement(List.of(), java.util.Map.of());
     }
@@ -42,7 +48,8 @@ final class JunctionSurface {
     for (var arm : outline.arms()) {
       var road = arm.road();
       if (checked.add(road.name())) {
-        RoadSurface.requireRoles(junction, byName.get(road.typeName()), road, outline.center());
+        RoadSurface.requireRoles(
+            junction, Objects.requireNonNull(byName.get(road.typeName())), road, outline.center());
       }
     }
 

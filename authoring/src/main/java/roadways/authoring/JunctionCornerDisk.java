@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.JunctionCornerPoint.Point;
 
 /// Test a column center against the open disks that can roll past the travel envelope. All
@@ -143,7 +144,7 @@ final class JunctionCornerDisk {
 
   /// Bound retained points even for a crowded tile. Discard an incomplete list and let the
   /// single-column search stop at its first witness.
-  private List<Point> collect(Rectangle tile) {
+  private @Nullable List<Point> collect(Rectangle tile) {
     var nearby = new ArrayList<Rectangle>();
     for (var rectangle : envelope) {
       poll.run();

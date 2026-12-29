@@ -3,6 +3,7 @@ package roadways.authoring;
 import earthworks.authoring.NaturalGround;
 import earthworks.authoring.Refusal;
 import java.util.List;
+import java.util.Objects;
 import org.assemblyengine.authoring.api.Job;
 import org.assemblyengine.authoring.api.Outcome;
 import org.assemblyengine.authoring.api.Problem;
@@ -26,7 +27,7 @@ final class JunctionSolver implements Solver {
       }
       return propose(problem, job);
     } catch (RoadDeck.Refusal refused) {
-      return new Stopped(refused.getMessage(), List.of(refused.stop()));
+      return new Stopped(Objects.requireNonNull(refused.getMessage()), List.of(refused.stop()));
     } catch (Refusal refused) {
       return refused.at(new StopSubject(problem.element().name(), new Name("at"))).stopped();
     } catch (LoweringRefusal | IllegalArgumentException | ArithmeticException refused) {

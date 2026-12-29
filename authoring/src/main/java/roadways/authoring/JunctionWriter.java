@@ -14,6 +14,7 @@ import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.JunctionDetail;
 import roadways.authoring.RoadHistory.Survey;
 import roadways.authoring.RoadWriter.Write;
@@ -27,7 +28,7 @@ final class JunctionWriter {
   /// The survey uses deck positions. Claims are the canonical runs from the shared history.
   static ByteBuffer write(
       Element junction,
-      JunctionOutline outline,
+      @Nullable JunctionOutline outline,
       ByteBuffer settings,
       ByteBuffer formation,
       Map<Position, Survey> surveys,
@@ -40,7 +41,7 @@ final class JunctionWriter {
   /// Save only occupied fitting positions, with their unturned kit offsets.
   static ByteBuffer write(
       Element junction,
-      JunctionOutline outline,
+      @Nullable JunctionOutline outline,
       ByteBuffer settings,
       ByteBuffer formation,
       Map<Position, Survey> surveys,
@@ -116,7 +117,8 @@ final class JunctionWriter {
   }
 
   /// The outline's plan order is z, x. The saved answer uses the same x, z, y order as its edits.
-  private void geometry(Element junction, JunctionOutline outline, Map<Position, Survey> surveys)
+  private void geometry(
+      Element junction, @Nullable JunctionOutline outline, Map<Position, Survey> surveys)
       throws IOException {
     if (outline == null) {
       wire.out.writeInt(0);

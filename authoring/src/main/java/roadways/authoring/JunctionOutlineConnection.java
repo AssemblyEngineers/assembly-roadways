@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Position;
@@ -51,7 +52,7 @@ final class JunctionOutlineConnection {
     }
 
     for (var arm : outline.arms()) {
-      mouth(arm, uses.get(arm.road()));
+      mouth(arm, Objects.requireNonNull(uses.get(arm.road())));
     }
     if (travel.isEmpty()) {
       throw JunctionOutline.stop(junction, outline.center(), "The junction has no travel surface.");
@@ -94,7 +95,7 @@ final class JunctionOutlineConnection {
   /// Follow every original travel connection crossing the edge. Another road's winning travel strip
   /// may replace it, but a curb cannot cut the mouth off from the meeting.
   private void mouth(Arm arm, RoadDeck.Use use) {
-    Interval interval = intervals.get(arm.road());
+    Interval interval = Objects.requireNonNull(intervals.get(arm.road()));
     var original = new HashSet<Position>();
     for (var column : arm.road().columns()) {
       limit.poll();

@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.JunctionOutline.Arm;
 import roadways.authoring.JunctionOutline.Column;
 import roadways.authoring.JunctionOutlineMeeting.Approach;
@@ -26,7 +27,7 @@ final class JunctionCorner {
   private final Set<Position> envelope = new LinkedHashSet<>();
   private final Set<Position> added = new LinkedHashSet<>();
   private final JunctionCornerField rounded;
-  private final JunctionRingLayout ring;
+  private final @Nullable JunctionRingLayout ring;
   private final JunctionCornerField circulation;
   private final Map<Direction, JunctionCornerField> fields = new HashMap<>();
 
@@ -35,7 +36,7 @@ final class JunctionCorner {
       long corner,
       Map<Position, Column> original,
       JunctionLimit limit,
-      JunctionRingLayout ring) {
+      @Nullable JunctionRingLayout ring) {
     this.limit = limit;
     this.ring = ring;
     circulation = new JunctionCornerField(limit::poll);
@@ -125,7 +126,7 @@ final class JunctionCorner {
   /// exterior change, including columns outside the original road footprints. Return null as soon
   /// as a change requires a larger core. A trial that exceeds the answer limit can still fail to
   /// fit, so finish checking its extent without storing more columns.
-  Map<Position, Column> changes(List<Arm> arms, Predicate<Position> fits) {
+  @Nullable Map<Position, Column> changes(List<Arm> arms, Predicate<Position> fits) {
     if (added.isEmpty()) {
       return Map.of();
     }
@@ -172,7 +173,7 @@ final class JunctionCorner {
 
   /// Measure from the rounded roadway's closed squares. The original envelope chooses the road.
   /// Only the newly added roadway can move its exterior bands.
-  private Column roundedColumn(Source source, Position at) {
+  private @Nullable Column roundedColumn(Source source, Position at) {
     List<Strip> strips = source.strips();
     if (added.contains(at)) {
       return source.column(at, strips.getFirst());
@@ -245,7 +246,7 @@ final class JunctionCorner {
 
   /// Cache the envelope by side of the anchor, independently of the moving core edge.
   private record Direction(
-      Approach approach, int sign, JunctionLimit limit, JunctionRingLayout ring) {
+      Approach approach, int sign, JunctionLimit limit, @Nullable JunctionRingLayout ring) {
     JunctionCornerField field() {
       var field = new JunctionCornerField(limit::poll);
       for (var column : approach.road().deck().columns()) {

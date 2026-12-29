@@ -7,9 +7,11 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 
 /// The selected side-connected contact and the station bounds that the core must include.
 record JunctionOutlineMeeting(
@@ -24,7 +26,7 @@ record JunctionOutlineMeeting(
       List<JunctionOutlineRoad> roads,
       long corner,
       JunctionLimit limit,
-      JunctionRing ring) {
+      @Nullable JunctionRing ring) {
     Set<Position> contact =
         roads.size() == 1
             ? single(junction, at, roads.getFirst())
@@ -76,12 +78,15 @@ record JunctionOutlineMeeting(
     return Set.of(stations.get(nearest));
   }
 
-  private static long distance(Position center, Position at, JunctionRing ring) {
+  private static long distance(Position center, Position at, @Nullable JunctionRing ring) {
     return ring == null ? JunctionOutline.distance(center, at) : ring.distance(center, at);
   }
 
   private static Approach anchor(
-      JunctionOutlineRoad road, Position center, Set<Position> contact, JunctionRing ring) {
+      JunctionOutlineRoad road,
+      Position center,
+      Set<Position> contact,
+      @Nullable JunctionRing ring) {
     int anchor = road.nearest(center);
     int first = anchor;
     int last = anchor;
@@ -113,7 +118,7 @@ record JunctionOutlineMeeting(
     var pending = new LinkedHashSet<Position>();
     for (var cell : decks.keySet().stream().sorted(JunctionOutline.PLAN).toList()) {
       limit.poll();
-      List<Name> names = decks.get(cell);
+      List<Name> names = Objects.requireNonNull(decks.get(cell));
       if (names.size() > 1 || touchesOther(cell, names.getFirst(), decks)) {
         pending.add(cell);
       }
@@ -179,7 +184,7 @@ record JunctionOutlineMeeting(
         nearest = cell;
       }
     }
-    return nearest;
+    return Objects.requireNonNull(nearest);
   }
 
   private static boolean closer(Position at, Position a, Position b) {

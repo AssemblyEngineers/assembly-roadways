@@ -5,9 +5,11 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.assemblyengine.extension.api.space.Path;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import urban_infrastructure.SteppedHeights;
 
 /// Recover separate passes from the peer's written offsets. A band has already merged all visits to
@@ -178,7 +180,7 @@ final class CheckedReturns {
   private static final class Span {
     final int first;
     int last;
-    Long height;
+    @Nullable Long height;
 
     Span(int run) {
       first = run;
@@ -190,7 +192,7 @@ final class CheckedReturns {
   private boolean agreeOnRun(Map<Position, Span> spans, int run, int start, int end) {
     var shared = new ArrayList<Position>();
     for (var at : runs.get(run)) {
-      var span = spans.get(at);
+      var span = Objects.requireNonNull(spans.get(at));
       if (run - span.first > 1 || span.last - run > 1) {
         shared.add(at);
       }
@@ -200,7 +202,7 @@ final class CheckedReturns {
     }
     int[] nearest = SteppedHeights.stationsOf(walk.subList(start, end + 1), shared);
     for (int i = 0; i < shared.size(); i++) {
-      var span = spans.get(shared.get(i));
+      var span = Objects.requireNonNull(spans.get(shared.get(i)));
       long height = heights[start + nearest[i]];
       if (span.height != null && span.height != height) {
         return false;

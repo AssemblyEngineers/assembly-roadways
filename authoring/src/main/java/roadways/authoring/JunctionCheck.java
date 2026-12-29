@@ -241,7 +241,7 @@ final class JunctionCheck {
   /// Check every declared band even when every cell of a curb or sidewalk is open at a mouth. The
   /// road list is also the source of the indices in the saved column table.
   private void requireRingRoles(JunctionOutline outline, Kit kit) {
-    var ring = outline.style().ring();
+    var ring = Objects.requireNonNull(outline.style().ring());
     requireRole(kit, ring.paint());
     requireRole(kit, ring.curb());
     ring.sidewalk().ifPresent(role -> requireRole(kit, role));

@@ -7,10 +7,12 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.JunctionOutline.Arm;
 import roadways.authoring.JunctionOutline.Column;
 import roadways.authoring.JunctionStyle.Mark;
@@ -24,7 +26,7 @@ final class JunctionMarkCheck {
   static final class Surface {
     final Column source;
     long rise;
-    Name paint;
+    @Nullable Name paint;
     boolean step;
     boolean crossing;
     boolean travel;
@@ -129,8 +131,8 @@ final class JunctionMarkCheck {
     }
     for (var column : outline.columns()) {
       limit.poll();
-      var surface = new Surface(column, routes.get(column.road()));
-      if (surfaces.put(column.at(), surface) != null || !routes.containsKey(column.road())) {
+      var route = routes.get(column.road());
+      if (route == null || surfaces.put(column.at(), new Surface(column, route)) != null) {
         throw fail(column.at(), "The junction has a duplicate or unknown source column.");
       }
     }
@@ -264,7 +266,7 @@ final class JunctionMarkCheck {
   }
 
   Section section(RoadDeck road, int station) {
-    return Section.read(road, station, routes.get(road));
+    return Section.read(road, station, Objects.requireNonNull(routes.get(road)));
   }
 
   private void band(RoadDeck road, int first, int direction, Mark mark, boolean fromLeft) {
@@ -274,7 +276,8 @@ final class JunctionMarkCheck {
       var section = section(road, at);
       for (var source : station(road, at)) {
         limit.poll();
-        selected |= paint(surfaces.get(source.at()), section, mark, fromLeft);
+        selected |=
+            paint(Objects.requireNonNull(surfaces.get(source.at())), section, mark, fromLeft);
       }
     }
     if (!selected) {
@@ -308,7 +311,7 @@ final class JunctionMarkCheck {
       }
       for (var source : station(road, station)) {
         limit.poll();
-        if (surfaces.get(source.at()).crossing) {
+        if (Objects.requireNonNull(surfaces.get(source.at())).crossing) {
           remaining.add(source.at());
         }
       }
@@ -324,7 +327,7 @@ final class JunctionMarkCheck {
         if (!remaining.remove(at)) {
           continue;
         }
-        var strip = surfaces.get(at).source.strip();
+        var strip = Objects.requireNonNull(surfaces.get(at)).source.strip();
         drive |= strip.use() == Use.DRIVE;
         reached.add(strip.name());
         queue.addAll(JunctionOutline.sides(at));
@@ -391,7 +394,7 @@ final class JunctionMarkCheck {
   private void lowSide(RoadDeck road, int at) {
     for (var source : station(road, at)) {
       limit.poll();
-      var surface = surfaces.get(source.at());
+      var surface = Objects.requireNonNull(surfaces.get(source.at()));
       if (source.strip().use() == routes.get(road) && surface.rise == 0) {
         surface.step = true;
       }

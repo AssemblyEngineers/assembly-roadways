@@ -3,6 +3,7 @@ package roadways.authoring;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.authoring.JunctionOutline.Arm;
 import roadways.authoring.JunctionOutline.Column;
@@ -107,7 +108,7 @@ final class JunctionExtensions {
   boolean extend(
       List<Arm> arms, Map<RoadDeck, Interval> intervals, Map<Position, List<Column>> decks) {
     for (var arm : arms) {
-      var prior = intervals.get(arm.road());
+      var prior = Objects.requireNonNull(intervals.get(arm.road()));
       intervals.put(
           arm.road(),
           new Interval(
@@ -117,7 +118,7 @@ final class JunctionExtensions {
       limit.poll();
       if (columns.size() > 1) {
         for (var column : columns) {
-          if (intervals.get(column.road()).contains(column.station())) {
+          if (Objects.requireNonNull(intervals.get(column.road())).contains(column.station())) {
             for (var arm : arms) {
               if (arm.road() == column.road()
                   && (column.station() - arm.edge()) * arm.direction() > 0) {

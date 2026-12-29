@@ -3,6 +3,7 @@ package roadways.authoring;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import org.assemblyengine.authoring.api.Problem;
@@ -33,7 +34,7 @@ final class JunctionFit {
     if (placement.fittings().isEmpty()) {
       return;
     }
-    var outline = meetings.junctions().get(problem.element().name());
+    var outline = Objects.requireNonNull(meetings.junctions().get(problem.element().name()));
     var fit = new JunctionFit(outline, clearance, cancelled);
     fit.cells(problem, placement);
     fit.passage(meetings, placement);
@@ -54,6 +55,9 @@ final class JunctionFit {
         throw failure(at, "A part extends above the site or the saved height limit.");
       }
       var column = columns.get(new Position(at.x(), outline.center().y(), at.z()));
+      if (column == null) {
+        throw failure(at, "A part has no supporting outline column.");
+      }
       if (travel(column) && at.y() <= column.top() + Math.max(1, clearance)) {
         throw failure(at, "Part " + fitting.name().text() + " obstructs the travel clearance.");
       }

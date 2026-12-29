@@ -12,7 +12,7 @@ final class RoadSummary {
   private RoadSummary() {}
 
   static String junction(
-      Name name, JunctionOutline outline, RoadGround ground, RoadCheck.Result check) {
+      Name name, @Nullable JunctionOutline outline, RoadGround ground, RoadCheck.Result check) {
     if (outline == null) {
       return "Remove junction " + name.text() + " and give back the ground it held.";
     }

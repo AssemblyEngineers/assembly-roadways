@@ -8,6 +8,7 @@ import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.RecordValue;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.RoadDeck.Refusal;
 
 /// The declared bands. Distances are squared for both shapes so a boundary test needs no rounding.
@@ -33,7 +34,7 @@ record JunctionRing(
   record Island(long width, Name paint, long up) {}
 
   /// Read only type members. A peer solving a road has no access to the junction kit.
-  static JunctionRing read(Element type, Position at) {
+  static @Nullable JunctionRing read(Element type, Position at) {
     int count = type.has(RING) ? type.count(RING) : 0;
     int strips = type.has(ISLAND) ? type.count(ISLAND) : 0;
     if (count == 0 && strips == 0) {

@@ -10,10 +10,12 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.RecordValue;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import urban_infrastructure.Solved;
 
 /// The member-only markings and fittings. Their dimensions are measured in the walked band.
-record JunctionStyle(List<Mark> marks, List<Fitting> parts, int driveOn, JunctionRing ring) {
+record JunctionStyle(
+    List<Mark> marks, List<Fitting> parts, int driveOn, @Nullable JunctionRing ring) {
   static final JunctionStyle EMPTY = new JunctionStyle(List.of(), List.of(), 0);
   private static final Name MARKS = new Name("marks");
   private static final Name PARTS = new Name("parts");

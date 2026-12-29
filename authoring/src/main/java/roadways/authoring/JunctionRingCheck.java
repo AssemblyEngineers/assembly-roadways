@@ -4,10 +4,12 @@ import java.util.ArrayDeque;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.NavigableMap;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.JunctionMarkCheck.Surface;
 import roadways.authoring.JunctionOutline.Column;
 import roadways.authoring.RoadDeck.Use;
@@ -17,7 +19,7 @@ import urban_infrastructure.Solved;
 /// prescribed use, even where a road originally crossed the center.
 final class JunctionRingCheck {
   private record Band(Name name, Use use, Name paint, long rise) {
-    boolean matches(Column column, RoadDeck source) {
+    boolean matches(Column column, @Nullable RoadDeck source) {
       var strip = column.strip();
       return source == column.road()
           && strip.name().equals(name)
@@ -42,13 +44,13 @@ final class JunctionRingCheck {
   private final Set<Position> exterior = new LinkedHashSet<>();
   private final Set<Position> borrowed = new LinkedHashSet<>();
   private final Band splitter;
-  private RoadDeck source;
+  private @Nullable RoadDeck source;
 
   JunctionRingCheck(JunctionOutline outline, JunctionLimit limit, Map<Position, Surface> surfaces) {
     this.outline = outline;
     this.limit = limit;
     this.surfaces = surfaces;
-    ring = outline.style().ring();
+    ring = Objects.requireNonNull(outline.style().ring());
     center = outline.center();
     splitter = new Band(new Name("ring_splitter"), Use.EDGE, ring.curb(), 1);
   }
@@ -191,7 +193,7 @@ final class JunctionRingCheck {
 
   private Band outerCurb() {
     long radius = ring.laneRadius() + 1;
-    return bands.get(radius * radius);
+    return Objects.requireNonNull(bands.get(radius * radius));
   }
 
   /// A rounded exterior can borrow the ring's curb or walk, but only beside added travel.
@@ -213,7 +215,7 @@ final class JunctionRingCheck {
     var original = new JunctionRingSquares(lanes, limit);
     for (var at : borrowed) {
       limit.poll();
-      checkBorrowed(surfaces.get(at).source, rounded, original);
+      checkBorrowed(Objects.requireNonNull(surfaces.get(at)).source, rounded, original);
     }
     long width = ring.walk() + 1;
     for (var at : exterior) {
@@ -222,7 +224,7 @@ final class JunctionRingCheck {
       var expected = distance <= 4 ? outerCurb() : bands.lastEntry().getValue();
       if (distance > 4 * width * width
           || original.distance(at, distance) < distance
-          || !expected.matches(surfaces.get(at).source, source)) {
+          || !expected.matches(Objects.requireNonNull(surfaces.get(at)).source, source)) {
         throw fail(at, "The ring exterior does not follow the rounded drive.");
       }
     }

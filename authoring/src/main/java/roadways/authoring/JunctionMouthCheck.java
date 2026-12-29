@@ -6,9 +6,11 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.JunctionMarkCheck.Section;
 import roadways.authoring.JunctionMarkCheck.Surface;
 import roadways.authoring.JunctionOutline.Arm;
@@ -37,7 +39,7 @@ final class JunctionMouthCheck {
     this.outline = outline;
     this.limit = limit;
     this.surfaces = surfaces;
-    ring = outline.style().ring();
+    ring = Objects.requireNonNull(outline.style().ring());
     center = outline.center();
   }
 
@@ -70,10 +72,11 @@ final class JunctionMouthCheck {
   }
 
   private Mouth mouth(RoadDeck road, int station) {
-    var sides = roads.get(road);
+    var sides = Objects.requireNonNull(roads.get(road));
     return sides.size() == 1
         ? sides.values().iterator().next()
-        : sides.get(station < anchors.get(road) ? -1 : 1);
+        : Objects.requireNonNull(
+            sides.get(station < Objects.requireNonNull(anchors.get(road)) ? -1 : 1));
   }
 
   /// Locate the core interval independently. Every road station in it and its extensions must be
@@ -112,7 +115,7 @@ final class JunctionMouthCheck {
     return anchor;
   }
 
-  private void edge(Mouth mouth, int station, boolean continues) {
+  private void edge(@Nullable Mouth mouth, int station, boolean continues) {
     if ((mouth != null) != continues) {
       throw fail(center, "The ring omits an approach or continues past the end of a road.");
     }

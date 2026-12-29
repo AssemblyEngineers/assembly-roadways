@@ -5,11 +5,13 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.JunctionOutline.Arm;
 import roadways.authoring.JunctionOutline.Column;
 import roadways.authoring.RoadDeck.Strip;
@@ -57,7 +59,7 @@ final class JunctionRingLayout {
       roads.put(approach.road().deck(), approach);
     }
     source = roads.keySet().stream().min(JunctionOutline.RANK).orElseThrow();
-    anchor = roads.get(source).anchor();
+    anchor = Objects.requireNonNull(roads.get(source)).anchor();
     curb = new Strip(new Name("ring_outer"), Use.EDGE, 0, 1, 0, ring.curb());
     walk =
         new Strip(
@@ -192,7 +194,7 @@ final class JunctionRingLayout {
       }
     }
     for (var arm : arms) {
-      var approach = roads.get(arm.road());
+      var approach = Objects.requireNonNull(roads.get(arm.road()));
       var road = approach.road();
       for (var original : arm.road().columns()) {
         limit.poll();
@@ -219,7 +221,8 @@ final class JunctionRingLayout {
     if (!through.contains(arm.road())) {
       return true;
     }
-    return (station < roads.get(arm.road()).anchor()) == (arm.direction() < 0);
+    return (station < Objects.requireNonNull(roads.get(arm.road())).anchor())
+        == (arm.direction() < 0);
   }
 
   boolean beyondRing(Position at) {
@@ -258,7 +261,7 @@ final class JunctionRingLayout {
     return ring.splitter() > 0;
   }
 
-  Arm mouth(Position at) {
+  @Nullable Arm mouth(Position at) {
     return mouths.get(at);
   }
 
@@ -278,7 +281,7 @@ final class JunctionRingLayout {
     return bands;
   }
 
-  Strip exterior(long squaredDistance) {
+  @Nullable Strip exterior(long squaredDistance) {
     if (squaredDistance <= 4) {
       return curb;
     }

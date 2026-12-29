@@ -6,9 +6,11 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.JunctionOutline.Arm;
 import roadways.authoring.JunctionOutline.Column;
 import roadways.authoring.JunctionOutlineMeeting.Approach;
@@ -29,7 +31,7 @@ final class JunctionOutlineFit {
   private final Map<Position, List<Column>> decks = new LinkedHashMap<>();
   private final long corner;
   private final Map<Position, Column> winners = new HashMap<>();
-  private JunctionRingLayout layout;
+  private @Nullable JunctionRingLayout layout;
 
   JunctionOutlineFit(
       Name junction,
@@ -370,7 +372,7 @@ final class JunctionOutlineFit {
 
   private boolean free(Position at, Map<RoadDeck, Interval> intervals) {
     for (var column : decks.getOrDefault(at, List.of())) {
-      var interval = intervals.get(column.road());
+      var interval = Objects.requireNonNull(intervals.get(column.road()));
       if (!interval.contains(column.station()) || interval.edge(column.station())) {
         return false;
       }
@@ -380,7 +382,7 @@ final class JunctionOutlineFit {
 
   private boolean included(Position at, Map<RoadDeck, Interval> intervals) {
     for (var column : decks.getOrDefault(at, List.of())) {
-      if (!intervals.get(column.road()).contains(column.station())) {
+      if (!Objects.requireNonNull(intervals.get(column.road())).contains(column.station())) {
         return false;
       }
     }
@@ -389,7 +391,7 @@ final class JunctionOutlineFit {
 
   /// Elect the ordinary winner at each included column, then overlay only the rounded changes. A
   /// full station band may reach beyond the circle.
-  private Map<Position, Column> surface(
+  private @Nullable Map<Position, Column> surface(
       Map<RoadDeck, Interval> intervals,
       Map<Position, Column> changes,
       List<Arm> arms,
@@ -403,14 +405,15 @@ final class JunctionOutlineFit {
     for (var entry : decks.entrySet()) {
       limit.poll();
       var candidates = entry.getValue();
-      if (candidates.stream().noneMatch(c -> intervals.get(c.road()).contains(c.station()))) {
+      if (candidates.stream()
+          .noneMatch(c -> Objects.requireNonNull(intervals.get(c.road())).contains(c.station()))) {
         continue;
       }
       for (var column : candidates) {
         if (column.at().y() != center.y()) {
           throw fail(column.road(), column.at(), "must be level with at throughout the outline");
         }
-        if (!intervals.get(column.road()).contains(column.station())) {
+        if (!Objects.requireNonNull(intervals.get(column.road())).contains(column.station())) {
           throw fail(column.road(), column.at(), "crosses the outline again beyond an arm");
         }
       }
@@ -440,13 +443,15 @@ final class JunctionOutlineFit {
         throw fail(column.road(), at, "raises a strip outside the site");
       }
       checkStep(column, surface);
-      if (layout != null && layout.lane(at) && surface.get(at).top() != center.y()) {
+      if (layout != null
+          && layout.lane(at)
+          && Objects.requireNonNull(surface.get(at)).top() != center.y()) {
         throw JunctionOutline.stop(
             junction,
             at,
             "The circulating lane must stay flush at " + RoadDeck.Refusal.coordinates(at) + ".");
       }
-      if (surface.get(at).top() > site.max().y()) {
+      if (Objects.requireNonNull(surface.get(at)).top() > site.max().y()) {
         throw fail(column.road(), at, "raises a step outside the site");
       }
     }

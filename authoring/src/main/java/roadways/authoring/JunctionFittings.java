@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.kit.Kit;
@@ -14,6 +15,7 @@ import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.Part;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.JunctionDetail;
 import roadways.RoadForms;
 import roadways.authoring.JunctionOutline.Arm;
@@ -89,7 +91,8 @@ final class JunctionFittings {
     return supports;
   }
 
-  private static List<Request> requests(JunctionOutline outline, JunctionLimit limit, Box trial) {
+  private static List<Request> requests(
+      JunctionOutline outline, JunctionLimit limit, @Nullable Box trial) {
     var requests = new ArrayList<Request>();
     var ring = outline.style().ring();
     if (ring != null && ring.centerPart().isPresent()) {
@@ -150,7 +153,7 @@ final class JunctionFittings {
       JunctionStyle.Fitting fitting,
       boolean right,
       Map<Station, List<Column>> supports,
-      Box trial) {
+      @Nullable Box trial) {
     int station = arm.station(fitting.back());
     var road = arm.road();
     var at = road.stations().get(station);
@@ -165,7 +168,7 @@ final class JunctionFittings {
               at,
               "has no supporting column on road " + road.name().text());
       if (trial != null) {
-        throw new JunctionRingLayout.NoFit(failure.getMessage());
+        throw new JunctionRingLayout.NoFit(Objects.requireNonNull(failure.getMessage()));
       }
       throw failure;
     }
@@ -190,7 +193,8 @@ final class JunctionFittings {
               request.name(), origin, turn, entry.getKey(), new Name(paint.tag()));
       var ring = outline.style().ring();
       if (request.island()
-          && ring.distance(outline.center(), cell.at()) > ring.innerRadius() * ring.innerRadius()) {
+          && Objects.requireNonNull(ring).distance(outline.center(), cell.at())
+              > ring.innerRadius() * ring.innerRadius()) {
         throw fail(outline, request.name(), cell.at(), "extends beyond the innermost island strip");
       }
       add(cell, paint);
@@ -209,7 +213,7 @@ final class JunctionFittings {
 
   /// Search the actual station band outward from the travel envelope. On a slant the nearest
   /// nominal offset may belong to a different station. A walk-only arm needs an exterior edge.
-  private static Column base(
+  private static @Nullable Column base(
       JunctionLimit limit, RoadDeck road, int station, boolean right, List<Column> columns) {
     var center = road.stations().get(station);
     var use = road.strips().stream().anyMatch(s -> s.use() == Use.DRIVE) ? Use.DRIVE : Use.WALK;
