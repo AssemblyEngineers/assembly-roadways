@@ -823,11 +823,8 @@ Urban Infrastructure 0.1.0 and Roadways both use extension API 0.5.27, authoring
 manifest and loads both with Roadways and the pinned Engine.
 
 The `urbanInfrastructure` pin selects the version and repository. For the 0.1.0 release,
-Gradle resolves both packages from GitHub Packages. To test a full commit pin, stage
-both packages with `-Pversion=0.0.0-<first eight characters>` and set
-`urbanInfrastructureRepository` to the absolute path of the staged Maven repository.
-The offline fixture requires reviewed API levels for the full commit. The
-`apiRepository` override works in either mode.
+Gradle resolves both packages from GitHub Packages. The release build sets its own
+version. For a full commit pin, use the [staged build](#test-a-staged-commit).
 
 ### Use GitHub Packages
 
@@ -890,6 +887,29 @@ stage_apis assembly-urban-infrastructure -PapiRepository="$maven" publishAllPubl
 export ORG_GRADLE_PROJECT_apiRepository="$maven"
 ./gradlew --max-workers=4 spotlessCheck javaQuality build
 ```
+
+### Test a staged commit
+
+In a separate Roadways checkout, set `urbanInfrastructure` in `gradle/engine-runtime.json`
+to `a33ab70f40b4c2c8a5487b1ba52af910494ab22f`. This reviewed commit accepts a build
+version and uses Earthworks 0.1.6. Provisioning checks that exact pairing. Roadways
+still builds and installs Earthworks 0.1.8.
+
+Use the source staging commands above with this commit in place of `refs/tags/v0.1.0`
+and check its full revision. Before staging Urban Infrastructure, also stage Earthworks
+0.1.6 against the older APIs.
+
+```sh
+git -C "$sources/assembly-earthworks" worktree add --detach "$sources/earthworks-016" \
+  6ba6b30e794553de072d864e89446eab21a36467
+stage_apis earthworks-016 -PapiRepository="$maven" publishAllPublicationsToStagingRepository
+stage_apis assembly-urban-infrastructure -PapiRepository="$maven" -Pversion=0.0.0-a33ab70f \
+  publishAllPublicationsToStagingRepository
+```
+
+Use the combined `apiRepository` as above, or set `urbanInfrastructureRepository` to
+the absolute path of the staged Urban Infrastructure Maven repository and use GitHub
+Packages for the other dependencies. The `apiRepository` override takes precedence.
 
 ## Continuous integration
 

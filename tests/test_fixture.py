@@ -12,6 +12,10 @@ from runtime import (MODULES, PACK, PIN, infrastructure_version, sha, validate_c
                      validate_runtime, validate_sources)
 
 
+RELEASE = {**PIN, "urbanInfrastructure": "0.1.0"}
+STAGED = {**PIN, "urbanInfrastructure": "a33ab70f40b4c2c8a5487b1ba52af910494ab22f"}
+
+
 class Pins(unittest.TestCase):
     def test_each_installed_component_keeps_its_own_api_levels(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -26,7 +30,7 @@ class Pins(unittest.TestCase):
                     }))
 
             earth_pin = ("earthworks", PIN["earthworks"], "0.5.26", "0.2.12", "2.0.0")
-            urban_pin = ("urban_infrastructure", "0.1.0", "0.5.27", "0.2.12", "2.2.1")
+            urban_pin = ("urban_infrastructure", infrastructure_version(PIN), "0.5.27", "0.2.12", "2.2.1")
             component(earth, *earth_pin)
             component(urban, *urban_pin)
             validate_components(earth, urban)
@@ -42,11 +46,10 @@ class Pins(unittest.TestCase):
                 component(path, *pinned)
 
             # A staged artifact uses eight characters, but its API entry requires the full commit.
-            commit = "8ea78d4c19ad27d9d5f9a76cbfcbca053c876b83"
-            staged = {**PIN, "urbanInfrastructure": commit}
-            component(urban, "urban_infrastructure", "0.0.0-8ea78d4c", *urban_pin[2:])
-            validate_components(earth, urban, staged)
-            for other in ("0.1.1", commit[:8] + "0" * 32):
+            for pin, version in ((RELEASE, "0.1.0"), (STAGED, "0.0.0-a33ab70f")):
+                component(urban, "urban_infrastructure", version, *urban_pin[2:])
+                validate_components(earth, urban, pin)
+            for other in ("0.1.1", "a33ab70f" + "0" * 32):
                 with self.assertRaisesRegex(ValueError, "Unknown API levels for urban_infrastructure"):
                     validate_components(earth, urban, {**PIN, "urbanInfrastructure": other})
             with self.assertRaisesRegex(ValueError, "Unknown API levels for earthworks"):
@@ -92,9 +95,8 @@ class Pins(unittest.TestCase):
             validate_pin(PIN, coordinates[:-1])
 
     def test_commit_and_release_pins_select_distinct_version_rules(self):
-        commit = "a" * 40
-        self.assertEqual(infrastructure_version({"urbanInfrastructure": commit}), "0.0.0-aaaaaaaa")
-        self.assertEqual(infrastructure_version(PIN), "0.1.0")
+        self.assertEqual(infrastructure_version(STAGED), "0.0.0-a33ab70f")
+        self.assertEqual(infrastructure_version(RELEASE), "0.1.0")
 
     def test_installer_and_upstream_must_match_their_exact_revisions(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -121,57 +123,59 @@ class Pins(unittest.TestCase):
 
             tagged = release
             with patch("runtime.subprocess.check_output", side_effect=resolve):
-                validate_sources(engine, studio, infrastructure)
+                validate_sources(engine, studio, infrastructure, RELEASE)
                 tagged = "a" * 40
                 with self.assertRaisesRegex(ValueError, "tag v0.1.0"):
-                    validate_sources(engine, studio, infrastructure)
+                    validate_sources(engine, studio, infrastructure, RELEASE)
                 tagged = release
                 with self.assertRaisesRegex(ValueError, "Unknown Urban Infrastructure release"):
-                    validate_sources(engine, studio, infrastructure, {**PIN, "urbanInfrastructure": "0.1.1"})
+                    validate_sources(engine, studio, infrastructure, {**RELEASE, "urbanInfrastructure": "0.1.1"})
                 upstream.write_text(json.dumps({**source, "earthworks": "0.1.6"}))
                 with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on earthworks"):
-                    validate_sources(engine, studio, infrastructure)
+                    validate_sources(engine, studio, infrastructure, RELEASE)
                 with self.assertRaisesRegex(ValueError, "requires Earthworks 0.1.8"):
-                    validate_sources(engine, studio, infrastructure, {**PIN, "earthworks": "0.1.6"})
+                    validate_sources(engine, studio, infrastructure, {**RELEASE, "earthworks": "0.1.6"})
                 for fields in ({**source, "extra": "0"}, {k: v for k, v in source.items() if k != "earthworks"}):
                     upstream.write_text(json.dumps(fields))
                     with self.assertRaisesRegex(ValueError, "runtime pin fields"):
-                        validate_sources(engine, studio, infrastructure)
+                        validate_sources(engine, studio, infrastructure, RELEASE)
                 upstream.write_text(json.dumps(source))
 
                 heads[studio] = "a" * 40
                 with self.assertRaisesRegex(ValueError, "studioInstaller"):
-                    validate_sources(engine, studio, infrastructure)
+                    validate_sources(engine, studio, infrastructure, RELEASE)
                 heads[studio] = PIN["studioInstaller"]
                 with self.assertRaisesRegex(ValueError, "studioInstaller"):
-                    validate_sources(engine, studio, infrastructure, {**PIN, "studioInstaller": "0" * 40})
+                    validate_sources(engine, studio, infrastructure, {**RELEASE, "studioInstaller": "0" * 40})
                 installer.write_text("b" * 40)
                 with self.assertRaisesRegex(ValueError, "Studio installer"):
-                    validate_sources(engine, studio, infrastructure)
+                    validate_sources(engine, studio, infrastructure, RELEASE)
                 installer.write_text(PIN["revision"])
                 for key in source:
                     with self.subTest(key=key):
                         upstream.write_text(json.dumps({**source, key: "0" * 40}))
                         with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on " + key):
-                            validate_sources(engine, studio, infrastructure)
-                # A staged build uses the full commit and still requires matching runtime pins.
+                            validate_sources(engine, studio, infrastructure, RELEASE)
+                # Only the reviewed staged commit allows the earlier Earthworks pin.
                 upstream.write_text(json.dumps(source))
                 heads[infrastructure] = "a" * 40
                 with self.assertRaisesRegex(ValueError, "urbanInfrastructure"):
-                    validate_sources(engine, studio, infrastructure)
+                    validate_sources(engine, studio, infrastructure, RELEASE)
                 with self.assertRaisesRegex(ValueError, "Unknown Urban Infrastructure commit"):
-                    validate_sources(engine, studio, infrastructure, {**PIN, "urbanInfrastructure": "a" * 40})
+                    validate_sources(engine, studio, infrastructure, {**RELEASE, "urbanInfrastructure": "a" * 40})
+                heads[infrastructure] = STAGED["urbanInfrastructure"]
+                with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on earthworks"):
+                    validate_sources(engine, studio, infrastructure, STAGED)
+                upstream.write_text(json.dumps({**source, "earthworks": "0.1.6"}))
+                validate_sources(engine, studio, infrastructure, STAGED)
+                with self.assertRaisesRegex(ValueError, "requires Earthworks 0.1.8"):
+                    validate_sources(engine, studio, infrastructure, {**STAGED, "earthworks": "0.1.6"})
                 heads[infrastructure] = release
-                staged = {**PIN, "urbanInfrastructure": release}
-                validate_sources(engine, studio, infrastructure, staged)
-                upstream.write_text(json.dumps({**source, "revision": "a" * 40}))
-                with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on revision"):
-                    validate_sources(engine, studio, infrastructure, staged)
                 upstream.write_text(json.dumps(source))
                 heads[engine] = "b" * 40
                 installer.write_text(heads[engine])
                 with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on revision"):
-                    validate_sources(engine, studio, infrastructure, {**PIN, "revision": heads[engine]})
+                    validate_sources(engine, studio, infrastructure, {**RELEASE, "revision": heads[engine]})
 
 
 class Replay(unittest.TestCase):
