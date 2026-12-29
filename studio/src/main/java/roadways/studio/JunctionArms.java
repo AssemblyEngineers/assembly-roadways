@@ -112,15 +112,13 @@ record JunctionArms(Coordinate center, long radius) {
   }
 
   /// A junction solve can leave an older walk at the same endpoints. Verify all written corners in
-  /// order. Rounded corners can miss the written point, so use the preview for those roads.
+  /// order. Use the preview when the walk lacks corner indices or a rounded corner can miss the
+  /// written point.
   static boolean matchesWalk(RoadLine line, RoadDetail detail) {
     var points = line.points();
     var stations = detail.stations();
     var indices = detail.cornerStations();
     if (line.rounded() || stations.size() < 2) return false;
-    if (indices.isEmpty() && points.size() == 2) {
-      indices = List.of(0, stations.size() - 1);
-    }
     if (indices.size() != points.size()) return false;
     for (int i = 0; i < points.size(); i++) {
       if (!matches(points.get(i), stations.get(indices.get(i)))) return false;

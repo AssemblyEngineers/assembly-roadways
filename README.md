@@ -1385,7 +1385,8 @@ Choose a junction type, save and solve again.
 The Inspector shows the type, the meeting point and each arm with its road.
 Design preview shows the written approaches until Studio can read a current
 junction core and verify each written corner against the saved road walks.
-Rounded roads keep the design preview. Solve a selected junction to
+Rounded roads and older walks without corner stations keep the design preview.
+Solve a selected junction to
 see its stop reasons and use Show stop to locate a reported box. If the report
 is no longer available, rerun Solve for the selected junction.
 

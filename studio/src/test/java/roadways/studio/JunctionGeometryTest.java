@@ -237,6 +237,21 @@ class JunctionGeometryTest {
     assertFalse(JunctionArms.matchesWalk(rerouted, detail));
   }
 
+  @Test
+  void previewsAStraightenedRoadWhenTheOldBentWalkHasNoCornerStations() {
+    var oldWalk =
+        new RoadDetail(
+            List.of(
+                new RoadDetail.Station(-1, 64, 0, 63, 0, ""),
+                new RoadDetail.Station(-1, 64, 1, 63, 0, ""),
+                new RoadDetail.Station(0, 64, 1, 63, 0, ""),
+                new RoadDetail.Station(0, 64, 0, 63, 0, ""),
+                new RoadDetail.Station(1, 64, 0, 63, 0, "")),
+            List.of());
+    var straight = line("west", "[-1, 64, 0], [1, 64, 0]");
+    assertFalse(JunctionArms.matchesWalk(straight, oldWalk));
+  }
+
   private static byte[] file(int version, String name) throws Exception {
     var path = Path.of("../docs/fixtures/v" + version + "/junction/" + name + ".hex");
     var payload = HexFormat.of().parseHex(Files.readString(path).replaceAll("\\s+", ""));
