@@ -8,6 +8,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -15,6 +16,7 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.CoveredGround;
 import roadways.JunctionDetail;
 import roadways.RoadDetail;
@@ -38,7 +40,7 @@ final class GroundCatalog {
       byte[] type,
       boolean removed,
       List<Position> footprint,
-      List<Position> stations,
+      @Nullable List<Position> stations,
       boolean junction) {
     Member(
         byte[] detail,
@@ -46,7 +48,7 @@ final class GroundCatalog {
         byte[] type,
         boolean removed,
         List<Position> footprint,
-        List<Position> stations) {
+        @Nullable List<Position> stations) {
       this(detail, road, type, removed, footprint, stations, false);
     }
 
@@ -117,8 +119,13 @@ final class GroundCatalog {
   }
 
   /// The last writer may have withdrawn. Only a held record can still have a writer.
-  record Entry(Name keeper, Name writer, BlockState target, int holding, Transfer transfer) {
-    Entry(Name keeper, Name writer, BlockState target, int holding) {
+  record Entry(
+      Name keeper,
+      @Nullable Name writer,
+      BlockState target,
+      int holding,
+      @Nullable Transfer transfer) {
+    Entry(Name keeper, @Nullable Name writer, BlockState target, int holding) {
       this(keeper, writer, target, holding, null);
     }
 
@@ -215,8 +222,11 @@ final class GroundCatalog {
     for (int left = in.count(6); left > 0; left--) {
       String name = in.name().text();
       var member = members.get(name);
+      if (member == null) {
+        throw new IllegalArgumentException("junction evidence member");
+      }
       require(
-          previous.compareTo(name) < 0 && member != null && member.junction() && !member.removed(),
+          previous.compareTo(name) < 0 && member.junction() && !member.removed(),
           "junction evidence member");
       var bytes = in.blob();
       require(Arrays.equals(member.detail(), RoadFiles.digest(bytes)), "junction evidence digest");
@@ -378,17 +388,18 @@ final class GroundCatalog {
           entry != null && entry.target.equals(write.target()), "ground record mismatch at " + at);
     });
     entries.forEach((at, entry) -> {
-      require(members.containsKey(entry.keeper.text()), "unknown keeper at " + at);
+      var keeper = members.get(entry.keeper.text());
+      if (keeper == null) {
+        throw new IllegalArgumentException("unknown keeper at " + at);
+      }
       require(ground.write(at) != null, "missing ground.aeground write at " + at);
       require(
           entry.writer == null || members.containsKey(entry.writer.text()),
           "unknown writer at " + at);
-      require(
-          entry.holding != 0 || !members.get(entry.keeper.text()).removed,
-          "retired keeper at " + at);
+      require(entry.holding != 0 || !keeper.removed, "retired keeper at " + at);
       checkTarget(ground, at, entry);
       if (entry.holding == RETURNED_PLANT) {
-        verifyReturnedPlant(ground, at, entry);
+        verifyReturnedPlant(ground, at, entry, keeper);
       }
       verifyEvidence(ground, at, entry);
     });
@@ -409,9 +420,8 @@ final class GroundCatalog {
 
   /// A completed return cannot be a live debt or a superseded claim. Its keeper and the exact
   /// original and air states must still agree with the accepted files.
-  private void verifyReturnedPlant(GroundFile ground, Position at, Entry entry) {
-    var keeper = members.get(entry.keeper.text());
-    var write = ground.write(at);
+  private void verifyReturnedPlant(GroundFile ground, Position at, Entry entry, Member keeper) {
+    var write = ground.requiredWrite(at);
     require(
         !keeper.removed
             && !keeper.junction
@@ -427,7 +437,7 @@ final class GroundCatalog {
   }
 
   /// Only an exact accepted solution can distinguish a former fitting from a raised strip.
-  JunctionDetail previousJunction(Name name) {
+  @Nullable JunctionDetail previousJunction(Name name) {
     var bytes = junctionEvidence.get(name.text());
     var member = members.get(name.text());
     if (bytes == null
@@ -451,9 +461,9 @@ final class GroundCatalog {
   private void verifyPrior(String name, Position at, Prior prior, GroundFile ground) {
     var current = entries.get(at);
     var old = prior.entry;
-    require(
-        current != null && prior.original.equals(ground.original(at)),
-        "superseded original at " + at);
+    if (current == null || !prior.original.equals(ground.original(at))) {
+      throw new IllegalArgumentException("superseded original at " + at);
+    }
     require(affected(name, at, old, current), "unexpected supersession at " + at);
     if (old.holding == 3) {
       require(AIR.equals(old.target), "invalid earlier debt at " + at);
@@ -463,7 +473,7 @@ final class GroundCatalog {
   }
 
   private void verifyEvidence(GroundFile ground, Position at, Entry entry) {
-    var write = ground.write(at);
+    var write = ground.requiredWrite(at);
     var builder = observed.get(at);
     if (builder != null) {
       require(members.containsKey(builder.text()), "unknown observed builder at " + at);
@@ -473,7 +483,9 @@ final class GroundCatalog {
       return;
     }
     var successor = members.get(transfer.successor.text());
-    require(successor != null, "unknown transfer successor at " + at);
+    if (successor == null) {
+      throw new IllegalArgumentException("unknown transfer successor at " + at);
+    }
     require(
         transfer.state.equals(write.witness()) || transfer.state.equals(write.target()),
         "transfer state mismatch at " + at);
@@ -483,7 +495,7 @@ final class GroundCatalog {
     }
   }
 
-  private Entry visible(String name, Position at) {
+  private @Nullable Entry visible(String name, Position at) {
     var old = pending.getOrDefault(name, Map.of()).get(at);
     return old == null ? entries.get(at) : old.entry;
   }
@@ -498,7 +510,7 @@ final class GroundCatalog {
     }
     if (entry.holding == 3) {
       require(
-          AIR.equals(entry.target) && AIR.equals(ground.write(at).applied()),
+          AIR.equals(entry.target) && AIR.equals(ground.requiredWrite(at).applied()),
           "missing debt at " + at);
     }
   }
@@ -509,7 +521,7 @@ final class GroundCatalog {
     if (!CoveredGround.temporary(ground.original(at), entry.target)) {
       return false;
     }
-    var saved = ground.write(at);
+    var saved = ground.requiredWrite(at);
     if (saved.witness().equals(entry.target) && saved.applied() == null) {
       return true;
     }
@@ -524,9 +536,11 @@ final class GroundCatalog {
   void verifyDetail(SavedParticipant detail, ByteBuffer payload, GroundFile ground) {
     Name name = detail.name();
     var member = members.get(name.text());
+    if (member == null) {
+      throw new IllegalArgumentException("member mismatch for " + name.text());
+    }
     require(
-        member != null
-            && Arrays.equals(member.detail, RoadFiles.digest(payload))
+        Arrays.equals(member.detail, RoadFiles.digest(payload))
             && member.junction == detail.junction()
             && Arrays.equals(member.road, detail.own())
             && member.removed == detail.removed()
@@ -568,7 +582,7 @@ final class GroundCatalog {
   private void verifyClaims(SavedParticipant detail, GroundFile ground) {
     var claims = detail.claims().iterator();
     for (var item : entries.entrySet()) {
-      var entry = visible(detail.name().text(), item.getKey());
+      var entry = Objects.requireNonNull(visible(detail.name().text(), item.getKey()));
       if (!entry.keeper.equals(detail.name()) || !entry.claimed()) {
         continue;
       }
@@ -658,7 +672,8 @@ final class GroundCatalog {
             && (!old.keeper.equals(current.keeper) || !old.claimed());
     return gained
         || claimed && (!old.keeper.equals(current.keeper) || old.holding != current.holding)
-        || written && (!old.writer.equals(current.writer) || !old.target.equals(current.target));
+        || written
+            && (!Objects.equals(old.writer, current.writer) || !old.target.equals(current.target));
   }
 
   /// Preserve the first superseded answer for each other member. A later solve can put that answer
@@ -701,7 +716,7 @@ final class GroundCatalog {
   /// A withdrawn writer can still list its proposed cell, even if the original is already visible.
   /// A superseded footprint also needs its original until the corresponding member solves again.
   boolean neededByOther(Position at, Name road) {
-    var entry = entries.get(at);
+    var entry = Objects.requireNonNull(entries.get(at));
     if (entry.writer != null && !road.equals(entry.writer) && lists(entry.writer, at)) {
       return true;
     }
@@ -709,8 +724,8 @@ final class GroundCatalog {
         .anyMatch(row -> !row.getKey().equals(road.text()) && row.getValue().containsKey(at));
   }
 
-  void release(Position at, Name road, RoadDetail.Cell clear, GroundFile previous) {
-    var entry = entries.get(at);
+  void release(Position at, Name road, RoadDetail.@Nullable Cell clear, GroundFile previous) {
+    var entry = Objects.requireNonNull(entries.get(at));
     if (entry.writer != null && lists(entry.writer, at)) {
       require(
           road.equals(entry.writer)
@@ -723,8 +738,8 @@ final class GroundCatalog {
               && AIR.equals(clear.target())
               && RoadMaterials.simplePlant(clear.predecessor())
               && clear.predecessor().equals(previous.original(at))
-              && clear.predecessor().equals(previous.write(at).witness())
-              && previous.write(at).applied() == null,
+              && clear.predecessor().equals(previous.requiredWrite(at).witness())
+              && previous.requiredWrite(at).applied() == null,
           "writer still lists " + at);
     }
     require(

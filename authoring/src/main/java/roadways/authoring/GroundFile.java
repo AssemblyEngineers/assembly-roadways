@@ -9,11 +9,13 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.NavigableMap;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BiConsumer;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.CoveredGround;
 import roadways.authoring.GroundWire.Reader;
 import roadways.authoring.GroundWire.Writer;
@@ -25,7 +27,7 @@ final class GroundFile {
   private static final BlockState WATER = new BlockState("minecraft:water", Map.of("level", "0"));
 
   /// A saved target, its witness and the optional applied state, including owed air.
-  record Write(BlockState target, BlockState witness, BlockState applied) {
+  record Write(BlockState target, BlockState witness, @Nullable BlockState applied) {
     Write {
       require(applied == null || applied.block().equals(target.block()), "applied block mismatch");
     }
@@ -213,37 +215,44 @@ final class GroundFile {
         column.writes.forEach((y, write) -> visit.accept(new Position(at.x(), y, at.z()), write)));
   }
 
-  Write write(Position at) {
+  @Nullable Write write(Position at) {
     var column = columns.get(column(at));
     return column == null ? null : column.writes.get(Math.toIntExact(at.y()));
   }
 
+  /// A catalog entry must have a corresponding saved write.
+  Write requiredWrite(Position at) {
+    var write = write(at);
+    if (write == null) {
+      throw new IllegalArgumentException("missing ground.aeground write at " + at);
+    }
+    return write;
+  }
+
   /// Keep the exact ground and witness, changing only the target of a covered restoration.
   void cover(Position at) {
-    var old = write(at);
+    var old = requiredWrite(at);
     require(
         old.target().equals(original(at)) && CoveredGround.changesUnderCover(old.target()),
         "invalid covered restoration at " + at);
     var dirt = new BlockState("minecraft:dirt", Map.of());
-    columns
-        .get(column(at))
+    Objects.requireNonNull(columns.get(column(at)))
         .writes
         .put(Math.toIntExact(at.y()), new Write(dirt, old.witness(), null));
   }
 
   /// The fitted fill still covers this return. Keep the exact target as its installed witness.
   void retainDirt(Position at) {
-    var old = write(at);
+    var old = requiredWrite(at);
     require(CoveredGround.temporary(original(at), old.target()), "invalid soil at " + at);
-    columns
-        .get(column(at))
+    Objects.requireNonNull(columns.get(column(at)))
         .writes
         .put(Math.toIntExact(at.y()), new Write(old.target(), old.target(), null));
   }
 
   /// Recover a verified earlier clear in the working view using the unchanged original run.
   void recoverClear(Position at, BlockState original, BlockState air) {
-    var column = columns.get(column(at));
+    var column = Objects.requireNonNull(columns.get(column(at)));
     int y = Math.toIntExact(at.y());
     String position = "(" + at.x() + ", " + y + ", " + at.z() + ")";
     require(column.original(y).equals(original), "different original at " + position);
@@ -263,12 +272,12 @@ final class GroundFile {
   }
 
   BlockState original(Position at) {
-    return columns.get(column(at)).original(Math.toIntExact(at.y()));
+    return Objects.requireNonNull(columns.get(column(at))).original(Math.toIntExact(at.y()));
   }
 
   /// Supply the first block only for the unclaimed context of a newly sampled column.
   void remember(Position at, BlockState first) {
-    columns.get(column(at)).remember(Math.toIntExact(at.y()), maxY, first);
+    Objects.requireNonNull(columns.get(column(at))).remember(Math.toIntExact(at.y()), maxY, first);
   }
 
   /// Use the earliest layout that preserves all of the evidence.
@@ -326,7 +335,7 @@ final class GroundFile {
       Integer next = column.runs.higherKey(start);
       long end = next == null ? (long) maxY + 1 : next;
       out.word(Math.toIntExact(end - start));
-      out.word(states.get(run.getValue()));
+      out.word(Objects.requireNonNull(states.get(run.getValue())));
     }
 
     out.word(column.writes.size());
@@ -335,10 +344,10 @@ final class GroundFile {
       if (version == 4) {
         out.token(write.target.block());
       } else {
-        out.word(states.get(write.target));
-        out.word(states.get(write.witness));
+        out.word(Objects.requireNonNull(states.get(write.target)));
+        out.word(Objects.requireNonNull(states.get(write.witness)));
         if (version == 6) {
-          out.word(write.applied == null ? -1 : states.get(write.applied));
+          out.word(write.applied == null ? -1 : Objects.requireNonNull(states.get(write.applied)));
         }
       }
     });

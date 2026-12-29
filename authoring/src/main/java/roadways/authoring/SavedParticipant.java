@@ -7,6 +7,7 @@ import java.util.List;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.JunctionDetail;
 import roadways.RoadDetail;
 
@@ -65,7 +66,7 @@ record SavedParticipant(
   }
 
   /// A road records water as its support code, while a junction records it directly.
-  boolean matches(Bearing bearing, RoadHistory.Survey survey) {
+  boolean matches(Bearing bearing, RoadHistory.@Nullable Survey survey) {
     return survey != null
         && survey.height() == bearing.height()
         && survey.water() == bearing.water();

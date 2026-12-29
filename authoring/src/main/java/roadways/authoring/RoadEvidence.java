@@ -14,6 +14,7 @@ import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.CoveredGround;
 import roadways.RoadDetail;
 
@@ -66,13 +67,15 @@ final class RoadEvidence {
   /// A verified giving-back write can be superseded when the fitted earthwork takes its fill away.
   record Restoration(BlockState original, BlockState predecessor) {
     /// A repeat must still describe the same accepted restoration and its exact captured guard.
-    boolean repeats(Name road, RoadMeeting.Witness witness, RoadWriter.Write write) {
+    boolean repeats(
+        Name road, RoadMeeting.@Nullable Witness witness, RoadWriter.@Nullable Write write) {
       return write != null
           && write.action() == 2
           && repeats(road, witness, write.predecessor(), write.target());
     }
 
-    boolean repeats(Name road, RoadMeeting.Witness witness, BlockState before, BlockState target) {
+    boolean repeats(
+        Name road, RoadMeeting.@Nullable Witness witness, BlockState before, BlockState target) {
       return witness != null
           && witness.retired()
           && witness.restoredBy(road)
@@ -83,13 +86,13 @@ final class RoadEvidence {
     }
 
     /// The fitted earthwork returned a plant where the road had given back original air.
-    boolean matchesAir(RoadMeeting.Witness witness, Name road) {
+    boolean matchesAir(RoadMeeting.@Nullable Witness witness, Name road) {
       return witness != null
           && original.equals(witness.original())
           && witness.returnedAirBy(road, predecessor);
     }
 
-    boolean matchesSoil(RoadMeeting.Witness witness, Name road, NaturalGround ground) {
+    boolean matchesSoil(RoadMeeting.@Nullable Witness witness, Name road, NaturalGround ground) {
       return witness != null
           && witness.restoredBy(road)
           && witness.original().equals(original)
@@ -134,7 +137,7 @@ final class RoadEvidence {
     }
 
     static PlantHistory of(
-        SavedParticipant prior,
+        @Nullable SavedParticipant prior,
         Map<Position, Restoration> restorations,
         Map<Position, Restoration> dormantReturns) {
       if (prior == null) {
@@ -155,10 +158,10 @@ final class RoadEvidence {
         Problem problem,
         NaturalGround ground,
         Position at,
-        RoadMeeting.Witness upper,
+        RoadMeeting.@Nullable Witness upper,
         BlockState before,
         BlockState target,
-        BlockState savedSoil) {
+        @Nullable BlockState savedSoil) {
       var prior = priorReturns.getOrDefault(at, dormantReturns.get(at));
       if (prior == null
           || !before.equals(new BlockState("minecraft:air", Map.of()))
@@ -177,8 +180,8 @@ final class RoadEvidence {
         Problem problem,
         NaturalGround ground,
         Position lower,
-        BlockState savedSoil,
-        Function<Position, RoadMeeting.Witness> witnesses,
+        @Nullable BlockState savedSoil,
+        Function<Position, RoadMeeting.@Nullable Witness> witnesses,
         Predicate<Position> restores) {
       var upper = new Position(lower.x(), lower.y() + 1, lower.z());
       var below = new Position(lower.x(), lower.y() - 1, lower.z());
@@ -207,9 +210,10 @@ final class RoadEvidence {
 
     /// The receipt for the restored soil is the only live ownership in this column.
     private static boolean indexedSoil(
-        Problem problem, Position below, BlockState savedSoil, List<Position> positions) {
+        Problem problem, Position below, @Nullable BlockState savedSoil, List<Position> positions) {
       var soil = problem.world().blockState((int) below.x(), (int) below.y(), (int) below.z());
-      return soil.equals(savedSoil)
+      return savedSoil != null
+          && soil.equals(savedSoil)
           && problem.ownBlocks(positions).equals(Set.of(below))
           && savedSoil.equals(problem.firstBlocks(List.of(below)).get(below))
           && problem.builders(positions).isEmpty();
@@ -249,7 +253,7 @@ final class RoadEvidence {
     }
 
     /// A placement over a vacant plant clear needs proof even if the capture now matches its paint.
-    static boolean raisedClear(RoadMeeting.Witness upper) {
+    static boolean raisedClear(RoadMeeting.@Nullable Witness upper) {
       return upper != null
           && RoadMaterials.growsOnSoil(upper.original())
           && RoadCheck.air(upper.witnessed())
@@ -261,10 +265,13 @@ final class RoadEvidence {
     boolean installedRaise(
         Name road,
         Position at,
-        RoadMeeting.Witness upper,
+        RoadMeeting.@Nullable Witness upper,
         Position below,
-        RoadMeeting.Witness lower,
+        RoadMeeting.@Nullable Witness lower,
         NaturalGround ground) {
+      if (upper == null) {
+        return false;
+      }
       if (lower == null || lower.retired()) {
         return !withdrawn
             && !placementGuards.containsKey(below)
@@ -278,11 +285,13 @@ final class RoadEvidence {
     boolean pendingRaise(
         Name road,
         Position at,
-        RoadMeeting.Witness upper,
+        RoadMeeting.@Nullable Witness upper,
         Position below,
-        RoadMeeting.Witness lower,
+        RoadMeeting.@Nullable Witness lower,
         NaturalGround ground) {
-      return guardedRaise(road, at, upper, below, lower, ground) && lower.observedBuilder() == null;
+      return lower != null
+          && guardedRaise(road, at, upper, below, lower, ground)
+          && lower.observedBuilder() == null;
     }
 
     /// The exact pair survives an applied repaint even if the lower guard still names the former
@@ -290,11 +299,12 @@ final class RoadEvidence {
     private boolean guardedRaise(
         Name road,
         Position at,
-        RoadMeeting.Witness upper,
+        RoadMeeting.@Nullable Witness upper,
         Position below,
-        RoadMeeting.Witness lower,
+        RoadMeeting.@Nullable Witness lower,
         NaturalGround ground) {
       return !withdrawn
+          && upper != null
           && upper.pendingPavingBy(road, placementGuards.get(at))
           && upper.witnessed().equals(new BlockState("minecraft:air", Map.of()))
           && lower != null
@@ -321,11 +331,11 @@ final class RoadEvidence {
     boolean permits(
         Position at,
         BlockState plant,
-        RoadMeeting.Witness witness,
+        RoadMeeting.@Nullable Witness witness,
         Name road,
         Problem problem,
         BlockState soil,
-        BlockState savedSoil) {
+        @Nullable BlockState savedSoil) {
       if (witness == null) {
         return withdrawn;
       }
@@ -336,7 +346,8 @@ final class RoadEvidence {
     }
 
     /// A follower cannot settle a plant debt held for a fitted grade.
-    boolean permitsFollower(Position at, BlockState plant, RoadMeeting.Witness witness, Name road) {
+    boolean permitsFollower(
+        Position at, BlockState plant, RoadMeeting.@Nullable Witness witness, Name road) {
       return witness == null || unbuiltPlant(at, plant, witness, road);
     }
 
@@ -350,7 +361,7 @@ final class RoadEvidence {
     /// A cut can remove the original soil before the road widens over air. In that case the same
     /// fitted earthwork must have returned both the plant and its supporting block.
     static boolean returnedPlantSupport(
-        Problem problem, Position at, BlockState soil, BlockState savedSoil) {
+        Problem problem, Position at, BlockState soil, @Nullable BlockState savedSoil) {
       var below = new Position(at.x(), at.y() - 1, at.z());
       var builders = problem.builders(List.of(at, below));
       var builder = builders.get(at);
@@ -378,7 +389,7 @@ final class RoadEvidence {
   }
 
   /// Match each verified action-2 guard to its giving-back claim.
-  static Map<Position, Restoration> restorations(SavedParticipant prior) {
+  static Map<Position, Restoration> restorations(@Nullable SavedParticipant prior) {
     if (prior == null) {
       return Map.of();
     }

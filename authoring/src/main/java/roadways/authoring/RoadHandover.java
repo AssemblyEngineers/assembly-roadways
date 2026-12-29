@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -17,6 +18,7 @@ import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.CoveredGround;
 import roadways.JunctionDetail;
 import roadways.authoring.GroundCatalog.Entry;
@@ -34,7 +36,7 @@ final class RoadHandover {
   private final Name subject;
   private final BooleanSupplier cancelled;
   private final GroundCatalog catalog;
-  private final GroundFile ground;
+  private final @Nullable GroundFile ground;
   private final GroundHistory full;
   private final NaturalGround natural;
   private final Map<Position, Name> coverage;
@@ -57,7 +59,7 @@ final class RoadHandover {
   RoadHandover(
       Participants participants,
       GroundCatalog catalog,
-      GroundFile ground,
+      @Nullable GroundFile ground,
       RoadHistory history,
       RoadMeetings meetings,
       List<Element> types,
@@ -76,7 +78,7 @@ final class RoadHandover {
     var inspected = new TreeSet<>(relevant);
     for (var at : relevant) {
       if (road.equals(catalog.entries.get(at).keeper())
-          && CoveredGround.changesUnderCover(ground.original(at))) {
+          && CoveredGround.changesUnderCover(savedGround().original(at))) {
         inspected.add(CoveredGround.above(at));
       }
     }
@@ -118,6 +120,11 @@ final class RoadHandover {
     }
   }
 
+  /// Only a saved catalog entry can supply a ground witness.
+  private GroundFile savedGround() {
+    return Objects.requireNonNull(ground);
+  }
+
   /// A prior writer can explain a missing approach layer just beyond a junction. Keep these
   /// observations outside the working history so they cannot change the selected edit.
   private void observeNeighbors(Set<Position> columns) {
@@ -156,7 +163,7 @@ final class RoadHandover {
         var prior = catalog.entries.get(at);
         if (!road.equals(prior.keeper())
             && (prior.holding() == 1 || prior.holding() == 3)
-            && !prior.target().equals(ground.write(at).witness())) {
+            && !prior.target().equals(savedGround().requiredWrite(at).witness())) {
           throw stop(
               at,
               prior.keeper().text()
@@ -271,7 +278,7 @@ final class RoadHandover {
     var plants =
         relevant.stream()
             .filter(at -> passing(catalog.entries.get(at)))
-            .filter(at -> ground.original(at).properties().containsKey("half"))
+            .filter(at -> savedGround().original(at).properties().containsKey("half"))
             .toList();
     var rooms = new HashMap<Name, Set<Position>>();
     meetings
@@ -286,7 +293,7 @@ final class RoadHandover {
       Set<Position> relevant, RoadHistory history, Map<Name, Set<Position>> rooms) {
     for (var at : relevant) {
       var entry = catalog.entries.get(at);
-      var original = ground.original(at);
+      var original = savedGround().original(at);
       if (entry.holding() != 0) {
         continue;
       }
@@ -403,15 +410,15 @@ final class RoadHandover {
   /// A proposed raise over a standing pair has yet to displace the plant. The winning lower
   /// placement must clear the matching top in the same guarded edit.
   private boolean retainsPair(Position at, Entry entry, Name winner, RoadHistory history) {
-    var original = ground.original(at);
+    var original = savedGround().original(at);
     var below = below(at);
-    var guard = ground.write(at).witness();
+    var guard = savedGround().requiredWrite(at).witness();
     boolean standingPair =
         guard.equals(original)
             && original.equals(history.captured(at))
-            && ground.write(below).witness().equals(ground.original(below))
-            && plantPair(original, ground.original(below))
-            && ground.original(below).equals(history.captured(below));
+            && savedGround().requiredWrite(below).witness().equals(savedGround().original(below))
+            && plantPair(original, savedGround().original(below))
+            && savedGround().original(below).equals(history.captured(below));
     boolean clear = entry.target().block().equals("minecraft:air");
     var partner = catalog.entries.get(below);
     boolean raising =
@@ -419,7 +426,7 @@ final class RoadHandover {
             && partner.target().equals(entry.target())
             && partner.keeper().equals(entry.keeper())
             && entry.writer().equals(partner.writer())
-            && plantPair(original, ground.original(below));
+            && plantPair(original, savedGround().original(below));
     // A repeated air guard is still the same clear. Its writer must not change just because
     // a subsequent solve saw the result of applying it.
     return standingPair || raising || clear && (winner.equals(entry.writer()) || passing(entry));
@@ -531,7 +538,8 @@ final class RoadHandover {
           || road.equals(entry.writer())
           || plans.contains(GroundWire.column(at))) {
         relevant.add(at);
-        if (road.equals(entry.keeper()) && CoveredGround.changesUnderCover(ground.original(at))) {
+        if (road.equals(entry.keeper())
+            && CoveredGround.changesUnderCover(savedGround().original(at))) {
           var above = CoveredGround.above(at);
           if (catalog.entries.containsKey(above)) {
             relevant.add(above);
@@ -579,12 +587,12 @@ final class RoadHandover {
   }
 
   private RoadMeeting.Witness witness(Position at, Entry entry, boolean retired) {
-    var write = ground.write(at);
+    var write = savedGround().requiredWrite(at);
     var transfer = entry.transfer();
     return new RoadMeeting.Witness(
         entry.keeper(),
         entry.writer(),
-        ground.original(at),
+        savedGround().original(at),
         write.target(),
         write.witness(),
         write.applied(),
@@ -867,7 +875,7 @@ final class RoadHandover {
     if (entry == null || !active.contains(builder) && !removed.contains(builder)) {
       return false;
     }
-    var saved = ground.write(at);
+    var saved = savedGround().requiredWrite(at);
     boolean matched =
         before.equals(saved.target())
             || before.equals(saved.witness())
@@ -889,7 +897,8 @@ final class RoadHandover {
     var transfer = entry.transfer();
     return builder.equals(entry.keeper())
         || builder.equals(entry.writer())
-        || builder.equals(catalog.observed.get(at)) && before.equals(ground.write(at).witness())
+        || builder.equals(catalog.observed.get(at))
+            && before.equals(savedGround().requiredWrite(at).witness())
         || transfer != null
             && builder.equals(transfer.builder())
             && before.equals(transfer.state());
@@ -1024,7 +1033,7 @@ final class RoadHandover {
     catalog.observed.remove(at);
     if (!answer.builder().equals(entry.keeper())
         && !answer.builder().equals(entry.writer())
-        && answer.state().equals(ground.write(at).witness())) {
+        && answer.state().equals(savedGround().requiredWrite(at).witness())) {
       catalog.observed.put(at, answer.builder());
     }
   }

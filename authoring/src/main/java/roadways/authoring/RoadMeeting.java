@@ -8,6 +8,7 @@ import java.util.function.Function;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.CoveredGround;
 
 /// The target's finished column records and the bare deck positions of participating peers.
@@ -25,7 +26,7 @@ record RoadMeeting(
     Map<Position, Witness> witnesses,
     Map<Name, List<Position>> peerSteps,
     Map<Position, BlockState> acceptedClears,
-    Function<Position, BlockState> savedSoil,
+    Function<Position, @Nullable BlockState> savedSoil,
     Map<Position, BlockState> firstBlocks,
     RoadEvidence.PlantHistory plants,
     Map<Position, BlockState> guardedPlants,
@@ -88,17 +89,17 @@ record RoadMeeting(
   /// transfer only after checking the successor's row and the current footprint at this position.
   record Witness(
       Name keeper,
-      Name writer,
+      @Nullable Name writer,
       BlockState original,
       BlockState target,
       BlockState witnessed,
-      BlockState applied,
-      Name transferredFrom,
-      Name successor,
-      BlockState transferredState,
+      @Nullable BlockState applied,
+      @Nullable Name transferredFrom,
+      @Nullable Name successor,
+      @Nullable BlockState transferredState,
       boolean retired,
-      Name observedBuilder,
-      BlockState settled,
+      @Nullable Name observedBuilder,
+      @Nullable BlockState settled,
       boolean handedOn) {
     /// Only the keeper's own unapplied write can leave its original in place.
     boolean unbuiltBy(Name road) {
@@ -114,7 +115,7 @@ record RoadMeeting(
     }
 
     /// The keeper withdrew its paving to original air, with a matching action-2 guard.
-    boolean returnedAirBy(Name road, BlockState guard) {
+    boolean returnedAirBy(Name road, @Nullable BlockState guard) {
       return road.equals(keeper)
           && writer == null
           && original.equals(target)
@@ -145,13 +146,14 @@ record RoadMeeting(
     }
 
     /// Repeated solves keep the exact cover over the same keeper's paving and saved soil.
-    boolean holdsCover(Name road, Witness lower, BlockState guard, NaturalGround ground) {
+    boolean holdsCover(
+        Name road, @Nullable Witness lower, @Nullable BlockState guard, NaturalGround ground) {
       return RoadCheck.air(target) && matchesClearGuard(guard) && ownsCover(road, lower, ground);
     }
 
     /// The keeper must have written both layers directly. Compare the complete cover to the
     /// original soil, including the snow mark on grass.
-    private boolean ownsCover(Name road, Witness lower, NaturalGround ground) {
+    private boolean ownsCover(Name road, @Nullable Witness lower, NaturalGround ground) {
       return road.equals(keeper)
           && road.equals(writer)
           && direct()
@@ -165,7 +167,8 @@ record RoadMeeting(
 
     /// An unchanged deck can still carry the previous builder's transfer after the keeper takes the
     /// plant clear. Only the exact accepted air guard and the matching adoption qualify.
-    boolean adoptedCover(Name road, Witness lower, BlockState guard, NaturalGround ground) {
+    boolean adoptedCover(
+        Name road, @Nullable Witness lower, @Nullable BlockState guard, NaturalGround ground) {
       return road.equals(keeper)
           && road.equals(writer)
           && target.equals(guard)
@@ -174,8 +177,9 @@ record RoadMeeting(
 
     /// A keeper-only change may have moved both claims before the former writer withdraws. The same
     /// writer must still supply the accepted air clear and the adopted paving.
-    boolean passesAdoptedCover(Witness lower, NaturalGround ground) {
-      return settledCover(lower, ground)
+    boolean passesAdoptedCover(@Nullable Witness lower, NaturalGround ground) {
+      return lower != null
+          && settledCover(lower, ground)
           && writer != null
           && direct()
           && keeper.equals(lower.keeper())
@@ -184,7 +188,7 @@ record RoadMeeting(
 
     /// The saved air guard and original pair identify a settled cover. Its lower layer still needs
     /// either direct ownership or the complete adoption record.
-    boolean settledCover(Witness lower, NaturalGround ground) {
+    boolean settledCover(@Nullable Witness lower, NaturalGround ground) {
       return !retired
           && target.block().equals("minecraft:air")
           && target.properties().isEmpty()
@@ -218,7 +222,7 @@ record RoadMeeting(
 
     /// A departing writer can pass a vacant cover with its dry deck. The keeper may already have
     /// changed, but both records must still describe the same direct write and original pair.
-    boolean passesCover(Witness lower, NaturalGround ground) {
+    boolean passesCover(@Nullable Witness lower, NaturalGround ground) {
       return lower != null
           && !lower.retired()
           && keeper.equals(lower.keeper())
@@ -239,13 +243,18 @@ record RoadMeeting(
     }
 
     /// A raised layer can consume this clear only over the same keeper's continuing dry paving.
-    boolean coversClear(Name road, Witness lower, BlockState guard, NaturalGround ground) {
-      return !retired && holdsCover(road, lower, guard, ground) && dryPaving(lower.target());
+    boolean coversClear(
+        Name road, @Nullable Witness lower, @Nullable BlockState guard, NaturalGround ground) {
+      return !retired
+          && lower != null
+          && holdsCover(road, lower, guard, ground)
+          && dryPaving(lower.target());
     }
 
     /// On descent the keeper retires its own upper paving while retaining the patch over the base.
-    boolean retiresCoverPaving(Name road, Witness lower, NaturalGround ground) {
+    boolean retiresCoverPaving(Name road, @Nullable Witness lower, NaturalGround ground) {
       return retired
+          && lower != null
           && ownsCover(road, lower, ground)
           && dryPaving(target)
           && dryPaving(lower.target());
@@ -257,7 +266,7 @@ record RoadMeeting(
 
     /// A peer can raise a sidewalk over the keeper's clear. Both layers must be its direct writes
     /// over vacant air and the keeper's former paving, with the original plant still rooted below.
-    boolean raisedByPeer(Witness lower, NaturalGround ground) {
+    boolean raisedByPeer(@Nullable Witness lower, NaturalGround ground) {
       return writer != null
           && !writer.equals(keeper)
           && direct()
@@ -274,13 +283,13 @@ record RoadMeeting(
     }
 
     /// A pending placement must still belong to its keeper and carry its own exact guard.
-    boolean pendingPavingBy(Name road, BlockState guard) {
+    boolean pendingPavingBy(Name road, @Nullable BlockState guard) {
       return observedBuilder == null && guardedPavingBy(road, guard);
     }
 
     /// After a repaint, the former builder's observation describes only the old predecessor. The
     /// caller must still prove the new placement with the keeper's live index answer.
-    boolean guardedPavingBy(Name road, BlockState guard) {
+    boolean guardedPavingBy(Name road, @Nullable BlockState guard) {
       return !retired
           && road.equals(keeper)
           && road.equals(writer)
@@ -296,7 +305,8 @@ record RoadMeeting(
 
     /// A newly applied withdrawal returned the patch over its own original soil. Both saved writes
     /// must still describe that restoration, with the clear and former paving as predecessors.
-    boolean restoredPetalsBy(Name road, Witness lower, BlockState restored, NaturalGround ground) {
+    boolean restoredPetalsBy(
+        Name road, @Nullable Witness lower, BlockState restored, NaturalGround ground) {
       return retired
           && RoadMaterials.petals(original)
           && original.equals(restored)
@@ -323,7 +333,11 @@ record RoadMeeting(
     /// An older plan recorded grass. Its dirt may have lost its receipt, so require the exact
     /// indexed placement above, including an unchanged adoption awaiting withdrawal.
     boolean coveredSoilBy(
-        Name road, BlockState before, Witness above, BlockState standing, Name builder) {
+        Name road,
+        BlockState before,
+        @Nullable Witness above,
+        BlockState standing,
+        @Nullable Name builder) {
       if (above == null || builder == null || RoadCheck.air(standing)) {
         return false;
       }
@@ -363,7 +377,7 @@ record RoadMeeting(
 
     /// Every clear must match the keeper's exact action-1 predecessor in the accepted detail. After
     /// an immediate descent that predecessor can still be the former paving.
-    boolean matchesClearGuard(BlockState acceptedGuard) {
+    boolean matchesClearGuard(@Nullable BlockState acceptedGuard) {
       return witnessed.equals(acceptedGuard)
           && (witnessed.equals(original)
               || witnessed.equals(target)
@@ -373,17 +387,17 @@ record RoadMeeting(
     /// A standalone observation does not establish a later handover.
     Witness(
         Name keeper,
-        Name writer,
+        @Nullable Name writer,
         BlockState original,
         BlockState target,
         BlockState witnessed,
-        BlockState applied,
-        Name transferredFrom,
-        Name successor,
-        BlockState transferredState,
+        @Nullable BlockState applied,
+        @Nullable Name transferredFrom,
+        @Nullable Name successor,
+        @Nullable BlockState transferredState,
         boolean retired,
-        Name observedBuilder,
-        BlockState settled) {
+        @Nullable Name observedBuilder,
+        @Nullable BlockState settled) {
       this(
           keeper,
           writer,
@@ -403,16 +417,16 @@ record RoadMeeting(
     /// An observed builder belongs only to the exact witnessed or verified settled state.
     Witness(
         Name keeper,
-        Name writer,
+        @Nullable Name writer,
         BlockState original,
         BlockState target,
         BlockState witnessed,
-        BlockState applied,
-        Name transferredFrom,
-        Name successor,
-        BlockState transferredState,
+        @Nullable BlockState applied,
+        @Nullable Name transferredFrom,
+        @Nullable Name successor,
+        @Nullable BlockState transferredState,
         boolean retired,
-        Name observedBuilder) {
+        @Nullable Name observedBuilder) {
       this(
           keeper,
           writer,
@@ -431,14 +445,14 @@ record RoadMeeting(
     /// Without an observed builder there is no settled state to verify.
     Witness(
         Name keeper,
-        Name writer,
+        @Nullable Name writer,
         BlockState original,
         BlockState target,
         BlockState witnessed,
-        BlockState applied,
-        Name transferredFrom,
-        Name successor,
-        BlockState transferredState,
+        @Nullable BlockState applied,
+        @Nullable Name transferredFrom,
+        @Nullable Name successor,
+        @Nullable BlockState transferredState,
         boolean retired) {
       this(
           keeper,

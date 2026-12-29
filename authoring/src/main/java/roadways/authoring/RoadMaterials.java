@@ -5,6 +5,7 @@ import earthworks.authoring.VanillaTraits;
 import java.util.Set;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 
 /// Known vanilla materials with different behavior under a lane and in water. Unfamiliar blocks
 /// retain their declared use. A block can hold water up without providing a walking surface.
@@ -141,12 +142,12 @@ final class RoadMaterials {
 
   /// A fitted earthwork can yield a dry plant rooted in ordinary soil. A standing plant needs its
   /// own support in the capture, even if the new formation would fill the ground beneath it.
-  static boolean rootedPlant(NaturalGround ground, BlockState plant, BlockState below) {
+  static boolean rootedPlant(NaturalGround ground, BlockState plant, @Nullable BlockState below) {
     return growsOnSoil(plant) && rootedInSoil(ground, plant, below);
   }
 
   /// Both halves of a tall plant share the soil beneath the lower half.
-  static boolean rootedInSoil(NaturalGround ground, BlockState plant, BlockState below) {
+  static boolean rootedInSoil(NaturalGround ground, BlockState plant, @Nullable BlockState below) {
     return ground.kindOf(plant) == NaturalGround.Kind.VEGETATION
         && below != null
         && RoadCheck.waterLevel(below) == null
@@ -229,7 +230,7 @@ final class RoadMaterials {
 
   /// A complete snow layer can be held with the grass the game marked beneath it. Keep the exact
   /// thickness in the guard and the claim, even when the layer fills the cell.
-  static boolean snowOnGrass(NaturalGround ground, BlockState snow, BlockState below) {
+  static boolean snowOnGrass(NaturalGround ground, BlockState snow, @Nullable BlockState below) {
     return snow.block().equals(SNOW)
         && snow.properties().size() == 1
         && switch (snow.property("layers", "")) {

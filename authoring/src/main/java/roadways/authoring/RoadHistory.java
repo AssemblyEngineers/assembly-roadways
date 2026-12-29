@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -31,6 +32,7 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.CoveredGround;
 import roadways.JunctionDetail;
 import roadways.RoadDetail;
@@ -72,7 +74,7 @@ final class RoadHistory {
   private final Participants participants;
   private final Collection<String> replaceable;
   private final GroundCatalog catalog;
-  private final GroundFile ground;
+  private final @Nullable GroundFile ground;
   private final GroundHistory full;
   private final Map<Position, BlockState> acceptedClears;
   private final RoadEvidence.PlantHistory plants;
@@ -85,12 +87,12 @@ final class RoadHistory {
   private final Set<Position> selection = new TreeSet<>(GroundWire.ORDER);
   private final TreeSet<Position> writes = new TreeSet<>(GroundWire.ORDER);
   private final Map<Position, Integer> holdings = new TreeMap<>(GroundWire.ORDER);
-  private RoadHandover handover;
+  private @Nullable RoadHandover handover;
   private final Map<Position, Entry> updates = new TreeMap<>(GroundWire.ORDER);
   private final Map<Position, BlockState> firstBlocks = new TreeMap<>(GroundWire.ORDER);
-  private GroundHistory selected;
-  private ByteBuffer temporary;
-  private GroundFile proposal;
+  private @Nullable GroundHistory selected;
+  private @Nullable ByteBuffer temporary;
+  private @Nullable GroundFile proposal;
 
   /// Validate the accepted chain even when today's design has made the answer stale.
   static RoadHistory open(Problem problem, Element type, Collection<String> replaceable) {
@@ -133,7 +135,10 @@ final class RoadHistory {
     require(
         index.isPresent() == bytes.isPresent(),
         "missing " + (index.isEmpty() ? CATALOG.path() : GROUND.path()));
-    catalog = index.isEmpty() ? new GroundCatalog() : GroundCatalog.read(index.get(), bytes.get());
+    catalog =
+        index.isEmpty()
+            ? new GroundCatalog()
+            : GroundCatalog.read(index.get(), bytes.orElseThrow());
     var accepted = bytes.isEmpty() ? null : GroundFile.read(bytes.get(), catalog.anchor);
     if (accepted != null) {
       catalog.verify(accepted);
@@ -147,7 +152,7 @@ final class RoadHistory {
     checkPeers();
     ground = releaseCompletedReturns(accepted);
     if (recoverGround(accepted, prior)) {
-      bytes = Optional.of(ground.encode(catalog.anchor));
+      bytes = Optional.of(savedGround().encode(catalog.anchor));
     }
     catalog.members.forEach((name, member) -> {
       if (!name.equals(road.name().text())) {
@@ -164,14 +169,14 @@ final class RoadHistory {
 
   /// A fixture can hide an unapplied return from the accepted detail. Only an outstanding dormant
   /// row belonging to this road can preserve the original and its guard.
-  private Map<Position, RoadEvidence.Restoration> dormantReturns(GroundFile accepted) {
+  private Map<Position, RoadEvidence.Restoration> dormantReturns(@Nullable GroundFile accepted) {
     var result = new TreeMap<Position, RoadEvidence.Restoration>(GroundWire.ORDER);
     if (accepted == null || junction) {
       return result;
     }
     catalog.entries.forEach((at, entry) -> {
       if (entry.holding() == GroundCatalog.DORMANT && entry.keeper().equals(road.name())) {
-        var write = accepted.write(at);
+        var write = accepted.requiredWrite(at);
         if (write.target().equals(accepted.original(at))
             && (RoadMaterials.growsOnSoil(write.target())
                 || RoadMaterials.soilPlantHalf(write.target()))) {
@@ -183,10 +188,15 @@ final class RoadHistory {
   }
 
   /// Reopen the working view only if it differs from the accepted files.
-  private boolean recoverGround(GroundFile accepted, SavedParticipant prior) {
+  private boolean recoverGround(@Nullable GroundFile accepted, @Nullable SavedParticipant prior) {
     boolean recovered = prior != null && !junction && recoverClears(prior);
     boolean turned = recoverTurnedSoil();
     return ground != accepted || recovered || turned;
+  }
+
+  /// Only indexed ground has a saved column. A first solve has neither file.
+  private GroundFile savedGround() {
+    return Objects.requireNonNull(ground);
   }
 
   /// Only an actual soil return can give the road a claim on dirt. A column survey alone cannot
@@ -201,10 +211,11 @@ final class RoadHistory {
       if (!returnedDirt(at, entry)) {
         return;
       }
-      var write = ground.write(at);
-      if (write.target().equals(ground.original(at)) && write.witness().equals(captured(at))) {
+      var write = savedGround().requiredWrite(at);
+      if (write.target().equals(savedGround().original(at))
+          && write.witness().equals(captured(at))) {
         pending.add(at);
-      } else if (write.target().equals(ground.original(at))
+      } else if (write.target().equals(savedGround().original(at))
           || write.target().equals(write.witness())) {
         candidates.add(CoveredGround.above(at));
       }
@@ -215,7 +226,7 @@ final class RoadHistory {
 
   /// Match the exact recorded original and the plain dirt observed in its place.
   private boolean returnedDirt(Position at, Entry entry) {
-    var original = ground.original(at);
+    var original = savedGround().original(at);
     return (entry.holding() == 1 || entry.holding() == GroundCatalog.DORMANT)
         && road.name().equals(entry.keeper())
         && CoveredGround.changesUnderCover(original)
@@ -237,7 +248,8 @@ final class RoadHistory {
       var placement = catalog.entries.get(above);
       var builder = support.builders().get(above);
       var soil = new Position(above.x(), above.y() - 1, above.z());
-      if (support.own().contains(soil) && ground.write(soil).target().equals(captured(soil))) {
+      if (support.own().contains(soil)
+          && savedGround().requiredWrite(soil).target().equals(captured(soil))) {
         continue;
       }
       if (fittedReturns(soil, above, support)) {
@@ -255,8 +267,8 @@ final class RoadHistory {
           "Cannot verify the placement above the returned soil at "
               + Refusal.coordinates(above)
               + ". Check the ownership index and the saved ground, then solve again.");
-      if (ground.write(soil).target().equals(ground.original(soil))) {
-        ground.cover(soil);
+      if (savedGround().requiredWrite(soil).target().equals(savedGround().original(soil))) {
+        savedGround().cover(soil);
         recovered = true;
       }
       verifiedSoil.add(soil);
@@ -268,24 +280,25 @@ final class RoadHistory {
   /// across the next solve even if the fit has already released the upper return.
   private void keepUnderFill(Position soil) {
     fittedSoil.add(soil);
-    if (ground.write(soil).target().equals(ground.original(soil))) {
-      ground.cover(soil);
+    if (savedGround().requiredWrite(soil).target().equals(savedGround().original(soil))) {
+      savedGround().cover(soil);
     }
-    ground.retainDirt(soil);
-    catalog.entries.put(soil, new Entry(road.name(), null, ground.write(soil).target(), 1));
+    savedGround().retainDirt(soil);
+    catalog.entries.put(
+        soil, new Entry(road.name(), null, savedGround().requiredWrite(soil).target(), 1));
   }
 
   /// A fitted fill can replace the upper paving while the road gives back the soil beneath it. The
   /// fill's first block must agree with the saved column and the soil must still be unclaimed.
   private boolean fittedSupport(Position soil, Position above, RoadEvidence.SoilSupport evidence) {
-    var original = ground.original(soil);
-    var support = ground.original(above);
+    var original = savedGround().original(soil);
+    var support = savedGround().original(above);
     var entry = catalog.entries.get(above);
     return evidence.fittedCover(soil, original, support, captured(above), natural())
         && (entry == null
             || priorReturn(above)
             || exactReturn(above)
-                && RoadCheck.air(ground.write(above).witness())
+                && RoadCheck.air(savedGround().requiredWrite(above).witness())
                 && RoadMaterials.rootedPlant(natural(), support, original));
   }
 
@@ -305,8 +318,9 @@ final class RoadHistory {
         && problem.namedBy(new Name("fits")).contains(builder.element())
         && !support.own().contains(soil)
         && !support.own().contains(above)
-        && RoadCheck.air(ground.original(above))
-        && (ground.original(soil).equals(captured(above)) || captured(soil).equals(captured(above)))
+        && RoadCheck.air(savedGround().original(above))
+        && (savedGround().original(soil).equals(captured(above))
+            || captured(soil).equals(captured(above)))
         && priorReturn(soil)
         && verifiedFittedSurface(above, support);
   }
@@ -317,12 +331,12 @@ final class RoadHistory {
     if (catalog.entries.containsKey(above)) {
       return priorReturn(above);
     }
-    return ground.original(above).equals(support.first().get(above));
+    return savedGround().original(above).equals(support.first().get(above));
   }
 
   /// Both previous writes must be the keeper's exact, still recorded returns over its paving.
   private boolean priorReturn(Position at) {
-    var saved = ground.write(at);
+    var saved = savedGround().requiredWrite(at);
     return exactReturn(at)
         && RoadMaterials.bearsLane(saved.witness())
         && RoadCheck.waterLevel(saved.witness()) == null;
@@ -330,14 +344,14 @@ final class RoadHistory {
 
   /// An earlier return must still match the keeper's own detail and complete saved state.
   private boolean exactReturn(Position at) {
-    var entry = catalog.entries.get(at);
-    var saved = ground.write(at);
+    var entry = Objects.requireNonNull(catalog.entries.get(at));
+    var saved = savedGround().requiredWrite(at);
     var prior = plants.priorReturns().get(at);
     return entry.holding() == 1
         && road.name().equals(entry.keeper())
         && entry.transfer() == null
         && prior != null
-        && prior.original().equals(ground.original(at))
+        && prior.original().equals(savedGround().original(at))
         && prior.predecessor().equals(saved.witness())
         && saved.applied() == null;
   }
@@ -374,7 +388,8 @@ final class RoadHistory {
   }
 
   /// A still-standing placement can be the keeper's own pending return or a transferred one.
-  private boolean pendingCover(Position above, Entry cover, RoadEvidence.SoilSupport support) {
+  private boolean pendingCover(
+      Position above, @Nullable Entry cover, RoadEvidence.SoilSupport support) {
     if (cover == null || cover.holding() != 1) {
       return false;
     }
@@ -384,11 +399,12 @@ final class RoadHistory {
         || own
             && builder == null
             && priorReturn(above)
-            && ground.write(above).witness().equals(captured(above));
+            && savedGround().requiredWrite(above).witness().equals(captured(above));
   }
 
   /// An unchanged adoption can still have the former writer's receipt.
-  private boolean installedCover(Position at, Entry placement, boolean own, Builder builder) {
+  private boolean installedCover(
+      Position at, Entry placement, boolean own, @Nullable Builder builder) {
     var owner = builder == null ? own ? road.name() : null : builder.element();
     var standing = captured(at);
     if (owner == null || own && !road.name().equals(owner) || RoadCheck.air(standing)) {
@@ -396,23 +412,25 @@ final class RoadHistory {
     }
     if (placement.holding() == 0) {
       var transfer = placement.transfer();
+      var writer = Objects.requireNonNull(placement.writer());
       return placement.target().equals(standing)
-          && catalog.lists(placement.writer(), at)
-          && (placement.writer().equals(owner)
+          && catalog.lists(writer, at)
+          && (writer.equals(owner)
               || transfer != null
                   && transfer.builder().equals(owner)
                   && transfer.state().equals(standing)
                   && transfer.successor().equals(placement.writer()));
     }
     // The successor has solved its withdrawal, but the former builder's paving still stands.
-    var keeper = catalog.members.get(placement.keeper().text());
+    var keeper = Objects.requireNonNull(catalog.members.get(placement.keeper().text()));
     return keeper.removed()
-        && placement.pendingCover(owner, standing, ground.original(at), ground.write(at));
+        && placement.pendingCover(
+            owner, standing, savedGround().original(at), savedGround().requiredWrite(at));
   }
 
   /// A completed return is private evidence, not a standing clear. Drop it before opening the
   /// working history or forming handover witnesses, even when a peer covers the departing road.
-  private GroundFile releaseCompletedReturns(GroundFile accepted) {
+  private @Nullable GroundFile releaseCompletedReturns(@Nullable GroundFile accepted) {
     if (accepted == null || junction) {
       return accepted;
     }
@@ -456,10 +474,11 @@ final class RoadHistory {
   }
 
   /// The anchor can name another participant. Only this target can supply its full solution.
-  private SavedParticipant verifyMembers(GroundFile accepted) throws LoweringRefusal {
+  private @Nullable SavedParticipant verifyMembers(@Nullable GroundFile accepted)
+      throws LoweringRefusal {
     var member = catalog.members.get(road.name().text());
     boolean saved = member != null;
-    require(!saved || member.junction() == junction, "changed participant kind");
+    require(member == null || member.junction() == junction, "changed participant kind");
     var files =
         junction
             ? List.of(JunctionDetail.SOLVED, JunctionDetail.FORMATION)
@@ -469,14 +488,14 @@ final class RoadHistory {
           road.has(name) == saved,
           saved ? "missing " + name.text() : "saved " + name.text() + " has no ground record");
     }
-    if (!saved) {
+    if (member == null) {
       return null;
     }
 
     ByteBuffer payload = road.dataFile(primary);
     var detail = verifySolution(payload);
     require(detail.name().equals(road.name()), "wrong participant in saved solution");
-    catalog.verifyDetail(detail, payload, accepted);
+    catalog.verifyDetail(detail, payload, Objects.requireNonNull(accepted));
     if (ByteBuffer.wrap(detail.namedType()).equals(road.digestOf(TYPE))) {
       require(Arrays.equals(member.type(), ownType()), "type digest mismatch");
     }
@@ -520,14 +539,15 @@ final class RoadHistory {
     var at = lower.at();
     var above = new Position(at.x(), at.y() + 1, at.z());
     var upper = cells.get(above);
-    require(
-        upper != null
-            && upper.action() == 1
-            && !catalog.entries.containsKey(above)
-            && RoadHandover.plantPair(upper.predecessor(), lower.predecessor()),
-        "Cannot verify both halves of the earlier plant clear at "
-            + Refusal.coordinates(at)
-            + ". Check the saved roads and ground record.");
+    if (upper == null
+        || upper.action() != 1
+        || catalog.entries.containsKey(above)
+        || !RoadHandover.plantPair(upper.predecessor(), lower.predecessor())) {
+      throw new IllegalArgumentException(
+          "Cannot verify both halves of the earlier plant clear at "
+              + Refusal.coordinates(at)
+              + ". Check the saved roads and ground record.");
+    }
     if (lower.predecessor().equals(captured(at)) && upper.predecessor().equals(captured(above))) {
       return false;
     }
@@ -540,7 +560,7 @@ final class RoadHistory {
 
   private void recoverClear(RoadDetail.Cell cell) {
     var at = cell.at();
-    ground.recoverClear(at, cell.predecessor(), cell.target());
+    savedGround().recoverClear(at, cell.predecessor(), cell.target());
     catalog.entries.put(at, new Entry(road.name(), road.name(), cell.target(), 0));
   }
 
@@ -551,7 +571,8 @@ final class RoadHistory {
     var positions = List.of(below, at);
     var own = problem.ownBlocks(positions);
     require(
-        ground.hasColumn(at)
+        ground != null
+            && ground.hasColumn(at)
             && ground.original(at).equals(cell.predecessor())
             && base != null
             && road.name().equals(base.writer())
@@ -621,7 +642,7 @@ final class RoadHistory {
           if (present.containsKey(builder.text())) {
             return false;
           }
-          var entry = catalog.entries.get(observation.getKey());
+          var entry = Objects.requireNonNull(catalog.entries.get(observation.getKey()));
           var transfer = entry.transfer();
           require(
               transfer != null && builder.equals(transfer.builder()),
@@ -731,8 +752,8 @@ final class RoadHistory {
     }
     String block = full.originalBlock(at);
     var entry = catalog.entries.get(at);
-    if (entry != null && ground.original(at).block().equals(block)) {
-      return ground.original(at);
+    if (entry != null && savedGround().original(at).block().equals(block)) {
+      return savedGround().original(at);
     }
     if (current.block().equals(block)) {
       return current;
@@ -742,7 +763,7 @@ final class RoadHistory {
   }
 
   /// A held plant preserves its column even after the soil beneath it has been returned.
-  BlockState savedSoil(Position at) {
+  @Nullable BlockState savedSoil(Position at) {
     return ground != null && ground.hasColumn(at) ? ground.original(at) : null;
   }
 
@@ -791,7 +812,10 @@ final class RoadHistory {
         releases.put(
             at,
             new RoadEvidence.SoilRelease(
-                restorations.get(at), witness, cell.predecessor(), cell.target()));
+                Objects.requireNonNull(restorations.get(at)),
+                witness,
+                cell.predecessor(),
+                cell.target()));
       }
     }
     require(releases.size() == releasedSoil.size(), "missing placement over released soil");
@@ -841,7 +865,7 @@ final class RoadHistory {
   /// The review reads the proposed column only after saving the finished history. This does not
   /// authorize writes or change the station survey.
   BlockState firstBlock(Position at) {
-    return proposal.original(at);
+    return Objects.requireNonNull(proposal).original(at);
   }
 
   /// Keep the verified ground beneath a decoration for the independent burial check.
@@ -947,13 +971,15 @@ final class RoadHistory {
     if (!fittedSoil.contains(at) || writes.contains(at) || !coveredByFill(at)) {
       return false;
     }
-    var prior = catalog.entries.get(at);
+    var prior = Objects.requireNonNull(catalog.entries.get(at));
     // Canceling a withdrawal must keep the installed dirt, not the unapplied return to grass.
-    if (prior.target().equals(ground.original(at))) {
-      ground.cover(at);
+    if (prior.target().equals(savedGround().original(at))) {
+      savedGround().cover(at);
     }
     updates.put(
-        at, new Entry(prior.keeper(), null, ground.write(at).target(), GroundCatalog.DORMANT));
+        at,
+        new Entry(
+            prior.keeper(), null, savedGround().requiredWrite(at).target(), GroundCatalog.DORMANT));
     return true;
   }
 
@@ -963,7 +989,7 @@ final class RoadHistory {
       if (!column(position).equals(column(at))) {
         break;
       }
-      if (handover.places(position)) {
+      if (Objects.requireNonNull(handover).places(position)) {
         return !position.equals(CoveredGround.above(at));
       }
     }
@@ -990,7 +1016,9 @@ final class RoadHistory {
   /// Read the public claim runs and check them against the temporary encoding. An encoded write
   /// without a claim must be an existing waiting original, never a new placement.
   List<Formation.Claim> claims() {
-    require(selected != null && temporary == null, "expected one finished selection");
+    if (selected == null || temporary != null) {
+      throw new IllegalArgumentException("expected one finished selection");
+    }
     var builder = Formation.builder();
     selected.addClaimsTo(builder);
     var claims = decode(builder);
@@ -1051,7 +1079,7 @@ final class RoadHistory {
       if (!needed && !retainsReturnedPlant(at)) {
         return false;
       }
-      var prior = catalog.entries.get(at);
+      var prior = Objects.requireNonNull(catalog.entries.get(at));
       int holding = needed ? GroundCatalog.DORMANT : GroundCatalog.RETURNED_PLANT;
       updates.put(at, new Entry(prior.keeper(), null, prior.target(), holding, prior.transfer()));
       if (needed && handover != null) {
@@ -1070,15 +1098,16 @@ final class RoadHistory {
         || prior.holding() != 1
         || !road.name().equals(prior.keeper())
         || !CoveredGround.changesUnderCover(prior.target())
-        || !prior.target().equals(ground.original(at))
+        || !prior.target().equals(savedGround().original(at))
         || !prior.target().equals(captured(at))) {
       return false;
     }
     var above = CoveredGround.above(at);
-    var peer = handover.peerCover(above);
+    var meeting = Objects.requireNonNull(handover);
+    var peer = meeting.peerCover(above);
     if (peer != null) {
       require(
-          handover.holdsCover(above, peer),
+          meeting.holdsCover(above, peer),
           "Solve " + peer.text() + " first to check the placement above this ground.");
       return true;
     }
@@ -1105,7 +1134,7 @@ final class RoadHistory {
         || road.has(REMOVE) && road.choice(REMOVE) == 1) {
       return false;
     }
-    var prior = catalog.entries.get(at);
+    var prior = Objects.requireNonNull(catalog.entries.get(at));
     if (prior.holding() != 3
         && prior.holding() != GroundCatalog.DORMANT
         && prior.holding() != GroundCatalog.RETURNED_PLANT) {
@@ -1113,8 +1142,8 @@ final class RoadHistory {
     }
     var witness = handover.witnesses().get(at);
     return witness != null
-        && witness.owedPlantBy(road.name(), ground.original(at))
-        && standingReturn(at, ground);
+        && witness.owedPlantBy(road.name(), savedGround().original(at))
+        && standingReturn(at, savedGround());
   }
 
   /// Keep even a claim with no write in this member's new detail. An adopted cell still has its
@@ -1173,7 +1202,7 @@ final class RoadHistory {
     int x = Math.toIntExact(at.x());
     int y = Math.toIntExact(at.y());
     int z = Math.toIntExact(at.z());
-    var original = proposal.original(at);
+    var original = Objects.requireNonNull(proposal).original(at);
     switch (holding) {
       case 0 -> {
         if (cleared) {
@@ -1196,7 +1225,7 @@ final class RoadHistory {
       }
       for (long y = claim.fromY(); y <= claim.toY(); y++) {
         var at = new Position(claim.x(), y, claim.z());
-        var write = proposal.write(at);
+        var write = Objects.requireNonNull(proposal).write(at);
         if (write == null) {
           throw new LoweringRefusal("The formation has no ground write at " + at + ".");
         }
@@ -1214,13 +1243,13 @@ final class RoadHistory {
   /// A giving-back record can be released by Earthworks when the capture instead shows ordinary new
   /// ground. Only an exact new original for a fresh write may replace it.
   private void checkOriginal(Position at, GroundCatalog.Entry prior, BlockState original) {
-    if (ground.original(at).equals(original)) {
+    if (savedGround().original(at).equals(original)) {
       return;
     }
     // A house can hide a pending restoration for one solve. In that case AERG marks it
     // dormant, but AEGS still records the original as target and the old deck as witness.
-    var record = ground.write(at);
-    var saved = ground.original(at);
+    var record = savedGround().requiredWrite(at);
+    var saved = savedGround().original(at);
     boolean pending =
         (prior.holding() == 1 || prior.holding() == GroundCatalog.DORMANT)
             && record.target().equals(saved)
@@ -1247,7 +1276,7 @@ final class RoadHistory {
           && (original.equals(new BlockState("minecraft:air", Map.of()))
               || RoadMaterials.growsOnSoil(original))) {
         require(witness != null, "missing withdrawal evidence at " + Refusal.coordinates(at));
-        releasedSoil.put(at, witness);
+        releasedSoil.put(at, Objects.requireNonNull(witness));
       }
     }
   }
@@ -1265,7 +1294,9 @@ final class RoadHistory {
   /// Rebind the same finished selection and merge it into the untouched history. Read back both
   /// files and reopen the exact pair with Earthworks before submitting the upserts.
   List<StoreFile> save(ByteBuffer detail, Map<Position, Survey> stations) {
-    require(temporary != null, "claim the finished selection first");
+    if (temporary == null || selected == null || proposal == null) {
+      throw new IllegalArgumentException("claim the finished selection first");
+    }
     try {
       var accepted =
           junction
@@ -1285,11 +1316,12 @@ final class RoadHistory {
       updates.forEach((at, entry) -> {
         var current = entry;
         if (handover != null && selection.contains(at)) {
-          current = handover.evidence(at, entry, fresh.write(at), digest);
-        } else if (handover != null && !entry.keeper().equals(catalog.entries.get(at).keeper())) {
+          current = handover.evidence(at, entry, fresh.requiredWrite(at), digest);
+        } else if (handover != null
+            && !entry.keeper().equals(Objects.requireNonNull(catalog.entries.get(at)).keeper())) {
           handover.preserveBuilder(at, entry);
         }
-        catalog.change(road.name(), at, current, proposal.original(at));
+        catalog.change(road.name(), at, current, Objects.requireNonNull(proposal).original(at));
       });
       var index = catalog.encode(bytes);
 
@@ -1314,7 +1346,7 @@ final class RoadHistory {
     }
     for (var at : selection) {
       if (fresh.write(at) == null) {
-        catalog.release(at, road.name(), clears.get(at), ground);
+        catalog.release(at, road.name(), clears.get(at), savedGround());
       }
     }
   }
