@@ -288,12 +288,7 @@ final class RoadHistory {
                 && RoadMaterials.rootedPlant(natural(), support, original));
   }
 
-  /// The fit keeps this ground while the road still needs the fill. When the deck moves and the fit
-  /// withdraws, the keeper can give back the exact saved soil over the observed dirt.
-  boolean fittedSoil(Position at) {
-    return fittedSoil.contains(at);
-  }
-
+  /// The live placement or fitted fill explains why the recorded soil now shows dirt.
   boolean verifiedSoil(Position at) {
     return verifiedSoil.contains(at) || fittedSoil.contains(at);
   }
@@ -347,8 +342,8 @@ final class RoadHistory {
   }
 
   /// A pending return already names dirt as its predecessor. Keep that guard intact when the keeper
-  /// repeats or cancels the edit. Older grass receipts can lose ownership when the grass turns to
-  /// dirt. In that case require the still-standing predecessor of a verified peer withdrawal.
+  /// repeats or cancels the edit. If the grass receipt no longer matches, verify the placement
+  /// above against the keeper's pending return, a transfer or an indexed fitted fill.
   private void verifyPendingSoil(Set<Position> pending) {
     if (pending.isEmpty()) {
       return;
@@ -362,23 +357,33 @@ final class RoadHistory {
     for (var at : pending) {
       var above = CoveredGround.above(at);
       var cover = catalog.entries.get(above);
-      boolean transferred =
-          !own.contains(at)
-              && cover != null
-              && cover.holding() == 1
-              && installedCover(above, cover, own.contains(above), builders.get(above));
-      boolean fitted = !own.contains(at) && !transferred && fittedSupport(at, above, support);
+      boolean covered = !own.contains(at) && pendingCover(above, cover, support);
+      boolean fitted = !own.contains(at) && !covered && fittedSupport(at, above, support);
       require(
-          (own.contains(at) || transferred || fitted)
-              && !builders.containsKey(at)
-              && exactReturn(at),
+          (own.contains(at) || covered || fitted) && !builders.containsKey(at) && exactReturn(at),
           "Cannot verify the returned soil at "
               + Refusal.coordinates(at)
               + ". Check the ownership index and the saved ground, then solve again.");
       if (fitted) {
         fittedSoil.add(at);
+      } else if (covered) {
+        verifiedSoil.add(at);
       }
     }
+  }
+
+  /// A still-standing placement can be the keeper's own pending return or a transferred one.
+  private boolean pendingCover(Position above, Entry cover, RoadEvidence.SoilSupport support) {
+    if (cover == null || cover.holding() != 1) {
+      return false;
+    }
+    var builder = support.builders().get(above);
+    boolean own = support.own().contains(above);
+    return installedCover(above, cover, own, builder)
+        || own
+            && builder == null
+            && priorReturn(above)
+            && ground.write(above).witness().equals(captured(above));
   }
 
   /// An unchanged adoption can still have the former writer's receipt.
@@ -942,7 +947,12 @@ final class RoadHistory {
       return false;
     }
     var prior = catalog.entries.get(at);
-    updates.put(at, new Entry(prior.keeper(), null, prior.target(), GroundCatalog.DORMANT));
+    // Canceling a withdrawal must keep the installed dirt, not the unapplied return to grass.
+    if (prior.target().equals(ground.original(at))) {
+      ground.cover(at);
+    }
+    updates.put(
+        at, new Entry(prior.keeper(), null, ground.write(at).target(), GroundCatalog.DORMANT));
     return true;
   }
 

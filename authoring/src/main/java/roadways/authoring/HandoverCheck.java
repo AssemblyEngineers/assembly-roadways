@@ -1056,11 +1056,27 @@ final class HandoverCheck {
     var above = CoveredGround.above(at);
     return witness.coveredSoilBy(
             road, before, witnesses.get(above), captured(above), indexedBuilder(above))
+        || pendingSoilCover(at, witness, before, above)
         || (witness.holdsReturnedSoil(road, witness.original(), before)
                 || witness.restoredBy(road) && witness.witnessed().equals(before))
             && RoadEvidence.SoilSupport.inspect(problem, List.of(at, above))
                 .fittedCover(
                     at, witness.original(), savedSoil.apply(above), captured(above), ground);
+  }
+
+  /// Both pending returns must still carry their own exact guards. Only the keeper's live paving
+  /// can explain an unowned dirt predecessor when the earlier grass receipt no longer matches.
+  private boolean pendingSoilCover(
+      Position at, RoadMeeting.Witness soil, BlockState before, Position above) {
+    var lower = plants.priorReturns().get(at);
+    var upper = plants.priorReturns().get(above);
+    return lower != null
+        && upper != null
+        && lower.repeats(road, soil, before, soil.original())
+        && upper.repeats(road, witnesses.get(above), captured(above), upper.original())
+        && RoadMaterials.bearsLane(upper.predecessor())
+        && RoadCheck.waterLevel(upper.predecessor()) == null
+        && road.equals(indexedBuilder(above));
   }
 
   /// Check a new held original against the finished deck. A clear above the deck needs its own
