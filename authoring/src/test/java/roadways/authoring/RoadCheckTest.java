@@ -2922,6 +2922,20 @@ class RoadCheckTest {
   }
 
   @Test
+  void aHangingWalkStopsWhenThinPavingHasNoCapturedSupport() {
+    strips = List.of(strip("trail", 2, 0));
+    parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
+    parts.put(MIDDLE, part(SpatialClass.EDGE, "paving", block("white_carpet")));
+    missing = above(MIDDLE, -1);
+
+    var stops = checkHanging(Map.of(MIDDLE, 1));
+    assertEquals(1, stops.size());
+    var stop = stops.getFirst();
+    assertEquals(new Box(missing, missing), stop.box());
+    assertTrue(stop.reason().contains("capture is missing"));
+  }
+
+  @Test
   void aCliffHintKeepsTheClearanceStopAndOnlyExplainsUnclaimedDryGround() {
     var at = above(MIDDLE, 1);
     capture.put(at, block("stone"));

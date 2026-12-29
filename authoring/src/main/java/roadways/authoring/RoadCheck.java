@@ -366,7 +366,11 @@ final class RoadCheck {
       var top = Objects.requireNonNull(lanes.tops().get(plan));
       var above = cells.get(new Position(top.x(), top.y() + 1, top.z()));
       if (above == null || air(above.state())) {
-        open.put(plan, Objects.requireNonNull(walkingSurface(top)));
+        var surface = walkingSurface(top);
+        if (surface == null) {
+          return;
+        }
+        open.put(plan, surface);
       }
     }
     var gap = lanes.walkGap(open, cancelled);
