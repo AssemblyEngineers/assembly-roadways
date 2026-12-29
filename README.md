@@ -665,6 +665,13 @@ to that element. After building, solve stale elements and accept the results
 together. A block placed by hand still stops the road, as does a block that
 obstructs a drive lane or a path's walking surface.
 
+If lamps along one street need the edge of a crossing street for support,
+build the crossing before adding the lamps. A fixture solve sees the road in
+`carries` and blocks already built. If you plan both streets and the lamps
+together, the solve can skip those places as `no_bearing`. Once the crossing
+is built, use a fresh capture and run `ae solve --stale`. Review and accept
+the results, then plan and build the lamps.
+
 If lamps block a sideways move, first add a `keep` box to the `fixtures` element
 that covers all the lamps. For example, on the road-first guide site use
 
