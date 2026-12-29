@@ -799,6 +799,14 @@ the only outlet. The check also rules out a stream if a missing neighbor
 could supply the second source. Keep a solid bank or give the stream a
 clear downhill outlet, such as a contained fall.
 
+When running water crosses cells the plan keeps empty, a rollback that takes
+more than one tick can fail with `AE6007` (`expectation_failed`). Water can
+drain or change level between ticks after the Engine reads it. The server
+writes at most 4,096 blocks per tick. The 20 ms time limit can split even a
+smaller rollback across ticks. To take out the build, mark the element for
+removal in the design and apply the new plan. See [Take out a built road or
+junction](#take-out-a-built-road-or-junction).
+
 If the Engine refuses the forms, check the named cause, the kit blocks and that the
 line fits inside the site at full width. If a block is missing from the capture,
 capture the whole road and the space it needs above the lanes or walks, then solve again.
@@ -847,10 +855,13 @@ The `urbanInfrastructure` pin selects the version and repository. For the 0.1.0 
 Gradle resolves both packages from GitHub Packages. The release build sets its own
 version. For a full commit pin, use the [staged build](#test-a-staged-commit).
 
-Studio 0.5.0 cannot apply a plan that holds running water. Use `ae` to apply it.
+Studio 0.5.1 can apply plans that hold running water (`running_water`).
+With Studio 0.5.0, use `ae` to apply those plans.
 
-Until `ae` 0.5.1, the published sync mod 0.5.0 requires Fabric Loader 0.20.0 and the
-Java option `-Djava.net.preferIPv6Addresses=false` on the server.
+The `ae` 0.5.1 server mod starts on Fabric Loader 0.16.10 and listens on
+`127.0.0.1`. Planning and the API are unchanged. The 0.5.0 sync mod requires
+Fabric Loader 0.20.0 and the Java option `-Djava.net.preferIPv6Addresses=false`
+on the server.
 
 ### Use GitHub Packages
 
