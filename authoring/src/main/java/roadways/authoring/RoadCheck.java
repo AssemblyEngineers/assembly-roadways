@@ -28,6 +28,7 @@ import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.CoveredGround;
 import roadways.JunctionDetail;
 
@@ -1052,7 +1053,7 @@ final class RoadCheck {
   }
 
   /// A held placement can cover soil even if the paint is a partial block.
-  static boolean heldPlacement(LoweredCell above, Formation.Claim claim) {
+  static boolean heldPlacement(@Nullable LoweredCell above, Formation.@Nullable Claim claim) {
     return above != null
         && claim != null
         && claim.holding() == Formation.Holding.HELD

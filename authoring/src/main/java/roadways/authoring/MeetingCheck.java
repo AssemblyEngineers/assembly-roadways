@@ -24,6 +24,7 @@ import org.assemblyengine.extension.api.SpatialClass;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.RoadConnections.Passage;
 
 /// Reconstruct the election from road members and the walked strips. A peer contributes its bare
@@ -1653,11 +1654,11 @@ final class MeetingCheck {
     return false;
   }
 
-  boolean roadExists(Name name) {
+  boolean roadExists(@Nullable Name name) {
     return road.equals(name) || roadPeers.containsKey(name);
   }
 
-  boolean departing(Name name) {
+  boolean departing(@Nullable Name name) {
     var peer = roadPeers.get(name);
     var remove = new Name("remove");
     return peer != null && peer.has(remove) && peer.choice(remove) == 1;

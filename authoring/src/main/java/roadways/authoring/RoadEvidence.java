@@ -46,7 +46,7 @@ final class RoadEvidence {
     boolean fittedCover(
         Position soil,
         BlockState original,
-        BlockState support,
+        @Nullable BlockState support,
         BlockState standing,
         NaturalGround ground) {
       var above = CoveredGround.above(soil);
