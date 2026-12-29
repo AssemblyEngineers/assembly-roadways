@@ -1091,6 +1091,28 @@ final class HandoverCheck {
   /// A follower's return can supply a fresh original. Existing witnesses need the same proof as a
   /// fitted plant, including the keeper's earlier unapplied guard.
   boolean holdsReturnedPlant(Position at, BlockState before) {
+    if (RoadMaterials.soilPlantHalf(before)) {
+      return holdsReturnedPair(RoadMaterials.lowerHalf(at, before));
+    }
+    return holdsFollowerPlant(at, before);
+  }
+
+  /// Recheck the guarded lower placement and both held originals against the finished edit.
+  private boolean holdsReturnedPair(Position lower) {
+    var upper = new Position(lower.x(), lower.y() + 1, lower.z());
+    var high = cells.get(upper);
+    var plant = captured(upper);
+    return high != null
+        && high.part().isEmpty()
+        && RoadCheck.air(high.state())
+        && meeting.guardedClear(upper)
+        && plant.equals(guardedPlants.get(upper))
+        && holdsOriginal(upper, plant)
+        && plants.permitsFollower(upper, plant, witnesses.get(upper), road)
+        && holdsFollowerPlant(lower, captured(lower));
+  }
+
+  private boolean holdsFollowerPlant(Position at, BlockState before) {
     var below = new Position(at.x(), at.y() - 1, at.z());
     return plants.permitsFollower(at, before, witnesses.get(at), road)
         && holdsPlant(at, before, below);
@@ -1175,7 +1197,22 @@ final class HandoverCheck {
   /// The air guard needs either the indexed slab under a paired return or the keeper's already
   /// restored soil with no remaining claim below.
   private boolean repeatsPlantReturn(Position at, RoadMeeting.Witness upper, BlockState before) {
-    if (!RoadCheck.air(before) || !RoadMaterials.growsOnSoil(upper.original())) {
+    if (!RoadCheck.air(before)) {
+      return false;
+    }
+    if (RoadMaterials.soilPlantHalf(upper.original())) {
+      var lower = RoadMaterials.lowerHalf(at, upper.original());
+      var soil = new Position(lower.x(), lower.y() - 1, lower.z());
+      return !cells.containsKey(soil)
+          && plants.returnsPair(
+              problem,
+              ground,
+              lower,
+              savedSoil.apply(soil),
+              witnesses::get,
+              pos -> cells.containsKey(pos) && restores(pos, cells.get(pos)));
+    }
+    if (!RoadMaterials.growsOnSoil(upper.original())) {
       return false;
     }
 

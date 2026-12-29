@@ -142,8 +142,12 @@ final class RoadMaterials {
   /// A fitted earthwork can yield a dry plant rooted in ordinary soil. A standing plant needs its
   /// own support in the capture, even if the new formation would fill the ground beneath it.
   static boolean rootedPlant(NaturalGround ground, BlockState plant, BlockState below) {
+    return growsOnSoil(plant) && rootedInSoil(ground, plant, below);
+  }
+
+  /// Both halves of a tall plant share the soil beneath the lower half.
+  static boolean rootedInSoil(NaturalGround ground, BlockState plant, BlockState below) {
     return ground.kindOf(plant) == NaturalGround.Kind.VEGETATION
-        && growsOnSoil(plant)
         && below != null
         && RoadCheck.waterLevel(below) == null
         && switch (below.block()) {
@@ -182,6 +186,29 @@ final class RoadMaterials {
       case PINK_PETALS -> petals(plant);
       default -> false;
     };
+  }
+
+  /// Only the dry, two-block plants that grow on ordinary soil can share a follower's return.
+  static boolean soilPlantHalf(BlockState state) {
+    return state.properties().size() == 1
+        && Set.of("lower", "upper").contains(state.property("half", ""))
+        && switch (state.block()) {
+          case "minecraft:tall_grass",
+              "minecraft:large_fern",
+              "minecraft:sunflower",
+              "minecraft:lilac",
+              "minecraft:rose_bush",
+              "minecraft:peony" ->
+              true;
+          default -> false;
+        };
+  }
+
+  /// Both halves refer to the same supporting column.
+  static Position lowerHalf(Position at, BlockState plant) {
+    return plant.property("half", "").equals("lower")
+        ? at
+        : new Position(at.x(), at.y() - 1, at.z());
   }
 
   /// Snow needs a full top face, with special support from leaves, honey and soul sand. Use known

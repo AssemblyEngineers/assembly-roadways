@@ -910,6 +910,96 @@ class Roads(unittest.TestCase):
 
         return plants, original
 
+    def settle_lane_and_lamps(self):
+        for _ in range(4):
+            offers = solve_stale(self.ae, self.site, self.inputs)
+            for name, offer in offers.items():
+                accept_offer(self.site, name, offer)
+            event = run(self.ae, self.site, "plan", *self.inputs)[-1]
+            self.assertEqual(event["event"], "finished")
+            path = self.site / event["path"]
+            self.assertFalse(json.loads((path / "manifest.json").read_bytes())["blocking"])
+            if all(cell["kind"] == "confirm" for cell in planned_cells(path)):
+                return
+            self.build(path)
+        self.fail("The lane and lamps did not settle")
+
+    def test_lamps_and_lane_return_both_halves_after_two_moves(self):
+        self.guide_ground()
+        registry = json.loads((self.site / ".ae/registry" / (self.registry + ".json")).read_bytes())
+        for plant in ("large_fern", "sunflower"):
+            registry["blocks"]["minecraft:" + plant] = registry["blocks"]["minecraft:tall_grass"]
+        self.registry = save(self.site / ".ae/registry", registry)
+        original = self.capture()
+        plants = {(52, 67, 136): "large_fern", (64, 67, 148): "tall_grass",
+                  (64, 67, 140): "sunflower"}
+        for (x, y, z), plant in plants.items():
+            put(original, (x, y, z), plant, half="lower")
+            put(original, (x, y + 1, z), plant, half="upper")
+        self.save(original)
+        self.road([[52, 66, 142], [88, 66, 142], [88, 66, 112]], radius=[8], name="lawn_lane")
+        lane = self.site / "lawn_lane.ae"
+        lamps = self.site / "lane_lamps.ae"
+        line = lane.read_text()
+        light = ("fixtures lane_lamps { carries = lawn_lane side = both offset = 6 "
+                 "part = lamp_single every = 12 faces = road }")
+        keep = "keep = [{ box = { min = [32, 40, 96] max = [95, 120, 159] } }]"
+        parked = light.replace("}", keep + " }")
+        lamps.write_text(light)
+        self.settle_lane_and_lamps()
+        lamps.write_text(parked)
+        self.settle_lane_and_lamps()
+
+        lane.write_text(line.replace(", 142]", ", 146]"))
+        lamps.write_text(light)
+        self.settle_lane_and_lamps()
+        cells, claims = handover(self.payloads("lawn_lane")[0])
+        for y, half in ((67, "lower"), (68, "upper")):
+            at = (64, y, 148)
+            plant = ("minecraft:tall_grass", {"half": half})
+            self.assertEqual(cells[at][2], ("minecraft:air", {}))
+            self.assertEqual(claims[at], (0, plant))
+
+        lamps.write_text(parked)
+        self.stale(["lane_lamps"])
+        self.build(self.plan(["lawn_lane"]))
+        before = self.payloads("lawn_lane")
+        empty = self.capture()
+        for y in (67, 68):
+            self.assertEqual(read(empty, (64, y, 140))["block"], "minecraft:air")
+        for y, block in ((66, "dirt"), (66, "air"), (67, "bricks"), (68, "bricks")):
+            changed = self.capture()
+            put(changed, (64, y, 140), block)
+            self.save(changed)
+            self.solve("lawn_lane", stop=True)
+            self.assertEqual(before, self.payloads("lawn_lane"))
+            self.save(empty)
+        (self.site / "index").rename(self.site / "unavailable")
+        (self.site / "receipts").rename(self.site / "old_receipts")
+        self.assertIn("builder evidence", self.solve("lawn_lane", stop=True))
+        (self.site / "unavailable").rename(self.site / "index")
+        (self.site / "old_receipts").rename(self.site / "receipts")
+        self.solve("lawn_lane")
+        before = self.payloads("lawn_lane")
+        changed = self.capture()
+        put(changed, (64, 68, 140), "large_fern", half="upper")
+        self.save(changed)
+        self.solve("lawn_lane", stop=True)
+        self.assertEqual(before, self.payloads("lawn_lane"))
+        self.save(empty)
+        self.settle_lane_and_lamps()
+        capture = self.capture()
+        for y in (67, 68):
+            at = (64, y, 140)
+            self.assertEqual(read(capture, at), read(original, at))
+
+        lane.write_text(line)
+        self.settle_lane_and_lamps()
+        lane.write_text(line.replace("}", "remove = yes }"))
+        lamps.write_text(light.replace("}", "remove = yes }"))
+        self.settle_lane_and_lamps()
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
     def test_lamps_give_back_grass_before_a_lane_moves(self):
         road, fixtures = "lawn_lane", "lane_lamps"
         plants, original = self.return_lamp_grass()

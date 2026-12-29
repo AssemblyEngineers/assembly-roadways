@@ -1,6 +1,8 @@
 package roadways.authoring;
 
+import earthworks.authoring.NaturalGround;
 import java.util.List;
+import java.util.function.Function;
 import org.assemblyengine.authoring.api.Builder;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.extension.api.space.BlockState;
@@ -21,10 +23,52 @@ final class RoadFollowers {
   /// Compare the whole state, including the direction and count of a patch of petals. A planted
   /// block over air or a different plant, or a run with no first block, still belongs to its
   /// builder.
-  static boolean returnedPlant(Problem problem, Position at, BlockState before, Builder builder) {
+  static boolean returnedPlant(
+      Problem problem,
+      NaturalGround ground,
+      Function<Position, BlockState> capture,
+      Position at,
+      BlockState before,
+      Builder builder) {
+    if (RoadMaterials.soilPlantHalf(before)) {
+      return carries(problem, builder)
+          && returnedPair(problem, ground, capture, at, before, builder);
+    }
+    var below = new Position(at.x(), at.y() - 1, at.z());
     return RoadMaterials.growsOnSoil(before)
         && carries(problem, builder)
-        && before.equals(problem.firstBlocks(List.of(at)).get(at));
+        && before.equals(problem.firstBlocks(List.of(at)).get(at))
+        && RoadMaterials.rootedPlant(ground, before, capture.apply(below));
+  }
+
+  /// The same follower must have returned both exact originals. Never borrow the other half from a
+  /// player, another builder or a different run of writes.
+  private static boolean returnedPair(
+      Problem problem,
+      NaturalGround ground,
+      Function<Position, BlockState> capture,
+      Position at,
+      BlockState before,
+      Builder builder) {
+    var lower = RoadMaterials.lowerHalf(at, before);
+    var upper = new Position(lower.x(), lower.y() + 1, lower.z());
+    var soil = new Position(lower.x(), lower.y() - 1, lower.z());
+    var pair = List.of(lower, upper);
+    var owners = problem.builders(pair);
+    if (!builder.equals(owners.get(lower))
+        || !builder.equals(owners.get(upper))
+        || !problem.ownBlocks(pair).isEmpty()) {
+      return false;
+    }
+    var first = problem.firstBlocks(pair);
+    var low = capture.apply(lower);
+    var high = capture.apply(upper);
+    return low != null
+        && high != null
+        && RoadHandover.plantPair(high, low)
+        && low.equals(first.get(lower))
+        && high.equals(first.get(upper))
+        && RoadMaterials.rootedInSoil(ground, low, capture.apply(soil));
   }
 
   /// The index gives the builder and carries gives its host. Neither identifies its kind.

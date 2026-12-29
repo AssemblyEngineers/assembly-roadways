@@ -706,6 +706,53 @@ class RoadCheckTest {
   }
 
   @Test
+  void aFollowerCanYieldBothHalvesOnlyWithTheSameBuilderAndExactFirstBlocks() {
+    report("road");
+    var low = above(MIDDLE, 1);
+    var high = above(MIDDLE, 2);
+    var lower = new BlockState("minecraft:large_fern", Map.of("half", "lower"));
+    var upper = new BlockState("minecraft:large_fern", Map.of("half", "upper"));
+    var soil = block("grass_block");
+    var lamps = new Name("lamps");
+    var builder = new Builder(lamps, true);
+    carriers = List.of(lamps, new Name("other"));
+    capture.put(MIDDLE, soil);
+    capture.put(low, lower);
+    capture.put(high, upper);
+    builders.put(low, builder);
+    builders.put(high, builder);
+    firstBlocks.put(low, lower);
+    firstBlocks.put(high, upper);
+    clears.add(new Form.Clear(new Box(low, low)));
+    clears.add(new Form.Clear(new Box(high, high)));
+    guardedClears.put(low, lower);
+    guardedClears.put(high, upper);
+    guardedPlants.put(low, lower);
+    guardedPlants.put(high, upper);
+    claims =
+        List.of(
+            claim(MIDDLE, soil, Formation.Holding.HELD),
+            claim(low, lower, Formation.Holding.HELD),
+            claim(high, upper, Formation.Holding.HELD));
+    passes();
+
+    builders.put(high, new Builder(new Name("other"), true));
+    stopped("built by lamps", low, "line");
+    builders.put(high, builder);
+    firstBlocks.remove(high);
+    stopped("built by lamps", low, "line");
+    firstBlocks.put(high, upper);
+    capture.put(high, new BlockState("minecraft:tall_grass", Map.of("half", "upper")));
+    stopped("built by lamps", low, "line");
+    capture.put(high, upper);
+    capture.put(MIDDLE, AIR);
+    stopped("built by lamps", low, "line");
+    capture.put(MIDDLE, soil);
+    guardedPlants.remove(high);
+    stopped("built by lamps", low, "line");
+  }
+
+  @Test
   void aFollowerCanYieldOnlyItsOwnReturnOverAnExactHeldBase() {
     report("road");
     var at = above(MIDDLE, 1);

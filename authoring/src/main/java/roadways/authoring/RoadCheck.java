@@ -1261,8 +1261,7 @@ final class RoadCheck {
     return location.equals(LINE)
         && handover != null
         && !own.contains(at)
-        && RoadFollowers.returnedPlant(problem, at, before, builder)
-        && rootedPlant(at, before)
+        && RoadFollowers.returnedPlant(problem, natural, this::observe, at, before, builder)
         && handover.holdsReturnedPlant(at, before);
   }
 

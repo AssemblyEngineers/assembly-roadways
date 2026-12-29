@@ -6,6 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import org.assemblyengine.authoring.api.Builder;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.extension.api.Element;
@@ -166,12 +168,49 @@ final class RoadEvidence {
       }
 
       var below = new Position(at.x(), at.y() - 1, at.z());
+      return indexedSoil(problem, below, savedSoil, List.of(at, below));
+    }
+
+    /// A fixture can hide both returns. Require the two saved air guards, both proposed
+    /// restorations and the original soil already given back by this road.
+    boolean returnsPair(
+        Problem problem,
+        NaturalGround ground,
+        Position lower,
+        BlockState savedSoil,
+        Function<Position, RoadMeeting.Witness> witnesses,
+        Predicate<Position> restores) {
+      var upper = new Position(lower.x(), lower.y() + 1, lower.z());
+      var below = new Position(lower.x(), lower.y() - 1, lower.z());
+      var low = witnesses.apply(lower);
+      var high = witnesses.apply(upper);
+      return low != null
+          && high != null
+          && RoadMaterials.soilPlantHalf(low.original())
+          && RoadHandover.plantPair(high.original(), low.original())
+          && repeatsVacantReturn(problem, lower, low)
+          && repeatsVacantReturn(problem, upper, high)
+          && restores.test(lower)
+          && restores.test(upper)
+          && witnesses.apply(below) == null
+          && RoadMaterials.rootedInSoil(ground, low.original(), savedSoil)
+          && indexedSoil(problem, below, savedSoil, List.of(lower, upper, below));
+    }
+
+    private boolean repeatsVacantReturn(Problem problem, Position at, RoadMeeting.Witness witness) {
+      var prior = priorReturns.getOrDefault(at, dormantReturns.get(at));
+      var before = problem.world().blockState((int) at.x(), (int) at.y(), (int) at.z());
+      return prior != null
+          && before.equals(new BlockState("minecraft:air", Map.of()))
+          && prior.repeats(problem.element().name(), witness, before, witness.original());
+    }
+
+    /// The receipt for the restored soil is the only live ownership in this column.
+    private static boolean indexedSoil(
+        Problem problem, Position below, BlockState savedSoil, List<Position> positions) {
       var soil = problem.world().blockState((int) below.x(), (int) below.y(), (int) below.z());
-      var positions = List.of(at, below);
-      var own = problem.ownBlocks(positions);
       return soil.equals(savedSoil)
-          && own.contains(below)
-          && !own.contains(at)
+          && problem.ownBlocks(positions).equals(Set.of(below))
           && savedSoil.equals(problem.firstBlocks(List.of(below)).get(below))
           && problem.builders(positions).isEmpty();
     }
@@ -329,7 +368,9 @@ final class RoadEvidence {
   static Map<Position, BlockState> plantGuards(List<RoadDetail.Cell> cells) {
     var guards = new LinkedHashMap<Position, BlockState>();
     for (var cell : cells) {
-      if (cell.action() != 2 && RoadMaterials.growsOnSoil(cell.predecessor())) {
+      if (cell.action() != 2
+          && (RoadMaterials.growsOnSoil(cell.predecessor())
+              || RoadMaterials.soilPlantHalf(cell.predecessor()))) {
         guards.put(cell.at(), cell.predecessor());
       }
     }

@@ -173,7 +173,8 @@ final class RoadHistory {
       if (entry.holding() == GroundCatalog.DORMANT && entry.keeper().equals(road.name())) {
         var write = accepted.write(at);
         if (write.target().equals(accepted.original(at))
-            && RoadMaterials.growsOnSoil(write.target())) {
+            && (RoadMaterials.growsOnSoil(write.target())
+                || RoadMaterials.soilPlantHalf(write.target()))) {
           result.put(at, new RoadEvidence.Restoration(write.target(), write.witness()));
         }
       }

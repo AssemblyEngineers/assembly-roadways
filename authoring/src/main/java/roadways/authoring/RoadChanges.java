@@ -322,14 +322,10 @@ final class RoadChanges {
   /// A fresh rooted plant can be the follower's returned original. An earlier road claim still
   /// needs its own exact unapplied guard. Never use the follower to settle a debt.
   private boolean returnedPlant(Position at, BlockState current, Builder builder) {
-    if (!kind.equals("road") || !RoadFollowers.returnedPlant(problem, at, current, builder)) {
-      return false;
-    }
-    var witness = handover.witnesses().get(at);
-    var below = new Position(at.x(), at.y() - 1, at.z());
-    return history.plants().permitsFollower(at, current, witness, name)
-        && current.equals(history.original(at))
-        && RoadMaterials.rootedPlant(ground, current, history.captured(below));
+    return kind.equals("road")
+        && RoadFollowers.returnedPlant(problem, ground, history::captured, at, current, builder)
+        && history.plants().permitsFollower(at, current, handover.witnesses().get(at), name)
+        && current.equals(history.original(at));
   }
 
   /// A fitted cut must be checked against the live terrain and its own pin.
@@ -851,10 +847,29 @@ final class RoadChanges {
           || groundKind == NaturalGround.Kind.SOIL
           || takesFittedPlant(at, write, own);
     }
-    return !own.contains(at)
-        && room.contains(at)
-        && returnedPlant(at, write.predecessor(), builder)
-        && dryPlantReplacement(at, write);
+    if (own.contains(at) || !returnedPlant(at, write.predecessor(), builder)) {
+      return false;
+    }
+    if (RoadMaterials.soilPlantHalf(write.predecessor())) {
+      return clearsReturnedPair(at, write.predecessor());
+    }
+    return room.contains(at) && dryPlantReplacement(at, write);
+  }
+
+  /// A complete pair can extend one cell beyond the requested clearance. Its lower half must still
+  /// have the same dry placement and soil guard as a single plant.
+  private boolean clearsReturnedPair(Position at, BlockState plant) {
+    var lower = RoadMaterials.lowerHalf(at, plant);
+    var upper = new Position(lower.x(), lower.y() + 1, lower.z());
+    var low = writes.get(lower);
+    var high = writes.get(upper);
+    return low != null
+        && high != null
+        && room.contains(lower)
+        && high.action() == 1
+        && AIR.equals(high.target())
+        && RoadHandover.plantPair(high.predecessor(), low.predecessor())
+        && dryPlantReplacement(lower, low);
   }
 
   /// A matching block can be a player's copy of the proposed paving. Require the indexed write
@@ -1257,9 +1272,10 @@ final class RoadChanges {
         .priorReturns()
         .forEach((at, pending) -> {
           if (AIR.equals(pending.predecessor())
-              && RoadMaterials.growsOnSoil(pending.original())
               && pending.repeats(name, handover.witnesses().get(at), AIR, pending.original())
-              && !fittedCutVacancy(at, pending.original())) {
+              && (RoadMaterials.soilPlantHalf(pending.original())
+                  || RoadMaterials.growsOnSoil(pending.original())
+                      && !fittedCutVacancy(at, pending.original()))) {
             verifyPendingReturn(at, pending);
           }
         });
@@ -1348,10 +1364,24 @@ final class RoadChanges {
 
   /// Repeat the same guarded restoration over indexed paving or its already restored soil.
   private boolean repeatsPlantReturn(Position at, Write write, RoadMeeting.Witness upper) {
-    if (!kind.equals("road")
-        || write.action() != 2
-        || !write.predecessor().equals(AIR)
-        || !RoadMaterials.growsOnSoil(write.target())) {
+    if (!kind.equals("road") || write.action() != 2 || !write.predecessor().equals(AIR)) {
+      return false;
+    }
+    if (RoadMaterials.soilPlantHalf(write.target())) {
+      var lower = RoadMaterials.lowerHalf(at, write.target());
+      var soil = new Position(lower.x(), lower.y() - 1, lower.z());
+      return !writes.containsKey(soil)
+          && history
+              .plants()
+              .returnsPair(
+                  problem,
+                  ground,
+                  lower,
+                  history.savedSoil(soil),
+                  handover.witnesses()::get,
+                  this::restoresOriginal);
+    }
+    if (!RoadMaterials.growsOnSoil(write.target())) {
       return false;
     }
 
@@ -1377,6 +1407,14 @@ final class RoadChanges {
         && RoadCheck.waterLevel(soil.predecessor()) == null
         && problem.ownBlocks(List.of(below)).contains(below)
         && handover.verifies(below, name, soil.predecessor());
+  }
+
+  private boolean restoresOriginal(Position at) {
+    var write = writes.get(at);
+    return write != null
+        && write.action() == 2
+        && AIR.equals(write.predecessor())
+        && write.target().equals(handover.witnesses().get(at).original());
   }
 
   /// The fitted earthwork removed its temporary fill during withdrawal. Only a new deck can take
