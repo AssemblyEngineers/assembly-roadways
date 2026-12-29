@@ -329,7 +329,16 @@ class Roads(unittest.TestCase):
                       "iron_bars", "lantern", "spruce_planks", "spruce_slab", "stone_brick_slab",
                       "stripped_spruce_log"):
             registry["blocks"]["minecraft:" + block] = registry["blocks"]["minecraft:bricks"]
-        stairs = {"facing": ["north", "south", "east", "west"], "half": ["bottom", "top"]}
+        facing = ["north", "south", "east", "west"]
+        half = ["bottom", "top"]
+        registry["blocks"]["minecraft:ladder"] = {
+            **registry["blocks"]["minecraft:air"],
+            "states": {"default": {"facing": "north"}, "properties": {"facing": facing}}}
+        for block in ("birch_trapdoor", "spruce_trapdoor"):
+            registry["blocks"]["minecraft:" + block] = {
+                **registry["blocks"]["minecraft:bricks"],
+                "states": {"default": {"half": "bottom"}, "properties": {"half": half}}}
+        stairs = {"facing": facing, "half": half}
         for block in ("polished_andesite_stairs", "spruce_stairs", "stone_brick_stairs"):
             registry["blocks"]["minecraft:" + block] = {
                 **registry["blocks"]["minecraft:bricks"],
