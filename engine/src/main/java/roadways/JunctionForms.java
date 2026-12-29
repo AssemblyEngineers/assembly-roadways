@@ -10,13 +10,14 @@ import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 
 /// Lower the junction's own guarded edits. The formation supplies the earthwork's pins.
 public final class JunctionForms {
   private JunctionForms() {}
 
   /// Require both implicit members before interpreting either.
-  static List<Form> lower(Element junction) throws LoweringRefusal {
+  static List<Form> lower(@Nullable Element junction) throws LoweringRefusal {
     if (junction == null
         || !junction.has(JunctionDetail.SOLVED) && !junction.has(JunctionDetail.FORMATION)) {
       throw new LoweringRefusal("missing_solution");
@@ -36,12 +37,12 @@ public final class JunctionForms {
 
   /// Use the kit for every placement and leave registry defaults to the Engine. A saved extra
   /// property cannot change the kit's choice. Clears and restorations keep their exact states.
-  public static List<Form> forms(JunctionDetail detail, Kit kit) throws LoweringRefusal {
+  public static List<Form> forms(JunctionDetail detail, @Nullable Kit kit) throws LoweringRefusal {
     return kit == null ? forms(detail) : placements(detail, kit, detail.requireKit(kit));
   }
 
   private static List<Form> placements(
-      JunctionDetail detail, Kit kit, TreeMap<Position, BlockState> turned) {
+      JunctionDetail detail, @Nullable Kit kit, @Nullable TreeMap<Position, BlockState> turned) {
     var result = new ArrayList<Form>();
     int index = 0;
     for (var cell : detail.cells()) {
@@ -57,10 +58,16 @@ public final class JunctionForms {
       }
       var placement = cell;
       if (kit != null && cell.action() == 0) {
+        if (turned == null) {
+          throw new IllegalStateException("Missing verified fitting states.");
+        }
         var target =
             detail.part(cell.at()) == null
                 ? kit.role(new Name(cell.role()))
                 : turned.get(cell.at());
+        if (target == null) {
+          throw new IllegalStateException("Missing verified junction placement.");
+        }
         placement =
             new RoadDetail.Cell(cell.at(), cell.action(), cell.role(), cell.predecessor(), target);
       }

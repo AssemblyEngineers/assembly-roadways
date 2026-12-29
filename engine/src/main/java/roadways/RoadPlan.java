@@ -6,6 +6,7 @@ import java.util.List;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import urban_infrastructure.Solved;
 
 /// The AERP 1 payload. Read historical lines against their own format before using their proposal
@@ -84,8 +85,8 @@ public final class RoadPlan {
   private final long fill;
   private final long cut;
   private final int clearance;
-  private final Name pattern;
-  private final byte[] patternDigest;
+  private final @Nullable Name pattern;
+  private final byte @Nullable [] patternDigest;
   private final Name type;
   private final byte[] typeDigest;
   private final List<Name> inputs = new ArrayList<Name>();
@@ -272,13 +273,13 @@ public final class RoadPlan {
   }
 
   /// The interchange type, absent for a route.
-  public Name pattern() {
+  public @Nullable Name pattern() {
     return pattern;
   }
 
   /// The interchange type digest, absent for a route.
-  public byte[] patternDigest() {
-    return RoadDetail.copy(patternDigest);
+  public byte @Nullable [] patternDigest() {
+    return patternDigest == null ? null : RoadDetail.copy(patternDigest);
   }
 
   /// The type used to design the lines.

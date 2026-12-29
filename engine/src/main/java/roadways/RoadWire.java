@@ -7,6 +7,7 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import urban_infrastructure.Solved;
 
 /// Checked, absolute reads of the Engine's position-zero payload. The lowerer can use neither
@@ -172,7 +173,7 @@ final class RoadWire {
   }
 
   /// Keep the property names for comparing a resolved placement with an explicit kit role.
-  BlockState state(List<String> keys) throws LoweringRefusal {
+  BlockState state(@Nullable List<String> keys) throws LoweringRefusal {
     String block = token(false);
     int count = count(4, 64);
     var properties = new TreeMap<String, String>();

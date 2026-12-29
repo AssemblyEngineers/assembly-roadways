@@ -1,5 +1,6 @@
 plugins {
     id 'base'
+    id 'net.ltgt.errorprone' version '5.1.1' apply false
     id 'com.diffplug.spotless' version '8.12.0'
 }
 
@@ -124,6 +125,38 @@ subprojects {
         testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     }
     tasks.test { useJUnitPlatform() }
+}
+
+ext.errorProneCore = 'com.google.errorprone:error_prone_core:2.50.0'
+ext.nullAway = 'com.uber.nullaway:nullaway:0.14.2'
+ext.jspecify = 'org.jspecify:jspecify:1.0.1'
+
+// Main source of the three parts fails to build on a null mistake. Everything in these packages and
+// in the Engine APIs is non-null unless marked @Nullable. Tests and the fixture components are exempt.
+configure([project(':engine'), project(':authoring'), project(':studio')]) {
+    apply plugin: 'net.ltgt.errorprone'
+    dependencies {
+        errorprone rootProject.errorProneCore, rootProject.nullAway
+        // Compile time only: a JVM and a dependent's compiler do without the annotation classes.
+        compileOnly rootProject.jspecify
+    }
+    tasks.withType(JavaCompile).configureEach { compile ->
+        options.errorprone {
+            enabled = compile.name == 'compileJava'
+            // Error Prone only hosts NullAway here. With -Werror, each of its own default
+            // warnings would fail the build.
+            disableAllChecks = true
+            error('NullAway')
+            // Earthworks is left out: its pinned release has no annotations to take as given.
+            option('NullAway:AnnotatedPackages', 'roadways,org.assemblyengine')
+            // The Studio API is not checked for nulls, so its contracts cannot be taken as given.
+            option('NullAway:UnannotatedSubPackages', 'org.assemblyengine.studio')
+            option('NullAway:JSpecifyMode', 'true')
+            option('NullAway:CheckOptionalEmptiness', 'true')
+            option('NullAway:CheckContracts', 'true')
+            option('NullAway:ExhaustiveOverride', 'true')
+        }
+    }
 }
 
 def engine = project(':engine')

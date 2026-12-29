@@ -5,6 +5,7 @@ import java.util.TreeMap;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 
 /// Turn a fitting's written block properties, leaving omitted ones for the registry. The worker
 /// compares these guarded cells with an actual Engine stamp, including its directional defaults.
@@ -29,7 +30,8 @@ final class JunctionTurn {
 
   /// Inspect the ordered keys in the saved complete state. A side might have moved to another key,
   /// so reverse its turn when looking for the corresponding explicit property.
-  static BlockState state(BlockState paint, List<String> keys, int turn) throws LoweringRefusal {
+  static BlockState state(BlockState paint, @Nullable List<String> keys, int turn)
+      throws LoweringRefusal {
     if (turn == 0 || keys == null) {
       return paint;
     }

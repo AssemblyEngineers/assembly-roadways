@@ -6,6 +6,7 @@ import java.util.TreeMap;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.RoadDetail.Cell;
 import roadways.RoadDetail.Claim;
 
@@ -52,7 +53,7 @@ public final class CoveredGround {
   }
 
   /// Verify the alternate target against the actual placement, never a clearance or restoration.
-  static boolean valid(BlockState original, Cell cell, Cell cover) {
+  static boolean valid(BlockState original, Cell cell, @Nullable Cell cover) {
     return temporary(original, cell.target())
         && cover != null
         && cover.action() == 0

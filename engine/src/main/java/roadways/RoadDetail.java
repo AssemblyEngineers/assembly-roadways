@@ -8,6 +8,7 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 
 /// The checked AERD 1 or 2 payload, shared by the lowerer and authoring worker.
 public final class RoadDetail {
@@ -29,9 +30,9 @@ public final class RoadDetail {
     private final Position at;
     private final int ground;
     private final int support;
-    private final Name carrier;
+    private final @Nullable Name carrier;
 
-    Station(Position at, int ground, int support, Name carrier) {
+    Station(Position at, int ground, int support, @Nullable Name carrier) {
       this.at = at;
       this.ground = ground;
       this.support = support;
@@ -53,8 +54,8 @@ public final class RoadDetail {
       return support;
     }
 
-    /// The saved carrier.
-    public Name carrier() {
+    /// The saved carrier, or null when none was recorded.
+    public @Nullable Name carrier() {
       return carrier;
     }
   }
@@ -256,7 +257,7 @@ public final class RoadDetail {
   private final byte[] typeDigest;
   private final byte[] kitDigest;
   private final byte[] settingsDigest;
-  private final byte[] followsDigest;
+  private final byte @Nullable [] followsDigest;
   private final byte[] solvedDigest;
   private final byte[] formationDigest;
   private final int driveOn;
@@ -371,9 +372,6 @@ public final class RoadDetail {
   }
 
   static byte[] copy(byte[] value) {
-    if (value == null) {
-      return null;
-    }
     byte[] result = new byte[value.length];
     for (int i = 0; i < result.length; i++) {
       result[i] = value[i];
@@ -412,8 +410,8 @@ public final class RoadDetail {
   }
 
   /// The saved follows digest, or null for a road drawn by hand.
-  public byte[] followsDigest() {
-    return copy(followsDigest);
+  public byte @Nullable [] followsDigest() {
+    return followsDigest == null ? null : copy(followsDigest);
   }
 
   /// The saved solved digest.

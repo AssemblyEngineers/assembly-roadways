@@ -7,6 +7,7 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.JunctionDetail.Column;
 import roadways.RoadDetail.Cell;
 import roadways.RoadDetail.Claim;
@@ -37,7 +38,8 @@ final class JunctionRecords {
   }
 
   /// Positions normally sort by layer. AERJ orders by column first, then by height.
-  private void ordered(Position previous, Position at, String field) throws LoweringRefusal {
+  private void ordered(@Nullable Position previous, Position at, String field)
+      throws LoweringRefusal {
     if (previous != null && !before(previous, at)) {
       throw wire.invalid(field);
     }
@@ -63,7 +65,7 @@ final class JunctionRecords {
       int top = wire.height();
       int ground = wire.height();
       boolean water = wire.choice(1) == 1;
-      if (at.y() != detail.center().y() || at.y() <= Solved.MIN_HEIGHT || top < at.y()) {
+      if (at.y() != detail.deckHeight() || at.y() <= Solved.MIN_HEIGHT || top < at.y()) {
         throw wire.invalid("deck height or top");
       }
       if (water || at.y() - ground > detail.maxFill() || ground - at.y() > detail.maxCut()) {
@@ -86,7 +88,7 @@ final class JunctionRecords {
     int count = wire.count(27, Solved.MAX_BYTES / 27);
     Position previous = null;
     int index = 0;
-    long y = detail.removed() ? 0 : detail.center().y();
+    long y = detail.deckHeight();
     for (int i = 0; i < count; i++) {
       Position at = wire.position();
       ordered(previous, at, "cell order");
@@ -116,7 +118,7 @@ final class JunctionRecords {
         }
         if (y == column.top()) {
           index++;
-          y = detail.center().y();
+          y = detail.deckHeight();
         } else {
           y++;
         }
@@ -130,7 +132,7 @@ final class JunctionRecords {
   }
 
   private Position base(Position at) {
-    return new Position(at.x(), detail.removed() ? 0 : detail.center().y(), at.z());
+    return new Position(at.x(), detail.deckHeight(), at.z());
   }
 
   /// A sparse part may overhang the deck. Its instance has one occupied origin on a non-lane
@@ -155,6 +157,9 @@ final class JunctionRecords {
         throw wire.invalid("fitting offset");
       }
       var column = columns.get(base(at));
+      if (column == null) {
+        throw wire.invalid("fitting placement");
+      }
       if (column.use() == 0 && at.y() <= column.top() + StrictMath.max(1, detail.clearance())) {
         throw wire.invalid("fitting in lane clearance");
       }

@@ -51,7 +51,11 @@ final class JunctionKit implements KitPainter {
       }
     }
     for (var entry : instances.entrySet()) {
-      check(detail.part(entry.getKey()), entry.getValue());
+      var root = detail.part(entry.getKey());
+      if (root == null) {
+        throw new LoweringRefusal("The saved fitting lacks its origin.");
+      }
+      check(root, entry.getValue());
     }
     return placements;
   }

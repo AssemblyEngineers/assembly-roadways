@@ -7,6 +7,7 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.RoadDetail.Cell;
 import roadways.RoadDetail.Claim;
 import roadways.RoadDetail.Column;
@@ -71,7 +72,7 @@ final class RoadRecords {
 
   /// Water overrides both limits. The original water flag is also checked against the catalog by
   /// the authoring worker. Older details can only describe standing stations.
-  private void checkSupport(Position at, int ground, int support, Name carrier)
+  private void checkSupport(Position at, int ground, int support, @Nullable Name carrier)
       throws LoweringRefusal {
     boolean missing = ground == -2147483648;
     if (!missing && (ground < Solved.MIN_HEIGHT || ground > Solved.MAX_HEIGHT)) {

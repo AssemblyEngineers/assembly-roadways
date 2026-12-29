@@ -10,6 +10,7 @@ import org.assemblyengine.extension.api.kit.Kit;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.RoadDetail.Cell;
 import roadways.RoadDetail.Claim;
 import urban_infrastructure.Solved;
@@ -148,7 +149,7 @@ public final class JunctionDetail {
   private final List<Name> roads = new ArrayList<Name>();
   private final List<byte[]> roadDigests = new ArrayList<byte[]>();
   private final byte[] formationDigest;
-  private final Position center;
+  private final @Nullable Position center;
   private final int radius;
   final List<Column> columns = new ArrayList<Column>();
   final List<Cell> cells = new ArrayList<Cell>();
@@ -254,7 +255,11 @@ public final class JunctionDetail {
   /// The meeting can shift horizontally from at, but its deck must have the written height.
   private void requireSurface(Element junction) throws LoweringRefusal {
     var at = junction.integers(new Name("at"));
-    if (at.size() != 3 || at.get(1) != center.y() || !within(at.get(0)) || !within(at.get(2))) {
+    if (center == null
+        || at.size() != 3
+        || at.get(1) != center.y()
+        || !within(at.get(0))
+        || !within(at.get(2))) {
       throw new LoweringRefusal("The saved junction does not match its meeting point.");
     }
     requireKit(junction.kitOrDefault(Junction.KIT));
@@ -365,8 +370,13 @@ public final class JunctionDetail {
   }
 
   /// The selected meeting center, or null on withdrawal.
-  public Position center() {
+  public @Nullable Position center() {
     return center;
+  }
+
+  /// The deck height used by the record reader, or zero on withdrawal.
+  long deckHeight() {
+    return center == null ? 0 : center.y();
   }
 
   /// The fitted core radius, or zero on withdrawal.
@@ -385,7 +395,7 @@ public final class JunctionDetail {
   }
 
   /// The fitting at this placement, or null for an ordinary deck layer.
-  public Fitting part(Position at) {
+  public @Nullable Fitting part(Position at) {
     return fittings.get(at);
   }
 

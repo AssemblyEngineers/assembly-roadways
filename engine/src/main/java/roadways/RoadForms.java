@@ -20,6 +20,7 @@ import org.assemblyengine.extension.api.lowering.Place;
 import org.assemblyengine.extension.api.lowering.Slot;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.RoadDetail.Cell;
 import roadways.RoadDetail.Column;
 import urban_infrastructure.Solved;
@@ -77,7 +78,7 @@ public final class RoadForms {
   }
 
   /// Require the whole accepted set and verify its input and companion bindings.
-  static List<Form> lower(Element road) throws LoweringRefusal {
+  static List<Form> lower(@Nullable Element road) throws LoweringRefusal {
     if (road == null
         || !road.has(RoadDetail.DETAIL)
             && !road.has(RoadDetail.SOLVED)
@@ -172,8 +173,12 @@ public final class RoadForms {
 
   /// A railing is a body above a non-driving strip. A placement's tag and block always come from
   /// the corresponding guarded cell.
-  private static void requirePart(Cell cell, Column column, Part part) throws LoweringRefusal {
-    if (part == null || !part.content().equals(cell.target()) || !part.tag().equals(cell.role())) {
+  private static void requirePart(Cell cell, @Nullable Column column, @Nullable Part part)
+      throws LoweringRefusal {
+    if (column == null
+        || part == null
+        || !part.content().equals(cell.target())
+        || !part.tag().equals(cell.role())) {
       throw RoadWire.broken("host block");
     }
     var spatial = part.role().spatialClass();
@@ -193,7 +198,7 @@ public final class RoadForms {
 
   /// The bound host supplies the spatial class for a railing, including custom kit names. The
   /// guarded position, tag, predecessor and target always come from AERD.
-  public static List<Form> forms(RoadDetail detail, Solved host) {
+  public static List<Form> forms(RoadDetail detail, @Nullable Solved host) {
     var columns = new TreeMap<Position, Column>();
     for (Column column : detail.columns()) {
       columns.put(plan(column.at()), column);
@@ -209,7 +214,14 @@ public final class RoadForms {
     }
     var forms = new ArrayList<Form>();
     for (Cell cell : detail.cells()) {
-      int use = cell.action() == 0 ? columns.get(plan(cell.at())).use() : 0;
+      int use = 0;
+      if (cell.action() == 0) {
+        var column = columns.get(plan(cell.at()));
+        if (column == null) {
+          throw new IllegalStateException("Missing column for a saved road placement.");
+        }
+        use = column.use();
+      }
       if (cell.action() == 0 && bodies.containsKey(cell.at())) {
         use = 3;
       }
