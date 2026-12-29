@@ -826,6 +826,11 @@ The `urbanInfrastructure` pin selects the version and repository. For the 0.1.0 
 Gradle resolves both packages from GitHub Packages. The release build sets its own
 version. For a full commit pin, use the [staged build](#test-a-staged-commit).
 
+Studio 0.5.0 cannot apply a plan that holds running water. Use `ae` to apply it.
+
+Until `ae` 0.5.1, the published sync mod 0.5.0 requires Fabric Loader 0.20.0 and the
+Java option `-Djava.net.preferIPv6Addresses=false` on the server.
+
 ### Use GitHub Packages
 
 Set `githubPackagesUsername` and `githubPackagesPassword` in your user Gradle properties, or
