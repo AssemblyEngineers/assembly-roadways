@@ -1053,6 +1053,40 @@ final class RoadHistoryTest {
   }
 
   @Test
+  void aSlantedBridgeColumnCanMeetTheCliffBeforeTheCenterDoes() {
+    bounds = new Box(new Position(-4, -1, -4), new Position(24, 13, 94));
+    var from = new Position(0, 1, 0);
+    var to = new Position(20, 1, 90);
+    var blocked = new Position(13, 1, 66);
+    for (int x = 0; x <= 20; x++) {
+      for (int z = 66; z <= 90; z++) {
+        capture.put(new Position(x, 12, z), STONE);
+      }
+    }
+
+    var type = RoadMembers.type(RoadMembers.remainder("lane", 0));
+    var job = view(Job.class, (method, args) -> method.equals("cancelled") ? false : null);
+    for (var line : List.of(List.of(from, to), List.of(to, from))) {
+      var road = RoadMembers.element("lane", Map.of("line", line, "width", 7L));
+      var deck = RoadDeck.lay(road, type);
+      var ground = new RoadGround(problem(type), open(), 0, 8);
+      ground.survey(deck, job);
+
+      assertEquals(1, ground.hanging(deck).get(blocked));
+      assertTrue(ground.slantedCliff(deck, blocked));
+      assertFalse(ground.slantedCliff(deck, new Position(14, 1, 65)));
+    }
+
+    var straight = List.of(new Position(13, 1, 0), new Position(13, 1, 90));
+    var road = RoadMembers.element("lane", Map.of("line", straight, "width", 7L));
+    var deck = RoadDeck.lay(road, type);
+    var ground = new RoadGround(problem(type), open(), 0, 8);
+    ground.survey(deck, job);
+    assertEquals(3, ground.hanging(deck).get(blocked));
+    assertFalse(ground.slantedCliff(deck, blocked));
+  }
+
+  @Test
   void onlyTheBoundHostDistinguishesARailingAboveARaisedSidewalk() throws Exception {
     // Keep the two-station lane's sweep and turn its outer strip into a raised sidewalk.
     var line = HostSlots.read(fixture("v5/road", "solved")).line();

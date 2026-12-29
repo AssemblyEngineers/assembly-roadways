@@ -107,10 +107,7 @@ final class RoadSolver implements Solver {
     var check =
         RoadCheck.check(
             problem,
-            forms.stream()
-                .filter(form -> !(form instanceof Form.Span))
-                .map(RoadSolver::unguarded)
-                .toList(),
+            unguarded(forms),
             Map.of(),
             verified,
             RoadEvidence.meeting(
@@ -125,6 +122,7 @@ final class RoadSolver implements Solver {
                 accepted.stations().stream().anyMatch(station -> station.support() != 0)),
             null,
             ground.hanging(deck),
+            at -> ground.slantedCliff(deck, at),
             job::cancelled);
     if (!check.stops().isEmpty()) {
       return new Stopped(check.stops().getFirst().reason(), check.stops());
@@ -166,6 +164,14 @@ final class RoadSolver implements Solver {
           typeName.text() + " must be a road_type.");
     }
     return problem.named(typeName);
+  }
+
+  /// Spans were checked separately. Keep the order of the forms that place or clear blocks.
+  private static List<Form> unguarded(List<Form> forms) {
+    return forms.stream()
+        .filter(form -> !(form instanceof Form.Span))
+        .map(RoadSolver::unguarded)
+        .toList();
   }
 
   /// Problem.lower evaluates the shapes and parts without consulting the capture. Preserve the

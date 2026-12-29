@@ -410,8 +410,14 @@ of width. Leave room for the railing on both outer edges above the strip and ste
 The railing opens at a joining road and along a shared edge. A tunnel uses railings
 only when its road type sets `tunnel_railings = yes`.
 
-A slanted road that runs straight out of a vertical cliff onto a bridge can stop
-at the cliff in the road's own clearance check.
+A slanted road can meet rock at the edge of a cliff while its center is still
+over the gap. If the road stops at `clear_over_road` there, cross the cliff on
+a straight section along x or z.
+
+Check the full width and height of the clear space over the deck in the finished
+plan. Across a level trench, a single bridge can cover stretches reported as
+needing a tunnel and leave solid rock in the lane without a finding. Use a tunnel
+through the high ground or fit an earthwork to a standing grade where needed.
 
 ### Removing a bridge before a road edit
 

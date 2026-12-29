@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import org.assemblyengine.authoring.api.Builder;
 import org.assemblyengine.authoring.api.Lowered;
 import org.assemblyengine.authoring.api.LoweredCell;
@@ -61,6 +62,7 @@ final class RoadCheck {
   private final NaturalGround natural;
   private final List<Name> fitted;
   private final Map<Position, Integer> hanging;
+  private final Predicate<Position> slantedCliff;
   private final Map<Position, Formation.Row> pins = new LinkedHashMap<>();
   private HandoverCheck handover;
   private final TreeMap<Position, Formation.Claim> claims =
@@ -74,8 +76,10 @@ final class RoadCheck {
       Lowered lowered,
       Formation.Decoded formation,
       boolean junction,
-      Map<Position, Integer> hanging) {
+      Map<Position, Integer> hanging,
+      Predicate<Position> slantedCliff) {
     this.hanging = hanging;
+    this.slantedCliff = slantedCliff;
     this.problem = problem;
     location = junction ? new Name("at") : LINE;
     cells = lowered.cells();
@@ -139,10 +143,19 @@ final class RoadCheck {
       JunctionDetail junction,
       BooleanSupplier cancelled) {
     return check(
-        problem, forms, declaredWaterChanges, formation, meeting, junction, Map.of(), cancelled);
+        problem,
+        forms,
+        declaredWaterChanges,
+        formation,
+        meeting,
+        junction,
+        Map.of(),
+        at -> false,
+        cancelled);
   }
 
-  /// Only the winning deck bases of high-ground spans can rely on a tunnel for the cut above.
+  /// Only winning bases of high-ground spans can rely on a tunnel cut. The cliff survey explains a
+  /// stop at a bridge column.
   static Result check(
       Problem problem,
       List<Form> forms,
@@ -151,13 +164,16 @@ final class RoadCheck {
       RoadMeeting meeting,
       JunctionDetail junction,
       Map<Position, Integer> hanging,
+      Predicate<Position> slantedCliff,
       BooleanSupplier cancelled) {
     var result = problem.lower(forms);
     if (result instanceof LoweringRefused refused) {
       return refused(problem, refused, junction);
     }
 
-    var check = new RoadCheck(problem, (Lowered) result, formation, junction != null, hanging);
+    var check =
+        new RoadCheck(
+            problem, (Lowered) result, formation, junction != null, hanging, slantedCliff);
     var lanes = new RoadLanes(problem, check.cells, junction != null);
     var band = lanes.band(problem.element().name());
     if (band != null && band.disconnected() != null) {
@@ -789,7 +805,7 @@ final class RoadCheck {
         if (railing(lanes, entry.getKey(), top, at, cell) || leavesAir(top, at, state, cell)) {
           continue;
         }
-        blockedClearance(at, state, cell, surface, junction != null && y - top.y() > clear);
+        blockedClearance(top, at, state, cell, surface, junction != null && y - top.y() > clear);
         return;
       }
     }
@@ -797,7 +813,7 @@ final class RoadCheck {
 
   /// Only a block that stays in the finished gap can be attributed to its captured builder.
   private void blockedClearance(
-      Position at, BlockState state, LoweredCell cell, String surface, boolean gap) {
+      Position top, Position at, BlockState state, LoweredCell cell, String surface, boolean gap) {
     var builder = cell == null ? problem.builders(List.of(at)).get(at) : null;
     if (builder != null) {
       stop(
@@ -824,14 +840,25 @@ final class RoadCheck {
               + ". Clear the space or fit an earthwork.");
       return;
     }
-    stop(
-        at,
-        TYPE,
-        state.block()
-            + " blocks the "
-            + surface
-            + " within clear_over_road. "
-            + "Move the obstruction or adjust the line and strips to leave room.");
+    String advice = "Move the obstruction or adjust the line and strips to leave room.";
+    if (cell == null && dryGround(state) && bridgeCliff(top, at)) {
+      advice =
+          "The slanted road meets high ground at the edge of the bridge. "
+              + "Cross the cliff on a straight section along x or z.";
+    }
+    stop(at, TYPE, state.block() + " blocks the " + surface + " within clear_over_road. " + advice);
+  }
+
+  /// Only unclaimed ground above a winning bridge base can indicate a slanted cliff crossing.
+  private boolean bridgeCliff(Position top, Position at) {
+    if (hanging.isEmpty()) {
+      return false;
+    }
+    int support = hangingSupport(top);
+    return (support == 1 || support == 2)
+        && !problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z())
+        && !problem.ownBlocks(List.of(at)).contains(at)
+        && slantedCliff.test(at);
   }
 
   /// A foreign keeper's retirement is admissible only after its original has passed

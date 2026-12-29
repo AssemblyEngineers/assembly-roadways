@@ -2240,6 +2240,7 @@ class RoadCheckTest {
             null,
             null,
             Map.of(base, 1),
+            at -> false,
             () -> false);
     var stop = result.stops().getFirst();
     assertTrue(stop.reason().contains("blocks the walk"), stop.reason());
@@ -2768,6 +2769,7 @@ class RoadCheckTest {
               meeting,
               null,
               Map.of(),
+              at -> false,
               () -> false);
       assertTrue(result.stops().getFirst().reason().contains("crossing blocks the walk"));
     }
@@ -2914,8 +2916,50 @@ class RoadCheckTest {
             meeting,
             null,
             hanging,
+            at -> false,
             () -> false)
         .stops();
+  }
+
+  @Test
+  void aCliffHintKeepsTheClearanceStopAndOnlyExplainsUnclaimedDryGround() {
+    var at = above(MIDDLE, 1);
+    capture.put(at, block("stone"));
+    for (int support : List.of(1, 2)) {
+      var stop = cliffStop(support);
+      assertEquals(new Box(at, at), stop.box());
+      assertEquals(new Name("type"), stop.subject().orElseThrow().member());
+      assertTrue(stop.reason().contains("clear_over_road"));
+      assertTrue(stop.reason().contains("straight section along x or z"));
+    }
+
+    own = Set.of(at);
+    assertFalse(cliffStop(1).reason().contains("cliff"));
+    own = Set.of();
+    data = at;
+    assertFalse(cliffStop(1).reason().contains("cliff"));
+    data = null;
+    builders.put(at, new Builder(new Name("house"), false));
+    assertTrue(cliffStop(1).reason().contains("house blocks"));
+    builders.clear();
+    capture.put(at, WATER);
+    assertFalse(cliffStop(1).reason().contains("cliff"));
+  }
+
+  private Stop cliffStop(int support) {
+    var forms = List.<Form>of(new Form.Cells(parts));
+    return RoadCheck.check(
+            problem(forms),
+            forms,
+            Map.of(),
+            new Formation.Decoded(List.of(), List.of()),
+            null,
+            null,
+            Map.of(MIDDLE, support),
+            at -> true,
+            () -> false)
+        .stops()
+        .getFirst();
   }
 
   @Test

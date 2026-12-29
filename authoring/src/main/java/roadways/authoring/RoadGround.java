@@ -120,6 +120,48 @@ final class RoadGround {
     return result;
   }
 
+  /// A slanted cross section can reach high ground a few stations before the center reaches it.
+  /// This only explains a clearance stop.
+  boolean slantedCliff(RoadDeck deck, Position at) {
+    for (var column : deck.ownedColumns()) {
+      Position base = column.at();
+      if (base.x() != at.x() || base.z() != at.z()) {
+        continue;
+      }
+      int station = column.station();
+      return (slantedJoint(deck, station, -1) || slantedJoint(deck, station, 1))
+          && peerSupport(base) == 3;
+    }
+    return false;
+  }
+
+  /// Look for a change from bridge to tunnel within the reach of the deck, in either direction.
+  private boolean slantedJoint(RoadDeck deck, int station, int direction) {
+    int neighbor = station;
+    for (long distance = 0; distance <= deck.width() / 2; distance++) {
+      neighbor += direction;
+      if (neighbor < 0 || neighbor >= supports.size() || support(neighbor) == 0) {
+        return false;
+      }
+      if (support(neighbor) == 3) {
+        return slantedSegment(deck, Math.min(station, neighbor), Math.max(station, neighbor));
+      }
+    }
+    return false;
+  }
+
+  /// Use the written segment, since individual steps of a slant can run along x or z.
+  private boolean slantedSegment(RoadDeck deck, int first, int last) {
+    for (int i = 1; i < deck.cornerStations().size(); i++) {
+      if (first >= deck.cornerStations().get(i - 1) && last <= deck.cornerStations().get(i)) {
+        Position from = deck.corners().get(i - 1);
+        Position to = deck.corners().get(i);
+        return from.x() != to.x() && from.z() != to.z();
+      }
+    }
+    return false;
+  }
+
   /// Read back the survey and every station assignment, including columns surrendered to a peer.
   void verify(RoadDeck deck, RoadDetail detail) {
     if (deck == null) {
