@@ -410,6 +410,9 @@ of width. Leave room for the railing on both outer edges above the strip and ste
 The railing opens at a joining road and along a shared edge. A tunnel uses railings
 only when its road type sets `tunnel_railings = yes`.
 
+A slanted road that runs straight out of a vertical cliff onto a bridge can stop
+at the cliff in the road's own clearance check.
+
 ### Removing a bridge before a road edit
 
 Try the road edit with the bridge in place first. If the road stops at a block
@@ -492,6 +495,11 @@ counts. List the road in the earthwork's `fits` and solve it after accepting
 the road. Earthworks also grades the surroundings. Without that work, an unsupported deck
 can remain in the air with only warning `AE4091`. Plan against the same capture. After the
 build, solve again against the new capture and ownership index.
+
+If you put a grass block back into a cut by hand, Earthworks can leave it there
+on the next solve. This happens when the block matches the original, the cut
+keeps its level and another cleared cell in the column shows the cut ran.
+Break the block to reopen the cut.
 
 Widening a built road over a fitted grade can give a different result from
 building at the wider width on the original hill. The road keeps its first
@@ -615,7 +623,7 @@ withdrawal while that return is pending.
 If a solve after the build stopped with "The restoration of minecraft:grass
 would be unsupported" at the old edge on Earthworks 0.1.4, keep the accepted
 road and earthwork solutions, their stores, the builder index and the receipt
-from that build together. Back up the site. Install Earthworks 0.1.6 and the
+from that build together. Back up the site. Install Earthworks 0.1.8 and the
 matching Roadways, Infrastructure and Engine versions. Update the site lock.
 
 Keep the edited width and take a fresh capture of the built site. Run
@@ -806,13 +814,13 @@ or `build`. The `assemble` task builds the component without a runtime. The buil
 | --- | --- |
 | Assembly Engine | `extension-api:0.5.27`, `authoring-api:0.2.12` |
 | Assembly Studio | `studio-api:2.2.1`, `studio-testkit:2.2.1` (tests only) |
-| Earthworks | `earthworks-authoring:0.1.6`, `earthworks:0.1.6` (offline site) |
+| Earthworks | `earthworks-authoring:0.1.8`, `earthworks:0.1.8` (offline site) |
 | Urban Infrastructure | `urban-infrastructure:0.0.0-a33ab70f`, `urban-infrastructure-authoring:0.0.0-a33ab70f` |
 
 Urban Infrastructure has no published packages yet. Stage both jars and their Maven metadata
 locally. The version identifies the source revision used for this build.
 
-Earthworks 0.1.6 declares extension API 0.5.26, authoring API 0.2.12 and Studio API 2.0.0.
+Earthworks 0.1.8 declares extension API 0.5.26, authoring API 0.2.12 and Studio API 2.0.0.
 Urban Infrastructure a33ab70f and Roadways both use extension API 0.5.27, authoring API
 0.2.12 and Studio API 2.2.1. The offline fixture checks each dependency against its own
 manifest and loads both with Roadways and the pinned Engine.
@@ -857,7 +865,7 @@ test libraries in both modes.
 
 To prepare the directory from source, use the following commands from a fresh Roadways
 checkout. Each build stages packages in its own checkout. The final build uses the combined
-repository. Earthworks 0.1.6 builds against Studio API 2.0.0.
+repository. Earthworks 0.1.8 builds against Studio API 2.0.0.
 Stage the older APIs for Earthworks in separate worktrees. Earthworks needs the older
 Studio testkit only for its own tests. Stage the current APIs once for both Urban
 Infrastructure and Roadways.
@@ -873,7 +881,7 @@ stage_sources() {
 }
 stage_sources assembly-engine 3065746e057dc471004a91a263f7be1edbefc003
 stage_sources assembly-studio 432f16c983e017802e5fe69db145dae57859df51
-stage_sources assembly-earthworks 6ba6b30e794553de072d864e89446eab21a36467
+stage_sources assembly-earthworks b5261c85d10b668be15f75c50d8b364873f68121
 stage_sources assembly-urban-infrastructure a33ab70f40b4c2c8a5487b1ba52af910494ab22f
 git -C "$sources/assembly-engine" worktree add --detach "$sources/earthworks-engine" \
   e5450da1360ecf7d63f7d951e5db5b5c65450079

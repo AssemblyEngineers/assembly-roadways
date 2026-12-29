@@ -26,7 +26,7 @@ LEGACY_ENGINE = "f8a2aaee2e65e1613f35838e6cf8bea31e39b045"
 LEGACY_PACK = "6e8ff446edd5e4865a86b431d252c118888e618480ece42beeefbd1a28fc579d"
 EARTHWORKS_DIGESTS = {
     "0.1.4": "sha256:fb5c3cb89bb63fd2548f80d8d9d837c8d60e269e140729f3aa0d9e3d266b4566",
-    "0.1.6": "sha256:e163d1af972dffa8f869f7deaa773a4b94a4283b90dc85cba15be96e9f8b381c",
+    "0.1.8": "sha256:955393fe7806720fd8b504efb05ab7cf9fec5f70561c69565d2fbf1a3fae0a70",
 }
 LEGACY_FILES = (
     "data/solved/lake_walk.detail", "data/solved/lake_walk.formation", "data/solved/lake_walk.solved",
@@ -5766,10 +5766,9 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertEqual(self.payloads("lane"), after)
 
     def test_narrow_climbing_street_does_not_float_grass_over_another_cut(self):
-        original = self.cut_climbing_street()
+        self.cut_climbing_street()
         self.repeat_soil_cut()
-        self.stale(["lane", "grade"])
-        self.check_owed_grass(original)
+        self.stale([])
         self.settled(["lane", "grade"])
 
     def test_repeated_cut_rejects_a_changed_fitted_surface(self):
@@ -5789,12 +5788,10 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         put(current, soil, "grass_block", snowy="false")
         self.save(current)
         self.stale(["lane", "grade"])
-        plan = self.plan(["lane"])
-        changes = {tuple(cell["at"]): cell for cell in planned_cells(plan)}
-        self.assertIsNone(changes.get(plant))
-        self.assertEqual(changes[soil]["kind"], "clear")
-        self.assertEqual(changes[soil]["from"], read(current, soil))
-        self.build(plan)
+        # Another cleared cell shows the cut ran. The matching soil stays in place.
+        self.assertFalse(planned_cells(self.plan(["lane", "grade"])))
+        self.assertEqual(read(self.capture(), soil), read(current, soil))
+        self.assertEqual(read(self.capture(), plant), {"block": "minecraft:air", "properties": {}})
         cells, claims = handover(self.payloads("lane")[0])
         self.assertEqual(cells[plant], (2, ("minecraft:air", {}), ("minecraft:grass", {})))
         self.assertEqual(claims[plant], (1, ("minecraft:grass", {})))
@@ -6624,7 +6621,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         built = apply(flat_warnings)
         draw(66)
         fill = apply()
-        self.assertEqual(fill["block"], "minecraft:grass_block")
+        self.assertEqual(fill["block"], "minecraft:dirt")
         soil = (fill["block"], fill["properties"])
         cells, claims = draw(65)
         self.assertEqual(cells[at], (0, soil, paving))

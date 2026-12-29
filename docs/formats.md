@@ -242,7 +242,9 @@ below. Keep the complete facing and flower count in the new claim and clear
 guard. A rise into that clear or a descent over the restored soil uses the same
 indexed paving and soil checks as a single flower.
 When a road moves back onto a fitted fill, the soil can become the held original
-where the first deck stood over air. If the earthwork removes that fill during
+where the first deck stood over air. When the earthwork fills that cell under
+a held placement, it lays dirt in place of grass or mycelium. The road records
+the dirt it finds on its return. If the earthwork removes that fill during
 withdrawal, a fresh capture may show air again. Require the keeper's giving-back
 claim and exact action-2 paving guard for the dry soil. After the history releases
 that claim, verify the unowned air, new placement guard and held air in the road's
@@ -595,7 +597,7 @@ that member's own successful solve. The list can explain a pending solve but
 cannot establish an owner, a capture or a new ground record.
 
 The anchor names one member and has that member's digest. The ground record is the complete AEGS history bound
-to the anchor. Earthworks 0.1.6 chooses AEGS 4 for ordinary writes, 5
+to the anchor. Earthworks 0.1.8 chooses AEGS 4 for ordinary writes, 5
 when exact witnesses are needed and 6 when applied states are needed. Its header binds
 the anchor digest and the site height interval. Its original runs and write footprint
 are authoritative. A catalog record indexes a saved write, including a waiting one.
