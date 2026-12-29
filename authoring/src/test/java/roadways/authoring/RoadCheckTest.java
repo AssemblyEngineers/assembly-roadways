@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import earthworks.authoring.Formation;
 import earthworks.authoring.Line;
+import earthworks.authoring.NaturalGround;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -312,6 +313,39 @@ class RoadCheckTest {
 
     capture.put(START, block("oak_log"));
     stopped("built by grading", START, "line");
+  }
+
+  @Test
+  void fittedDirtNeedsTheIndexedFillAndExactFirstBlockAboveTheReturn() {
+    var grade = new Name("grade");
+    var soil = above(MIDDLE, -1);
+    var grass = new BlockState("minecraft:grass_block", Map.of("snowy", "false"));
+    var dirt = block("dirt");
+    fitted = List.of(grade);
+    builders.put(MIDDLE, new Builder(grade, true));
+    firstBlocks.put(MIDDLE, AIR);
+    assertTrue(fittedCover(soil, grass, AIR, dirt));
+    assertFalse(fittedCover(soil, grass, null, dirt));
+    assertFalse(fittedCover(soil, grass, AIR, block("stone")));
+    assertFalse(fittedCover(soil, grass, AIR, block("coarse_dirt")));
+    assertFalse(fittedCover(soil, grass, block("stone"), dirt));
+    firstBlocks.clear();
+    assertFalse(fittedCover(soil, grass, AIR, dirt));
+    firstBlocks.put(MIDDLE, AIR);
+    builders.put(soil, new Builder(new Name("other"), true));
+    assertFalse(fittedCover(soil, grass, AIR, dirt));
+    builders.remove(soil);
+    builders.put(MIDDLE, new Builder(new Name("other"), true));
+    assertFalse(fittedCover(soil, grass, AIR, dirt));
+    builders.put(MIDDLE, new Builder(grade, false));
+    assertFalse(fittedCover(soil, grass, AIR, dirt));
+  }
+
+  private boolean fittedCover(
+      Position soil, BlockState original, BlockState support, BlockState standing) {
+    var problem = problem(List.of());
+    return RoadEvidence.SoilSupport.inspect(problem, List.of(soil, MIDDLE))
+        .fittedCover(soil, original, support, standing, NaturalGround.read(problem));
   }
 
   @Test

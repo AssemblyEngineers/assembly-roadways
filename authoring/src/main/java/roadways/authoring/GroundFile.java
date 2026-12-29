@@ -231,6 +231,16 @@ final class GroundFile {
         .put(Math.toIntExact(at.y()), new Write(dirt, old.witness(), null));
   }
 
+  /// The fitted fill still covers this return. Keep the exact target as its installed witness.
+  void retainDirt(Position at) {
+    var old = write(at);
+    require(CoveredGround.temporary(original(at), old.target()), "invalid soil at " + at);
+    columns
+        .get(column(at))
+        .writes
+        .put(Math.toIntExact(at.y()), new Write(old.target(), old.target(), null));
+  }
+
   /// Recover a verified earlier clear in the working view using the unchanged original run.
   void recoverClear(Position at, BlockState original, BlockState air) {
     var column = columns.get(column(at));

@@ -6,17 +6,60 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.assemblyengine.authoring.api.Builder;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.CoveredGround;
 import roadways.RoadDetail;
 
 /// Supply the independent check with the accepted column table, peer positions and exact prior
 /// states. Even a withdrawal needs witnesses for every restoration.
 final class RoadEvidence {
   private RoadEvidence() {}
+
+  /// Inspect a soil return and the block immediately above it together. A fit can own the cover
+  /// without owning the soil. Only the indexed fill and its exact first block can prove that case.
+  record SoilSupport(
+      Set<Position> own, Map<Position, Builder> builders, Map<Position, BlockState> first) {
+    static SoilSupport inspect(Problem problem, List<Position> positions) {
+      var own = problem.ownBlocks(positions);
+      var builders = problem.builders(positions);
+      var fits = problem.namedBy(new Name("fits"));
+      var fills =
+          positions.stream()
+              .filter(at ->
+                  builders.containsKey(at)
+                      && builders.get(at).followsTarget()
+                      && fits.contains(builders.get(at).element()))
+              .toList();
+      return new SoilSupport(
+          own, builders, fills.isEmpty() ? Map.of() : problem.firstBlocks(fills));
+    }
+
+    /// The fill may have started over a cleared plant or a former fill before the road returned it.
+    boolean fittedCover(
+        Position soil,
+        BlockState original,
+        BlockState support,
+        BlockState standing,
+        NaturalGround ground) {
+      var above = CoveredGround.above(soil);
+      var firstBlock = first.get(above);
+      return firstBlock != null
+          && support != null
+          && !own.contains(soil)
+          && !own.contains(above)
+          && !builders.containsKey(soil)
+          && CoveredGround.temporary(original, standing)
+          && (support.equals(firstBlock)
+              || RoadCheck.air(firstBlock)
+                  && (CoveredGround.temporary(original, support)
+                      || RoadMaterials.rootedPlant(ground, support, original)));
+    }
+  }
 
   /// A verified giving-back write can be superseded when the fitted earthwork takes its fill away.
   record Restoration(BlockState original, BlockState predecessor) {

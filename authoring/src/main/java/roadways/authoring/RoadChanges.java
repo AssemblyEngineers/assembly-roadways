@@ -358,12 +358,20 @@ final class RoadChanges {
     }
 
     var soil = history.savedSoil(below);
+    return RoadMaterials.rootedPlant(ground, upper.original(), soil)
+        && matchesReturnedSoil(below, soil);
+  }
+
+  /// The saved soil can still stand, or the exact placement above can explain its change to dirt.
+  private boolean matchesReturnedSoil(Position below, BlockState soil) {
     var before = history.captured(below);
     var lower = handover.witnesses().get(below);
-    return RoadMaterials.rootedPlant(ground, upper.original(), soil)
-        && (lower == null
-            ? before.equals(soil)
-            : built.contains(below) && lower.holdsReturnedSoil(name, soil, before));
+    if (lower == null) {
+      return before.equals(soil);
+    }
+    return lower.restoredBy(name) && before.equals(soil)
+        || (built.contains(below) || history.verifiedSoil(below))
+            && lower.holdsReturnedSoil(name, soil, before);
   }
 
   /// Keep a two-block plant's upper half or a held cover over its lower placement.
@@ -1227,13 +1235,14 @@ final class RoadChanges {
     var before = write.predecessor();
     if (witness != null && CoveredGround.temporary(witness.original(), before)) {
       var above = CoveredGround.above(at);
-      return built.contains(above)
-          && witness.coveredSoilBy(
-              name,
-              before,
-              handover.witnesses().get(above),
-              history.captured(above),
-              handover.observedBuilder(above));
+      return history.fittedSoil(at)
+          || built.contains(above)
+              && witness.coveredSoilBy(
+                  name,
+                  before,
+                  handover.witnesses().get(above),
+                  history.captured(above),
+                  handover.observedBuilder(above));
     }
     return repeatsPlantReturn(at, write, witness)
         || fitted && reclaimsReturnedSoil(at, write, witness);
