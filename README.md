@@ -496,6 +496,12 @@ the road. Earthworks also grades the surroundings. Without that work, an unsuppo
 can remain in the air with only warning `AE4091`. Plan against the same capture. After the
 build, solve again against the new capture and ownership index.
 
+When a street gives back grass and then covers it, the road keeps the original
+grass block even if it turns to dirt under the paving or a fitted fill. Lifting
+the street away restores the saved block. Natural grass that the street never
+wrote can also turn to dirt under it. With no saved original there, the dirt can
+remain after removal and the site still settles with no further writes.
+
 If you put a grass block back into a cut by hand, Earthworks can leave it there
 on the next solve. This happens when the block matches the original, the cut
 keeps its level and another cleared cell in the column shows the cut ran.

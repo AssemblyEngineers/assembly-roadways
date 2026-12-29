@@ -80,8 +80,10 @@ final class RoadHistory {
   private final Map<Position, RoadMeeting.Witness> releasedSoil = new TreeMap<>(GroundWire.ORDER);
   private final Map<Position, String> unclaimedClears = new TreeMap<>(GroundWire.ORDER);
   private final Set<Position> coveredReturns = new TreeSet<>(GroundWire.ORDER);
+  private final Set<Position> fittedSoil = new TreeSet<>(GroundWire.ORDER);
+  private final Set<Position> verifiedSoil = new TreeSet<>(GroundWire.ORDER);
   private final Set<Position> selection = new TreeSet<>(GroundWire.ORDER);
-  private final Set<Position> writes = new TreeSet<>(GroundWire.ORDER);
+  private final TreeSet<Position> writes = new TreeSet<>(GroundWire.ORDER);
   private final Map<Position, Integer> holdings = new TreeMap<>(GroundWire.ORDER);
   private RoadHandover handover;
   private final Map<Position, Entry> updates = new TreeMap<>(GroundWire.ORDER);
@@ -186,9 +188,8 @@ final class RoadHistory {
     return ground != accepted || recovered || turned;
   }
 
-  /// Older solves named the grass itself. Accept dirt only where the exact accepted placement above
-  /// still stands with its indexed builder or an exact transfer. Keep the original guard for an
-  /// edit that has yet to land.
+  /// Only an actual soil return can give the road a claim on dirt. A column survey alone cannot
+  /// distinguish grass that turned under an entirely new placement.
   private boolean recoverTurnedSoil() {
     if (ground == null) {
       return false;
@@ -196,19 +197,33 @@ final class RoadHistory {
     var candidates = new TreeSet<Position>(GroundWire.ORDER);
     var pending = new TreeSet<Position>(GroundWire.ORDER);
     catalog.entries.forEach((at, entry) -> {
-      if (entry.holding() == 1
-          && road.name().equals(entry.keeper())
-          && entry.target().equals(ground.original(at))
-          && CoveredGround.changesUnderCover(entry.target())
-          && CoveredGround.temporary(entry.target(), captured(at))) {
-        if (CoveredGround.temporary(entry.target(), ground.write(at).witness())) {
-          pending.add(at);
-        } else {
-          candidates.add(CoveredGround.above(at));
-        }
+      if (!returnedDirt(at, entry)) {
+        return;
+      }
+      var write = ground.write(at);
+      if (write.target().equals(ground.original(at)) && write.witness().equals(captured(at))) {
+        pending.add(at);
+      } else if (write.target().equals(ground.original(at))
+          || write.target().equals(write.witness())) {
+        candidates.add(CoveredGround.above(at));
       }
     });
     verifyPendingSoil(pending);
+    return recoverCoveredSoil(candidates);
+  }
+
+  /// Match the exact recorded original and the plain dirt observed in its place.
+  private boolean returnedDirt(Position at, Entry entry) {
+    var original = ground.original(at);
+    return (entry.holding() == 1 || entry.holding() == GroundCatalog.DORMANT)
+        && road.name().equals(entry.keeper())
+        && CoveredGround.changesUnderCover(original)
+        && CoveredGround.temporary(original, captured(at))
+        && (entry.target().equals(original) || CoveredGround.temporary(original, entry.target()));
+  }
+
+  /// Accept a turned return only under an indexed placement, a verified transfer or a fitted fill.
+  private boolean recoverCoveredSoil(Set<Position> candidates) {
     if (candidates.isEmpty()) {
       return false;
     }
@@ -216,45 +231,109 @@ final class RoadHistory {
     var inspected = new TreeSet<>(candidates);
     candidates.forEach(above -> inspected.add(new Position(above.x(), above.y() - 1, above.z())));
     var positions = List.copyOf(inspected);
-    var own = problem.ownBlocks(positions);
-    var builders = problem.builders(positions);
+    var support = RoadEvidence.SoilSupport.inspect(problem, positions);
     for (var above : candidates) {
       var placement = catalog.entries.get(above);
-      var builder = builders.get(above);
+      var builder = support.builders().get(above);
       var soil = new Position(above.x(), above.y() - 1, above.z());
-      if (placement == null || fittedReturns(soil, above, own, builders)) {
+      if (support.own().contains(soil) && ground.write(soil).target().equals(captured(soil))) {
+        continue;
+      }
+      if (fittedReturns(soil, above, support)) {
+        continue;
+      }
+      if (builder != null && fittedSupport(soil, above, support)) {
+        keepUnderFill(soil);
+        recovered = true;
         continue;
       }
       require(
-          installedCover(above, placement, own.contains(above), builder),
+          !support.builders().containsKey(soil)
+              && placement != null
+              && installedCover(above, placement, support.own().contains(above), builder),
           "Cannot verify the placement above the returned soil at "
               + Refusal.coordinates(above)
               + ". Check the ownership index and the saved ground, then solve again.");
-      ground.cover(soil);
-      recovered = true;
+      if (ground.write(soil).target().equals(ground.original(soil))) {
+        ground.cover(soil);
+        recovered = true;
+      }
+      verifiedSoil.add(soil);
     }
     return recovered;
   }
 
+  /// The fit owns the dirt above. Record the observed dirt here, retaining the exact original
+  /// across the next solve even if the fit has already released the upper return.
+  private void keepUnderFill(Position soil) {
+    fittedSoil.add(soil);
+    if (ground.write(soil).target().equals(ground.original(soil))) {
+      ground.cover(soil);
+    }
+    ground.retainDirt(soil);
+    catalog.entries.put(soil, new Entry(road.name(), null, ground.write(soil).target(), 1));
+  }
+
+  /// A fitted fill can replace the upper paving while the road gives back the soil beneath it. The
+  /// fill's first block must agree with the saved column and the soil must still be unclaimed.
+  private boolean fittedSupport(Position soil, Position above, RoadEvidence.SoilSupport evidence) {
+    var original = ground.original(soil);
+    var support = ground.original(above);
+    var entry = catalog.entries.get(above);
+    return evidence.fittedCover(soil, original, support, captured(above), natural())
+        && (entry == null
+            || priorReturn(above)
+            || exactReturn(above)
+                && RoadCheck.air(ground.write(above).witness())
+                && RoadMaterials.rootedPlant(natural(), support, original));
+  }
+
+  /// The fit keeps this ground while the road still needs the fill. When the deck moves and the fit
+  /// withdraws, the keeper can give back the exact saved soil over the observed dirt.
+  boolean fittedSoil(Position at) {
+    return fittedSoil.contains(at);
+  }
+
+  boolean verifiedSoil(Position at) {
+    return verifiedSoil.contains(at) || fittedSoil.contains(at);
+  }
+
   /// The fit can rebuild the column as dirt and a grass surface when a road moves away. Leave its
   /// two guarded returns to Earthworks when the same fitted builder owns both cells.
-  private boolean fittedReturns(
-      Position soil, Position above, Set<Position> own, Map<Position, Builder> builders) {
-    var builder = builders.get(soil);
+  private boolean fittedReturns(Position soil, Position above, RoadEvidence.SoilSupport support) {
+    var builder = support.builders().get(soil);
+    var owner = support.builders().get(above);
     return builder != null
-        && builder.equals(builders.get(above))
+        && builder.equals(owner)
         && builder.followsTarget()
         && problem.namedBy(new Name("fits")).contains(builder.element())
-        && !own.contains(soil)
-        && !own.contains(above)
+        && !support.own().contains(soil)
+        && !support.own().contains(above)
         && RoadCheck.air(ground.original(above))
         && (ground.original(soil).equals(captured(above)) || captured(soil).equals(captured(above)))
         && priorReturn(soil)
-        && priorReturn(above);
+        && verifiedFittedSurface(above, support);
+  }
+
+  /// The upper return can already have been released. Require its original air in the fit's receipt
+  /// before leaving the pair to the fit.
+  private boolean verifiedFittedSurface(Position above, RoadEvidence.SoilSupport support) {
+    if (catalog.entries.containsKey(above)) {
+      return priorReturn(above);
+    }
+    return ground.original(above).equals(support.first().get(above));
   }
 
   /// Both previous writes must be the keeper's exact, still recorded returns over its paving.
   private boolean priorReturn(Position at) {
+    var saved = ground.write(at);
+    return exactReturn(at)
+        && RoadMaterials.bearsLane(saved.witness())
+        && RoadCheck.waterLevel(saved.witness()) == null;
+  }
+
+  /// An earlier return must still match the keeper's own detail and complete saved state.
+  private boolean exactReturn(Position at) {
     var entry = catalog.entries.get(at);
     var saved = ground.write(at);
     var prior = plants.priorReturns().get(at);
@@ -264,9 +343,7 @@ final class RoadHistory {
         && prior != null
         && prior.original().equals(ground.original(at))
         && prior.predecessor().equals(saved.witness())
-        && saved.applied() == null
-        && RoadMaterials.bearsLane(saved.witness())
-        && RoadCheck.waterLevel(saved.witness()) == null;
+        && saved.applied() == null;
   }
 
   /// A pending return already names dirt as its predecessor. Keep that guard intact when the keeper
@@ -279,11 +356,10 @@ final class RoadHistory {
     var inspected = new TreeSet<>(pending);
     pending.forEach(at -> inspected.add(CoveredGround.above(at)));
     var positions = List.copyOf(inspected);
-    var own = problem.ownBlocks(positions);
-    var builders = problem.builders(positions);
+    var support = RoadEvidence.SoilSupport.inspect(problem, positions);
+    var own = support.own();
+    var builders = support.builders();
     for (var at : pending) {
-      var saved = ground.write(at);
-      var accepted = plants.priorReturns().get(at);
       var above = CoveredGround.above(at);
       var cover = catalog.entries.get(above);
       boolean transferred =
@@ -291,16 +367,17 @@ final class RoadHistory {
               && cover != null
               && cover.holding() == 1
               && installedCover(above, cover, own.contains(above), builders.get(above));
+      boolean fitted = !own.contains(at) && !transferred && fittedSupport(at, above, support);
       require(
-          (own.contains(at) || transferred)
+          (own.contains(at) || transferred || fitted)
               && !builders.containsKey(at)
-              && saved.applied() == null
-              && accepted != null
-              && accepted.original().equals(ground.original(at))
-              && accepted.predecessor().equals(saved.witness()),
+              && exactReturn(at),
           "Cannot verify the returned soil at "
               + Refusal.coordinates(at)
               + ". Check the ownership index and the saved ground, then solve again.");
+      if (fitted) {
+        fittedSoil.add(at);
+      }
     }
   }
 
@@ -834,6 +911,9 @@ final class RoadHistory {
     }
     selection.addAll(writes);
     for (var at : keptPositions()) {
+      if (deferFittedSoil(at)) {
+        continue;
+      }
       if (handover == null || !handover.covered(at)) {
         selection.add(at);
       } else if (!writes.contains(at)) {
@@ -855,12 +935,37 @@ final class RoadHistory {
     return selected;
   }
 
+  /// A giving-back claim would ask the fit to put grass back underneath its own dirt. Keep the
+  /// original private until the road no longer needs this fill.
+  private boolean deferFittedSoil(Position at) {
+    if (!fittedSoil.contains(at) || writes.contains(at) || !coveredByFill(at)) {
+      return false;
+    }
+    var prior = catalog.entries.get(at);
+    updates.put(at, new Entry(prior.keeper(), null, prior.target(), GroundCatalog.DORMANT));
+    return true;
+  }
+
+  /// A fill stays between this soil and a higher placement in the same column.
+  private boolean coveredByFill(Position at) {
+    for (var position : writes.tailSet(CoveredGround.above(at))) {
+      if (!column(position).equals(column(at))) {
+        break;
+      }
+      if (handover.places(position)) {
+        return !position.equals(CoveredGround.above(at));
+      }
+    }
+    return false;
+  }
+
   /// Discard a finished attempt before clearing additional stranded vegetation. Reopen the accepted
   /// pair for the larger edit, without carrying forward any tentative writes.
   void retrySelection() {
     require(selected != null && temporary == null, "cannot retry a claimed selection");
     selected = null;
     selection.clear();
+    updates.clear();
     coveredReturns.clear();
     writes.clear();
   }
@@ -966,10 +1071,18 @@ final class RoadHistory {
           "Solve " + peer.text() + " first to check the placement above this ground.");
       return true;
     }
-    var cover = proposed.write(above);
-    return cover != null
-        && Integer.valueOf(0).equals(holdings.get(above))
-        && !RoadCheck.air(cover.target());
+    // A second rise can expose the soil before a descent covers it again. Retain the exact
+    // return while there is still a placement above it in this column.
+    for (var position : writes.tailSet(above)) {
+      if (!column(position).equals(column(at))) {
+        break;
+      }
+      var cover = proposed.write(position);
+      if (cover != null && !RoadCheck.air(cover.target())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// The fitted earthwork restored an owed plant after the road moved. Earthworks now releases its

@@ -548,6 +548,45 @@ class Roads(unittest.TestCase):
     def guide_street(self, start=44, end=86, z=145):
         self.road([[start, 66, z], [end, 66, z]], 13, "std_street", name="high_street")
 
+    def test_raised_street_keeps_returned_soil_on_the_way_down(self):
+        self.guide_ground()
+        original = self.capture()
+        put(original, (47, 67, 145), "grass")
+        self.save(original)
+        self.check_soil_return(original, [(66, 13), (68, 13), (67, 13), (66, 13)])
+
+    def test_fitted_street_returns_soil_under_its_fill(self):
+        self.guide_ground()
+        (self.site / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [36,48,120] max = [92,84,155] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [high_street] }")
+        self.check_soil_return(self.capture(), [(66, 13), (68, 13), (67, 13), (66, 13),
+                                                (68, 13), (68, 11)], fitted=True)
+
+    def check_soil_return(self, original, heights, fitted=False):
+        """Turn the recorded grass beneath the deck or fill as soon as each build lands."""
+        name = "high_street"
+        names = [name, "grade"] if fitted else [name]
+        for height, width in heights:
+            self.road([[44, height, 145], [54, height, 145]], width, "std_street", name=name)
+            self.stale(names)
+            self.build(self.plan())
+            capture = self.capture()
+            for at in [(47, 66, 139), (47, 66, 145)]:
+                above = (at[0], at[1] + 1, at[2])
+                if (read(capture, at) == read(original, at)
+                        and read(capture, above)["block"] not in ("minecraft:air", "minecraft:grass")):
+                    put(capture, at, "dirt")
+            self.save(capture)
+            self.stale(names)
+            self.settled(names)
+        self.road([], name=name, extra="remove = yes")
+        self.stale(names)
+        self.build(self.plan())
+        self.stale(names)
+        self.settled(names)
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
     def test_covered_soil_returns_when_a_raised_street_leaves(self):
         self.guide_ground()
         original = self.capture()
@@ -657,10 +696,14 @@ class Roads(unittest.TestCase):
 
     def test_held_slab_covers_soil_but_untouched_grass_stays(self):
         self.guide_ground()
+        original = self.capture()
+        natural = {(87, 66, z) for z in range(139, 152)}
+        grass = {"block": "minecraft:grass_block", "properties": {"snowy": "false"}}
         self.guide_street()
         name = "high_street"
         self.stale([name])
-        self.build(self.plan())
+        self.check_natural_soil(name, natural, self.plan())
+        self.assertTrue(all(read(self.capture(), at) == grass for at in natural))
         kit = self.site / "data/kits/partial.aekit"
         kit.parent.mkdir(parents=True, exist_ok=True)
         plain = (ROOT / "library/data/kits/plain.aekit").read_text()
@@ -683,9 +726,36 @@ class Roads(unittest.TestCase):
                 self.assertNotIn((x, y - 1, z), changes)
             else:
                 self.assertEqual("minecraft:dirt", changes[x, y - 1, z]["to"]["block"])
-        self.build(plan)
+        self.check_natural_soil(name, natural, plan)
         self.stale([name])
         self.settled([name])
+
+        # Only the untouched grass in the new end column turns. No plan or ground record
+        # authorizes replacing it, even when the street leaves.
+        capture = self.capture()
+        for at in sorted(natural):
+            self.assertEqual(read(original, at), grass)
+            self.assertEqual(read(capture, at), grass)
+            put(capture, at, "dirt")
+            put(original, at, "dirt")
+        self.save(capture)
+        self.stale([name])
+        self.settled([name])
+        self.road([], name=name, extra="remove = yes")
+        self.stale([name])
+        self.check_natural_soil(name, natural, self.plan())
+        self.stale([name])
+        self.settled([name])
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
+    def check_natural_soil(self, name, natural, plan):
+        """The new column has a placement above, but no write or original at ground level."""
+        detail, *_, store = self.payloads(name)
+        cells, claims = handover(detail, allow_removed=True)
+        writes = {tuple(cell["at"]) for cell in planned_cells(plan) if cell["kind"] != "confirm"}
+        for positions in (writes, cells, claims, ground_writes(store)):
+            self.assertFalse(natural.intersection(positions))
+        self.build(plan)
 
     def test_lamps_on_a_street(self):
         self.guide_street()

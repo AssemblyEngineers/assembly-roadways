@@ -271,8 +271,9 @@ final class HandoverCheck {
     var before = captured(below);
     return lower == null
         ? base.original().equals(before)
-        : road.equals(indexedBuilder(below))
-            && lower.holdsReturnedSoil(road, base.original(), before);
+        : lower.restoredBy(road) && base.original().equals(before)
+            || lower.holdsReturnedSoil(road, base.original(), before)
+                && (road.equals(indexedBuilder(below)) || verifiedCover(below, lower, before));
   }
 
   /// When an unbuilt deck drops below its former plant clear, the original can still stand in the
@@ -1040,9 +1041,7 @@ final class HandoverCheck {
       return own || !coversUpperClear(at, before, witness);
     }
     if (!own && CoveredGround.temporary(witness.original(), before)) {
-      var above = CoveredGround.above(at);
-      if (witness.coveredSoilBy(
-          road, before, witnesses.get(above), captured(above), indexedBuilder(above))) {
+      if (verifiedCover(at, witness, before)) {
         return false;
       }
     }
@@ -1050,6 +1049,18 @@ final class HandoverCheck {
       return !matches(witness, before) && !settled(witness, before, road);
     }
     return !before.equals(witness.original());
+  }
+
+  /// Recheck the actual builder above the returned soil, including an indexed fitted fill.
+  private boolean verifiedCover(Position at, RoadMeeting.Witness witness, BlockState before) {
+    var above = CoveredGround.above(at);
+    return witness.coveredSoilBy(
+            road, before, witnesses.get(above), captured(above), indexedBuilder(above))
+        || (witness.holdsReturnedSoil(road, witness.original(), before)
+                || witness.restoredBy(road) && witness.witnessed().equals(before))
+            && RoadEvidence.SoilSupport.inspect(problem, List.of(at, above))
+                .fittedCover(
+                    at, witness.original(), savedSoil.apply(above), captured(above), ground);
   }
 
   /// Check a new held original against the finished deck. A clear above the deck needs its own
