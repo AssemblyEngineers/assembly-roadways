@@ -3,11 +3,12 @@ package roadways.studio;
 import java.util.StringJoiner;
 import org.assemblyengine.studio.api.Viewport;
 import org.assemblyengine.studio.api.Workspace;
+import org.jspecify.annotations.Nullable;
 
 /// Tie feedback to the exact buffer and element Studio selected after Finish. The gesture's
 /// coordinates can differ from the worker's written line.
 record RoadFinish(String name, Viewport.DesignText design) {
-  static RoadFinish of(Viewport.Finished event) {
+  static @Nullable RoadFinish of(Viewport.Finished event) {
     var elements = event.after().elements();
     if (elements.size() != 1 || event.design().isEmpty()) return null;
     return new RoadFinish(elements.getFirst().id(), event.design().orElseThrow());
@@ -22,7 +23,7 @@ record RoadFinish(String name, Viewport.DesignText design) {
 
   /// Discard a result after an undo or another edit to the drawing. Recheck the peer roads against
   /// the current effective design, including unsaved buffers in other files.
-  String describe(RoadTypes types) throws InterruptedException {
+  @Nullable String describe(RoadTypes types) throws InterruptedException {
     var source = types.writtenRoad(name);
     if (source == null
         || !source.file().equals(design.file())

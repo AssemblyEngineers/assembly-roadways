@@ -5,11 +5,13 @@ import java.util.ArrayList;
 import java.util.List;
 import org.assemblyengine.studio.api.Controls.Coordinate;
 import org.assemblyengine.studio.api.SiteFiles;
+import org.jspecify.annotations.Nullable;
 
 /// Recover the roads' outgoing arms from the AERJ core and the AERD walks. The Engine checks the
 /// complete solutions. Use this prefix only for display, never to decide whether a meeting fits.
 record JunctionArms(Coordinate center, long radius) {
-  static JunctionArms core(byte[] bytes, String name, List<String> roads, boolean removed) {
+  static @Nullable JunctionArms core(
+      byte[] bytes, String name, List<String> roads, boolean removed) {
     var data = RoadDetail.payload(bytes);
     RoadDetail.checkChecksum(data);
     int magic = data.getInt();

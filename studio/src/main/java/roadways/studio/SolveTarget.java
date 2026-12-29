@@ -1,6 +1,7 @@
 package roadways.studio;
 
 import org.assemblyengine.studio.api.Workspace.SolveState;
+import org.jspecify.annotations.Nullable;
 
 /// The identity and accepted solution of the element targeted by a Studio solve.
 interface SolveTarget {
@@ -12,7 +13,7 @@ interface SolveTarget {
 
   String text();
 
-  SolveState state();
+  @Nullable SolveState state();
 
-  String fingerprint();
+  @Nullable String fingerprint();
 }

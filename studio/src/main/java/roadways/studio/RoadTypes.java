@@ -12,6 +12,7 @@ import java.util.TreeSet;
 import java.util.regex.Pattern;
 import org.assemblyengine.studio.api.Contributions;
 import org.assemblyengine.studio.api.SiteFiles;
+import org.jspecify.annotations.Nullable;
 
 /// Roads and type choices in the effective design and locked libraries.
 final class RoadTypes implements Contributions.ElementPictures {
@@ -227,7 +228,7 @@ final class RoadTypes implements Contributions.ElementPictures {
     return clearance;
   }
 
-  Source writtenRoad(String name) {
+  @Nullable Source writtenRoad(String name) {
     var source = targets.get(name);
     return source != null && source.block().kind().equals("road") && !ambiguous.contains(name)
         ? source
@@ -262,7 +263,7 @@ final class RoadTypes implements Contributions.ElementPictures {
     return roads.keySet().stream().filter(name -> !ambiguous.contains(name)).toList();
   }
 
-  RoadLine line(String name) {
+  @Nullable RoadLine line(String name) {
     return ambiguous.contains(name) ? null : roads.get(name);
   }
 
@@ -270,12 +271,12 @@ final class RoadTypes implements Contributions.ElementPictures {
     return junctions.keySet().stream().filter(name -> !ambiguous.contains(name)).toList();
   }
 
-  Source junctionType(String name) {
+  @Nullable Source junctionType(String name) {
     return junctions.get(name);
   }
 
   /// Reject an ambiguous or locked target before preparing a change to its whole document.
-  Source editable(SolveTarget target) {
+  @Nullable Source editable(SolveTarget target) {
     var source = targets.get(target.name());
     if (source == null
         || source.shipped()
@@ -302,7 +303,7 @@ final class RoadTypes implements Contributions.ElementPictures {
     return List.copyOf(sources.keySet());
   }
 
-  Source source(String name) {
+  @Nullable Source source(String name) {
     return sources.get(name);
   }
 

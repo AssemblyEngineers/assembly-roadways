@@ -6,6 +6,7 @@ import java.awt.Graphics;
 import java.awt.GridLayout;
 import java.awt.event.ItemEvent;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import javax.swing.ButtonGroup;
 import javax.swing.Icon;
@@ -16,6 +17,7 @@ import javax.swing.SwingConstants;
 import org.assemblyengine.studio.api.Contributions.Picture;
 import org.assemblyengine.studio.api.StudioContext;
 import org.assemblyengine.studio.api.Tokens;
+import org.jspecify.annotations.Nullable;
 
 /// Select a junction type with the same drawing that appears in the host's element picker.
 final class JunctionChoices {
@@ -24,7 +26,7 @@ final class JunctionChoices {
   private final ButtonGroup group = new ButtonGroup();
   private final JScrollPane pane;
 
-  JunctionChoices(StudioContext context, RoadTypes types, String current) {
+  JunctionChoices(StudioContext context, RoadTypes types, @Nullable String current) {
     this.types = types;
     var tokens = context.tokens();
     int gap = tokens.size("space-4");
@@ -62,7 +64,7 @@ final class JunctionChoices {
     return pane;
   }
 
-  String choice() {
+  @Nullable String choice() {
     var selection = group.getSelection();
     return selection == null ? null : selection.getActionCommand();
   }
@@ -73,7 +75,7 @@ final class JunctionChoices {
     if (name == null) return Optional.of("Choose a junction type.");
     if (types.picture(name).isEmpty())
       return Optional.of("Check this junction type in the design.");
-    var ring = types.junctionType(name).block().fields().get("ring");
+    var ring = Objects.requireNonNull(types.junctionType(name)).block().fields().get("ring");
     if (roads < 2 && ring != null && !ring.items().isEmpty()) {
       return Optional.of("A ring needs more than one road. Add a road or choose another type.");
     }

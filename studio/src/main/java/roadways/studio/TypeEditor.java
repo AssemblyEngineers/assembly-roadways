@@ -3,6 +3,7 @@ package roadways.studio;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.util.List;
+import java.util.Objects;
 import javax.swing.DefaultComboBoxModel;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -13,13 +14,14 @@ import javax.swing.JTextField;
 import org.assemblyengine.studio.api.ProposedEdits;
 import org.assemblyengine.studio.api.StudioContext;
 import org.assemblyengine.studio.api.Tokens;
+import org.jspecify.annotations.Nullable;
 
 /// Opens the selected type inline. Changes go through Studio's guarded review. A locked source
 /// stays read-only, with a local copy and a change to this road offered in one review.
 @SuppressWarnings("serial")
 final class TypeEditor extends JPanel {
   private RoadSelection road;
-  private String suggestedName;
+  private @Nullable String suggestedName;
   private boolean conflict;
   private final Tokens tokens;
   private final JTextArea source = new JTextArea(9, 16);
@@ -29,14 +31,14 @@ final class TypeEditor extends JPanel {
   private final JComboBox<String> choices = new JComboBox<>();
   private final JButton use = new JButton("Use type");
   private final JButton review;
-  private RoadTypes types;
+  private @Nullable RoadTypes types;
   private List<String> names = List.of();
 
   TypeEditor(StudioContext context, RoadSelection road, RoadTypes types, Runnable close) {
     super(new BorderLayout());
     this.road = road;
     edits = context.proposedEdits();
-    var type = road.type();
+    var type = type();
     tokens = context.tokens();
     setOpaque(false);
     add(chooser(), BorderLayout.NORTH);
@@ -78,6 +80,11 @@ final class TypeEditor extends JPanel {
     add(controls, BorderLayout.SOUTH);
     updateTypes(types);
     refreshTheme();
+  }
+
+  /// The editor only opens for a known type and rebases only on the same type.
+  private RoadTypes.Source type() {
+    return Objects.requireNonNull(road.type());
   }
 
   /// The editor survives theme switches. Refresh its styling in place to preserve the draft.
@@ -123,18 +130,18 @@ final class TypeEditor extends JPanel {
     return types != null
         && choices.getSelectedItem() instanceof String selected
         && types.source(selected) != null
-        && !road.type().block().name().equals(selected);
+        && !type().block().name().equals(selected);
   }
 
   /// Rebase against the latest whole files only when the edited block is still the same. A conflict
   /// keeps the draft available for copying and blocks all proposals until the original target
   /// returns or the builder explicitly closes the editor.
-  boolean rebase(RoadSelection selected, RoadTypes catalog) {
-    if (sameTarget(selected)) {
+  boolean rebase(@Nullable RoadSelection selected, RoadTypes catalog) {
+    if (selected != null && sameTarget(selected)) {
       road = selected;
       if (conflict) {
         message.setText(
-            road.type().shipped()
+            type().shipped()
                 ? "Locked library. Copy this type under a new name for " + road.name() + "."
                 : "Changes affect every road that uses this type.");
       }
@@ -151,9 +158,8 @@ final class TypeEditor extends JPanel {
   }
 
   private boolean sameTarget(RoadSelection selected) {
-    if (selected == null || selected.type() == null || !selected.name().equals(road.name()))
-      return false;
-    var previous = road.type();
+    if (selected.type() == null || !selected.name().equals(road.name())) return false;
+    var previous = type();
     var current = selected.type();
     return current.shipped() == previous.shipped()
         && current.file().equals(previous.file())
@@ -162,29 +168,29 @@ final class TypeEditor extends JPanel {
   }
 
   private boolean hasDraft() {
-    return road.type().shipped()
-        ? !suggestedName.equals(name.getText())
-        : !road.type().block().source().equals(source.getText());
+    return type().shipped()
+        ? !Objects.requireNonNull(suggestedName).equals(name.getText())
+        : !type().block().source().equals(source.getText());
   }
 
   /// The host can refresh the design as soon as a proposed edit is applied.
-  private boolean applied(RoadSelection selected) {
+  private boolean applied(@Nullable RoadSelection selected) {
     if (selected == null || selected.type() == null || !selected.name().equals(road.name()))
       return false;
     var current = selected.type();
     if (current.shipped()) return false;
-    if (road.type().shipped()) {
+    if (type().shipped()) {
       String copy = name.getText().strip();
       return current.block().name().equals(copy)
-          && current.block().source().equals(copyBlock(road.type().block(), copy));
+          && current.block().source().equals(copyBlock(type().block(), copy));
     }
-    return current.file().equals(road.type().file())
-        && current.block().name().equals(road.type().block().name())
+    return current.file().equals(type().file())
+        && current.block().name().equals(type().block().name())
         && current.block().source().equals(source.getText().strip());
   }
 
   /// During a refresh keep the draft, but hold review until the new catalog is available.
-  void updateTypes(RoadTypes types) {
+  void updateTypes(@Nullable RoadTypes types) {
     this.types = types;
     choices.setEnabled(types != null);
     review.setEnabled(types != null);
@@ -195,23 +201,24 @@ final class TypeEditor extends JPanel {
         names = updated;
         choices.setModel(new DefaultComboBoxModel<>(names.toArray(String[]::new)));
         choices.setSelectedItem(
-            selected != null && names.contains(selected) ? selected : road.type().block().name());
+            selected != null && names.contains(selected) ? selected : type().block().name());
       }
     }
     use.setEnabled(canAssign());
   }
 
   void focus() {
-    var field = road.type().shipped() ? name : source;
+    var field = type().shipped() ? name : source;
     field.scrollRectToVisible(field.getVisibleRect());
     field.requestFocusInWindow();
   }
 
   private void review() {
     if (types == null) return;
-    if (road.type().shipped()) {
+    var type = type();
+    if (type.shipped()) {
       String copy = name.getText().strip();
-      if (!copy.matches("[a-z][a-z0-9_]*") || copy.equals(road.type().block().name())) {
+      if (!copy.matches("[a-z][a-z0-9_]*") || copy.equals(type.block().name())) {
         message.setText(
             "Choose a new name starting with a lowercase letter. Use lowercase letters, digits and underscores.");
         return;
@@ -225,7 +232,6 @@ final class TypeEditor extends JPanel {
     }
     String text = source.getText();
     var blocks = Design.blocks(text);
-    var type = road.type();
     if (blocks.size() != 1
         || !blocks.getFirst().kind().equals("road_type")
         || !blocks.getFirst().name().equals(type.block().name())
@@ -249,7 +255,7 @@ final class TypeEditor extends JPanel {
 
   /// Guard the entire road file, including unsaved changes. Keep comments and strings untouched.
   private static ProposedEdits.Replace reassign(RoadSelection road, String name) {
-    var reference = road.reference();
+    var reference = Objects.requireNonNull(road.reference());
     String old = road.text();
     String next = old.substring(0, reference.start()) + name + old.substring(reference.end());
     return new ProposedEdits.Replace(road.file(), old, next);
@@ -257,7 +263,7 @@ final class TypeEditor extends JPanel {
 
   static ProposedEdits.Proposal copy(RoadSelection road, String name) {
     var replacement = reassign(road, name);
-    var block = road.type().block();
+    var block = Objects.requireNonNull(road.type()).block();
     String copy = copyBlock(block, name);
     String text = replacement.text().stripTrailing() + "\n\n" + copy + "\n";
     return new ProposedEdits.Proposal(

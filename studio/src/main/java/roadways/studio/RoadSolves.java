@@ -3,12 +3,14 @@ package roadways.studio;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import javax.swing.SwingUtilities;
 import org.assemblyengine.studio.api.Background;
 import org.assemblyengine.studio.api.Contributions.SolveStanding;
 import org.assemblyengine.studio.api.Jobs;
 import org.assemblyengine.studio.api.Registration;
 import org.assemblyengine.studio.api.Workspace.SolveState;
+import org.jspecify.annotations.Nullable;
 
 /// One Roadways solve at a time. The host owns the preview and review. Keep its data handle alive
 /// through the decision. Studio reports whether each retained stop still applies.
@@ -17,7 +19,7 @@ final class RoadSolves implements Registration {
 
   /// A missing member state means Studio has yet to report it. Only an explicit ABSENT observation
   /// establishes that an incoming file is new.
-  private record SavedVersion(SolveState state, String fingerprint) {
+  private record SavedVersion(@Nullable SolveState state, @Nullable String fingerprint) {
     static SavedVersion of(SolveTarget road) {
       return new SavedVersion(road.state(), road.fingerprint());
     }
@@ -36,10 +38,10 @@ final class RoadSolves implements Registration {
   private final Runnable changed;
   private final Map<Jobs.OwnedJob, String> pending = new LinkedHashMap<>();
   private final Map<String, List<Jobs.Stop>> stops = new LinkedHashMap<>();
-  private Jobs.OwnedJob active;
-  private String target;
+  private Jobs.@Nullable OwnedJob active;
+  private @Nullable String target;
   private final Map<String, Failure> failures = new LinkedHashMap<>();
-  private SavedVersion previous;
+  private @Nullable SavedVersion previous;
 
   RoadSolves(Jobs jobs, Background background, Runnable changed) {
     this.background = background;
@@ -73,7 +75,7 @@ final class RoadSolves implements Registration {
 
   /// The result belongs to the original target even if the builder selected another road.
   private void finish(Jobs.OwnedJob job, Jobs.Update update) {
-    String name = pending.get(job);
+    String name = Objects.requireNonNull(pending.get(job));
     active = null;
     var report = update.report();
     if (update.state().equals("stopped")) {
@@ -82,7 +84,7 @@ final class RoadSolves implements Registration {
       if (jobs.latestStop(name).orElse(null) == Jobs.StopAge.CURRENT) failures.remove(name);
     }
     if (update.state().equals("failed") || update.state().equals("legacy-store")) {
-      failures.put(name, new Failure(update.message(), previous));
+      failures.put(name, new Failure(update.message(), Objects.requireNonNull(previous)));
     }
     var data = job.proposedData();
     if (data.isPresent() && data.get().pending()) {
@@ -117,7 +119,7 @@ final class RoadSolves implements Registration {
   /// The decision and background read can arrive in either order on the event thread.
   private final class PendingReport {
     private final String name;
-    private Summary summary;
+    private @Nullable Summary summary;
     private boolean accepted;
 
     PendingReport(String name) {
@@ -135,12 +137,12 @@ final class RoadSolves implements Registration {
     }
 
     private void publish() {
-      reports.put(name, summary);
+      reports.put(name, Objects.requireNonNull(summary));
       changed.run();
     }
   }
 
-  String summary(RoadSelection road) {
+  @Nullable String summary(RoadSelection road) {
     var report = reports.get(road.name());
     if (report == null || road.state() != SolveState.CURRENT || road.saved() == null) return null;
     return report.fingerprint().equals(road.saved().fingerprint()) ? report.text() : null;
@@ -164,22 +166,24 @@ final class RoadSolves implements Registration {
 
   /// Batch solves expose no job handle. A different accepted current envelope supersedes the
   /// failure. The old solution can still be current after a failed retry or a cancelled preview.
-  void observed(SolveTarget road) {
+  void observed(@Nullable SolveTarget road) {
     if (road == null) return;
     var version = SavedVersion.of(road);
     if (!version.known()) return;
-    if (active != null && road.name().equals(target) && !previous.known()) previous = version;
+    if (active != null && road.name().equals(target) && !Objects.requireNonNull(previous).known())
+      previous = version;
     var failure = failures.get(road.name());
     if (failure == null) return;
     if (!failure.previous().known()) {
       failures.put(road.name(), new Failure(failure.message(), version));
     } else if (road.state() == SolveState.CURRENT
+        && version.fingerprint() != null
         && !version.fingerprint().equals(failure.previous().fingerprint())) {
       failures.remove(road.name());
     }
   }
 
-  String failure(String name) {
+  @Nullable String failure(String name) {
     if (active != null && name.equals(target)) return null;
     var failure = failures.get(name);
     return failure == null ? null : failure.message();

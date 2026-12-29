@@ -5,6 +5,7 @@ import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -47,14 +48,14 @@ final class GridQuestion {
     number("Spacing along Z", "spacing_z", values, "blocks", false);
 
     note("Enter site or library type names. Use odd widths.");
-    local = text("Road type", values.get("type"));
+    local = text("Road type", Objects.requireNonNull(values.get("type")));
     number("Road width", "width", values, "blocks", true);
     note("Count from 1 each way. Set 3 for main streets at 3, 6, 9 and so on.");
     number("Main street every", "main_every", values, "roads", false);
-    main = text("Main street type", values.get("main_type"));
+    main = text("Main street type", Objects.requireNonNull(values.get("main_type")));
     number("Main street width", "main_width", values, "blocks", true);
 
-    prefix = text("Name prefix", values.get("prefix"));
+    prefix = text("Name prefix", Objects.requireNonNull(values.get("prefix")));
     path = text("Design file", last.path());
   }
 

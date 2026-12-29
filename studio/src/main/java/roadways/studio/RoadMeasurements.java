@@ -3,6 +3,7 @@ package roadways.studio;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /// Measures the accepted walk when the Engine says it matches the written road. A step is not a
@@ -17,7 +18,7 @@ record RoadMeasurements(String curve, String grade) {
   static Optional<RoadMeasurements> of(Map<String, Design.Value> fields, RoadDetail detail) {
     try {
       var corners = new ArrayList<Corner>();
-      for (var point : fields.get("line").items()) {
+      for (var point : Objects.requireNonNull(fields.get("line")).items()) {
         var axes = point.items();
         if (axes.size() != 3) return Optional.empty();
         corners.add(new Corner(axis(axes.get(0)), axis(axes.get(1)), axis(axes.get(2))));

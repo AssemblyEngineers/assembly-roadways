@@ -10,6 +10,7 @@ import java.util.Optional;
 import org.assemblyengine.studio.api.SiteFiles;
 import org.assemblyengine.studio.api.Workspace;
 import org.assemblyengine.studio.api.Workspace.SolveState;
+import org.jspecify.annotations.Nullable;
 import roadways.studio.RoadDetail.Station;
 
 /// An Inspector snapshot of one road, with the type and saved observations read off the EDT.
@@ -17,11 +18,11 @@ record RoadSelection(
     String name,
     String file,
     String text,
-    Design.Value reference,
-    RoadTypes.Source type,
+    Design.@Nullable Value reference,
+    RoadTypes.@Nullable Source type,
     Surface surface,
-    SolveState state,
-    Saved saved)
+    @Nullable SolveState state,
+    @Nullable Saved saved)
     implements SolveTarget {
   @Override
   public String kind() {
@@ -29,14 +30,18 @@ record RoadSelection(
   }
 
   @Override
-  public String fingerprint() {
+  public @Nullable String fingerprint() {
     return saved == null ? null : saved.fingerprint();
   }
 
   /// Only display-ready values cross to the Inspector. Keep a usable type reference when a
   /// different field is malformed so that the builder can still open and repair the type.
   record Surface(
-      String name, String width, Optional<CrossSection> section, String limits, String warning) {}
+      String name,
+      String width,
+      Optional<CrossSection> section,
+      @Nullable String limits,
+      @Nullable String warning) {}
 
   record Stretch(int first, int last, Station start, int low, int high) {
     String description() {
@@ -56,7 +61,7 @@ record RoadSelection(
       String fingerprint) {}
 
   /// Only a road block of the selected name in the selected file can supply this section.
-  static RoadSelection read(SiteFiles files, Workspace.Element element, RoadTypes types)
+  static @Nullable RoadSelection read(SiteFiles files, Workspace.Element element, RoadTypes types)
       throws Exception {
     String file = element.file().orElseThrow();
     String text = files.readDesignText(file);
@@ -82,8 +87,8 @@ record RoadSelection(
     return null;
   }
 
-  private static Saved readSaved(
-      SiteFiles files, String name, Map<String, Design.Value> fields, SolveState state)
+  private static @Nullable Saved readSaved(
+      SiteFiles files, String name, Map<String, Design.Value> fields, @Nullable SolveState state)
       throws Exception {
     if (state != SolveState.CURRENT && state != SolveState.STALE) return null;
     var bytes = files.readBytes("data/solved/" + name + ".detail", RoadDetail.MAX_FILE);
@@ -139,7 +144,8 @@ record RoadSelection(
     }
   }
 
-  private static Surface surface(Map<String, Design.Value> fields, RoadTypes.Source type) {
+  private static Surface surface(
+      Map<String, Design.Value> fields, RoadTypes.@Nullable Source type) {
     String name = type == null ? scalar(fields, "type", "Choose a road type") : type.block().name();
     String width = scalar(fields, "width", "?");
     if (type == null) {

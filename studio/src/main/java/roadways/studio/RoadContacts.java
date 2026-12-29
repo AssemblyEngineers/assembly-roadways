@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import org.assemblyengine.studio.api.Controls.Coordinate;
+import org.jspecify.annotations.Nullable;
 
 /// Check where written, level, axis-aligned decks share or touch columns. Work in runs of columns
 /// so a wide or long road never requires a per-block allocation. The worker still decides the
@@ -47,8 +48,8 @@ final class RoadContacts {
   }
 
   /// Only exact level runs give the full rectangle, including its terminal columns.
-  private static Deck straight(RoadLine line) throws InterruptedException {
-    if (line.width() == 0 || line.rounded()) return null;
+  private static @Nullable Deck straight(@Nullable RoadLine line) throws InterruptedException {
+    if (line == null || line.width() == 0 || line.rounded()) return null;
     var runs = decks(List.of(line));
     return runs.size() == 1 && runs.getFirst().exact ? runs.getFirst() : null;
   }
@@ -86,12 +87,15 @@ final class RoadContacts {
   /// also depend on that plan's limits.
   private static long rise(String name, RoadTypes types) {
     try {
-      var fields = types.writtenRoad(name).block().fields();
+      var road = types.writtenRoad(name);
+      var line = types.line(name);
+      if (road == null || line == null) return -1;
+      var fields = road.block().fields();
       if (fields.containsKey("follows")) return -1;
       String reference = Design.scalar(fields, "type", "");
       var type = types.source(reference);
       if (type == null || types.ambiguous(reference)) return -1;
-      return CrossSection.of(type.block(), types.line(name).width())
+      return CrossSection.of(type.block(), line.width())
           .map(section ->
               section.strips().stream().mapToLong(CrossSection.Strip::rise).max().orElse(-1))
           .orElse(-1L);
@@ -211,7 +215,7 @@ final class RoadContacts {
     for (var contact : group) {
       if (contact.first.horizontal == contact.second.horizontal) {
         var point = contact.seam();
-        if (point == null || seam != null && !seam.seam().equals(point)) return Optional.empty();
+        if (point == null || seam != null && !point.equals(seam.seam())) return Optional.empty();
         seam = contact;
       } else {
         transverse.add(contact);
@@ -342,7 +346,7 @@ final class RoadContacts {
 
     /// Only collinear ends sharing a single station or adjacent stations give one seam. Choose the
     /// smaller station in plan, independently of road order and the direction of travel.
-    Coordinate seam() {
+    @Nullable Coordinate seam() {
       boolean horizontal = first.horizontal;
       var a = horizontal ? first.x : first.z;
       var b = horizontal ? second.x : second.z;

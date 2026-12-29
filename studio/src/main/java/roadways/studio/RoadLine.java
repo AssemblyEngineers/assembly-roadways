@@ -6,6 +6,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import org.assemblyengine.studio.api.Controls.Coordinate;
+import org.jspecify.annotations.Nullable;
 
 /// Written center lines for suggesting a place. A suggestion is a starting point for the worker's
 /// meeting search. The worker also considers widths, radii and shared or neighboring columns.
@@ -37,7 +38,7 @@ record RoadLine(String name, List<Coordinate> points, long width, boolean rounde
   }
 
   /// An incomplete draft still has a usable center line, but its deck has no known width.
-  private static long width(Design.Value value) {
+  private static long width(Design.@Nullable Value value) {
     if (value == null) return 0;
     try {
       long blocks = Long.parseLong(value.scalar());
@@ -158,7 +159,7 @@ record RoadLine(String name, List<Coordinate> points, long width, boolean rounde
           && Math.max(other.start.y(), other.end.y()) >= Math.min(line.start.y(), line.end.y());
     }
 
-    Span clip(Segment other) {
+    @Nullable Span clip(Segment other) {
       long start = line.axis(other.start);
       long end = line.axis(other.end);
       long first = Math.max(low, Math.min(start, end));
@@ -219,7 +220,7 @@ record RoadLine(String name, List<Coordinate> points, long width, boolean rounde
       return height(distance.abs(), length.abs()) == point.y;
     }
 
-    Meeting crossing(Segment other) {
+    @Nullable Meeting crossing(Segment other) {
       long determinant = dx() * other.dz() - dz() * other.dx();
       if (determinant == 0) return null;
       long direction = Long.signum(determinant);

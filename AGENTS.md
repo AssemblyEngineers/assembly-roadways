@@ -28,6 +28,11 @@ Use Java 25 and keep the three parts in separate Gradle projects. The engine see
 API and the required engine exports. Authoring also sees the authoring API, the local engine
 part and the exported authoring packages. Studio main code sees only the Studio API.
 
+Main source uses NullAway. Values are non-null by default. Mark values that can be null with
+JSpecify's `@Nullable`. Do not use `@NotNull` or `@NonNull`. Keep runtime checks at public API
+boundaries. Prefer fixing the code to suppressing a warning. Give the reason beside any necessary
+suppression and keep its scope as small as possible.
+
 Use explicit imports, descriptive domain names and one declaration or statement per line.
 Separate method phases with blank lines. Keep parsing, validation and state changes distinct.
 Use `///` comments for types, public methods and nontrivial methods. Overrides can inherit

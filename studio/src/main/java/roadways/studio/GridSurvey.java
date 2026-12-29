@@ -8,6 +8,7 @@ import org.assemblyengine.studio.api.Contributions;
 import org.assemblyengine.studio.api.Jobs;
 import org.assemblyengine.studio.api.Registration;
 import org.assemblyengine.studio.api.StudioContext;
+import org.jspecify.annotations.Nullable;
 
 /// Own the survey through Studio's decision. The last confirmed request belongs to this site
 /// session, including when the builder cancels the drawing or rejects the proposal.
@@ -16,7 +17,7 @@ final class GridSurvey implements Registration {
   private final Supplier<RoadTypes> types;
   private final Supplier<Optional<String>> unavailable;
   private Registration question = () -> {};
-  private Jobs.OwnedJob active;
+  private Jobs.@Nullable OwnedJob active;
   private boolean closed;
   private Jobs.SurveyRequest last =
       new Jobs.SurveyRequest(

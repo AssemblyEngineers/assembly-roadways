@@ -1,10 +1,12 @@
 package roadways.studio;
 
 import java.util.List;
+import java.util.Objects;
 import org.assemblyengine.studio.api.Controls.Coordinate;
 import org.assemblyengine.studio.api.SiteFiles;
 import org.assemblyengine.studio.api.Workspace;
 import org.assemblyengine.studio.api.Workspace.SolveState;
+import org.jspecify.annotations.Nullable;
 
 /// A selected junction, with arms observed from the accepted walks or a labeled design preview.
 record JunctionSelection(
@@ -13,9 +15,9 @@ record JunctionSelection(
     String text,
     String type,
     List<String> roads,
-    Coordinate at,
-    SolveState state,
-    String fingerprint,
+    @Nullable Coordinate at,
+    @Nullable SolveState state,
+    @Nullable String fingerprint,
     List<String> arms,
     boolean preview,
     boolean removed)
@@ -25,8 +27,8 @@ record JunctionSelection(
     return "junction";
   }
 
-  static JunctionSelection read(SiteFiles files, Workspace.Element element, RoadTypes types)
-      throws Exception {
+  static @Nullable JunctionSelection read(
+      SiteFiles files, Workspace.Element element, RoadTypes types) throws Exception {
     String file = element.file().orElseThrow();
     String text = files.readDesignText(file);
     for (var block : Design.blocks(text)) {
@@ -47,7 +49,10 @@ record JunctionSelection(
       throws InterruptedException {
     var fields = block.fields();
     String type = Design.scalar(fields, "type", "Choose a junction type");
-    var roads = fields.get("roads").items().stream().map(Design.Value::scalar).toList();
+    var roads =
+        Objects.requireNonNull(fields.get("roads")).items().stream()
+            .map(Design.Value::scalar)
+            .toList();
     var at = meetingPoint(fields.get("at"));
     boolean removed = Design.scalar(fields, "remove", "no").equals("yes");
     var state = element.solved().get("solved");
@@ -73,13 +78,13 @@ record JunctionSelection(
       }
     }
     preview = preview && at != null;
-    if (preview) arms = JunctionArms.preview(types, roads, at);
+    if (preview) arms = JunctionArms.preview(types, roads, Objects.requireNonNull(at));
     return new JunctionSelection(
         block.name(), file, text, type, roads, at, state, fingerprint, arms, preview, removed);
   }
 
   /// Keep the selected junction available for a solve and its findings during a coordinate repair.
-  private static Coordinate meetingPoint(Design.Value value) {
+  private static @Nullable Coordinate meetingPoint(Design.@Nullable Value value) {
     if (value == null) return null;
     try {
       return RoadLine.point(value);

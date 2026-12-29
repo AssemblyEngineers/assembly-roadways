@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import org.assemblyengine.studio.api.Contributions.Picture;
 import org.assemblyengine.studio.api.Contributions.Picture.Point;
@@ -29,7 +30,7 @@ record CrossSection(List<Strip> strips, List<Double> markings, long width) {
   static Optional<CrossSection> of(Design.Block type, long width) {
     try {
       var fields = type.fields();
-      var strips = readStrips(fields.get("strips").items(), width);
+      var strips = readStrips(Objects.requireNonNull(fields.get("strips")).items(), width);
       long total = strips.stream().mapToLong(Strip::width).sum();
       return Optional.of(new CrossSection(strips, markings(fields, strips), total));
     } catch (IllegalArgumentException | ArithmeticException | NullPointerException invalid) {
@@ -45,7 +46,7 @@ record CrossSection(List<Strip> strips, List<Double> markings, long width) {
     int flexible = -1;
     for (var row : rows) {
       var values = row.fields();
-      String name = values.get("name").scalar();
+      String name = Objects.requireNonNull(values.get("name")).scalar();
       if (!names.add(name)) throw new IllegalArgumentException("Duplicate strip name.");
       long size = Long.parseLong(Design.scalar(values, "width", "0"));
       long rise = Long.parseLong(Design.scalar(values, "up", "0"));
@@ -55,7 +56,12 @@ record CrossSection(List<Strip> strips, List<Double> markings, long width) {
       if (size == 0) flexible = result.size();
       fixed = Math.addExact(fixed, size);
       var strip =
-          new Strip(name, values.get("use").scalar(), size, rise, values.get("paint").scalar());
+          new Strip(
+              name,
+              Objects.requireNonNull(values.get("use")).scalar(),
+              size,
+              rise,
+              Objects.requireNonNull(values.get("paint")).scalar());
       strip.color();
       result.add(strip);
     }
@@ -98,8 +104,8 @@ record CrossSection(List<Strip> strips, List<Double> markings, long width) {
     var marks = new ArrayList<Double>();
     for (var row : lines.items()) {
       var values = row.fields();
-      String strip = values.get("on_strip").scalar();
-      String[] fraction = values.get("at").scalar().split("/", -1);
+      String strip = Objects.requireNonNull(values.get("on_strip")).scalar();
+      String[] fraction = Objects.requireNonNull(values.get("at")).scalar().split("/", -1);
       if (fraction.length > 2) throw new IllegalArgumentException("Invalid marking.");
       var numerator = new BigDecimal(fraction[0]);
       var denominator = fraction.length == 2 ? new BigDecimal(fraction[1]) : BigDecimal.ONE;
@@ -110,10 +116,10 @@ record CrossSection(List<Strip> strips, List<Double> markings, long width) {
       }
       long column =
           numerator
-              .multiply(BigDecimal.valueOf(widths.get(strip) - 1))
+              .multiply(BigDecimal.valueOf(Objects.requireNonNull(widths.get(strip)) - 1))
               .divide(denominator, 0, RoundingMode.HALF_UP)
               .longValueExact();
-      marks.add(offsets.get(strip) + column + 0.5);
+      marks.add(Objects.requireNonNull(offsets.get(strip)) + column + 0.5);
     }
     return List.copyOf(marks);
   }

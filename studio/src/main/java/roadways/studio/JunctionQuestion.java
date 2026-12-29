@@ -14,6 +14,7 @@ import org.assemblyengine.studio.api.ProposedEdits;
 import org.assemblyengine.studio.api.Registration;
 import org.assemblyengine.studio.api.StudioContext;
 import org.assemblyengine.studio.api.Workspace;
+import org.jspecify.annotations.Nullable;
 
 /// A draft for a new junction. Only the Studio question's confirmation can submit the review.
 final class JunctionQuestion implements Registration {
@@ -27,7 +28,7 @@ final class JunctionQuestion implements Registration {
   private final Controls.TextField name;
   private final JunctionChoices choices;
   private final boolean[] supplied = new boolean[3];
-  private Registration search;
+  private @Nullable Registration search;
   private boolean finding;
   private boolean closed;
 

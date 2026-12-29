@@ -7,6 +7,7 @@ import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.geom.Path2D;
 import java.util.List;
+import java.util.Objects;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
@@ -21,6 +22,7 @@ import org.assemblyengine.studio.api.StudioContext;
 import org.assemblyengine.studio.api.Tokens;
 import org.assemblyengine.studio.api.Workspace;
 import org.assemblyengine.studio.api.Workspace.SolveState;
+import org.jspecify.annotations.Nullable;
 
 /// A compact cross section, the effective limits, measurements and the reasons for each stretch.
 @SuppressWarnings("serial")
@@ -29,13 +31,13 @@ final class RoadInspector extends JPanel {
   private final StudioContext context;
   private final Tokens tokens;
   private final RoadSolves solves;
-  private RoadSelection road;
-  private JunctionSelection junction;
-  private RoadTypes types;
-  private TypeEditor editor;
+  private @Nullable RoadSelection road;
+  private @Nullable JunctionSelection junction;
+  private @Nullable RoadTypes types;
+  private @Nullable TypeEditor editor;
   private int page;
-  private String notice;
-  private String finished;
+  private @Nullable String notice;
+  private @Nullable String finished;
 
   RoadInspector(StudioContext context, RoadSolves solves) {
     this.context = context;
@@ -46,7 +48,7 @@ final class RoadInspector extends JPanel {
     setVisible(false);
   }
 
-  void showRoad(RoadSelection selected, RoadTypes types) {
+  void showRoad(@Nullable RoadSelection selected, RoadTypes types) {
     junction = null;
     if (road == null || selected == null || !road.name().equals(selected.name())) {
       page = 0;
@@ -86,7 +88,8 @@ final class RoadInspector extends JPanel {
   }
 
   void openType(RoadTypes types) {
-    if (editor == null) editor = new TypeEditor(context, road, types, this::closeType);
+    if (editor == null)
+      editor = new TypeEditor(context, Objects.requireNonNull(road), types, this::closeType);
     refresh();
     editor.focus();
   }
@@ -101,7 +104,7 @@ final class RoadInspector extends JPanel {
     refresh();
   }
 
-  void finished(String text) {
+  void finished(@Nullable String text) {
     finished = text;
     refresh();
   }
@@ -110,21 +113,21 @@ final class RoadInspector extends JPanel {
     removeAll();
     setVisible(road != null || junction != null || finished != null);
     if (finished != null) line(finished, "text-primary");
-    if (junction != null) showMeeting();
+    if (junction != null) showMeeting(junction, Objects.requireNonNull(types));
     if (road != null) {
-      surface();
+      surface(road);
       if (editor != null) {
         editor.refreshTheme();
         addRow(editor);
       }
-      outcome();
+      outcome(road);
       if (notice != null) line(notice, "warning-text");
     }
     revalidate();
     repaint();
   }
 
-  private void showMeeting() {
+  private void showMeeting(JunctionSelection junction, RoadTypes types) {
     line("Junction · " + junction.type(), "text-primary");
     types.picture(junction.type()).ifPresent(art -> addRow(new Diagram(art, tokens)));
     var at = junction.at();
@@ -164,7 +167,7 @@ final class RoadInspector extends JPanel {
     if (last < arms.size()) button("Next arms", () -> changePage(1));
   }
 
-  private void surface() {
+  private void surface(RoadSelection road) {
     var surface = road.surface();
     line(surface.name() + " · " + surface.width() + " blocks wide", "text-primary");
     surface.section().ifPresent(this::picture);
@@ -194,20 +197,20 @@ final class RoadInspector extends JPanel {
     return !stops.isEmpty() || failure != null;
   }
 
-  private void outcome() {
+  private void outcome(RoadSelection road) {
     boolean reported = reports(road.name());
     if (road.state() == SolveState.INVALID) {
       line(
           "The saved road is damaged or unreadable. Solve again or restore its matching solution and ground record.",
           "warning-text");
     } else if (road.saved() != null) {
-      saved(road.saved());
+      saved(road, road.saved());
     } else if (!reported) {
       line(solves.standing(road).label(), "text-secondary");
     }
   }
 
-  private void saved(RoadSelection.Saved saved) {
+  private void saved(RoadSelection road, RoadSelection.Saved saved) {
     if (road.state() == SolveState.STALE) {
       line("Last solve, before your changes", "warning-text");
     }
