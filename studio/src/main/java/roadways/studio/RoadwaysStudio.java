@@ -24,6 +24,7 @@ public final class RoadwaysStudio implements StudioModule {
   private RoadInspector inspector;
   private RoadTypes types = new RoadTypes();
   private RoadSelection road;
+  private RoadFinish finish;
   private JunctionSelection junction;
   private Registration question = () -> {};
   private Registration findings = () -> {};
@@ -49,7 +50,7 @@ public final class RoadwaysStudio implements StudioModule {
       registrations.push(context.tokens().listen(inspector::refresh));
       registrations.push(context.checkpointStore("data/stores/roadways"));
       registerActions();
-      registrations.push(context.selection().listen(this::read));
+      registrations.push(context.selection().listen(this::selectionChanged));
       registrations.push(context.siteFiles().listenDesignChanges(this::designChanged));
       designChanged();
     } catch (RuntimeException | Error failure) {
@@ -59,17 +60,19 @@ public final class RoadwaysStudio implements StudioModule {
   }
 
   private void registerActions() {
-    registrations.push(
+    var tool =
         context.tool(
             new Viewport.Tool(
                 "road",
                 "Road",
-                "Place or type corners in order. Finish the line, then set its road type and width in the Inspector.",
+                "Place or type corners in order. After Finish, check the heights and contacts and set the road type and width in the Inspector.",
                 "smooth",
                 "road",
                 "road",
                 Optional::empty,
-                true)));
+                true));
+    registrations.push(tool);
+    registrations.push(tool.listenFinished(this::finished));
     action(
         "junction",
         "Junction",
@@ -309,35 +312,62 @@ public final class RoadwaysStudio implements StudioModule {
     kit().ifPresent(name -> context.runHostAction("kit.open", name));
   }
 
+  /// Finish delivers the edited buffer even when no design notification has arrived. Rescan
+  /// effective files so old peers, including the road's previous line, cannot supply the result.
+  private void finished(Viewport.Finished event) {
+    finish = RoadFinish.of(event);
+    designChanged();
+  }
+
+  private void selectionChanged(Workspace.Selected selection) {
+    if (finish != null && !finish.matches(selection)) clearFinish();
+    read(selection);
+  }
+
+  private void clearFinish() {
+    finish = null;
+    inspector.finished(null);
+  }
+
   /// Selection and solved-member notifications can arrive together, particularly after a batch
   /// review. Scan the site once per design revision and read the latest selection from that scan.
   private void designChanged() {
+    inspector.finished(finish == null ? null : "Checking the written road…");
     revision++;
     if (!loading) scan();
-    read(context.selection().current());
+    selectionChanged(context.selection().current());
   }
 
   private void scan() {
     loading = true;
     long requested = revision;
     var files = context.siteFiles();
+    var drawing = finish;
     catalog =
         context
             .background()
             .submit(
-                () -> RoadTypes.read(files),
-                next -> {
+                () -> {
+                  var next = RoadTypes.read(files);
+                  return new Catalog(next, drawing == null ? null : drawing.describe(next));
+                },
+                result -> {
                   if (requested != revision) {
                     scan();
                     return;
                   }
                   loading = false;
+                  var next = result.types();
                   if (!types.samePictures(next)) {
                     var previous = pictures;
                     pictures = context.pictures(next);
                     previous.close();
                   }
                   types = next;
+                  if (finish != null && finish == drawing) {
+                    if (result.message() == null) clearFinish();
+                    else inspector.finished(result.message());
+                  }
                   read(context.selection().current());
                 },
                 failure -> {
@@ -345,6 +375,9 @@ public final class RoadwaysStudio implements StudioModule {
                   else unavailable();
                 });
   }
+
+  /// The drawing and its neighbors must come from the same effective design scan.
+  private record Catalog(RoadTypes types, String message) {}
 
   /// A superseded selection cannot publish observations for the next element.
   private void read(Workspace.Selected selection) {
@@ -394,6 +427,7 @@ public final class RoadwaysStudio implements StudioModule {
   }
 
   private void unavailable() {
+    clearFinish();
     if (loading) {
       types = new RoadTypes();
       pictures.close();
@@ -424,6 +458,7 @@ public final class RoadwaysStudio implements StudioModule {
 
   @Override
   public void close() {
+    if (finish != null) clearFinish();
     read.close();
     catalog.close();
     findings.close();

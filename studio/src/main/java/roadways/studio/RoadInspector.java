@@ -35,6 +35,7 @@ final class RoadInspector extends JPanel {
   private TypeEditor editor;
   private int page;
   private String notice;
+  private String finished;
 
   RoadInspector(StudioContext context, RoadSolves solves) {
     this.context = context;
@@ -100,9 +101,15 @@ final class RoadInspector extends JPanel {
     refresh();
   }
 
+  void finished(String text) {
+    finished = text;
+    refresh();
+  }
+
   void refresh() {
     removeAll();
-    setVisible(road != null || junction != null);
+    setVisible(road != null || junction != null || finished != null);
+    if (finished != null) line(finished, "text-primary");
     if (junction != null) showMeeting();
     if (road != null) {
       surface();

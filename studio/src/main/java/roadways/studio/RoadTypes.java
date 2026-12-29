@@ -27,6 +27,8 @@ final class RoadTypes implements Contributions.ElementPictures {
   private final TreeSet<String> ambiguous = new TreeSet<>();
   private final Map<String, Source> junctions = new LinkedHashMap<>();
   private final Map<String, Contributions.Picture> pictures = new LinkedHashMap<>();
+  private int clearance = 4;
+  private boolean hasClearance;
 
   /// Read only design files. A library's text is read from its locked directory, never from jars.
   static RoadTypes read(SiteFiles files) throws Exception {
@@ -143,7 +145,7 @@ final class RoadTypes implements Contributions.ElementPictures {
 
   private void add(String file, String text, boolean shipped) {
     for (var block : Design.blocks(text)) {
-      if (block.kind().equals("settings")) continue;
+      if (settings(block)) continue;
       if (!occupied.add(block.name())) ambiguous.add(block.name());
       if (block.kind().equals("road") || block.kind().equals("junction")) {
         targets.put(block.name(), new Source(file, text, block, shipped));
@@ -175,6 +177,57 @@ final class RoadTypes implements Contributions.ElementPictures {
 
   boolean hasRoads() {
     return roads.keySet().stream().anyMatch(name -> !ambiguous.contains(name));
+  }
+
+  private boolean settings(Design.Block block) {
+    if (!block.kind().equals("settings")) return false;
+    if (block.name().equals("urban_infrastructure")) readClearance(block);
+    return true;
+  }
+
+  /// The pinned infrastructure component defaults to four clear blocks. A duplicate or invalid
+  /// setting leaves the separation undecided.
+  private void readClearance(Design.Block block) {
+    try {
+      var value = block.fields().get("clear_over_road");
+      if (value == null) return;
+      int blocks = Integer.parseInt(value.scalar());
+      clearance = hasClearance || blocks < 0 || blocks > 64 ? -1 : blocks;
+      hasClearance = true;
+    } catch (IllegalArgumentException invalid) {
+      clearance = -1;
+      hasClearance = true;
+    }
+  }
+
+  int clearance() {
+    return clearance;
+  }
+
+  Source writtenRoad(String name) {
+    var source = targets.get(name);
+    return source != null && source.block().kind().equals("road") && !ambiguous.contains(name)
+        ? source
+        : null;
+  }
+
+  /// A missing or ambiguous peer could change a meeting, including its winning surface.
+  boolean completeRoads() {
+    for (var source : targets.values()) {
+      var block = source.block();
+      if (ambiguous.contains(block.name())) return false;
+      if (line(block.name()) != null) continue;
+      try {
+        if (!Design.scalar(block.fields(), "remove", "no").equals("yes")) return false;
+      } catch (IllegalArgumentException invalid) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  boolean ambiguous(String name) {
+    return ambiguous.contains(name);
   }
 
   boolean hasJunctionTypes() {

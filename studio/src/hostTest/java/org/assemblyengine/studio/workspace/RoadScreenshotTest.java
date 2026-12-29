@@ -17,6 +17,46 @@ class RoadScreenshotTest {
 
   @ParameterizedTest
   @EnumSource(Theme.class)
+  void showsTheWrittenRoadBeforeAnyOtherEdit(Theme theme) throws Exception {
+    var site = temporary.resolve("site");
+    RoadWindow.install(site, false);
+    Files.writeString(
+        site.resolve("west.ae"),
+        "road west { line = [[7, -63, 1], [7, -63, 13]] width = 3 type = std_lane }\n");
+    try (var window = new RoadWindow(temporary, theme, true)) {
+      RoadHostTest.drawLine(window, true);
+      window.await(
+          () ->
+              RoadWindow.find(
+                      window.view,
+                      JTextArea.class,
+                      area ->
+                          area.getText()
+                              .equals(
+                                  "Written Y -61.\nwest at Y -63. Gap 2 blocks. Decks clash. Need 4 clear blocks."))
+                  != null,
+          "the finished road");
+      save(window, theme, "finished");
+      RoadWindow.edt(window.view::undoDesignEdit).get();
+      window.await(
+          () ->
+              window
+                      .view
+                      .editorPanel()
+                      .openDesignText(Path.of("roads.ae"))
+                      .orElse("")
+                      .equals("# Roads\n")
+                  && RoadWindow.find(
+                          window.view,
+                          JTextArea.class,
+                          area -> area.getText().contains("Written Y"))
+                      == null,
+          "undo of the drawing and removal of the feedback");
+    }
+  }
+
+  @ParameterizedTest
+  @EnumSource(Theme.class)
   void showsTheToolbarAndInspector(Theme theme) throws Exception {
     try (var window = new RoadWindow(temporary, theme)) {
       RoadHostTest.draw(window, true, "std_street");

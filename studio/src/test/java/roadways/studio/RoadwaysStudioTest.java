@@ -31,6 +31,7 @@ import org.assemblyengine.studio.api.Contributions;
 import org.assemblyengine.studio.api.ProposedEdits;
 import org.assemblyengine.studio.api.SiteFiles;
 import org.assemblyengine.studio.api.StudioContext;
+import org.assemblyengine.studio.api.Viewport;
 import org.assemblyengine.studio.api.Workspace;
 import org.assemblyengine.studio.testkit.FakeStudioContext;
 import org.junit.jupiter.api.AfterEach;
@@ -122,6 +123,125 @@ class RoadwaysStudioTest {
     var element = new Workspace.Element("lane", Optional.of("roads.ae"), Map.of("detail", state));
     onUi(() -> context.select(new Workspace.Selected(List.of(element))));
     settle();
+  }
+
+  @Test
+  void reportsWrittenHeightsAndChecksClearanceInTheEffectiveDesign() throws Exception {
+    onUi(() ->
+        context.setDesignBuffer(
+            "local.ae",
+            """
+            road west { line = [[-8, 64, 0], [8, 64, 0]] width = 3 type = market }
+            """));
+    finish(64);
+    onUi(() ->
+        assertEquals(
+            "Written Y 64.\nwest at Y 64. Gap 0 blocks. Decks join.", inspectorLines().getFirst()));
+    finish(65);
+    onUi(() -> assertTrue(inspectorLines().getFirst().endsWith("Gap 1 block. Decks join.")));
+    finish(68);
+    onUi(() ->
+        assertTrue(inspectorLines().getFirst().endsWith("Decks clash. Need 4 clear blocks.")));
+    finish(69);
+    onUi(() -> assertTrue(inspectorLines().getFirst().endsWith("This road passes over west.")));
+    onUi(() ->
+        context.setDesignBuffer(
+            "local.ae",
+            """
+            road west { line = [[-8, 64, 0], [8, 64, 0]] width = 3 type = market }
+            settings urban_infrastructure { clear_over_road = 5 }
+            """));
+    settle();
+    onUi(() -> {
+      assertTrue(inspectorLines().getFirst().endsWith("Decks clash. Need 5 clear blocks."));
+      assertTrue(context.proposedChanges().isEmpty());
+    });
+  }
+
+  @Test
+  void checksRaisedStripsAndReportsWhichRoadPassesOver() throws Exception {
+    onUi(() ->
+        context.setDesignBuffer(
+            "local.ae",
+            TYPE.replace("use = edge", "use = edge up = 1").replace("market", "local")
+                + """
+                road west { line = [[-8, 64, 0], [8, 64, 0]] width = 3 type = local }
+                """));
+    finish(69);
+    onUi(() -> assertTrue(inspectorLines().getFirst().endsWith("Strip clearance uncertain.")));
+    finish(70);
+    onUi(() -> assertTrue(inspectorLines().getFirst().endsWith("This road passes over west.")));
+    finish(59);
+    onUi(() -> assertTrue(inspectorLines().getFirst().endsWith("west passes over this road.")));
+    onUi(() ->
+        context.setDesignBuffer(
+            "local.ae",
+            """
+            road west { line = [[-8, 64, 0], [8, 64, 0]] width = 3 type = market }
+            settings urban_infrastructure { clear_over_road = -1 }
+            """));
+    settle();
+    onUi(() -> assertTrue(inspectorLines().getFirst().endsWith("Clearance uncertain.")));
+  }
+
+  @Test
+  void clearsTheResultOnUndoAndIgnoresSupersededFinishes() throws Exception {
+    finish(64);
+    onUi(() -> {
+      assertTrue(inspectorLines().getFirst().startsWith("Written Y 64."));
+      context.setDesignBuffer("roads.ae", null);
+      assertFalse(inspectorLines().contains("Written Y 64.\nNo other active roads."));
+    });
+    settle();
+    onUi(() -> {
+      assertFalse(inspectorLines().getFirst().startsWith("Written"));
+      draw(65);
+      draw(66);
+    });
+    settle();
+    onUi(() -> {
+      assertEquals("Written Y 66.\nNo other active roads.", inspectorLines().getFirst());
+      context.select(new Workspace.Selected(List.of()));
+      assertFalse(inspector.isVisible());
+    });
+    select(Workspace.SolveState.ABSENT);
+    onUi(() -> assertFalse(inspectorLines().getFirst().startsWith("Written")));
+  }
+
+  @Test
+  void leavesASlopeAndAnIncompletePeerUndecided() throws Exception {
+    onUi(() ->
+        context.setDesignBuffer(
+            "local.ae",
+            """
+            road west { line = [[-8, 64, 0], [8, 65, 0]] width = 3 type = market }
+            """));
+    finish(64);
+    onUi(() -> assertTrue(inspectorLines().getFirst().contains("uncertain")));
+    onUi(() -> context.setDesignBuffer("local.ae", TYPE + "road west { width = 3 }"));
+    settle();
+    onUi(() -> assertTrue(inspectorLines().getFirst().contains("uncertain")));
+  }
+
+  private void finish(int height) throws Exception {
+    onUi(() -> draw(height));
+    settle();
+  }
+
+  /// Deliberately differ from the written height so a gesture cannot stand in for the buffer.
+  private void draw(int height) {
+    var after =
+        new Workspace.Selected(List.of(new Workspace.Element("lane", Optional.of("roads.ae"))));
+    var text =
+        "road lane { line = [[0, %d, -8], [0, %d, 8]] width = 3 type = market }"
+            .formatted(height, height);
+    context.finishTool(
+        "road",
+        new Viewport.Finished(
+            List.of(new Workspace.Point(0, 0, -8), new Workspace.Point(0, 0, 8)),
+            context.selection().current(),
+            after,
+            Optional.of(new Viewport.DesignText("roads.ae", text))));
   }
 
   @Test

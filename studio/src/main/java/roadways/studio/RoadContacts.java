@@ -16,6 +16,84 @@ final class RoadContacts {
 
   private RoadContacts() {}
 
+  /// Report only a single, proven deck overlap. A bend, slant, grade or another participant can
+  /// change which columns meet and which surface wins.
+  static String describe(RoadLine line, RoadTypes types) throws InterruptedException {
+    String uncertain = "Road contact uncertain. Check the design and solve.";
+    if (!types.completeRoads()) return uncertain;
+    var peers = types.roadNames().stream().filter(name -> !name.equals(line.name())).toList();
+    if (peers.isEmpty()) return "No other active roads.";
+    var own = straight(line);
+    if (own == null) return uncertain;
+    Deck other = null;
+    for (String name : peers) {
+      var peer = straight(types.line(name));
+      if (peer == null) return uncertain;
+      if (own.x.gap(peer.x) + own.z.gap(peer.z) > 1) continue;
+      if (other != null) return uncertain;
+      other = peer;
+    }
+    if (other == null) return "No road contact.";
+    if (own.x.gap(other.x) + own.z.gap(other.z) != 0) {
+      return "Next to " + other.name + ". Join uncertain.";
+    }
+    return overlap(own, other, types);
+  }
+
+  /// Only exact level runs give the full rectangle, including its terminal columns.
+  private static Deck straight(RoadLine line) throws InterruptedException {
+    if (line.width() == 0 || line.rounded()) return null;
+    var runs = decks(List.of(line));
+    return runs.size() == 1 && runs.getFirst().exact ? runs.getFirst() : null;
+  }
+
+  /// The base gap decides a join or a clearance clash. For a pass, also check the highest written
+  /// strip on the lower deck. The solve still checks the finished structures.
+  private static String overlap(Deck own, Deck other, RoadTypes types) {
+    long gap = own.height.gap(other.height);
+    String separation =
+        other.name
+            + " at Y "
+            + other.height.low
+            + ". Gap "
+            + gap
+            + (gap == 1 ? " block. " : " blocks. ");
+    long ownRise = rise(own.name, types);
+    long otherRise = rise(other.name, types);
+    if (ownRise < 0 || otherRise < 0) {
+      return separation + "Deck contact uncertain.";
+    }
+    if (gap <= 1) return separation + "Decks join.";
+    int clearance = types.clearance();
+    if (clearance < 0) return separation + "Clearance uncertain.";
+    if (gap <= clearance) return separation + "Decks clash. Need " + clearance + " clear blocks.";
+    boolean below = own.height.low < other.height.low;
+    long lowerRise = below ? ownRise : otherRise;
+    if (lowerRise >= gap - clearance) return separation + "Strip clearance uncertain.";
+    return separation
+        + (below
+            ? other.name + " passes over this road."
+            : "This road passes over " + other.name + ".");
+  }
+
+  /// Missing, ambiguous or unfit strips cannot establish a surface. A path that follows a plan may
+  /// also depend on that plan's limits.
+  private static long rise(String name, RoadTypes types) {
+    try {
+      var fields = types.writtenRoad(name).block().fields();
+      if (fields.containsKey("follows")) return -1;
+      String reference = Design.scalar(fields, "type", "");
+      var type = types.source(reference);
+      if (type == null || types.ambiguous(reference)) return -1;
+      return CrossSection.of(type.block(), types.line(name).width())
+          .map(section ->
+              section.strips().stream().mapToLong(CrossSection.Strip::rise).max().orElse(-1))
+          .orElse(-1L);
+    } catch (IllegalArgumentException invalid) {
+      return -1;
+    }
+  }
+
   static Optional<Coordinate> suggest(List<RoadLine> roads, Optional<Coordinate> center)
       throws InterruptedException {
     var decks = decks(roads);

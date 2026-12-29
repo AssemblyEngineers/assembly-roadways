@@ -535,6 +535,12 @@ class RoadHostTest {
   }
 
   static void draw(RoadWindow window, boolean keyboard, String type) throws Exception {
+    drawLine(window, keyboard);
+    window.await(() -> picker(window) != null, "type pictures");
+    chooseType(window, keyboard, type);
+  }
+
+  static void drawLine(RoadWindow window, boolean keyboard) throws Exception {
     if (!keyboard) {
       window.choose("Top", "scene.mode-plan");
       SwingUtilities.invokeAndWait(() -> window.view.view3dPane().sliceView().setLayerY(-61));
@@ -582,7 +588,10 @@ class RoadHostTest {
     window.await(() -> window.view.toolsForTest().session().tool() == null, "finished drawing");
     window.await(() -> window.view.unavailableReason(action("solve")) == null, "selected road");
     window.choose("Inspector", "view.inspector");
-    window.await(() -> picker(window) != null, "type pictures");
+  }
+
+  private static void chooseType(RoadWindow window, boolean keyboard, String type)
+      throws Exception {
     var tile =
         edt(() -> {
           var picker = picker(window);

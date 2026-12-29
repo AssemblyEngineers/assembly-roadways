@@ -113,7 +113,7 @@ final class RoadWindow implements AutoCloseable {
     if (grid) await(() -> model.lsp().designCurrent(), "checked grid site");
   }
 
-  private static void install(Path site, boolean grid) throws Exception {
+  static void install(Path site, boolean grid) throws Exception {
     Path fixture = Path.of(System.getProperty("roadways.site"));
     copy(fixture, site, grid);
     if (grid) copy(Path.of(System.getProperty("roadways.grid")), site, false);
