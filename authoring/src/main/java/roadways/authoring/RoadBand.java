@@ -8,12 +8,14 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Path;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import urban_infrastructure.SteppedHeights;
 
 /// The checker's view of a road. Identify continuations from the written bands before deciding
@@ -39,7 +41,7 @@ final class RoadBand {
     }
 
     /// Prefer the smallest width change, then the first name. Both ends use the written widths.
-    End narrower(List<End> candidates) {
+    @Nullable End narrower(List<End> candidates) {
       End best = null;
       for (var other : candidates) {
         if (other.road.width >= road.width || !continues(other)) {
@@ -76,12 +78,12 @@ final class RoadBand {
   private final List<EndWindow> approachZones = new ArrayList<>();
   private final End first;
   private final End last;
-  private Taper start;
-  private Taper finish;
-  private Position invalid;
-  private Position disconnected;
-  private List<Path.BandCell> full;
-  private Set<Position> rim;
+  private @Nullable Taper start;
+  private @Nullable Taper finish;
+  private @Nullable Position invalid;
+  private @Nullable Position disconnected;
+  private @Nullable List<Path.BandCell> full;
+  private @Nullable Set<Position> rim;
   private final Map<Position, Set<Position>> outside = new LinkedHashMap<>();
 
   /// Read a band's members before enumerating its columns or selecting continuations.
@@ -136,8 +138,8 @@ final class RoadBand {
     }
     for (var road : roads.values()) {
       road.resolve(
-          road.first.narrower(ends.get(road.first.at())),
-          road.last.narrower(ends.get(road.last.at())));
+          road.first.narrower(Objects.requireNonNull(ends.get(road.first.at()))),
+          road.last.narrower(Objects.requireNonNull(ends.get(road.last.at()))));
     }
     for (var road : roads.values()) {
       if (!road.name.equals(target.name()) && road.tapered() && !road.readable(problem)) {
@@ -149,7 +151,8 @@ final class RoadBand {
 
   /// Only readable members can supply a continuation. Check the full walk before narrowing,
   /// including the space needed for a formation pin beneath each deck.
-  private static RoadBand readablePeer(Element peer, Map<Name, Element> types, Problem problem) {
+  private static @Nullable RoadBand readablePeer(
+      Element peer, Map<Name, Element> types, Problem problem) {
     try {
       if (removed(peer) || peer.has(new Name("move")) || peer.has(new Name("follows"))) {
         return null;
@@ -215,7 +218,7 @@ final class RoadBand {
   }
 
   /// The two ends can share their full-width station. Keep each minimum when splitting the run.
-  private void resolve(End left, End right) {
+  private void resolve(@Nullable End left, @Nullable End right) {
     if (left == null && right == null) {
       return;
     }
@@ -239,11 +242,11 @@ final class RoadBand {
     finish = taper(last, right, b);
   }
 
-  private int minimum(End partner) {
+  private int minimum(@Nullable End partner) {
     return partner == null ? 0 : (int) ((width - partner.road.width) / 2);
   }
 
-  private Taper taper(End end, End partner, int length) {
+  private @Nullable Taper taper(End end, @Nullable End partner, int length) {
     if (partner == null) {
       return null;
     }
@@ -277,11 +280,11 @@ final class RoadBand {
     return walkEnds;
   }
 
-  Position invalid() {
+  @Nullable Position invalid() {
     return invalid == null ? disconnected : invalid;
   }
 
-  Position disconnected() {
+  @Nullable Position disconnected() {
     return disconnected;
   }
 
@@ -332,12 +335,12 @@ final class RoadBand {
     if (!rim(plan)) {
       return Set.of();
     }
-    var faces = outside.get(plan);
+    var faces = Objects.requireNonNull(outside.get(plan));
     var exposed = new LinkedHashSet<Position>();
     for (var face : faces) {
-      if (rim.contains(face)) {
+      if (Objects.requireNonNull(rim).contains(face)) {
         // The inner corner of a staggered offset turns through the adjoining rim cell.
-        exposed.addAll(outside.get(face));
+        exposed.addAll(Objects.requireNonNull(outside.get(face)));
       } else {
         exposed.add(face);
       }
@@ -493,7 +496,7 @@ final class RoadBand {
 
   /// Even a restored column keeps its original offset for this comparison. Plan positions have y
   /// zero.
-  private static Position outermost(List<Position> sides, Map<Position, Long> offsets) {
+  private static @Nullable Position outermost(List<Position> sides, Map<Position, Long> offsets) {
     Position selected = null;
     long largest = -1;
     for (var side : sides) {

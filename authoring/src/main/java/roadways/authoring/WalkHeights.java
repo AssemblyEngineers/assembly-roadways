@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.RoadCheck.WalkingSurface;
 
 /// Measure lips at a shared face in half-sixteenths. A bottom stair has a half-height tread and a
@@ -14,7 +15,10 @@ final class WalkHeights {
   /// A meeting step needs a full supporting top and a half-block entry. An unknown peer keeps the
   /// nominal reservation until it has supplied a surface.
   static boolean canStep(
-      Position base, List<Position> neighbors, BlockState below, BlockState step) {
+      Position base,
+      List<Position> neighbors,
+      @Nullable BlockState below,
+      @Nullable BlockState step) {
     if (below == null
         || step == null
         || !RoadConnections.walkableBlock(below)

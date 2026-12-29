@@ -39,7 +39,7 @@ final class RoadCheck {
   record Result(
       List<Stop> stops,
       boolean hasFit,
-      Position firstCut,
+      @Nullable Position firstCut,
       List<String> pendingApproaches,
       List<Stop> warnings) {
     Result(List<Stop> stops) {
@@ -59,13 +59,13 @@ final class RoadCheck {
   private final Name location;
   private final Map<Position, LoweredCell> cells;
   private final List<Stop> stops = new ArrayList<>();
-  private Position firstCut;
+  private @Nullable Position firstCut;
   private final NaturalGround natural;
   private final List<Name> fitted;
   private final Map<Position, Integer> hanging;
   private final Predicate<Position> slantedCliff;
   private final Map<Position, Formation.Row> pins = new LinkedHashMap<>();
-  private HandoverCheck handover;
+  private @Nullable HandoverCheck handover;
   private final TreeMap<Position, Formation.Claim> claims =
       new TreeMap<>(
           Comparator.comparingLong(Position::x)
@@ -120,7 +120,7 @@ final class RoadCheck {
       List<Form> forms,
       Map<Position, BlockState> declaredWaterChanges,
       Formation.Decoded formation,
-      RoadMeeting meeting) {
+      @Nullable RoadMeeting meeting) {
     return check(problem, forms, declaredWaterChanges, formation, meeting, null);
   }
 
@@ -130,8 +130,8 @@ final class RoadCheck {
       List<Form> forms,
       Map<Position, BlockState> declaredWaterChanges,
       Formation.Decoded formation,
-      RoadMeeting meeting,
-      JunctionDetail junction) {
+      @Nullable RoadMeeting meeting,
+      @Nullable JunctionDetail junction) {
     return check(problem, forms, declaredWaterChanges, formation, meeting, junction, () -> false);
   }
 
@@ -140,8 +140,8 @@ final class RoadCheck {
       List<Form> forms,
       Map<Position, BlockState> declaredWaterChanges,
       Formation.Decoded formation,
-      RoadMeeting meeting,
-      JunctionDetail junction,
+      @Nullable RoadMeeting meeting,
+      @Nullable JunctionDetail junction,
       BooleanSupplier cancelled) {
     return check(
         problem,
@@ -162,8 +162,8 @@ final class RoadCheck {
       List<Form> forms,
       Map<Position, BlockState> declaredWaterChanges,
       Formation.Decoded formation,
-      RoadMeeting meeting,
-      JunctionDetail junction,
+      @Nullable RoadMeeting meeting,
+      @Nullable JunctionDetail junction,
       Map<Position, Integer> hanging,
       Predicate<Position> slantedCliff,
       BooleanSupplier cancelled) {
@@ -236,17 +236,22 @@ final class RoadCheck {
   /// clearance and the soil directly covering a border separately.
   private void surfaces(
       RoadLanes lanes,
-      RoadMeeting meeting,
-      MeetingCheck election,
-      JunctionDetail junction,
+      @Nullable RoadMeeting meeting,
+      @Nullable MeetingCheck election,
+      @Nullable JunctionDetail junction,
       BooleanSupplier cancelled) {
     if (junction != null) {
-      clearance(election.clearanceTops(), lanes, "junction travel surface", election, cancelled);
+      clearance(
+          Objects.requireNonNull(election).clearanceTops(),
+          lanes,
+          "junction travel surface",
+          election,
+          cancelled);
       return;
     }
     travel(lanes, election, cancelled);
     if (election != null && stops.isEmpty()) {
-      buriedStrips(meeting, election, cancelled);
+      buriedStrips(Objects.requireNonNull(meeting), election, cancelled);
     }
   }
 
@@ -262,8 +267,13 @@ final class RoadCheck {
     }
   }
 
+  /// A handover exists only when the check has meeting evidence.
+  private HandoverCheck requiredHandover() {
+    return Objects.requireNonNull(handover);
+  }
+
   /// Establish the winning deck and its exposed rails before checking custody.
-  private Stop meetingFailure(
+  private @Nullable Stop meetingFailure(
       CheckedJunctions junctions,
       MeetingCheck election,
       Formation.Decoded formation,
@@ -277,13 +287,13 @@ final class RoadCheck {
       failure = meetingFormation(junctions, election, formation, meeting);
     }
     if (failure == null) {
-      failure = handover.custody();
+      failure = requiredHandover().custody();
     }
     return failure == null ? retirementClearance(election, meeting) : failure;
   }
 
   /// Check the finished route after the election has assigned the lost columns.
-  private void travel(RoadLanes lanes, MeetingCheck election, BooleanSupplier cancelled) {
+  private void travel(RoadLanes lanes, @Nullable MeetingCheck election, BooleanSupplier cancelled) {
     connected(lanes);
     steps(lanes);
     clearance(lanes.tops(), lanes, lanes.hasDrive() ? "lane" : "walk", null, cancelled);
@@ -310,7 +320,7 @@ final class RoadCheck {
 
   /// Check every proposed body on a hanging deck, including the outer strips of a drive road. Only
   /// verified rail positions can participate in an upper-layer handover.
-  private Stop rails(MeetingCheck election, BooleanSupplier cancelled) {
+  private @Nullable Stop rails(MeetingCheck election, BooleanSupplier cancelled) {
     for (var entry : cells.entrySet()) {
       var at = entry.getKey();
       if (cancelled.getAsBoolean()) {
@@ -321,7 +331,7 @@ final class RoadCheck {
         continue;
       }
       if (!election.acceptRail(at, hanging)
-          || !railPaint(part.tag(), hanging.get(election.railBase(at)))) {
+          || !railPaint(part.tag(), Objects.requireNonNull(hanging.get(election.railBase(at))))) {
         return election.stop(at, "A railing must stand directly above an exposed hanging edge.");
       }
     }
@@ -329,7 +339,7 @@ final class RoadCheck {
   }
 
   /// A railing leaves the deck intact underneath it, but the occupied column cannot carry a walk.
-  private void walk(RoadLanes lanes, MeetingCheck election, BooleanSupplier cancelled) {
+  private void walk(RoadLanes lanes, @Nullable MeetingCheck election, BooleanSupplier cancelled) {
     var open = new LinkedHashMap<Position, WalkingSurface>();
     for (var entry : lanes.footprint().entrySet()) {
       var plan = entry.getKey();
@@ -341,7 +351,7 @@ final class RoadCheck {
         continue;
       }
       if (lanes.lost(plan)) {
-        var peer = election.peerWalk(plan);
+        var peer = Objects.requireNonNull(election).peerWalk(plan);
         if (peer != null && crossingClear(peer.at())) {
           open.put(plan, peer);
         } else if (!election.guardedPeer(plan, this::clearRail)) {
@@ -353,10 +363,10 @@ final class RoadCheck {
         }
         continue;
       }
-      var top = lanes.tops().get(plan);
+      var top = Objects.requireNonNull(lanes.tops().get(plan));
       var above = cells.get(new Position(top.x(), top.y() + 1, top.z()));
       if (above == null || air(above.state())) {
-        open.put(plan, walkingSurface(top));
+        open.put(plan, Objects.requireNonNull(walkingSurface(top)));
       }
     }
     var gap = lanes.walkGap(open, cancelled);
@@ -368,7 +378,7 @@ final class RoadCheck {
   /// The neighbor alone can retire its rail. Check every higher block separately.
   private boolean openingRail(Position at, Name owner) {
     return !cells.containsKey(at)
-        && handover.openingRail(at, owner)
+        && requiredHandover().openingRail(at, owner)
         && crossingClear(at, clearance(problem) - 1);
   }
 
@@ -400,7 +410,7 @@ final class RoadCheck {
     return true;
   }
 
-  private boolean peerSeamClear(Position at, BlockState state, LoweredCell cell) {
+  private boolean peerSeamClear(Position at, BlockState state, @Nullable LoweredCell cell) {
     if (air(state)) {
       return true;
     }
@@ -434,10 +444,12 @@ final class RoadCheck {
   }
 
   /// Report the failed lowerer at the participant's own location.
-  private static Result refused(Problem problem, LoweringRefused refused, JunctionDetail junction) {
+  private static Result refused(
+      Problem problem, LoweringRefused refused, @Nullable JunctionDetail junction) {
     var road = problem.element();
     if (junction != null) {
-      var at = junction.removed() ? problem.bounds().min() : junction.center();
+      var at =
+          junction.removed() ? problem.bounds().min() : Objects.requireNonNull(junction.center());
       var stop =
           new Stop(
               "The junction cannot be lowered ("
@@ -484,7 +496,7 @@ final class RoadCheck {
     }
   }
 
-  record WalkingSurface(Position at, long height, BlockState state) {
+  record WalkingSurface(Position at, long height, @Nullable BlockState state) {
     WalkingSurface(Position at, long height) {
       this(at, height, null);
     }
@@ -503,7 +515,7 @@ final class RoadCheck {
     }
   }
 
-  private boolean tooSteep(WalkingSurface surface, WalkingSurface other) {
+  private boolean tooSteep(WalkingSurface surface, @Nullable WalkingSurface other) {
     if (other == null || Math.abs(surface.height() - other.height()) <= 32) {
       return false;
     }
@@ -521,7 +533,7 @@ final class RoadCheck {
   /// A wall, fence or closed gate can rise through a thin layer above it. The tallest known shape
   /// reaches 24 sixteenths, so only the cell directly below a layer thinner than eight matters.
   /// Clearance still starts above the highest occupied lane cell.
-  private WalkingSurface walkingSurface(Position top) {
+  private @Nullable WalkingSurface walkingSurface(Position top) {
     var cell = cells.get(top);
     if (cell == null) {
       return null;
@@ -539,7 +551,7 @@ final class RoadCheck {
   }
 
   /// The same physical comparison applies to this road's lowered cells and accepted peer layers.
-  static WalkingSurface walkingSurface(Position top, BlockState state, BlockState below) {
+  static WalkingSurface walkingSurface(Position top, BlockState state, @Nullable BlockState below) {
     long height = (long) (2 * RoadMaterials.walkingHeight(state));
     var surface = new WalkingSurface(top, top.y() * 32 + height, state);
     if (height >= 16 || below == null || !RoadLanes.bearing(below)) {
@@ -552,7 +564,7 @@ final class RoadCheck {
 
   /// A retiring rail may expose air or bring back solid ground. Check that result even when the
   /// capture already shows air and when the keeper lost its column or moved away entirely.
-  private Stop retirementClearance(MeetingCheck election, RoadMeeting evidence) {
+  private @Nullable Stop retirementClearance(MeetingCheck election, RoadMeeting evidence) {
     var road = problem.element().name();
     for (var entry : new TreeMap<>(evidence.witnesses()).entrySet()) {
       var at = entry.getKey();
@@ -597,7 +609,7 @@ final class RoadCheck {
     if (cell == null) {
       var claim = claimAt(at);
       var before = observe(at);
-      if (local && unbuiltCut(at, witness, before, cut)) {
+      if (local && before != null && unbuiltCut(at, witness, before, cut)) {
         return true;
       }
       return before != null
@@ -613,15 +625,15 @@ final class RoadCheck {
       Position at, RoadMeeting.Witness witness, BlockState before, boolean groundCut) {
     return claimAt(at) == null
         && witness.original().equals(before)
-        && handover.unbuilt(witness)
+        && requiredHandover().unbuilt(witness)
         && (groundCut && fittedCut(at, before, null)
-            || air(witness.target()) && handover.standingOverCut(at));
+            || air(witness.target()) && requiredHandover().standingOverCut(at));
   }
 
   /// Check the captured obstruction as well as the original. A fit must cut through the latter,
   /// even if the keeper has already cleared the old block.
   private boolean foreignLeavesRoom(Position at, BlockState original, Position base) {
-    boolean plant = handover.keeperClearsPlant(at, original);
+    boolean plant = requiredHandover().keeperClearsPlant(at, original);
     if (!air(original)
         && !plant
         && (fitted.isEmpty() || !dryGround(original) || !pinsClearance(at, base))) {
@@ -632,8 +644,9 @@ final class RoadCheck {
         && !problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z())
         && (air(before)
             || before.equals(original)
-                && (plant && handover.standingPlant(at, before) || fittedCut(at, before, null))
-            || handover.retiring(at, before));
+                && (plant && requiredHandover().standingPlant(at, before)
+                    || fittedCut(at, before, null))
+            || requiredHandover().retiring(at, before));
   }
 
   /// The fitted ground sits one block below the bare deck. Its clearance includes the deck, any
@@ -695,7 +708,8 @@ final class RoadCheck {
   }
 
   /// A shared upper layer can still show the former walk until the other road restores it.
-  private RoadMeeting.Witness returnedGround(RoadMeeting meeting, Position at, Name winner) {
+  private RoadMeeting.@Nullable Witness returnedGround(
+      RoadMeeting meeting, Position at, Name winner) {
     var witness = meeting.witnesses().get(at);
     var road = problem.element().name();
     return witness != null
@@ -712,15 +726,15 @@ final class RoadCheck {
   private boolean borderCut(
       Position at,
       Position base,
-      RoadMeeting.Witness returning,
+      RoadMeeting.@Nullable Witness returning,
       BlockState state,
-      LoweredCell cell) {
+      @Nullable LoweredCell cell) {
     if (returning == null) {
       return pinsClearance(at, base) && fittedCut(at, state, cell);
     }
     if (problem.element().name().equals(returning.keeper())) {
       return keeperLeavesRoom(at, returning, base, false)
-          || !fitted.isEmpty() && handover.unbuiltGround(at, returning);
+          || !fitted.isEmpty() && requiredHandover().unbuiltGround(at, returning);
     }
     return foreignLeavesRoom(at, state, base);
   }
@@ -748,13 +762,14 @@ final class RoadCheck {
 
   /// A built bank can hide a rise or look like ground itself. A peer may have already proposed the
   /// replacement, leaving the keeper's indexed predecessor in the capture.
-  private BlockState heldUnderPaving(RoadMeeting meeting, Position top, BlockState before) {
+  private @Nullable BlockState heldUnderPaving(
+      RoadMeeting meeting, Position top, BlockState before) {
     var witness = meeting.witnesses().get(top);
     if (witness == null || witness.retired()) {
       return null;
     }
     var road = problem.element().name();
-    if (handover.sharedPaving(top, before, witness)) {
+    if (requiredHandover().sharedPaving(top, before, witness)) {
       return witness.original();
     }
     var claim = claimAt(top);
@@ -776,7 +791,7 @@ final class RoadCheck {
       Map<Position, Position> tops,
       RoadLanes lanes,
       String surface,
-      MeetingCheck junction,
+      @Nullable MeetingCheck junction,
       BooleanSupplier cancelled) {
     if (tops.isEmpty()) {
       return;
@@ -814,7 +829,12 @@ final class RoadCheck {
 
   /// Only a block that stays in the finished gap can be attributed to its captured builder.
   private void blockedClearance(
-      Position top, Position at, BlockState state, LoweredCell cell, String surface, boolean gap) {
+      Position top,
+      Position at,
+      BlockState state,
+      @Nullable LoweredCell cell,
+      String surface,
+      boolean gap) {
     var builder = cell == null ? problem.builders(List.of(at)).get(at) : null;
     if (builder != null) {
       stop(
@@ -864,7 +884,8 @@ final class RoadCheck {
 
   /// A foreign keeper's retirement is admissible only after its original has passed
   /// retirementClearance. A fitted cut must cover this exact elevation in the decoded pin.
-  private boolean leavesAir(Position top, Position at, BlockState state, LoweredCell cell) {
+  private boolean leavesAir(
+      Position top, Position at, BlockState state, @Nullable LoweredCell cell) {
     if (air(state) || cell == null && tunnelCut(top, at, state)) {
       return true;
     }
@@ -919,8 +940,9 @@ final class RoadCheck {
   /// Only a standing original can be left to the fitted cut. Check both ends of the plant's
   /// occupied range, including a single cell, against the same winning room and pin.
   private boolean freshPlantCut(Position lower, Position upper) {
-    var base = handover.freshCutBase(lower);
-    if (base == null || !lower.equals(upper) && !base.equals(handover.freshCutBase(upper))) {
+    var base = requiredHandover().freshCutBase(lower);
+    if (base == null
+        || !lower.equals(upper) && !base.equals(requiredHandover().freshCutBase(upper))) {
       return false;
     }
     var support = new Position(lower.x(), lower.y() - 1, lower.z());
@@ -941,7 +963,7 @@ final class RoadCheck {
   /// Only the declared railing above a hanging walk rim can occupy the first clear block. Continue
   /// checking every other elevation even in a column with a railing.
   private boolean railing(
-      RoadLanes lanes, Position plan, Position top, Position at, LoweredCell cell) {
+      RoadLanes lanes, Position plan, Position top, Position at, @Nullable LoweredCell cell) {
     if (at.y() != top.y() + 1
         || hanging.isEmpty()
         || lanes.hasDrive()
@@ -1007,7 +1029,7 @@ final class RoadCheck {
 
   /// A fitted earthwork solves after its road. Only a pin covering this block can ask for a cut.
   /// The earthwork checks its own areas when it solves.
-  private boolean fittedCut(Position at, BlockState state, LoweredCell cell) {
+  private boolean fittedCut(Position at, BlockState state, @Nullable LoweredCell cell) {
     if (fitted.isEmpty() || !dryGround(state)) {
       return false;
     }
@@ -1028,8 +1050,9 @@ final class RoadCheck {
     return builder == null ? !problem.ownBlocks(position).contains(at) : fits(builder);
   }
 
-  private boolean restoration(Position at, LoweredCell cell) {
-    return handover == null ? yieldingRestoration(at, cell) : handover.restores(at, cell);
+  private boolean restoration(Position at, @Nullable LoweredCell cell) {
+    return cell != null
+        && (handover == null ? yieldingRestoration(at, cell) : handover.restores(at, cell));
   }
 
   /// The earthwork can cut the original that the road yields to it.
@@ -1066,7 +1089,7 @@ final class RoadCheck {
   }
 
   /// Check ordinary road pins as well as custody on both sides of a junction handover.
-  private Stop meetingFormation(
+  private @Nullable Stop meetingFormation(
       CheckedJunctions junctions,
       MeetingCheck election,
       Formation.Decoded formation,
@@ -1085,7 +1108,7 @@ final class RoadCheck {
 
   /// Match every claimed elevation to its own write or prior keeper evidence. A fresh deck layer
   /// must have a held original. An ordinary, unrecorded tree clear can lie outside the footprint.
-  private Stop claims(Formation.Decoded formation, RoadMeeting meeting) {
+  private @Nullable Stop claims(Formation.Decoded formation, RoadMeeting meeting) {
     var positions = new HashSet<Position>();
     for (var claim : formation.claims()) {
       for (long y = claim.fromY(); y <= claim.toY(); y++) {
@@ -1128,7 +1151,7 @@ final class RoadCheck {
   }
 
   /// Look up a claim by its first cell without expanding its run.
-  private Formation.Claim claimAt(Position at) {
+  private Formation.@Nullable Claim claimAt(Position at) {
     var run = claims.floorEntry(at);
     if (run == null) {
       return null;
@@ -1137,7 +1160,7 @@ final class RoadCheck {
     return claim.x() == at.x() && claim.z() == at.z() && at.y() <= claim.toY() ? claim : null;
   }
 
-  private boolean fits(Builder builder) {
+  private boolean fits(@Nullable Builder builder) {
     return builder != null && builder.followsTarget() && fitted.contains(builder.element());
   }
 
@@ -1149,7 +1172,7 @@ final class RoadCheck {
 
   /// A guarded whole-tree clear can reach beyond the deck that prompted it. Match the original
   /// state including properties. The normal data and ownership checks still run on the clear.
-  private boolean matchesVegetation(Position at, BlockState guard) {
+  private boolean matchesVegetation(Position at, @Nullable BlockState guard) {
     return guard != null
         && guard.equals(observe(at))
         && natural.kindOf(guard) == NaturalGround.Kind.VEGETATION
@@ -1157,7 +1180,8 @@ final class RoadCheck {
   }
 
   /// Compare exact states first. Asking about changed cells only avoids claiming an adopted block.
-  private void changes(Map<Position, BlockState> declaredWaterChanges, JunctionDetail junction) {
+  private void changes(
+      Map<Position, BlockState> declaredWaterChanges, @Nullable JunctionDetail junction) {
     var guards = new LinkedHashMap<Position, BlockState>();
     if (junction != null) {
       for (var write : junction.cells()) {
@@ -1258,7 +1282,7 @@ final class RoadCheck {
 
   /// The bridge sequence applies only to a road placement that meets a built block.
   private String placementAdvice(Position at, Builder builder) {
-    if (!location.equals(LINE) || air(cells.get(at).state())) {
+    if (!location.equals(LINE) || air(Objects.requireNonNull(cells.get(at)).state())) {
       return "";
     }
     return RoadFollowers.placementAdvice(problem, at, builder);
@@ -1266,7 +1290,7 @@ final class RoadCheck {
 
   /// A new claim over a released fill must sit inside the current road's fitted pin.
   private boolean verifiedSoilRelease(
-      Position at, BlockState before, boolean own, Builder builder) {
+      Position at, BlockState before, boolean own, @Nullable Builder builder) {
     if (handover == null || !handover.releasedSoil(at)) {
       return true;
     }
@@ -1328,7 +1352,7 @@ final class RoadCheck {
           || claimAt(at) != null) {
         continue;
       }
-      var plant = observe(at);
+      var plant = Objects.requireNonNull(observe(at));
       if (!RoadMaterials.upwardFoliage(plant)) {
         continue;
       }
@@ -1364,6 +1388,7 @@ final class RoadCheck {
   private boolean fittedPlantRelease(Position at, Position base) {
     var below = new Position(at.x(), at.y() - 1, at.z());
     var soil = observe(below);
+    var plant = observe(at);
     var position = List.of(at);
     var builder = problem.builders(position).get(at);
     return pinsClearance(at, base)
@@ -1371,7 +1396,9 @@ final class RoadCheck {
         && (builder == null || fits(builder))
         && !cells.containsKey(below)
         && claimAt(below) == null
-        && RoadMaterials.rootedPlant(natural, observe(at), soil)
+        && plant != null
+        && soil != null
+        && RoadMaterials.rootedPlant(natural, plant, soil)
         && fittedCut(below, soil, null);
   }
 
@@ -1380,7 +1407,7 @@ final class RoadCheck {
   private void water(Map<Position, BlockState> changed, Map<Position, BlockState> declared) {
     for (var entry : changed.entrySet()) {
       var at = entry.getKey();
-      var after = cells.get(at).state();
+      var after = Objects.requireNonNull(cells.get(at)).state();
       if (!Objects.equals(waterLevel(entry.getValue()), waterLevel(after))
           && !after.equals(declared.get(at))) {
         stop(
@@ -1603,7 +1630,7 @@ final class RoadCheck {
     return false;
   }
 
-  private record Flow(boolean enters, Position missing) {}
+  private record Flow(boolean enters, @Nullable Position missing) {}
 
   /// Check both the downward path at the supplier and the shortest outlet from it. These tests
   /// apply to an opening in the dry bank and to a newly exposed face on the wet side.
@@ -1787,12 +1814,12 @@ final class RoadCheck {
           new Direction("south", 0, 1),
           new Direction("west", -1, 0));
 
-  private BlockState finished(Position at) {
+  private @Nullable BlockState finished(Position at) {
     var lowered = cells.get(at);
     return lowered == null ? observe(at) : lowered.state();
   }
 
-  static String waterLevel(BlockState state) {
+  static @Nullable String waterLevel(BlockState state) {
     if (state.block().equals("minecraft:water")) {
       return state.property("level", "0");
     }
@@ -1820,7 +1847,7 @@ final class RoadCheck {
   }
 
   /// Unknown cells cannot establish either a safe replacement or clear space.
-  private BlockState captured(Position at) {
+  private @Nullable BlockState captured(Position at) {
     var state = observe(at);
     if (state == null) {
       missingCapture(at);
@@ -1830,7 +1857,7 @@ final class RoadCheck {
 
   /// Record the Engine's observation even when the cell is outside the capture. The water check can
   /// decide whether an unknown neighbor matters after it has read the other sides.
-  private BlockState observe(Position at) {
+  private @Nullable BlockState observe(Position at) {
     try {
       return problem
           .world()

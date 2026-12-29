@@ -8,11 +8,13 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.RecordValue;
+import org.jspecify.annotations.Nullable;
 
 /// The written cross section and the strip boundaries it implies at a joint.
 final class CheckedStrips {
@@ -218,7 +220,7 @@ final class CheckedStrips {
       if (span.use() == own.travel()) {
         cumulative += span.width();
       } else {
-        fixed += widths.get(span);
+        fixed += Objects.requireNonNull(widths.get(span));
       }
       boundaries[i + 1] = boundaries[0] + fixed + rounded(available * cumulative, travel);
     }
@@ -242,7 +244,7 @@ final class CheckedStrips {
   }
 
   /// Check the motion of each group of boundaries before assigning the visible strips.
-  Section section(long[] joint, int distance, int length) {
+  Section section(long @Nullable [] joint, int distance, int length) {
     long[] boundaries = full;
     if (joint != null) {
       boundaries = interpolate(joint, distance, length);

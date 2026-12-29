@@ -7,6 +7,7 @@ import java.util.function.BiPredicate;
 import java.util.function.Function;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 
 /// Water spreads in all directions tied for the shortest route to a downward opening. Count the
 /// first adjacent cell as distance zero and search at most four more horizontal steps.
@@ -29,11 +30,12 @@ final class RoadSlope {
 
   private record Step(Position at, int distance) {}
 
-  private final Function<Position, BlockState> finished;
+  private final Function<Position, @Nullable BlockState> finished;
   private final BiPredicate<Position, BlockState> mayFormSource;
 
   private RoadSlope(
-      Function<Position, BlockState> finished, BiPredicate<Position, BlockState> mayFormSource) {
+      Function<Position, @Nullable BlockState> finished,
+      BiPredicate<Position, BlockState> mayFormSource) {
     this.finished = finished;
     this.mayFormSource = mayFormSource;
   }
@@ -44,7 +46,7 @@ final class RoadSlope {
       Position from,
       BlockState water,
       Position lane,
-      Function<Position, BlockState> finished,
+      Function<Position, @Nullable BlockState> finished,
       BiPredicate<Position, BlockState> mayFormSource) {
     var slope = new RoadSlope(finished, mayFormSource);
     int shortest = slope.distance(from, lane, true);
@@ -73,6 +75,12 @@ final class RoadSlope {
     while (!queue.isEmpty()) {
       var step = queue.remove();
       var current = finished.apply(step.at());
+      if (current == null) {
+        if (possible) {
+          return step.distance();
+        }
+        continue;
+      }
       // Only a competing route needs proof. An unstable stream can become a source and close
       // this route, but it can still shorten the lane route before that happens.
       if (!possible
@@ -103,7 +111,7 @@ final class RoadSlope {
 
   /// A dry waterloggable cell might become a source only if a supplier actually reaches it. Never
   /// use that possible conversion as proof that a competing outlet will take the stream.
-  private static boolean open(BlockState from, BlockState state, String face) {
+  private static boolean open(BlockState from, @Nullable BlockState state, String face) {
     if (state == null || !RoadWater.letsWaterIn(from, state, face)) {
       return false;
     }
@@ -114,9 +122,6 @@ final class RoadSlope {
   }
 
   private boolean drop(Position at, BlockState current, boolean possible) {
-    if (current == null) {
-      return possible;
-    }
     if (!RoadWater.openFromBelow(current)) {
       return false;
     }

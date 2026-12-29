@@ -27,7 +27,7 @@ final class RoadFollowers {
   static boolean returnedPlant(
       Problem problem,
       NaturalGround ground,
-      Function<Position, BlockState> capture,
+      Function<Position, @Nullable BlockState> capture,
       Position at,
       BlockState before,
       Builder builder) {
@@ -47,7 +47,7 @@ final class RoadFollowers {
   private static boolean returnedPair(
       Problem problem,
       NaturalGround ground,
-      Function<Position, BlockState> capture,
+      Function<Position, @Nullable BlockState> capture,
       Position at,
       BlockState before,
       Builder builder) {

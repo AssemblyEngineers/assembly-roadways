@@ -2,12 +2,14 @@ package roadways.authoring;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.BiPredicate;
 import org.assemblyengine.authoring.api.Stop;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.MeetingCheck.Deck;
 import roadways.authoring.RoadCheck.WalkingSurface;
 
@@ -33,7 +35,8 @@ final class WalkWarnings {
 
   /// Check the same half of the shared face on each side. A transverse stair offers two possible
   /// treads. A missing peer top cannot establish a warning or a match.
-  void compare(Deck here, WalkingSurface first, Deck there, WalkingSurface second) {
+  void compare(
+      Deck here, @Nullable WalkingSurface first, Deck there, @Nullable WalkingSurface second) {
     if (first == null || second == null || first.state() == null || second.state() == null) {
       return;
     }
@@ -90,7 +93,7 @@ final class WalkWarnings {
         && low.strip().name().equals(high.strip().name())
         && low.strip().adjustable()) {
       var change = editStrip(low, "leave up out");
-      if (high.step() && upper.state().block().endsWith("_stairs")) {
+      if (high.step() && Objects.requireNonNull(upper.state()).block().endsWith("_stairs")) {
         return change + " Set the kit role " + high.strip().step() + " to a bottom slab.";
       }
       return change;
@@ -119,7 +122,7 @@ final class WalkWarnings {
   private String editStrip(Deck low, String raise) {
     var strip = low.strip();
     return "For this face, copy type "
-        + lanes.band(low.road()).typeName().text()
+        + lanes.requiredBand(low.road()).typeName().text()
         + " and kit for "
         + low.road().text()
         + " alone. In the copies "

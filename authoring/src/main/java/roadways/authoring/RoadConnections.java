@@ -9,6 +9,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.RoadCheck.WalkingSurface;
 import roadways.authoring.RoadDeck.Column;
 
@@ -47,10 +48,10 @@ final class RoadConnections {
   /// own column, but an open approach cannot rely on a detour around a steep face.
   static boolean meetsApproach(
       Position at,
-      WalkingSurface crossing,
+      @Nullable WalkingSurface crossing,
       Predicate<Position> approach,
       Predicate<Position> guarded,
-      Function<Position, WalkingSurface> surface) {
+      Function<Position, @Nullable WalkingSurface> surface) {
     if (crossing == null) {
       return false;
     }
@@ -69,7 +70,7 @@ final class RoadConnections {
   record ShortEnd(Position at, boolean local) {}
 
   /// A component with no drive contact may still open at one of its faces or along its taper.
-  static ShortEnd shortMouth(
+  static @Nullable ShortEnd shortMouth(
       Set<Position> overlap,
       Predicate<Position> localDrive,
       Predicate<Position> peerDrive,
@@ -116,7 +117,7 @@ final class RoadConnections {
   /// Visit each drive component in a taper once, including the first full-width station. A
   /// neighboring lane outside the approach cannot excuse a strip that closes inside it. A lane can
   /// also end at a walking face whose step, headroom and railings have been checked.
-  static Position sealedDrive(
+  static @Nullable Position sealedDrive(
       Set<Position> zone,
       Predicate<Position> drive,
       BiFunction<Position, Position, Passage> passage,

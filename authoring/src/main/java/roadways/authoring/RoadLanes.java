@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
@@ -21,6 +22,7 @@ import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Path.BandCell;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import urban_infrastructure.SteppedHeights;
 
 /// The drive columns a road asks for and the finished tops to check for clearance. With no drive
@@ -36,11 +38,11 @@ final class RoadLanes {
       long raise,
       String paint,
       String step,
-      String marking,
+      @Nullable String marking,
       boolean opensWalk,
       boolean adjustable,
       String name) {
-    Strip(int use, int group, long raise, String paint, String step, String marking) {
+    Strip(int use, int group, long raise, String paint, String step, @Nullable String marking) {
       this(use, group, raise, paint, step, marking, true, false, paint);
     }
 
@@ -99,8 +101,13 @@ final class RoadLanes {
     cells.forEach(this::takeSurface);
   }
 
-  RoadBand band(Name name) {
+  @Nullable RoadBand band(Name name) {
     return bands.get(name);
+  }
+
+  /// Only a checked band supplies an elected deck.
+  RoadBand requiredBand(Name name) {
+    return Objects.requireNonNull(band(name));
   }
 
   /// Check a peer's members independently of whether it supplied geometric evidence. A malformed
@@ -194,7 +201,7 @@ final class RoadLanes {
 
   /// Count the walk and all raised layers before checking the one extra step a low column needs.
   static boolean raisedLanesFit(
-      Map<Position, Strip> band, Box bounds, long[] heights, int[] nearest) {
+      Map<Position, Strip> band, Box bounds, long[] heights, int @Nullable [] nearest) {
     var bases = new LinkedHashMap<Position, Long>();
     long remaining = RoadBand.MAX_HOST_LAYERS;
     int index = 0;
@@ -217,7 +224,8 @@ final class RoadLanes {
       int step = stepLayers(column, band, bases);
       if (step < 0
           || step > remaining
-          || entry.getValue() + band.get(column).raise() + step > bounds.max().y()) {
+          || entry.getValue() + Objects.requireNonNull(band.get(column)).raise() + step
+              > bounds.max().y()) {
         return false;
       }
       remaining -= step;
@@ -228,15 +236,15 @@ final class RoadLanes {
   /// A rise on any face takes one extra layer on the low side. Only a pair of drives compares
   /// raised surfaces. An unwalkable drive pair invalidates the deck.
   static int stepLayers(Position column, Map<Position, Strip> band, Map<Position, Long> bases) {
-    var strip = band.get(column);
-    long base = bases.get(column);
+    var strip = Objects.requireNonNull(band.get(column));
+    long base = Objects.requireNonNull(bases.get(column));
     int step = 0;
     for (var side : neighbors(column)) {
       var other = band.get(side);
       if (other == null) {
         continue;
       }
-      long rise = bases.get(side) - base;
+      long rise = Objects.requireNonNull(bases.get(side)) - base;
       if (strip.drive() && other.drive()) {
         rise += other.raise() - strip.raise();
         if (Math.abs(rise) > 1) {
@@ -362,7 +370,7 @@ final class RoadLanes {
 
   /// Every expected column must be present. Walk the four sides of each drive surface, ignoring
   /// height here so a steep step is reported by its own row.
-  Position gap() {
+  @Nullable Position gap() {
     if (!hasDrive()) {
       return missingWalk();
     }
@@ -386,7 +394,7 @@ final class RoadLanes {
   }
 
   /// A winning walk needs a bearing top to measure clearance from. Separate walks need not connect.
-  private Position missingWalk() {
+  private @Nullable Position missingWalk() {
     for (var entry : footprint.entrySet()) {
       var column = entry.getKey();
       var strip = entry.getValue();
@@ -398,12 +406,13 @@ final class RoadLanes {
   }
 
   /// Walk only through usable cells, by shared faces. The finished top can include a slab step.
-  Position walkGap(Map<Position, RoadCheck.WalkingSurface> open, BooleanSupplier cancelled) {
-    return walkGap(band(road.name()), footprint, open, this::lost, cancelled);
+  @Nullable Position walkGap(
+      Map<Position, RoadCheck.WalkingSurface> open, BooleanSupplier cancelled) {
+    return walkGap(requiredBand(road.name()), footprint, open, this::lost, cancelled);
   }
 
   /// The same connectivity rules apply when the winning road changes an accepted peer's route.
-  static Position walkGap(
+  static @Nullable Position walkGap(
       RoadBand band,
       Map<Position, Strip> footprint,
       Map<Position, RoadCheck.WalkingSurface> open,
@@ -419,8 +428,8 @@ final class RoadLanes {
     var starts = new HashSet<Integer>();
     var ends = new HashSet<Integer>();
     for (var entry : open.entrySet()) {
-      int group = footprint.get(entry.getKey()).group();
-      groups.get(group).put(entry.getKey(), entry.getValue());
+      int group = Objects.requireNonNull(footprint.get(entry.getKey())).group();
+      Objects.requireNonNull(groups.get(group)).put(entry.getKey(), entry.getValue());
       if (terminals.start().contains(entry.getKey())) {
         starts.add(group);
       }
@@ -441,7 +450,7 @@ final class RoadLanes {
   }
 
   /// Each group needs one connected component, including all of its usable pockets.
-  static Position disconnectedWalk(
+  static @Nullable Position disconnectedWalk(
       Map<Position, RoadCheck.WalkingSurface> open,
       Predicate<Position> lost,
       BooleanSupplier cancelled) {
@@ -453,14 +462,14 @@ final class RoadLanes {
     while (!queue.isEmpty()) {
       var at = queue.remove();
       if (cancelled.getAsBoolean()) {
-        return open.get(at).at();
+        return Objects.requireNonNull(open.get(at)).at();
       }
       for (var next : neighbors(at)) {
         var other = open.get(next);
         if (other == null) {
           continue;
         }
-        if (!open.get(at).meets(other)) {
+        if (!Objects.requireNonNull(open.get(at)).meets(other)) {
           // A detour cannot make a steep shared crossing face safe.
           if (lost.test(at) || lost.test(next)) {
             return other.at();
