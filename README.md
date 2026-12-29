@@ -865,10 +865,11 @@ test libraries in both modes.
 
 To prepare the directory from source, use the following commands from a fresh Roadways
 checkout. Each build stages packages in its own checkout. The final build uses the combined
-repository. Earthworks 0.1.8 builds against Studio API 2.0.0.
-Stage the older APIs for Earthworks in separate worktrees. Earthworks needs the older
-Studio testkit only for its own tests. Stage the current APIs once for both Urban
-Infrastructure and Roadways.
+repository. Urban Infrastructure a33ab70f builds against Earthworks 0.1.6. Stage
+that release alongside 0.1.8 for Roadways. Both use extension API 0.5.26, authoring
+API 0.2.12 and Studio API 2.0.0. Stage those APIs in separate worktrees. Earthworks
+needs the older Studio testkit only for its own tests. Stage the current APIs once
+for both Urban Infrastructure and Roadways.
 
 ```sh
 set -e
@@ -882,6 +883,8 @@ stage_sources() {
 stage_sources assembly-engine 3065746e057dc471004a91a263f7be1edbefc003
 stage_sources assembly-studio 432f16c983e017802e5fe69db145dae57859df51
 stage_sources assembly-earthworks b5261c85d10b668be15f75c50d8b364873f68121
+git -C "$sources/assembly-earthworks" worktree add --detach "$sources/earthworks-016" \
+  6ba6b30e794553de072d864e89446eab21a36467
 stage_sources assembly-urban-infrastructure a33ab70f40b4c2c8a5487b1ba52af910494ab22f
 git -C "$sources/assembly-engine" worktree add --detach "$sources/earthworks-engine" \
   e5450da1360ecf7d63f7d951e5db5b5c65450079
@@ -898,6 +901,7 @@ stage_apis() {
 }
 stage_apis earthworks-engine/engine publishAllPublicationsToStagingRepository
 stage_apis earthworks-studio :studio-api:publishAllPublicationsToStagingRepository
+stage_apis earthworks-016 -PapiRepository="$maven" publishAllPublicationsToStagingRepository
 stage_apis assembly-earthworks -PapiRepository="$maven" publishAllPublicationsToStagingRepository
 stage_apis assembly-engine/engine publishAllPublicationsToStagingRepository
 stage_apis assembly-studio publishAllPublicationsToStagingRepository
@@ -932,8 +936,10 @@ the vanilla pack digest, the Earthworks version and the Urban Infrastructure com
 From the Roadways root, run these commands to get fresh source checkouts and install the
 runtime. Studio installer 432f16c9 selects Engine 3065746e for Roadways. Provisioning
 checks the source revisions and the installer selection. Urban Infrastructure must
-record the same Engine revision and path, Studio installer, vanilla pack digest and
-Earthworks version as Roadways.
+record the same Engine revision and path, Studio installer and vanilla pack digest as
+Roadways. Provisioning requires the Earthworks 0.1.6 pin in Urban Infrastructure
+a33ab70f and the Earthworks 0.1.8 pin in Roadways. The Roadways fixture installs
+Earthworks 0.1.8.
 
 ```sh
 set -e

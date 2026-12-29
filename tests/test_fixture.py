@@ -104,11 +104,25 @@ class Pins(unittest.TestCase):
             upstream = infrastructure / "gradle/engine-runtime.json"
             upstream.parent.mkdir(parents=True)
             source = {key: value for key, value in PIN.items() if key != "urbanInfrastructure"}
+            source["earthworks"] = "0.1.6"
             upstream.write_text(json.dumps(source))
             heads = {engine: PIN["revision"], studio: PIN["studioInstaller"],
                      infrastructure: PIN["urbanInfrastructure"]}
             with patch("runtime.subprocess.check_output", side_effect=lambda args, **_: heads[args[2]]):
                 validate_sources(engine, studio, infrastructure)
+                for roadways, urban in (("0.1.8", "0.1.7"), ("0.1.8", "0.1.8"),
+                                        ("0.1.7", "0.1.6"), ("0.1.6", "0.1.8")):
+                    with self.subTest(roadways=roadways, urban=urban):
+                        upstream.write_text(json.dumps({**source, "earthworks": urban}))
+                        with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on earthworks"):
+                            validate_sources(engine, studio, infrastructure, {**PIN, "earthworks": roadways})
+                upstream.write_text(json.dumps(source))
+                other = PIN["urbanInfrastructure"][:8] + "0" * 32
+                heads[infrastructure] = other
+                with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on earthworks"):
+                    validate_sources(engine, studio, infrastructure, {**PIN, "urbanInfrastructure": other})
+                heads[infrastructure] = PIN["urbanInfrastructure"]
+
                 heads[studio] = "a" * 40
                 with self.assertRaisesRegex(ValueError, "studioInstaller"):
                     validate_sources(engine, studio, infrastructure)

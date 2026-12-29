@@ -95,9 +95,14 @@ def validate_sources(engine, studio, infrastructure, pin=PIN):
     if installer.read_text().strip() != pin["revision"]:
         raise ValueError("Studio installer points at a different Engine")
     upstream = json.loads((infrastructure / "gradle/engine-runtime.json").read_bytes())
-    for key in ("revision", "studioInstaller", "earthworks", "vanillaSha256", "path"):
+    for key in ("revision", "studioInstaller", "vanillaSha256", "path"):
         if upstream[key] != pin[key]:
             raise ValueError(f"Urban Infrastructure disagrees on {key}")
+
+    # Check the exact Earthworks versions reviewed for this Infrastructure commit.
+    versions = (pin["urbanInfrastructure"], pin["earthworks"], upstream["earthworks"])
+    if versions != ("a33ab70f40b4c2c8a5487b1ba52af910494ab22f", "0.1.8", "0.1.6"):
+        raise ValueError(f"Urban Infrastructure disagrees on earthworks for {versions}")
 
 
 def validate_components(earthworks, infrastructure, pin=PIN):
