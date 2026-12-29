@@ -2,8 +2,10 @@ package roadways.authoring;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.StringJoiner;
 import org.assemblyengine.extension.api.Name;
+import org.jspecify.annotations.Nullable;
 
 /// Measurements of the declared runs and the original ground beneath the standing deck.
 final class RoadSummary {
@@ -31,7 +33,11 @@ final class RoadSummary {
   }
 
   static String of(
-      Name name, RoadDeck deck, RoadGround ground, List<Name> slots, RoadCheck.Result check) {
+      Name name,
+      @Nullable RoadDeck deck,
+      RoadGround ground,
+      List<Name> slots,
+      RoadCheck.Result check) {
     if (deck == null) {
       return "Remove road " + name.text() + " and give back the ground it held.";
     }
@@ -130,7 +136,7 @@ final class RoadSummary {
     } else if (check.requiresCut()) {
       summary
           .append(" Ground above the deck must be cut at ")
-          .append(RoadDeck.Refusal.coordinates(check.firstCut()))
+          .append(RoadDeck.Refusal.coordinates(Objects.requireNonNull(check.firstCut())))
           .append(".");
     }
     if (!check.hasFit()) {

@@ -7,12 +7,14 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.RoadDeck.Column;
 import roadways.authoring.RoadDeck.Refusal;
 import roadways.authoring.RoadDeck.Strip;
@@ -66,7 +68,7 @@ final class RoadTapers {
 
   RoadTapers() {}
 
-  RoadTapers(RoadDeck target, List<RoadDeck> peers) {
+  RoadTapers(@Nullable RoadDeck target, List<RoadDeck> peers) {
     if (target != null) {
       index(Band.of(target));
     }
@@ -86,7 +88,7 @@ final class RoadTapers {
 
   /// A fork with several continuations needs room for the widest narrower road. Break equal widths
   /// by name so the selected cross section is independent of peer ordering.
-  private End continuation(End end) {
+  private @Nullable End continuation(End end) {
     End best = null;
     for (End other : ends.getOrDefault(end.point(), List.of())) {
       if (other.deck.name().equals(end.deck.name())
@@ -122,9 +124,17 @@ final class RoadTapers {
     for (Column column : deck.columns()) {
       int station = column.station();
       if (station < lengths.start) {
-        place(column, sections.computeIfAbsent(station, i -> left.at(i)), kept, clipped);
+        place(
+            column,
+            sections.computeIfAbsent(station, i -> Objects.requireNonNull(left).at(i)),
+            kept,
+            clipped);
       } else if (span - station < lengths.finish) {
-        place(column, sections.computeIfAbsent(station, i -> right.at(span - i)), kept, clipped);
+        place(
+            column,
+            sections.computeIfAbsent(station, i -> Objects.requireNonNull(right).at(span - i)),
+            kept,
+            clipped);
       } else {
         kept.put(plan(column), column);
       }
@@ -168,11 +178,16 @@ final class RoadTapers {
 
   /// Keep only the two interpolation rules for later station reads. The section cache used to lay
   /// individual columns is temporary, even on a long taper.
-  record Profiles(int startLength, int finishLength, TaperProfile start, TaperProfile finish) {
+  record Profiles(
+      int startLength,
+      int finishLength,
+      @Nullable TaperProfile start,
+      @Nullable TaperProfile finish) {
     static final Profiles NONE = new Profiles(0, 0, null, null);
   }
 
-  private static TaperProfile profile(RoadDeck deck, End other, boolean first, int length) {
+  private static @Nullable TaperProfile profile(
+      RoadDeck deck, @Nullable End other, boolean first, int length) {
     if (other == null) {
       return null;
     }
@@ -192,7 +207,8 @@ final class RoadTapers {
 
   /// A short road uses the available stations. If two tapers would overlap, divide the span as
   /// evenly as possible, reserving enough steps on each side to reach full width.
-  private static Lengths lengths(RoadDeck deck, End start, End finish, int span) {
+  private static Lengths lengths(
+      RoadDeck deck, @Nullable End start, @Nullable End finish, int span) {
     int a = needed(deck, start);
     int b = needed(deck, finish);
     if (a + b > span) {
@@ -216,7 +232,7 @@ final class RoadTapers {
     return new Lengths(first, span - first);
   }
 
-  private static int needed(RoadDeck deck, End other) {
+  private static int needed(RoadDeck deck, @Nullable End other) {
     if (other == null) {
       return 0;
     }
@@ -279,7 +295,10 @@ final class RoadTapers {
   /// whenever three faces touch the retained band or its narrower continuation. The rule is
   /// monotone, so queue order cannot affect the result. Never grow past the full band.
   private static void fillNotches(
-      Map<Position, Column> kept, Map<Position, Column> clipped, End start, End finish) {
+      Map<Position, Column> kept,
+      Map<Position, Column> clipped,
+      @Nullable End start,
+      @Nullable End finish) {
     var covered = new HashSet<>(kept.keySet());
     include(covered, start);
     include(covered, finish);
@@ -305,7 +324,11 @@ final class RoadTapers {
   /// A notch beyond the original bands cannot be filled. Trim the outermost taper column on its
   /// rim, and check any new gap before moving on.
   private static void trimNotches(
-      RoadDeck deck, Map<Position, Column> kept, End start, End finish, Lengths lengths) {
+      RoadDeck deck,
+      Map<Position, Column> kept,
+      @Nullable End start,
+      @Nullable End finish,
+      Lengths lengths) {
     var covered = new HashSet<>(kept.keySet());
     var fixed = new HashSet<Position>();
     include(fixed, start);
@@ -382,7 +405,7 @@ final class RoadTapers {
     }
   }
 
-  private static void include(Set<Position> covered, End other) {
+  private static void include(Set<Position> covered, @Nullable End other) {
     if (other != null) {
       for (Position at : other.deck.footprint()) {
         covered.add(new Position(at.x(), 0, at.z()));

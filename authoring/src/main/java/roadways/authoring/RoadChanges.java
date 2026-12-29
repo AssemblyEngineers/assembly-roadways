@@ -199,7 +199,7 @@ final class RoadChanges {
   }
 
   /// Include the occupied layers, the railing above a finished step and the requested clearance.
-  private Set<Position> collectRoom(RoadDeck deck, int clearance) {
+  private Set<Position> collectRoom(@Nullable RoadDeck deck, int clearance) {
     var borders = new TreeSet<Position>(RoadSolver.ORDER);
     boolean drives =
         deck != null
@@ -273,7 +273,7 @@ final class RoadChanges {
   }
 
   /// A built obstruction cannot be cut away by an earthwork. The road's own old layer can retire.
-  private void findRoom(RoadDeck deck, int clearance) {
+  private void findRoom(@Nullable RoadDeck deck, int clearance) {
     var builders = findBuilders(collectRoom(deck, clearance));
     for (Position at : room) {
       BlockState current = history.captured(at);

@@ -12,6 +12,7 @@ import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.RoadDeck.Refusal;
 
 /// Strip purposes and intentional ends are written road data, shared by both band readers.
@@ -95,7 +96,7 @@ final class WalkRules {
 
   /// Check the added clearance cell above the proposed layer, clear of any step already built
   /// there.
-  static boolean room(Problem problem, Position base, long rise, long clearance) {
+  static boolean room(@Nullable Problem problem, Position base, long rise, long clearance) {
     if (problem == null) {
       return true;
     }

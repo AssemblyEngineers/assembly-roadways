@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import org.assemblyengine.authoring.api.Job;
@@ -13,6 +14,7 @@ import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.RoadDetail;
 import roadways.authoring.RoadDeck.Refusal;
 import roadways.authoring.RoadHistory.Survey;
@@ -29,8 +31,8 @@ final class RoadGround {
   private long fill;
   private long cut;
   private long replaced;
-  private Position firstHighGround;
-  private Position unsupportedPin;
+  private @Nullable Position firstHighGround;
+  private @Nullable Position unsupportedPin;
 
   RoadGround(Problem problem, RoadHistory history, long maxFill, long maxCut) {
     this.problem = problem;
@@ -57,7 +59,7 @@ final class RoadGround {
   }
 
   /// The surveyed bearing in the first column with ground above the deck, even after a cut.
-  Position firstHighGround() {
+  @Nullable Position firstHighGround() {
     return firstHighGround;
   }
 
@@ -67,7 +69,7 @@ final class RoadGround {
 
   /// A station keeps its original survey across a build, even where the earthwork has filled
   /// beneath it. New stations look through the earlier road's writes to the original ground.
-  void survey(RoadDeck deck, Job job) {
+  void survey(@Nullable RoadDeck deck, Job job) {
     if (deck == null) {
       return;
     }
@@ -99,7 +101,7 @@ final class RoadGround {
   }
 
   /// Only the owned standing columns contribute pins and earthwork measurements.
-  List<RoadDeck.Column> standing(RoadDeck deck) {
+  List<RoadDeck.Column> standing(@Nullable RoadDeck deck) {
     if (deck == null) {
       return List.of();
     }
@@ -107,7 +109,7 @@ final class RoadGround {
   }
 
   /// The finished check needs the reason for each occupied hanging base.
-  Map<Position, Integer> hanging(RoadDeck deck) {
+  Map<Position, Integer> hanging(@Nullable RoadDeck deck) {
     var result = new LinkedHashMap<Position, Integer>();
     if (deck != null) {
       for (var column : deck.ownedColumns()) {
@@ -163,7 +165,7 @@ final class RoadGround {
   }
 
   /// Read back the survey and every station assignment, including columns surrendered to a peer.
-  void verify(RoadDeck deck, RoadDetail detail) {
+  void verify(@Nullable RoadDeck deck, RoadDetail detail) {
     if (deck == null) {
       return;
     }
@@ -175,7 +177,7 @@ final class RoadGround {
       var saved = detail.stations().get(i);
       var at = deck.stations().get(i);
       if (!saved.at().equals(at)
-          || saved.ground() != stations.get(at).height()
+          || saved.ground() != Objects.requireNonNull(stations.get(at)).height()
           || saved.support() != support(i)
           || saved.carrier() != null) {
         throw new IllegalArgumentException("The saved support differs at station " + i + ".");

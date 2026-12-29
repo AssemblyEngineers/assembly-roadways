@@ -5,13 +5,15 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.CheckedStrips.Mark;
 
 /// Check short joins separately from the walk by enumerating the cells within the endpoints.
 final class CheckedConnect {
-  record Site(int station, long offset, Name strip, List<Mark> marks) {}
+  record Site(int station, long offset, Name strip, @Nullable List<Mark> marks) {}
 
   record Anchor(int phase, List<Mark> solids) {}
 
@@ -50,8 +52,8 @@ final class CheckedConnect {
     }
     var check = new CheckedConnect(sites, anchors, repairs, kept);
     var order =
-        Comparator.comparingInt((Position at) -> sites.get(at).station())
-            .thenComparingInt(at -> anchors.get(at).phase())
+        Comparator.comparingInt((Position at) -> Objects.requireNonNull(sites.get(at)).station())
+            .thenComparingInt(at -> Objects.requireNonNull(anchors.get(at)).phase())
             .thenComparing(Comparator.naturalOrder());
     for (var entry : stripes.entrySet()) {
       var positions = entry.getValue();
@@ -60,7 +62,8 @@ final class CheckedConnect {
         check.connect(positions.get(i - 1), positions.get(i), entry.getKey());
       }
     }
-    check.connectors.forEach((at, mark) -> kept.put(at, kept.get(at).marked(mark.paint())));
+    check.connectors.forEach(
+        (at, mark) -> kept.put(at, Objects.requireNonNull(kept.get(at)).marked(mark.paint())));
   }
 
   private static long length(Position a, Position b) {
@@ -70,8 +73,14 @@ final class CheckedConnect {
   /// Check the usual join first. Only a two-step break can use a restored outer cell.
   private void connect(Position a, Position b, Mark mark) {
     long distance = length(a, b);
-    long left = Math.min(sites.get(a).offset(), sites.get(b).offset());
-    long right = Math.max(sites.get(a).offset(), sites.get(b).offset());
+    long left =
+        Math.min(
+            Objects.requireNonNull(sites.get(a)).offset(),
+            Objects.requireNonNull(sites.get(b)).offset());
+    long right =
+        Math.max(
+            Objects.requireNonNull(sites.get(a)).offset(),
+            Objects.requireNonNull(sites.get(b)).offset());
     if (distance < 2 || distance > 3 || right - left > 1) {
       return;
     }
@@ -97,8 +106,8 @@ final class CheckedConnect {
       }
     }
     middle.sort(
-        Comparator.comparing((Position at) -> sites.get(at).marks() == null)
-            .thenComparingInt(at -> sites.get(at).station())
+        Comparator.comparing((Position at) -> Objects.requireNonNull(sites.get(at)).marks() == null)
+            .thenComparingInt(at -> Objects.requireNonNull(sites.get(at)).station())
             .thenComparing(Comparator.naturalOrder()));
     for (var first : middle) {
       for (var last : middle) {
@@ -160,7 +169,7 @@ final class CheckedConnect {
         && site.offset() <= right
         && site.strip().equals(mark.strip())
         && kept.containsKey(at)
-        && kept.get(at).marking() == null
+        && Objects.requireNonNull(kept.get(at)).marking() == null
         && (site.marks() == null || site.marks().contains(mark));
   }
 }

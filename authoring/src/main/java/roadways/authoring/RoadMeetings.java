@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import org.assemblyengine.authoring.api.Problem;
@@ -17,13 +18,15 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.RoadDeck.Column;
 import roadways.authoring.RoadDeck.Refusal;
 import roadways.authoring.RoadDeck.Use;
 
 /// The settled road and the member-only decks visible to an independent check. Peer files,
 /// including kits, never enter the calculation.
-record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutline> junctions) {
+record RoadMeetings(
+    @Nullable RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutline> junctions) {
   private static final Name TYPE = new Name("type");
   private static final Name REMOVE = new Name("remove");
   private static final Name LINE = new Name("line");
@@ -34,7 +37,7 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
     junctions = Collections.unmodifiableMap(new LinkedHashMap<>(junctions));
   }
 
-  RoadMeetings(RoadDeck deck, List<RoadDeck> others) {
+  RoadMeetings(@Nullable RoadDeck deck, List<RoadDeck> others) {
     this(deck, others, Map.of());
   }
 
@@ -105,13 +108,14 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
 
   /// Validate neighbors with the same member and site rules as the target. Only an unreadable
   /// neighbor is skipped. A conflict between readable roads must reach the solver.
-  static RoadMeetings read(Problem problem, RoadDeck bare, List<Element> types, int clearance) {
+  static RoadMeetings read(
+      Problem problem, @Nullable RoadDeck bare, List<Element> types, int clearance) {
     return read(problem, bare, types, clearance, () -> false);
   }
 
   static RoadMeetings read(
       Problem problem,
-      RoadDeck bare,
+      @Nullable RoadDeck bare,
       List<Element> types,
       int clearance,
       BooleanSupplier cancelled) {
@@ -130,10 +134,10 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
 
   private static RoadMeetings read(
       Problem problem,
-      RoadDeck bare,
+      @Nullable RoadDeck bare,
       List<Element> types,
       int clearance,
-      Element junction,
+      @Nullable Element junction,
       BooleanSupplier cancelled) {
     var byName = new HashMap<Name, Element>();
     for (Element type : types) {
@@ -179,16 +183,16 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
 
   /// Read all terminal directions before clipping any road. In particular, a third road crossing
   /// the taper must see its actual columns and strips on every solve.
-  static RoadMeetings join(RoadDeck bare, List<RoadDeck> peers, int clearance) {
+  static RoadMeetings join(@Nullable RoadDeck bare, List<RoadDeck> peers, int clearance) {
     return join(bare, peers, clearance, List.of(), null, () -> false);
   }
 
   private static RoadMeetings join(
-      RoadDeck bare,
+      @Nullable RoadDeck bare,
       List<RoadDeck> peers,
       int clearance,
       List<JunctionSpec> specs,
-      Problem problem,
+      @Nullable Problem problem,
       BooleanSupplier cancelled) {
     var tapers = new RoadTapers(bare, peers);
     RoadDeck target = bare == null ? null : tapers.apply(bare);
@@ -239,11 +243,11 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
   /// Find the winning walks on both sides of every face before changing any top. Include peers so
   /// coverage and railings see the same steps as the builder.
   private static Map<Name, Map<Position, List<Position>>> meetingSteps(
-      RoadDeck target,
+      @Nullable RoadDeck target,
       List<RoadDeck> others,
       Map<Name, JunctionOutline> outlines,
       int clearance,
-      Problem problem) {
+      @Nullable Problem problem) {
     var roads = new ArrayList<>(others);
     if (target != null) {
       roads.add(target);
@@ -270,7 +274,9 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
       for (var column : road.columns()) {
         if (column.strip().use() == Use.WALK
             && junctionAt(outlines, column.at()) == null
-            && wins(new Candidate(road, column), groups.get(plan(column.at())))) {
+            && wins(
+                new Candidate(road, column),
+                Objects.requireNonNull(groups.get(plan(column.at()))))) {
           walks.add(
               new WalkRules.Walk(
                   road.name(),
@@ -278,7 +284,8 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
                   column.top(),
                   column.strip().adjustable()
                       && column.step().isEmpty()
-                      && roomForStep(column, groups.get(plan(column.at())), clearance),
+                      && roomForStep(
+                          column, Objects.requireNonNull(groups.get(plan(column.at()))), clearance),
                   road.ends()));
         }
       }
@@ -305,10 +312,10 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
 
   /// Every outline sees the same complete tapered roads, before any road has surrendered a column.
   private static Map<Name, JunctionOutline> outlines(
-      RoadDeck target,
+      @Nullable RoadDeck target,
       List<RoadDeck> others,
       List<JunctionSpec> specs,
-      Box site,
+      @Nullable Box site,
       int clearance,
       BooleanSupplier cancelled) {
     var active = new ArrayList<>(others);
@@ -324,7 +331,7 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
               spec.roads(),
               spec.corner(),
               active,
-              site,
+              Objects.requireNonNull(site),
               clearance,
               spec.style(),
               cancelled);
@@ -335,7 +342,7 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
   }
 
   /// Match the exact deck height. A road passing above or below the outline keeps its own column.
-  private static Name junctionAt(Map<Name, JunctionOutline> outlines, Position at) {
+  private static @Nullable Name junctionAt(Map<Name, JunctionOutline> outlines, Position at) {
     for (var outline : outlines.values()) {
       if (outline.owns(at)) {
         return outline.name();
@@ -431,7 +438,7 @@ record RoadMeetings(RoadDeck deck, List<RoadDeck> others, Map<Name, JunctionOutl
                   candidate.owner(),
                   _ -> new VegetationRoom(new LinkedHashSet<>(), new ArrayList<>()));
           room.columns().add(key);
-          for (var at : affected.get(key)) {
+          for (var at : Objects.requireNonNull(affected.get(key))) {
             if (at.y() >= candidate.height() && at.y() <= candidate.top() + clearance) {
               room.triggers().add(at);
             }

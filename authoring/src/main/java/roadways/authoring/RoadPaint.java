@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import org.assemblyengine.extension.api.space.Path;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.RoadDeck.Column;
 
 /// Sample the actual offset walks without changing the road's face-connected deck.
@@ -16,7 +17,7 @@ final class RoadPaint {
   private static final long DIAGONAL = 1_414_213_562_373L;
 
   /// Keep the original offset with the distance. A restored notch may have a different offset.
-  record Sample(long offset, int distance, Position before, Position after) {
+  record Sample(long offset, int distance, @Nullable Position before, @Nullable Position after) {
     boolean elbow() {
       return before != null;
     }

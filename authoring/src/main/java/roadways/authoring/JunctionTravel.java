@@ -6,10 +6,12 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.assemblyengine.authoring.api.Stop;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.JunctionOutline.Arm;
 import roadways.authoring.MeetingCheck.Deck;
 import roadways.authoring.RoadDeck.Use;
@@ -31,7 +33,7 @@ final class JunctionTravel {
   }
 
   /// Check the lowered approach and every accepted peer layer against the same current outline.
-  Stop check() {
+  @Nullable Stop check() {
     for (var outline : junctions.outlines()) {
       if (target.equals(outline.name())
           || outline.arms().stream().anyMatch(a -> target.equals(a.road().name()))) {
@@ -44,11 +46,14 @@ final class JunctionTravel {
     return null;
   }
 
-  private Stop check(JunctionOutline outline) {
+  private @Nullable Stop check(JunctionOutline outline) {
     travel.clear();
     contacts.clear();
     for (var column : outline.columns()) {
       var deck = election.junctionColumn(outline.name(), column.at());
+      if (deck == null) {
+        return election.stop(column.at(), "The junction is missing its checked column.");
+      }
       if (!deck.travel()) {
         continue;
       }
@@ -67,7 +72,7 @@ final class JunctionTravel {
   }
 
   /// Verify the target's repair before considering a wait for another arm of this same junction.
-  private Stop mouths(JunctionOutline outline, boolean local) {
+  private @Nullable Stop mouths(JunctionOutline outline, boolean local) {
     for (var arm : outline.arms()) {
       if (target.equals(arm.road().name()) != local) {
         continue;
@@ -82,7 +87,7 @@ final class JunctionTravel {
 
   /// A slanted or tapered approach can meet the outline at several stations. Follow every original
   /// travel contact across the cut, using the actual winner on each side.
-  private Stop mouth(Arm arm, JunctionOutline outline) {
+  private @Nullable Stop mouth(Arm arm, JunctionOutline outline) {
     var road = arm.road();
     var use = road.strips().stream().anyMatch(s -> s.use() == Use.DRIVE) ? Use.DRIVE : Use.WALK;
     var inside = new HashSet<Position>();
@@ -109,7 +114,7 @@ final class JunctionTravel {
     return null;
   }
 
-  private Stop contact(Arm arm, Position at, List<Position> sides) {
+  private @Nullable Stop contact(Arm arm, Position at, List<Position> sides) {
     var name = arm.road().name();
     var outside = election.armColumn(name, at);
     if (outside == null || outside.junction()) {
@@ -138,7 +143,7 @@ final class JunctionTravel {
 
   /// Follow only side-sharing travel cells. Each component needs an exit, and each pair of arms
   /// must share a route. Two carriageways of a single road need not cross their median.
-  private Stop connections(List<Arm> arms) {
+  private @Nullable Stop connections(List<Arm> arms) {
     var connected = new HashMap<Arm, Set<Arm>>();
     var visited = new HashSet<Position>();
     for (var start : travel.keySet()) {
@@ -169,12 +174,12 @@ final class JunctionTravel {
     return null;
   }
 
-  private Stop reach(Position start, Set<Position> visited, Set<Arm> exits) {
+  private @Nullable Stop reach(Position start, Set<Position> visited, Set<Arm> exits) {
     var pending = new ArrayDeque<Position>();
     pending.add(start);
     while (!pending.isEmpty()) {
       var at = pending.remove();
-      var deck = travel.get(at);
+      var deck = Objects.requireNonNull(travel.get(at));
       exits.addAll(contacts.getOrDefault(at, Set.of()));
       for (var side : JunctionOutline.sides(at)) {
         var next = travel.get(side);

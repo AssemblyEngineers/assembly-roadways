@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeSet;
 import org.assemblyengine.authoring.api.Job;
 import org.assemblyengine.authoring.api.Outcome;
@@ -23,6 +24,7 @@ import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.RoadDetail;
 import roadways.RoadForms;
 import roadways.authoring.RoadDeck.Use;
@@ -48,7 +50,7 @@ final class RoadSolver implements Solver {
       }
       return propose(problem, job);
     } catch (RoadDeck.Refusal refused) {
-      return new Stopped(refused.getMessage(), List.of(refused.stop()));
+      return new Stopped(Objects.requireNonNull(refused.getMessage()), List.of(refused.stop()));
     } catch (Refusal refused) {
       return refused.at(new StopSubject(problem.element().name(), new Name("line"))).stopped();
     } catch (LoweringRefusal
@@ -122,7 +124,7 @@ final class RoadSolver implements Solver {
                 accepted.stations().stream().anyMatch(station -> station.support() != 0)),
             null,
             ground.hanging(deck),
-            at -> ground.slantedCliff(deck, at),
+            at -> deck != null && ground.slantedCliff(deck, at),
             job::cancelled);
     if (!check.stops().isEmpty()) {
       return new Stopped(check.stops().getFirst().reason(), check.stops());
@@ -144,7 +146,7 @@ final class RoadSolver implements Solver {
   }
 
   /// Compare the recorded turns with the stations of the original walk before checking its forms.
-  private static void verifyCorners(RoadDeck deck, RoadDetail accepted) {
+  private static void verifyCorners(@Nullable RoadDeck deck, RoadDetail accepted) {
     var expectedStations =
         deck == null
             ? new int[0]
@@ -235,7 +237,7 @@ final class RoadSolver implements Solver {
     }
   }
 
-  private List<Name> slots(RoadDeck deck) {
+  private List<Name> slots(@Nullable RoadDeck deck) {
     var names = new TreeSet<Name>(Comparator.comparing(Name::text));
     if (deck != null) {
       for (var strip : deck.strips()) {

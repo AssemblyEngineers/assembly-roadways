@@ -8,11 +8,13 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.zip.CRC32;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.RoadDetail;
 import roadways.RoadForms;
 import urban_infrastructure.Solved;
@@ -34,7 +36,7 @@ final class RoadWriter {
   /// All maps arrive in signed x, z, y order. The station survey is looked up in travel order.
   static ByteBuffer write(
       Element road,
-      RoadDeck deck,
+      @Nullable RoadDeck deck,
       ByteBuffer settings,
       ByteBuffer solved,
       ByteBuffer formation,
@@ -88,7 +90,7 @@ final class RoadWriter {
     out.write(digest);
   }
 
-  private void geometry(RoadDeck deck, RoadGround survey) throws IOException {
+  private void geometry(@Nullable RoadDeck deck, RoadGround survey) throws IOException {
     if (deck == null) {
       out.writeInt(0);
       out.writeInt(0);
@@ -101,7 +103,7 @@ final class RoadWriter {
     for (int i = 0; i < deck.stations().size(); i++) {
       Position at = deck.stations().get(i);
       position(at);
-      out.writeInt(survey.stations().get(at).height());
+      out.writeInt(Objects.requireNonNull(survey.stations().get(at)).height());
       out.writeByte(survey.support(i));
       out.writeBoolean(false);
     }

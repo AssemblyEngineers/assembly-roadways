@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import org.assemblyengine.authoring.api.Lowered;
 import org.assemblyengine.authoring.api.Lowering;
@@ -21,6 +22,7 @@ import org.assemblyengine.extension.api.lowering.Place;
 import org.assemblyengine.extension.api.lowering.Slot;
 import org.assemblyengine.extension.api.space.Path;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.RoadForms;
 import roadways.authoring.RoadDeck.Use;
 import roadways.authoring.RoadWriter.Write;
@@ -35,10 +37,10 @@ import urban_infrastructure.authoring.SolvedWriter;
 /// road itself.
 final class RoadHost {
   private final Problem problem;
-  private final RoadDeck deck;
+  private final @Nullable RoadDeck deck;
   private final Map<Position, Part> parts = new LinkedHashMap<>();
 
-  RoadHost(Problem problem, RoadDeck deck) {
+  RoadHost(Problem problem, @Nullable RoadDeck deck) {
     this.problem = problem;
     this.deck = deck;
   }
@@ -51,7 +53,7 @@ final class RoadHost {
     var type = problem.named(problem.element().element(new Name("type")));
     List<RoadSurface.Cell> painted = RoadSurface.paint(problem.element(), type, deck);
     int index = 0;
-    for (var column : deck.ownedColumns()) {
+    for (var column : Objects.requireNonNull(deck).ownedColumns()) {
       var role = RoadForms.role(column.strip().use().ordinal());
       long size = 1 + column.strip().up() + (column.step().isPresent() ? 1 : 0);
       for (long i = 0; i < size; i++) {
@@ -66,7 +68,7 @@ final class RoadHost {
 
   /// Keep declarations apart from the sweep. An unfollowed sweep slot would give the Engine a point
   /// at every station, including a lost strip.
-  private SolvedLine line(List<Name> names) {
+  private @Nullable SolvedLine line(List<Name> names) {
     if (deck == null) {
       return null;
     }
@@ -99,7 +101,7 @@ final class RoadHost {
   /// The stepped, raised surface of the final winning strip is the block driven on.
   private LinkedHashSet<Position> lanes() {
     var lanes = new LinkedHashSet<Position>();
-    for (var column : deck.ownedColumns()) {
+    for (var column : Objects.requireNonNull(deck).ownedColumns()) {
       if (column.strip().use() == Use.DRIVE) {
         var at = column.at();
         lanes.add(new Position(at.x(), column.top(), at.z()));
@@ -121,7 +123,7 @@ final class RoadHost {
         clears.add(at);
         cells.add(new SolvedCell(at, write.predecessor(), null));
       } else if (write.action() == 0) {
-        Part part = parts.get(at);
+        Part part = Objects.requireNonNull(parts.get(at));
         var role =
             switch (part.role().spatialClass()) {
               case SURFACE -> StructureRoles.SURFACE;
@@ -141,7 +143,10 @@ final class RoadHost {
 
   /// Compare every explicit cell and clear after the Engine resolves the projection.
   private void verifyProjection(
-      ByteBuffer bytes, SolvedLine line, Map<Position, Write> writes, List<Position> clears)
+      ByteBuffer bytes,
+      @Nullable SolvedLine line,
+      Map<Position, Write> writes,
+      List<Position> clears)
       throws LoweringRefusal {
     var host = HostSlots.read(bytes.duplicate());
     verifyLine(host, line);
@@ -156,7 +161,7 @@ final class RoadHost {
       var cell = lowered.cells().get(at);
       var part = entry.getValue();
       if (cell == null
-          || !cell.state().equals(writes.get(at).target())
+          || !cell.state().equals(Objects.requireNonNull(writes.get(at)).target())
           || cell.part().isEmpty()
           || !cell.part().get().tag().equals(part.tag())
           || !cell.part().get().role().equals(part.role())) {
@@ -167,7 +172,7 @@ final class RoadHost {
 
   /// Compare what a fixture can read, including empty places and the distinction between an empty
   /// lane declaration and a withdrawn road.
-  private static void verifyLine(HostSlots host, SolvedLine expected) {
+  private static void verifyLine(HostSlots host, @Nullable SolvedLine expected) {
     var line = host.line();
     if (expected == null && line == null && host.slots().isEmpty() && host.lanes().isEmpty()) {
       return;

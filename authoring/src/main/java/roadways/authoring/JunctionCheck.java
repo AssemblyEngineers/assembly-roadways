@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import org.assemblyengine.authoring.api.Lowered;
 import org.assemblyengine.authoring.api.LoweredCell;
@@ -20,6 +21,7 @@ import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.lowering.Part;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.JunctionDetail;
 import roadways.JunctionForms;
 import roadways.RoadForms;
@@ -35,7 +37,7 @@ final class JunctionCheck {
   private final JunctionLimit limit;
   private Map<Position, Surface> columns = Map.of();
   private Map<Position, LoweredCell> expected = Map.of();
-  private JunctionPartCheck parts;
+  private @Nullable JunctionPartCheck parts;
 
   JunctionCheck(
       Problem problem,
@@ -45,7 +47,9 @@ final class JunctionCheck {
       BooleanSupplier cancelled) {
     limit =
         new JunctionLimit(
-            detail.name(), detail.removed() ? problem.bounds().min() : detail.center(), cancelled);
+            detail.name(),
+            detail.removed() ? problem.bounds().min() : Objects.requireNonNull(detail.center()),
+            cancelled);
     this.problem = problem;
     this.detail = detail;
     this.meeting = meeting;
@@ -81,7 +85,12 @@ final class JunctionCheck {
     try {
       guarded = JunctionForms.forms(detail, kit);
     } catch (LoweringRefusal refusal) {
-      return new RoadCheck.Result(List.of(stop(problem, detail.center(), refusal.getMessage())));
+      return new RoadCheck.Result(
+          List.of(
+              stop(
+                  problem,
+                  Objects.requireNonNull(detail.center()),
+                  Objects.requireNonNull(refusal.getMessage()))));
     }
     for (var form : guarded) {
       forms.add(
@@ -100,7 +109,7 @@ final class JunctionCheck {
 
   /// The saved column table and the meeting's winning cells must describe the same outline. Use the
   /// design's heights when validating the formation, including the top of each raised layer.
-  static Stop verify(
+  static @Nullable Stop verify(
       Problem problem,
       JunctionDetail detail,
       Formation.Decoded formation,
@@ -112,7 +121,7 @@ final class JunctionCheck {
 
   /// Check the design, its promised clearance and every lowered placement with the same
   /// cancellation signal as the capture and handover checks.
-  static Stop verify(
+  static @Nullable Stop verify(
       Problem problem,
       JunctionDetail detail,
       Formation.Decoded formation,
@@ -124,7 +133,8 @@ final class JunctionCheck {
     return check.verify(junctions.outline(problem.element().name()), junctions.roads(), formation);
   }
 
-  Stop verify(JunctionOutline outline, Iterable<RoadDeck> roads, Formation.Decoded formation) {
+  @Nullable Stop verify(
+      @Nullable JunctionOutline outline, Iterable<RoadDeck> roads, Formation.Decoded formation) {
     try {
       var failure = outline(outline, roads);
       if (failure == null) {
@@ -138,7 +148,7 @@ final class JunctionCheck {
     }
   }
 
-  private Stop outline(JunctionOutline outline, Iterable<RoadDeck> roads) {
+  private @Nullable Stop outline(@Nullable JunctionOutline outline, Iterable<RoadDeck> roads) {
     var name = problem.element().name();
     if (!name.equals(detail.name())
         || detail.removed() != (outline == null)
@@ -162,7 +172,7 @@ final class JunctionCheck {
 
   /// Resolve the expected blocks separately from the ordered guarded writes. A stamp makes the
   /// Engine rotate explicit properties as well as offsets and fill the registry defaults.
-  private Stop design(JunctionOutline outline, Iterable<RoadDeck> roads) {
+  private @Nullable Stop design(JunctionOutline outline, Iterable<RoadDeck> roads) {
     var marks = new JunctionMarkCheck(outline, limit);
     columns = marks.check();
     var obstruction = checkOpenings();
@@ -205,7 +215,7 @@ final class JunctionCheck {
 
   /// A crossing needs a bearing top on the opened border even though that border remains outside
   /// the drive graph. Use the finished layer, including any step, after lowering.
-  private Stop checkOpenings() {
+  private @Nullable Stop checkOpenings() {
     for (var surface : columns.values()) {
       limit.poll();
       if (!surface.crossing || surface.source.strip().use() == RoadDeck.Use.DRIVE) {
@@ -251,7 +261,8 @@ final class JunctionCheck {
       }
     }
     if (names.size() != detail.roads().size() || !names.containsAll(detail.roads())) {
-      throw JunctionOutline.stop(detail.name(), detail.center(), "The ring omits a named road.");
+      throw JunctionOutline.stop(
+          detail.name(), Objects.requireNonNull(detail.center()), "The ring omits a named road.");
     }
     var site = problem.bounds();
     for (var surface : columns.values()) {
@@ -266,7 +277,9 @@ final class JunctionCheck {
   private void requireRole(Kit kit, Name role) {
     if (!kit.hasRole(role)) {
       throw JunctionOutline.stop(
-          detail.name(), detail.center(), "The junction kit lacks role " + role.text() + ".");
+          detail.name(),
+          Objects.requireNonNull(detail.center()),
+          "The junction kit lacks role " + role.text() + ".");
     }
   }
 
@@ -288,7 +301,7 @@ final class JunctionCheck {
     return result;
   }
 
-  private Stop columns(JunctionOutline outline, Name name) {
+  private @Nullable Stop columns(@Nullable JunctionOutline outline, Name name) {
     var reported = new HashSet<Position>();
     for (var record : meeting.columns()) {
       limit.poll();
@@ -325,7 +338,7 @@ final class JunctionCheck {
         && saved.formationTop() == expected.formationTop;
   }
 
-  private Stop formation(Formation.Decoded formation) {
+  private @Nullable Stop formation(Formation.Decoded formation) {
     var rows = new ArrayList<Formation.Row>();
     for (var column : detail.columns()) {
       limit.poll();
@@ -334,7 +347,7 @@ final class JunctionCheck {
     try {
       RoadFiles.verifyFormation(rows, detail.claims(), detail.cells(), formation);
     } catch (LoweringRefusal mismatch) {
-      return stop(mismatch.getMessage());
+      return stop(Objects.requireNonNull(mismatch.getMessage()));
     }
 
     return null;
@@ -342,7 +355,7 @@ final class JunctionCheck {
 
   /// Every placement must be a lowered layer of the specified strip. Compare registry-complete
   /// states even where the kit omitted a default property.
-  private Stop material() {
+  private @Nullable Stop material() {
     if (cells.size() != detail.cells().size()) {
       return stop("The lowered junction has missing or extra writes.");
     }
@@ -370,11 +383,15 @@ final class JunctionCheck {
         : stop("The junction omits a surface or part layer.");
   }
 
-  private Stop placement(Position at, LoweredCell cell, String paint) {
+  private @Nullable Stop placement(Position at, LoweredCell cell, String paint) {
     var intended = expected.get(at);
     var part = cell.part().orElse(null);
     var reference = intended == null ? null : intended.part().orElse(null);
-    if (reference == null || part == null || !parts.matches(at, detail.part(at))) {
+    if (intended == null
+        || reference == null
+        || part == null
+        || parts == null
+        || !parts.matches(at, detail.part(at))) {
       return stop(
           problem, at, "The junction has an extra, missing or mismatched surface or part layer.");
     }
@@ -394,7 +411,10 @@ final class JunctionCheck {
   }
 
   private Stop stop(String reason) {
-    return stop(problem, detail.removed() ? problem.bounds().min() : detail.center(), reason);
+    return stop(
+        problem,
+        detail.removed() ? problem.bounds().min() : Objects.requireNonNull(detail.center()),
+        reason);
   }
 
   private static Stop stop(Problem problem, Position at, String reason) {

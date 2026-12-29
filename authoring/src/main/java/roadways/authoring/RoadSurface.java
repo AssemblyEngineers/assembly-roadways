@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Member;
@@ -16,6 +17,7 @@ import org.assemblyengine.extension.api.RecordValue;
 import org.assemblyengine.extension.api.kit.Kit;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.RoadDeck.Column;
 import roadways.authoring.RoadDeck.Refusal;
 import roadways.authoring.RoadDeck.Strip;
@@ -54,7 +56,7 @@ public final class RoadSurface {
   private final Kit kit;
   private final Position start;
   private final Name owner;
-  private Map<Name, List<Mark>> marks;
+  private Map<Name, List<Mark>> marks = Map.of();
   private final Map<Position, Column> tapered = new LinkedHashMap<>();
   private final Map<Position, Mark> repairs = new LinkedHashMap<>();
   private final Map<Mark, List<Position>> solids = new LinkedHashMap<>();
@@ -132,7 +134,7 @@ public final class RoadSurface {
       Element type,
       int index,
       RecordValue row,
-      Strip strip,
+      @Nullable Strip strip,
       Position start,
       Map<Name, List<Mark>> marks) {
     if (strip == null) {
@@ -232,7 +234,7 @@ public final class RoadSurface {
   private void reserveRepair(Position at, Column column, long original) {
     boolean left = original < column.offset();
     Mark edge = null;
-    for (var mark : marks.get(column.strip().name())) {
+    for (var mark : Objects.requireNonNull(marks.get(column.strip().name()))) {
       if (mark.offset(column.strip()) != column.offset()) {
         continue;
       }
@@ -256,7 +258,7 @@ public final class RoadSurface {
     var reserved = new LinkedHashSet<Position>();
     for (var entry : tapered.entrySet()) {
       var column = entry.getValue();
-      for (var mark : marks.get(column.strip().name())) {
+      for (var mark : Objects.requireNonNull(marks.get(column.strip().name()))) {
         if (mark.offset(column.strip()) == column.offset()) {
           reserved.add(entry.getKey());
         }
@@ -271,7 +273,7 @@ public final class RoadSurface {
   }
 
   /// Keep every solid sample for continuity, even when a later marking wins its paint.
-  private Mark marking(Column column, Map<Position, RoadPaint.Sample> samples) {
+  private @Nullable Mark marking(Column column, Map<Position, RoadPaint.Sample> samples) {
     Mark winner = null;
     var sample = samples.get(plan(column));
     if (sample == null || sample.offset() != column.offset()) {
@@ -299,17 +301,17 @@ public final class RoadSurface {
   private boolean bridges(
       Column column, Mark mark, RoadPaint.Sample elbow, Map<Position, RoadPaint.Sample> samples) {
     Name strip = column.strip().name();
-    boolean before = selected(elbow.before(), strip, mark, samples);
-    boolean after = selected(elbow.after(), strip, mark, samples);
+    boolean before = selected(Objects.requireNonNull(elbow.before()), strip, mark, samples);
+    boolean after = selected(Objects.requireNonNull(elbow.after()), strip, mark, samples);
     if (before == after) {
       return false;
     }
-    Position end = before ? elbow.before() : elbow.after();
+    Position end = Objects.requireNonNull(before ? elbow.before() : elbow.after());
     for (int dx = -1; dx <= 1; dx++) {
       for (int dz = -1; dz <= 1; dz++) {
         var other = new Position(column.at().x() + dx, 0, column.at().z() + dz);
         if (!selected(other, strip, mark, samples)
-            || samples.get(other).offset() == elbow.offset()) {
+            || Objects.requireNonNull(samples.get(other)).offset() == elbow.offset()) {
           continue;
         }
         if (Math.abs(other.x() - end.x()) > 1 || Math.abs(other.z() - end.z()) > 1) {

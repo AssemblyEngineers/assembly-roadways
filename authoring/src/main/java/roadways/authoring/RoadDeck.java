@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.assemblyengine.authoring.api.Stop;
@@ -14,6 +15,7 @@ import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Path;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import urban_infrastructure.Solved;
 import urban_infrastructure.SteppedHeights;
 
@@ -269,11 +271,11 @@ public final class RoadDeck {
   List<Strip> stripsAt(int station) {
     java.util.Objects.checkIndex(station, stations.size());
     if (station < profiles.startLength()) {
-      return profiles.start().at(station);
+      return Objects.requireNonNull(profiles.start()).at(station);
     }
     int fromEnd = stations.size() - 1 - station;
     if (fromEnd < profiles.finishLength()) {
-      return profiles.finish().at(fromEnd);
+      return Objects.requireNonNull(profiles.finish()).at(fromEnd);
     }
     return strips;
   }
@@ -322,7 +324,7 @@ public final class RoadDeck {
   }
 
   /// An accepted base and step are evidence of what the peer can actually supply.
-  RoadDeck validSteps(Map<Position, BlockState> states) {
+  RoadDeck validSteps(@Nullable Map<Position, BlockState> states) {
     if (states == null || walkSteps.isEmpty()) {
       return this;
     }
@@ -372,7 +374,7 @@ public final class RoadDeck {
   ///
   /// @throws Refusal if the heights conflict at a shared column
   public RoadDeck meet(List<RoadDeck> peers, int clearance) {
-    return RoadMeetings.join(this, peers, clearance).deck();
+    return Objects.requireNonNull(RoadMeetings.join(this, peers, clearance).deck());
   }
 
   RoadDeck settled(Map<Position, RoadMeetings.Decision> decisions) {

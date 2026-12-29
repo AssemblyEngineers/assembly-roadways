@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.authoring.RoadDeck.Column;
@@ -40,8 +41,8 @@ final class RoadConnect {
       Map<Position, Mark> repairs) {
     var connect = new RoadConnect(columns, painted, reserved, repairs);
     var travel =
-        Comparator.comparingInt((Position at) -> columns.get(at).station())
-            .thenComparingInt(at -> samples.get(at).distance())
+        Comparator.comparingInt((Position at) -> Objects.requireNonNull(columns.get(at)).station())
+            .thenComparingInt(at -> Objects.requireNonNull(samples.get(at)).distance())
             .thenComparing(Comparator.naturalOrder());
     var outer = new HashSet<>(repairs.values());
     lines.forEach((mark, line) -> {
@@ -61,8 +62,8 @@ final class RoadConnect {
   /// Limit the search to two intermediate cells. A longer jump is a separate stretch.
   private void gap(Mark mark, Position from, Position to, Set<Position> anchors) {
     long length = span(from, to);
-    long first = columns.get(from).offset();
-    long last = columns.get(to).offset();
+    long first = Objects.requireNonNull(columns.get(from)).offset();
+    long last = Objects.requireNonNull(columns.get(to)).offset();
     if (length < 2 || length > 3 || Math.abs(first - last) > 1) {
       return;
     }
@@ -124,7 +125,7 @@ final class RoadConnect {
     }
     choices.sort(
         Comparator.comparing((Position at) -> !reserved.contains(at))
-            .thenComparingInt(at -> columns.get(at).station())
+            .thenComparingInt(at -> Objects.requireNonNull(columns.get(at)).station())
             .thenComparing(Comparator.naturalOrder()));
     for (var candidate : choices) {
       path.add(candidate);

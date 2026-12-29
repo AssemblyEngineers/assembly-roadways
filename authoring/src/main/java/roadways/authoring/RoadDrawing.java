@@ -17,11 +17,12 @@ import org.assemblyengine.authoring.api.ToolInputRefused;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 
 /// A draft with one handle per corner. A newly inserted inner corner takes the preset radius on a
 /// new road, or starts sharp on an existing road.
 final class RoadDrawing implements Session {
-  private final RoadTool.Preset preset;
+  private final RoadTool.@Nullable Preset preset;
   private final boolean follows;
   private final boolean writtenRadii;
   private final List<Position> corners = new ArrayList<>();

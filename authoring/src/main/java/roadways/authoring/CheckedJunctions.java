@@ -9,6 +9,7 @@ import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Box;
+import org.jspecify.annotations.Nullable;
 import urban_infrastructure.Solved;
 
 /// Rebuild the shared outline from the design. No proposed winner, accepted surface or peer file
@@ -93,7 +94,7 @@ final class CheckedJunctions {
     }
   }
 
-  private static RoadDeck deck(Element member, Map<Name, Element> types, Box site) {
+  private static @Nullable RoadDeck deck(Element member, Map<Name, Element> types, Box site) {
     try {
       if (member.has(REMOVE) && member.choice(REMOVE) == 1
           || member.has(new Name("move"))
@@ -146,7 +147,7 @@ final class CheckedJunctions {
     return peers;
   }
 
-  JunctionOutline outline(Name name) {
+  @Nullable JunctionOutline outline(Name name) {
     return outlines.get(name);
   }
 
@@ -158,7 +159,7 @@ final class CheckedJunctions {
     return roads.values();
   }
 
-  RoadDeck road(Name name) {
+  @Nullable RoadDeck road(Name name) {
     return roads.get(name);
   }
 }

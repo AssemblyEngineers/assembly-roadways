@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import org.assemblyengine.authoring.api.LoweredCell;
 import org.assemblyengine.extension.api.Name;
@@ -14,6 +15,7 @@ import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.Part;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.JunctionDetail;
 import roadways.RoadForms;
 import roadways.authoring.JunctionMarkCheck.Surface;
@@ -70,7 +72,7 @@ final class JunctionPartCheck {
       var name = ring.centerPart().orElseThrow();
       models.put(name, model(name));
       var center = outline.center();
-      var surface = surfaces.get(center);
+      var surface = Objects.requireNonNull(surfaces.get(center));
       var base = new Position(center.x(), surface.top(), center.z());
       requireSupport(surface, base, name);
       stamp(name, base, 0, true);
@@ -153,7 +155,7 @@ final class JunctionPartCheck {
   /// high cantilever, has to project onto the last island strip.
   private void stamp(Name name, Position base, int turn, boolean center) {
     var origin = new Position(base.x(), base.y() + 1, base.z());
-    var model = models.get(name);
+    var model = Objects.requireNonNull(models.get(name));
     limit.fittings(model.size());
     remaining -= model.size();
     if (remaining < 0) {
@@ -200,7 +202,7 @@ final class JunctionPartCheck {
         || section.route() == Use.WALK && best.strip().use() != Use.EDGE) {
       throw fail(center, "Part " + name.text() + " has no walk or edge at this arm station.");
     }
-    var surface = surfaces.get(best.at());
+    var surface = Objects.requireNonNull(surfaces.get(best.at()));
     var base = new Position(best.at().x(), surface.top(), best.at().z());
     requireSupport(surface, base, name);
     return base;
@@ -217,7 +219,7 @@ final class JunctionPartCheck {
   }
 
   private static boolean closer(
-      RoadDeck.Column candidate, RoadDeck.Column best, Position center, boolean left) {
+      RoadDeck.Column candidate, RoadDeck.@Nullable Column best, Position center, boolean left) {
     if (best == null) {
       return true;
     }
@@ -301,7 +303,7 @@ final class JunctionPartCheck {
     return new Position(at.x(), outline.center().y(), at.z());
   }
 
-  boolean matches(Position at, JunctionDetail.Fitting saved) {
+  boolean matches(Position at, JunctionDetail.@Nullable Fitting saved) {
     var fitting = expected.get(at);
     if (saved == null || fitting == null) {
       return saved == fitting;

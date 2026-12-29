@@ -8,10 +8,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.zip.CRC32;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.RoadDetail;
 import roadways.RoadForms;
 import urban_infrastructure.Solved;
@@ -45,10 +47,10 @@ final class RoadFiles {
   /// A route needs the host's spatial classes to distinguish a railing from a raised surface.
   static Solved verifyHost(RoadDetail detail, ByteBuffer solved, ByteBuffer formation)
       throws LoweringRefusal {
-    return verify(detail, solved, formation, false).host();
+    return Objects.requireNonNull(verify(detail, solved, formation, false).host());
   }
 
-  private record Verified(Formation.Decoded formation, Solved host) {}
+  private record Verified(Formation.Decoded formation, @Nullable Solved host) {}
 
   /// Reopen a saved set against its own inputs, even after a design or component change.
   static void verifyHistory(RoadDetail detail, ByteBuffer solved, ByteBuffer formation)

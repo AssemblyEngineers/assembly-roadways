@@ -7,9 +7,11 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.assemblyengine.extension.api.space.Path;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 
 /// Reconstruct longitudinal paint from the written sections and the public path, independently of
 /// the surface writer. Keep repaired edge cells separate from the walk and its phase.
@@ -42,7 +44,9 @@ final class CheckedPaint {
     }
     if (tapered) {
       var strip = section.names().get(section.starts().floorKey(cell.across()));
-      sites.put(cell.at(), new CheckedConnect.Site(station, cell.across(), strip, marks));
+      sites.put(
+          cell.at(),
+          new CheckedConnect.Site(station, cell.across(), Objects.requireNonNull(strip), marks));
     }
     if (marks != null) {
       candidates.put(cell.at(), marks);
@@ -97,7 +101,7 @@ final class CheckedPaint {
       var at = entry.getKey();
       var elbow = entry.getValue();
       if (kept.containsKey(at) && !sampled.containsKey(at)) {
-        for (var mark : candidates.get(at)) {
+        for (var mark : Objects.requireNonNull(candidates.get(at))) {
           if (mark.active(elbow.phase()) && connects(at, elbow, mark)) {
             paint(at, mark, elbow.phase(), kept);
           }
@@ -112,7 +116,7 @@ final class CheckedPaint {
   /// An overlying dash changes the visible role without removing the underlying solid sample.
   private void paint(
       Position at, CheckedStrips.Mark mark, int phase, Map<Position, RoadLanes.Strip> kept) {
-    kept.put(at, kept.get(at).marked(mark.paint()));
+    kept.put(at, Objects.requireNonNull(kept.get(at)).marked(mark.paint()));
     if (tapered && mark.off() == 0) {
       var anchor =
           anchors.computeIfAbsent(at, _ -> new CheckedConnect.Anchor(phase, new ArrayList<>()));
@@ -133,7 +137,7 @@ final class CheckedPaint {
         var neighbor = new Position(x, 0, z);
         if (includes(neighbor, mark)
             && Math.max(Math.abs(x - end.x()), Math.abs(z - end.z())) > 1
-            && sampled.get(neighbor) != elbow.offset()) {
+            && Objects.requireNonNull(sampled.get(neighbor)) != elbow.offset()) {
           return true;
         }
       }
@@ -142,7 +146,7 @@ final class CheckedPaint {
   }
 
   private boolean includes(Position at, CheckedStrips.Mark mark) {
-    return sampled.containsKey(at) && candidates.get(at).contains(mark);
+    return sampled.containsKey(at) && Objects.requireNonNull(candidates.get(at)).contains(mark);
   }
 
   /// A collinear grade point is still part of the same straight stripe.
@@ -168,8 +172,8 @@ final class CheckedPaint {
     private final Set<Position> band;
     private final Set<Position> corners;
     private final Map<Position, RoadLanes.Strip> kept;
-    private Position previous;
-    private Position pending;
+    private @Nullable Position previous;
+    private @Nullable Position pending;
     private int faces;
     private int diagonals;
 

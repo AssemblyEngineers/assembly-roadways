@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.StopSubject;
@@ -127,7 +128,7 @@ final class RoadRailings {
         }
         if (geometry.rails(column)) {
           var center = peer.stations().get(column.station());
-          int code = support.computeIfAbsent(center, ground::peerSupport);
+          int code = support.computeIfAbsent(center, Objects.requireNonNull(ground)::peerSupport);
           if (needsRail(code, tunnels)) {
             requireRoom(peer, column);
             coverage.put(at, peer.name());
