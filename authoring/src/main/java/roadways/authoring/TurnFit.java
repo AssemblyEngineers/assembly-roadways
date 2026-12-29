@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.RoadDeck.Column;
 
 /// Check every common column, including the rim of a bend and the steps on the low side of a climb.
@@ -107,7 +108,7 @@ record TurnFit(TurnMove move, int source, int target, RoadDeck deck, int leave, 
   }
 
   /// A road other than the two selected parents has no permitted join.
-  private Position endpoint(int index, RoadDeck parent, Map<Position, Column> footprint) {
+  private @Nullable Position endpoint(int index, RoadDeck parent, Map<Position, Column> footprint) {
     if (index != source && index != target) {
       return null;
     }

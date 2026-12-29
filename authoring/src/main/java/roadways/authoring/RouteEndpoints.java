@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import org.assemblyengine.authoring.api.Problem;
@@ -12,6 +13,7 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.SpatialClass;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.RoadDetail;
 import urban_infrastructure.Solved;
 
@@ -29,7 +31,7 @@ final class RouteEndpoints {
     long top(Position key) {
       var cell = tops.get(key);
       return cell == null
-          ? columns.get(key).at().y()
+          ? Objects.requireNonNull(columns.get(key)).at().y()
           : cell.at().y() + (rails.contains(key) ? 1 : 0);
     }
   }
@@ -110,7 +112,9 @@ final class RouteEndpoints {
     }
     for (var entry : tops.entrySet()) {
       var key = entry.getKey();
-      var face = new RoadMeetings.Face(columns.get(key).at().y(), entry.getValue().at().y());
+      var face =
+          new RoadMeetings.Face(
+              Objects.requireNonNull(columns.get(key)).at().y(), entry.getValue().at().y());
       faces.computeIfAbsent(key, _ -> new ArrayList<>()).add(face);
     }
     return new Deck(road.name(), columns, tops, rails, hanging, drives, walks);
@@ -147,7 +151,7 @@ final class RouteEndpoints {
   }
 
   /// Check every shared column, including the outer edges of a slanted approach.
-  String conflict(RoadDeck.Column column, long proposedTop) {
+  @Nullable String conflict(RoadDeck.Column column, long proposedTop) {
     var at = column.at();
     var key = GroundWire.column(at);
     if (roads.size() == 2) {
@@ -197,7 +201,7 @@ final class RouteEndpoints {
 
   /// With at most two named roads, only three distinct consecutive heights can form a join wider
   /// than one block. Include surrendered columns, as the follower groups all decks.
-  private String joinConflict(Position at, Position key) {
+  private @Nullable String joinConflict(Position at, Position key) {
     var first = roads.firstEntry().getValue();
     var second = roads.lastEntry().getValue();
     var a = first.columns.get(key);

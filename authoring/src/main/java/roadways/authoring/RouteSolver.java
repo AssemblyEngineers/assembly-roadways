@@ -1,6 +1,7 @@
 package roadways.authoring;
 
 import java.util.List;
+import java.util.Objects;
 import org.assemblyengine.authoring.api.Job;
 import org.assemblyengine.authoring.api.Outcome;
 import org.assemblyengine.authoring.api.Problem;
@@ -21,9 +22,9 @@ final class RouteSolver implements Solver {
       }
       return propose(problem, job);
     } catch (RouteRequest.Failure failure) {
-      return new Stopped(failure.getMessage(), List.of(failure.stop));
+      return new Stopped(Objects.requireNonNull(failure.getMessage()), List.of(failure.stop));
     } catch (RoadDeck.Refusal failure) {
-      return new Stopped(failure.getMessage(), List.of(failure.stop()));
+      return new Stopped(Objects.requireNonNull(failure.getMessage()), List.of(failure.stop()));
     } catch (IllegalStateException
         | IllegalArgumentException
         | ArithmeticException
@@ -48,7 +49,7 @@ final class RouteSolver implements Solver {
       return new Stopped(review, List.of());
     }
     if (selected.line() == null) {
-      return new Stopped(review, List.of(selected.failure().stop));
+      return new Stopped(review, List.of(Objects.requireNonNull(selected.failure()).stop));
     }
     var deck = selected.line().deck();
     var type = new PlanWriter.Input(request.type.name(), route.digestOf(RouteRequest.TYPE));

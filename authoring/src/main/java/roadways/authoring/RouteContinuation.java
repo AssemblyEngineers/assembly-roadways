@@ -7,6 +7,7 @@ import java.util.Map;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.RoadDetail;
 import roadways.authoring.RoadDeck.Use;
 import roadways.authoring.TaperProfile.Span;
@@ -20,7 +21,7 @@ final class RouteContinuation {
   private final Map<Position, RoadDetail.Column> columns;
   private final List<Position> corners;
   private final long width;
-  private List<Span> strips;
+  private @Nullable List<Span> strips;
 
   RouteContinuation(
       RouteRequest request,

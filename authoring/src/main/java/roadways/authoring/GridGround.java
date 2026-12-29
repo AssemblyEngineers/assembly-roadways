@@ -4,6 +4,7 @@ import earthworks.authoring.NaturalGround;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -14,6 +15,7 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 
 /// Reads each street band and counts dry columns once, including at crossings. The deck sits one
 /// block above the earthwork's pin. Wet or unsupported columns need separate review.
@@ -51,8 +53,8 @@ final class GridGround {
   private final long maxCut;
   private long low;
   private long high;
-  private Position lowest;
-  private Position highest;
+  private @Nullable Position lowest;
+  private @Nullable Position highest;
   private int dry;
   private int reads;
 
@@ -167,7 +169,7 @@ final class GridGround {
 
   /// Look through air, vegetation and built blocks as the road solver does, using the whole site's
   /// height. The request's y range restricts the proposed deck, not the ground reading.
-  private Position surface(Position column) {
+  private @Nullable Position surface(Position column) {
     Box bounds = problem.bounds();
     for (long y = bounds.max().y(); y >= bounds.min().y(); y--) {
       if (++reads > MAX_READS) {
@@ -220,31 +222,33 @@ final class GridGround {
   /// Check the full ground range before suggesting a box change. The box can hide either extreme,
   /// and subtracting the cut from the height difference avoids overflowing the limits.
   private Refusal heightConflict() {
-    if (highest.y() - lowest.y() - maxCut > maxFill) {
+    var highPoint = Objects.requireNonNull(highest);
+    var lowPoint = Objects.requireNonNull(lowest);
+    if (highPoint.y() - lowPoint.y() - maxCut > maxFill) {
       return new Refusal(
           "The ground is too steep for a common level within Maximum cut (max_cut) and "
               + "Maximum fill (max_fill). The low ground at "
-              + RoadDeck.Refusal.coordinates(lowest)
+              + RoadDeck.Refusal.coordinates(lowPoint)
               + " conflicts with the high ground",
-          highest);
+          highPoint);
     }
     if (low > box.max().y()) {
       return new Refusal(
           "Raise the top of the box to y "
               + low
               + " or higher to stay within Maximum cut (max_cut) for the ground",
-          highest);
+          highPoint);
     }
     if (high <= problem.bounds().min().y()) {
       return new Refusal(
           "The deck needs room for a pin inside the site. Even the lowest deck would exceed "
               + "Maximum fill (max_fill) over the ground",
-          lowest);
+          lowPoint);
     }
     return new Refusal(
         "Lower the bottom of the box to y "
             + high
             + " or below to stay within Maximum fill (max_fill) over the ground",
-        lowest);
+        lowPoint);
   }
 }

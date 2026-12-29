@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.Stop;
 import org.assemblyengine.authoring.api.StoreName;
@@ -13,6 +14,7 @@ import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 
 /// Read only the accepted shared ground records. Opening a road's writable history would also read
 /// the road peers and prepare a handover, neither of which belongs to a route.
@@ -25,8 +27,8 @@ final class RouteTerrain implements RouteSurface {
   private final Problem problem;
   private final NaturalGround natural;
   private final Map<Long, Column> columns = new HashMap<>();
-  private final GroundCatalog catalog;
-  private final GroundFile ground;
+  private final @Nullable GroundCatalog catalog;
+  private final @Nullable GroundFile ground;
   private final int floor;
   private final int ceiling;
   private final int readLimit;
@@ -55,8 +57,8 @@ final class RouteTerrain implements RouteSurface {
       ground = null;
       return;
     }
-    catalog = GroundCatalog.read(index.get(), history.get());
-    ground = GroundFile.read(history.get(), catalog.anchor);
+    catalog = GroundCatalog.read(index.get(), history.orElseThrow());
+    ground = GroundFile.read(history.orElseThrow(), catalog.anchor);
     catalog.verify(ground);
     if (!ground.covers(floor, ceiling)) {
       throw new IllegalArgumentException(
@@ -154,11 +156,12 @@ final class RouteTerrain implements RouteSurface {
     if (!recorded) {
       return captured;
     }
-    BlockState prior = ground.original(at);
+    var saved = Objects.requireNonNull(ground);
+    BlockState prior = saved.original(at);
     if (prior.equals(captured)) {
       return prior;
     }
-    var write = ground.write(at);
+    var write = saved.write(at);
     if (write != null
         && (captured.equals(write.target())
             || captured.equals(write.witness())
@@ -233,7 +236,7 @@ final class RouteTerrain implements RouteSurface {
   private String plantWarning(
       Position at,
       BlockState plant,
-      BlockState below,
+      @Nullable BlockState below,
       boolean atBase,
       long top,
       boolean originalPair) {
@@ -249,7 +252,7 @@ final class RouteTerrain implements RouteSurface {
 
   /// A hanging deck starts at the base. Read the lower half or stem for advice without treating its
   /// cell as a standing pin.
-  private String baseWarning(Position at, BlockState plant, BlockState below) {
+  private String baseWarning(Position at, BlockState plant, @Nullable BlockState below) {
     if (at.y() <= floor) {
       return "";
     }
@@ -279,7 +282,7 @@ final class RouteTerrain implements RouteSurface {
   /// Above the deck a single plant or a complete pair can be recorded with the placement below it.
   /// Snow needs both original states, including the marked grass.
   private String clearanceWarning(
-      Position at, BlockState plant, BlockState below, boolean originalPair) {
+      Position at, BlockState plant, @Nullable BlockState below, boolean originalPair) {
     if (!plant.property("half", "").isEmpty()
         || RoadMaterials.simplePlant(plant)
         || RoadMaterials.rootedPlant(natural, plant, below)
@@ -382,7 +385,7 @@ final class RouteTerrain implements RouteSurface {
     }
 
     RouteRequest.Failure atPoint(RouteRequest request, int index) {
-      return request.exhausted(index, column, getMessage());
+      return request.exhausted(index, column, Objects.requireNonNull(getMessage()));
     }
   }
 }

@@ -2,8 +2,10 @@ package roadways.authoring;
 
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.RoadCheck.WalkingSurface;
 import roadways.authoring.RoadDeck.Column;
 import roadways.authoring.RoadDeck.Use;
@@ -28,10 +30,10 @@ final class RouteWalk {
   /// first surviving walk beyond the other footprint. Only its adjacent drive can open.
   Set<Position> taperOpenings(Set<Position> zone, Position joint, int length) {
     var openings = new LinkedHashSet<Position>();
-    int end = peer.columns().get(GroundWire.column(joint)).station();
+    int end = Objects.requireNonNull(peer.columns().get(GroundWire.column(joint))).station();
     var use = drives ? Use.DRIVE : Use.WALK;
     for (var key : zone) {
-      var own = local.get(key);
+      var own = Objects.requireNonNull(local.get(key));
       if (own.strip().use() != use || localRail(key) || !drives && joined(key)) {
         continue;
       }
@@ -59,10 +61,11 @@ final class RouteWalk {
   }
 
   /// An intervening road, rail or overlapping drive can take the named strip out of use.
-  private WalkingSurface taperSurface(Position key) {
+  private @Nullable WalkingSurface taperSurface(Position key) {
     var saved = peer.columns().get(key);
     var use = drives ? Use.WALK : Use.DRIVE;
-    if (saved.use() != use.ordinal()
+    if (saved == null
+        || saved.use() != use.ordinal()
         || !saved.winner().equals(peer.name())
         || peer.rails().contains(key)
         || drives && joined(key)) {
@@ -74,7 +77,7 @@ final class RouteWalk {
   /// Two exposed walking faces can meet outside the overlap. A mixed sidewalk also needs a usable
   /// step where the winning surface changes inside a street crossing.
   void faces(Position key) {
-    var own = local.get(key);
+    var own = Objects.requireNonNull(local.get(key));
     boolean walking = own.strip().use() == Use.WALK;
     if (!walking && peer.drives() || localRail(key)) {
       return;
@@ -98,7 +101,7 @@ final class RouteWalk {
   /// A shared sidewalk can be won by either road. Ignore a pair of shared sidewalks with the same
   /// candidates on both faces, since a single road supplies both.
   private boolean walkingFace(Position key, Position next, boolean walking) {
-    var saved = peer.columns().get(next);
+    var saved = Objects.requireNonNull(peer.columns().get(next));
     boolean otherWalk = saved.use() == Use.WALK.ordinal();
     boolean sidewalks = walking && otherWalk && drives && peer.drives();
     boolean walkOnly = walking && !drives || otherWalk && !peer.drives();
@@ -113,8 +116,8 @@ final class RouteWalk {
   /// A sidewalk on a mixed street is not a walk-only road. It can obstruct the other path even
   /// where the two saved strip uses are both WALK.
   void crossing(Position key) {
-    var own = local.get(key);
-    var saved = peer.columns().get(key);
+    var own = Objects.requireNonNull(local.get(key));
+    var saved = Objects.requireNonNull(peer.columns().get(key));
     boolean localPath = !drives && own.strip().use() == Use.WALK;
     boolean namedPath = !peer.drives() && saved.use() == Use.WALK.ordinal();
     if (localPath && !localRail(key) && !reaches(key, true)) {
@@ -173,15 +176,15 @@ final class RouteWalk {
     return own != null && saved != null && Math.abs(own.at().y() - saved.at().y()) <= 1;
   }
 
-  private WalkingSurface surface(Position key, boolean localPath) {
+  private @Nullable WalkingSurface surface(Position key, boolean localPath) {
     boolean fromLocal = joined(key) ? !localPath : localPath;
     return fromLocal ? proposed(key) : named(key);
   }
 
   /// The future road has no kit. Its geometry provides the support level and any step, while the
   /// eventual road solve checks the fractional height of its paint.
-  private WalkingSurface proposed(Position key) {
-    var own = local.get(key);
+  private @Nullable WalkingSurface proposed(Position key) {
+    var own = Objects.requireNonNull(local.get(key));
     var use = own.strip().use();
     boolean walk = use == Use.WALK;
     boolean travel = use == Use.DRIVE || walk && !drives;
@@ -193,10 +196,10 @@ final class RouteWalk {
 
   /// The verified top excludes rail bodies. Use the actual bearing block, including a slab, and
   /// never count a raised edge or a sidewalk on a mixed road as an open crossing.
-  private WalkingSurface named(Position key) {
+  private @Nullable WalkingSurface named(Position key) {
     var saved = peer.columns().get(key);
     var cell = peer.tops().get(key);
-    if (cell == null) {
+    if (cell == null || saved == null) {
       return null;
     }
     boolean walk = saved.use() == Use.WALK.ordinal();
@@ -207,7 +210,7 @@ final class RouteWalk {
     return namedTop(key);
   }
 
-  private WalkingSurface namedTop(Position key) {
+  private @Nullable WalkingSurface namedTop(Position key) {
     var cell = peer.tops().get(key);
     if (cell == null || !RoadConnections.walkableBlock(cell.target())) {
       return null;

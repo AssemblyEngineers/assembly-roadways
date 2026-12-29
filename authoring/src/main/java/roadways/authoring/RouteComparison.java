@@ -1,9 +1,12 @@
 package roadways.authoring;
 
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
+
 /// A review has up to two alternatives and a shared direct baseline. A failed preference retains
 /// the reason so a previously chosen line can never silently switch to the other one.
-record RouteComparison(RouteMeasure straight, Option ground, Option shorter) {
-  record Option(RouteMeasure line, RouteRequest.Failure failure) {}
+record RouteComparison(@Nullable RouteMeasure straight, Option ground, Option shorter) {
+  record Option(@Nullable RouteMeasure line, RouteRequest.@Nullable Failure failure) {}
 
   static RouteComparison search(
       RouteRequest request, RouteSurface terrain, RouteEndpoints endpoints) {
@@ -12,7 +15,7 @@ record RouteComparison(RouteMeasure straight, Option ground, Option shorter) {
     var ground = option(request, terrain, fit, straight, RouteWeights.GROUND);
     var shorter = option(request, terrain, fit, straight, RouteWeights.SHORTER);
     if (ground.line() == null && shorter.line() == null) {
-      throw ground.failure();
+      throw Objects.requireNonNull(ground.failure());
     }
     return new RouteComparison(straight, ground, shorter);
   }
@@ -21,7 +24,7 @@ record RouteComparison(RouteMeasure straight, Option ground, Option shorter) {
       RouteRequest request,
       RouteSurface terrain,
       RouteFit fit,
-      RouteMeasure straight,
+      @Nullable RouteMeasure straight,
       RouteWeights weights) {
     var grid = new RouteGrid(request, terrain, weights);
     try {
@@ -43,7 +46,7 @@ record RouteComparison(RouteMeasure straight, Option ground, Option shorter) {
   }
 
   /// A single line needs no prompt. A written choice is binding even when the other is available.
-  Option select(int choice) {
+  @Nullable Option select(int choice) {
     if (choice < 0 && distinct()) {
       return null;
     }
@@ -58,16 +61,17 @@ record RouteComparison(RouteMeasure straight, Option ground, Option shorter) {
     if (selected != null && selected.line() == null) {
       var alternative = choice == 0 ? shorter.line() : ground.line();
       return "The chosen line is unavailable. "
-          + selected.failure().getMessage()
+          + Objects.requireNonNull(selected.failure()).getMessage()
           + " "
-          + describe(alternative, "The available road is ")
+          + describe(Objects.requireNonNull(alternative), "The available road is ")
           + "\nChange or remove choice and solve again.";
     }
     if (!distinct()) {
-      return describe(selected.line(), "The road is ");
+      return describe(
+          Objects.requireNonNull(Objects.requireNonNull(selected).line()), "The road is ");
     }
-    var first = ground.line();
-    var second = shorter.line();
+    var first = Objects.requireNonNull(ground.line());
+    var second = Objects.requireNonNull(shorter.line());
     String summary =
         describe(first, description(first, second, true) + ". It is ")
             + "\n"

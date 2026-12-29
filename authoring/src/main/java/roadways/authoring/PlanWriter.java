@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.List;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
+import org.jspecify.annotations.Nullable;
 import roadways.RoadPlan;
 import urban_infrastructure.Solved;
 
@@ -20,7 +21,7 @@ final class PlanWriter {
       Name owner,
       ByteBuffer design,
       RoadSettings settings,
-      Input pattern,
+      @Nullable Input pattern,
       Input type,
       List<Input> inputs,
       List<RoadPlan.Line> lines,

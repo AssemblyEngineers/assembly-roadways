@@ -4,6 +4,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.RoadDetail;
@@ -110,11 +111,11 @@ final class RouteConnections {
   /// Use the saved top at the named approach. Where two drives overlap, the future follower's name
   /// or the other type's rank can still affect the winner.
   private void step(Deck peer, Position localKey, Position peerKey) {
-    var own = local.get(localKey);
+    var own = Objects.requireNonNull(local.get(localKey));
     var saved = peer.tops().get(peerKey);
     var surface =
         saved == null
-            ? WalkingSurface.pending(peer.columns().get(peerKey).at())
+            ? WalkingSurface.pending(Objects.requireNonNull(peer.columns().get(peerKey)).at())
             : RoadCheck.walkingSurface(saved.at(), saved.target(), null);
     if (!RoadConnections.proposedTop(own).meets(surface)) {
       throw new RouteMeasure.Rejected(
@@ -137,7 +138,7 @@ final class RouteConnections {
       var entering = end.local() ? deck.name() : peer.name();
       var other = end.local() ? peer.name() : deck.name();
       throw new RouteMeasure.Rejected(
-          local.get(end.at()).at(),
+          Objects.requireNonNull(local.get(end.at())).at(),
           "the lane of "
               + entering.text()
               + " ends short of the lanes of "
@@ -148,10 +149,18 @@ final class RouteConnections {
 
   private boolean touches(Deck peer, Position key, boolean own) {
     for (var next : RoadLanes.neighbors(key)) {
-      if (own && drive(peer, next) && joins(local.get(key), peer.columns().get(next))) {
+      if (own
+          && drive(peer, next)
+          && joins(
+              Objects.requireNonNull(local.get(key)),
+              Objects.requireNonNull(peer.columns().get(next)))) {
         return true;
       }
-      if (!own && drive(next) && joins(local.get(next), peer.columns().get(key))) {
+      if (!own
+          && drive(next)
+          && joins(
+              Objects.requireNonNull(local.get(next)),
+              Objects.requireNonNull(peer.columns().get(key)))) {
         return true;
       }
     }
@@ -161,7 +170,7 @@ final class RouteConnections {
   /// A jagged end can split the overlap. The taper's individual drive components are checked below,
   /// so only a selected partner can supply this exception.
   private boolean tapersInto(Deck peer, Position key) {
-    int station = local.get(key).station();
+    int station = Objects.requireNonNull(local.get(key)).station();
     return deck.taperedEnd(station).isPresent()
         && approaches.stream()
             .anyMatch(approach ->
@@ -170,7 +179,7 @@ final class RouteConnections {
   }
 
   private void taper(RoadTapers.Approach approach, Set<Position> rails) {
-    var peer = roads.get(approach.partner().text());
+    var peer = Objects.requireNonNull(roads.get(approach.partner().text()));
     var zone = new LinkedHashSet<Position>();
     for (var entry : local.entrySet()) {
       if (approach.includes(entry.getValue().station(), deck.stations().size() - 1)) {
@@ -188,7 +197,7 @@ final class RouteConnections {
             zone, this::drive, (at, next) -> passage(peer, zone, at, next), openings);
     if (sealed != null) {
       throw new RouteMeasure.Rejected(
-          local.get(sealed).at(),
+          Objects.requireNonNull(local.get(sealed)).at(),
           "a drive strip ends inside the taper to "
               + peer.name().text()
               + " without an opening. Open the median or adjust the strips");
@@ -203,9 +212,11 @@ final class RouteConnections {
   }
 
   private Passage passage(Deck peer, Set<Position> zone, Position at, Position next) {
-    var here = local.get(at);
+    var here = Objects.requireNonNull(local.get(at));
     if (local.containsKey(next)) {
-      return zone.contains(next) && drive(next) && Math.abs(here.top() - local.get(next).top()) <= 1
+      return zone.contains(next)
+              && drive(next)
+              && Math.abs(here.top() - Objects.requireNonNull(local.get(next)).top()) <= 1
           ? Passage.DRIVE
           : Passage.BLOCKED;
     }

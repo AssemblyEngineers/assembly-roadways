@@ -2,6 +2,7 @@ package roadways.authoring;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.assemblyengine.authoring.api.DesignEdit;
 import org.assemblyengine.authoring.api.Job;
 import org.assemblyengine.authoring.api.Stop;
@@ -163,9 +164,12 @@ final class StreetGrid {
       return new StreetGrid(problem, box).propose(problem, job);
     } catch (GridGround.Refusal refusal) {
       return new Stopped(
-          refusal.getMessage(), List.of(new Stop(refusal.getMessage(), refusal.box)));
+          Objects.requireNonNull(refusal.getMessage()),
+          List.of(new Stop(Objects.requireNonNull(refusal.getMessage()), refusal.box)));
     } catch (IllegalArgumentException invalid) {
-      return new Stopped(invalid.getMessage(), List.of(new Stop(invalid.getMessage(), box)));
+      return new Stopped(
+          Objects.requireNonNull(invalid.getMessage()),
+          List.of(new Stop(Objects.requireNonNull(invalid.getMessage()), box)));
     }
   }
 

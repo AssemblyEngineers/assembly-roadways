@@ -3,6 +3,7 @@ package roadways.authoring;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.Rational;
@@ -125,7 +126,7 @@ public final class InterchangeGeometry {
       }
       return fit(shapes, crossing, limits);
     } catch (Refusal fault) {
-      throw first.stop(fault.getMessage());
+      throw first.stop(Objects.requireNonNull(fault.getMessage()));
     }
   }
 

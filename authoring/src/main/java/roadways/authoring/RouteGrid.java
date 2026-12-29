@@ -5,7 +5,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.RouteSurface.Column;
 
 /// A forward search per leg. Two rolling cost layers and one parent per state bound the memory
@@ -299,7 +301,7 @@ final class RouteGrid {
       private final int run;
       private final int change;
       private final int allowed;
-      private final Column[][] samples;
+      private final Column @Nullable [] @Nullable [] samples;
       private final int[] xs;
       private final int[] zs;
 
@@ -314,7 +316,7 @@ final class RouteGrid {
         samples = sample(slot);
       }
 
-      private Column[][] sample(int slot) {
+      private Column @Nullable [] @Nullable [] sample(int slot) {
         int half = request.width / 2;
         var result = new Column[run + 1][];
         for (int i = 0; i <= run; i++) {
@@ -374,7 +376,7 @@ final class RouteGrid {
         int last = 0;
         for (int i = 1; i <= run; i++) {
           int height = y + rounded(rise * i, run);
-          if (samples[i] == null) {
+          if (Objects.requireNonNull(samples)[i] == null) {
             if (excluded(i, height)) {
               return -1;
             }
@@ -402,7 +404,8 @@ final class RouteGrid {
       }
 
       private int support(int i, int height) {
-        var center = samples[i][samples[i].length / 2];
+        var section = Objects.requireNonNull(Objects.requireNonNull(samples)[i]);
+        var center = section[section.length / 2];
         if (center.submerged(height)) {
           obstructed = true;
           reason = "the deck would be too low over water";
@@ -428,12 +431,12 @@ final class RouteGrid {
         return true;
       }
 
-      private String blocked(int i, int height) {
+      private @Nullable String blocked(int i, int height) {
         int half = request.width / 2;
         for (int side = -half; side <= half; side++) {
           int x = xs[i] + (alongX ? 0 : side);
           int z = zs[i] + (alongX ? side : 0);
-          var section = samples[i];
+          var section = Objects.requireNonNull(samples)[i];
           boolean standing =
               section != null && section[section.length / 2].support(height, request.settings) == 0;
           long bottom = standing ? height - 1L : height;
@@ -448,7 +451,8 @@ final class RouteGrid {
 
       private long groundCost(int i, int height) {
         long work = 0;
-        for (var side : samples[i]) {
+        var section = Objects.requireNonNull(Objects.requireNonNull(samples)[i]);
+        for (var side : section) {
           if (side.ground() == RouteSurface.NONE) {
             work += weights.bridge();
             continue;
@@ -459,7 +463,7 @@ final class RouteGrid {
             work += weights.bridge();
           }
         }
-        return (work + samples[i].length / 2) / samples[i].length;
+        return (work + section.length / 2) / section.length;
       }
     }
   }

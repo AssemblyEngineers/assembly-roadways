@@ -3,6 +3,7 @@ package roadways.authoring;
 import java.util.ArrayList;
 import java.util.List;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.RoadDeck.Refusal;
 
 /// An ungraded proposal. Each end has a run held to the parent deck. A flyover has a second pair of
@@ -52,7 +53,7 @@ record TurnPath(List<Position> corners, List<Long> radii, int leave, int join) {
 
   /// Walk the level version first. The grade of a corner is fixed by the station the host assigns
   /// to that corner, even when the actual arc cuts the corner off.
-  RoadDeck lay(TurnMove move, TurnLimits limits, Long over) {
+  RoadDeck lay(TurnMove move, TurnLimits limits, @Nullable Long over) {
     var flat = corners.stream().map(p -> new Position(p.x(), 0, p.z())).toList();
     for (var corner : corners) {
       limits.checkBounds(move, new Position(corner.x(), corners.getFirst().y(), corner.z()));

@@ -3,7 +3,9 @@ package roadways.authoring;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 
 /// Fit both ways to each search, preserving the exact points between legs. Every candidate is
 /// checked on the actual road geometry before being compared with the direct line.
@@ -15,8 +17,8 @@ final class RouteFit {
   private final RouteSurface terrain;
   private final RouteEndpoints endpoints;
   private final List<Long> radii = new ArrayList<>();
-  private RouteRequest.Failure failure;
-  private RouteMeasure rounded;
+  private RouteRequest.@Nullable Failure failure;
+  private @Nullable RouteMeasure rounded;
 
   RouteFit(RouteRequest request, RouteSurface terrain, RouteEndpoints endpoints) {
     this.request = request;
@@ -31,7 +33,7 @@ final class RouteFit {
   }
 
   /// The direct baseline is only eligible when it meets the same limits as a found line.
-  RouteMeasure direct() {
+  @Nullable RouteMeasure direct() {
     var straight = fit(request.points);
     if (straight == null && request.radius > 0 && request.points.size() > 2) {
       rounded = aroundAnchors();
@@ -40,15 +42,16 @@ final class RouteFit {
   }
 
   /// A rounded approach is independently measured and may survive a failed grid leg.
-  RouteMeasure fallback(RouteMeasure straight, RouteWeights weights) {
+  @Nullable RouteMeasure fallback(@Nullable RouteMeasure straight, RouteWeights weights) {
     return better(rounded, straight, weights);
   }
 
   RouteRequest.Failure failure() {
-    return failure;
+    return Objects.requireNonNull(failure);
   }
 
-  RouteMeasure best(List<List<Position>> legs, RouteWeights weights, RouteMeasure direct) {
+  @Nullable RouteMeasure best(
+      List<List<Position>> legs, RouteWeights weights, @Nullable RouteMeasure direct) {
     var chords = fit(corners(legs, true));
     var runs = fit(corners(legs, false));
     var fitted = better(chords, runs, weights);
@@ -63,7 +66,7 @@ final class RouteFit {
 
   /// On a right-angle change of direction, pass straight through the exact anchor on the diagonal.
   /// Round the approach and departure outside the anchor, at the same elevation.
-  private RouteMeasure aroundAnchors() {
+  private @Nullable RouteMeasure aroundAnchors() {
     for (long radius : radii) {
       if (radius == 0 || radius > request.length / 4) {
         continue;
@@ -108,8 +111,8 @@ final class RouteFit {
   }
 
   /// Reuse the first candidate on a complete tie, keeping chord fit ahead of runs and direct.
-  private static RouteMeasure better(
-      RouteMeasure first, RouteMeasure second, RouteWeights weights) {
+  private static @Nullable RouteMeasure better(
+      @Nullable RouteMeasure first, @Nullable RouteMeasure second, RouteWeights weights) {
     if (first == null || second == null) {
       return first == null ? second : first;
     }
@@ -200,23 +203,26 @@ final class RouteFit {
     return true;
   }
 
-  private RouteMeasure fit(List<Position> corners) {
+  private @Nullable RouteMeasure fit(List<Position> corners) {
     for (long radius : radii) {
       request.progress();
       var inner = radii(corners, radius);
       try {
         return check(corners, inner);
       } catch (RoadDeck.Refusal bad) {
-        rejected(bad.stop().box().min(), bad.getMessage());
+        rejected(bad.stop().box().min(), Objects.requireNonNull(bad.getMessage()));
       } catch (RouteMeasure.Rejected bad) {
         if (bad.point >= 0) {
           failure =
-              request.fail(bad.point, bad.at, "the fitted road failed because " + bad.getMessage());
+              request.fail(
+                  bad.point,
+                  bad.at,
+                  "the fitted road failed because " + Objects.requireNonNull(bad.getMessage()));
         } else {
-          rejected(bad.at, bad.getMessage());
+          rejected(bad.at, Objects.requireNonNull(bad.getMessage()));
         }
       } catch (IllegalArgumentException bad) {
-        rejected(corners.getLast(), bad.getMessage());
+        rejected(corners.getLast(), Objects.requireNonNull(bad.getMessage()));
       }
       if (!inner.contains(radius) || radius == 0) {
         break;

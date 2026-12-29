@@ -3,6 +3,7 @@ package roadways.authoring;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.assemblyengine.extension.api.space.Position;
 
 /// A corner can carry only a whole number of blocks. The sum of the individual runs' capacities can
@@ -77,12 +78,13 @@ final class TurnProfile {
       var required = limits.stationsFor(need).subtract(BigInteger.valueOf(length));
       missing = missing == null ? required : missing.min(required);
     }
+    var stationsNeeded = Objects.requireNonNull(missing);
     return new InterchangeGeometry.Stop(
         move.name(),
         move.at(),
         "needs "
             + missing
-            + (missing.equals(BigInteger.ONE)
+            + (stationsNeeded.equals(BigInteger.ONE)
                 ? " more station between corners "
                 : " more stations between corners ")
             + (first + 1)
@@ -93,6 +95,6 @@ final class TurnProfile {
             + "/"
             + limits.grade().denominator()
             + ".",
-        missing.min(BigInteger.valueOf(1_048_576)).longValueExact());
+        stationsNeeded.min(BigInteger.valueOf(1_048_576)).longValueExact());
   }
 }

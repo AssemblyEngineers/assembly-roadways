@@ -12,6 +12,7 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.RoadPlan;
 import urban_infrastructure.Solved;
 
@@ -128,7 +129,7 @@ final class RouteRequest {
   }
 
   /// Check the full vertical interval. Both faces of each exclusion are inclusive.
-  String exclusion(long x, long low, long high, long z) {
+  @Nullable String exclusion(long x, long low, long high, long z) {
     if (!inside(bounds, x, low, high, z)) {
       return "the full deck or clearance leaves the site bounds";
     }

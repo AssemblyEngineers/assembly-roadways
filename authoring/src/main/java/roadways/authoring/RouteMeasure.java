@@ -5,6 +5,7 @@ import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.authoring.RouteSurface.Column;
@@ -176,7 +177,8 @@ record RouteMeasure(
         int code = ground.water() != RouteSurface.NONE ? 2 : roadSupport(kind);
         RoadGround.requireCarrierRoom(deck, station, code);
       } catch (RoadDeck.Refusal refused) {
-        throw reject(refused.stop().box().min(), station, refused.getMessage());
+        throw reject(
+            refused.stop().box().min(), station, Objects.requireNonNull(refused.getMessage()));
       }
     }
 
@@ -226,7 +228,7 @@ record RouteMeasure(
         var at = refused.stop().box().min();
         for (var column : deck.columns()) {
           if (column.at().x() == at.x() && column.at().z() == at.z()) {
-            throw reject(at, column.station(), refused.getMessage());
+            throw reject(at, column.station(), Objects.requireNonNull(refused.getMessage()));
           }
         }
         throw refused;
@@ -289,7 +291,8 @@ record RouteMeasure(
       } catch (RouteTerrain.Exhausted exhausted) {
         throw exhausted.atPoint(request, pointFor(column.station()));
       } catch (RouteTerrain.Obstruction obstruction) {
-        throw reject(obstruction.at, column.station(), obstruction.getMessage());
+        throw reject(
+            obstruction.at, column.station(), Objects.requireNonNull(obstruction.getMessage()));
       }
     }
 
