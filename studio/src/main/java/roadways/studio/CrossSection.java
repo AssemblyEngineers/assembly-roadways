@@ -3,6 +3,7 @@ package roadways.studio;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,10 +40,13 @@ record CrossSection(List<Strip> strips, List<Double> markings, long width) {
   /// Reserve fixed widths first and give the remaining blocks to the one flexible strip.
   private static List<Strip> readStrips(List<Design.Value> rows, long width) {
     var result = new ArrayList<Strip>();
+    var names = new HashSet<String>();
     long fixed = 0;
     int flexible = -1;
     for (var row : rows) {
       var values = row.fields();
+      String name = values.get("name").scalar();
+      if (!names.add(name)) throw new IllegalArgumentException("Duplicate strip name.");
       long size = Long.parseLong(Design.scalar(values, "width", "0"));
       long rise = Long.parseLong(Design.scalar(values, "up", "0"));
       if (size < 0 || rise < 0 || (size == 0 && (flexible >= 0 || values.containsKey("width")))) {
@@ -51,12 +55,7 @@ record CrossSection(List<Strip> strips, List<Double> markings, long width) {
       if (size == 0) flexible = result.size();
       fixed = Math.addExact(fixed, size);
       var strip =
-          new Strip(
-              values.get("name").scalar(),
-              values.get("use").scalar(),
-              size,
-              rise,
-              values.get("paint").scalar());
+          new Strip(name, values.get("use").scalar(), size, rise, values.get("paint").scalar());
       strip.color();
       result.add(strip);
     }

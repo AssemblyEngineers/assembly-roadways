@@ -14,6 +14,7 @@ final class Design {
           "#[^\\r\\n]*|\"(?:[^\"\\\\\\r\\n]++|\\\\.)*+\"|[\\[\\]{}=,]|[^\\s#\"\\[\\]{}=,]+");
   private final String text;
   private final List<Token> tokens = new ArrayList<>();
+  private boolean complete = true;
 
   private record Token(String word, int from, int to) {}
 
@@ -85,23 +86,36 @@ final class Design {
   private Design(String text) {
     this.text = text;
     var matcher = TOKEN.matcher(text);
+    int previous = 0;
     while (matcher.find()) {
+      if (!text.substring(previous, matcher.start()).isBlank()) complete = false;
+      previous = matcher.end();
       if (text.charAt(matcher.start()) != '#') {
         tokens.add(new Token(matcher.group(), matcher.start(), matcher.end()));
       }
     }
+    if (!text.substring(previous).isBlank()) complete = false;
   }
+
+  /// The picker can use a readable prefix. A contact check needs the entire document.
+  record Parsed(List<Block> blocks, boolean complete) {}
 
   static List<Block> blocks(String text) {
-    return new Design(text).blocks();
+    return parse(text).blocks();
   }
 
-  private List<Block> blocks() {
+  static Parsed parse(String text) {
+    return new Design(text).parse();
+  }
+
+  private Parsed parse() {
     var blocks = new ArrayList<Block>();
-    for (int i = 0; i + 2 < tokens.size(); ) {
+    int i = 0;
+    while (i + 2 < tokens.size()) {
       if (!word(i + 2).equals("{")) break;
       int end = endOf(i + 2);
       if (end >= tokens.size()) break;
+      if (!word(end).equals("}")) complete = false;
       int start = tokens.get(i).from();
       int stop = tokens.get(end).to();
       blocks.add(
@@ -114,7 +128,7 @@ final class Design {
               new Value(i + 2, end)));
       i = end + 1;
     }
-    return blocks;
+    return new Parsed(blocks, complete && i == tokens.size());
   }
 
   private String word(int index) {

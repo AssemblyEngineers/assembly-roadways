@@ -87,6 +87,53 @@ class RoadHostTest {
   }
 
   @Test
+  void reportsAndUndoesThePointerDrawing() throws Exception {
+    try (var window = crossing(temporary, Theme.DARK)) {
+      drawLine(window, false);
+      checkFeedback(window);
+      undoDrawing(window);
+    }
+  }
+
+  static RoadWindow crossing(Path temporary, Theme theme) throws Exception {
+    var site = temporary.resolve("site");
+    RoadWindow.install(site, false);
+    Files.writeString(
+        site.resolve("west.ae"),
+        "road west { line = [[7, -63, 1], [7, -63, 13]] width = 3 type = std_lane }\n");
+    return new RoadWindow(temporary, theme, true);
+  }
+
+  static void checkFeedback(RoadWindow window) throws Exception {
+    window.await(
+        () ->
+            find(
+                    window.view,
+                    JTextArea.class,
+                    area ->
+                        area.getText()
+                            .equals(
+                                "Written Y -61.\nwest at Y -63. Gap 2 blocks. Decks clash. Need 4 clear blocks."))
+                != null,
+        "the finished road");
+  }
+
+  static void undoDrawing(RoadWindow window) throws Exception {
+    edt(window.view::undoDesignEdit).get();
+    window.await(
+        () ->
+            window
+                    .view
+                    .editorPanel()
+                    .openDesignText(Path.of("roads.ae"))
+                    .orElse("")
+                    .equals("# Roads\n")
+                && find(window.view, JTextArea.class, area -> area.getText().contains("Written Y"))
+                    == null,
+        "undo of the drawing and removal of the feedback");
+  }
+
+  @Test
   void drawsWithTheKeyboard() throws Exception {
     try (var window = new RoadWindow(temporary, Theme.DARK)) {
       draw(window, true);

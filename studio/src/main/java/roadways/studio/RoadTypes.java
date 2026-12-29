@@ -29,6 +29,7 @@ final class RoadTypes implements Contributions.ElementPictures {
   private final Map<String, Contributions.Picture> pictures = new LinkedHashMap<>();
   private int clearance = 4;
   private boolean hasClearance;
+  private boolean complete = true;
 
   /// Read only design files. A library's text is read from its locked directory, never from jars.
   static RoadTypes read(SiteFiles files) throws Exception {
@@ -38,7 +39,10 @@ final class RoadTypes implements Contributions.ElementPictures {
     String lock;
     try {
       lock = files.readText("ae.lock");
+    } catch (InterruptedException cancelled) {
+      throw cancelled;
     } catch (Exception missing) {
+      if (site.contains("ae.lock")) types.complete = false;
       return types;
     }
     var libraries = LIBRARIES.matcher(lock);
@@ -46,11 +50,15 @@ final class RoadTypes implements Contributions.ElementPictures {
       var hashes = HASH.matcher(libraries.group(1));
       var locked = new TreeSet<String>();
       if (!hashes.find()) return types;
-      var metadata = children(files, site, ".ae");
-      var folders = children(files, metadata, ".ae/libraries");
+      var metadata = types.children(files, site, ".ae");
+      var folders = types.children(files, metadata, ".ae/libraries");
       do {
         String folder = ".ae/libraries/" + hashes.group(1);
-        if (locked.add(folder)) types.scan(files, folder, children(files, folders, folder));
+        if (locked.add(folder)) {
+          var entries = types.children(files, folders, folder);
+          if (entries.isEmpty()) types.complete = false;
+          types.scan(files, folder, entries);
+        }
       } while (hashes.find());
     }
     return types;
@@ -58,7 +66,7 @@ final class RoadTypes implements Contributions.ElementPictures {
 
   /// Follow only a listed child. The testkit returns paths of nested files directly, so those
   /// entries can also be consumed without listing their inferred parents.
-  private static List<String> children(SiteFiles files, List<String> entries, String child)
+  private List<String> children(SiteFiles files, List<String> entries, String child)
       throws Exception {
     if (entries.contains(child)) return listDirectory(files, child);
     return entries.stream().filter(entry -> entry.startsWith(child + "/")).toList();
@@ -66,19 +74,24 @@ final class RoadTypes implements Contributions.ElementPictures {
 
   /// Keep the zero-byte probe even with Studio 2.2.1's directory check for JDK-8392711. Only the
   /// host's specific refusal is evidence of a non-regular entry.
-  private static List<String> listDirectory(SiteFiles files, String path) throws Exception {
+  private List<String> listDirectory(SiteFiles files, String path) throws Exception {
     try {
       files.readBytes(path, 0);
       return List.of();
     } catch (IOException failure) {
-      if (!nonRegular(failure)) return List.of();
+      if (!nonRegular(failure)) {
+        if (!"The file exceeds the byte limit.".equals(failure.getMessage())) complete = false;
+        return List.of();
+      }
     } catch (IllegalArgumentException refused) {
+      complete = false;
       return List.of();
     }
 
     try {
       return files.list(path);
     } catch (NotDirectoryException | NoSuchFileException missing) {
+      complete = false;
       return List.of();
     }
   }
@@ -134,17 +147,24 @@ final class RoadTypes implements Contributions.ElementPictures {
       text = shipped ? files.readText(entry) : files.readDesignText(entry);
     } catch (IllegalArgumentException refused) {
       // Studio lists confined aliases but refuses a design link to a non-design target.
-      if (!shipped && "A design file is required.".equals(refused.getMessage())) return false;
+      if (!shipped && "A design file is required.".equals(refused.getMessage())) {
+        complete = false;
+        return false;
+      }
       throw refused;
     } catch (IOException unreadable) {
-      return nonRegular(unreadable);
+      if (nonRegular(unreadable)) return true;
+      complete = false;
+      return false;
     }
     add(entry, text, shipped);
     return false;
   }
 
   private void add(String file, String text, boolean shipped) {
-    for (var block : Design.blocks(text)) {
+    var parsed = Design.parse(text);
+    complete &= parsed.complete();
+    for (var block : parsed.blocks()) {
       if (settings(block)) continue;
       if (!occupied.add(block.name())) ambiguous.add(block.name());
       if (block.kind().equals("road") || block.kind().equals("junction")) {
@@ -188,15 +208,18 @@ final class RoadTypes implements Contributions.ElementPictures {
   /// The pinned infrastructure component defaults to four clear blocks. A duplicate or invalid
   /// setting leaves the separation undecided.
   private void readClearance(Design.Block block) {
+    if (hasClearance) {
+      clearance = -1;
+      return;
+    }
+    hasClearance = true;
     try {
       var value = block.fields().get("clear_over_road");
       if (value == null) return;
       int blocks = Integer.parseInt(value.scalar());
-      clearance = hasClearance || blocks < 0 || blocks > 64 ? -1 : blocks;
-      hasClearance = true;
+      clearance = blocks < 0 || blocks > 64 ? -1 : blocks;
     } catch (IllegalArgumentException invalid) {
       clearance = -1;
-      hasClearance = true;
     }
   }
 
@@ -213,6 +236,7 @@ final class RoadTypes implements Contributions.ElementPictures {
 
   /// A missing or ambiguous peer could change a meeting, including its winning surface.
   boolean completeRoads() {
+    if (!complete) return false;
     for (var source : targets.values()) {
       var block = source.block();
       if (ambiguous.contains(block.name())) return false;

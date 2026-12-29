@@ -26,14 +26,20 @@ final class RoadContacts {
     var own = straight(line);
     if (own == null) return uncertain;
     Deck other = null;
+    var runs = new ArrayList<Deck>();
+    runs.add(own);
     for (String name : peers) {
       var peer = straight(types.line(name));
       if (peer == null) return uncertain;
+      runs.add(peer);
       if (own.x.gap(peer.x) + own.z.gap(peer.z) > 1) continue;
       if (other != null) return uncertain;
       other = peer;
     }
     if (other == null) return "No road contact.";
+    for (var run : runs) {
+      if (own.mayTaperInto(run) || other.mayTaperInto(run)) return uncertain;
+    }
     if (own.x.gap(other.x) + own.z.gap(other.z) != 0) {
       return "Next to " + other.name + ". Join uncertain.";
     }
@@ -260,6 +266,21 @@ final class RoadContacts {
   }
 
   private record Deck(String name, Run height, boolean exact, boolean horizontal, Run x, Run z) {
+    /// A narrower continuation can clip the approach even when it lies outside the drawing. Compare
+    /// the terminal center columns and the direction of each straight run.
+    boolean mayTaperInto(Deck other) {
+      if (horizontal != other.horizontal || !height.equals(other.height)) return false;
+      var across = horizontal ? z : x;
+      var neighbor = horizontal ? other.z : other.x;
+      if (across.middle() != neighbor.middle()
+          || across.high - across.low <= neighbor.high - neighbor.low) {
+        return false;
+      }
+      var along = horizontal ? x : z;
+      var next = horizontal ? other.x : other.z;
+      return along.high == next.low || along.low == next.high;
+    }
+
     static Deck of(RoadLine road, Coordinate a, Coordinate b) {
       boolean horizontal = a.z() == b.z();
       boolean exact = a.y() == b.y() && (horizontal || a.x() == b.x());

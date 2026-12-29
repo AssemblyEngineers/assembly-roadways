@@ -126,6 +126,61 @@ class RoadwaysStudioTest {
   }
 
   @Test
+  void checksForTapersBeyondTheDrawnDeck() throws Exception {
+    String wide = "road east { line = [[0, 64, 0], [20, 64, 0]] width = 9 type = market }\n";
+    onUi(() -> {
+      context.setDesignBuffer("local.ae", wide);
+      draw("road lane { line = [[2, 66, 7], [4, 66, 7]] width = 7 type = market }");
+    });
+    settle();
+    onUi(() -> {
+      assertTrue(inspectorLines().getFirst().contains("Decks clash"));
+      context.setDesignBuffer(
+          "local.ae",
+          wide
+              + """
+              road_type path { strips = [{ name = lane use = drive paint = paving }] }
+              road west { line = [[-10, 64, 0], [0, 64, 0]] width = 1 type = path }
+              """);
+    });
+    settle();
+    onUi(() -> assertTrue(inspectorLines().getFirst().contains("uncertain")));
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "settings urban_infrastructure { clear_over_road = 5",
+        "settings urban_infrastructure {} settings urban_infrastructure { clear_over_road = 5 }",
+        "settings urban_infrastructure { clear_over_road = 5 } settings urban_infrastructure {}",
+        "unfinished"
+      })
+  void refusesToInferClearanceFromAnIncompleteOrAmbiguousDesign(String settings) throws Exception {
+    onUi(() ->
+        context.setDesignBuffer(
+            "local.ae",
+            """
+            road west { line = [[-8, 64, 0], [8, 64, 0]] width = 3 type = market }
+            """
+                + settings));
+    finish(69);
+    onUi(() -> assertTrue(inspectorLines().getFirst().contains("uncertain")));
+  }
+
+  @Test
+  void doesNotAssumeADuplicateStripNameDefinesADeck() throws Exception {
+    onUi(() ->
+        context.setDesignBuffer(
+            "local.ae",
+            TYPE.replace("market", "local").replace("name = curb", "name = lanes")
+                + """
+                road west { line = [[-8, 64, 0], [8, 64, 0]] width = 3 type = local }
+                """));
+    finish(69);
+    onUi(() -> assertTrue(inspectorLines().getFirst().contains("uncertain")));
+  }
+
+  @Test
   void reportsWrittenHeightsAndChecksClearanceInTheEffectiveDesign() throws Exception {
     onUi(() ->
         context.setDesignBuffer(
@@ -230,11 +285,14 @@ class RoadwaysStudioTest {
 
   /// Deliberately differ from the written height so a gesture cannot stand in for the buffer.
   private void draw(int height) {
+    draw(
+        "road lane { line = [[0, %d, -8], [0, %d, 8]] width = 3 type = market }"
+            .formatted(height, height));
+  }
+
+  private void draw(String text) {
     var after =
         new Workspace.Selected(List.of(new Workspace.Element("lane", Optional.of("roads.ae"))));
-    var text =
-        "road lane { line = [[0, %d, -8], [0, %d, 8]] width = 3 type = market }"
-            .formatted(height, height);
     context.finishTool(
         "road",
         new Viewport.Finished(
@@ -441,6 +499,7 @@ class RoadwaysStudioTest {
     onUi(() -> context.setDesignBuffer("district/.types.ae", TYPE.replace("market", "draft")));
     var types = readCatalog(context, site);
     assertEquals(List.of("draft", "market"), types.names());
+    assertFalse(types.completeRoads());
     assertTrue(types.source("market").shipped());
     assertEquals(List.of("", "district", ".ae", ".ae/libraries", library), site.listed());
   }

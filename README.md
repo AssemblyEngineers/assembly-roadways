@@ -1331,6 +1331,12 @@ in the Inspector. The new road starts with the lane preset in
 inner corners. The build checks the preset type against `library/roads.ae` and compiles
 the values into the authoring worker.
 
+After Finish, check the written heights at the top of Roadways in the Inspector.
+For a single overlap between straight, level decks, it shows the gap and whether
+the decks join, clash or pass over each other. Bends, slopes, possible tapers and
+incomplete designs can leave the result uncertain. Use Undo to take back the drawing.
+The solve checks the finished structures and their clearance.
+
 Open the Inspector for the selected road, then use Type to edit its current type
 or choose another site or library road type. Save all design files before reviewing
 a type edit or copy. For a locked library type, enter a new
