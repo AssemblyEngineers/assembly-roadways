@@ -815,24 +815,19 @@ or `build`. The `assemble` task builds the component without a runtime. The buil
 | Assembly Engine | `extension-api:0.5.27`, `authoring-api:0.2.12` |
 | Assembly Studio | `studio-api:2.2.1`, `studio-testkit:2.2.1` (tests only) |
 | Earthworks | `earthworks-authoring:0.1.8`, `earthworks:0.1.8` (offline site) |
-| Urban Infrastructure | `urban-infrastructure:0.0.0-a33ab70f`, `urban-infrastructure-authoring:0.0.0-a33ab70f` |
-
-Urban Infrastructure has no published packages yet. Stage both jars and their Maven metadata
-locally. The version identifies the source revision used for this build.
+| Urban Infrastructure | `urban-infrastructure:0.1.0`, `urban-infrastructure-authoring:0.1.0` |
 
 Earthworks 0.1.8 declares extension API 0.5.26, authoring API 0.2.12 and Studio API 2.0.0.
-Urban Infrastructure a33ab70f and Roadways both use extension API 0.5.27, authoring API
+Urban Infrastructure 0.1.0 and Roadways both use extension API 0.5.27, authoring API
 0.2.12 and Studio API 2.2.1. The offline fixture checks each dependency against its own
 manifest and loads both with Roadways and the pinned Engine.
 
-The `urbanInfrastructure` pin selects both the version and the repository. A full commit
-uses the local staging folder and version `0.0.0-` followed by its first eight characters.
-Once a release is available, use its published version in the pin. Gradle then resolves
-both packages from GitHub Packages. The `apiRepository` override works in either mode.
-At that switch, check the release's Engine, installer, pack and Earthworks pins against
-ours. Ensure the shared workflow skips staging for a release and can read its packages.
-Update the provisioning instructions and `tests/runtime.py` to check the release's source
-tag or published runtime metadata. Keep checking the component manifest and API levels.
+The `urbanInfrastructure` pin selects the version and repository. For the 0.1.0 release,
+Gradle resolves both packages from GitHub Packages. To test a full commit pin, stage
+both packages with `-Pversion=0.0.0-<first eight characters>` and set
+`urbanInfrastructureRepository` to the absolute path of the staged Maven repository.
+The offline fixture requires reviewed API levels for the full commit. The
+`apiRepository` override works in either mode.
 
 ### Use GitHub Packages
 
@@ -840,20 +835,9 @@ Set `githubPackagesUsername` and `githubPackagesPassword` in your user Gradle pr
 use `ORG_GRADLE_PROJECT_githubPackagesUsername` and `ORG_GRADLE_PROJECT_githubPackagesPassword`.
 Use a GitHub username and a token with read access to the packages.
 
-From a fresh Roadways checkout, stage Urban Infrastructure in a separate directory and point
-Gradle at its Maven repository.
+From the Roadways root, run the build with the provisioned runtime.
 
 ```sh
-git clone https://github.com/AssemblyEngineers/assembly-roadways.git
-cd assembly-roadways
-sources=$(mktemp -d)
-git clone https://github.com/AssemblyEngineers/assembly-urban-infrastructure.git "$sources/urban"
-git -C "$sources/urban" checkout --detach a33ab70f40b4c2c8a5487b1ba52af910494ab22f
-(
-  cd "$sources/urban" &&
-  ./gradlew --max-workers=4 -Pversion=0.0.0-a33ab70f publishAllPublicationsToStagingRepository
-)
-export ORG_GRADLE_PROJECT_urbanInfrastructureRepository="$sources/urban/build/api-repository"
 ./gradlew --max-workers=4 spotlessCheck javaQuality build
 ```
 
@@ -865,9 +849,8 @@ test libraries in both modes.
 
 To prepare the directory from source, use the following commands from a fresh Roadways
 checkout. Each build stages packages in its own checkout. The final build uses the combined
-repository. Urban Infrastructure a33ab70f builds against Earthworks 0.1.6. Stage
-that release alongside 0.1.8 for Roadways. Both use extension API 0.5.26, authoring
-API 0.2.12 and Studio API 2.0.0. Stage those APIs in separate worktrees. Earthworks
+repository. Earthworks 0.1.8 builds against extension API 0.5.26, authoring API
+0.2.12 and Studio API 2.0.0. Stage those APIs in separate worktrees. Earthworks
 needs the older Studio testkit only for its own tests. Stage the current APIs once
 for both Urban Infrastructure and Roadways.
 
@@ -883,9 +866,8 @@ stage_sources() {
 stage_sources assembly-engine 3065746e057dc471004a91a263f7be1edbefc003
 stage_sources assembly-studio 432f16c983e017802e5fe69db145dae57859df51
 stage_sources assembly-earthworks b5261c85d10b668be15f75c50d8b364873f68121
-git -C "$sources/assembly-earthworks" worktree add --detach "$sources/earthworks-016" \
-  6ba6b30e794553de072d864e89446eab21a36467
-stage_sources assembly-urban-infrastructure a33ab70f40b4c2c8a5487b1ba52af910494ab22f
+stage_sources assembly-urban-infrastructure refs/tags/v0.1.0
+test "$(git -C "$sources/assembly-urban-infrastructure" rev-parse HEAD)" = 8ea78d4c19ad27d9d5f9a76cbfcbca053c876b83
 git -C "$sources/assembly-engine" worktree add --detach "$sources/earthworks-engine" \
   e5450da1360ecf7d63f7d951e5db5b5c65450079
 git -C "$sources/assembly-studio" worktree add --detach "$sources/earthworks-studio" \
@@ -901,12 +883,10 @@ stage_apis() {
 }
 stage_apis earthworks-engine/engine publishAllPublicationsToStagingRepository
 stage_apis earthworks-studio :studio-api:publishAllPublicationsToStagingRepository
-stage_apis earthworks-016 -PapiRepository="$maven" publishAllPublicationsToStagingRepository
 stage_apis assembly-earthworks -PapiRepository="$maven" publishAllPublicationsToStagingRepository
 stage_apis assembly-engine/engine publishAllPublicationsToStagingRepository
 stage_apis assembly-studio publishAllPublicationsToStagingRepository
-stage_apis assembly-urban-infrastructure -PapiRepository="$maven" -Pversion=0.0.0-a33ab70f \
-  publishAllPublicationsToStagingRepository
+stage_apis assembly-urban-infrastructure -PapiRepository="$maven" publishAllPublicationsToStagingRepository
 export ORG_GRADLE_PROJECT_apiRepository="$maven"
 ./gradlew --max-workers=4 spotlessCheck javaQuality build
 ```
@@ -915,8 +895,8 @@ export ORG_GRADLE_PROJECT_apiRepository="$maven"
 
 GitHub Actions runs [Verify](.github/workflows/verify.yml) on every push. To run it by hand,
 open Actions, select Verify and choose Run workflow. The shared Java workflow reads
-[`gradle/engine-runtime.json`](gradle/engine-runtime.json), stages Urban Infrastructure from
-its pinned commit and runs `./gradlew assemble` with the published APIs.
+[`gradle/engine-runtime.json`](gradle/engine-runtime.json) and runs `./gradlew assemble`
+with the published packages. It stages Urban Infrastructure only for a full commit pin.
 
 It restores or installs the pinned Engine runtime, runs `./gradlew spotlessCheck javaQuality`
 and checks that the Checkstyle report covers every tracked Java file. The `checks` job runs
@@ -932,14 +912,13 @@ those checks to manual runs.
 ## Provision the Engine runtime
 
 The [runtime pin](gradle/engine-runtime.json) names the Engine and Studio installer commits,
-the vanilla pack digest, the Earthworks version and the Urban Infrastructure commit.
+the vanilla pack digest and the Earthworks and Urban Infrastructure releases.
 From the Roadways root, run these commands to get fresh source checkouts and install the
 runtime. Studio installer 432f16c9 selects Engine 3065746e for Roadways. Provisioning
-checks the source revisions and the installer selection. Urban Infrastructure must
-record the same Engine revision and path, Studio installer and vanilla pack digest as
-Roadways. Provisioning requires the Earthworks 0.1.6 pin in Urban Infrastructure
-a33ab70f and the Earthworks 0.1.8 pin in Roadways. The Roadways fixture installs
-Earthworks 0.1.8.
+checks those revisions and the installer selection. For Urban Infrastructure 0.1.0,
+both the checkout and the tag `v0.1.0` must resolve to
+`8ea78d4c19ad27d9d5f9a76cbfcbca053c876b83`. Its runtime pin must match Roadways
+on the Engine revision and path, Studio installer, vanilla pack digest and Earthworks 0.1.8.
 
 ```sh
 set -e
@@ -952,7 +931,11 @@ pin() {
 }
 git -C "$sources/assembly-engine" checkout --detach "$(pin revision)"
 git -C "$sources/assembly-studio" checkout --detach "$(pin studioInstaller)"
-git -C "$sources/assembly-urban-infrastructure" checkout --detach "$(pin urbanInfrastructure)"
+urban=$(pin urbanInfrastructure)
+case "$urban" in
+  *.*) urban="refs/tags/v$urban" ;;
+esac
+git -C "$sources/assembly-urban-infrastructure" checkout --detach "$urban"
 python3 tests/provision.py "$sources/assembly-engine" "$sources/assembly-studio" \
   "$sources/assembly-urban-infrastructure"
 ```

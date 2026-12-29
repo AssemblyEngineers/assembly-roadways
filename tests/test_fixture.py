@@ -26,7 +26,7 @@ class Pins(unittest.TestCase):
                     }))
 
             earth_pin = ("earthworks", PIN["earthworks"], "0.5.26", "0.2.12", "2.0.0")
-            urban_pin = ("urban_infrastructure", infrastructure_version(PIN), "0.5.27", "0.2.12", "2.2.1")
+            urban_pin = ("urban_infrastructure", "0.1.0", "0.5.27", "0.2.12", "2.2.1")
             component(earth, *earth_pin)
             component(urban, *urban_pin)
             validate_components(earth, urban)
@@ -41,10 +41,14 @@ class Pins(unittest.TestCase):
                             validate_components(earth, urban)
                 component(path, *pinned)
 
-            # The staged artifact name uses only eight characters. Require the full source pin.
-            other = PIN["urbanInfrastructure"][:8] + "0" * 32
-            with self.assertRaisesRegex(ValueError, "Unknown API levels for urban_infrastructure"):
-                validate_components(earth, urban, {**PIN, "urbanInfrastructure": other})
+            # A staged artifact uses eight characters, but its API entry requires the full commit.
+            commit = "8ea78d4c19ad27d9d5f9a76cbfcbca053c876b83"
+            staged = {**PIN, "urbanInfrastructure": commit}
+            component(urban, "urban_infrastructure", "0.0.0-8ea78d4c", *urban_pin[2:])
+            validate_components(earth, urban, staged)
+            for other in ("0.1.1", commit[:8] + "0" * 32):
+                with self.assertRaisesRegex(ValueError, "Unknown API levels for urban_infrastructure"):
+                    validate_components(earth, urban, {**PIN, "urbanInfrastructure": other})
             with self.assertRaisesRegex(ValueError, "Unknown API levels for earthworks"):
                 validate_components(earth, urban, {**PIN, "earthworks": "0.1.5"})
 
@@ -90,9 +94,7 @@ class Pins(unittest.TestCase):
     def test_commit_and_release_pins_select_distinct_version_rules(self):
         commit = "a" * 40
         self.assertEqual(infrastructure_version({"urbanInfrastructure": commit}), "0.0.0-aaaaaaaa")
-        # Exercise the version rule with an existing version string without resolving a package.
-        version = PIN["earthworks"]
-        self.assertEqual(infrastructure_version({"urbanInfrastructure": version}), version)
+        self.assertEqual(infrastructure_version(PIN), "0.1.0")
 
     def test_installer_and_upstream_must_match_their_exact_revisions(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -104,24 +106,38 @@ class Pins(unittest.TestCase):
             upstream = infrastructure / "gradle/engine-runtime.json"
             upstream.parent.mkdir(parents=True)
             source = {key: value for key, value in PIN.items() if key != "urbanInfrastructure"}
-            source["earthworks"] = "0.1.6"
             upstream.write_text(json.dumps(source))
-            heads = {engine: PIN["revision"], studio: PIN["studioInstaller"],
-                     infrastructure: PIN["urbanInfrastructure"]}
-            with patch("runtime.subprocess.check_output", side_effect=lambda args, **_: heads[args[2]]):
+            release = "8ea78d4c19ad27d9d5f9a76cbfcbca053c876b83"
+            tag = "refs/tags/v0.1.0^{commit}"
+            heads = {engine: PIN["revision"], studio: PIN["studioInstaller"], infrastructure: release}
+
+            def resolve(args, **_):
+                self.assertEqual(args[:2], ["git", "-C"])
+                if args[3:] == ["rev-parse", "--verify", tag]:
+                    self.assertEqual(args[2], infrastructure)
+                    return tagged
+                self.assertEqual(args[3:], ["rev-parse", "HEAD"])
+                return heads[args[2]]
+
+            tagged = release
+            with patch("runtime.subprocess.check_output", side_effect=resolve):
                 validate_sources(engine, studio, infrastructure)
-                for roadways, urban in (("0.1.8", "0.1.7"), ("0.1.8", "0.1.8"),
-                                        ("0.1.7", "0.1.6"), ("0.1.6", "0.1.8")):
-                    with self.subTest(roadways=roadways, urban=urban):
-                        upstream.write_text(json.dumps({**source, "earthworks": urban}))
-                        with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on earthworks"):
-                            validate_sources(engine, studio, infrastructure, {**PIN, "earthworks": roadways})
-                upstream.write_text(json.dumps(source))
-                other = PIN["urbanInfrastructure"][:8] + "0" * 32
-                heads[infrastructure] = other
+                tagged = "a" * 40
+                with self.assertRaisesRegex(ValueError, "tag v0.1.0"):
+                    validate_sources(engine, studio, infrastructure)
+                tagged = release
+                with self.assertRaisesRegex(ValueError, "Unknown Urban Infrastructure release"):
+                    validate_sources(engine, studio, infrastructure, {**PIN, "urbanInfrastructure": "0.1.1"})
+                upstream.write_text(json.dumps({**source, "earthworks": "0.1.6"}))
                 with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on earthworks"):
-                    validate_sources(engine, studio, infrastructure, {**PIN, "urbanInfrastructure": other})
-                heads[infrastructure] = PIN["urbanInfrastructure"]
+                    validate_sources(engine, studio, infrastructure)
+                with self.assertRaisesRegex(ValueError, "requires Earthworks 0.1.8"):
+                    validate_sources(engine, studio, infrastructure, {**PIN, "earthworks": "0.1.6"})
+                for fields in ({**source, "extra": "0"}, {k: v for k, v in source.items() if k != "earthworks"}):
+                    upstream.write_text(json.dumps(fields))
+                    with self.assertRaisesRegex(ValueError, "runtime pin fields"):
+                        validate_sources(engine, studio, infrastructure)
+                upstream.write_text(json.dumps(source))
 
                 heads[studio] = "a" * 40
                 with self.assertRaisesRegex(ValueError, "studioInstaller"):
@@ -138,16 +154,20 @@ class Pins(unittest.TestCase):
                         upstream.write_text(json.dumps({**source, key: "0" * 40}))
                         with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on " + key):
                             validate_sources(engine, studio, infrastructure)
-                # Reject an earlier runtime even when the Infrastructure checkout matches.
+                # A staged build uses the full commit and still requires matching runtime pins.
                 upstream.write_text(json.dumps(source))
                 heads[infrastructure] = "a" * 40
                 with self.assertRaisesRegex(ValueError, "urbanInfrastructure"):
                     validate_sources(engine, studio, infrastructure)
+                with self.assertRaisesRegex(ValueError, "Unknown Urban Infrastructure commit"):
+                    validate_sources(engine, studio, infrastructure, {**PIN, "urbanInfrastructure": "a" * 40})
+                heads[infrastructure] = release
+                staged = {**PIN, "urbanInfrastructure": release}
+                validate_sources(engine, studio, infrastructure, staged)
                 upstream.write_text(json.dumps({**source, "revision": "a" * 40}))
                 with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on revision"):
-                    validate_sources(engine, studio, infrastructure, {**PIN, "urbanInfrastructure": "a" * 40})
+                    validate_sources(engine, studio, infrastructure, staged)
                 upstream.write_text(json.dumps(source))
-                heads[infrastructure] = PIN["urbanInfrastructure"]
                 heads[engine] = "b" * 40
                 installer.write_text(heads[engine])
                 with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on revision"):

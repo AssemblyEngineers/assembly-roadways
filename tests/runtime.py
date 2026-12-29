@@ -15,12 +15,18 @@ PACK = Path("packs/vanilla-1.20.1/vanilla-1.20.1.jar")
 MODULES = {"cli", "engine", "extension-api", "authoring", "authoring-api", "world",
            "sync-protocol", "canonical-json", "lsp", "workspace", "serve"}
 
+# The published version selects the reviewed source, even if a local tag moves.
+INFRASTRUCTURE_010 = "8ea78d4c19ad27d9d5f9a76cbfcbca053c876b83"
+INFRASTRUCTURE_RELEASES = {
+    "0.1.0": (INFRASTRUCTURE_010, "0.1.8"),
+}
+
 # These are the APIs declared by each pinned component's own manifest.
 # A new dependency revision needs its own reviewed entry, even if its APIs stay the same.
 COMPONENT_APIS = {
     ("earthworks", "0.1.8"): ("0.5.26", "0.2.12", "2.0.0"),
-    ("urban_infrastructure", "a33ab70f40b4c2c8a5487b1ba52af910494ab22f"):
-        ("0.5.27", "0.2.12", "2.2.1"),
+    ("urban_infrastructure", "0.1.0"): ("0.5.27", "0.2.12", "2.2.1"),
+    ("urban_infrastructure", INFRASTRUCTURE_010): ("0.5.27", "0.2.12", "2.2.1"),
 }
 
 
@@ -86,23 +92,38 @@ def validate_runtime(runtime, pin=PIN):
 
 def validate_sources(engine, studio, infrastructure, pin=PIN):
     """Check the source revisions and their runtime agreement before provisioning."""
-    for folder, key in ((engine, "revision"), (studio, "studioInstaller"),
-                        (infrastructure, "urbanInfrastructure")):
+    version = pin["urbanInfrastructure"]
+    if re.fullmatch("[0-9a-f]{40}", version):
+        source = version
+        if ("urban_infrastructure", source) not in COMPONENT_APIS:
+            raise ValueError(f"Unknown Urban Infrastructure commit {source}")
+    else:
+        if version not in INFRASTRUCTURE_RELEASES:
+            raise ValueError(f"Unknown Urban Infrastructure release {version}")
+        source, earthworks = INFRASTRUCTURE_RELEASES[version]
+        if pin["earthworks"] != earthworks:
+            raise ValueError(f"Urban Infrastructure {version} requires Earthworks {earthworks}")
+        tag = f"refs/tags/v{version}^{{commit}}"
+        tagged = subprocess.check_output(["git", "-C", infrastructure, "rev-parse", "--verify", tag], text=True)
+        if tagged.strip() != source:
+            raise ValueError(f"Urban Infrastructure tag v{version} differs from the reviewed commit")
+
+    for folder, key, expected in ((engine, "revision", pin["revision"]),
+                                  (studio, "studioInstaller", pin["studioInstaller"]),
+                                  (infrastructure, "urbanInfrastructure", source)):
         revision = subprocess.check_output(["git", "-C", folder, "rev-parse", "HEAD"], text=True)
-        if revision.strip() != pin[key]:
+        if revision.strip() != expected:
             raise ValueError(f"{folder} does not match {key}")
     installer = studio / "tools/engine-runtime/runtime-revision"
     if installer.read_text().strip() != pin["revision"]:
         raise ValueError("Studio installer points at a different Engine")
     upstream = json.loads((infrastructure / "gradle/engine-runtime.json").read_bytes())
-    for key in ("revision", "studioInstaller", "vanillaSha256", "path"):
-        if upstream[key] != pin[key]:
+    expected = {key: value for key, value in pin.items() if key != "urbanInfrastructure"}
+    if not isinstance(upstream, dict) or upstream.keys() != expected.keys():
+        raise ValueError("Unexpected Urban Infrastructure runtime pin fields")
+    for key, value in expected.items():
+        if upstream[key] != value:
             raise ValueError(f"Urban Infrastructure disagrees on {key}")
-
-    # Check the exact Earthworks versions reviewed for this Infrastructure commit.
-    versions = (pin["urbanInfrastructure"], pin["earthworks"], upstream["earthworks"])
-    if versions != ("a33ab70f40b4c2c8a5487b1ba52af910494ab22f", "0.1.8", "0.1.6"):
-        raise ValueError(f"Urban Infrastructure disagrees on earthworks for {versions}")
 
 
 def validate_components(earthworks, infrastructure, pin=PIN):
