@@ -778,14 +778,15 @@ final class RoadHistory {
   }
 
   /// A repeat must match the accepted detail as well as the current keeper's ground record.
-  boolean repeatsReturn(Position at, RoadMeeting.Witness witness, RoadWriter.Write write) {
+  boolean repeatsReturn(
+      Position at, RoadMeeting.@Nullable Witness witness, RoadWriter.@Nullable Write write) {
     var prior = plants.priorReturns().get(at);
     return prior != null && prior.repeats(road.name(), witness, write);
   }
 
   /// Earthworks has released this giving-back record in the capture, but its old witness remains
   /// until the new claim is checked. Match the precise former paving against the withdrawal.
-  boolean returnedAir(Position at, RoadMeeting.Witness witness) {
+  boolean returnedAir(Position at, RoadMeeting.@Nullable Witness witness) {
     var entry = catalog.entries.get(at);
     var restoration = restorations.get(at);
     return witness != null
@@ -797,7 +798,7 @@ final class RoadHistory {
 
   /// The public history released the temporary fill. Match the keeper's prior restoration against
   /// both the original and the exact paving it replaced.
-  boolean returnedSoil(Position at, RoadMeeting.Witness witness, NaturalGround natural) {
+  boolean returnedSoil(Position at, RoadMeeting.@Nullable Witness witness, NaturalGround natural) {
     var restoration = restorations.get(at);
     return restoration != null && restoration.matchesSoil(witness, road.name(), natural);
   }

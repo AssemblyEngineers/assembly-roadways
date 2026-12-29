@@ -306,7 +306,7 @@ record RoadMeeting(
     /// A newly applied withdrawal returned the patch over its own original soil. Both saved writes
     /// must still describe that restoration, with the clear and former paving as predecessors.
     boolean restoredPetalsBy(
-        Name road, @Nullable Witness lower, BlockState restored, NaturalGround ground) {
+        Name road, @Nullable Witness lower, @Nullable BlockState restored, NaturalGround ground) {
       return retired
           && RoadMaterials.petals(original)
           && original.equals(restored)

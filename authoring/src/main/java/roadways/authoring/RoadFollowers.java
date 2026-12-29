@@ -7,6 +7,7 @@ import org.assemblyengine.authoring.api.Builder;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import urban_infrastructure.StructureMembers;
 
 /// A structure can put back the very block that its first write found. The index still names the
@@ -73,22 +74,21 @@ final class RoadFollowers {
 
   /// The index gives the builder and carries gives its host. Neither identifies its kind.
   private static boolean canAdvise(Problem problem, Position at, Builder builder) {
-    return builder != null
-        && carries(problem, builder)
+    return carries(problem, builder)
         && problem.protections().stream().noneMatch(box -> JunctionOutline.inside(box, at));
   }
 
   /// A fixture can vacate the road's clearance before the line moves. A placement that would take a
   /// built block has no such clearance remedy.
-  static String clearanceAdvice(Problem problem, Position at, Builder builder) {
-    if (!canAdvise(problem, at, builder)) {
+  static String clearanceAdvice(Problem problem, Position at, @Nullable Builder builder) {
+    if (builder == null || !canAdvise(problem, at, builder)) {
       return "";
     }
     return contact(problem, builder) + fixtureAdvice(builder);
   }
 
-  static String placementAdvice(Problem problem, Position at, Builder builder) {
-    return canAdvise(problem, at, builder) ? contact(problem, builder) : "";
+  static String placementAdvice(Problem problem, Position at, @Nullable Builder builder) {
+    return builder != null && canAdvise(problem, at, builder) ? contact(problem, builder) : "";
   }
 
   /// Require a check of the named element before taking any steps specific to a kind.
@@ -116,8 +116,8 @@ final class RoadFollowers {
         + " For a tunnel, restore the last built road design and check the plan before retrying.";
   }
 
-  static String supportAdvice(Problem problem, Position at, Builder builder) {
-    return canAdvise(problem, at, builder) ? fixtureAdvice(builder) : "";
+  static String supportAdvice(Problem problem, Position at, @Nullable Builder builder) {
+    return builder != null && canAdvise(problem, at, builder) ? fixtureAdvice(builder) : "";
   }
 
   private static String fixtureAdvice(Builder builder) {
