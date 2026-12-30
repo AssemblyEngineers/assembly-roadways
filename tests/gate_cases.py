@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from ae import accept, checked_review, run, solved_payload
+from ae import accept_surveys, run, solved_payload
 from gate_junctions import Junction
 from gate_roads import EXAMPLES, verify_roads
 from gate_meetings import Meeting
@@ -41,8 +41,7 @@ def survey(session, capture):
     for name, neighbor in (("first", "second"), ("second", "first")):
         result = run(session.ae, session.site, "solve", name, "--component", "roadways_fixture",
                      "--solver", "survey", *session.inputs(capture))[-1]["result"]
-        checked, = checked_review(session.ae, session.site, session.inputs(capture), [result])
-        accept(session.site, checked, name, "survey")
+        accept_surveys(session.ae, session.site, session.inputs(capture), {name: result})
         payload = solved_payload(session.site, name, "survey")
         if payload != b"\x01\x01" + neighbor.encode("ascii"):
             raise ValueError(f"Unexpected ownership survey for {name}")

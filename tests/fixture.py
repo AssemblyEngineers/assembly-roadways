@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-from ae import ReviewRefused, accept, checked_review, plan, run, solve_stale, solved_payload
+from ae import ReviewRefused, accept_surveys, checked_review, plan, run, solve_stale, solved_payload
 from capture import flat_ground, planned_cells, replay_with_tick, save
 from fixture_java import fixture_runtime, java_environment, offline_host
 from runtime import ROOT, sha, validate_components, validate_runtime
@@ -102,8 +102,8 @@ def verify_site(runtime, target, forbidden):
         answers = solve_stale(ae, site, inputs)
         if answers.keys() != {"first", "second"}:
             raise AssertionError(answers)
-        for name, answer in answers.items():
-            accept(site, answer, name, "survey")
+        accept_surveys(ae, site, inputs, answers)
+        for name in answers:
             if solved_payload(site, name, "survey") != b"\x01\x00":
                 raise AssertionError("A fresh marker reported ownership")
 
@@ -135,7 +135,7 @@ def verify_site(runtime, target, forbidden):
         for name, neighbor in (("second", "first"), ("first", "second")):
             result = run(ae, site, "solve", name, "--component", "roadways_fixture",
                          "--solver", "survey", *inputs)[-1]["result"]
-            accept(site, result, name, "survey")
+            accept_surveys(ae, site, inputs, {name: result})
             payload = solved_payload(site, name, "survey")
             if payload != b"\x01\x01" + neighbor.encode("ascii"):
                 raise AssertionError(f"Unexpected ownership answer for {name}: {payload}")
@@ -179,8 +179,7 @@ def verify_guarded_review(runtime, site, registry, snapshot):
         answers = solve_stale(ae, copy, inputs)
         if list(answers) != ["first", "second"]:
             raise AssertionError(answers)
-        for name, offer in answers.items():
-            accept(copy, offer, name, "survey")
+        accept_surveys(ae, copy, inputs, answers)
         cells = planned_cells(plan(ae, copy, inputs))
         if [(c["at"], c["kind"]) for c in cells] != [
                 ([3, -61, 4], "clear"), ([3, -60, 4], "write"), ([4, -60, 4], "write")]:
@@ -202,8 +201,7 @@ def verify_partial_plan(runtime, site, registry, snapshot):
         partial = save(captures, data)
         inputs = ("--registry", registry, "--snapshot", partial)
         ae = runtime / "ae"
-        for name, answer in solve_stale(ae, copy, inputs).items():
-            accept(copy, answer, name, "survey")
+        accept_surveys(ae, copy, inputs, solve_stale(ae, copy, inputs))
         event = run(ae, copy, "plan", *inputs)[-1]
         findings = [(f["name"], f["code"], f["cause"]) for f in event["findings"]]
         if event["event"] != "finished" or findings != [("first", "AE5007", "nothing_written")]:

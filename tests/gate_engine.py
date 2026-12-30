@@ -7,7 +7,7 @@ import shutil
 import time
 from urllib.parse import unquote, urlsplit
 
-from ae import ROAD_MEMBERS, ROAD_STORE, accept, run, solve_stale
+from ae import ROAD_MEMBERS, ROAD_STORE, accept, accept_surveys, run, solve_stale
 from gate_diff import Capture, DIMENSION, compare, expected_writes, source_capture
 from gate_meetings import prepare_meeting, verify_meeting
 from gate_roads import solve_roads
@@ -137,9 +137,9 @@ class Session:
             record["solves"] = solve_roads(self, before, step.solvers)
             record["solved"] = list(step.solvers)
         else:
-            answers = solve_stale(self.ae, self.site, self.inputs(before))
-            for name, offer in answers.items():
-                accept_offer(self.site, name, offer)
+            inputs = self.inputs(before)
+            answers = solve_stale(self.ae, self.site, inputs)
+            accept_surveys(self.ae, self.site, inputs, answers)
             record["solved"] = list(answers)
 
         plan, directory = self.plan(before, step.unchanged)

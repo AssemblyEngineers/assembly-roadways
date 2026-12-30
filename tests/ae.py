@@ -41,16 +41,16 @@ class ReviewRefused(ValueError):
 
 
 def checked_review(ae, site, inputs, offers):
-    """Check an entire guarded review before exposing its file changes to a private site."""
+    """Check a complete review and report whether it has guards."""
     if not offers:
-        return offers
+        return False
     if any(offer["edit"].keys() != {"documentChanges"} for offer in offers):
         raise ValueError("Unexpected solve edit fields")
     guards = [offer["edit"]["documentChanges"][-1] for offer in offers]
     if all(guard["kind"] != "solveGuard" for guard in guards):
         if any(path.endswith("/evidence.json") for offer in offers for path in offer["files"]):
             raise ValueError("Missing solve guard")
-        return offers
+        return False
 
     digest = guards[0].get("fingerprint", "")
     if not re.fullmatch("sha256:[0-9a-f]{64}", digest):
@@ -67,9 +67,19 @@ def checked_review(ae, site, inputs, offers):
     if result.returncode != 0 or verdict != {"event": "approved", "fingerprint": digest}:
         raise ValueError(f"Unapproved solve review {verdict}")
 
-    # The complete edit passed the Engine check. The guard itself has no file to publish.
-    return [{**offer, "edit": {"documentChanges": offer["edit"]["documentChanges"][:-1]}}
-            for offer in offers]
+    return True
+
+
+def accept_surveys(ae, site, inputs, answers):
+    """Validate every marker destination before publishing the whole review in one transaction."""
+    guarded = checked_review(ae, site, inputs, list(answers.values()))
+    moves = []
+    for name, offer in answers.items():
+        if guarded:
+            changes = offer["edit"]["documentChanges"]
+            offer = {**offer, "edit": {"documentChanges": changes[:-1]}}
+        moves.extend(validate_offer(site, offer, name, "survey"))
+    publish(site, moves)
 
 
 def solve_stale(ae, site, inputs):
@@ -79,8 +89,7 @@ def solve_stale(ae, site, inputs):
     names = [event["element"] for event in events if event["event"] == "job"]
     if len(names) != len(set(names)):
         raise AssertionError(f"Repeated solve in one run: {names}")
-    offers = checked_review(ae, site, inputs, events[-1]["review"])
-    return dict(zip(names, offers, strict=True))
+    return dict(zip(names, events[-1]["review"], strict=True))
 
 
 def plan(ae, site, inputs):

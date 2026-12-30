@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from ae import checked_review
+from ae import accept_surveys, checked_review, fingerprint
 from capture import flat_ground, replay, replay_with_tick, save
 from runtime import (MODULES, PACK, PIN, infrastructure_version, sha, validate_components, validate_pin,
                      validate_runtime, validate_sources)
@@ -195,6 +195,53 @@ class Pins(unittest.TestCase):
 
 
 class GuardedReview(unittest.TestCase):
+    def test_second_marker_failure_restores_the_whole_review(self):
+        with tempfile.TemporaryDirectory() as folder:
+            site = Path(folder).resolve()
+            solved = site / "data/solved"
+            solved.mkdir(parents=True)
+            answers = {}
+            digest = fingerprint(b"review")
+            for name, digit in (("first", "a"), ("second", "b")):
+                job = digit * 64
+                source = site / (name + ".ae")
+                staged = site / ".ae/jobs" / job / "solution"
+                target = solved / (name + ".survey")
+                staged.parent.mkdir(parents=True)
+                source.write_bytes(b"design")
+                staged.write_bytes(b"new " + name.encode())
+                target.write_bytes(b"old " + name.encode())
+                change = {"kind": "solvedFile", "version": None, "designUri": source.as_uri(),
+                          "oldUri": staged.as_uri(), "newUri": target.as_uri(),
+                          "designFingerprint": fingerprint(source.read_bytes()),
+                          "solutionFingerprint": fingerprint(staged.read_bytes()),
+                          "previousFingerprint": fingerprint(target.read_bytes())}
+                guard = {"kind": "solveGuard", "version": 1, "job": job, "fingerprint": digest}
+                answers[name] = {"job": job, "outcome": "done", "refused": None,
+                                 "edit": {"documentChanges": [change, guard]}}
+
+            first, second = solved / "first.survey", solved / "second.survey"
+            replace = Path.replace
+
+            def fail_second(source, target):
+                if target == second:
+                    self.assertEqual(first.read_bytes(), b"new first")
+                    raise OSError("second replacement failed")
+                return replace(source, target)
+
+            verdict = json.dumps({"event": "approved", "fingerprint": digest})
+            with patch("ae.subprocess.run", return_value=subprocess.CompletedProcess([], 0, verdict)):
+                with patch.object(Path, "replace", fail_second):
+                    with self.assertRaisesRegex(OSError, "second replacement failed"):
+                        accept_surveys("ae", site, (), answers)
+                self.assertEqual(first.read_bytes(), b"old first")
+                self.assertEqual(second.read_bytes(), b"old second")
+                answers["second"]["edit"]["documentChanges"][0]["newUri"] = first.as_uri()
+                with patch.object(Path, "replace") as changed:
+                    with self.assertRaisesRegex(ValueError, "Expected local offer"):
+                        accept_surveys("ae", site, (), answers)
+                    changed.assert_not_called()
+
     def test_rejects_missing_guards_and_wrong_approvals(self):
         digest = "sha256:" + "1" * 64
         guard = {"kind": "solveGuard", "version": 1, "job": "a" * 64, "fingerprint": digest}
