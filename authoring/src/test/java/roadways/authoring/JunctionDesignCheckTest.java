@@ -43,7 +43,7 @@ import roadways.authoring.JunctionOutline.Column;
 import roadways.authoring.JunctionStyle.Fitting;
 import roadways.authoring.JunctionStyle.Mark;
 
-/// Hand-written AERJ 2 evidence for an asymmetric two-sided crossing. Neither the road painter,
+/// Hand-written AERJ 3 evidence for an asymmetric two-sided crossing. Neither the road painter,
 /// junction solver, history writer nor the kit turn code supplies any of the observations.
 final class JunctionDesignCheckTest {
   private static final Name MEETING = new Name("meeting");
@@ -76,6 +76,7 @@ final class JunctionDesignCheckTest {
           new Mark(new Name("stop"), 1, 1, true, 1, 0, new Name("bar"), 0));
   private JunctionStyle style = new JunctionStyle(marks, List.of(new Fitting(LAMP, 1, 0)), 0);
   private String absent = "";
+  private int openingHeadroom = 2;
 
   JunctionDesignCheckTest() {
     for (var original : road.columns()) {
@@ -180,6 +181,14 @@ final class JunctionDesignCheckTest {
   @Test
   void acceptsTheRaisedGapTwoStepsEnteringHalfAndTurnedCantilevers() throws LoweringRefusal {
     assertNull(check());
+  }
+
+  @Test
+  void rejectsAnOpeningRecordedAsAnOrdinaryWalk() throws LoweringRefusal {
+    openingHeadroom = 0;
+    var failure = check();
+    assertNotNull(failure);
+    assertEquals(at(0, 0, 2), failure.box().min());
   }
 
   @Test
@@ -532,7 +541,7 @@ final class JunctionDesignCheckTest {
   /// Encode the fixed column table and the test's independently supplied observations.
   private JunctionDetail detail() throws LoweringRefusal {
     var bytes = ByteBuffer.allocate(16384);
-    bytes.putInt(0x4145524a).put((byte) 2).putInt(2);
+    bytes.putInt(0x4145524a).put((byte) 3).putInt(3);
     token(bytes, "junction");
     token(bytes, "meeting");
     bytes.put((byte) 0).put(new byte[128]).putInt(0).putLong(4).putLong(4).putInt(3);
@@ -547,6 +556,11 @@ final class JunctionDesignCheckTest {
       bytes.putInt(0);
       token(bytes, base.z() == -2 ? "edge" : base.z() == 2 ? "walk" : "lane");
       bytes.put((byte) (base.z() == -2 ? 1 : base.z() == 2 ? 2 : 0));
+      int headroom = Math.abs(base.z()) == 2 ? 0 : 1;
+      if (base.equals(at(0, 0, 2))) {
+        headroom = openingHeadroom;
+      }
+      bytes.put((byte) headroom);
       bytes.putInt(Math.abs(base.z()) == 2 || Math.abs(base.x()) <= 1 ? 1 : 0);
       bytes.putInt(-1).put((byte) 0);
     }

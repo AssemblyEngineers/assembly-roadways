@@ -10,7 +10,7 @@ protections, queries and declared reads separately.
 | --- | --- | --- |
 | `detail` | AERD 1 and 2 | Roadways lowerer, solver and Studio |
 | Road's `solved` | AEUI 5 | Urban Infrastructure's `HostSlots` and Roadways |
-| Junction's `solved` | [AERJ 1 and 2](#junction-solution-aerj-1-and-2) | Roadways lowerer and solver |
+| Junction's `solved` | [AERJ 1 to 3](#junction-solution-aerj-1-to-3) | Roadways lowerer and solver |
 | `formation` | AEFM 1, 2, 3 or 4 | Earthworks |
 | `data/stores/roadways/ground.aer` | AERG 1, 2, 3 or [4 through 6](ground-history.md#ground-catalog-aerg-4) | Roadways solver |
 | `data/stores/roadways/ground.aeground` | AEGS 4, 5 or 6 | Earthworks' `GroundHistory` |
@@ -348,16 +348,17 @@ Check all three solved members against the Engine's payload limits and the store
 the Engine's 64 MiB file and 256 MiB total limits. A size refusal names the limit and
 suggests splitting the road or site.
 
-## Junction solution, AERJ 1 and 2
+## Junction solution, AERJ 1 to 3
 
 A junction saves two implicit members. The primary member is `solved`, with
 the AERJ payload. The other is `formation`, with the Earthworks AEFM payload.
 Use the [encoding above](#encoding) and a maximum of 16 MiB for AERJ, including
 its checksum. Check the Engine's payload limits for both members.
 
-Read ASCII `AERJ`, version byte 1 and solver revision integer 1, or version byte 2
-and solver revision integer 2. New solves write version 2. Read version 1 for
-history and drawings. A plan with version 1 needs a fresh solve. Advance the
+Read ASCII `AERJ`, a version byte from 1 to 3 and the same number as a solver
+revision integer. New solves write version 3. Read versions 1 and 2 for history
+and drawings. A plan with an older version needs a fresh solve because the old
+columns cannot distinguish a marked opening from an untouched curb. Advance the
 revision for a change in the answer on identical inputs. A layout change
 requires a new version and fixtures.
 
@@ -374,7 +375,7 @@ requires a new version and fixtures.
 | Columns | List of column records in signed x, z order |
 | Cells | List of AERD cell records in signed x, z, y order |
 | Claims | List of AERD claim records in signed x, z, y order |
-| Fittings | Version 2 only, list of fitting cells in signed x, z, y order |
+| Fittings | Versions 2 and 3, list of fitting cells in signed x, z, y order |
 | End | CRC-32 |
 
 Require at least one named road and distinct road names. The geometry comes
@@ -399,8 +400,16 @@ A column holds the following fields in order.
 | Base | Position at the common deck height |
 | Source | Integer index into Roads, starting at 0, then strip name |
 | Use | Byte 0 drive, 1 edge or 2 walk |
+| Headroom | Version 3 only, byte 0 ordinary border, 1 travel or 2 opened border |
 | Top | Integer height of the highest placed layer, including a step |
 | Survey | Integer first bearing height, then water flag |
+
+Write 1 for every drive and for walks supplied by a road without drive strips.
+Write 2 for every curb or walk opened by a crossing. Write 0 for other edges
+and sidewalks. Reject other values, a drive without 1 or an edge with 1.
+Compare the saved byte with the independently checked travel and crossing
+surfaces. Versions 1 and 2 have no such byte. Do not infer one from paint,
+height or the presence of a drive elsewhere in the junction.
 
 Save every column of the actual outline once, including the borrowed strips
 around a corner. The junction owns every column. An active outline contains
@@ -412,7 +421,7 @@ height. On removal the column list is empty.
 
 Use the [road cell and claim rules](#records). Every column has a placement
 at each height from its base through its top. Each placement belongs to one
-such column and has a kit role name. Version 2 also permits the separate
+such column and has a kit role name. Versions 2 and 3 also permit the separate
 fitting placements described below. Save the complete state resolved by the
 Engine, including default properties. Require the kit role's block and every
 explicit property to match. The lowerer gives the Engine the kit role as written
@@ -429,7 +438,7 @@ write when a different participant builds the cell.
 
 ### Ring columns
 
-Version 2 uses the same column and placement records for a ring. For a
+Versions 2 and 3 use the same column and placement records for a ring. For a
 column supplied by the ring, use the named road of highest rank, breaking
 ties by smallest name. Use its index in the written road list. The strip
 name identifies the band. Use `ring_inner` and `ring_outer` for the two
@@ -452,7 +461,7 @@ offset [0, 0, 0]. These positions use design order x, y, z.
 
 ### Fitting cells
 
-Version 2 adds a list after the claims. Use an empty list for a withdrawal
+Versions 2 and 3 include a list after the claims. Use an empty list for a withdrawal
 or a junction with no fittings. Each entry describes one occupied cell.
 
 | Field | Encoding and meaning |
@@ -496,9 +505,25 @@ Take the maximum of the deck top and every fitting cell in the column.
 Use no faces, openings, seals or spills. Check the decoded rows and expanded
 claims against the saved answer before proposing it or using its history.
 Read back the complete AERJ and verify its current inputs and formation.
+
+### Finished clearance
+
+After composition, check the world above each winning drive column or, for a road
+without drives, each winning walk. Start immediately above the last placement,
+including a step or a rail. Ignore restorations and clears when finding this top.
+For a junction use the saved deck top. Check columns with headroom code 1
+through the saved clearance and code 2 through the greater of one block and
+the saved clearance. Check every gap through the highest fitting in the column,
+including on a border, skipping the actual fitting cells. A fitting over travel
+also needs one air block at minimum. Each fitting starts a new upward range
+of 64 blocks. If a gap exceeds that reach, block the plan at the first cell
+beyond it. Air, cave air and void air are clear.
+Report the lowest obstruction per column. A missing captured cell in the checked
+space also blocks the plan. Neither finding authorizes a write or prevents a solve.
 The [version 1 fixtures](fixtures/v1/junction/README.md) show a standing
 answer and a withdrawal. The [version 2 fixtures](fixtures/v2/junction/README.md)
-include a turned part with a gap below its overhang.
+include a turned part with a gap below its overhang. The [version 3 fixtures](fixtures/v3/junction/README.md)
+show the additional byte and the unchanged formation.
 
 ## Ground, AERG 1 to 3
 

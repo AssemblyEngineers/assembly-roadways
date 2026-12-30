@@ -1,7 +1,7 @@
 # Junction fixtures
 
 Decode the hexadecimal bytes after removing whitespace. These are independent
-[AERJ 1](../../../formats.md#junction-solution-aerj-1-and-2) examples, without Engine
+[AERJ 1](../../../formats.md#junction-solution-aerj-1-to-3) examples, without Engine
 envelopes or private stores. The digests stand in for Engine inputs. Repeat byte
 01 for the junction's own digest, 02 for the named junction type, 03 for the
 junction kit and 04 for the named road. In the removal example replace 01 with

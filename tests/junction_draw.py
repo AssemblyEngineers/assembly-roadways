@@ -1,4 +1,4 @@
-"""Draw vector plans of the verified AERJ 2 decks and the actual facing block states."""
+"""Draw vector plans of the verified AERJ 3 decks and the actual facing block states."""
 
 from interchanges.draw import INK, Page, rgb
 

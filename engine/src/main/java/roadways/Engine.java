@@ -25,6 +25,7 @@ public final class Engine implements Component {
     registry.elementKind(InterchangeType.declaration());
     registry.elementKind(Interchange.declaration());
     registry.elementKind(Route.declaration());
+    TravelClearance.register(registry);
   }
 
   /// A taper only narrows the walked band. Include the full width, every bend radius and two extra

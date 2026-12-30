@@ -676,6 +676,28 @@ road_type promenade {
                       extra='kit = "kits/low.aekit"')
         self.assertIn("obstructs the travel clearance", self.solve_junction(stop=True))
 
+    def test_marked_signal_gap_needs_a_cut_above_clearance(self):
+        self.road([[16, 65, 48], [80, 65, 48]], 13, "std_street")
+        self.junction(["lane"], BASE, design="parts = [{ part = signal back = 2 }]")
+        capture = self.capture()
+        gap = (57, 70, 45)
+        roads.put(capture, gap, "stone")
+        self.save(capture)
+        grade = self.site / "grade.ae"
+        grade.write_text(
+            "earthwork grade { areas = [{ box = { min = [5,48,23] max = [50,84,68] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [lane, meeting] }\n")
+        self.stale(["lane", "meeting", "grade"])
+        answer = self.answer()
+        self.assertEqual(answer.clearance, 4)
+        self.assertIn((57, 71, 45), answer.fittings)
+        self.assertNotIn(gap, answer.cells)
+        self.blocked_clearance("meeting", gap)
+
+        grade.write_text(grade.read_text().replace("[50,84,68]", "[88,84,68]"))
+        self.stale(["grade"])
+        self.plan()
+
     def test_marked_zero_clearance_still_needs_air_over_travel(self):
         (self.site / "settings.ae").write_text(
             "settings urban_infrastructure { clear_over_road = 0 }\n")

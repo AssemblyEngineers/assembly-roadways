@@ -40,7 +40,7 @@ final class JunctionFormsTest {
         Files.readString(
             Path.of(
                 "../docs/fixtures",
-                name.contains("formation") ? "v1" : "v2",
+                name.contains("formation") ? "v1" : "v3",
                 "junction",
                 name + ".hex"));
     return ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s", "")));
@@ -195,13 +195,17 @@ final class JunctionFormsTest {
   @Test
   void oldPayloadsRemainReadableForHistoryButNeedAPlanRefresh()
       throws IOException, LoweringRefusal {
-    var input = new Inputs(false);
-    var text = Files.readString(Path.of("../docs/fixtures/v1/junction/solved.hex"));
-    input.files.put("solved", ByteBuffer.wrap(HexFormat.of().parseHex(text.replaceAll("\\s", ""))));
-    var detail = JunctionDetail.read(input.files.get("solved"));
-    assertEquals(14, detail.cells().size());
-    assertEquals(12, detail.claims().size());
-    input.stale();
+    for (String version : List.of("v1", "v2")) {
+      var input = new Inputs(false);
+      var text = Files.readString(Path.of("../docs/fixtures", version, "junction/solved.hex"));
+      input.files.put(
+          "solved", ByteBuffer.wrap(HexFormat.of().parseHex(text.replaceAll("\\s", ""))));
+      var detail = JunctionDetail.read(input.files.get("solved"));
+      assertEquals(14, detail.cells().size());
+      assertEquals(12, detail.claims().size());
+      assertEquals(-1, detail.columns().getFirst().headroom());
+      input.stale();
+    }
   }
 
   @Test
@@ -252,14 +256,14 @@ final class JunctionFormsTest {
   @Test
   void rejectsInvalidSparseFittingMetadataWithAValidChecksum() throws IOException {
     var bytes = fixture("post");
-    reject(fixture("post").putInt(3846, 13));
-    reject(fixture("post").putInt(3846, Integer.MAX_VALUE));
-    reject(fixture("post").putInt(3850, 0));
-    reject(fixture("post").putInt(3869, 0));
-    reject(fixture("post").put(3881, (byte) 4));
-    reject(fixture("post").putInt(3882, 1));
+    reject(fixture("post").putInt(3861, 13));
+    reject(fixture("post").putInt(3861, Integer.MAX_VALUE));
+    reject(fixture("post").putInt(3865, 0));
+    reject(fixture("post").putInt(3884, 0));
+    reject(fixture("post").put(3896, (byte) 4));
+    reject(fixture("post").putInt(3897, 1));
     reject(fixture("post").putInt(175, 6));
-    for (int end = 3846; end < bytes.limit(); end++) {
+    for (int end = 3861; end < bytes.limit(); end++) {
       var cut = bytes.duplicate().limit(end);
       assertThrows(LoweringRefusal.class, () -> JunctionDetail.read(cut));
     }
@@ -267,18 +271,18 @@ final class JunctionFormsTest {
 
   @Test
   void requiresAnAirBlockUnderAnOverhangAtZeroClearance() throws IOException, LoweringRefusal {
-    reject(shortOverhang(1));
-    var detail = JunctionDetail.read(shortOverhang(2));
+    reject(overhang(1));
+    var detail = JunctionDetail.read(overhang(2));
     assertEquals(0, detail.clearance());
     assertEquals(new Position(0, 1, -1), detail.part(new Position(-2, 2, 0)).offset());
   }
 
   /// Move the first signal head above the lane at (-2, 0), preserving all three position records
   /// and its offset from the origin at (-2, 1, 1).
-  private static ByteBuffer shortOverhang(int height) throws IOException {
+  static ByteBuffer overhang(int height) throws IOException {
     var bytes = fixture("post").putInt(175, 0);
-    bytes.putInt(923, height).putInt(2880, height).putInt(3858, height);
-    bytes.putInt(3890, height - 1);
+    bytes.putInt(938, height).putInt(2895, height).putInt(3873, height);
+    bytes.putInt(3905, height - 1);
     checksum(bytes);
     return bytes;
   }
@@ -398,10 +402,10 @@ final class JunctionFormsTest {
     // The first placement's target is a walk. Add an extra property to its resolved state.
     byte[] property = "\u000bwaterlogged\u0004true".getBytes(StandardCharsets.US_ASCII);
     var extended = ByteBuffer.allocate(saved.limit() + property.length);
-    extended.put(saved.array(), 0, 609);
+    extended.put(saved.array(), 0, 618);
     extended.putInt(1);
     extended.put(property);
-    extended.put(saved.array(), 613, saved.limit() - 613);
+    extended.put(saved.array(), 622, saved.limit() - 622);
     checksum(extended);
     input.files.put("solved", extended.rewind());
 
@@ -428,7 +432,7 @@ final class JunctionFormsTest {
 
   @Test
   void rejectsDamagedRecordsWithRecomputedChecksums() throws IOException {
-    for (int offset : List.of(179, 268, 551, 1403)) {
+    for (int offset : List.of(179, 268, 560, 1412)) {
       reject(fixture("solved").putInt(offset, Integer.MAX_VALUE));
       reject(fixture("solved").putInt(offset, -1));
     }
@@ -441,18 +445,21 @@ final class JunctionFormsTest {
     reject(fixture("solved").putInt(264, -1));
     reject(fixture("solved").putInt(284, 1));
     reject(fixture("solved").put(293, (byte) 3));
-    reject(fixture("solved").putInt(294, 2));
-    reject(fixture("solved").putInt(298, 10));
-    reject(fixture("solved").put(302, (byte) 1));
-    reject(fixture("solved").putInt(563, 1));
-    reject(fixture("solved").put(567, (byte) 1));
-    reject(fixture("solved").put(1419, (byte) 2));
-    reject(fixture("solved").putInt(1447, 0));
+    reject(fixture("solved").put(294, (byte) 3));
+    reject(fixture("solved").put(326, (byte) 0));
+    reject(fixture("solved").put(358, (byte) 1));
+    reject(fixture("solved").putInt(295, 2));
+    reject(fixture("solved").putInt(299, 10));
+    reject(fixture("solved").put(303, (byte) 1));
+    reject(fixture("solved").putInt(572, 1));
+    reject(fixture("solved").put(576, (byte) 1));
+    reject(fixture("solved").put(1428, (byte) 2));
+    reject(fixture("solved").putInt(1456, 0));
     var columns = fixture("solved");
-    byte[] first = new byte[31];
+    byte[] first = new byte[32];
     columns.get(272, first);
-    columns.put(272, columns.array(), 303, 31);
-    columns.put(303, first);
+    columns.put(272, columns.array(), 304, 32);
+    columns.put(304, first);
     reject(columns);
   }
 

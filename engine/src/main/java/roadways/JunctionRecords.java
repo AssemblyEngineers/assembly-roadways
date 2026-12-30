@@ -32,7 +32,7 @@ final class JunctionRecords {
     cells();
     claims();
     CoveredGround.verifyClaims(detail.claims, cells, wire);
-    if (detail.version == 2) {
+    if (detail.version >= 2) {
       fittings();
     }
   }
@@ -46,7 +46,7 @@ final class JunctionRecords {
   }
 
   private void columns() throws LoweringRefusal {
-    int count = wire.count(28, Solved.MAX_BYTES / 28);
+    int count = wire.count(detail.version >= 3 ? 29 : 28, Solved.MAX_BYTES / 28);
     if (detail.removed() != (count == 0)) {
       throw wire.invalid("column count");
     }
@@ -62,6 +62,7 @@ final class JunctionRecords {
       }
       var strip = wire.name();
       int use = wire.choice(2);
+      int headroom = headroom(use);
       int top = wire.height();
       int ground = wire.height();
       boolean water = wire.choice(1) == 1;
@@ -71,7 +72,8 @@ final class JunctionRecords {
       if (water || at.y() - ground > detail.maxFill() || ground - at.y() > detail.maxCut()) {
         throw wire.invalid("standing survey");
       }
-      var column = new Column(at, detail.roads().get(road), strip, use, top, ground, water);
+      var column =
+          new Column(at, detail.roads().get(road), strip, use, headroom, top, ground, water);
       detail.columns.add(column);
       columns.put(at, column);
       center |= at.equals(detail.center());
@@ -80,6 +82,19 @@ final class JunctionRecords {
     if (!detail.removed() && !center) {
       throw wire.invalid("missing meeting center");
     }
+  }
+
+  /// The first two versions recorded strip use alone. Only the new answer distinguishes an opened
+  /// walk or curb from a border that can carry a post.
+  private int headroom(int use) throws LoweringRefusal {
+    if (detail.version < 3) {
+      return -1;
+    }
+    int value = wire.choice(2);
+    if (use == 0 && value != 1 || use == 1 && value == 1) {
+      throw wire.invalid("column headroom");
+    }
+    return value;
   }
 
   /// Placements consume the exact ordered layers of the outline. Clears and restorations can occur
@@ -103,7 +118,7 @@ final class JunctionRecords {
           detail.properties.put(at, keys);
         }
         var base = columns.get(base(at));
-        if (base != null && at.y() > base.top() && detail.version == 2) {
+        if (base != null && at.y() > base.top() && detail.version >= 2) {
           extras.put(at, cell);
           detail.cells.add(cell);
           previous = at;
@@ -160,7 +175,8 @@ final class JunctionRecords {
       if (column == null) {
         throw wire.invalid("fitting placement");
       }
-      if (column.use() == 0 && at.y() <= column.top() + StrictMath.max(1, detail.clearance())) {
+      if ((column.use() == 0 || column.headroom() > 0)
+          && at.y() <= column.top() + StrictMath.max(1, detail.clearance())) {
         throw wire.invalid("fitting in lane clearance");
       }
       column.formationTop = (int) at.y();

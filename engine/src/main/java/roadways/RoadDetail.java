@@ -251,6 +251,7 @@ public final class RoadDetail {
 
   final int revision;
   private final Name name;
+  final String label;
   private final boolean removed;
   final int version;
   private final byte[] roadDigest;
@@ -289,6 +290,7 @@ public final class RoadDetail {
       throw RoadWire.broken("kind");
     }
     name = wire.name();
+    label = wire.label(name);
     removed = wire.choice(1) == 1;
     roadDigest = wire.digest();
     typeDigest = wire.digest();

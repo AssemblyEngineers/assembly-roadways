@@ -351,7 +351,10 @@ final class JunctionCheck {
 
   private static boolean matches(JunctionDetail.Column saved, Surface expected) {
     var source = expected.source;
-    return saved.road().equals(source.road().name())
+    boolean opening = expected.crossing && source.strip().use() != RoadDeck.Use.DRIVE;
+    int headroom = opening ? 2 : expected.travel ? 1 : 0;
+    return (saved.headroom() < 0 || saved.headroom() == headroom)
+        && saved.road().equals(source.road().name())
         && saved.strip().equals(source.strip().name())
         && saved.use() == source.strip().use().ordinal()
         && saved.top() == expected.top()

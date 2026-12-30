@@ -57,7 +57,7 @@ final class JunctionFilesTest {
         Files.readString(
             Path.of(
                 "../docs/fixtures",
-                name.contains("formation") && !name.startsWith("post") ? "v1" : "v2",
+                name.contains("formation") ? name.startsWith("post") ? "v2" : "v1" : "v3",
                 "junction",
                 name + ".hex"));
     return ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s", "")));
@@ -207,6 +207,9 @@ final class JunctionFilesTest {
     assertEquals(List.of(WEST), detail.roads());
     assertEquals(9, detail.columns().size());
     assertEquals(1, detail.columns().getFirst().top());
+    assertEquals(
+        List.of(0, 1, 0, 0, 1, 0, 0, 1, 0),
+        detail.columns().stream().map(JunctionDetail.Column::headroom).toList());
     assertEquals(0, detail.columns().getFirst().ground());
     assertFalse(detail.columns().getFirst().water());
     assertEquals(12, detail.claims().size());

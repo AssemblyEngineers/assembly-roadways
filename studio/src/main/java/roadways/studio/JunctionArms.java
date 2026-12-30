@@ -18,7 +18,7 @@ record JunctionArms(Coordinate center, long radius) {
     int version = data.get();
     if (magic != 0x4145524a
         || version < 1
-        || version > 2
+        || version > 3
         || data.getInt() != version
         || !RoadDetail.name(data).equals("junction")
         || !RoadDetail.name(data).equals(name)

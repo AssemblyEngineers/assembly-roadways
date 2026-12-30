@@ -91,8 +91,8 @@ final class JunctionWriter {
       throw new IllegalArgumentException("Expected 24 bytes of junction settings.");
     }
     wire.out.writeInt(0x4145524a);
-    wire.out.writeByte(2);
-    wire.out.writeInt(2);
+    wire.out.writeByte(JunctionDetail.REVISION);
+    wire.out.writeInt(JunctionDetail.REVISION);
     wire.token("junction");
     wire.token(junction.name().text());
     wire.out.writeBoolean(removed);
@@ -114,6 +114,20 @@ final class JunctionWriter {
       wire.checkSize();
     }
     wire.out.write(RoadFiles.digest(formation));
+  }
+
+  /// A walk beside a lane is a border until a crossing opens it. A path has its own travel surface.
+  private static int headroom(JunctionOutline.Column column) {
+    if (column.opened()) {
+      return 2;
+    }
+    var use = column.strip().use();
+    boolean travel =
+        use == RoadDeck.Use.DRIVE
+            || use == RoadDeck.Use.WALK
+                && column.road().strips().stream()
+                    .noneMatch(strip -> strip.use() == RoadDeck.Use.DRIVE);
+    return travel ? 1 : 0;
   }
 
   /// The outline's plan order is z, x. The saved answer uses the same x, z, y order as its edits.
@@ -144,6 +158,7 @@ final class JunctionWriter {
       wire.out.writeInt(index);
       wire.token(column.strip().name().text());
       wire.out.writeByte(column.strip().use().ordinal());
+      wire.out.writeByte(headroom(column));
       wire.out.writeInt(Math.toIntExact(column.top()));
       wire.out.writeInt(survey.height());
       wire.out.writeBoolean(survey.water());

@@ -387,7 +387,7 @@ two shared store files as the roads. For a fitted cut or fill, include the junct
 and its roads in the earthwork's `fits`. The junction pins the columns inside its
 outline. On a built crossing, the original keeper still claims each block it held.
 The junction claims new ground, such as a rounded corner. See the
-[junction format](docs/formats.md#junction-solution-aerj-1-and-2) for the saved layers.
+[junction format](docs/formats.md#junction-solution-aerj-1-to-3) for the saved layers.
 
 ## Interchanges
 
@@ -832,7 +832,13 @@ again with the built capture and ground history together. Review the handovers, 
 and apply. Repeat the solve and check that the plan is settled before withdrawing
 a road. The next solve can return the ground a former meeting covered.
 
-### Upgrade a built road
+### Upgrade a built road or junction
+
+A junction saved in AERJ 1 or 2 needs a new solve before planning. Keep its original
+formation, solved file and shared stores. The solver reads the old history and writes
+AERJ 3 with each column's travel or opening status. Review the plan on the built
+capture. An unchanged junction should need only confirmations.
+
 
 Keep the solved members, both private ground files, the builder index and receipts
 with the capture of the built site. Install the pinned Engine, Urban Infrastructure
@@ -936,7 +942,23 @@ of a fitted earthwork can leave the road current.
 An earthwork can skip rows outside its areas. Check the full width, height and length of
 every required cut, including near the ends, and any fill against the combined areas.
 Inspect the plan after solving the earthwork, especially when it reports skipped rows.
-A plan can still leave ground above a lane, walk or shared curb where the areas miss a cut.
+The plan checks the blocks left above each winning lane, the walks on a path and the
+travel surfaces and opened borders of a junction. It starts above the highest placed
+layer and reads through the saved `clear_over_road` height. An opened junction border
+needs at least one clear block. A post can still stand on an ordinary curb.
+
+A missed travel cut blocks the plan with `AE4361` at the first occupied cell in each affected
+column. For example, if the grade ends at x = 28 and a lane at y = 65 still has soil at
+(36, 66, 40), extend the area or add a second earthwork covering the cut. Include the
+lane in `fits`, solve the changed earthworks and plan again. The finding also catches
+other blocks left in the way. Move the obstruction or adjust the line if it cannot be cut.
+A partial fit can pass when the remaining travel space is clear.
+A bridge over a trench can leave rock above both approaches. Check the first
+blocked cells at each end. Where the road runs through high ground, use a
+tunnel for that stretch or adjust the line. Solve the road and carriers
+together, then check the plan again.
+For a junction fitting, the plan also checks the gaps below and between its
+occupied cells, even above the usual clearance.
 
 ## Build and check
 

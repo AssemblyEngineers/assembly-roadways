@@ -262,6 +262,27 @@ class Roads(unittest.TestCase):
             accept_offer(self.site, name, offer)
         return {name: offer["report"]["summary"] for name, offer in offers.items()}
 
+    def blocked_clearance(self, name, *positions, pending=False, file=None, advice=None):
+        event = run(self.ae, self.site, "plan", *self.inputs, expect=int(pending))[-1]
+        if pending:
+            self.assertEqual(event["reason"], "needs_solve")
+        else:
+            manifest = self.site / event["path"] / "manifest.json"
+            self.assertTrue(json.loads(manifest.read_bytes())["blocking"])
+        findings = [f for f in event["findings"] if f["code"] == "AE4361"]
+        self.assertEqual([f["cells"] for f in findings], [[list(at)] for at in positions], event)
+        for finding, at in zip(findings, positions, strict=True):
+            self.assertEqual(finding["path"], file or name + ".ae")
+            self.assertIn(f" {name} is blocked", finding["message"])
+            self.assertEqual(finding["cause"], "failed")
+            self.assertIn(str(at), finding["message"])
+            self.assertIn("fits", finding["message"])
+            self.assertIn("adjust the line", finding["message"])
+            if advice:
+                self.assertIn(advice, finding["message"])
+        if not pending:
+            return self.site / event["path"]
+
     def plan(self, warnings=(), skipped_fills=()):
         event = run(self.ae, self.site, "plan", *self.inputs)[-1]
         self.assertEqual(event["event"], "finished")
@@ -1337,6 +1358,78 @@ section deck_5 {
         for at in edges:
             self.assertEqual(read(capture, at), read(original, at))
 
+    def dry_trench(self, floor=40):
+        capture = terrain.capture("level")
+        for index, chunk in enumerate(capture["chunks"]):
+            cx, cz = chunk["chunk"]
+            if 2 <= cx <= 4 and cz == 2:
+                capture["chunks"][index] = terrain.chunk(
+                    cx, cz, lambda x, z: (floor if 36 <= x < 68 else 64, None))
+        return capture
+
+    def trench_bridge(self, bridge_range=""):
+        self.bents_kit()
+        (self.site / "span.ae").write_text(
+            f'bridge span {{ carries = lane {bridge_range} type = std_bents kit = "kits/bents.aekit" }}\n')
+
+    def test_a_bridge_alone_leaves_both_trench_ends_blocked(self):
+        self.save(self.dry_trench())
+        self.road([[20, 52, 40], [80, 52, 40]])
+        self.trench_bridge()
+        reports = self.stale(["lane", "span"])
+        self.assertIn("over low ground at stations 16 to 47. Needs a bridge.", reports["lane"])
+        self.assertEqual(read(self.capture(), (25, 53, 40))["block"], "minecraft:stone")
+        # The five travel columns run between the two rails. Only the first block
+        # above each column in high ground should be reported, including the corners.
+        blocked = [(x, 53, z) for x in (*range(20, 36), *range(68, 81)) for z in range(38, 43)]
+        self.blocked_clearance("lane", *blocked, advice="Check the tunnel")
+
+    def test_a_slanted_bridge_needs_clear_travel_at_both_ends(self):
+        self.save(self.dry_trench())
+        self.road([[20, 52, 36], [80, 52, 44]])
+        self.trench_bridge()
+        self.stale(["lane", "span"])
+        band = columns(self.payloads("lane")[0])
+        blocked = [(x, y + 1, z) for (x, z), (_, y, use, _) in band
+                   if use == 0 and not 36 <= x < 68]
+        self.assertTrue(any(x == 20 for x, _, _ in blocked))
+        self.assertTrue(any(x == 80 for x, _, _ in blocked))
+        self.blocked_clearance("lane", *blocked, advice="Check the tunnel")
+
+    def test_tunnels_and_a_bridge_clear_the_dry_trench(self):
+        self.save(self.dry_trench())
+        self.road([[20, 52, 40], [80, 52, 40]])
+        self.trench_bridge("from = 16 to = 47")
+        self.bore_kit()
+        for name, start, end in (("west", 0, 15), ("east", 48, 60)):
+            (self.site / (name + ".ae")).write_text(
+                f'tunnel {name} {{ carries = lane from = {start} to = {end} kit = "kits/bore.aekit" }}\n')
+        names = ["lane", "east", "span", "west"]
+        self.stale(names)
+        self.build(self.plan())
+        capture = self.capture()
+        for at in ((20, 53, 38), (25, 53, 40), (80, 53, 42)):
+            self.assertEqual(read(capture, at)["block"], "minecraft:air", at)
+        self.stale(names)
+        self.settled(names)
+
+    def test_a_fitted_grade_clears_the_approach_to_a_bridge(self):
+        capture = self.dry_trench(floor=58)
+        stone = (25, 66, 40)
+        put(capture, stone, "stone")
+        self.save(capture)
+        self.road([[20, 65, 40], [80, 65, 40]])
+        self.trench_bridge("from = 16 to = 47")
+        (self.site / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [5,48,23] max = [31,84,56] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
+        names = ["lane", "grade", "span"]
+        self.stale(names)
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), stone)["block"], "minecraft:air")
+        self.stale(names)
+        self.settled(names)
+
     def bents_kit(self):
         kit = self.site / "data/kits/bents.aekit"
         kit.parent.mkdir(parents=True, exist_ok=True)
@@ -1467,6 +1560,14 @@ section deck_5 {
     def build_bored_lane(self):
         self.road([[20, 52, 40], [35, 52, 40]], 7, "std_lane")
         self.assertIn("through high ground at stations 0 to 15", self.solve())
+        self.bore_kit()
+        (self.site / "tube.ae").write_text('tunnel tube { carries = lane kit = "kits/bore.aekit" }\n')
+        self.stale(["tube"])
+        self.build(self.plan())
+        self.assertIn("through high ground at stations 0 to 15", self.stale(["lane", "tube"])["lane"])
+        self.settled(["lane", "tube"])
+
+    def bore_kit(self):
         kit = self.site / "data/kits/bore.aekit"
         kit.parent.mkdir(parents=True, exist_ok=True)
         kit.write_text("""kit bore {
@@ -1481,11 +1582,6 @@ section deck_5 {
   legend = { l = lining i = invert r = tunnel_rib p = portal b = lamp_light }
 }
 """)
-        (self.site / "tube.ae").write_text('tunnel tube { carries = lane kit = "kits/bore.aekit" }\n')
-        self.stale(["tube"])
-        self.build(self.plan())
-        self.assertIn("through high ground at stations 0 to 15", self.stale(["lane", "tube"])["lane"])
-        self.settled(["lane", "tube"])
 
     def blocked_contact(self, at, member):
         """Check the addressed stop and that the refused solve offered no changes."""
@@ -2669,6 +2765,7 @@ section deck_5 {
         self.assertNotIn("(36, 66, 40)", first)
         self.assertEqual(first, self.solve())
 
+        self.blocked_clearance("lane", stone, pending=True)
         grade.write_text(grade.read_text().replace("[28,84,56]", "[58,84,56]"))
         self.stale(["grade"])
         self.build(self.plan())
@@ -2698,10 +2795,51 @@ section deck_5 {
         self.assertIn("earthwork areas cover every cut, including near the ends", summary)
         self.assertIn("Check the plan for blocks left above the deck.", summary)
 
-        grade.write_text(grade.read_text().replace("[28,84,56]", "[58,84,56]"))
+        cut = (36, 66, 40)
+        (self.site / "lane.ae").rename(self.site / "street.ae")
+        path = self.blocked_clearance("lane", cut, file="street.ae")
+        self.assertFalse(any(tuple(c["at"]) == cut for c in planned_cells(path)))
+        accepted = self.payloads("lane")[0]
+
+        partial = grade.read_text()
+        grade.write_text(partial.replace("[28,84,56]", "[58,84,56]"))
         self.stale(["grade"])
-        cells = {tuple(c["at"]): c for c in planned_cells(self.plan())}
-        self.assertEqual(cells[36, 66, 40]["kind"], "clear")
+        path = self.plan()
+        cells = {tuple(c["at"]): c for c in planned_cells(path)}
+        self.assertEqual(cells[cut]["kind"], "clear")
+        grade.write_text(partial)
+        self.stale(["grade"])
+        self.assertEqual(accepted, self.payloads("lane")[0])
+        self.blocked_clearance("lane", cut, file="street.ae")
+        grade.write_text(partial.replace("[28,84,56]", "[58,84,56]"))
+        self.stale(["grade"])
+        self.build(self.plan())
+        self.stale(["lane", "grade"])
+        self.settled(["lane", "grade"])
+
+    def test_two_fits_must_clear_every_travel_column(self):
+        self.road([[16, 65, 40], [44, 65, 40]], 3, "std_path")
+        capture = self.capture()
+        for x in (23, 29, 36):
+            put(capture, (x, 66, 40), "stone")
+        self.save(capture)
+
+        def grade(name, start, end):
+            (self.site / (name + ".ae")).write_text(
+                f"earthwork {name} {{ areas = [{{ box = {{ min = [{start},48,23] max = [{end},84,56] }} }}] "
+                "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
+
+        grade("west", 5, 28)
+        grade("east", 30, 58)
+        self.stale(["lane", "east", "west"])
+        self.blocked_clearance("lane", (29, 66, 40))
+        # The edge of each work area must stay at its surveyed height.
+        grade("west", 5, 26)
+        grade("east", 27, 58)
+        self.stale(["east", "west"])
+        self.build(self.plan())
+        self.stale(["lane", "east", "west"])
+        self.settled(["lane", "east", "west"])
 
     def test_raised_strip_and_step_replace_ground_through_their_top(self):
         (self.site / "raised.ae").write_text(

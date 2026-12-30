@@ -86,7 +86,7 @@ final class JunctionLimitTest {
   @Test
   void theMinimumCountsEveryColumnAndPlacementOnce() {
     var limit = new JunctionLimit(MEETING, CENTER, () -> false);
-    int maximum = Solved.MAX_BYTES / 55;
+    int maximum = Solved.MAX_BYTES / 56;
     limit.columns(maximum);
     assertThrows(Refusal.class, () -> limit.columns(maximum + 1));
     var roads = List.of(road("east", 10, 0), road("north", 0, 10));

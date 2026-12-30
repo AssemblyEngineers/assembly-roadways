@@ -263,7 +263,7 @@ class JunctionGeometryTest {
 
   @Test
   void readsBothAcceptedCoreVersionsAndChecksTheRoadsAndWithdrawal() throws Exception {
-    for (int version : List.of(1, 2)) {
+    for (int version : List.of(1, 2, 3)) {
       var bytes = file(version, "solved");
       var roads = List.of("west");
       assertEquals(

@@ -18,6 +18,7 @@ import urban_infrastructure.Solved;
 /// The checked AERJ payload. The outline owns its columns directly, without a host line.
 public final class JunctionDetail {
   public static final Name SOLVED = new Name("solved");
+  public static final int REVISION = 3;
   public static final Name FORMATION = new Name("formation");
   private static final Name ROADS = new Name("roads");
   private static final Name TYPE = new Name("type");
@@ -78,16 +79,26 @@ public final class JunctionDetail {
     private final Name road;
     private final Name strip;
     private final int use;
+    private final int headroom;
     private final int top;
     int formationTop;
     private final int ground;
     private final boolean water;
 
-    Column(Position at, Name road, Name strip, int use, int top, int ground, boolean water) {
+    Column(
+        Position at,
+        Name road,
+        Name strip,
+        int use,
+        int headroom,
+        int top,
+        int ground,
+        boolean water) {
       this.at = at;
       this.road = road;
       this.strip = strip;
       this.use = use;
+      this.headroom = headroom;
       this.top = top;
       formationTop = top;
       this.ground = ground;
@@ -114,6 +125,11 @@ public final class JunctionDetail {
       return use;
     }
 
+    /// Ordinary border (0), travel (1), opened border (2), or unrecorded (-1) in old history.
+    public int headroom() {
+      return headroom;
+    }
+
     /// The highest occupied layer.
     public long top() {
       return top;
@@ -137,6 +153,7 @@ public final class JunctionDetail {
 
   final int version;
   private final Name name;
+  final String label;
   private final boolean removed;
   private final byte[] junctionDigest;
   private final byte[] typeDigest;
@@ -162,7 +179,7 @@ public final class JunctionDetail {
     if (wire.word() != 0x4145524a) {
       throw wire.invalid("AERJ magic");
     }
-    version = wire.choice(2);
+    version = wire.choice(REVISION);
     if (version == 0 || wire.word() != version) {
       throw wire.invalid("AERJ version or solver revision");
     }
@@ -170,6 +187,7 @@ public final class JunctionDetail {
       throw wire.invalid("kind");
     }
     name = wire.name();
+    label = wire.label(name);
     removed = wire.choice(1) == 1;
     junctionDigest = wire.digest();
     typeDigest = wire.digest();
@@ -219,7 +237,7 @@ public final class JunctionDetail {
 
   /// Check the current inputs and the companion before any forms are made.
   public void requireCurrent(Element junction) throws LoweringRefusal {
-    if (version != 2) {
+    if (version != REVISION) {
       throw new LoweringRefusal("stale_solution");
     }
     requireInputs(junction);

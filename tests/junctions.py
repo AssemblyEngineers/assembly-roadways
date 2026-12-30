@@ -16,7 +16,7 @@ from gate_meetings import connected
 import roads
 
 
-Column = namedtuple("Column", "road strip use top height water")
+Column = namedtuple("Column", "road strip use top height water headroom")
 Fitting = namedtuple("Fitting", "part origin turn offset")
 Answer = namedtuple("Answer", "center radius columns cells claims fittings roles drive_on clearance")
 
@@ -38,8 +38,8 @@ def read_junction(payload, formation):
     def state():
         return token(), {token(): token() for _ in range(word())}
 
-    if stream.read(5) != b"AERJ\2" or word() != 2 or token() != "junction":
-        raise AssertionError("Expected an AERJ 2 junction")
+    if stream.read(5) != b"AERJ\3" or word() != 3 or token() != "junction":
+        raise AssertionError("Expected an AERJ 3 junction")
     name = token()
     removed = stream.read(1)[0]
     stream.read(4 * 32)
@@ -57,7 +57,10 @@ def read_junction(payload, formation):
         road = members[word()]
         strip = token()
         use = stream.read(1)[0]
-        columns[at] = Column(road, strip, use, word(), word(), stream.read(1)[0])
+        headroom = stream.read(1)[0]
+        if headroom not in (0, 1, 2) or use == 0 and headroom != 1 or use == 1 and headroom == 1:
+            raise AssertionError(f"Incorrect junction headroom at {at}")
+        columns[at] = Column(road, strip, use, word(), word(), stream.read(1)[0], headroom)
     cells = {}
     roles = {}
     for _ in range(word()):
@@ -706,6 +709,44 @@ road_type raised {
             keepers.append(names[0])
             self.assertEqual(claims[names[0]][at], (0, ("minecraft:tall_grass", {"half": half})))
         self.assertEqual(keepers[0], keepers[1])
+
+    def test_junction_opening_needs_a_cut_but_an_ordinary_walk_can_keep_its_overhang(self):
+        self.road([[16, 65, 40], [64, 65, 40]], 13, "std_street")
+        self.junction(["lane"], design="marks = [{ name = crossing back = 1 deep = 3 paint = line }]")
+        capture = self.capture()
+        opening, border = (40, 67, 34), (37, 67, 34)
+        for at in (opening, border):
+            roads.put(capture, at, "stone")
+        self.save(capture)
+        grade = self.site / "grade.ae"
+        grade.write_text(
+            "earthwork grade { areas = [{ box = { min = [5,48,23] max = [38,84,56] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [lane, meeting] }\n")
+        self.stale(["lane", "meeting", "grade"])
+        answer = self.answer()
+        self.assertEqual(answer.columns[40, 65, 34].headroom, 2)
+        self.assertEqual(answer.columns[37, 65, 34].headroom, 0)
+        self.blocked_clearance("meeting", opening)
+
+        grade.write_text(grade.read_text().replace("[38,84,56]", "[58,84,56]"))
+        self.stale(["grade"])
+        self.build(self.plan())
+        self.stale(["lane", "meeting", "grade"])
+        self.settled(["lane", "meeting", "grade"])
+
+    def test_junction_path_keeps_its_walk_clear(self):
+        self.road([[16, 65, 40], [64, 65, 40]], 3, "std_path")
+        self.junction(["lane"])
+        capture = self.capture()
+        stone = (40, 66, 40)
+        roads.put(capture, stone, "stone")
+        self.save(capture)
+        (self.site / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [5,48,23] max = [39,84,56] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [lane, meeting] }\n")
+        self.stale(["lane", "meeting", "grade"])
+        self.assertEqual(self.answer().columns[40, 65, 40].headroom, 1)
+        self.blocked_clearance("meeting", stone)
 
     def test_junction_fill_without_a_fit(self):
         self.crossing(y=67)

@@ -9,8 +9,8 @@ import urban_infrastructure.Solved;
 /// Lower bounds on an AERJ answer. The writer still checks the actual size including the header,
 /// states, claims, additional edits and checksum.
 record JunctionLimit(Name name, Position center, BooleanSupplier cancelled) {
-  // Position, road index, shortest strip name, use, top, bearing and water flag.
-  private static final int COLUMN = 12 + 4 + 2 + 1 + 4 + 4 + 1;
+  // Position, road index, shortest strip name, use, headroom, top, bearing and water flag.
+  private static final int COLUMN = 12 + 4 + 2 + 1 + 1 + 4 + 4 + 1;
   // Position, action, shortest role and two states. Each state has a nonempty block token
   // and a four-byte property count.
   private static final int LAYER = 12 + 1 + 2 + 2 * (2 + 4);

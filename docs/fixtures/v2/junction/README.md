@@ -1,7 +1,7 @@
 # Junction fixtures
 
 Decode the hexadecimal bytes after removing whitespace. These
-[AERJ 2](../../../formats.md#junction-solution-aerj-1-and-2) payloads use
+[AERJ 2](../../../formats.md#junction-solution-aerj-1-to-3) payloads use
 the same digest placeholders as the [version 1 fixtures](../../v1/junction/README.md).
 
 | File | Bytes | Meaning |

@@ -142,6 +142,21 @@ final class RoadWire {
     return new Name(token(true));
   }
 
+  /// The element name is the last token read. Its ASCII bytes permit a bounded prefix even though
+  /// the component can only compare strings and read their lengths.
+  String label(Name name) {
+    String text = name.text();
+    if (text.length() <= 64) {
+      return text;
+    }
+    String prefix = "";
+    int start = cursor - text.length();
+    for (int i = 0; i < 61; i++) {
+      prefix = prefix + (char) bytes.get(start + i);
+    }
+    return prefix + "...";
+  }
+
   String role() throws LoweringRefusal {
     return token(false);
   }
