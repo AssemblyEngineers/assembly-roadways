@@ -1,6 +1,7 @@
 package roadways.authoring;
 
 import earthworks.authoring.NaturalGround;
+import java.util.BitSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -525,10 +526,15 @@ final class RoadEvidence {
           shared.add(column.at());
         }
       }
-      if (!shared.isEmpty()
-          && peer.stations().stream().anyMatch(at -> ground.peerSupport(at) != 0)) {
+      if (shared.isEmpty()) {
+        continue;
+      }
+      var banks = ground.peerBanks(peer);
+      if (!banks.isEmpty()
+          || peer.stations().stream().anyMatch(at -> ground.peerSupport(at) != 0)) {
         result.put(peer.name(), shared);
-        rims.put(peer.name(), rimLayers(peer, ground, states, tunnels.contains(peer.typeName())));
+        rims.put(
+            peer.name(), rimLayers(peer, ground, states, tunnels.contains(peer.typeName()), banks));
         observeRails(peer, shared, handover, openings);
       }
     }
@@ -553,10 +559,14 @@ final class RoadEvidence {
     }
   }
 
-  /// Only a current peer's upper layer on a hanging base can be a rail. The checker independently
-  /// tests the outer offset and exposure before excluding that cell.
+  /// A current peer can have a rail on a hanging base or a standing bridge bank. The checker
+  /// independently tests the outer offset and exposure before excluding that cell.
   private static Set<Position> rimLayers(
-      RoadDeck peer, RoadGround ground, Map<Position, BlockState> states, boolean tunnels) {
+      RoadDeck peer,
+      RoadGround ground,
+      Map<Position, BlockState> states,
+      boolean tunnels,
+      BitSet banks) {
     var result = new HashSet<Position>();
     var supports = new LinkedHashMap<Position, Integer>();
     for (var column : peer.columns()) {
@@ -567,7 +577,7 @@ final class RoadEvidence {
       }
       int support =
           supports.computeIfAbsent(peer.stations().get(column.station()), ground::peerSupport);
-      if (support != 0 && (support != 3 || tunnels)) {
+      if (RoadRailings.needsRail(support, tunnels, banks.get(column.station()))) {
         result.add(at);
       }
     }

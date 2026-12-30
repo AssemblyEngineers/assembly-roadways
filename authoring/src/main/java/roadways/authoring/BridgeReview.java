@@ -38,6 +38,7 @@ final class BridgeReview {
   private final Problem problem;
   private final Element target;
   private final @Nullable RoadDeck deck;
+  private final RoadMeetings meetings;
   private final List<RoadDeck> peers;
   private final RoadGround ground;
   private final StringBuilder summary = new StringBuilder();
@@ -63,6 +64,7 @@ final class BridgeReview {
     this.problem = problem;
     this.target = target;
     this.deck = meetings.deck();
+    this.meetings = meetings;
     this.peers = meetings.others();
     this.ground = ground;
   }
@@ -519,19 +521,47 @@ final class BridgeReview {
   /// A standing bank belongs to the same proposal as its adjacent hanging run. A run already
   /// covered by a written carrier will not acquire a new bank in a later road solve.
   private boolean needsBridge(RoadDeck peer, BitSet shared, BitSet covered) {
+    var winning = meetings.winningStations(peer);
+    if (winning.isEmpty()) {
+      return false;
+    }
+    var checked = new BitSet();
     for (int at = shared.nextSetBit(0); at >= 0; at = shared.nextSetBit(at + 1)) {
-      if (covered.get(at)) {
+      if (covered.get(at) || checked.get(at)) {
         continue;
       }
       int support = ground.peerSupport(peer.stations().get(at));
       if (support == 1 || support == 2) {
-        return true;
-      }
-      if (support == 0 && (hanging(peer, at - 1, covered) || hanging(peer, at + 1, covered))) {
+        if (ownsRun(peer, at, covered, winning, checked)) {
+          return true;
+        }
+      } else if (support == 0
+          && (ownsRun(peer, at - 1, covered, winning, checked)
+              || ownsRun(peer, at + 1, covered, winning, checked))) {
         return true;
       }
     }
     return false;
+  }
+
+  /// A losing station can belong to a run with winners elsewhere. Check each run once, stopping at
+  /// a bank or a written carrier.
+  private boolean ownsRun(
+      RoadDeck peer, int station, BitSet covered, BitSet winning, BitSet checked) {
+    if (station < 0 || checked.get(station) || !hanging(peer, station, covered)) {
+      return false;
+    }
+    int first = station;
+    while (hanging(peer, first - 1, covered)) {
+      first--;
+    }
+    int end = station + 1;
+    while (hanging(peer, end, covered)) {
+      end++;
+    }
+    checked.set(first, end);
+    int winner = winning.nextSetBit(first);
+    return winner >= 0 && winner < end;
   }
 
   private boolean hanging(RoadDeck peer, int station, BitSet covered) {

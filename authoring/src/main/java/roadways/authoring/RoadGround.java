@@ -110,6 +110,12 @@ final class RoadGround {
     return railed;
   }
 
+  /// Ask about this peer's written carriers rather than borrowing the target's bridge coverage.
+  BitSet peerBanks(RoadDeck peer) {
+    var host = problem.peer(new Name("road"), peer.name());
+    return host.map(road -> BridgeCover.railStations(problem, road, road)).orElseGet(BitSet::new);
+  }
+
   /// A peer can require a rail at a formerly occupied layer before its own solve. Its written
   /// center uses the same first survey as the target, without adding a new station to this road.
   int peerSupport(Position at) {
@@ -293,6 +299,11 @@ final class RoadGround {
   /// Count from the column the finished history will retain. A newly occupied elevation may record
   /// a new original in that column, even when the previous road had a different layer.
   void measure(List<? extends StandingColumn> columns) {
+    measure(columns, Map.of());
+  }
+
+  /// Use the checked placement's additional layers for the road's standing columns.
+  void measure(List<? extends StandingColumn> columns, Map<Position, Long> peaks) {
     for (var column : columns) {
       Position at = column.at();
       Survey found = stations.get(at);
@@ -306,9 +317,10 @@ final class RoadGround {
         fill += pin - bearing;
       } else {
         cut += bearing - pin;
-        // The road itself takes the ground through its highest layer, including a step or raise.
-        replaced += Math.min(bearing, column.top()) - pin;
-        if (firstHighGround == null && bearing > column.top()) {
+        // The pin remains under the deck even when a bank railing occupies another layer.
+        long top = peaks.getOrDefault(at, column.top());
+        replaced += Math.min(bearing, top) - pin;
+        if (firstHighGround == null && bearing > top) {
           firstHighGround = new Position(at.x(), bearing, at.z());
         }
         checkSupport(new Position(at.x(), pin, at.z()));

@@ -2,6 +2,7 @@ package roadways.authoring;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -115,6 +116,7 @@ final class RoadRailings {
       boolean tunnels = type.has(TUNNEL) && type.choice(TUNNEL) == 1;
       Rim geometry = null;
       var support = new HashMap<Position, Integer>();
+      BitSet banks = null;
       for (var column : peer.columns()) {
         var at = above(column);
         if (!relevant.contains(at)
@@ -128,17 +130,23 @@ final class RoadRailings {
         }
         if (geometry == null) {
           geometry = new Rim(peer, winners);
+          banks = Objects.requireNonNull(ground).peerBanks(peer);
         }
         if (geometry.rails(column)) {
           var center = peer.stations().get(column.station());
           int code = support.computeIfAbsent(center, Objects.requireNonNull(ground)::peerSupport);
-          if (needsRail(code, tunnels)) {
+          if (needsRail(code, tunnels, Objects.requireNonNull(banks).get(column.station()))) {
             requireRoom(peer, column);
             coverage.put(at, peer.name());
           }
         }
       }
     }
+  }
+
+  /// A written bridge can rail a standing bank. A tunnel still follows its own type rule.
+  static boolean needsRail(int support, boolean tunnels, boolean bank) {
+    return support == 0 ? bank : needsRail(support, tunnels);
   }
 
   private static boolean needsRail(int support, boolean tunnels) {

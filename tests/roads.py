@@ -1405,6 +1405,71 @@ class Roads(unittest.TestCase):
         self.stale([])
         self.assertEqual((self.site / "lane.ae").read_text(), design)
 
+        # The upper road's east edge reaches the accepted wall on the standing bank.
+        self.road([[32, 70, 12], [32, 70, 64]], name="upper")
+        stop = self.solve("upper", stop=True)
+        self.assertIn("Raise upper by 1 block to clear the railing of lane", stop)
+        self.assertIn("(35, 66, ", stop)
+        self.road([[32, 71, 12], [32, 71, 64]], name="upper")
+        safe = self.bridge_offer("upper")
+        lower = self.site / "lane.ae"
+        lower.write_text(design.replace("from_at = [35, 65, 40]", "from_at = [36, 65, 40]"))
+        with self.assertRaises(ReviewRefused):
+            checked_review(self.ae, self.site, self.inputs, [safe])
+        lower.write_text(design)
+        self.solve("upper")
+
+    def test_bridge_bank_counts_the_ground_replaced_by_its_railing(self):
+        for height in (66, 67):
+            with self.subTest(height=height):
+                self.setUp()
+                capture = terrain.capture("river")
+                for y in range(65, height + 1):
+                    put(capture, (35, y, 37), "dirt")
+                self.save(capture)
+                (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+                self.road([[12, 65, 40], [89, 65, 40]], extra="bridge_type = std_bents")
+                (self.site / "arch.ae").write_text(
+                    "bridge arch { carries = lane from = 23 to = 56 type = std_bents in_water = yes }\n")
+                if height == 67:
+                    (self.site / "grade.ae").write_text(
+                        "earthwork grade { areas = [{ box = { min = [20,48,24] max = [42,84,52] } }] "
+                        "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
+                report = self.solve()
+                if height == 66:
+                    self.assertIn("Cut 2 blocks, all replaced by the deck. No earthwork needed.", report)
+                else:
+                    self.assertIn("Cut 3 blocks, including 2 replaced by the deck. Needs an earthwork.", report)
+                    self.assertIn("The original survey found ground above the deck at (35, 67, 37).", report)
+                self.assertIn((35, 66, 37), self.rails_on(("lane",)))
+
+    def test_bridge_bank_rail_passes_to_a_new_keeper(self):
+        self.save(terrain.capture("river"))
+        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        line = [[12, 65, 40], [89, 65, 40]]
+        self.road(line, name="west")
+        bridge = self.site / "arch.ae"
+        written = "bridge arch { carries = west from = 23 to = 56 type = std_bents in_water = yes }\n"
+        bridge.write_text(written)
+        self.stale(["west", "arch"])
+        self.build(self.plan())
+        self.stale(["west", "arch"])
+        bridge.write_text(written.replace("carries = west", "carries = east"))
+        self.road(line, name="west", extra="remove = yes")
+        self.road(line, name="east")
+        self.assertIn("Solve east first", self.solve("west", stop=True))
+        self.solve("east")
+        self.solve("west")
+        east, claims = handover(self.payloads("east")[0])
+        west, old = handover(self.payloads("west")[0], allow_removed=True)
+        self.assertFalse(west or old)
+        for x in (35, 68):
+            for z in (37, 43):
+                at = (x, 66, z)
+                self.assertEqual(east[at][0], 0)
+                self.assertEqual(east[at][1][0], "minecraft:stone_brick_wall")
+                self.assertEqual(claims[at], (0, ("minecraft:air", {})))
+
     def test_bridge_over_a_lower_road_moves_its_piers(self):
         for line in ([[40, 65, 12], [40, 65, 78]], [[15, 65, 12], [78, 65, 74]]):
             for solved in (False, True):
@@ -1716,13 +1781,18 @@ class Roads(unittest.TestCase):
     def test_a_surrendered_hanging_run_needs_no_bridge_of_its_own(self):
         line = [[12, 72, 20], [30, 72, 20]]
         self.road(line, name="west", extra="bridge_type = std_piers")
-        self.road(line, name="east")
+        self.road(line, name="east", extra="bridge_type = std_piers")
         summary = self.solve("west")
         self.assertIn("This road holds no columns here", summary)
         self.assertNotIn("Needs a bridge", summary)
         self.assertNotIn("Proposes bridge", summary)
         self.assertTrue(all(row[3] == "east" for _, row in columns(self.payloads("west")[0])))
-        self.assertIn("Needs a bridge", self.solve("east"))
+        offer = self.bridge_offer("east")
+        self.assertIn("Proposes bridge east_bridge_0", offer["report"]["summary"])
+        design = self.accept_bridge(offer, "east")
+        self.assertIn("carries = east", design)
+        self.assertNotIn("beside", design)
+        self.assertNotIn("bridge west_bridge", (self.site / "west.ae").read_text())
 
     def test_bridge_crossing_advice_in_both_directions(self):
         self.road([[12, 80, 40], [78, 80, 40]], name="upper")

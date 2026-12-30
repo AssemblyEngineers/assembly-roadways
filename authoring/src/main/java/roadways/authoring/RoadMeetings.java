@@ -1,6 +1,7 @@
 package roadways.authoring;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -416,6 +417,26 @@ record RoadMeetings(
       }
     }
     return result;
+  }
+
+  /// Peer decks retain their full bands. Reuse the meeting election to find which stations actually
+  /// have a winning column, including columns away from the target's contact.
+  BitSet winningStations(RoadDeck peer) {
+    var plans = new LinkedHashSet<Position>();
+    for (var column : peer.columns()) {
+      plans.add(plan(column.at()));
+    }
+    var groups = candidates(plans);
+    var winning = new BitSet();
+    for (var column : peer.columns()) {
+      var group = groups.get(plan(column.at()));
+      if (group != null
+          && junctionAt(junctions, column.at()) == null
+          && wins(new Candidate(peer, column), group)) {
+        winning.set(column.station());
+      }
+    }
+    return winning;
   }
 
   /// Index only the current layers. A replaced curb can be lower than a former sidewalk at the same
