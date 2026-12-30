@@ -19,6 +19,7 @@ import org.assemblyengine.extension.api.SpatialClass;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.read.Read;
 import org.junit.jupiter.api.Test;
+import urban_infrastructure.Solved;
 
 /// Holds the declarations to the road contract before solvers start reading their members.
 class RoadDeclarationTest {
@@ -41,6 +42,20 @@ class RoadDeclarationTest {
       assertTrue(kind.members().contains(remove), kind.name().text());
       assertEquals(new ChoiceValue("no"), defaultOf(kind.presentation(), "remove"));
     }
+  }
+
+  @Test
+  void thePlaceCoversBandHolesArcsAndRaisedClearanceButLeavesFollowedLinesUnknown() {
+    var place = Engine.roadPlace();
+    assertEquals(List.of(new Name("line")), place.geometry());
+    assertEquals(List.of(new Name("width"), new Name("radius")), place.distances());
+    assertEquals(List.of(new Name("radius")), place.omittedAsZero());
+    assertTrue(place.horizontal() >= 2);
+    assertTrue(place.up() >= Solved.MAX_HEIGHT - Solved.MIN_HEIGHT + 64);
+    assertTrue(place.down() >= Solved.MAX_HEIGHT - Solved.MIN_HEIGHT);
+    assertEquals(
+        List.of(new Name("type"), new Name("bridge_type"), new Name("tunnel_type")),
+        place.coveredReferences());
   }
 
   @Test

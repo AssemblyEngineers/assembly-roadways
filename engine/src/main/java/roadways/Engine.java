@@ -7,8 +7,10 @@ import org.assemblyengine.extension.api.MemberPresentation.Declaration;
 import org.assemblyengine.extension.api.MemberPresentation.Group;
 import org.assemblyengine.extension.api.MemberPresentation.Kind;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.PeerPlace;
 import org.assemblyengine.extension.api.Registry;
 import org.assemblyengine.extension.api.SettingsDeclaration;
+import urban_infrastructure.Solved;
 
 /// The entry the Engine loads for Roadways.
 public final class Engine implements Component {
@@ -17,12 +19,29 @@ public final class Engine implements Component {
     registry.settings(settings());
     RoadForms.register(registry);
     registry.elementKind(RoadType.declaration());
-    registry.elementKind(Road.declaration());
+    registry.elementKind(Road.declaration(), roadPlace());
     registry.elementKind(JunctionType.declaration());
-    registry.elementKind(Junction.declaration());
+    registry.elementKindWithReferencePlace(Junction.declaration(), JunctionPlace.declaration());
     registry.elementKind(InterchangeType.declaration());
     registry.elementKind(Interchange.declaration());
     registry.elementKind(Route.declaration());
+  }
+
+  /// A taper only narrows the walked band. Include the full width, every bend radius and two extra
+  /// cells for rounding and face contacts. Raised strips and grade steps can span the entire host
+  /// height. Leave room above for the largest clear_over_road setting. A road following a plan has
+  /// unknown reach until the copied line is checked.
+  static PeerPlace roadPlace() {
+    var radius = new Name("radius");
+    int height = Solved.MAX_HEIGHT - Solved.MIN_HEIGHT;
+    return new PeerPlace(
+        List.of(new Name("line")),
+        2,
+        height + 64,
+        height,
+        List.of(new Name("width"), radius),
+        List.of(radius),
+        List.of(new Name("type"), new Name("bridge_type"), new Name("tunnel_type")));
   }
 
   /// The site's traffic side and the limits for standing on fill or in a cut.
