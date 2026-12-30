@@ -690,6 +690,8 @@ counts. List the road in the earthwork's `fits` and solve it after accepting
 the road. Earthworks also grades the surroundings. Without that work, an unsupported deck
 can remain in the air with only warning `AE4091`. Plan against the same capture. After the
 build, solve again against the new capture and ownership index.
+For a climb to a bridge, see [Grading a bridge approach](docs/routes.md#grading-a-bridge-approach)
+for the room a grass bank or retaining wall needs.
 
 When a street gives back grass and then covers it, the road keeps the original
 grass block even if it turns to dirt under the paving or a fitted fill. Lifting

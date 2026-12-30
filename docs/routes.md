@@ -195,6 +195,37 @@ center is clear. Check again after fitting. The Engine supplies protections
 for the target alone. The road and later construction plans must check their
 own exclusions, including any protection that allows the route alone.
 
+## Grading a bridge approach
+
+The road's fill estimate covers its own width. Check the ground outside
+both edges for each standing row. A narrow area with `fill_slope = 56`
+can leave three blocks of exposed dirt directly under a sidewalk.
+
+For a grass bank, start with `fill_slope = 1` and leave room for the slope
+to meet the old ground. For a three-block drop on level ground, allow
+three columns beyond the edge for the steps and another for unchanged
+ground. Measure again down the bank and beyond the ends. Falling ground
+can take much more room. Include the full height of the work. A fitted
+surface at the area boundary must already match the ground there.
+
+If the bank would run into water, a bridge support or the site boundary,
+try a retaining wall. Solve the wall beside the standing stretch and add
+it to the same `fits` list as the road and bridge. For example, on a straight
+approach, use `type = std_retaining` and place the path two columns out
+from the road edge, with `top = line`, `faces = back` and `returns = 0`.
+Run the paths in opposite directions so both backs face the road. Follow
+the climb and check the wall's fitted heights against the road pins.
+Leave room for the whole footing and an unchanged border. In one fit,
+the path ran two blocks below the deck and the last wall row met the
+first stone row of the abutment. The work needed five columns beyond
+each road edge and one beyond each end.
+
+Inspect a cross section at the highest fill and at both bridge ends.
+Check the grass steps or masonry all the way down, the shoreline where
+fill reaches water and the clear space beneath the deck. Read the plan
+for water changes before building. After building, capture again, solve
+stale and check for further writes.
+
 ## Search and fitting
 
 Search successive pairs of points in order. Start with a forward grid along
