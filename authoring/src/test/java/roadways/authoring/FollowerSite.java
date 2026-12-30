@@ -327,7 +327,12 @@ final class FollowerSite {
               }
               case "peersAtEnds" -> RoadMembers.atEnds(peers, road.name, args);
               case "incoming" -> {
-                assertSame(target, ((DesignLink) args[0]).subject());
+                var link = (DesignLink) args[0];
+                if (link.kind().equals(urban_infrastructure.Bridge.KIND)
+                    && peers.stream().anyMatch(peer -> peer == link.subject())) {
+                  yield List.of();
+                }
+                assertSame(target, link.subject());
                 yield List.of();
               }
               case "world" -> world();
