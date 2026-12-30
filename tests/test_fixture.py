@@ -16,11 +16,11 @@ from runtime import (MODULES, PACK, PIN, infrastructure_version, sha, validate_c
 
 RELEASE = {**PIN, "urbanInfrastructure": "0.1.0"}
 STAGED = {**PIN, "urbanInfrastructure": "a33ab70f40b4c2c8a5487b1ba52af910494ab22f"}
-CURRENT = {**PIN, "urbanInfrastructure": "f55c540c49ffff2ae7266b14c84d832f3fb678a6"}
+CURRENT = {**PIN, "urbanInfrastructure": "77213ddba158668f3658fadb4893cc91a4b01f43"}
 REVIEWED = {
     RELEASE["urbanInfrastructure"]: ("0.1.0", "0.5.27", "0.2.12", "2.2.1"),
     STAGED["urbanInfrastructure"]: ("0.0.0-a33ab70f", "0.5.27", "0.2.12", "2.2.1"),
-    CURRENT["urbanInfrastructure"]: ("0.0.0-f55c540c", "0.5.28", "0.2.19", "2.2.1"),
+    CURRENT["urbanInfrastructure"]: ("0.0.0-77213ddb", "0.5.28", "0.2.19", "2.2.1"),
 }
 
 
@@ -70,7 +70,7 @@ class Pins(unittest.TestCase):
                             validate_components(earth, urban, library)
                 component(path, *pinned)
 
-            component(urban, "urban_infrastructure", "0.0.0-f55c540c", "0.5.27", "0.2.12", "2.2.1")
+            component(urban, "urban_infrastructure", "0.0.0-77213ddb", "0.5.27", "0.2.12", "2.2.1")
             with self.assertRaisesRegex(ValueError, "Extension API mismatch"):
                 validate_components(earth, urban, library, CURRENT)
 
@@ -78,7 +78,7 @@ class Pins(unittest.TestCase):
             for pin in (RELEASE, STAGED, CURRENT):
                 component(urban, "urban_infrastructure", *REVIEWED[pin["urbanInfrastructure"]])
                 validate_components(earth, urban, library, pin)
-            for other in ("0.1.1", "a33ab70f" + "0" * 32, "f55c540c" + "0" * 32):
+            for other in ("0.1.1", "a33ab70f" + "0" * 32, "77213ddb" + "0" * 32):
                 with self.assertRaisesRegex(ValueError, "Unknown API levels for urban_infrastructure"):
                     validate_components(earth, urban, library, {**PIN, "urbanInfrastructure": other})
             with self.assertRaisesRegex(ValueError, "Unknown API levels for earthworks"):

@@ -35,7 +35,7 @@ INFRASTRUCTURE_RELEASES = {
 
 # The earlier staged build used Earthworks 0.1.6. Only this commit permits that pairing.
 STAGED_INFRASTRUCTURE = "a33ab70f40b4c2c8a5487b1ba52af910494ab22f"
-CURRENT_INFRASTRUCTURE = "f55c540c49ffff2ae7266b14c84d832f3fb678a6"
+CURRENT_INFRASTRUCTURE = "77213ddba158668f3658fadb4893cc91a4b01f43"
 
 # These are the APIs declared by each pinned component's own manifest.
 # A new dependency revision needs its own reviewed entry, even if its APIs stay the same.
