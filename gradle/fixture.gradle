@@ -11,10 +11,12 @@ def python = ['python3', '-E', '-B']
 configurations {
     fixtureEarthworks { transitive = false }
     fixtureInfrastructure { transitive = false }
+    fixtureInfrastructureAuthoring { transitive = false }
 }
 dependencies {
     fixtureEarthworks "org.assemblyengine:earthworks:${pin.earthworks}"
     fixtureInfrastructure infrastructure
+    fixtureInfrastructureAuthoring infrastructureAuthoring
 }
 
 tasks.register('validateRuntimePin', Exec) {
@@ -32,11 +34,13 @@ tasks.register('fixtureSite', Exec) {
     group = 'verification'
     description = 'Install the pinned components and capture in build/fixture.'
     dependsOn 'validateRuntimePin', componentJar, ':markerEngine:markerJar'
-    inputs.files(configurations.fixtureEarthworks, configurations.fixtureInfrastructure)
+    inputs.files(configurations.fixtureEarthworks, configurations.fixtureInfrastructure,
+                 configurations.fixtureInfrastructureAuthoring)
     commandLine python + ['tests/fixture.py', 'install', runtime, site.get().asFile]
     argumentProviders.add({
         [configurations.fixtureEarthworks.singleFile.absolutePath,
          configurations.fixtureInfrastructure.singleFile.absolutePath,
+         configurations.fixtureInfrastructureAuthoring.singleFile.absolutePath,
          componentJar.get().asFile.absolutePath, marker.get().asFile.absolutePath]
     } as CommandLineArgumentProvider)
 }

@@ -987,17 +987,19 @@ or `build`. The `assemble` task builds the component without a runtime. The buil
 | Assembly Engine | `extension-api:0.5.28`, `authoring-api:0.2.19` |
 | Assembly Studio | `studio-api:2.3.0`, `studio-testkit:2.3.0` (tests only) |
 | Earthworks | `earthworks-authoring:0.1.8`, `earthworks:0.1.8` (offline site) |
-| Urban Infrastructure | `urban-infrastructure:0.1.0`, `urban-infrastructure-authoring:0.1.0` |
+| Urban Infrastructure | `urban-infrastructure:0.0.0-f55c540c`, `urban-infrastructure-authoring:0.0.0-f55c540c` |
 
 Earthworks 0.1.8 declares extension API 0.5.26, authoring API 0.2.12 and Studio API 2.0.0.
-Urban Infrastructure 0.1.0 declares extension API 0.5.27, authoring API 0.2.12 and
+Urban Infrastructure 0.0.0-f55c540c declares extension API 0.5.28, authoring API 0.2.19 and
 Studio API 2.2.1. Roadways declares extension API 0.5.28, authoring API 0.2.19 and
 Studio API 2.3.0. The offline fixture checks each dependency against its own
-manifest and loads both with Roadways and the pinned Engine.
+manifest and loads both with Roadways and the pinned Engine. It also checks the
+version of the Urban Infrastructure authoring jar and compares it byte for byte
+with the copy inside the component.
 
 The `urbanInfrastructure` pin selects the version and repository. For the 0.1.0 release,
 Gradle resolves both packages from GitHub Packages. The release build sets its own
-version. For a full commit pin, use the [staged build](#test-a-staged-commit).
+version. The current full commit pin requires the [staged build](#test-a-staged-commit).
 
 The pinned Engine is a source build. Use a release of `ae` that carries these
 API levels when one is available. Studio 0.5.1 can apply plans that hold running
@@ -1015,11 +1017,15 @@ Set `githubPackagesUsername` and `githubPackagesPassword` in your user Gradle pr
 use `ORG_GRADLE_PROJECT_githubPackagesUsername` and `ORG_GRADLE_PROJECT_githubPackagesPassword`.
 Use a GitHub username and a token with read access to the packages.
 
-From the Roadways root, run the build with the provisioned runtime.
+Stage Urban Infrastructure as described below. From the Roadways root, run the build
+with the provisioned runtime and the absolute path to the staged Maven repository.
 
 ```sh
-./gradlew --max-workers=4 spotlessCheck javaQuality build
+./gradlew --max-workers=4 -PurbanInfrastructureRepository="$urbanRepository" spotlessCheck javaQuality build
 ```
+
+For subsequent Gradle commands in the same shell, export
+`ORG_GRADLE_PROJECT_urbanInfrastructureRepository="$urbanRepository"`.
 
 ### Use a local Maven repository
 
@@ -1031,8 +1037,8 @@ To prepare the directory from source, use the following commands from a fresh Ro
 checkout. Each build stages packages in its own checkout. The final build uses the combined
 repository. Earthworks 0.1.8 builds against extension API 0.5.26, authoring API
 0.2.12 and Studio API 2.0.0. Stage those APIs in separate worktrees. Earthworks
-needs the older Studio testkit only for its own tests. Stage the APIs for Urban
-Infrastructure and Roadways from their respective pins.
+needs the older Studio testkit only for its own tests. Urban Infrastructure uses
+the same Engine APIs as Roadways and needs Studio API 2.2.1 from an older Studio checkout.
 
 ```sh
 set -e
@@ -1046,10 +1052,8 @@ stage_sources() {
 stage_sources assembly-engine bea7cefe98e1d346822006459ff35d2e0f31daa5
 stage_sources assembly-studio 955228ff4b4622bcd0fbe687acabc3b75975df1e
 stage_sources assembly-earthworks b5261c85d10b668be15f75c50d8b364873f68121
-stage_sources assembly-urban-infrastructure refs/tags/v0.1.0
-test "$(git -C "$sources/assembly-urban-infrastructure" rev-parse HEAD)" = 8ea78d4c19ad27d9d5f9a76cbfcbca053c876b83
-git -C "$sources/assembly-engine" worktree add --detach "$sources/urban-engine" \
-  3065746e057dc471004a91a263f7be1edbefc003
+stage_sources assembly-urban-infrastructure f55c540c49ffff2ae7266b14c84d832f3fb678a6
+test "$(git -C "$sources/assembly-urban-infrastructure" rev-parse HEAD)" = f55c540c49ffff2ae7266b14c84d832f3fb678a6
 git -C "$sources/assembly-studio" worktree add --detach "$sources/urban-studio" \
   432f16c983e017802e5fe69db145dae57859df51
 git -C "$sources/assembly-engine" worktree add --detach "$sources/earthworks-engine" \
@@ -1068,27 +1072,46 @@ stage_apis() {
 stage_apis earthworks-engine/engine publishAllPublicationsToStagingRepository
 stage_apis earthworks-studio :studio-api:publishAllPublicationsToStagingRepository
 stage_apis assembly-earthworks -PapiRepository="$maven" publishAllPublicationsToStagingRepository
-stage_apis urban-engine/engine publishAllPublicationsToStagingRepository
 stage_apis urban-studio publishAllPublicationsToStagingRepository
-stage_apis assembly-urban-infrastructure -PapiRepository="$maven" publishAllPublicationsToStagingRepository
 stage_apis assembly-engine/engine publishAllPublicationsToStagingRepository
 stage_apis assembly-studio publishAllPublicationsToStagingRepository
+stage_apis assembly-urban-infrastructure -PapiRepository="$maven" -Pversion=0.0.0-f55c540c \
+  publishAllPublicationsToStagingRepository
 export ORG_GRADLE_PROJECT_apiRepository="$maven"
 ./gradlew --max-workers=4 spotlessCheck javaQuality build
 ```
 
 ### Test a staged commit
 
-In a separate Roadways checkout, set `urbanInfrastructure` in `gradle/engine-runtime.json`
+To use GitHub Packages for the other dependencies, run these commands from the
+Roadways root in the same shell as the build. Both packages take their version
+from `-Pversion`, using the first eight characters of the full commit.
+
+```sh
+set -e
+urban=$(mktemp -d)
+git clone https://github.com/AssemblyEngineers/assembly-urban-infrastructure.git "$urban"
+git -C "$urban" checkout --detach f55c540c49ffff2ae7266b14c84d832f3fb678a6
+test "$(git -C "$urban" rev-parse HEAD)" = f55c540c49ffff2ae7266b14c84d832f3fb678a6
+(cd "$urban" && ./gradlew --max-workers=4 -Pversion=0.0.0-f55c540c publishAllPublicationsToStagingRepository)
+urbanRepository="$urban/build/api-repository"
+```
+
+For the earlier staged commit, use a separate Roadways checkout. Set
+`urbanInfrastructure` in `gradle/engine-runtime.json`
 to `a33ab70f40b4c2c8a5487b1ba52af910494ab22f`. This reviewed commit accepts a build
 version and uses Earthworks 0.1.6. Provisioning checks that exact pairing. Roadways
 still builds and installs Earthworks 0.1.8.
 
-Use the source staging commands above with this commit in place of `refs/tags/v0.1.0`
-and check its full revision. Before staging Urban Infrastructure, also stage Earthworks
-0.1.6 against the older APIs.
+Use the local Maven commands above with this commit in both the checkout and
+the revision check.
+Replace the Urban Infrastructure publication step with the following commands to
+stage the older Engine APIs and Earthworks 0.1.6 first.
 
 ```sh
+git -C "$sources/assembly-engine" worktree add --detach "$sources/urban-engine" \
+  3065746e057dc471004a91a263f7be1edbefc003
+stage_apis urban-engine/engine publishAllPublicationsToStagingRepository
 git -C "$sources/assembly-earthworks" worktree add --detach "$sources/earthworks-016" \
   6ba6b30e794553de072d864e89446eab21a36467
 stage_apis earthworks-016 -PapiRepository="$maven" publishAllPublicationsToStagingRepository
@@ -1121,15 +1144,17 @@ those checks to manual runs.
 ## Provision the Engine runtime
 
 The [runtime pin](gradle/engine-runtime.json) names the Engine and Studio installer commits,
-the vanilla pack digest and the Earthworks and Urban Infrastructure releases.
+the vanilla pack digest, the Earthworks release and the Urban Infrastructure commit.
 From the Roadways root, run these commands to get fresh source checkouts and install the
 runtime. Studio installer 955228ff selects Engine bea7cefe for Roadways. Provisioning
-checks those revisions and the installer selection. For Urban Infrastructure 0.1.0,
+checks those revisions and the installer selection. Urban Infrastructure f55c540c
+must match the Roadways Engine, runtime path, installer, pack digest and Earthworks 0.1.8.
+For Urban Infrastructure 0.1.0,
 both the checkout and the tag `v0.1.0` must resolve to
 `8ea78d4c19ad27d9d5f9a76cbfcbca053c876b83`. Provisioning checks its original Engine
 3065746e, runtime path, Studio installer 432f16c9, vanilla pack digest and Earthworks
-0.1.8 against the reviewed release. The staged commit uses that same runtime with
-Earthworks 0.1.6. Only these exact upstream pins pair with the new Roadways runtime.
+0.1.8 against the reviewed release. The earlier staged commit a33ab70f uses that
+same runtime with Earthworks 0.1.6.
 
 ```sh
 set -e

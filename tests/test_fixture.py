@@ -23,39 +23,60 @@ class Pins(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             earth = Path(folder) / "earthworks.jar"
             urban = Path(folder) / "urban-infrastructure.jar"
+            library = Path(folder) / "urban-infrastructure-authoring.jar"
+
+            def write_authoring(version):
+                with ZipFile(library, "w") as jar:
+                    jar.writestr("META-INF/MANIFEST.MF", f"Implementation-Version: {version}\n")
 
             def component(path, name, version, extension, authoring, studio):
                 with ZipFile(path, "w") as jar:
+                    if path == urban:
+                        write_authoring(version)
+                        jar.write(library, "META-INF/assembly/authoring.jar")
                     jar.writestr("META-INF/MANIFEST.MF", f"Implementation-Version: {version}\n")
                     jar.writestr("component.json", json.dumps({
                         "id": name, "api": extension, "authoring": {"api": authoring}, "studio": {"api": studio},
                     }))
 
             earth_pin = ("earthworks", PIN["earthworks"], "0.5.26", "0.2.12", "2.0.0")
-            urban_pin = ("urban_infrastructure", infrastructure_version(PIN), "0.5.27", "0.2.12", "2.2.1")
+            urban_pin = ("urban_infrastructure", "0.0.0-f55c540c", "0.5.28", "0.2.19", "2.2.1")
             component(earth, *earth_pin)
             component(urban, *urban_pin)
-            validate_components(earth, urban)
+            validate_components(earth, urban, library)
+            write_authoring("0.1.0")
+            with self.assertRaisesRegex(ValueError, "Expected urban-infrastructure-authoring.jar"):
+                validate_components(earth, urban, library)
+            write_authoring(urban_pin[1])
+            with ZipFile(library, "a") as jar:
+                jar.writestr("different.class", b"")
+            with self.assertRaisesRegex(ValueError, "differs from the embedded jar"):
+                validate_components(earth, urban, library)
+            component(urban, *urban_pin)
             for path, pinned in ((earth, earth_pin), (urban, urban_pin)):
                 for index, field in enumerate(("Expected component", "Expected", "Extension API",
                                                "authoring API", "studio API")):
                     with self.subTest(path=path, field=field):
                         wrong = list(pinned)
-                        wrong[index] = ("other", "0.0.0", "0.5.25", "0.2.11", "2.2.0")[index]
+                        wrong[index] = ("other", "0.0.0", "0.5.27", "0.2.11", "2.2.0")[index]
                         component(path, *wrong)
                         with self.assertRaisesRegex(ValueError, field):
-                            validate_components(earth, urban)
+                            validate_components(earth, urban, library)
                 component(path, *pinned)
+
+            component(urban, *urban_pin[:2], "0.5.27", "0.2.12", "2.2.1")
+            with self.assertRaisesRegex(ValueError, "Extension API mismatch"):
+                validate_components(earth, urban, library)
 
             # A staged artifact uses eight characters, but its API entry requires the full commit.
             for pin, version in ((RELEASE, "0.1.0"), (STAGED, "0.0.0-a33ab70f")):
-                component(urban, "urban_infrastructure", version, *urban_pin[2:])
-                validate_components(earth, urban, pin)
-            for other in ("0.1.1", "a33ab70f" + "0" * 32):
+                component(urban, "urban_infrastructure", version, "0.5.27", "0.2.12", "2.2.1")
+                validate_components(earth, urban, library, pin)
+            for other in ("0.1.1", "a33ab70f" + "0" * 32, "f55c540c" + "0" * 32):
                 with self.assertRaisesRegex(ValueError, "Unknown API levels for urban_infrastructure"):
-                    validate_components(earth, urban, {**PIN, "urbanInfrastructure": other})
+                    validate_components(earth, urban, library, {**PIN, "urbanInfrastructure": other})
             with self.assertRaisesRegex(ValueError, "Unknown API levels for earthworks"):
-                validate_components(earth, urban, {**PIN, "earthworks": "0.1.5"})
+                validate_components(earth, urban, library, {**PIN, "earthworks": "0.1.5"})
 
     def test_installation_detects_changed_and_unlisted_jars(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -83,7 +104,7 @@ class Pins(unittest.TestCase):
                 validate_runtime(root, pin)
 
     def test_mismatched_dependencies_and_revision_are_refused(self):
-        version = infrastructure_version(PIN)
+        version = "0.0.0-f55c540c"
         coordinates = [
             "org.assemblyengine:earthworks-authoring:" + PIN["earthworks"],
             "org.assemblyengine:urban-infrastructure:" + version,
@@ -97,10 +118,17 @@ class Pins(unittest.TestCase):
                            ("path", str(Path(PIN["path"]).with_name("a" * 40)))):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 validate_pin({**PIN, key: value}, coordinates)
-        with self.assertRaises(ValueError):
-            validate_pin(PIN, coordinates[:-1])
+        for index in (1, 2):
+            wrong = coordinates.copy()
+            wrong[index] = wrong[index].replace(version, "0.1.0")
+            with self.assertRaises(ValueError):
+                validate_pin(PIN, wrong)
+            with self.assertRaises(ValueError):
+                validate_pin(PIN, coordinates[:index] + coordinates[index + 1:])
 
     def test_commit_and_release_pins_select_distinct_version_rules(self):
+        self.assertEqual(PIN["urbanInfrastructure"], "f55c540c49ffff2ae7266b14c84d832f3fb678a6")
+        self.assertEqual(infrastructure_version(PIN), "0.0.0-f55c540c")
         self.assertEqual(infrastructure_version(STAGED), "0.0.0-a33ab70f")
         self.assertEqual(infrastructure_version(RELEASE), "0.1.0")
 
@@ -182,6 +210,16 @@ class Pins(unittest.TestCase):
                 validate_sources(engine, studio, infrastructure, STAGED)
                 with self.assertRaisesRegex(ValueError, "requires Earthworks 0.1.8"):
                     validate_sources(engine, studio, infrastructure, {**STAGED, "earthworks": "0.1.6"})
+                heads[infrastructure] = PIN["urbanInfrastructure"]
+                current = {key: value for key, value in PIN.items() if key != "urbanInfrastructure"}
+                upstream.write_text(json.dumps(current))
+                validate_sources(engine, studio, infrastructure)
+                for key in current:
+                    with self.subTest(current=key):
+                        wrong = source[key] if key != "earthworks" else "0.1.6"
+                        upstream.write_text(json.dumps({**current, key: wrong}))
+                        with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on " + key):
+                            validate_sources(engine, studio, infrastructure)
                 heads[infrastructure] = release
                 upstream.write_text(json.dumps(source))
                 for key in ("revision", "studioInstaller", "vanillaSha256"):

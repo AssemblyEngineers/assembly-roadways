@@ -15,7 +15,7 @@ PACK = Path("packs/vanilla-1.20.1/vanilla-1.20.1.jar")
 MODULES = {"cli", "engine", "extension-api", "authoring", "authoring-api", "world",
            "sync-protocol", "canonical-json", "lsp", "workspace", "serve"}
 
-# Both reviewed Urban Infrastructure sources were built with the earlier runtime.
+# The release and the earlier staged commit were built with the earlier runtime.
 # Allow only this exact transition, including the pack and installer on each side.
 UPSTREAM_RUNTIME = {
     "revision": "3065746e057dc471004a91a263f7be1edbefc003",
@@ -35,6 +35,7 @@ INFRASTRUCTURE_RELEASES = {
 
 # The earlier staged build used Earthworks 0.1.6. Only this commit permits that pairing.
 STAGED_INFRASTRUCTURE = "a33ab70f40b4c2c8a5487b1ba52af910494ab22f"
+CURRENT_INFRASTRUCTURE = "f55c540c49ffff2ae7266b14c84d832f3fb678a6"
 
 # These are the APIs declared by each pinned component's own manifest.
 # A new dependency revision needs its own reviewed entry, even if its APIs stay the same.
@@ -42,6 +43,7 @@ COMPONENT_APIS = {
     ("earthworks", "0.1.8"): ("0.5.26", "0.2.12", "2.0.0"),
     ("urban_infrastructure", "0.1.0"): ("0.5.27", "0.2.12", "2.2.1"),
     ("urban_infrastructure", STAGED_INFRASTRUCTURE): ("0.5.27", "0.2.12", "2.2.1"),
+    ("urban_infrastructure", CURRENT_INFRASTRUCTURE): ("0.5.28", "0.2.19", "2.2.1"),
 }
 
 
@@ -117,10 +119,10 @@ def validate_sources(engine, studio, infrastructure, pin=PIN):
     version = pin["urbanInfrastructure"]
     if re.fullmatch("[0-9a-f]{40}", version):
         source = version
-        if source != STAGED_INFRASTRUCTURE:
+        if source not in (STAGED_INFRASTRUCTURE, CURRENT_INFRASTRUCTURE):
             raise ValueError(f"Unknown Urban Infrastructure commit {source}")
         earthworks = "0.1.8"
-        upstream_earthworks = "0.1.6"
+        upstream_earthworks = "0.1.6" if source == STAGED_INFRASTRUCTURE else earthworks
     else:
         if version not in INFRASTRUCTURE_RELEASES:
             raise ValueError(f"Unknown Urban Infrastructure release {version}")
@@ -145,8 +147,9 @@ def validate_sources(engine, studio, infrastructure, pin=PIN):
         raise ValueError("Studio installer points at a different Engine")
     upstream = json.loads((infrastructure / "gradle/engine-runtime.json").read_bytes())
     validate_roadways_runtime(pin)
-    expected = {**UPSTREAM_RUNTIME, "earthworks": upstream_earthworks,
-                "path": str(Path(pin["path"]).with_name(UPSTREAM_RUNTIME["revision"]))}
+    runtime = ROADWAYS_RUNTIME if source == CURRENT_INFRASTRUCTURE else UPSTREAM_RUNTIME
+    expected = {**runtime, "earthworks": upstream_earthworks,
+                "path": str(Path(pin["path"]).with_name(runtime["revision"]))}
     if not isinstance(upstream, dict) or upstream.keys() != expected.keys():
         raise ValueError("Unexpected Urban Infrastructure runtime pin fields")
     for key, value in expected.items():
@@ -154,7 +157,14 @@ def validate_sources(engine, studio, infrastructure, pin=PIN):
             raise ValueError(f"Urban Infrastructure disagrees on {key}")
 
 
-def validate_components(earthworks, infrastructure, pin=PIN):
+def validate_version(archive, jar, version):
+    manifest = archive.read("META-INF/MANIFEST.MF").decode().splitlines()
+    versions = [line for line in manifest if line.startswith("Implementation-Version:")]
+    if versions != ["Implementation-Version: " + version]:
+        raise ValueError(f"Expected {jar.name} at {version}")
+
+
+def validate_components(earthworks, infrastructure, authoring_jar, pin=PIN):
     """Check each installed component against the API levels of its pinned release."""
     components = [
         (earthworks, "earthworks", pin["earthworks"], pin["earthworks"]),
@@ -165,10 +175,7 @@ def validate_components(earthworks, infrastructure, pin=PIN):
             raise ValueError(f"Unknown API levels for {name} at {revision}")
         extension, authoring, studio = COMPONENT_APIS[name, revision]
         with ZipFile(jar) as archive:
-            manifest = archive.read("META-INF/MANIFEST.MF").decode().splitlines()
-            versions = [line for line in manifest if line.startswith("Implementation-Version:")]
-            if versions != ["Implementation-Version: " + version]:
-                raise ValueError(f"Expected {jar.name} at {version}")
+            validate_version(archive, jar, version)
             descriptor = json.loads(archive.read("component.json"))
             if descriptor["id"] != name:
                 raise ValueError(f"Expected component {name} in {jar.name}")
@@ -177,6 +184,12 @@ def validate_components(earthworks, infrastructure, pin=PIN):
             for part, api in (("authoring", authoring), ("studio", studio)):
                 if descriptor[part]["api"] != api:
                     raise ValueError(f"{part} API mismatch in {jar.name}")
+
+    with ZipFile(authoring_jar) as archive:
+        validate_version(archive, authoring_jar, infrastructure_version(pin))
+    with ZipFile(infrastructure) as archive:
+        if archive.read("META-INF/assembly/authoring.jar") != authoring_jar.read_bytes():
+            raise ValueError("Urban Infrastructure authoring jar differs from the embedded jar")
 
 
 if __name__ == "__main__":

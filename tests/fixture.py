@@ -21,8 +21,8 @@ def add(ae, site, jars, expect=0):
     return run(ae, site, "component", "add", *files, expect=expect)[-1]
 
 
-def install(runtime, target, earthworks, infrastructure, roadways, marker):
-    validate_components(earthworks, infrastructure)
+def install(runtime, target, earthworks, infrastructure, authoring, roadways, marker):
+    validate_components(earthworks, infrastructure, authoring)
     jars = {"vanilla_1_20_1": validate_runtime(runtime), "earthworks": earthworks,
             "urban_infrastructure": infrastructure, "roadways": roadways,
             "roadways_fixture": marker}
