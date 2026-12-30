@@ -98,7 +98,7 @@ final class RoadSolver implements Solver {
     var meetings =
         RoadMeetings.read(
                 problem, bare, types, clearance, null, job::cancelled, history.neighbors())
-            .painted(road, type, history, types);
+            .painted(road, type, history, types, history.neighbors().roads());
     RoadDeck deck = meetings.deck();
     var ground = new RoadGround(problem, history, settings.fill(), settings.cut());
     ground.survey(deck, job);

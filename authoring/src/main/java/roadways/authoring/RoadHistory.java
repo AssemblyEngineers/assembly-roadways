@@ -777,8 +777,17 @@ final class RoadHistory {
   }
 
   /// Include the subject's bare ends when determining another road's taper.
-  List<RoadDeck> clearDecks(RoadPeers.Neighborhood neighbors, List<Element> types) {
-    return RoadMeetings.roads(problem, bare, types, neighbors).peers();
+  RoadMeetings clearMeetings(RoadPeers.Neighborhood neighbors, List<Element> types) {
+    var meetings =
+        RoadMeetings.read(
+            problem,
+            bare,
+            types,
+            Math.toIntExact(RoadCheck.clearance(problem)),
+            junction ? road : null,
+            () -> false,
+            neighbors);
+    return junction ? meetings : meetings.painted(road, type, this, types, neighbors.roads());
   }
 
   /// Check the accepted road surfaces against the visible road and type digests. A junction's own

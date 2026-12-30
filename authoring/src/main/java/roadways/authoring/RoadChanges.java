@@ -5,6 +5,7 @@ import earthworks.authoring.NaturalGround;
 import earthworks.authoring.VanillaTraits;
 import earthworks.authoring.VegetationClearing;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -91,7 +92,7 @@ final class RoadChanges {
     handover.keepClearance(targets, AIR);
 
     while (true) {
-      clearVegetation(meetings, clearance);
+      clearVegetation(clearance);
       record();
       if (!expandRoom()) {
         verify();
@@ -493,7 +494,7 @@ final class RoadChanges {
 
   /// Earthworks follows connected logs beyond the new room. Its own-block predicate must also
   /// recognize the road being withdrawn, even where that deck is outside the room.
-  private void clearVegetation(RoadMeetings meetings, int clearance) {
+  private void clearVegetation(int clearance) {
     if (room.isEmpty()) {
       return;
     }
@@ -506,10 +507,11 @@ final class RoadChanges {
       }
     }
     byPeer.clear();
-    if ((!meetings.others().isEmpty() || !meetings.activeJunctions().isEmpty())
-        && !removals.isEmpty()) {
+    if (!removals.isEmpty()) {
       var vegetation = removals.stream().map(VegetationClearing.Clear::cell).toList();
-      assignRemovals(meetings, vegetation, clearance);
+      var neighbors = history.clearPeers(new LinkedHashSet<>(vegetation));
+      var contenders = history.clearMeetings(neighbors, problem.peers(new Name("road_type")));
+      assignRemovals(contenders, vegetation, clearance);
     }
     // Earthworks can follow a stem above the room. Use only its captured predecessors there.
     var stems = new TreeMap<Position, BlockState>(RoadSolver.ORDER);

@@ -20,11 +20,10 @@ import roadways.CoveredGround;
 /// withdrawal or an unapplied proposal over a plant returned by a fitted cut.
 record RoadMeeting(
     List<Column> columns,
-    Map<Name, List<Position>> peers,
-    Map<Name, Map<Position, BlockState>> surfaces,
+    RoadEvidence.Decks decks,
+    RoadEvidence.Decks clearDecks,
     Map<Position, BlockState> guardedClears,
     Map<Position, Witness> witnesses,
-    Map<Name, List<Position>> peerSteps,
     Map<Position, BlockState> acceptedClears,
     Function<Position, @Nullable BlockState> savedSoil,
     Map<Position, BlockState> firstBlocks,
@@ -48,11 +47,10 @@ record RoadMeeting(
       Map<Name, Set<Position>> peerRims) {
     this(
         columns,
-        peers,
-        surfaces,
+        new RoadEvidence.Decks(peers, peerSteps, surfaces),
+        new RoadEvidence.Decks(peers, peerSteps, surfaces),
         guardedClears,
         witnesses,
-        peerSteps,
         Map.of(),
         at -> null,
         Map.of(),

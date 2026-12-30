@@ -287,7 +287,8 @@ record RoadMeetings(
 
   /// A kit may rule out a tentative step. Resolve only the local paint and the already verified
   /// peer surfaces. Keep the full reservation for a peer with no known paint.
-  RoadMeetings painted(Element road, Element type, RoadHistory history, List<Element> types) {
+  RoadMeetings painted(
+      Element road, Element type, RoadHistory history, List<Element> types, List<Element> roads) {
     var local = deck;
     if (local != null && !local.walkSteps().isEmpty()) {
       var states = new LinkedHashMap<Position, BlockState>();
@@ -302,7 +303,7 @@ record RoadMeetings(
 
     var names = new LinkedHashSet<Name>();
     others.forEach(peer -> names.add(peer.name()));
-    var surfaces = history.surfaces(names, types);
+    var surfaces = history.surfaces(names, types, roads);
     var peers = others.stream().map(peer -> peer.validSteps(surfaces.get(peer.name()))).toList();
     return new RoadMeetings(local, peers, junctions);
   }

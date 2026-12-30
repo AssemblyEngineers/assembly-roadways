@@ -70,6 +70,7 @@ final class MeetingCheck {
   private final RoadLanes lanes;
   private final WalkWarnings walkWarnings;
   private final RoadMeeting evidence;
+  private final RoadEvidence.Decks decks;
   private final CheckedJunctions junctions;
   private final Map<Position, Deck> ownJunction = new LinkedHashMap<>();
   private final Set<Position> localFittings = new HashSet<>();
@@ -104,6 +105,7 @@ final class MeetingCheck {
       Map<Position, LoweredCell> cells,
       RoadLanes lanes,
       RoadMeeting evidence,
+      RoadEvidence.Decks decks,
       CheckedJunctions junctions,
       Function<Position, @Nullable BlockState> capture,
       BiPredicate<Position, @Nullable LoweredCell> restoration,
@@ -116,6 +118,7 @@ final class MeetingCheck {
     this.lanes = lanes;
     walkWarnings = new WalkWarnings(lanes, this::gradeStep, this::roomForRaise);
     this.evidence = evidence;
+    this.decks = decks;
     this.junctions = junctions;
     this.capture = capture;
     this.restoration = restoration;
@@ -224,6 +227,52 @@ final class MeetingCheck {
       failure = new JunctionTravel(this, junctions, road).check();
     }
     return failure;
+  }
+
+  /// Rebuild a separate index for the actual lowered clears. The extra candidates cannot alter the
+  /// road's approaches, the junction's outline, or the prior participants in a handover.
+  @Nullable Stop checkClearances(RoadPeers.Neighborhood initial, BooleanSupplier cancelled) {
+    var outside = new LinkedHashSet<Position>();
+    for (var entry : cells.entrySet()) {
+      var at = entry.getKey();
+      var cell = entry.getValue();
+      if (!records.containsKey(plan(at))
+          && cell.part().isEmpty()
+          && RoadCheck.air(cell.state())
+          && evidence.guardedClears().containsKey(at)) {
+        outside.add(at);
+      }
+    }
+    if (outside.isEmpty()) {
+      return null;
+    }
+    boolean target = junctions.target();
+    var neighbors = RoadPeers.atClears(problem, target, outside, initial);
+    var clears =
+        new MeetingCheck(
+            problem,
+            cells,
+            new RoadLanes(problem, cells, target, neighbors),
+            evidence,
+            evidence.clearDecks(),
+            new CheckedJunctions(problem, target, cancelled, neighbors),
+            capture,
+            restoration,
+            vegetation,
+            localSurface,
+            standingSeamClear);
+    var failure = clears.readPeers();
+    if (failure != null) {
+      return failure;
+    }
+    clears.deriveMeetingSteps();
+    for (var at : outside) {
+      failure = clears.checkOutsideClear(plan(at), at);
+      if (failure != null) {
+        return failure;
+      }
+    }
+    return null;
   }
 
   /// Reconstruct the seam from the checked bands, before checking any proposed placement. A losing
@@ -411,7 +460,7 @@ final class MeetingCheck {
   }
 
   private void addMeetingStep(Name name, Position base, List<Position> toward) {
-    var states = evidence.surfaces().get(name);
+    var states = decks.surfaces().get(name);
     var upper = new Position(base.x(), base.y() + 1, base.z());
     // The accepted step carries its owner's clearance decision. A different road cannot
     // establish the owner's fit with its own earthwork or reject the step for lack of a fit.
@@ -513,7 +562,10 @@ final class MeetingCheck {
     for (var at : cells.keySet()) {
       var column = plan(at);
       var part = cells.get(at).part().orElse(null);
-      if (!records.containsKey(column) && part == null && RoadCheck.air(cells.get(at).state())) {
+      if (!records.containsKey(column)
+          && part == null
+          && RoadCheck.air(cells.get(at).state())
+          && !evidence.guardedClears().containsKey(at)) {
         var failure = checkOutsideClear(column, at);
         if (failure != null) {
           return failure;
@@ -615,7 +667,7 @@ final class MeetingCheck {
         }
         continue;
       }
-      var positions = evidence.peers().get(peer.name());
+      var positions = decks.peers().get(peer.name());
       if (positions == null) {
         return stop(
             peer.positions(LINE).getFirst(),
@@ -625,8 +677,7 @@ final class MeetingCheck {
       }
       if (junctions.active()) {
         var failure =
-            matchWalk(
-                peer.name(), positions, evidence.peerSteps().getOrDefault(peer.name(), List.of()));
+            matchWalk(peer.name(), positions, decks.steps().getOrDefault(peer.name(), List.of()));
         if (failure != null) {
           return failure;
         }
@@ -713,7 +764,7 @@ final class MeetingCheck {
 
   /// Only the one extra layer above the raised strip can be a peer's climbing step.
   private @Nullable Stop addSteps(Name name, Map<Position, Deck> columns) {
-    for (var at : evidence.peerSteps().getOrDefault(name, List.of())) {
+    for (var at : decks.steps().getOrDefault(name, List.of())) {
       var column = plan(at);
       var deck = columns.get(column);
       if (deck == null || deck.step() || at.y() != deck.top().y() + 1) {
@@ -960,7 +1011,7 @@ final class MeetingCheck {
       return false;
     }
     var top = deck.top();
-    var states = evidence.surfaces().get(deck.road());
+    var states = decks.surfaces().get(deck.road());
     var step = new Position(top.x(), top.y() + 1, top.z());
     if (states != null && states.containsKey(new Position(top.x(), y, top.z()))) {
       return true;
@@ -1107,7 +1158,7 @@ final class MeetingCheck {
     if (winner == null || road.equals(winner.road()) || at.y() != winner.top().y() + 1) {
       return false;
     }
-    var states = evidence.surfaces().get(winner.road());
+    var states = decks.surfaces().get(winner.road());
     return states != null && states.containsKey(winner.top()) && states.containsKey(at);
   }
 
@@ -1197,7 +1248,7 @@ final class MeetingCheck {
 
   private RoadCheck.@Nullable WalkingSurface peerSurface(Deck winner, boolean retiringRail) {
     var top = winner.top();
-    var states = evidence.surfaces().get(winner.road());
+    var states = decks.surfaces().get(winner.road());
     if (states == null) {
       return RoadCheck.WalkingSurface.pending(top);
     }
@@ -1255,7 +1306,7 @@ final class MeetingCheck {
       return false;
     }
     var top = winner.top();
-    var states = evidence.surfaces().get(winner.road());
+    var states = decks.surfaces().get(winner.road());
     if (states == null) {
       return false;
     }
@@ -1409,7 +1460,7 @@ final class MeetingCheck {
       RoadCheck.@Nullable WalkingSurface surface,
       boolean retiring,
       Predicate<Position> clearAbove) {
-    var states = evidence.surfaces().get(peer.road());
+    var states = decks.surfaces().get(peer.road());
     if (surface == null) {
       return hangingContact(peer)
           || states != null
@@ -1525,7 +1576,7 @@ final class MeetingCheck {
     return !peer.junction()
         && peer.strip().walk()
         && !driveRoads.contains(peer.road())
-        && evidence.surfaces().containsKey(peer.road())
+        && decks.surfaces().containsKey(peer.road())
         && (evidence.hangingRoute()
             || hanging.containsKey(winner.base())
             || evidence.peerHanging().getOrDefault(peer.road(), Set.of()).contains(peer.base()));
@@ -2131,7 +2182,7 @@ final class MeetingCheck {
     if (deck.junction()) {
       return null;
     }
-    var states = evidence.surfaces().get(deck.road());
+    var states = decks.surfaces().get(deck.road());
     if (states == null) {
       return null;
     }
@@ -2179,7 +2230,7 @@ final class MeetingCheck {
     if (deck.road().equals(road)) {
       return localSurface.apply(top(plan(deck.base())));
     }
-    var states = evidence.surfaces().get(deck.road());
+    var states = decks.surfaces().get(deck.road());
     if (states == null || deck.junction()) {
       return null;
     }
@@ -2235,7 +2286,7 @@ final class MeetingCheck {
   /// A road can regain a layer that its last election gave away. Two roads may also need to replace
   /// the same bad kit. A junction must still see every accepted layer of both arms.
   private @Nullable Stop peerTravelFailure(Deck deck, boolean repairing) {
-    var states = evidence.surfaces().get(deck.road());
+    var states = decks.surfaces().get(deck.road());
     if (states == null || deck.junction()) {
       return null;
     }

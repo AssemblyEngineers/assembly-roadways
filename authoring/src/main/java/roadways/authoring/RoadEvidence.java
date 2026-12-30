@@ -3,6 +3,7 @@ package roadways.authoring;
 import earthworks.authoring.NaturalGround;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -408,6 +409,12 @@ final class RoadEvidence {
     return returns;
   }
 
+  /// A former keeper can have a different taper at a fresh clear than in its historical role.
+  record Decks(
+      Map<Name, List<Position>> peers,
+      Map<Name, List<Position>> steps,
+      Map<Name, Map<Position, BlockState>> surfaces) {}
+
   static RoadMeeting meeting(
       List<RoadMeeting.Column> columns,
       List<RoadDetail.Cell> cells,
@@ -416,24 +423,19 @@ final class RoadEvidence {
       List<Element> types,
       RoadHandover handover,
       boolean hangingRoute) {
-    var peers = new LinkedHashMap<Name, List<Position>>();
-    var steps = new LinkedHashMap<Name, List<Position>>();
-    for (var peer : meetings.others()) {
-      peers.put(peer.name(), peer.columns().stream().map(RoadDeck.Column::at).toList());
-      steps.put(
-          peer.name(), peer.graded().stream().flatMap(column -> column.step().stream()).toList());
-    }
-    var surfaces = history.surfaces(peers.keySet(), types);
+    var decks = indexDecks(meetings.others(), history, types, history.neighbors());
+    var clears = guardedClears(cells);
+    var clearDecks = clearEvidence(columns, clears.keySet(), history, types, decks);
     var rims = new LinkedHashMap<Name, Set<Position>>();
     var openings = new LinkedHashMap<Position, RoadMeeting.Witness>();
-    var hanging = hangingContacts(meetings, history, surfaces, rims, types, handover, openings);
+    var hanging =
+        hangingContacts(meetings, history, decks.surfaces(), rims, types, handover, openings);
     return new RoadMeeting(
         columns,
-        peers,
-        surfaces,
-        guardedClears(cells),
+        decks,
+        clearDecks,
+        clears,
         handover.reviewWitnesses(),
-        steps,
         history.acceptedClears(),
         history::savedSoil,
         history.firstBlocks(),
@@ -444,6 +446,43 @@ final class RoadEvidence {
         hangingRoute,
         rims,
         openings);
+  }
+
+  /// Index extra decks only after collecting the original route and handover evidence.
+  private static Decks clearEvidence(
+      List<RoadMeeting.Column> columns,
+      Set<Position> clears,
+      RoadHistory history,
+      List<Element> types,
+      Decks initial) {
+    var band = new HashSet<Position>();
+    columns.forEach(column -> band.add(GroundWire.column(column.at())));
+    var outside = new LinkedHashSet<Position>();
+    for (var at : clears) {
+      if (!band.contains(GroundWire.column(at))) {
+        outside.add(at);
+      }
+    }
+    if (outside.isEmpty()) {
+      return initial;
+    }
+    var neighbors = history.clearPeers(outside);
+    return indexDecks(history.clearMeetings(neighbors, types).others(), history, types, neighbors);
+  }
+
+  private static Decks indexDecks(
+      List<RoadDeck> decks,
+      RoadHistory history,
+      List<Element> types,
+      RoadPeers.Neighborhood neighbors) {
+    var peers = new LinkedHashMap<Name, List<Position>>();
+    var steps = new LinkedHashMap<Name, List<Position>>();
+    for (var peer : decks) {
+      peers.put(peer.name(), peer.columns().stream().map(RoadDeck.Column::at).toList());
+      steps.put(
+          peer.name(), peer.columns().stream().flatMap(column -> column.step().stream()).toList());
+    }
+    return new Decks(peers, steps, history.surfaces(peers.keySet(), types, neighbors.roads()));
   }
 
   /// An accepted hanging winner can supply a standing walk. Keep all contacts, including standing

@@ -52,7 +52,7 @@ final class HandoverCheck {
     this.road = problem.element().name();
     this.meeting = meeting;
     this.witnesses = evidence.witnesses();
-    this.peerSurfaces = evidence.surfaces();
+    this.peerSurfaces = evidence.decks().surfaces();
     this.openingRails = evidence.openingRails();
     this.acceptedClears = evidence.acceptedClears();
     this.savedSoil = evidence.savedSoil();

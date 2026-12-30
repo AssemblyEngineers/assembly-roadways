@@ -232,6 +232,7 @@ final class RoadCheck {
               check.cells,
               lanes,
               meeting,
+              meeting.decks(),
               junctions,
               check::observe,
               check::restoration,
@@ -243,6 +244,9 @@ final class RoadCheck {
           new HandoverCheck(
               problem, election, meeting, check.cells, check::claimAt, check::fittedPlantRelease);
       var failure = check.meetingFailure(junctions, election, formation, meeting, cancelled);
+      if (failure == null) {
+        failure = election.checkClearances(neighbors, cancelled);
+      }
       if (failure != null) {
         return new Result(List.of(failure));
       }

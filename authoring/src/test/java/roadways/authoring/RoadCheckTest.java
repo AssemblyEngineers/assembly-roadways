@@ -105,6 +105,8 @@ class RoadCheckTest {
   private List<RecordValue> peerMarks = List.of();
   private final Map<Position, RoadMeeting.Witness> witnesses = new LinkedHashMap<>();
   private final Map<Name, List<Position>> peerSteps = new LinkedHashMap<>();
+  private final RoadEvidence.Decks decks =
+      new RoadEvidence.Decks(peerDecks, peerSteps, peerSurfaces);
   private List<RoadMeeting.Column> reported;
   private long rank;
   private boolean marking;
@@ -2386,11 +2388,10 @@ class RoadCheckTest {
     var meeting =
         new RoadMeeting(
             reported,
-            peerDecks,
-            peerSurfaces,
+            decks,
+            decks,
             guardedClears,
             witnesses,
-            peerSteps,
             acceptedClears,
             savedSoils::get,
             Map.of(),
@@ -3493,11 +3494,10 @@ class RoadCheckTest {
     var meeting =
         new RoadMeeting(
             reported,
-            peerDecks,
-            peerSurfaces,
+            decks,
+            decks,
             guardedClears,
             witnesses,
-            peerSteps,
             acceptedClears,
             savedSoils::get,
             Map.of(),
@@ -7414,6 +7414,27 @@ class RoadCheckTest {
     peer(name, use, rank, raise, across(y));
   }
 
+  @Test
+  void aDisjointClearFindsBothContendersBeyondTheInitialBand() {
+    report("road");
+    peerTypes.add(type());
+    var line = List.of(new Position(1, 64, 10), new Position(2, 64, 10), new Position(3, 64, 10));
+    peer("lower", 0, 0, 0, line);
+    peer("higher", 0, 1, 0, line.stream().map(at -> above(at, 1)).toList());
+    var crown = new Position(2, 69, 10);
+    capture.put(crown, block("oak_leaves"));
+    guardedClears.put(crown, block("oak_leaves"));
+    clears.add(new Form.Clear(new Box(crown, crown)));
+
+    var initial = RoadPeers.nearby(problem(List.of()), false);
+    assertTrue(initial.roads().isEmpty());
+    stopped("writes a column owned by higher", crown, "line");
+    Collections.reverse(peerRoads);
+    stopped("writes a column owned by higher", crown, "line");
+    peerDecks.remove(new Name("higher"));
+    stopped("omits the deck of higher", above(line.getFirst(), 1), "line");
+  }
+
   private void peer(String name, int use, long rank, long raise, List<Position> positions) {
     peer(
         name,
@@ -7779,11 +7800,10 @@ class RoadCheckTest {
                     new Formation.Decoded(rows, List.of(), claims),
                     new RoadMeeting(
                         reported,
-                        peerDecks,
-                        peerSurfaces,
+                        decks,
+                        decks,
                         guardedClears,
                         witnesses,
-                        peerSteps,
                         acceptedClears,
                         savedSoils::get,
                         Map.of(),
