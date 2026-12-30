@@ -52,6 +52,10 @@ final class RoadSolver implements Solver {
         throw new IllegalArgumentException("The road solve was canceled.");
       }
       following = RoadFollower.read(problem);
+      // Observe even empty answers on the captured road, before using a follower's edited line.
+      var subject = problem.element();
+      problem.incoming(CarrierLine.bridgeLink(subject));
+      problem.incoming(CarrierLine.tunnelLink(subject));
       var result = propose(following, job);
       return result instanceof Stopped stopped ? report(following, stopped) : result;
     } catch (RoadDeck.Refusal refused) {

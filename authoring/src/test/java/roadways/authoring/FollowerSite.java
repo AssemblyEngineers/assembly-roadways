@@ -2,6 +2,7 @@ package roadways.authoring;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.ByteBuffer;
@@ -15,6 +16,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import org.assemblyengine.authoring.api.Builder;
 import org.assemblyengine.authoring.api.DesignEdit;
+import org.assemblyengine.authoring.api.DesignLink;
 import org.assemblyengine.authoring.api.Edit;
 import org.assemblyengine.authoring.api.Job;
 import org.assemblyengine.authoring.api.Lowered;
@@ -324,6 +326,10 @@ final class FollowerSite {
                 yield nearby;
               }
               case "peersAtEnds" -> RoadMembers.atEnds(peers, road.name, args);
+              case "incoming" -> {
+                assertSame(target, ((DesignLink) args[0]).subject());
+                yield List.of();
+              }
               case "world" -> world();
               case "storeFile" -> Optional.ofNullable(stores.get(((StoreName) args[0]).path()));
               case "protections", "namedBy", "stranded" -> List.of();

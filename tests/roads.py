@@ -17,7 +17,9 @@ from ae import (ROAD_MEMBERS, ROAD_STORE, ReviewRefused, accept, checked_review,
                 solved_payload, validate_offer)
 from capture import planned_cells, repack, save, save_capture
 from fixture import build_snapshot
+from gate_cases import CASES
 from gate_detail import REVISION, Reader
+from gate_diff import Capture, compare, source_capture
 from gate_engine import accept_review
 from proof import terrain
 from runtime import PIN, ROOT, sha
@@ -1259,6 +1261,111 @@ class Roads(unittest.TestCase):
         self.assertEqual("The capture misses (12, 65, 9) for road lane.", self.solve(stop=True))
         self.assertEqual(self.payloads("west"), before)
 
+    def check_street_settles(self, names, designs):
+        originals = {name: (self.site / name).read_bytes() for name in designs}
+        self.stale(names)
+        self.stale([])
+        plan = self.plan()
+        cells = planned_cells(plan)
+        self.assertEqual({cell["owner"]["element"] for cell in cells if cell["owner"]}, set(names))
+        self.build(plan)
+        self.stale(names)
+        self.stale([])
+        self.settled(names)
+        for name, original in originals.items():
+            self.assertEqual((self.site / name).read_bytes(), original)
+
+    def test_plain_street_settles_with_each_site_declaration(self):
+        for uses in ('"roadways"', '"earthworks", "roadways"',
+                     '"earthworks", "urban_infrastructure", "roadways"'):
+            with self.subTest(uses=uses):
+                self.setUp()
+                site = self.site / "site.ae"
+                site.write_text(site.read_text().replace(
+                    '"earthworks", "urban_infrastructure", "roadways"', uses))
+                self.road([[16, 65, 40], [78, 65, 40]], 13, "std_street")
+                self.check_street_settles(["lane"], ["site.ae", "lane.ae"])
+
+    def test_guide_hill_settles_with_and_without_infrastructure_in_uses(self):
+        case = CASES["roads"]
+        data = terrain.capture("level")
+        data["box"] = case.box
+        data["chunks"] = [c for c in data["chunks"] if 0 <= c["chunk"][0] < 9 and 0 <= c["chunk"][1] < 4]
+        world = json.loads(case.world.read_bytes())
+        before = Capture.read("before", data, case.box)
+        self.assertFalse(compare(source_capture(world, case.box), before, {})["differences"])
+        full = case.site.read_text()
+        for declaration in (full.replace('"urban_infrastructure", ', ''), full):
+            with self.subTest(uses=declaration):
+                self.setUp()
+                (self.site / "site.ae").write_text(declaration)
+                for name in ("street.ae", "grade.ae"):
+                    shutil.copyfile(case.steps[0].designs[name], self.site / name)
+                self.save(data)
+                self.check_street_settles(["hill", "grade"], ["site.ae", "street.ae", "grade.ae"])
+
+    def test_enabling_infrastructure_and_adding_a_bridge_invalidate_the_street(self):
+        site = self.site / "site.ae"
+        full = site.read_text()
+        site.write_text(full.replace('"urban_infrastructure", ', ''))
+        self.bents_kit()
+        self.road([[12, 80, 40], [78, 80, 40]], 13, "std_street")
+        self.solve()
+        self.stale([])
+        before = self.payloads("lane")
+        offer = self.street_offer()
+        site.write_text(full)
+        with self.assertRaises(ReviewRefused):
+            self.accept_street(offer)
+        self.assertEqual(self.payloads("lane"), before)
+        self.stale(["lane"])
+        self.stale([])
+
+        self.road([[12, 65, 60], [78, 65, 60]], 13, "std_street", name="other")
+        self.stale(["lane", "other"])
+        empty = self.street_offer()
+        carrier = self.site / "arch.ae"
+        original = 'bridge arch { carries = lane type = std_bents kit = "kits/bents.aekit" }\n'
+        carrier.write_text(original)
+        with self.assertRaises(ReviewRefused):
+            self.accept_street(empty)
+        offer = self.street_offer()
+        checked_review(self.ae, self.site, self.inputs, [offer])
+        review = solve_stale(self.ae, self.site, self.inputs)
+        self.assertEqual(list(review), ["lane", "arch"])
+        review.check()
+        before = self.payloads("lane")
+        carrier.write_text(original.replace("type = std_bents", "type = std_piers"))
+        checked_review(self.ae, self.site, self.inputs, [offer])
+        with self.assertRaises(ReviewRefused):
+            accept_review(self.site, review)
+        for change in ("carries = other", "carries = lane from = 12 to = 56"):
+            carrier.write_text(original.replace("carries = lane", change))
+            with self.assertRaises(ReviewRefused):
+                self.accept_street(offer)
+            with self.assertRaises(ReviewRefused):
+                accept_review(self.site, review)
+            self.assertEqual(self.payloads("lane"), before)
+            self.assertFalse((self.site / "data/solved/arch.solved").exists())
+
+        carrier.write_text(original)
+        self.stale(["lane", "arch"])
+        self.stale([])
+        self.assertTrue(any(cell["owner"]["element"] == "arch" for cell in planned_cells(self.plan())))
+        covered = self.payloads("lane")
+        carrier.write_text(original.replace("type = std_bents", "type = std_piers"))
+        self.solve()
+        self.assertEqual(self.payloads("lane"), covered)
+
+    def street_offer(self):
+        offer = run(self.ae, self.site, "solve", "lane", "--component", "roadways",
+                    "--solver", "road", *self.inputs)[-1]["result"]
+        self.assertEqual(offer["outcome"], "done", offer)
+        return offer
+
+    def accept_street(self, offer):
+        accept(self.site, offer, "lane", ROAD_MEMBERS, store=ROAD_STORE, guard=(self.ae, self.inputs))
+
     def test_handwritten_bridge(self):
         self.cross_river(7, "std_lane", 66)
 
@@ -1470,7 +1577,7 @@ section deck_5 {
         self.assertTrue(expected <= claims.keys())
         bridge = self.site / "arch.ae"
         bridge.write_text('bridge arch { carries = road type = std_bents in_water = yes kit = "kits/bents.aekit" }\n')
-        self.stale(["arch"])
+        self.stale(["road", "arch"])
         path = self.plan()
         self.build(path)
         summary = self.stale(["road", "arch"])["road"]
@@ -1479,6 +1586,7 @@ section deck_5 {
         bridge.unlink()
         for file in (self.site / "data/solved").glob("arch.*"):
             file.unlink()
+        self.stale(["road"])
         self.check_unclaimed("stations 24 to 55", 32 * width, "road")
 
     def check_unclaimed(self, label, count, name="lane"):
@@ -1565,7 +1673,7 @@ section deck_5 {
         self.assertIn("through high ground at stations 0 to 15", self.solve())
         self.bore_kit()
         (self.site / "tube.ae").write_text('tunnel tube { carries = lane kit = "kits/bore.aekit" }\n')
-        self.stale(["tube"])
+        self.stale(["lane", "tube"])
         self.build(self.plan())
         self.assertIn("through high ground at stations 0 to 15", self.stale(["lane", "tube"])["lane"])
         self.settled(["lane", "tube"])
@@ -1697,7 +1805,7 @@ section deck_5 {
                     self.bents_kit()
                     (self.site / "arch.ae").write_text(
                         'bridge arch { carries = west type = std_bents kit = "kits/bents.aekit" }\n')
-                    self.stale(["arch"])
+                    self.stale(["west", "arch"])
                     self.build(self.plan())
                     self.stale(["west", "arch"])
                     (self.site / "arch.ae").write_text(

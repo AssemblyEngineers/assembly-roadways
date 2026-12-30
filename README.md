@@ -1391,8 +1391,13 @@ directory, install the three components and the vanilla physics pack together.
   --file "$ROADWAYS_JAR"
 ```
 
-Set `uses = ["earthworks", "urban_infrastructure", "roadways"]` in `site.ae`. A design file
-can include `settings roadways {}` and road types. Use a registry and snapshot for the site's bounds to
+For a plain road, `site.ae` can keep `uses = ["roadways"]`. For a street with an earthwork,
+it can keep `uses = ["earthworks", "roadways"]`. Install all three components in either
+case. Before adding a bridge or tunnel, set `uses = ["earthworks", "urban_infrastructure", "roadways"]`
+and run Solve stale again. Review the new offers. Adding a carrier or changing its
+stretch makes the road it carries stale.
+
+A design file can include `settings roadways {}` and road types. Use a registry and snapshot for the site's bounds to
 compile the design and confirm that the Engine loads the component.
 
 ```sh
