@@ -7,9 +7,9 @@ offsets 313 and 396 to 2. The two winning walk columns have open faces.
 Append three big-endian words before the checksum, giving the count 2 and the
 zero-based indices 0 and 3. Recompute the CRC-32.
 
-For revision 12 replace the word at byte 5 with 12 and recompute the checksum.
+For revision 12 or 13 replace the word at byte 5 with the corresponding revision and recompute the checksum.
 The layout stays the same. Revision 11 remains readable for ground history
-and drawings. Planning requires revision 12.
+and drawings. Planning requires revision 13.
 
 Only those two columns need sidewalk headroom. Check the indices in the
 reader and the exact positions in the finished rule. Reject duplicates,

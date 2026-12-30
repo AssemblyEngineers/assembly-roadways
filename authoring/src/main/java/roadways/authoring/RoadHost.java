@@ -63,7 +63,15 @@ final class RoadHost {
     }
 
     parts.putAll(RoadRailings.paint(problem, type, meetings, ground));
-    return new RoadPlacement(deck.ownedColumns(), parts);
+    var peaks = new LinkedHashMap<Position, Long>();
+    for (var column : ground.standing(deck)) {
+      var base = column.at();
+      var above = new Position(base.x(), column.top() + 1, base.z());
+      if (parts.containsKey(above)) {
+        peaks.put(base, above.y());
+      }
+    }
+    return new RoadPlacement(deck.ownedColumns(), parts, Map.of(), peaks, List.of());
   }
 
   /// Keep declarations apart from the sweep. An unfollowed sweep slot would give the Engine a point

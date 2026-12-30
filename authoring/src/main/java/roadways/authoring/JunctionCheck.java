@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import org.assemblyengine.authoring.api.Lowered;
 import org.assemblyengine.authoring.api.LoweredCell;
@@ -118,7 +119,7 @@ final class JunctionCheck {
           formation,
           meeting,
           detail,
-          Map.of(),
+          new RoadGround.Bases(Map.of(), Set.of()),
           at -> false,
           cancelled,
           neighbors);

@@ -4,13 +4,16 @@ import earthworks.authoring.Formation;
 import earthworks.authoring.NaturalGround;
 import earthworks.authoring.Refusal;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeSet;
+import org.assemblyengine.authoring.api.DesignEdit;
 import org.assemblyengine.authoring.api.Job;
 import org.assemblyengine.authoring.api.Outcome;
 import org.assemblyengine.authoring.api.Problem;
@@ -33,6 +36,7 @@ import roadways.authoring.RoadDeck.Use;
 import urban_infrastructure.Solved;
 import urban_infrastructure.StructureRoles;
 import urban_infrastructure.authoring.SolvedWriter;
+import urban_infrastructure.authoring.TypeTunnel;
 
 /// Solve a road or take it out. Publish the guarded deck, the host projection, the formation and
 /// both private ground files in one offer.
@@ -56,7 +60,7 @@ final class RoadSolver implements Solver {
       var subject = problem.element();
       problem.incoming(CarrierLine.bridgeLink(subject));
       problem.incoming(CarrierLine.tunnelLink(subject));
-      var result = propose(following, job);
+      var result = propose(problem, following, job, null);
       return result instanceof Stopped stopped ? report(following, stopped) : result;
     } catch (RoadDeck.Refusal refused) {
       return report(
@@ -135,7 +139,10 @@ final class RoadSolver implements Solver {
     return new Stopped(prefix + stopped.summary(), stops);
   }
 
-  private Outcome propose(RoadFollower following, Job job) throws LoweringRefusal {
+  /// Recheck the finished road with the successful trial's banks before publishing its offer.
+  private Outcome propose(
+      Problem captured, RoadFollower following, Job job, @Nullable BridgeReview trial)
+      throws LoweringRefusal {
     var problem = following.problem();
     Element road = problem.element();
     List<Element> types = problem.peers(new Name("road_type"));
@@ -151,7 +158,8 @@ final class RoadSolver implements Solver {
             .painted(road, type, history, types, history.neighbors().roads());
     RoadDeck deck = meetings.deck();
     var ground = new RoadGround(problem, history, settings.fill(), settings.cut());
-    ground.survey(deck, job);
+    ground.survey(
+        deck, job, captured.element(), trial == null ? new BitSet() : trial.offeredStations());
 
     var host = new RoadHost(problem, deck);
     var placement = host.placement(meetings, ground);
@@ -162,7 +170,8 @@ final class RoadSolver implements Solver {
             .finish(meetings, clearance);
     var claims = history.claims();
     var standing = ground.standing(deck);
-    ByteBuffer formation = RoadFormation.write(standing, claims, clearance);
+    var pinned = new RoadPlacement(standing, Map.of(), Map.of(), placement.peaks(), List.of());
+    ByteBuffer formation = RoadFormation.write(pinned, claims, clearance);
     List<Name> slots = slots(deck);
     ByteBuffer solved = host.encode(formation, writes, slots);
     ByteBuffer detail =
@@ -175,47 +184,103 @@ final class RoadSolver implements Solver {
     var verified = RoadFiles.verify(accepted, solved, formation);
     history.verifyClaims(verified);
     var check =
-        RoadCheck.check(
-            problem,
-            unguarded(checkedForms(road, accepted, solved, formation, verified)),
-            Map.of(),
-            verified,
-            RoadEvidence.meeting(
-                accepted.columns().stream()
-                    .map(column -> new RoadMeeting.Column(column.at(), column.winner()))
-                    .toList(),
-                accepted.cells(),
-                meetings,
-                history,
-                types,
-                handover,
-                accepted.stations().stream().anyMatch(station -> station.support() != 0)),
-            null,
-            ground.hanging(deck),
-            at -> deck != null && ground.slantedCliff(deck, at),
-            job::cancelled,
-            history.neighbors());
+        check(
+            problem, road, accepted, solved, formation, verified, meetings, history, types,
+            handover, ground, job);
     if (!check.stops().isEmpty()) {
       return new Stopped(check.stops().getFirst().reason(), check.stops());
+    }
+
+    var bridges =
+        trial == null
+            ? BridgeReview.read(
+                captured,
+                road,
+                meetings,
+                RoadCrossings.read(captured, road, meetings),
+                ground,
+                claims)
+            : trial.verifyOffer(claims);
+    if (trial == null && bridges.addsRails()) {
+      return propose(captured, following, job, bridges);
     }
 
     detail = RoadWriter.withConnections(detail, accepted, check.connectedWalks());
     var stores = history.save(detail, ground.stations());
     ground.measure(standing);
     String summary =
-        RoadSummary.of(road.name(), deck, ground, slots, check)
+        RoadSummary.of(road.name(), deck, ground, slots, check, bridges)
             + handover.notice()
-            + following.notice(type, deck);
+            + following.notice(type, deck)
+            + bridges.notice();
     return new Solution(
         RoadDetail.DETAIL,
         detail,
         summary,
         List.of(),
         stores,
-        following.edits(),
+        edits(captured, following.edits(), bridges),
         List.of(
             new SolvedMember(RoadDetail.SOLVED, solved),
             new SolvedMember(RoadDetail.FORMATION, formation)));
+  }
+
+  /// Check the lowered deck against the same meeting and ground evidence used to place it.
+  private static RoadCheck.Result check(
+      Problem problem,
+      Element road,
+      RoadDetail accepted,
+      ByteBuffer solved,
+      ByteBuffer formation,
+      Formation.Decoded verified,
+      RoadMeetings meetings,
+      RoadHistory history,
+      List<Element> types,
+      RoadHandover handover,
+      RoadGround ground,
+      Job job)
+      throws LoweringRefusal {
+    var deck = meetings.deck();
+    return RoadCheck.check(
+        problem,
+        unguarded(checkedForms(road, accepted, solved, formation, verified)),
+        Map.of(),
+        verified,
+        RoadEvidence.meeting(
+            accepted.columns().stream()
+                .map(column -> new RoadMeeting.Column(column.at(), column.winner()))
+                .toList(),
+            accepted.cells(),
+            meetings,
+            history,
+            types,
+            handover,
+            accepted.stations().stream().anyMatch(station -> station.support() != 0)),
+        null,
+        ground.bases(deck),
+        at -> deck != null && ground.slantedCliff(deck, at),
+        job::cancelled,
+        history.neighbors());
+  }
+
+  /// Predict the new matches for every bridge link observed by Roadways and the support trial.
+  private static List<DesignEdit> edits(
+      Problem problem, List<DesignEdit> following, BridgeReview bridges) {
+    if (bridges.edits().isEmpty()) {
+      return following;
+    }
+    var all = new ArrayList<>(following);
+    all.addAll(bridges.edits());
+    var names = bridges.edits().stream().map(DesignEdit.NewElement::name).toList();
+    var links = new ArrayList<>(TypeTunnel.neighbors(problem.element()));
+    links.add(BridgeCover.link(problem.element()));
+    for (var link : links) {
+      if (link.kind().equals(urban_infrastructure.Bridge.KIND)) {
+        problem.incoming(link);
+        problem.predictLinks(link, names);
+      }
+    }
+    return all;
   }
 
   /// Check spans against the exact formation before checking the placement forms.

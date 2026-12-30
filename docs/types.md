@@ -77,6 +77,7 @@ member and the offending corner, run, strip, marking or cell where applicable.
 | `max_grade` | Maximum grade | Limits | Number | Blocks per station | Type's value | At least 0. Replaces the type's limit for this road. |
 | `structures` | Structure proposals | Structures | Choice | - | `auto` | `auto` proposes missing structures. `none` leaves all proposals to the builder. |
 | `bridge_type` | Bridge type | Structures | Element | - | Absent | One `bridge_type` for a proposed bridge. Required to propose one. |
+| `bridge_kit` | Bridge kit | Structures | Kit | - | `urban_infrastructure:kits/plain_stone.aekit` | Support blocks for the proposed bridge. |
 | `tunnel_type` | Tunnel type | Structures | Element | - | Absent | One `tunnel_type` for a proposed tunnel. Required to propose one. Its method controls how the tunnel is built. |
 | `follows` | Follow plan | Plan | Element | - | Absent | One `route` or `interchange` whose plan supplies the line. |
 | `move` | Turn | Plan | Name | - | Absent | One turn from the named interchange. Required with an interchange, omitted with a route and ignored without `follows`. |
@@ -144,6 +145,69 @@ road river_road {
   tunnel_type = std_covered
 }
 ```
+
+To accept a bridge proposal, include Urban Infrastructure in the site's declaration.
+For a site using Earthworks and Roadways, write
+`uses = ["earthworks", "urban_infrastructure", "roadways"]` in the site block.
+The Engine refuses a new bridge edit if `urban_infrastructure` is absent. This
+stops the whole solve. Add it and solve again, or use `structures = none` to
+solve the road alone. Plain roads can use the shorter declaration.
+
+A road checks for bridges that already carry it, including those in other files.
+When a road passes below a carried stretch, either road's solve
+can tell you to add the lower road to the bridge's `crosses`. Edit the bridge
+yourself. The road leaves it under your control.
+
+For an uncovered stretch over low ground or water, the road tries the chosen type's
+supports against the captured ground, the lower roads and the protections for a new
+bridge. A box that allows the road can still keep out a pier. If the supports fit,
+the road offers a bridge with the deck. It lists lower roads in `crosses`, permits
+supports in water where needed and writes `max_grade` for a climb steeper than 1 in 6.
+Accept the change, then run `ae solve --stale` to solve the bridge and check the plan.
+
+A refusal explains the obstacle and leaves the deck available to accept. A hanging
+span still needs a carrier. The road tests the blocks in `bridge_kit` separately from
+the road's `kit`. Leave out `bridge_kit` to use the installed default for the trial
+and leave `kit` out of the proposal. The Engine checks the default kit on every
+road that omits `bridge_kit`, even without a selected bridge type. The site's
+registry must include the kit's blocks and states, including its fixture parts.
+For a site kit, write `bridge_kit = "kits/bents.aekit"`.
+The proposal copies the exact site or library reference into the bridge's `kit`.
+Changing the reference makes the road stale even when both files have identical bytes.
+A change to the installed kit also makes a road that names a bridge type and uses
+the default stale. A plain road stays current.
+A road without `follows` gives the ends as places in `from_at` and `to_at`.
+If either end place occurs earlier on the line, the bridge would take the earlier
+station. In that case add the bridge by hand using the intended `from` and `to` stations.
+
+A road with `follows` gives the bridge ends as stations in `from` and `to` on the
+proposed line. The stations move with the road. A change to the length or radius
+before a crossing can shift the stations away from the hanging stretch. If that
+leaves a gap, the road names the bridge and gives the replacement stations when
+it can identify the stretch. Check the ends yourself if several bridges or stretches
+could match. For an older bridge with place ends that are too far from the line,
+remove the place members you wrote and set the advised `from` and `to`. A bridge
+can have one place end and one station end. Edit the bridge yourself, then solve
+again. This check also runs without `bridge_type`. If a bridge stops a stale review,
+solve the plan first and preview the road on its own to see the advice.
+
+The support check uses the lower roads' written decks. The bridge solve checks their
+finished blocks. If another structure's supports are unknown, write the bridge by hand
+using the listed dependencies. For adjoining bridges, solve the higher ranked road
+first. If the support check can place the later bridge, it names the earlier bridge
+in `beside`. Otherwise use the suggested list when writing it by hand. At equal ranks the
+continuing road takes precedence over a departing ramp. Check ambiguous ties by hand.
+The road includes railings on the proposed banks in the same review as the deck.
+Deleting a bridge makes its stretch available for another proposal on the next solve.
+
+To remove a built bridge, keep its members and add `remove = yes`. For example,
+a bridge written as `bridge arch { carries = river_road type = std_bents }`
+becomes `bridge arch { carries = river_road type = std_bents remove = yes }`.
+Solve and review the removal, apply it, capture the result and verify the bridge
+is out before deleting its design. If the plan reports AE4173, follow the
+[bridge removal procedure](../README.md#removing-a-bridge-before-a-road-edit)
+to check the station ranges before applying any removal. Use `structures = none` on the road to leave
+the stretch for a handwritten replacement.
 
 The tunnel type's `method` selects `bored`, `covered` or `either`. For another method,
 name a type that uses it. The Engine declares reads through top-level element members.

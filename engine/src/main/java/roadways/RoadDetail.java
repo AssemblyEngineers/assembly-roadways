@@ -10,10 +10,10 @@ import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
 
-/// The checked AERD 1 through 3 payload, shared by the lowerer and authoring worker.
+/// The checked AERD 1 through 4 payload, shared by the lowerer and authoring worker.
 public final class RoadDetail {
   /// The current solver revision. Earlier details remain readable for ground history.
-  public static final int REVISION = 12;
+  public static final int REVISION = 13;
 
   /// The three implicit solution members.
   public static final Name DETAIL = new Name("detail");
@@ -22,6 +22,8 @@ public final class RoadDetail {
   public static final Name FORMATION = new Name("formation");
   private static final Name TYPE = new Name("type");
   private static final Name KIT = new Name("kit");
+  public static final Name BRIDGE_TYPE = new Name("bridge_type");
+  public static final Name BRIDGE_KIT = new Name("bridge_kit");
   private static final Name FOLLOWS = new Name("follows");
   private static final Name REMOVE = new Name("remove");
 
@@ -267,6 +269,8 @@ public final class RoadDetail {
   private final byte @Nullable [] followsDigest;
   private final byte[] solvedDigest;
   private final byte[] formationDigest;
+  private byte @Nullable [] bridgeTypeDigest;
+  private byte @Nullable [] bridgeKitDigest;
   private final int driveOn;
   private final long maxFill;
   private final long maxCut;
@@ -284,12 +288,15 @@ public final class RoadDetail {
     if (wire.word() != 0x41455244) {
       throw RoadWire.broken("AERD magic");
     }
-    version = wire.choice(3);
+    version = wire.choice(4);
     if (version == 0) {
       throw RoadWire.broken("AERD version");
     }
     revision = wire.word();
-    if (revision < 1 || revision > REVISION || (version == 3) != (revision >= 11)) {
+    if (revision < 1
+        || revision > REVISION
+        || (version >= 3) != (revision >= 11)
+        || version == 4 && revision < 13) {
       throw RoadWire.broken("solver revision");
     }
     if (!wire.name().text().equals("road")) {
@@ -319,8 +326,17 @@ public final class RoadDetail {
     RoadWire wire = new RoadWire(bytes);
     RoadDetail detail = new RoadDetail(wire);
     new RoadRecords(wire, detail).read();
+    if (detail.version == 4) {
+      detail.bridgeTypeDigest = wire.digest();
+      detail.bridgeKitDigest = wire.digest();
+    }
     wire.finish();
     return detail;
+  }
+
+  /// Number of proposal input bytes after the connected walks.
+  public int proposalBytes() {
+    return version == 4 ? 64 : 0;
   }
 
   /// Revision 10 introduced a distinct holding code for cleared cells.
@@ -346,6 +362,13 @@ public final class RoadDetail {
         || !same(kitDigest, road.dataFileDigest(KIT))
         || !same(solvedDigest, road.dataFileDigest(SOLVED))
         || !same(formationDigest, road.dataFileDigest(FORMATION))) {
+      throw new LoweringRefusal("stale_solution");
+    }
+    if (road.has(BRIDGE_TYPE) != (bridgeTypeDigest != null)
+        || bridgeTypeDigest != null
+            && (!same(bridgeTypeDigest, road.digestOf(BRIDGE_TYPE))
+                || bridgeKitDigest == null
+                || !same(bridgeKitDigest, road.dataFileDigest(BRIDGE_KIT)))) {
       throw new LoweringRefusal("stale_solution");
     }
     requireCornerCount(road);

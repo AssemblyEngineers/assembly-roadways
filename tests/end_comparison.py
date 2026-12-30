@@ -127,11 +127,14 @@ def solve(launcher, site, inputs, phase):
     for path in (site / "data/solved").glob("*.*"):
         name, member = path.name.split(".")
         payload = solved_payload(site, name, member)
-        payloads[path.name] = sha256(payload).hexdigest()
         if member == "detail":
-            assert REVISION == 12
-            assert payload[:9] == b"AERD\x03\x00\x00\x00\x0c"
+            assert REVISION == 13
+            assert payload[:9] == b"AERD\x03\x00\x00\x00\x0d"
             assert crc32(payload[:-4]) == int.from_bytes(payload[-4:], "big")
+            # The v3 layout is unchanged. Compare the exact historical bytes at revision 12.
+            body = payload[:5] + (12).to_bytes(4, "big") + payload[9:-4]
+            payload = body + crc32(body).to_bytes(4, "big")
+        payloads[path.name] = sha256(payload).hexdigest()
     assert len(payloads) == 240
     digests = sha256(canonical(payloads)).hexdigest(), sha256(canonical(cells)).hexdigest()
     print(phase, "plan", round(monotonic() - start, 3), "cells", len(cells),

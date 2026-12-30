@@ -6,13 +6,20 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.zip.CRC32;
+import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Setting;
 import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.Box;
@@ -48,7 +55,7 @@ final class RoadFormsTest {
             .toList());
     assertFalse(detail.currentRevision());
     assertTrue(detail.recordsHeldClears());
-    bytes.putInt(5, 12);
+    bytes.putInt(5, 13);
     var current = read(bytes);
     assertTrue(current.currentRevision());
     assertEquals(
@@ -60,11 +67,11 @@ final class RoadFormsTest {
             .filter(RoadDetail.Column::connectedWalk)
             .map(RoadDetail.Column::at)
             .toList());
-    for (int revision : List.of(10, 13)) {
+    for (int revision : List.of(10, 14)) {
       bytes.putInt(5, revision);
       assertThrows(LoweringRefusal.class, () -> read(bytes));
     }
-    bytes.putInt(5, 12);
+    bytes.putInt(5, 13);
     int start = bytes.limit() - 12;
     for (int index : List.of(-1, 0, 1, 6)) {
       bytes.putInt(start + 4, index);
@@ -72,6 +79,79 @@ final class RoadFormsTest {
     }
     bytes.putInt(start, 3).putInt(start + 4, 0);
     assertThrows(LoweringRefusal.class, () -> read(bytes));
+  }
+
+  @Test
+  void rejectsChangedBridgeInputs() throws IOException, LoweringRefusal {
+    var hex = Files.readString(Path.of("../docs/fixtures/v6/road/bridge.hex"));
+    var bytes = ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s+", "")));
+    var detail = read(bytes);
+    int offset = bytes.limit() - 68;
+    var digests =
+        Map.of(
+            "bridge_type", bytes.slice(offset, 32),
+            "bridge_kit", bytes.slice(offset + 32, 32));
+    detail.requireCurrent(road(detail, digests));
+    assertThrows(LoweringRefusal.class, () -> detail.requireCurrent(road(detail, Map.of())));
+    var truncated = bytes.duplicate().limit(bytes.limit() - 1);
+    assertThrows(LoweringRefusal.class, () -> read(truncated));
+
+    for (String kit : List.of("bridge_kit", "bridge_type")) {
+      var changed = new HashMap<>(digests);
+      var replacement = ByteBuffer.allocate(32).put(digests.get(kit).duplicate()).flip();
+      replacement.put(0, (byte) (replacement.get(0) ^ 1));
+      changed.put(kit, replacement);
+      var failure =
+          assertThrows(LoweringRefusal.class, () -> detail.requireCurrent(road(detail, changed)));
+      assertEquals("stale_solution", failure.getMessage());
+    }
+  }
+
+  /// Present the saved road inputs and the supplied carrier digests to the lowerer.
+  private static Element road(RoadDetail detail, Map<String, ByteBuffer> digests) {
+    return (Element)
+        Proxy.newProxyInstance(
+            Element.class.getClassLoader(),
+            new Class<?>[] {Element.class},
+            (_, method, args) ->
+                switch (method.getName()) {
+                  case "name" -> detail.name();
+                  case "has" -> digests.containsKey(((Name) args[0]).text());
+                  case "digest" -> ByteBuffer.wrap(detail.roadDigest());
+                  case "digestOf" ->
+                      switch (((Name) args[0]).text()) {
+                        case "type" -> ByteBuffer.wrap(detail.typeDigest());
+                        case "bridge_type" -> digests.get(((Name) args[0]).text());
+                        default -> throw new AssertionError(args[0]);
+                      };
+                  case "dataFileDigest" ->
+                      switch (((Name) args[0]).text()) {
+                        case "kit" -> ByteBuffer.wrap(detail.kitDigest());
+                        case "solved" -> ByteBuffer.wrap(detail.solvedDigest());
+                        case "formation" -> ByteBuffer.wrap(detail.formationDigest());
+                        case "bridge_kit" -> digests.get(((Name) args[0]).text());
+                        default -> throw new AssertionError(args[0]);
+                      };
+                  case "positions" ->
+                      Collections.nCopies(
+                          detail.cornerStations().length, detail.stations().getFirst().at());
+                  case "setting" -> setting(detail, (Name) args[0]);
+                  default -> throw new AssertionError(method);
+                });
+  }
+
+  private static Setting setting(RoadDetail detail, Name name) {
+    return (Setting)
+        Proxy.newProxyInstance(
+            Setting.class.getClassLoader(),
+            new Class<?>[] {Setting.class},
+            (_, method, _) ->
+                switch (name.text()) {
+                  case "drive_on" -> detail.driveOn();
+                  case "max_fill" -> detail.maxFill();
+                  case "max_cut" -> detail.maxCut();
+                  default -> throw new AssertionError(method);
+                });
   }
 
   /// Replace just the slots in the two-station fixture with empty declarations.

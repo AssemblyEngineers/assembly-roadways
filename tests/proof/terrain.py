@@ -59,7 +59,29 @@ def registry():
             "mod": "minecraft", "traits": traits,
             "states": {"default": {k: v[0] for k, v in properties.items()}, "properties": properties},
         }
-    return {"game": "1.20.1", "mods": {"minecraft": "1.20.1"}, "blocks": blocks}
+    # The Engine validates the default bridge kit on every road, including its fixture parts.
+    blocks = {"game": "1.20.1", "mods": {"minecraft": "1.20.1"}, "blocks": blocks}
+    connected = {key: ["false", "true"] for key in ("north", "east", "south", "west", "waterlogged")}
+    water = {"waterlogged": ["false", "true"]}
+    stairs = {"facing": ["north", "east", "south", "west"], "half": ["bottom", "top"],
+              "shape": ["straight", "inner_left", "inner_right", "outer_left", "outer_right"], **water}
+    slab = {"type": ["bottom", "top", "double"], **water}
+    for block, properties in {
+            "dark_oak_planks": {}, "cobblestone": {}, "glowstone": {}, "spruce_planks": {},
+            "stripped_spruce_log": {"axis": ["y", "x", "z"]},
+            "stone_brick_slab": slab, "spruce_slab": slab, "stone_brick_stairs": stairs,
+            "spruce_stairs": stairs, "polished_andesite_stairs": stairs,
+            "spruce_trapdoor": {"facing": stairs["facing"], "half": stairs["half"],
+                                "open": water["waterlogged"], "powered": water["waterlogged"], **water},
+            "ladder": {"facing": stairs["facing"], **water},
+            "iron_bars": connected, "dark_oak_fence": connected,
+            "lantern": {"hanging": ["false", "true"], **water}}.items():
+        blocks["blocks"]["minecraft:" + block] = {
+            "mod": "minecraft", "traits": {"block_entity": False},
+            "states": {"default": {key: values[0] for key, values in properties.items()},
+                       "properties": properties},
+        }
+    return blocks
 
 
 @dataclass(frozen=True)

@@ -37,7 +37,8 @@ final class RoadSummary {
       @Nullable RoadDeck deck,
       RoadGround ground,
       List<Name> slots,
-      RoadCheck.Result check) {
+      RoadCheck.Result check,
+      BridgeReview bridges) {
     if (deck == null) {
       return "Remove road " + name.text() + " and give back the ground it held.";
     }
@@ -53,7 +54,7 @@ final class RoadSummary {
             .append(" Steepest climb ")
             .append(grade(deck))
             .append(".");
-    summary.append(ground.spans());
+    summary.append(ground.spans(bridges));
     ground(summary, ground, check, "road");
     if (!check.pendingApproaches().isEmpty()) {
       summary

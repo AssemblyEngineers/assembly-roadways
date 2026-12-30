@@ -63,6 +63,7 @@ final class RoadCheck {
   private @Nullable Position firstCut;
   private final NaturalGround natural;
   private final List<Name> fitted;
+  private final RoadGround.Bases bases;
   private final Map<Position, Integer> hanging;
   private final Predicate<Position> slantedCliff;
   private final Map<Position, Formation.Row> pins = new LinkedHashMap<>();
@@ -78,9 +79,10 @@ final class RoadCheck {
       Lowered lowered,
       Formation.Decoded formation,
       boolean junction,
-      Map<Position, Integer> hanging,
+      RoadGround.Bases bases,
       Predicate<Position> slantedCliff) {
-    this.hanging = hanging;
+    this.bases = bases;
+    hanging = bases.hanging();
     this.slantedCliff = slantedCliff;
     this.problem = problem;
     location = junction ? new Name("at") : LINE;
@@ -175,7 +177,7 @@ final class RoadCheck {
         formation,
         meeting,
         junction,
-        hanging,
+        new RoadGround.Bases(hanging, Set.of()),
         slantedCliff,
         cancelled,
         RoadPeers.nearby(problem, junction != null));
@@ -188,7 +190,7 @@ final class RoadCheck {
       Formation.Decoded formation,
       @Nullable RoadMeeting meeting,
       @Nullable JunctionDetail junction,
-      Map<Position, Integer> hanging,
+      RoadGround.Bases bases,
       Predicate<Position> slantedCliff,
       BooleanSupplier cancelled,
       RoadPeers.Neighborhood neighbors) {
@@ -198,8 +200,7 @@ final class RoadCheck {
     }
 
     var check =
-        new RoadCheck(
-            problem, (Lowered) result, formation, junction != null, hanging, slantedCliff);
+        new RoadCheck(problem, (Lowered) result, formation, junction != null, bases, slantedCliff);
     var lanes = new RoadLanes(problem, check.cells, junction != null, neighbors);
     var band = lanes.band(problem.element().name());
     if (band != null && band.disconnected() != null) {
@@ -315,7 +316,7 @@ final class RoadCheck {
       RoadMeeting meeting,
       BooleanSupplier cancelled) {
     var failure = election.check();
-    if (failure == null && !junctions.target() && !hanging.isEmpty()) {
+    if (failure == null && !junctions.target() && bases.hasRailBases()) {
       failure = rails(election, cancelled);
     }
     if (failure == null) {
@@ -348,7 +349,7 @@ final class RoadCheck {
     }
     if (stops.isEmpty()
         && !lanes.hasDrive()
-        && (!hanging.isEmpty() || election != null && election.hangingRoute())) {
+        && (bases.hasRailBases() || election != null && election.hangingRoute())) {
       walk(lanes, election, cancelled);
     }
   }
@@ -365,8 +366,8 @@ final class RoadCheck {
       if (part == null || part.role().spatialClass() != SpatialClass.BODY) {
         continue;
       }
-      if (!election.acceptRail(at, hanging)
-          || !railPaint(part.tag(), Objects.requireNonNull(hanging.get(election.railBase(at))))) {
+      if (!election.acceptRail(at, bases)
+          || !railPaint(part.tag(), hanging.getOrDefault(election.railBase(at), 0))) {
         return election.stop(at, "A railing must stand directly above an exposed hanging edge.");
       }
     }
@@ -699,7 +700,10 @@ final class RoadCheck {
   /// buries the strip and needs a cut, even if there is no plant on that ground.
   private void buriedStrips(RoadMeeting meeting, MeetingCheck election, BooleanSupplier cancelled) {
     for (var entry : election.borderTops().entrySet()) {
-      var top = entry.getKey();
+      var top = burialTop(entry.getKey(), election);
+      if (top == null) {
+        continue;
+      }
       var at = new Position(top.x(), top.y() + 1, top.z());
       var winner = entry.getValue();
       var returning = returnedGround(meeting, at, winner.road());
@@ -711,9 +715,6 @@ final class RoadCheck {
         return;
       }
       if (at.y() > problem.bounds().max().y()) {
-        continue;
-      }
-      if (election.railBase(at) != null) {
         continue;
       }
       var cell = cells.get(at);
@@ -744,6 +745,17 @@ final class RoadCheck {
       }
       recordCut(at);
     }
+  }
+
+  /// A verified standing wall raises the burial check by one layer. Hanging rails leave ground
+  /// clearance to the carrier.
+  private @Nullable Position burialTop(Position top, MeetingCheck election) {
+    var above = new Position(top.x(), top.y() + 1, top.z());
+    var base = election.railBase(above);
+    if (base == null) {
+      return top;
+    }
+    return bases.standingRails().contains(base) ? above : null;
   }
 
   /// A shared upper layer can still show the former walk until the other road restores it.
@@ -1004,7 +1016,7 @@ final class RoadCheck {
   private boolean railing(
       RoadLanes lanes, Position plan, Position top, Position at, @Nullable LoweredCell cell) {
     if (at.y() != top.y() + 1
-        || hanging.isEmpty()
+        || !bases.hasRailBases()
         || lanes.hasDrive()
         || cell == null
         || cell.part().isEmpty()
@@ -1015,11 +1027,9 @@ final class RoadCheck {
     if (band == null || !band.rim(plan)) {
       return false;
     }
-    int support = hangingSupport(top);
-    if (support == 0) {
-      return false;
-    }
-    return railPaint(cell.part().orElseThrow().tag(), support);
+    var base = railBase(top);
+    return base != null
+        && railPaint(cell.part().orElseThrow().tag(), hanging.getOrDefault(base, 0));
   }
 
   private boolean railPaint(String tag, int support) {
@@ -1051,19 +1061,25 @@ final class RoadCheck {
   /// Trace the actual surface layers down to a winning hanging base. A gap, restoration or body
   /// layer is not part of a strip and cannot justify a clearance exception.
   private int hangingSupport(Position top) {
+    var base = railBase(top);
+    return base == null ? 0 : hanging.getOrDefault(base, 0);
+  }
+
+  /// A standing rail justifies its own body layer, never a bridge or tunnel clearance.
+  private @Nullable Position railBase(Position top) {
     var base = top;
-    while (!hanging.containsKey(base)) {
+    while (!bases.canRail(base)) {
       var layer = cells.get(base);
       if (layer == null || layer.part().isEmpty()) {
-        return 0;
+        return null;
       }
       var spatial = layer.part().orElseThrow().role().spatialClass();
       if (spatial != SpatialClass.EDGE && spatial != SpatialClass.SURFACE) {
-        return 0;
+        return null;
       }
       base = new Position(base.x(), base.y() - 1, base.z());
     }
-    return hanging.get(base);
+    return base;
   }
 
   /// A fitted earthwork solves after its road. Only a pin covering this block can ask for a cut.

@@ -75,6 +75,7 @@ class RoadDeclarationTest {
             "max_grade",
             "structures",
             "bridge_type",
+            "bridge_kit",
             "tunnel_type",
             "follows",
             "move",

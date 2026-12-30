@@ -40,12 +40,15 @@ final class RoadRailings {
     var kit = problem.element().kitOrDefault(RoadSurface.KIT);
     boolean tunnels = type.has(TUNNEL) && type.choice(TUNNEL) == 1;
     if (deck.ownedColumns().stream()
-        .noneMatch(c -> needsRail(ground.support(c.station()), tunnels))) {
+        .noneMatch(c ->
+            ground.railed().get(c.station()) || needsRail(ground.support(c.station()), tunnels))) {
       return result;
     }
     var geometry = new Rim(deck, meetings.winningFaces());
     for (var column : deck.ownedColumns()) {
-      if (!needsRail(ground.support(column.station()), tunnels) || !geometry.rails(column)) {
+      if (!ground.railed().get(column.station())
+              && !needsRail(ground.support(column.station()), tunnels)
+          || !geometry.rails(column)) {
         continue;
       }
       requireRoom(deck, column);

@@ -54,6 +54,10 @@ final class RoadWriter {
       writer.claims(claims);
       writer.slots(slots);
       writer.out.writeInt(0);
+      if (road.has(RoadDetail.BRIDGE_TYPE)) {
+        writer.digest(road.digestOf(RoadDetail.BRIDGE_TYPE));
+        writer.digest(road.dataFileDigest(RoadDetail.BRIDGE_KIT));
+      }
       return writer.finish();
     } catch (IOException impossible) {
       throw new UncheckedIOException(impossible);
@@ -69,7 +73,8 @@ final class RoadWriter {
     }
     var writer = new RoadWriter("Road detail");
     try {
-      writer.out.write(detail.array(), 0, detail.limit() - 8);
+      int inputs = detail.limit() - 4 - accepted.proposalBytes();
+      writer.out.write(detail.array(), 0, inputs - 4);
       writer.out.writeInt(connected.size());
       int index = 0;
       for (var column : accepted.columns()) {
@@ -78,6 +83,7 @@ final class RoadWriter {
         }
         index++;
       }
+      writer.out.write(detail.array(), inputs, accepted.proposalBytes());
       var result = writer.finish();
       RoadDetail.read(result);
       return result;
@@ -90,7 +96,7 @@ final class RoadWriter {
       Element road, boolean removed, ByteBuffer settings, ByteBuffer solved, ByteBuffer formation)
       throws IOException {
     out.writeInt(0x41455244);
-    out.writeByte(3);
+    out.writeByte(road.has(RoadDetail.BRIDGE_TYPE) ? 4 : 3);
     out.writeInt(RoadDetail.REVISION);
     token("road");
     token(road.name().text());

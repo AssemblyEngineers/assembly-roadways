@@ -8,7 +8,7 @@ protections, queries and declared reads separately.
 
 | Location | Format | Reader |
 | --- | --- | --- |
-| `detail` | AERD 1 to 3 | Roadways lowerer, solver and Studio |
+| `detail` | AERD 1 to 4 | Roadways lowerer, solver and Studio |
 | Road's `solved` | AEUI 5 | Urban Infrastructure's `HostSlots` and Roadways |
 | Junction's `solved` | [AERJ 1 to 3](#junction-solution-aerj-1-to-3) | Roadways lowerer and solver |
 | `formation` | AEFM 1, 2, 3 or 4 | Earthworks |
@@ -46,10 +46,11 @@ counts against the remaining bytes and field limits before allocating. Refuse un
 duplicate keys, out-of-order entries, invalid references, arithmetic overflow and trailing
 bytes. The writer reads back its answer before proposing it.
 
-## Road detail, AERD 1 to 3
+## Road detail, AERD 1 to 4
 
 Read the fields below in order. The first four bytes are ASCII `AERD`, followed by version
-byte 1 to 3 and solver revision integer 1 through 12. New solves write version 3, revision 12.
+byte 1 to 4 and solver revision integer 1 through 13. New solves write revision 13.
+Use version 4 for a road naming `bridge_type` and version 3 otherwise.
 Version 2 adds the corner station list and its checksum coverage. Revision 2 settles
 meetings. Revision 3 requires room above the walks of roads with no drive strip.
 Revision 4 preserves the first keeper when roads exchange blocks.
@@ -63,9 +64,16 @@ formation. The grade list still describes only changes between stations.
 Revision 10 distinguishes held clears from placements in the Earthworks formation.
 Revision 11 adds a list of connected sidewalk columns.
 Revision 12 includes the written decks of followers and detached roads with
-a remaining turn in the election. Version 3 carries revisions 11 and 12.
+a remaining turn in the election. Version 3 carries revisions 11 through 13.
+Revision 13 includes bridge proposals and railings at their banks.
+Version 4 requires revision 13. After the version 3 connected walk indices and
+before the checksum, write the digest of the named bridge type followed by
+the digest of the bridge kit, including the installed default kit.
+Compare both digests and the presence of the bridge type with the current road.
+This includes refusals, covered stretches and disabled proposals. The host
+still binds only its own inputs. See the [version 4 fixture](fixtures/v6/road/bridge.md).
 Versions 1 and 2 retain revisions 1 through 10.
-Read earlier revisions for history and drawings. A plan requires revision 12 and
+Read earlier revisions for history and drawings. A plan requires revision 13 and
 treats older revisions as stale. Advance the revision when a solver changes its answer
 for identical inputs. A different wire layout needs a new format version and a fixture.
 
@@ -101,7 +109,7 @@ plan therefore invalidates the answer. A file move with identical bytes changes 
 
 ### Corner stations
 
-In versions 2 and 3, write the station numbers the solver assigned to the corners, in written
+In versions 2 through 4, write the station numbers the solver assigned to the corners, in written
 line order, immediately after the station records. Include the two ends. A removal has
 count zero. Otherwise require 2 to 1,024 entries, at most the station count, starting
 at 0 and ending at the last station. Each number is strictly greater than its predecessor.
@@ -158,7 +166,7 @@ uses `Problem.peersNear` for roads and junctions, `Problem.peersAtEnds` for bare
 continuations and `Problem.peers` for types. The Engine records the questions,
 peer names and member digests. A peer supplies no files.
 
-After the slot list in version 3, write a count and zero-based indices into
+After the slot list in versions 3 and 4, write a count and zero-based indices into
 the column table in strictly increasing order. Include each winning sidewalk
 on a road with drive strips where a checked walk face joins another road.
 Exclude rail-guarded faces and ordinary decorative sidewalks. A path already

@@ -515,7 +515,8 @@ final class MeetingCheck {
     var expected = new LinkedHashSet<Formation.Row>();
     for (var winner : winners.values()) {
       if (road.equals(winner.road()) && !hanging.contains(winner.base())) {
-        expected.add(RoadFiles.pin(winner.base(), winner.top().y(), Math.toIntExact(clear)));
+        long top = winner.top().y() + (guardedBases.contains(winner.base()) ? 1 : 0);
+        expected.add(RoadFiles.pin(winner.base(), top, Math.toIntExact(clear)));
       }
     }
     for (var row : formation.rows()) {
@@ -1167,14 +1168,14 @@ final class MeetingCheck {
 
   /// A railing is an extra layer above a verified winning strip. Do not extend deck ownership to
   /// other blocks above that strip or across a road that opens the side.
-  boolean acceptRail(Position at, Map<Position, Integer> hanging) {
+  boolean acceptRail(Position at, RoadGround.Bases bases) {
     var column = plan(at);
     var winner = winners.get(column);
     if (winner == null
         || !road.equals(winner.road())
         || winner.junction()
         || winner.strip().drive()
-        || !hanging.containsKey(winner.base())) {
+        || !bases.canRail(winner.base())) {
       return false;
     }
     var top = clearanceTop(winner);

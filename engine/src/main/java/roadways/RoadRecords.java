@@ -43,7 +43,7 @@ final class RoadRecords {
     claims();
     CoveredGround.verifyClaims(road.claims, cells, wire);
     slots();
-    if (road.version == 3) {
+    if (road.version >= 3) {
       connectedWalks();
     }
   }

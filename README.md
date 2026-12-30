@@ -278,8 +278,10 @@ pinned runtime. It builds a flat six by five grid with 60 roads and 30
 junctions in a temporary site, then extends the northwest eastbound road
 four blocks west on the same capture. It checks the saved questions and
 answers separately. The SHA-256 checks cover all 240 current payloads by
-member name and every planned cell in order. The revision 12 road details
-include the connected sidewalk list. The junctions record the current
+member name and every planned cell in order. After checking the revision 13
+header and checksum, compare the road details at revision 12 by replacing
+the revision word and recomputing the checksum. Both revisions include
+the connected sidewalk list. The junctions record the current
 digests of their named roads. The plan hashes match the run at 9cd9997f.
 
 | Pass | Payloads | Planned cells |
@@ -506,7 +508,9 @@ outside those limits makes the station hang. A dry dip within the limits can tak
 even for a single station. Consecutive stations with the same reason make one stretch.
 A station between two stretches keeps its pin if it stands.
 
-Write a bridge for low ground or water, or a tunnel for high ground. For example, a
+For low ground or water, set the road's bridge type to review a proposed bridge
+with the deck. See [bridge proposals](docs/types.md#structures-following-and-removal).
+Write a bridge by hand to choose its own span, or a tunnel for high ground. For example, a
 bridge below a road named `river_road` can use this design.
 
 ```ae

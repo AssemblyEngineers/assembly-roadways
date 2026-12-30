@@ -12,6 +12,7 @@ import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.Lowerer;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.read.Read;
+import urban_infrastructure.StructureMembers;
 
 /// Declares a road's full host line and its inputs. A road can name the types it proposes without
 /// requiring a structure library on sites that have no structures.
@@ -107,6 +108,7 @@ final class Road implements Lowerer {
                     .defaultValue("auto")
                     .build()),
         proposal(BRIDGE_TYPE, "Bridge type", "Type to propose over low ground or water."),
+        bridgeKit(),
         proposal(TUNNEL_TYPE, "Tunnel type", "Type and method to propose through high ground."),
         Member.optional(FOLLOWS, Member.Type.ELEMENT)
             .withPresentation(
@@ -127,6 +129,16 @@ final class Road implements Lowerer {
             "solved", "Host solution", "The host line, slots and cells for Urban Infrastructure."),
         solution("formation", "Formation", "The standing deck for Earthworks."),
         solution("detail", "Road solution", "The road's decisions and ground record binding."));
+  }
+
+  /// A bridge trial uses the same default kit as a written bridge.
+  private static Declaration bridgeKit() {
+    return Member.optional(Member.kitFile(new Name("bridge_kit")))
+        .withPresentation(
+            Declarations.facts(STRUCTURES, "Bridge kit", "Blocks for proposed bridge supports.")
+                .appliesWhen(STRUCTURES, "auto")
+                .defaultDataFile(StructureMembers.DEFAULT_KIT)
+                .build());
   }
 
   private static Declaration walkEnds() {

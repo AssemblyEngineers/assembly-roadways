@@ -1032,15 +1032,22 @@ class RoadwaysStudioTest {
   }
 
   @Test
+  void readsVersionFourBridgeInputs() throws Exception {
+    var hex = Files.readString(Path.of("../docs/fixtures/v6/road/bridge.hex"));
+    var data = ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s+", "")));
+    assertEquals(List.of(0, 1), RoadDetail.read(data, "lane").cornerStations());
+  }
+
+  @Test
   void readsVersionThreeCornerStations() throws Exception {
     var bytes = fixtureDetail("v3/road");
     var data = ByteBuffer.wrap(bytes);
-    for (int revision : List.of(10, 11, 12, 13)) {
+    for (int revision : List.of(10, 11, 12, 13, 14)) {
       data.putInt(5, revision);
       var checksum = new CRC32();
       checksum.update(bytes, 0, bytes.length - 4);
       data.putInt(bytes.length - 4, (int) checksum.getValue());
-      if (revision == 11 || revision == 12) {
+      if (revision >= 11 && revision <= 13) {
         assertEquals(List.of(0, 1), RoadDetail.read(data.duplicate(), "lane").cornerStations());
       } else {
         org.junit.jupiter.api.Assertions.assertThrows(

@@ -1155,7 +1155,7 @@ final class RoadHistoryTest {
       var ground = new RoadGround(problem(type), open(), 0, 8);
       ground.survey(deck, job);
 
-      assertEquals(1, ground.hanging(deck).get(blocked));
+      assertEquals(1, ground.bases(deck).hanging().get(blocked));
       assertTrue(ground.slantedCliff(deck, blocked));
       assertFalse(ground.slantedCliff(deck, new Position(14, 1, 65)));
     }
@@ -1165,7 +1165,7 @@ final class RoadHistoryTest {
     var deck = RoadDeck.lay(road, type);
     var ground = new RoadGround(problem(type), open(), 0, 8);
     ground.survey(deck, job);
-    assertEquals(3, ground.hanging(deck).get(blocked));
+    assertEquals(3, ground.bases(deck).hanging().get(blocked));
     assertFalse(ground.slantedCliff(deck, blocked));
   }
 
@@ -1581,7 +1581,7 @@ final class RoadHistoryTest {
                     default -> throw new AssertionError(args[0]);
                   };
               case "bounds" -> bounds;
-              case "protections" -> List.of();
+              case "protections", "incoming" -> List.of();
               case "world" -> view(SnapshotWorld.class, this::world);
               case "setting" ->
                   view(Setting.class, (key, values) -> key.equals("integerOrDefault") ? 4L : false);

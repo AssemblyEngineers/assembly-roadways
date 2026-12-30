@@ -2,15 +2,19 @@ package roadways.authoring;
 
 import earthworks.authoring.NaturalGround;
 import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import org.assemblyengine.authoring.api.Job;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.StopSubject;
+import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
@@ -26,6 +30,7 @@ final class RoadGround {
   private final NaturalGround natural;
   private final Map<Position, Survey> stations = new LinkedHashMap<>();
   private final List<Integer> supports = new ArrayList<>();
+  private BitSet railed = new BitSet();
   private final long maxFill;
   private final long maxCut;
   private long fill;
@@ -70,6 +75,10 @@ final class RoadGround {
   /// A station keeps its original survey across a build, even where the earthwork has filled
   /// beneath it. New stations look through the earlier road's writes to the original ground.
   void survey(@Nullable RoadDeck deck, Job job) {
+    survey(deck, job, problem.element(), new BitSet());
+  }
+
+  void survey(@Nullable RoadDeck deck, Job job, Element captured, BitSet offered) {
     if (deck == null) {
       return;
     }
@@ -88,6 +97,17 @@ final class RoadGround {
       }
       job.progress(i + 1L, points.size());
     }
+    railed = BridgeCover.railStations(problem, captured, problem.element());
+    railed.or(offered);
+    for (int i = railed.nextSetBit(0); i >= 0; i = railed.nextSetBit(i + 1)) {
+      if (support(i) == 3) {
+        railed.clear(i);
+      }
+    }
+  }
+
+  BitSet railed() {
+    return railed;
   }
 
   /// A peer can require a rail at a formerly occupied layer before its own solve. Its written
@@ -108,18 +128,32 @@ final class RoadGround {
     return deck.ownedColumns().stream().filter(column -> support(column.station()) == 0).toList();
   }
 
-  /// The finished check needs the reason for each occupied hanging base.
-  Map<Position, Integer> hanging(@Nullable RoadDeck deck) {
+  /// A standing rail still needs a pin. Only actual hanging bases may rely on a carrier.
+  record Bases(Map<Position, Integer> hanging, Set<Position> standingRails) {
+    boolean hasRailBases() {
+      return !hanging.isEmpty() || !standingRails.isEmpty();
+    }
+
+    boolean canRail(Position at) {
+      return hanging.containsKey(at) || standingRails.contains(at);
+    }
+  }
+
+  /// Keep the reason for each hanging base and the railed standing bases separately.
+  Bases bases(@Nullable RoadDeck deck) {
     var result = new LinkedHashMap<Position, Integer>();
+    var standingRails = new HashSet<Position>();
     if (deck != null) {
       for (var column : deck.ownedColumns()) {
         int support = support(column.station());
         if (support != 0) {
           result.put(column.at(), support);
+        } else if (railed.get(column.station())) {
+          standingRails.add(column.at());
         }
       }
     }
-    return result;
+    return new Bases(result, standingRails);
   }
 
   /// A slanted cross section can reach high ground a few stations before the center reaches it.
@@ -198,7 +232,7 @@ final class RoadGround {
   }
 
   /// Report every maximal run even if another road wins all of its columns.
-  String spans() {
+  String spans(BridgeReview bridges) {
     var summary = new StringBuilder();
     int first = 0;
     while (first < supports.size()) {
@@ -215,7 +249,7 @@ final class RoadGround {
             .append(reason(support))
             .append(" at ")
             .append(label)
-            .append(support == 3 ? ". Needs a tunnel." : ". Needs a bridge.");
+            .append(support == 3 ? ". Needs a tunnel." : bridges.need(first, end));
       }
       first = end;
     }

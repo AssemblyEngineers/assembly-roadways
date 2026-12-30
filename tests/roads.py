@@ -12,11 +12,12 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
 from ae import (ROAD_MEMBERS, ROAD_STORE, ReviewRefused, accept, checked_review, run, solve_stale,
                 solved_payload, validate_offer)
 from capture import planned_cells, repack, save, save_capture
-from fixture import build_snapshot
+from fixture import add, build_snapshot
 from gate_cases import CASES
 from gate_detail import REVISION, Reader
 from gate_diff import Capture, compare, source_capture
@@ -54,7 +55,9 @@ def read_columns(stream, allow_removed=False, revision=REVISION):
         return stream.read(stream.read(1)[0]).decode("ascii")
 
     version = 3 if revision >= 11 else 2
-    if stream.read(5) != b"AERD" + bytes([version]) or word() != revision or token() != "road":
+    header = stream.read(5)
+    if (header != b"AERD" + bytes([version])
+            and not (header == b"AERD\x04" and revision == 13)) or word() != revision or token() != "road":
         raise AssertionError("Expected a meeting detail")
     name = token()
     removed = stream.read(1)
@@ -1366,6 +1369,584 @@ class Roads(unittest.TestCase):
     def accept_street(self, offer):
         accept(self.site, offer, "lane", ROAD_MEMBERS, store=ROAD_STORE, guard=(self.ae, self.inputs))
 
+    def bridge_offer(self, name="lane"):
+        offer = run(self.ae, self.site, "solve", name, "--component", "roadways",
+                    "--solver", "road", *self.inputs)[-1]["result"]
+        self.assertEqual(offer["outcome"], "done", offer)
+        return offer
+
+    def accept_bridge(self, offer, name="lane"):
+        changes = offer["edit"]["documentChanges"]
+        self.assertEqual([change["kind"] for change in changes],
+                         ["solvedFile", "solvedFile", "solvedFile", "solverStore", "designFile", "solveGuard"],
+                         offer["report"]["summary"])
+        accept(self.site, offer, name, ROAD_MEMBERS, store=ROAD_STORE, guard=(self.ae, self.inputs))
+        return (self.site / (name + ".ae")).read_text()
+
+    def test_bridge_over_water_is_solved_after_one_acceptance(self):
+        self.save(terrain.capture("river"))
+        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        self.road([[12, 65, 40], [89, 65, 40]], extra="bridge_type = std_bents")
+        offer = self.bridge_offer()
+        self.assertIn("Proposes bridge lane_bridge_23 at stations 23 to 56", offer["report"]["summary"])
+        design = self.accept_bridge(offer)
+        for member in ("carries = lane", "from_at = [35, 65, 40]", "to_at = [68, 65, 40]",
+                       "type = std_bents", "in_water = yes"):
+            self.assertIn(member, design)
+        self.assertNotIn("max_grade", design)
+        self.assertNotIn("kit =", design)
+        self.assertEqual(self.rails_on(("lane",)),
+                         {(x, 66, z) for x in range(35, 69) for z in (37, 43)})
+        rows = pins(solved_payload(self.site, "lane", "formation"))
+        self.assertEqual({x for x, z, top, _, _ in rows if z == 37 and top == 64},
+                         set(range(12, 36)) | set(range(68, 90)))
+        self.stale(["lane_bridge_23"])
+        self.plan()
+        self.stale([])
+        self.assertEqual((self.site / "lane.ae").read_text(), design)
+
+    def test_bridge_over_a_lower_road_moves_its_piers(self):
+        for line in ([[40, 65, 12], [40, 65, 78]], [[15, 65, 12], [78, 65, 74]]):
+            for solved in (False, True):
+                with self.subTest(line=line, solved=solved):
+                    self.setUp()
+                    self.road(line, name="below")
+                    self.road([[12, 80, 40], [78, 80, 40]], extra="bridge_type = std_piers")
+                    if solved:
+                        self.solve("below")
+                    offer = self.bridge_offer()
+                    summary = offer["report"]["summary"]
+                    self.assertIn("is provisional. It uses only the design of below", summary)
+                    self.assertIn("The bridge's own solve may move the supports", summary)
+                    design = self.accept_bridge(offer)
+                    self.assertIn("crosses = [below]", design)
+                    # The new bridge also changes the lower road's crossing review.
+                    self.stale(["below", "lane_bridge_0"])
+                    cells = planned_cells(self.plan())
+                    lower = {(c["at"][0], c["at"][2]) for c in cells if c["owner"]["element"] == "below"}
+                    piers = {(c["at"][0], c["at"][2]) for c in cells
+                             if c["owner"]["element"] == "lane_bridge_0" and c["at"][1] == 70}
+                    self.assertTrue(lower and piers)
+                    self.assertFalse(lower & piers)
+                    self.assertNotIn((36, 40), piers)
+
+    def test_a_refused_bridge_over_a_peer_reports_the_provisional_check(self):
+        self.road([[45, 65, 12], [45, 65, 78]], name="below")
+        self.road([[12, 80, 40], [78, 80, 40]], extra="bridge_type = fixed")
+        (self.site / "fixed.ae").write_text(
+            "bridge_type fixed { abutments = none supports = [{ part = leg at = 1/2 within = 0 }] }\n")
+        summary = self.solve()
+        self.assertIn("is provisional. It uses only the design of below", summary)
+        self.assertIn("The bridge's own solve may move the supports", summary)
+        self.assertIn("cannot stand at stations 0 to 66", summary)
+        self.assertNotIn("Proposes bridge", summary)
+
+    def test_bridge_on_a_path_writes_the_actual_grade(self):
+        self.road([[12, 75, 40], [42, 85, 40]], 3, "std_path", extra="bridge_type = std_piers")
+        design = self.accept_bridge(self.bridge_offer())
+        self.assertIn("max_grade = 1/3", design)
+        self.stale(["lane_bridge_0"])
+        self.plan()
+
+    def test_bridge_names_are_free_and_repeatable_before_acceptance(self):
+        library = "urban_infrastructure:kits/plain_stone.aekit"
+        self.road([[12, 80, 40], [78, 80, 40]], extra=f'bridge_type = std_piers bridge_kit = "{library}"')
+        (self.site / "other.ae").write_text("road_type lane_bridge_0 { strips = "
+                                          "[{ name = run use = drive paint = asphalt }] }\n")
+        original = (self.site / "lane.ae").read_text()
+        first = self.bridge_offer()
+        second = self.bridge_offer()
+        self.assertEqual(first["report"]["summary"], second["report"]["summary"])
+        self.assertIn("Proposes bridge lane_bridge_0_2", first["report"]["summary"])
+        self.assertEqual((self.site / "lane.ae").read_text(), original)
+        design = self.accept_bridge(second)
+        self.assertIn("bridge lane_bridge_0_2 {", design)
+        self.assertIn(f'kit = "{library}"', design.split("bridge lane_bridge_0_2")[1])
+        self.stale(["lane_bridge_0_2"])
+        self.plan()
+        self.stale([])
+
+    def test_bridge_proposal_uses_the_site_kit_through_the_plan(self):
+        self.bents_kit()
+        self.road([[12, 80, 40], [78, 80, 40]],
+                  extra='bridge_type = std_bents bridge_kit = "kits/bents.aekit"')
+        design = self.accept_bridge(self.bridge_offer())
+        self.assertIn('kit = "kits/bents.aekit"', design.split("bridge lane_bridge_0")[1])
+        self.stale(["lane_bridge_0"])
+        cells = planned_cells(self.plan())
+        self.assertIn("minecraft:bricks", {cell["to"]["block"] for cell in cells
+                                          if cell["owner"]["element"] == "lane_bridge_0"})
+        self.stale([])
+
+    def test_bridge_kit_reference_changes_even_with_identical_bytes(self):
+        library = "urban_infrastructure:kits/plain_stone.aekit"
+        line = [[12, 80, 40], [78, 80, 40]]
+        self.road(line, extra=f'bridge_type = std_bents bridge_kit = "{library}"')
+        first = self.bridge_offer()
+        self.assertIn("Proposes bridge lane_bridge_0", first["report"]["summary"])
+        copy = self.site / "data/kits/copy.aekit"
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_bytes(next(self.site.glob(".ae/libraries/*/data/kits/plain_stone.aekit")).read_bytes())
+        self.road(line, extra='bridge_type = std_bents bridge_kit = "kits/copy.aekit"')
+        with self.assertRaises(ReviewRefused):
+            checked_review(self.ae, self.site, self.inputs, [first])
+        design = self.accept_bridge(self.bridge_offer())
+        self.assertIn('kit = "kits/copy.aekit"', design.split("bridge lane_bridge_0")[1])
+        self.stale(["lane_bridge_0"])
+        self.plan()
+        self.stale([])
+        changed = design.replace('bridge_kit = "kits/copy.aekit"', f'bridge_kit = "{library}"')
+        (self.site / "lane.ae").write_text(changed)
+        self.stale(["lane", "lane_bridge_0"])
+        self.assertEqual((self.site / "lane.ae").read_text(), changed)
+        self.plan()
+        self.stale([])
+
+    def test_bridge_kit_missing_a_role_refuses_the_trial_and_a_repair_is_guarded(self):
+        self.road([[12, 80, 40], [78, 80, 40]],
+                  extra='bridge_type = std_bents bridge_kit = "kits/bents.aekit"')
+        self.bents_kit()
+        kit = self.site / "data/kits/bents.aekit"
+        kit.write_text(kit.read_text().replace("leg =", "post =").replace("l = leg", "l = post"))
+        self.assertIn("the kit bents has no role leg", self.solve())
+        self.stale([])
+        default = next(self.site.glob(".ae/libraries/*/data/kits/plain_stone.aekit"))
+        kit.write_bytes(default.read_bytes())
+        review = solve_stale(self.ae, self.site, self.inputs, ("lane_bridge_0",))
+        self.assertEqual(list(review), ["lane"])
+        self.assertIn("Proposes bridge lane_bridge_0", review["lane"]["report"]["summary"])
+        kit.write_bytes(default.read_bytes() + b"\n")
+        with self.assertRaises(ReviewRefused):
+            review.check()
+        kit.write_bytes(default.read_bytes())
+        self.stale(["lane"], ("lane_bridge_0",))
+        detail = self.payloads("lane")[0]
+        self.assertEqual(detail[:9], b"AERD\x04\x00\x00\x00\x0d")
+        self.assertEqual(detail[-36:-4].hex(), sha(default))
+        self.stale(["lane_bridge_0"])
+        self.plan()
+        kit.write_bytes(default.read_bytes() + b"\n")
+        self.stale(["lane", "lane_bridge_0"])
+        self.stale([])
+
+    def install_changed_bridge_kit(self, change):
+        """Install fresh component copies with only the Infrastructure kit changed."""
+        folder = self.site
+        lock = json.loads((self.site / "ae.lock").read_bytes())
+        jars = {name: self.site / ".ae/components" / (digest[7:] + ".jar")
+                for name, digest in lock["components"].items()}
+        changed = folder / "urban-infrastructure.jar"
+        member = "META-INF/assembly/library/data/kits/plain_stone.aekit"
+        with ZipFile(jars["urban_infrastructure"]) as original, ZipFile(changed, "w") as copy:
+            kit = original.read(member)
+            replacement = change(kit)
+            self.assertNotEqual(kit, replacement)
+            for entry in original.infolist():
+                copy.writestr(entry, replacement if entry.filename == member else original.read(entry))
+        jars["urban_infrastructure"] = changed
+        site = folder / "changed"
+        site.mkdir()
+        shutil.copyfile(self.site / "site.ae", site / "site.ae")
+        self.assertEqual(add(self.ae, site, jars.values())["event"], "finished")
+        self.site = site
+        self.registry, self.snapshot = save_capture(site, terrain.registry(), terrain.capture("level"))
+        return kit
+
+    def test_bridge_uses_the_installed_default_even_after_a_library_change(self):
+        self.install_changed_bridge_kit(lambda kit: kit + b"\n")
+        self.road([[12, 80, 40], [78, 80, 40]], extra="bridge_type = std_bents")
+        design = self.accept_bridge(self.bridge_offer())
+        self.assertIn("bridge lane_bridge_0", design)
+        self.assertNotIn("kit =", design)
+        self.stale(["lane_bridge_0"])
+        self.plan()
+
+    def test_explicit_bridge_kit_cannot_be_substituted_by_a_changed_default(self):
+        kit = self.install_changed_bridge_kit(
+            lambda data: data.replace(b"leg =", b"removed_leg =").replace(b"l = leg", b"l = removed_leg"))
+        trial = self.site / "data/kits/trial.aekit"
+        trial.parent.mkdir(parents=True, exist_ok=True)
+        trial.write_bytes(kit)
+        self.road([[12, 80, 40], [78, 80, 40]], extra="bridge_type = std_bents")
+        self.assertIn("has no role leg", self.solve())
+        self.road([[12, 80, 40], [78, 80, 40]],
+                  extra='bridge_type = std_bents bridge_kit = "kits/trial.aekit"')
+        design = self.accept_bridge(self.bridge_offer())
+        self.assertIn('kit = "kits/trial.aekit"', design.split("bridge lane_bridge_0")[1])
+        self.stale(["lane_bridge_0"])
+        self.plan()
+        self.stale([])
+
+    def test_default_bridge_kit_change_preserves_an_ordinary_road(self):
+        self.road([[20, 65, 20], [35, 65, 20]])
+        self.road([[20, 80, 40], [35, 80, 40]], name="second", extra="bridge_type = std_bents")
+        self.stale(["lane", "second"], ("second_bridge_0",))
+        self.stale(["second_bridge_0"])
+        self.stale([])
+        original = self.site
+        self.install_changed_bridge_kit(lambda kit: kit + b"\n")
+        for name in ("lane", "second"):
+            shutil.copyfile(original / (name + ".ae"), self.site / (name + ".ae"))
+        shutil.copytree(original / "data", self.site / "data")
+        self.stale(["second", "second_bridge_0"])
+        self.stale([])
+
+    def test_bridge_end_places_must_resolve_to_the_trial_stations(self):
+        (self.site / "fixed.ae").write_text(
+            "bridge_type fixed { abutments = none supports = [{ part = leg every = 8 }] }\n")
+        self.road([[32, 80, 12], [52, 80, 12], [52, 80, 52], [12, 80, 52],
+                   [12, 80, 12], [32, 80, 12]], radius=[7, 7, 7, 7], extra="bridge_type = fixed")
+        summary = self.solve()
+        self.assertIn("stations 0 to 160", summary)
+        self.assertIn("end places resolve to stations 0 and 0", summary)
+        self.assertNotIn("Proposes bridge", summary)
+        self.stale([])
+
+    def test_only_the_unambiguous_bridge_joins_the_guarded_review(self):
+        self.save(terrain.capture("river"))
+        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        self.road([[35, 65, 12], [35, 65, 52], [80, 65, 52], [80, 65, 32], [35, 65, 32]],
+                  radius=[6, 6, 6], extra="bridge_type = std_bents")
+        offer = self.bridge_offer()
+        summary = offer["report"]["summary"]
+        self.assertIn("Proposes bridge lane_bridge_36 at stations 36 to 73", summary)
+        self.assertIn("end places resolve to stations 117 and 20", summary)
+        design = self.accept_bridge(offer)
+        self.assertIn("bridge lane_bridge_36", design)
+        self.assertNotIn("bridge lane_bridge_117", design)
+        self.stale(["lane_bridge_36"])
+        self.stale([])
+
+    def test_bridge_type_changes_make_a_refusal_and_a_placement_stale(self):
+        self.road([[12, 80, 40], [78, 80, 40]], extra="bridge_type = fixed")
+        type_file = self.site / "fixed.ae"
+        type_file.write_text("bridge_type fixed { supports = [{ part = leg at = 1/2 within = 0 }] }\n")
+        guard = self.site / "pier.ae"
+        guard.write_text("protection pier { box = { min = [45,65,40] max = [45,80,40] } allows = [lane] }\n")
+        self.assertIn("protected box", self.solve())
+        self.stale([])
+        type_file.write_text(type_file.read_text().replace("1/2", "1/3"))
+        self.assertIn("Proposes bridge", self.stale(["lane"], ("lane_bridge_0",))["lane"])
+        self.stale(["lane_bridge_0"])
+        self.plan()
+        design = (self.site / "lane.ae").read_text()
+        type_file.write_text(type_file.read_text().replace("1/3", "2/3"))
+        self.assertIn("Covered by an existing bridge", self.stale(["lane", "lane_bridge_0"])["lane"])
+        self.assertEqual((self.site / "lane.ae").read_text(), design)
+        self.plan()
+
+    def test_bridge_cover_guards_the_deck_offer_across_design_files(self):
+        self.road([[12, 80, 40], [78, 80, 40]], extra="bridge_type = std_piers")
+        self.bents_kit()
+        design = self.site / "engines.ae"
+        offer = self.bridge_offer()
+        self.assertIn("Proposes bridge lane_bridge_0", offer["report"]["summary"])
+        checked_review(self.ae, self.site, self.inputs, [offer])
+        design.write_text('bridge custom { carries = lane from_at = [12,80,40] to_at = [78,80,40] '
+                          'type = std_bents kit = "kits/bents.aekit" }\n')
+        with self.assertRaises(ReviewRefused):
+            checked_review(self.ae, self.site, self.inputs, [offer])
+        covered = self.solve()
+        self.assertNotIn("Proposes bridge", covered)
+        self.assertNotIn("Needs a bridge", covered)
+        self.assertIn("Covered by an existing bridge", covered)
+        self.assertNotIn("bridge custom", (self.site / "lane.ae").read_text())
+        design.unlink()
+        deleted = self.stale(["lane"], ("lane_bridge_0",))["lane"]
+        self.assertIn("Proposes bridge lane_bridge_0", deleted)
+        self.assertIn("Covered by an existing bridge", self.solve())
+        self.stale(["lane_bridge_0"])
+        self.plan()
+        for file in (self.site / "data/solved").glob("lane_bridge_0.*"):
+            file.unlink()
+        self.road([[12, 80, 40], [78, 80, 40]], extra="structures = none bridge_type = std_piers")
+        self.assertNotIn("Proposes bridge", self.solve())
+        self.assertIn("Needs a bridge", self.solve())
+
+    def test_invalid_carried_members_cannot_hide_the_need_for_a_bridge(self):
+        self.road([[12, 80, 40], [78, 80, 40]], extra="bridge_type = std_piers")
+        self.bents_kit()
+        design = self.site / "arch.ae"
+        text = 'bridge arch { carries = lane type = std_bents kit = "kits/bents.aekit" }\n'
+        design.write_text(text)
+        offer = self.bridge_offer()
+        self.assertIn("Covered by an existing bridge", offer["report"]["summary"])
+        for member in ("path = [[12,80,40],[78,80,40]]", "radius = []"):
+            with self.subTest(member=member):
+                design.write_text(text.replace("carries", member + " carries"))
+                with self.assertRaises(ReviewRefused):
+                    checked_review(self.ae, self.site, self.inputs, [offer])
+                summary = self.bridge_offer()["report"]["summary"]
+                self.assertIn("Check bridge arch", summary)
+                self.assertIn("Needs a bridge", summary)
+                self.assertIn("Proposes bridge lane_bridge_0", summary)
+
+    def test_new_bridge_sees_a_protection_that_allows_the_road(self):
+        (self.site / "fixed.ae").write_text(
+            "bridge_type fixed { supports = [{ part = leg at = 1/2 within = 0 long = 1 wide = 1 "
+            "footing = footing }] }\n")
+        self.road([[12, 80, 40], [78, 80, 40]], extra="bridge_type = fixed")
+        guard = self.site / "pier.ae"
+        guard.write_text("protection pier { box = { min = [45,65,40] max = [45,80,40] } allows = [lane] }\n")
+        summary = self.solve()
+        self.assertIn("At station 33, a support would enter a protected box", summary)
+        self.assertNotIn("bridge lane_bridge", (self.site / "lane.ae").read_text())
+        guard.write_text(guard.read_text().replace("45,", "47,"))
+        offer = solve_stale(self.ae, self.site, self.inputs, ("lane_bridge_0",))
+        self.assertEqual(list(offer), ["lane"])
+        self.assertIn("Proposes bridge lane_bridge_0", offer["lane"]["report"]["summary"])
+        guard.write_text(guard.read_text().replace("47,", "45,"))
+        with self.assertRaises(ReviewRefused):
+            offer.check()
+        guard.unlink()
+        self.stale(["lane"], ("lane_bridge_0",))
+        self.stale(["lane_bridge_0"])
+        cells = planned_cells(self.plan())
+        self.assertTrue(any(c["at"] == [45, 70, 40] and c["owner"]["element"] == "lane_bridge_0"
+                            for c in cells))
+
+        # Check the accepted bridge independently against the same road-only allowance.
+        guard.write_text("protection pier { box = { min = [45,65,40] max = [45,79,40] } allows = [lane] }\n")
+        result = run(self.ae, self.site, "solve", "lane_bridge_0", "--component", "urban_infrastructure",
+                     "--solver", "bridge", *self.inputs, expect=1)[-1]["result"]
+        self.assertEqual(result["outcome"], "stopped")
+        self.assertIn("station 33", result["report"]["summary"])
+        self.assertIn("protect", result["report"]["summary"])
+
+    def test_a_surrendered_hanging_run_needs_no_bridge_of_its_own(self):
+        line = [[12, 72, 20], [30, 72, 20]]
+        self.road(line, name="west", extra="bridge_type = std_piers")
+        self.road(line, name="east")
+        summary = self.solve("west")
+        self.assertIn("This road holds no columns here", summary)
+        self.assertNotIn("Needs a bridge", summary)
+        self.assertNotIn("Proposes bridge", summary)
+        self.assertTrue(all(row[3] == "east" for _, row in columns(self.payloads("west")[0])))
+        self.assertIn("Needs a bridge", self.solve("east"))
+
+    def test_bridge_crossing_advice_in_both_directions(self):
+        self.road([[12, 80, 40], [78, 80, 40]], name="upper")
+        bridge = self.site / "arch.ae"
+        self.bents_kit()
+        text = 'bridge arch { carries = upper from = 12 to = 56 type = std_bents kit = "kits/bents.aekit" }\n'
+        bridge.write_text(text)
+        for line in ([[40, 65, 12], [40, 65, 78]], [[15, 65, 12], [78, 65, 74]]):
+            with self.subTest(line=line):
+                self.road(line, name="lower")
+                for road in ("upper", "lower"):
+                    self.assertIn("Add lower to crosses of bridge arch.", self.solve(road))
+                self.assertEqual(bridge.read_text(), text)
+                bridge.write_text(text.replace("to = 56", "to = 56 crosses = [lower]"))
+                for road in ("upper", "lower"):
+                    self.assertNotIn("Add lower", self.solve(road))
+                bridge.write_text(text)
+
+    def freeway_ramp_viaduct(self, extra="", below_end=52):
+        """A ramp takes the freeway shoulder, then bends away. Only the street passes below."""
+        self.road([[12, 80, 40], [84, 80, 40]], 13, "std_freeway", name="freeway",
+                  extra=extra)
+        self.road([[12, 80, 46], [32, 80, 46], [76, 80, 70]], 7, "std_ramp",
+                  radius=[16], name="ramp", extra=extra)
+        self.road([[62, 65, 12], [62, 65, below_end]], name="below")
+
+    def test_unreadable_neighbor_leaves_the_road_and_allows_a_handwritten_bridge(self):
+        self.check_handwritten_ramp(52, "beside = [freeway_bridge_0]")
+
+    def test_unreadable_neighbor_also_names_the_road_under_the_ramp(self):
+        self.check_handwritten_ramp(78, "crosses = [below] beside = [freeway_bridge_0]")
+
+    def check_handwritten_ramp(self, below_end, members):
+        self.freeway_ramp_viaduct("bridge_type = std_piers", below_end=below_end)
+        first = self.accept_bridge(self.bridge_offer("freeway"), "freeway")
+        self.assertIn("crosses = [below]", first)
+        summary = self.solve("ramp")
+        self.assertIn("Cannot check supports for bridge std_piers at stations 0 to 88", summary)
+        self.assertIn("freeway_bridge_0 is not named by this road", summary)
+        self.assertIn(f"bridge by hand with {members} and solve the bridge", summary)
+        self.assertNotIn("Proposes bridge", summary)
+
+        bridge = self.site / "span.ae"
+        written = ("bridge ramp_arch { carries = ramp type = std_piers "
+                   f"from = 0 to = 88 {members} }}\n")
+        bridge.write_text(written)
+        review = solve_stale(self.ae, self.site, self.inputs)
+        self.assertIn("ramp_arch", review)
+        accept_review(self.site, review)
+        self.stale([])
+        cells = planned_cells(self.plan())
+        for name in ("freeway_bridge_0", "ramp_arch"):
+            self.assertTrue(any(cell["owner"]["element"] == name for cell in cells))
+        self.assertEqual(bridge.read_text(), written)
+        self.assertEqual((self.site / "freeway.ae").read_text(), first)
+
+    def test_viaduct_waits_for_an_adjoining_bank_in_either_direction(self):
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                self.setUp()
+                capture = self.capture()
+                capture["chunks"] = [
+                    terrain.chunk(*chunk["chunk"], lambda x, z: (64 if x == 40 and z >= 24 else 55, None))
+                    for chunk in capture["chunks"]]
+                self.save(capture)
+                self.road([[12, 65, 20], [40, 65, 20]], name="lane", extra="bridge_type = std_piers")
+                line = [[40, 65, 27], [72, 65, 27]]
+                self.road(line[::-1] if reverse else line, name="main", kind="std_ramp",
+                          extra="bridge_type = std_piers")
+                self.assertIn("Write the adjoining bridge on main first", self.solve("lane"))
+                main = self.accept_bridge(self.bridge_offer("main"), "main")
+                self.assertNotIn("beside", main)
+                message = self.solve("lane")
+                self.assertIn("Cannot check supports for bridge std_piers", message)
+                self.assertIn("bridge by hand with beside = [main_bridge_0]", message)
+                self.assertNotIn("Proposes bridge", message)
+                self.assertNotIn("bridge lane_bridge", (self.site / "lane.ae").read_text())
+
+    def test_viaduct_equal_rank_needs_a_design_order(self):
+        self.road([[12, 80, 40], [60, 80, 40]], name="west", extra="bridge_type = std_piers")
+        self.road([[20, 80, 47], [76, 80, 47]], name="east", extra="bridge_type = std_piers")
+        for name in ("east", "west"):
+            message = self.solve(name)
+            self.assertIn("Set the road ranks or write the bridges and beside by hand", message)
+            self.assertNotIn("Proposes bridge", message)
+        spans = self.site / "spans.ae"
+        written = "bridge manual { carries = west type = std_piers }\n"
+        spans.write_text(written)
+        message = self.solve("east")
+        self.assertIn("The bridge order with west is unclear", message)
+        self.assertEqual(spans.read_text(), written)
+
+    def test_viaduct_named_bridges_follow_only_the_shared_stretch(self):
+        self.road([[12, 80, 40], [84, 80, 40]], name="west", kind="std_ramp")
+        self.road([[40, 80, 45], [76, 80, 45]], name="east", extra="bridge_type = std_piers")
+        self.road([[12, 80, 70], [84, 80, 70]], name="remote")
+        spans = self.site / "spans.ae"
+        earlier = (
+            "bridge zeta { carries = west type = std_piers from = 27 to = 44 }\n"
+            "bridge other { carries = remote type = std_piers }\n"
+            "bridge outside { carries = west type = std_piers from = 0 to = 20 }\n"
+            "bridge alpha { carries = west type = std_piers from = 45 to = 70 }\n")
+        spans.write_text(earlier)
+        offer = self.bridge_offer("east")
+        spans.write_text(earlier.replace("zeta", "renamed"))
+        with self.assertRaises(ReviewRefused):
+            checked_review(self.ae, self.site, self.inputs, [offer])
+        spans.write_text(earlier.replace("other", "distant"))
+        message = offer["report"]["summary"]
+        self.assertIn("Cannot check supports for bridge std_piers", message)
+        self.assertIn("bridge by hand with beside = [alpha, zeta]", message)
+        self.assertNotIn("crosses", message)
+        self.assertNotIn("Proposes bridge", message)
+        accept(self.site, offer, "east", ROAD_MEMBERS, store=ROAD_STORE, guard=(self.ae, self.inputs))
+        self.assertNotIn("bridge east_bridge", (self.site / "east.ae").read_text())
+        self.assertEqual(spans.read_text(), earlier.replace("other", "distant"))
+
+    def split_viaduct(self, bank=64):
+        capture = self.capture()
+        for index, chunk in enumerate(capture["chunks"]):
+            cx, cz = chunk["chunk"]
+            if cz == 1:
+                capture["chunks"][index] = terrain.chunk(
+                    cx, cz, lambda x, z: (64 if x == 25 else bank if 25 < x < 40 else 55, None))
+        self.save(capture)
+        (self.site / "fixed.ae").write_text(
+            "bridge_type fixed { abutments = none supports = [{ part = leg every = 8 }] }\n")
+
+    def test_viaduct_unknown_builder_blocks_only_the_touching_span(self):
+        self.split_viaduct(bank=69)
+        self.road([[12, 65, 20], [25, 65, 20]], name="west")
+        (self.site / "arch.ae").write_text("bridge arch { carries = west type = fixed }\n")
+        self.stale(["west", "arch"])
+        self.build(self.plan())
+        # The written road has moved. Its previous supports are still in the built index.
+        self.road([[12, 65, 40], [25, 65, 40]], name="west")
+        self.road([[12, 70, 20], [52, 70, 20]], extra="bridge_type = fixed")
+        offer = self.bridge_offer()
+        summary = offer["report"]["summary"]
+        self.assertIn("Cannot check supports for bridge fixed at stations 0 to 13", summary)
+        self.assertIn("west built a block at (12, 65, 17)", summary)
+        self.assertIn("Proposes bridge lane_bridge_27 at stations 27 to 40", summary)
+        self.assertEqual(summary.count("Proposes bridge"), 1)
+        design = self.accept_bridge(offer)
+        self.assertIn("bridge lane_bridge_27", design)
+        self.assertNotIn("bridge lane_bridge_0", design)
+
+    def test_viaduct_invalid_neighbor_blocks_only_the_touching_span(self):
+        self.split_viaduct()
+        self.road([[12, 65, 20], [52, 65, 20]], extra="bridge_type = fixed")
+        self.road([[12, 65, 27], [22, 65, 27]], name="west")
+        arch = self.site / "arch.ae"
+        text = "bridge arch { carries = west type = fixed radius = [] }\n"
+        arch.write_text(text)
+        offer = self.bridge_offer()
+        summary = offer["report"]["summary"]
+        self.assertIn("Cannot propose a bridge at stations 0 to 13. Check neighboring bridge arch", summary)
+        self.assertIn("Proposes bridge lane_bridge_27 at stations 27 to 40", summary)
+        self.assertEqual(summary.count("Proposes bridge"), 1)
+        arch.write_text(text.replace("radius = []", ""))
+        with self.assertRaises(ReviewRefused):
+            checked_review(self.ae, self.site, self.inputs, [offer])
+        arch.write_text(text)
+        design = self.accept_bridge(offer)
+        self.assertIn("bridge lane_bridge_27", design)
+        self.assertNotIn("bridge lane_bridge_0", design)
+        self.assertNotIn("beside", design)
+        self.assertEqual(arch.read_text(), text)
+
+    def test_viaduct_crossing_a_carried_road_names_only_the_road(self):
+        self.road([[40, 71, 12], [40, 71, 78]], name="lower")
+        self.road([[12, 82, 40], [78, 82, 40]], name="upper", extra="bridge_type = std_piers")
+        (self.site / "arch.ae").write_text("bridge arch { carries = lower type = std_piers }\n")
+        design = self.accept_bridge(self.bridge_offer("upper"), "upper")
+        self.assertIn("crosses = [lower]", design)
+        self.assertNotIn("beside", design)
+
+    def test_plain_road_uses_the_site_registry_without_structure_choices(self):
+        registry = terrain.registry()
+        del registry["blocks"]["minecraft:glowstone"]
+        self.registry = save(self.site / ".ae/registry", registry)
+        self.road([[12, 65, 40], [78, 65, 40]])
+        event = run(self.ae, self.site, "solve", "lane", "--component", "roadways",
+                    "--solver", "road", *self.inputs, expect=1)[-1]
+        self.assertIsNone(event["result"])
+        self.assertEqual(event["event"], "refused")
+        self.assertEqual({(f["code"], f["cause"], f["name"]) for f in event["findings"]},
+                         {("AE2601", "unlisted_block", "minecraft:glowstone"),
+                          ("AE2344", "unreadable_kit", "urban_infrastructure:kits/plain_stone.aekit")})
+
+    def test_bridge_review_tracks_each_site_declaration(self):
+        site = self.site / "site.ae"
+        full = site.read_text()
+        reduced = full.replace('"urban_infrastructure", ', '')
+        for declaration, other in ((reduced, full), (full, reduced)):
+            with self.subTest(uses=declaration):
+                self.setUp()
+                site = self.site / "site.ae"
+                site.write_text(declaration)
+                self.road([[12, 80, 40], [78, 80, 40]], extra="bridge_type = std_piers")
+                before = (self.site / "lane.ae").read_bytes()
+                if declaration == reduced:
+                    event = run(self.ae, self.site, "solve", "lane", "--component", "roadways",
+                                "--solver", "road", *self.inputs, expect=1)[-1]
+                    self.assertEqual(event["result"]["outcome"], "failed")
+                    self.assertIn("uses does not list urban_infrastructure", event["result"]["report"]["summary"])
+                    self.assertEqual((self.site / "lane.ae").read_bytes(), before)
+                    self.assertFalse((self.site / "data/solved/lane.detail").exists())
+                    site.write_text(full)
+                else:
+                    offer = self.bridge_offer()
+                    self.assertIn("Proposes bridge lane_bridge_0", offer["report"]["summary"])
+                    site.write_text(other)
+                    with self.assertRaises(ReviewRefused):
+                        self.accept_bridge(offer)
+                    self.assertEqual((self.site / "lane.ae").read_bytes(), before)
+                    self.assertFalse((self.site / "data/solved/lane.detail").exists())
+                    site.write_text(full)
+                design = self.accept_bridge(self.bridge_offer())
+                self.assertIn("bridge lane_bridge_0", design)
+                self.stale(["lane_bridge_0"])
+                self.plan()
+                self.stale([])
+
     def test_handwritten_bridge(self):
         self.cross_river(7, "std_lane", 66)
 
@@ -1487,7 +2068,7 @@ section deck_5 {
         self.road([[20, 52, 40], [80, 52, 40]])
         self.trench_bridge()
         reports = self.stale(["lane", "span"])
-        self.assertIn("over low ground at stations 16 to 47. Needs a bridge.", reports["lane"])
+        self.assertIn("over low ground at stations 16 to 47. Covered by an existing bridge.", reports["lane"])
         self.assertEqual(read(self.capture(), (25, 53, 40))["block"], "minecraft:stone")
         # The five travel columns run between the two rails. Only the first block
         # above each column in high ground should be reported, including the corners.
@@ -3163,7 +3744,7 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         self.road([[14, 64, 50], [50, 66, 50], [80, 66, 71]], radius=[20])
         self.assertIn("Steepest climb 2/37", self.solve())
         detail = solved_payload(self.site, "lane", "detail")
-        self.assertEqual(detail[:9], b"AERD\x03\x00\x00\x00\x0c")
+        self.assertEqual(detail[:9], b"AERD\x03\x00\x00\x00\x0d")
         # The lane header has no followed plan. Its 88 stations each take 18 bytes.
         self.assertEqual(detail[237:241], (88).to_bytes(4))
         start = 241 + 88 * 18
@@ -3932,6 +4513,92 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
     def follow_route(self, name, points):
         (self.site / (name + ".ae")).write_text(
             f"route {name} {{ through = {points} type = std_lane width = 7 choice = follow_ground }}\n")
+
+    def following_bridge(self):
+        self.save(terrain.capture("river"))
+        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        line = [[12, 65, 40], [89, 65, 40]]
+        self.follow_route("valley", line)
+        self.stale(["valley"])
+        self.road(line, extra="follows = valley bridge_type = std_bents")
+        return self.accept_bridge(self.bridge_offer())
+
+    def test_following_bridge_moves_with_the_route(self):
+        design = self.following_bridge()
+        self.assertIn("from = 23", design)
+        self.assertIn("to = 56", design)
+        self.assertNotIn("from_at", design)
+        self.assertNotIn("to_at", design)
+        self.stale(["lane_bridge_23"])
+        self.plan(["valley"])
+        self.follow_route("valley", [[12, 65, 60], [89, 65, 60]])
+        first = self.stale(["valley", "lane", "lane_bridge_23"])
+        self.assertNotIn("Proposes bridge", first["lane"])
+        self.assertNotIn("Needs a bridge", first["lane"])
+        self.stale([])
+        self.plan(["valley"])
+        self.follow_route("valley", [[12, 65, 60], [75, 65, 60]])
+        shorter = self.stale(["valley", "lane", "lane_bridge_23"])
+        self.assertIn("Covered by an existing bridge", shorter["lane"])
+        self.assertNotIn("Write from =", shorter["lane"])
+        self.assertNotIn("Proposes bridge", shorter["lane"])
+        self.stale([])
+        self.plan(["valley"])
+
+    def test_following_bridge_recommends_both_stations_when_the_start_moves(self):
+        design = self.following_bridge()
+        road, name, body = design.partition("bridge lane_bridge_23")
+        bridge = name + body
+        (self.site / "lane.ae").write_text(road)
+        path = self.site / "arch.ae"
+        path.write_text(bridge)
+        for start, first, last in ((8, 27, 60), (20, 15, 48)):
+            with self.subTest(start=start):
+                summary = self.preview_following_move([[start, 65, 40], [89, 65, 40]])
+                self.assertIn(f"Write from = {first} to = {last} on bridge lane_bridge_23", summary)
+                self.assertIn("Needs a bridge", summary)
+                self.assertNotIn("Proposes bridge", summary)
+                self.assertEqual(path.read_text(), bridge)
+
+    def preview_following_move(self, line):
+        # An invalid old bridge can stop a stale review. Solve the plan and preview the road directly.
+        self.follow_route("valley", line)
+        event = run(self.ae, self.site, "solve", "valley", "--component", "roadways",
+                    "--solver", "route", *self.inputs)[-1]
+        accept(self.site, event["result"], "valley", "solved", store=("roadways", ()), guard=(self.ae, self.inputs))
+        return self.bridge_offer()["report"]["summary"]
+
+    def test_following_bridge_replaces_places_too_far_from_the_new_line(self):
+        design = self.following_bridge()
+        old = design.replace("from = 23", "from_at = [35, 65, 40]").replace("to = 56", "to_at = [68, 65, 40]")
+        (self.site / "lane.ae").write_text(old)
+        summary = self.preview_following_move([[12, 65, 60], [89, 65, 60]])
+        self.assertIn("20 blocks", summary)
+        self.assertIn("Remove from_at and to_at. Write from = 23 to = 56 on bridge lane_bridge_23", summary)
+        self.assertNotIn("Proposes bridge", summary)
+        self.assertEqual((self.site / "lane.ae").read_text(), old)
+
+    def test_following_bridge_replaces_only_its_written_place_end(self):
+        design = self.following_bridge()
+        path = self.site / "lane.ae"
+        for member, place in (("from = 23", "from_at = [35, 65, 40]"),
+                              ("to = 56", "to_at = [68, 65, 40]")):
+            with self.subTest(place=place):
+                old = design.replace(member, place)
+                path.write_text(old)
+                summary = self.preview_following_move([[12, 65, 60], [89, 65, 60]])
+                self.assertIn("20 blocks", summary)
+                self.assertIn(f"Remove {place.split()[0]}. Write from = 23 to = 56 on bridge lane_bridge_23",
+                              summary)
+                self.assertNotIn("Proposes bridge", summary)
+                self.assertEqual(path.read_text(), old)
+
+    def test_shortening_a_following_road_past_its_bridge_end(self):
+        design = self.following_bridge()
+        (self.site / "lane.ae").write_text(design.replace("bridge_type = std_bents", ""))
+        summary = self.preview_following_move([[20, 65, 40], [69, 65, 40]])
+        self.assertIn("Write from = 15 to = 48 on bridge lane_bridge_23", summary)
+        self.assertNotIn("Proposes bridge", summary)
 
     def test_follower_moves_in_a_guarded_review_and_detaches(self):
         self.follow_route("valley", [[12, 65, 20], [42, 65, 20]])
