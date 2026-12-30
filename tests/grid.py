@@ -189,6 +189,7 @@ class Grid(unittest.TestCase):
                     if z + offset >= 11:
                         self.assertIn(built.at((x, height, z + offset))["block"], LANES)
 
+    @separate_processes
     def test_level(self):
         self.check_grid("grid", 65)
 

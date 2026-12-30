@@ -1270,8 +1270,8 @@ installed module path, Serial GC and a default heap limit of 256 MiB. Set
 `AE_PLAN_MAX_HEAP` to override that limit. Separate plan processes retain the
 installed launcher's 6 GiB default and the same override. The host uses
 `-XX:TieredStopAtLevel=4` for standard compilation over its lifetime.
-The rolling grid uses the normal launcher and a separate receipt helper even
-in warm runs to give its large plan more heap space. Other cases on the same
+The level and rolling grids use the normal launcher and a separate receipt helper even
+in warm runs to give their large plans more heap space. Other cases on the same
 worker can still reuse its host.
 Each solve starts a separate solver process that inherits tier 1 through
 `JDK_JAVA_OPTIONS`. The fixture closes its hosts at exit. A lost
