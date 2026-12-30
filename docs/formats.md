@@ -149,8 +149,9 @@ The winner follows from members and types, independent of the kit or the store. 
 lost column keeps the road's own station, height, use and strip, even if the winner's
 deck height differs by one. Where a peer's drive strip crosses a winning column,
 suppress the marking but keep the strip's own paint. A solver
-uses `Problem.peers` for roads and types and, when available, junctions. Peer names and
-member digests are recorded by the Engine. A peer supplies no files.
+uses `Problem.peersNear` for roads and junctions, `Problem.peersAtEnds` for bare
+continuations and `Problem.peers` for types. The Engine records the questions,
+peer names and member digests. A peer supplies no files.
 
 For checking physical surfaces, use the accepted non-air targets grouped by the
 record's writer and full position. Include only active peers with matching road
@@ -956,8 +957,10 @@ by reading the store.
 Every solve checks both complete files. The digest binds all of AEGS to the
 anchor, and a missing member anywhere can strand a claim, a writer or a transfer.
 Check these links, prior claims, original states, saved fitting evidence and the
-target's companions before using any part of the history. Peer queries still
-include all roads and junctions. Even a distant road can move into a crossing.
+target's companions before using any part of the history. The solver checks
+site membership by name and reads geometry near current and former columns.
+It asks for keepers, writers and transfer parties by name. The Engine checks
+the saved questions again when a distant road moves into a crossing.
 
 Opening the history requires a captured state at each position that still
 names the target as keeper, writer, observed builder, transfer builder or

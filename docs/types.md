@@ -437,11 +437,13 @@ must fit in one block of height. If a third road would join two roads that must
 pass over each other, move one of the lines to separate the groups. The stop
 names the roads and the column.
 
-Each road reads the written roads and types, including those in other files.
+Each road reads nearby roads and junctions, including those in other files,
+and the types across the site. The Engine keeps the questions and their
+answers. A road that arrives from elsewhere can change an empty answer.
 A road marked for removal leaves the meeting. A peer with a missing type or an
 unlayable line or strip is skipped and gets its own stop when solved. A peer's
 kit, solved files and proposed blocks are unavailable. The Engine records the
-peer reads, so a changed line or type makes the roads stale. A solve that asks
+peer reads, so a changed line or type can make a road stale. A solve that asks
 for roads cannot propose another road. Check the final plan with all roads
 solved to see the combined surface.
 

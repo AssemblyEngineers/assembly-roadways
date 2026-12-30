@@ -77,6 +77,19 @@ between the finished surfaces. A raised curb can block that opening. A lane
 behind a median still needs its own way out. Two footpaths can also meet
 at different widths.
 
+A road asks about each leg of its line and the ground it previously occupied.
+The Engine expands the boxes for width, bends, rounding, raised strips and
+clearance. For a crossing road, the solver checks continuations at both written
+ends, including height. A shared walk or taper can require winners along the
+rest of that approach. The ground record checks membership across the site
+and reads distant keepers, writers and transfer parties by name.
+
+For a flat junction with straight arms, the Engine can bound the outline from
+the named roads and the junction type. A bend, an unbounded outline or a road
+following a plan can require a site-wide read. Road and junction types are
+read across the site. An edit can make a road stale when it changes an answer
+to an earlier question, including one that returned no neighbors.
+
 The file that describes a road to its carriers has a 16 MiB limit. A very
 long or wide road, or one with tall raised strips, can exceed it. Split
 the road into shorter roads that share an end and a direction.
@@ -208,6 +221,73 @@ paint before deleting the old road and its three solved files.
 The [road and type contract](docs/types.md) gives each member's units, limits and
 defaults, the settings for cut and fill, and examples of nine road types. It also
 explains how to follow a plan and how to take a built road out before deleting it.
+
+### Measuring nearby roads
+
+These historical measurements come from the earlier Roadways development trials. The public release has different Engine and component versions. The trials used a shared Apple M4 Max with 16 cores and 128 GiB of memory. The Engine used `-XX:TieredStopAtLevel=1` for both versions. Each crossing has two 56-block `std_lane` roads, width 7, with centers 48 blocks apart. The grid has no junction elements. The first pass solves the whole site. The move extends the northwest eastbound road four blocks west. Each pass runs `ae solve --stale`, accepts the offers, then runs `ae plan` on the same capture. Times are single elapsed measurements and exclude acceptance.
+
+Each pair gives all peers first and nearby peers second. Solved bytes include the saved observations. Store bytes give the size of both ground files together in the nearby run.
+
+| Roads | Pass | Solves | Solve (s) | Plan (s) | Solved bytes | Store bytes |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 12 | first | 12 / 12 | 12.271 / 12.325 | 2.780 / 2.854 | 3,280,506 / 3,277,767 | 712,277 |
+| 12 | move | 12 / 5 | 14.842 / 8.731 | 2.672 / 2.908 | 2,677,104 / 3,163,539 | 727,178 |
+| 60 | first | 60 / 60 | 75.457 / 69.210 | 11.710 / 11.379 | 17,072,142 / 16,502,277 | 3,241,175 |
+| 60 | move | 60 / 5 | 127.031 / 27.430 | 11.454 / 13.568 | 13,975,056 / 16,389,018 | 3,271,598 |
+| 200 | first | 200 / 200 | 439.410 / 351.309 | 40.837 / 38.683 | 63,627,384 / 55,979,760 | 10,529,625 |
+| 200 | move | 200 / 5 | 979.112 / 60.642 | 36.045 / 41.228 | 53,261,592 / 55,866,501 | 10,604,785 |
+
+The road payloads, planned cells and ground records matched. The query records differ because they describe what the solver asked. The catalog embeds the last writer's road detail. On a move the nearby run stored a 6,228-byte larger anchor. Both anchors matched their writers, and the ground and catalog bodies and their checksums were verified independently. Each solve still reads the shared ground store.
+
+In the 200-road case, only five roads solved after the move. The new plan changed 28 cells. The saved observation records still take space, and planning still reads the whole site. In a connected grid of twelve long roads with 36 crossings, a move after building solved eleven streets. Some parallel streets are included because the Engine expands the ends of a crossing street by both roads' reach.
+
+#### Exact written ends
+
+The later exact-end trial on studio-duo used the same flat grids and
+compiler setting. The numbers below are single runs on a shared machine. The first
+and moved plans and all road payloads matched the all-peer comparison above.
+Each move started six roads, and every repeat started zero.
+
+| Roads | Pass | Solves | Solve (s) | Plan (s) | Solved bytes | Store bytes |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 12 | first | 12 | 13.043 | 3.024 | 3,565,170 | 712,277 |
+| 12 | move | 6 | 11.134 | 3.236 | 3,896,289 | 720,950 |
+| 60 | first | 60 | 74.544 | 13.494 | 18,370,674 | 3,241,175 |
+| 60 | move | 6 | 27.949 | 13.208 | 18,746,841 | 3,265,370 |
+| 200 | first | 200 | 351.317 | 37.245 | 62,740,926 | 10,529,625 |
+| 200 | move | 6 | 74.015 | 36.462 | 63,117,093 | 10,598,557 |
+
+For the twelve long streets with 36 crossings, moving one built street started
+ten roads with pooled end questions and nine with exact ends. On the 60-road grid
+with a junction at each of its 30 crossings, the same four-block extension as
+above started 29 elements with pooled questions and 12 with exact ends. The
+12 were the two streets and the junction at each of the four crossings in the
+nearest corner. Both plans changed the same 82 cells. All road payloads and
+junction formations matched. The junctions recorded different digests for their
+two named road inputs because those include the saved observations. Both runs
+settled with no further starts. Planning still checks the whole site.
+
+#### Public connected grid
+
+The offline check in [end_comparison.py](tests/end_comparison.py) uses the
+public Engine bea7cefe on studio-duo. After building `fixtureSite`, run
+`python3 -E -B tests/end_comparison.py "$AE_RUNTIME" build/fixture` with the
+pinned runtime. It builds a flat six by five grid with 60 roads and 30
+junctions in a temporary site, then extends the northwest eastbound road
+four blocks west on the same capture. It checks the payloads of all 240
+members and every planned cell against the first public run. The saved
+questions and answers are checked separately.
+
+On the second run the first solve took 122.167 seconds and planning took
+8.741 seconds for 41,373 cells. The extension started 12 solves in 33.826
+seconds. Planning took 9.009 seconds for 41,441 cells. The full comparison
+found 82 changed cells. The next stale run started zero solves.
+
+The edited road and seven elements with direct box answers account for eight
+starts. Four more had a named read of the edited road. The extra face,
+endpoint and history questions added zero starts. These counts use the
+first matching category for each element. The 12 starts cover both roads
+and the junction at each of the nearest four crossings.
 
 ## Round a meeting
 
