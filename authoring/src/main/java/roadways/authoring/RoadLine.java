@@ -655,7 +655,7 @@ record RoadLine(
     return new Box(min, max);
   }
 
-  private static Box between(Position a, Position b) {
+  static Box between(Position a, Position b) {
     return new Box(
         new Position(Math.min(a.x(), b.x()), Math.min(a.y(), b.y()), Math.min(a.z(), b.z())),
         new Position(Math.max(a.x(), b.x()), Math.max(a.y(), b.y()), Math.max(a.z(), b.z())));

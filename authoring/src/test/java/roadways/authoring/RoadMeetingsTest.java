@@ -78,19 +78,19 @@ final class RoadMeetingsTest {
                 corners.name()));
     var left =
         RoadMeetings.read(
-            problem(west, List.of(north), List.of(junction), corners),
+            problem(west, List.of(north), List.of(junction), corners, type),
             RoadDeck.lay(west, type),
             List.of(type),
             4);
     var right =
         RoadMeetings.read(
-            problem(north, List.of(west), List.of(junction), corners),
+            problem(north, List.of(west), List.of(junction), corners, type),
             RoadDeck.lay(north, type),
             List.of(type),
             4);
     var center =
         RoadMeetings.readJunction(
-            problem(junction, List.of(west, north), List.of(), corners), List.of(type), 4);
+            problem(junction, List.of(west, north), List.of(), corners, type), List.of(type), 4);
 
     assertEquals(left.junctionColumns(junction.name()), right.junctionColumns(junction.name()));
     assertEquals(left.junctionColumns(junction.name()), center.junctionColumns(junction.name()));
@@ -122,7 +122,11 @@ final class RoadMeetingsTest {
   }
 
   private static Problem problem(
-      Element target, List<Element> roads, List<Element> junctions, Element type) {
+      Element target,
+      List<Element> roads,
+      List<Element> junctions,
+      Element type,
+      Element roadType) {
     return (Problem)
         Proxy.newProxyInstance(
             Problem.class.getClassLoader(),
@@ -131,10 +135,14 @@ final class RoadMeetingsTest {
                 switch (method.getName()) {
                   case "element" -> target;
                   case "bounds" -> new Box(new Position(-30, 0, -30), new Position(30, 100, 30));
+                  case "peersNear" -> RoadMembers.nearby(roads, junctions, args);
+                  case "peersAtEnds" -> RoadMembers.atEnds(roads, target.name(), args);
+                  case "peer" -> RoadMembers.named(roads, junctions, args);
                   case "peers" ->
                       switch (((Name) args[0]).text()) {
                         case "road" -> roads;
                         case "junction" -> junctions;
+                        case "road_type" -> List.of(roadType);
                         case "junction_type" -> List.of(type);
                         default -> throw new AssertionError(args[0]);
                       };
@@ -291,21 +299,8 @@ final class RoadMeetingsTest {
     var bad = element("b", Map.of("type", type.name(), "line", LINE, "width", 2L));
     var removed = element("c", Map.of("type", type.name(), "line", LINE, "width", 3L, "remove", 1));
     var ok = element("z", Map.of("type", type.name(), "line", LINE, "width", 3L));
-    var problem =
-        (Problem)
-            Proxy.newProxyInstance(
-                Problem.class.getClassLoader(),
-                new Class<?>[] {Problem.class},
-                (_, method, args) ->
-                    switch (method.getName()) {
-                      case "peers" ->
-                          args[0].equals(new Name("road"))
-                              ? List.of(missing, bad, removed, ok)
-                              : List.of();
-                      case "bounds" ->
-                          new Box(new Position(-30, 0, -30), new Position(30, 100, 30));
-                      default -> throw new AssertionError(method);
-                    });
+    var target = element("west", Map.of("type", type.name(), "line", LINE, "width", 3L));
+    var problem = problem(target, List.of(missing, bad, removed, ok), List.of(), type, type);
 
     var result = RoadMeetings.read(problem, own, List.of(type), 4);
     assertEquals(List.of(ok.name()), result.others().stream().map(RoadDeck::name).toList());

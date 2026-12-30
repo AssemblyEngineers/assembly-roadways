@@ -7,11 +7,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.RoadDeck.Refusal;
 import roadways.authoring.RoadDeck.Strip;
 
@@ -192,6 +194,31 @@ final class JunctionOutline {
       int clearance,
       JunctionStyle style,
       BooleanSupplier cancelled) {
+    var outline =
+        design(
+            new JunctionSpec(junction, at, roads, corner, style),
+            active,
+            failures,
+            site,
+            cancelled);
+    outline.checkNeighbors(
+        active, roads, clearance, new JunctionLimit(junction, at, cancelled), null);
+    return outline;
+  }
+
+  /// The outline depends on named arms alone. A fetched outline can supply a winning face without
+  /// bringing every conflict along its other edges into the current solve.
+  static JunctionOutline design(
+      JunctionSpec spec,
+      List<RoadDeck> active,
+      Map<Name, Refusal> failures,
+      Box site,
+      BooleanSupplier cancelled) {
+    var junction = spec.name();
+    var at = spec.at();
+    var corner = spec.corner();
+    var roads = spec.roads();
+    var style = spec.style();
     var limit = new JunctionLimit(junction, at, cancelled);
     limit.poll();
     if (!inside(site, at) || !inRange(at.x()) || !inRange(at.z())) {
@@ -200,10 +227,6 @@ final class JunctionOutline {
     if (corner < 0 || corner > RoadLine.MAX_RADIUS) {
       throw stop(junction, at, "Set corner from 0 to " + RoadLine.MAX_RADIUS + " blocks.");
     }
-    if (clearance < 0 || clearance > 64) {
-      throw new IllegalArgumentException("Set clear_over_road from 0 to 64 blocks.");
-    }
-
     var named = members(junction, at, roads, active, failures);
     var ring = style.ring();
     if (ring != null
@@ -215,9 +238,7 @@ final class JunctionOutline {
           "A ring needs more than one road and drive strips on every arm.");
     }
     var meeting = JunctionOutlineMeeting.find(junction, at, named, corner, limit, ring);
-    var outline = new JunctionOutlineFit(junction, meeting, corner, site, limit, style).lay();
-    outline.checkNeighbors(active, roads, clearance, limit);
-    return outline;
+    return new JunctionOutlineFit(junction, meeting, corner, site, limit, style).lay();
   }
 
   private static boolean inRange(long value) {
@@ -321,17 +342,53 @@ final class JunctionOutline {
     return column != null && column.road() == road && column.original().orElse(null) == source;
   }
 
+  /// Validate the target and the actual faces used by its election. Both independent layouts use
+  /// the same scope. The full pair check remains available for an unscoped comparison.
+  static void validate(
+      Name target,
+      @Nullable RoadDeck deck,
+      List<RoadDeck> peers,
+      Map<Name, JunctionOutline> outlines,
+      @Nullable Set<Position> faces,
+      int clearance,
+      BooleanSupplier cancelled) {
+    var active = new java.util.ArrayList<>(peers);
+    if (deck != null) {
+      active.add(deck);
+    }
+    var ordered =
+        outlines.values().stream().sorted(Comparator.comparing(o -> o.name.text())).toList();
+    for (var outline : ordered) {
+      var names = outline.arms.stream().map(arm -> arm.road().name()).toList();
+      var scope = target.equals(outline.name) ? null : faces;
+      outline.checkNeighbors(
+          active,
+          names,
+          clearance,
+          new JunctionLimit(outline.name, outline.center, cancelled),
+          scope);
+    }
+    for (int i = 0; i < ordered.size(); i++) {
+      for (int j = 0; j < i; j++) {
+        var first = ordered.get(i);
+        var second = ordered.get(j);
+        var scope = target.equals(first.name) || target.equals(second.name) ? null : faces;
+        first.requireSeparate(second, scope);
+      }
+    }
+  }
+
   /// Check every active outline together. Diagonal contact also needs a gap between junctions.
   static void requireSeparate(List<JunctionOutline> outlines) {
     var ordered = outlines.stream().sorted(Comparator.comparing(o -> o.name.text())).toList();
     for (int i = 0; i < ordered.size(); i++) {
       for (int j = 0; j < i; j++) {
-        ordered.get(i).requireSeparate(ordered.get(j));
+        ordered.get(i).requireSeparate(ordered.get(j), null);
       }
     }
   }
 
-  private void requireSeparate(JunctionOutline other) {
+  private void requireSeparate(JunctionOutline other, @Nullable Set<Position> faces) {
     if (!joins(center.y(), other.center.y())) {
       return;
     }
@@ -339,7 +396,11 @@ final class JunctionOutline {
       Position at = column.at();
       for (int x = -1; x <= 1; x++) {
         for (int z = -1; z <= 1; z++) {
-          if (other.owns(new Position(at.x() + x, other.center.y(), at.z() + z))) {
+          var beside = new Position(at.x() + x, other.center.y(), at.z() + z);
+          if (other.owns(beside)
+              && (faces == null
+                  || faces.contains(GroundWire.column(at))
+                  || faces.contains(GroundWire.column(beside)))) {
             throw stop(
                 name,
                 at,
@@ -363,16 +424,30 @@ final class JunctionOutline {
   /// A side contact can join a road to the meeting. At a shared column a passing road also needs
   /// space above the winning lower surface, including its raised strip or step.
   private void checkNeighbors(
-      List<RoadDeck> active, List<Name> roads, int clearance, JunctionLimit limit) {
+      List<RoadDeck> active,
+      List<Name> roads,
+      int clearance,
+      JunctionLimit limit,
+      @Nullable Set<Position> faces) {
+    if (clearance < 0 || clearance > 64) {
+      throw new IllegalArgumentException("Set clear_over_road from 0 to 64 blocks.");
+    }
     for (RoadDeck road : active.stream().sorted(ROADS).toList()) {
-      if (roads.contains(road.name())) {
-        continue;
-      }
+      boolean named = roads.contains(road.name());
       for (var source : road.columns()) {
         limit.poll();
         Position at = source.at();
+        if (faces != null && !faces.contains(GroundWire.column(at))) {
+          continue;
+        }
         var plan = new Position(at.x(), center.y(), at.z());
         Column own = byPosition.get(plan);
+        if (named) {
+          if (own != null && at.y() != center.y()) {
+            checkPassage(road, source, own, clearance);
+          }
+          continue;
+        }
         if (joins(center.y(), at.y())) {
           if (own != null || sides(plan).stream().anyMatch(this::owns)) {
             throw new Refusal(

@@ -16,7 +16,6 @@ import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
-import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
 import roadways.authoring.RoadDeck.Column;
@@ -30,7 +29,6 @@ record RoadMeetings(
   private static final Name TYPE = new Name("type");
   private static final Name REMOVE = new Name("remove");
   private static final Name LINE = new Name("line");
-  private static final Name JUNCTION = new Name("junction");
   private static final Name JUNCTION_TYPE = new Name("junction_type");
 
   RoadMeetings {
@@ -119,7 +117,7 @@ record RoadMeetings(
       List<Element> types,
       int clearance,
       BooleanSupplier cancelled) {
-    return read(problem, bare, types, clearance, null, cancelled);
+    return read(problem, bare, types, clearance, null, cancelled, RoadPeers.nearby(problem, false));
   }
 
   /// A junction has its own surface, so its target is never included as a road deck.
@@ -129,41 +127,95 @@ record RoadMeetings(
 
   static RoadMeetings readJunction(
       Problem problem, List<Element> types, int clearance, BooleanSupplier cancelled) {
-    return read(problem, null, types, clearance, problem.element(), cancelled);
+    return read(
+        problem,
+        null,
+        types,
+        clearance,
+        problem.element(),
+        cancelled,
+        RoadPeers.nearby(problem, true));
   }
 
-  private static RoadMeetings read(
+  static RoadMeetings read(
       Problem problem,
       @Nullable RoadDeck bare,
       List<Element> types,
       int clearance,
       @Nullable Element junction,
-      BooleanSupplier cancelled) {
+      BooleanSupplier cancelled,
+      RoadPeers.Neighborhood neighbors) {
+    var roads = roads(problem, bare, types, neighbors);
+    var outlines = outlines(problem, roads, junction, neighbors, cancelled);
+    JunctionOutline.validate(
+        problem.element().name(),
+        roads.target(),
+        roads.peers(),
+        outlines,
+        neighbors.faces(),
+        clearance,
+        cancelled);
+    return settle(roads, outlines, clearance, problem);
+  }
+
+  /// Build the full bare index once per layout. A continuation used only for its written end
+  /// supplies strips and a footprint but has no vote of its own.
+  record Roads(
+      @Nullable RoadDeck target,
+      List<RoadDeck> peers,
+      RoadTapers tapers,
+      Map<Name, Refusal> failures) {}
+
+  static Roads roads(
+      Problem problem,
+      @Nullable RoadDeck bare,
+      List<Element> types,
+      RoadPeers.Neighborhood neighbors) {
     var byName = new HashMap<Name, Element>();
     for (Element type : types) {
       byName.put(type.name(), type);
     }
-
     var others = new ArrayList<RoadDeck>();
-    var failures = new HashMap<Name, Refusal>();
-    for (Element peer : problem.peers(new Name("road"))) {
-      try {
-        if (peer.has(REMOVE) && peer.choice(REMOVE) == 1) {
-          continue;
-        }
-        Element type = byName.get(peer.element(TYPE));
-        if (type != null) {
-          RoadDeck deck = RoadSolver.deck(peer, type, problem.bounds());
-          others.add(deck);
-        }
-      } catch (Refusal invalid) {
-        failures.put(peer.name(), invalid);
-      } catch (IllegalArgumentException | IllegalStateException | ArithmeticException bad) {
-        // An unreadable peer has no vote.
+    var failures = new LinkedHashMap<Name, Refusal>();
+    for (Element peer : neighbors.inputs()) {
+      var deck = deck(problem, peer, byName, failures);
+      if (deck != null) {
+        others.add(deck);
       }
     }
+    return taper(bare, others, neighbors.ends(), failures);
+  }
+
+  static @Nullable RoadDeck deck(Problem problem, Element peer, Map<Name, Element> types) {
+    return deck(problem, peer, types, new LinkedHashMap<>());
+  }
+
+  private static @Nullable RoadDeck deck(
+      Problem problem, Element peer, Map<Name, Element> types, Map<Name, Refusal> failures) {
+    try {
+      if (peer.has(REMOVE) && peer.choice(REMOVE) == 1) {
+        return null;
+      }
+      Element type = types.get(peer.element(TYPE));
+      return type == null ? null : RoadSolver.deck(peer, type, problem.bounds());
+    } catch (Refusal invalid) {
+      failures.put(peer.name(), invalid);
+      return null;
+    } catch (IllegalArgumentException | IllegalStateException | ArithmeticException bad) {
+      // The peer's own solve reports its member and place. Its invalid deck has no vote.
+      return null;
+    }
+  }
+
+  /// Fit the named arms before checking any contact with other roads or junctions.
+  static Map<Name, JunctionOutline> outlines(
+      Problem problem,
+      Roads roads,
+      @Nullable Element junction,
+      RoadPeers.Neighborhood neighbors,
+      BooleanSupplier cancelled) {
     var typesOfJunctions = problem.peers(JUNCTION_TYPE);
-    var junctions = new ArrayList<>(problem.peers(JUNCTION));
+    var junctions = new ArrayList<>(neighbors.junctions());
     if (junction != null) {
       junctions.add(junction);
     }
@@ -178,28 +230,37 @@ record RoadMeetings(
                 () -> problem.element().setting(new Name("drive_on")).choiceOrDefault()));
       }
     }
-    return join(bare, others, clearance, specs, failures, problem, cancelled);
+    var active = new ArrayList<>(roads.peers());
+    if (roads.target() != null) {
+      active.add(roads.target());
+    }
+    var result = new LinkedHashMap<Name, JunctionOutline>();
+    for (var spec : specs.stream().sorted(Comparator.comparing(s -> s.name().text())).toList()) {
+      var outline =
+          JunctionOutline.design(spec, active, roads.failures(), problem.bounds(), cancelled);
+      result.put(spec.name(), outline);
+    }
+    return result;
   }
 
   /// Read all terminal directions before clipping any road. In particular, a third road crossing
   /// the taper must see its actual columns and strips on every solve.
   static RoadMeetings join(@Nullable RoadDeck bare, List<RoadDeck> peers, int clearance) {
-    return join(bare, peers, clearance, List.of(), new HashMap<>(), null, () -> false);
+    return settle(taper(bare, peers, List.of(), new LinkedHashMap<>()), Map.of(), clearance, null);
   }
 
-  private static RoadMeetings join(
+  private static Roads taper(
       @Nullable RoadDeck bare,
       List<RoadDeck> peers,
-      int clearance,
-      List<JunctionSpec> specs,
-      Map<Name, Refusal> failures,
-      @Nullable Problem problem,
-      BooleanSupplier cancelled) {
+      List<Element> ends,
+      Map<Name, Refusal> failures) {
+    var bareOnly = new java.util.HashSet<Name>();
+    ends.forEach(e -> bareOnly.add(e.name()));
     var tapers = new RoadTapers(bare, peers);
     RoadDeck target = bare == null ? null : tapers.apply(bare);
     var others = new ArrayList<RoadDeck>();
     for (RoadDeck peer : peers) {
-      if (bare == null || !peer.name().equals(bare.name())) {
+      if (!bareOnly.contains(peer.name()) && (bare == null || !peer.name().equals(bare.name()))) {
         try {
           others.add(tapers.apply(peer));
         } catch (Refusal invalid) {
@@ -207,8 +268,13 @@ record RoadMeetings(
         }
       }
     }
-    var site = problem == null ? null : problem.bounds();
-    var outlines = outlines(target, others, specs, failures, site, clearance, cancelled);
+    return new Roads(target, List.copyOf(others), tapers, failures);
+  }
+
+  private static RoadMeetings settle(
+      Roads roads, Map<Name, JunctionOutline> outlines, int clearance, @Nullable Problem problem) {
+    var target = roads.target();
+    var others = new ArrayList<>(roads.peers());
     var steps = meetingSteps(target, others, outlines, clearance, problem);
     if (target != null) {
       target = target.withWalkSteps(steps.getOrDefault(target.name(), Map.of()));
@@ -309,39 +375,6 @@ record RoadMeetings(
       }
     }
     return true;
-  }
-
-  /// Every outline sees the same complete tapered roads, before any road has surrendered a column.
-  private static Map<Name, JunctionOutline> outlines(
-      @Nullable RoadDeck target,
-      List<RoadDeck> others,
-      List<JunctionSpec> specs,
-      Map<Name, Refusal> failures,
-      @Nullable Box site,
-      int clearance,
-      BooleanSupplier cancelled) {
-    var active = new ArrayList<>(others);
-    if (target != null) {
-      active.add(target);
-    }
-    var result = new LinkedHashMap<Name, JunctionOutline>();
-    for (var spec : specs.stream().sorted(Comparator.comparing(s -> s.name().text())).toList()) {
-      var outline =
-          JunctionOutline.lay(
-              spec.name(),
-              spec.at(),
-              spec.roads(),
-              spec.corner(),
-              active,
-              failures,
-              Objects.requireNonNull(site),
-              clearance,
-              spec.style(),
-              cancelled);
-      result.put(spec.name(), outline);
-    }
-    JunctionOutline.requireSeparate(List.copyOf(result.values()));
-    return result;
   }
 
   /// Match the exact deck height. A road passing above or below the outline keeps its own column.

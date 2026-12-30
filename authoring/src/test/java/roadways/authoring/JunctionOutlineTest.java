@@ -260,6 +260,27 @@ final class JunctionOutlineTest {
   }
 
   @Test
+  void aHigherReturnIntoTheCoreStillStopsBeforeNeighborValidation() {
+    var loop =
+        RoadDeck.lay(
+            element(
+                "loop",
+                Map.of(
+                    "line",
+                    List.of(
+                        at(-30, 0),
+                        at(30, 0),
+                        new Position(30, 66, 12),
+                        new Position(0, 66, 12),
+                        new Position(0, 66, 2)),
+                    "width",
+                    1L)),
+            type(remainder("road", 0)));
+    var failure = assertThrows(Refusal.class, () -> lay(CENTER, 3, loop));
+    assertTrue(failure.getMessage().contains("returns into the core on a separate interval"));
+  }
+
+  @Test
   void permitsOneStationOnASingleWidePathAndDetectsTouchingJunctions() {
     var path =
         RoadDeck.lay(
