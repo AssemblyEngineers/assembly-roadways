@@ -13,6 +13,7 @@ import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -54,21 +55,87 @@ final class RoadHistory {
   record Participants(
       Name target,
       boolean junction,
-      List<Element> roads,
-      List<Element> junctions,
+      RoadPeers.Neighborhood neighbors,
       List<Element> junctionTypes) {
-    static Participants read(Problem problem, boolean junction) {
-      var roads = problem.peers(new Name("road"));
-      var junctions = problem.peers(new Name("junction"));
+    Participants(
+        Name target,
+        boolean junction,
+        List<Element> roads,
+        List<Element> junctions,
+        List<Element> junctionTypes) {
+      this(target, junction, new RoadPeers.Neighborhood(roads, junctions), junctionTypes);
+    }
+
+    List<Element> roads() {
+      return neighbors.roads();
+    }
+
+    List<Element> junctions() {
+      return neighbors.junctions();
+    }
+
+    /// The keeper of a column under the new deck may have moved away before this road arrived.
+    /// Include that keeper and the writer even though neither line need be in the neighborhood.
+    static Participants read(
+        Problem problem,
+        boolean junction,
+        GroundCatalog catalog,
+        @Nullable RoadDeck bare,
+        @Nullable JunctionOutline outline) {
+      var target = problem.element().name();
+      var previous = catalog.formerCells(target);
+      var names = new TreeSet<String>();
+      var columns = new HashSet<Position>();
+      if (!catalog.entries.isEmpty()) {
+        previous.forEach(at -> columns.addAll(RoadLanes.neighbors(at)));
+        if (bare != null) {
+          bare.columns()
+              .forEach(cell -> {
+                columns.add(column(cell.at()));
+                columns.addAll(RoadLanes.neighbors(cell.at()));
+              });
+        }
+      }
+      if (outline != null && !catalog.entries.isEmpty()) {
+        outline
+            .columns()
+            .forEach(cell -> {
+              var plan = column(cell.at());
+              columns.add(plan);
+              columns.addAll(JunctionOutline.sides(plan));
+            });
+      }
+      catalog.entries.forEach((at, entry) -> {
+        if (previous.contains(at) || columns.contains(column(at))) {
+          var builder = catalog.observed.get(at);
+          if (builder != null) {
+            names.add(builder.text());
+          }
+          names.add(entry.keeper().text());
+          if (entry.writer() != null) {
+            names.add(entry.writer().text());
+          }
+          var transfer = entry.transfer();
+          if (transfer != null) {
+            names.add(transfer.builder().text());
+            names.add(transfer.successor().text());
+          }
+        }
+      });
+      var neighbors =
+          RoadPeers.nearby(
+              problem, junction, List.copyOf(previous), names.stream().map(Name::new).toList());
+      var junctions = neighbors.junctions();
       var types =
           junctions.isEmpty() ? List.<Element>of() : problem.peers(new Name("junction_type"));
-      return new Participants(problem.element().name(), junction, roads, junctions, types);
+      return new Participants(problem.element().name(), junction, neighbors, types);
     }
   }
 
   private final Problem problem;
   private final Element road;
   private final Element type;
+  private final @Nullable RoadDeck bare;
   private final boolean junction;
   private final Name primary;
   private final Participants participants;
@@ -96,19 +163,39 @@ final class RoadHistory {
 
   /// Validate the accepted chain even when today's design has made the answer stale.
   static RoadHistory open(Problem problem, Element type, Collection<String> replaceable) {
-    return open(problem, type, replaceable, false);
+    return open(problem, type, replaceable, null);
+  }
+
+  /// Match historical participants against the bare deck before tapering and election.
+  static RoadHistory open(
+      Problem problem, Element type, Collection<String> replaceable, @Nullable RoadDeck bare) {
+    return open(problem, type, replaceable, false, bare, null);
   }
 
   /// A junction binds the same store to its primary solved member.
   static RoadHistory openJunction(Problem problem, Element type, Collection<String> replaceable) {
-    return open(problem, type, replaceable, true);
+    return openJunction(problem, type, replaceable, null);
+  }
+
+  /// A new outline can meet a prior keeper that has already moved out of the neighborhood.
+  static RoadHistory openJunction(
+      Problem problem,
+      Element type,
+      Collection<String> replaceable,
+      @Nullable JunctionOutline outline) {
+    return open(problem, type, replaceable, true, null, outline);
   }
 
   private static RoadHistory open(
-      Problem problem, Element type, Collection<String> replaceable, boolean junction) {
+      Problem problem,
+      Element type,
+      Collection<String> replaceable,
+      boolean junction,
+      @Nullable RoadDeck bare,
+      @Nullable JunctionOutline outline) {
     var road = problem.element();
     try {
-      return new RoadHistory(problem, type, replaceable, junction);
+      return new RoadHistory(problem, type, replaceable, junction, bare, outline);
     } catch (LoweringRefusal | IllegalArgumentException bad) {
       throw new IllegalArgumentException(
           (junction ? "Saved junction " : "Saved road ")
@@ -120,14 +207,19 @@ final class RoadHistory {
   }
 
   private RoadHistory(
-      Problem problem, Element type, Collection<String> replaceable, boolean junction)
+      Problem problem,
+      Element type,
+      Collection<String> replaceable,
+      boolean junction,
+      @Nullable RoadDeck bare,
+      @Nullable JunctionOutline outline)
       throws LoweringRefusal {
     this.problem = problem;
     road = problem.element();
     this.type = type;
+    this.bare = bare;
     this.junction = junction;
     primary = junction ? JunctionDetail.SOLVED : RoadDetail.DETAIL;
-    participants = Participants.read(problem, junction);
     this.replaceable = List.copyOf(replaceable);
 
     var index = problem.storeFile(CATALOG);
@@ -149,6 +241,7 @@ final class RoadHistory {
         RoadEvidence.PlantHistory.of(
             prior, RoadEvidence.restorations(prior), dormantReturns(accepted));
     restorations = plants.withdrawn() ? plants.priorReturns() : Map.of();
+    participants = Participants.read(problem, junction, catalog, bare, outline);
     checkPeers();
     ground = releaseCompletedReturns(accepted);
     if (recoverGround(accepted, prior)) {
@@ -619,8 +712,8 @@ final class RoadHistory {
   private void checkPeers() {
     var present = new TreeMap<String, Boolean>();
     present.put(road.name().text(), junction);
-    participants.roads().forEach(peer -> present.put(peer.name().text(), false));
-    participants.junctions().forEach(peer -> present.put(peer.name().text(), true));
+    problem.peerNames(new Name("road")).forEach(name -> present.put(name.text(), false));
+    problem.peerNames(new Name("junction")).forEach(name -> present.put(name.text(), true));
     var keepers = new TreeSet<String>();
     catalog
         .entries
@@ -672,15 +765,37 @@ final class RoadHistory {
         });
   }
 
+  /// Use the same neighborhood for the proposal and its handover, including vacated cells.
+  RoadPeers.Neighborhood neighbors() {
+    return participants.neighbors();
+  }
+
+  /// Additional clear contenders supply only design and current surface evidence. They do not enter
+  /// the participant list used for earlier claims and transfers.
+  RoadPeers.Neighborhood clearPeers(Set<Position> cells) {
+    return RoadPeers.atClears(problem, junction, cells, neighbors());
+  }
+
+  /// Include the subject's bare ends when determining another road's taper.
+  List<RoadDeck> clearDecks(RoadPeers.Neighborhood neighbors, List<Element> types) {
+    return RoadMeetings.roads(problem, bare, types, neighbors).peers();
+  }
+
   /// Check the accepted road surfaces against the visible road and type digests. A junction's own
   /// digest can stay unchanged when a named road moves. Peers cannot read those named digests, so
   /// use the current outline for junction geometry and keep its saved blocks only as handover
   /// witnesses.
   Map<Name, Map<Position, BlockState>> surfaces(Set<Name> peers, List<Element> types) {
+    return surfaces(peers, types, participants.roads());
+  }
+
+  /// Apply the same digest checks to direct clear contenders as to ordinary contacts.
+  Map<Name, Map<Position, BlockState>> surfaces(
+      Set<Name> peers, List<Element> types, List<Element> roads) {
     var result = new java.util.LinkedHashMap<Name, Map<Position, BlockState>>();
     var byName = new TreeMap<String, Element>();
     types.forEach(element -> byName.put(element.name().text(), element));
-    for (var peer : participants.roads()) {
+    for (var peer : roads) {
       if (!peers.contains(peer.name())) {
         continue;
       }

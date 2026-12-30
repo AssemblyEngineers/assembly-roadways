@@ -122,6 +122,45 @@ final class RoadHistoryTest {
   }
 
   @Test
+  void aFormerClaimReadsTheSupportAndBothTransferPartiesButNotAnUnrelatedLayer() {
+    var catalog = new GroundCatalog();
+    var support = new Position(0, -1, 0);
+    var upper = new Position(0, 1, 0);
+    var unrelated = new Position(0, 8, 0);
+    var builder = new Name("builder");
+    var successor = new Name("successor");
+    var writer = new Name("writer");
+    var observer = new Name("observer");
+    var transfer = new GroundCatalog.Transfer(builder, successor, new byte[32], STONE);
+    catalog.entries.put(FIRST, new GroundCatalog.Entry(road, road, AIR, 0));
+    catalog.entries.put(support, new GroundCatalog.Entry(WEST, writer, STONE, 0, transfer));
+    catalog.entries.put(upper, new GroundCatalog.Entry(WEST, writer, AIR, 0));
+    catalog.entries.put(unrelated, new GroundCatalog.Entry(new Name("remote"), null, AIR, 1));
+    catalog.observed.put(upper, observer);
+    var named = new TreeSet<String>();
+    var problem =
+        view(
+            Problem.class,
+            (method, args) ->
+                switch (method) {
+                  case "element" -> element();
+                  case "bounds" -> bounds;
+                  case "peersNear", "peers" -> List.of();
+                  case "peer" -> {
+                    if (args[0].equals(new Name("road"))) {
+                      named.add(((Name) args[1]).text());
+                    }
+                    yield Optional.empty();
+                  }
+                  default -> throw new AssertionError(method);
+                });
+
+    RoadHistory.Participants.read(problem, false, catalog, null, null);
+    assertEquals(Set.of(support, FIRST, upper), catalog.formerCells(road));
+    assertEquals(Set.of("west", "writer", "builder", "successor", "observer"), named);
+  }
+
+  @Test
   void checksExactFittingEvidenceAgainstItsMemberAndHistory() throws Exception {
     var index = fixture("v5/junction-ground", "ground.aer");
     var history = fixture("v5/junction-ground", "ground.aeground");
@@ -1476,10 +1515,24 @@ final class RoadHistoryTest {
             switch (method) {
               case "element" -> element;
               case "named" -> type;
+              case "peersAtEnds" ->
+                  RoadMembers.atEnds(peers.stream().map(this::peer).toList(), element.name(), args);
+              case "peersNear" ->
+                  RoadMembers.nearby(
+                      peers.stream().map(this::peer).toList(),
+                      junctions.stream().map(this::peer).toList(),
+                      args);
+              case "peer" ->
+                  RoadMembers.named(
+                      peers.stream().map(this::peer).toList(),
+                      junctions.stream().map(this::peer).toList(),
+                      args);
+              case "peerNames" -> args[0].equals(new Name("road")) ? peers : junctions;
               case "peers" ->
                   switch (((Name) args[0]).text()) {
                     case "road" -> peers.stream().map(this::peer).toList();
                     case "junction" -> junctions.stream().map(this::peer).toList();
+                    case "road_type" -> List.of();
                     case "junction_type" -> List.of(type);
                     default -> throw new AssertionError(args[0]);
                   };
@@ -1500,6 +1553,8 @@ final class RoadHistoryTest {
         (key, values) ->
             switch (key) {
               case "name" -> name;
+              case "positions" -> List.of();
+              case "count" -> 0;
               case "has" -> withdrawnJunction && name.equals(MEETING);
               case "choice" -> 1;
               case "element" -> new Name("street");
@@ -1518,6 +1573,9 @@ final class RoadHistoryTest {
         (method, args) ->
             switch (method) {
               case "name" -> road;
+              case "positions" -> CELLS;
+              case "integers" -> List.of(0L, 0L, 0L);
+              case "count" -> 0;
               case "has" ->
                   files.containsKey(((Name) args[0]).text())
                       || removed && args[0].equals(new Name("remove"));

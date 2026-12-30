@@ -366,6 +366,30 @@ final class GroundCatalog {
         || pending.getOrDefault(name.text(), Map.of()).containsKey(at);
   }
 
+  /// The other half of a cleared plant and the support of a former rail can belong to a different
+  /// writer. Keep just the indexed layers beside each original obligation.
+  Set<Position> formerCells(Name name) {
+    var positions = new TreeSet<Position>(GroundWire.ORDER);
+    var saved = members.get(name.text());
+    if (saved != null) {
+      positions.addAll(saved.footprint());
+    }
+    entries.forEach((at, entry) -> {
+      if (involves(name, at, entry)) {
+        positions.add(at);
+      }
+    });
+    for (var at : List.copyOf(positions)) {
+      for (long offset : List.of(-1L, 1L)) {
+        var beside = new Position(at.x(), at.y() + offset, at.z());
+        if (entries.containsKey(beside)) {
+          positions.add(beside);
+        }
+      }
+    }
+    return positions;
+  }
+
   /// Cross-check the index in both directions before opening the accepted or proposed history.
   void verify(GroundFile ground) throws LoweringRefusal {
     var clears = new TreeSet<Position>(GroundWire.ORDER);

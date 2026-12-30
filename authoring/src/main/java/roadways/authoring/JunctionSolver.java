@@ -43,13 +43,20 @@ final class JunctionSolver implements Solver {
     var types = problem.peers(new Name("road_type"));
     var settings = RoadSettings.read(problem);
     int clearance = settings.clearance();
-    var meetings = RoadMeetings.readJunction(problem, types, clearance, job::cancelled);
+    var current = RoadMeetings.readJunction(problem, types, clearance, job::cancelled);
+    var history =
+        RoadHistory.openJunction(
+            problem,
+            problem.named(type.name()),
+            NaturalGround.vegetation(),
+            current.junctions().get(junction.name()));
+    var meetings =
+        RoadMeetings.read(
+            problem, null, types, clearance, junction, job::cancelled, history.neighbors());
     var outline = meetings.junctions().get(junction.name());
     var placement = JunctionSurface.paint(junction, outline, types, job::cancelled);
 
     JunctionFit.check(problem, meetings, placement, clearance, job::cancelled);
-    var history =
-        RoadHistory.openJunction(problem, problem.named(type.name()), NaturalGround.vegetation());
     var handover =
         history.meetings(meetings, types, clearance, placement.fittings().keySet(), job::cancelled);
     var ground = new RoadGround(problem, history, settings.fill(), settings.cut());
@@ -85,7 +92,9 @@ final class JunctionSolver implements Solver {
             types,
             handover,
             false);
-    var check = JunctionCheck.check(problem, accepted, verified, meeting, job::cancelled);
+    var check =
+        JunctionCheck.check(
+            problem, accepted, verified, meeting, job::cancelled, history.neighbors());
     if (!check.stops().isEmpty()) {
       return new Stopped(check.stops().getFirst().reason(), check.stops());
     }

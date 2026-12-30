@@ -94,9 +94,10 @@ final class RoadSolver implements Solver {
     int clearance = settings.clearance();
     boolean removed = road.has(REMOVE) && road.choice(REMOVE) == 1;
     var bare = removed ? null : deck(road, type, problem.bounds());
-    var history = RoadHistory.open(problem, type, NaturalGround.vegetation());
+    var history = RoadHistory.open(problem, type, NaturalGround.vegetation(), bare);
     var meetings =
-        RoadMeetings.read(problem, bare, types, clearance, job::cancelled)
+        RoadMeetings.read(
+                problem, bare, types, clearance, null, job::cancelled, history.neighbors())
             .painted(road, type, history, types);
     RoadDeck deck = meetings.deck();
     var ground = new RoadGround(problem, history, settings.fill(), settings.cut());
@@ -147,7 +148,8 @@ final class RoadSolver implements Solver {
             null,
             ground.hanging(deck),
             at -> deck != null && ground.slantedCliff(deck, at),
-            job::cancelled);
+            job::cancelled,
+            history.neighbors());
     if (!check.stops().isEmpty()) {
       return new Stopped(check.stops().getFirst().reason(), check.stops());
     }
