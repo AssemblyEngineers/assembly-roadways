@@ -69,6 +69,16 @@ final class JunctionCheck {
       Formation.Decoded formation,
       RoadMeeting meeting,
       BooleanSupplier cancelled) {
+    return check(problem, detail, formation, meeting, cancelled, RoadPeers.nearby(problem, true));
+  }
+
+  static RoadCheck.Result check(
+      Problem problem,
+      JunctionDetail detail,
+      Formation.Decoded formation,
+      RoadMeeting meeting,
+      BooleanSupplier cancelled,
+      RoadPeers.Neighborhood neighbors) {
     var forms = new ArrayList<Form>();
     var positions = new HashSet<Position>();
     for (var cell : detail.cells()) {
@@ -101,7 +111,17 @@ final class JunctionCheck {
           });
     }
     try {
-      return RoadCheck.check(problem, forms, Map.of(), formation, meeting, detail, cancelled);
+      return RoadCheck.check(
+          problem,
+          forms,
+          Map.of(),
+          formation,
+          meeting,
+          detail,
+          Map.of(),
+          at -> false,
+          cancelled,
+          neighbors);
     } catch (RoadDeck.Refusal refusal) {
       return new RoadCheck.Result(List.of(refusal.stop()));
     }

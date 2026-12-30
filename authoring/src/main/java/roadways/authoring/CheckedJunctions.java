@@ -24,12 +24,16 @@ final class CheckedJunctions {
   private final boolean target;
 
   CheckedJunctions(Problem problem, boolean target) {
-    this(problem, target, () -> false);
+    this(problem, target, () -> false, RoadPeers.nearby(problem, target));
   }
 
-  CheckedJunctions(Problem problem, boolean target, BooleanSupplier cancelled) {
+  CheckedJunctions(
+      Problem problem,
+      boolean target,
+      BooleanSupplier cancelled,
+      RoadPeers.Neighborhood neighbors) {
     this.target = target;
-    peers = problem.peers(new Name("junction"));
+    peers = neighbors.junctions();
     var members = new ArrayList<>(peers);
     if (target) {
       members.add(problem.element());
@@ -42,7 +46,7 @@ final class CheckedJunctions {
     var types = problem.peers(new Name("junction_type"));
     var site = problem.bounds();
     int clearance = Math.toIntExact(RoadCheck.clearance(problem));
-    readRoads(problem, site);
+    readRoads(problem, site, neighbors);
     var decks = List.copyOf(roads.values());
     for (var member : members) {
       var spec =
@@ -51,31 +55,21 @@ final class CheckedJunctions {
               types,
               site,
               () -> problem.element().setting(new Name("drive_on")).choiceOrDefault());
-      var outline =
-          JunctionOutline.lay(
-              spec.name(),
-              spec.at(),
-              spec.roads(),
-              spec.corner(),
-              decks,
-              failures,
-              site,
-              clearance,
-              spec.style(),
-              cancelled);
+      var outline = JunctionOutline.design(spec, decks, failures, site, cancelled);
       outlines.put(spec.name(), outline);
     }
-    JunctionOutline.requireSeparate(List.copyOf(outlines.values()));
+    JunctionOutline.validate(
+        problem.element().name(), null, decks, outlines, neighbors.faces(), clearance, cancelled);
   }
 
   /// The outline needs station intervals and tapered sections. The independently walked RoadBand
   /// still checks the election's strip uses. A broken unrelated road has no deck to contribute.
-  private void readRoads(Problem problem, Box site) {
+  private void readRoads(Problem problem, Box site, RoadPeers.Neighborhood neighbors) {
     var types = new LinkedHashMap<Name, Element>();
     for (var type : problem.peers(new Name("road_type"))) {
       types.put(type.name(), type);
     }
-    var members = new ArrayList<>(problem.peers(new Name("road")));
+    var members = new ArrayList<>(neighbors.inputs());
     if (!target) {
       members.add(problem.element());
     }
@@ -87,7 +81,12 @@ final class CheckedJunctions {
       }
     }
     var tapers = new RoadTapers(null, bare);
+    var ends = new java.util.HashSet<Name>();
+    neighbors.ends().forEach(peer -> ends.add(peer.name()));
     for (var road : bare) {
+      if (ends.contains(road.name())) {
+        continue;
+      }
       try {
         roads.put(road.name(), tapers.apply(road));
       } catch (RoadDeck.Refusal invalid) {

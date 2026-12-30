@@ -294,6 +294,19 @@ final class JunctionCheckTest {
             switch (method) {
               case "element" -> roadTarget ? road : junction();
               case "named" -> type;
+              case "peersNear" ->
+                  RoadMembers.nearby(
+                      roadTarget ? List.of() : List.of(road),
+                      roadTarget ? List.of(junction()) : List.of(),
+                      args);
+              case "peersAtEnds" ->
+                  RoadMembers.atEnds(
+                      List.of(road), roadTarget ? road.name() : junction().name(), args);
+              case "peer" ->
+                  RoadMembers.named(
+                      roadTarget ? List.of() : List.of(road),
+                      roadTarget ? List.of(junction()) : List.of(),
+                      args);
               case "peers" ->
                   switch (((Name) args[0]).text()) {
                     case "road" -> roadTarget ? List.of() : List.of(road);

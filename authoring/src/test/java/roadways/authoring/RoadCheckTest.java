@@ -7814,6 +7814,9 @@ class RoadCheckTest {
               case "element" -> road();
               case "bounds" -> bounds;
               case "named" -> type();
+              case "peersNear" -> RoadMembers.nearby(peerRoads, junctions, args);
+              case "peersAtEnds" -> RoadMembers.atEnds(peerRoads, targetName, args);
+              case "peer" -> RoadMembers.named(peerRoads, junctions, args);
               case "peers" ->
                   switch (((Name) args[0]).text()) {
                     case "road" -> peerRoads;

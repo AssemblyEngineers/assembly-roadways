@@ -604,7 +604,7 @@ final class MeetingCheck {
   /// Match the supplied active decks to the peer members. A removed or unreadable peer has no place
   /// in this election. Neither a peer's kit nor any of its saved files is available here.
   private @Nullable Stop readPeers() {
-    for (var peer : problem.peers(new Name("road"))) {
+    for (var peer : lanes.peers()) {
       roadPeers.put(peer.name(), peer);
       var band = lanes.band(peer.name());
       if (band == null || band.invalid() != null) {

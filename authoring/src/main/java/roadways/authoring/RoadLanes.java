@@ -68,6 +68,7 @@ final class RoadLanes {
   }
 
   private final Map<Position, Strip> columns = new LinkedHashMap<>();
+  private final List<Element> peers;
   private final Map<Name, RoadBand> bands;
   private final Map<Position, Strip> footprint;
   private final Map<Position, Position> tops = new LinkedHashMap<>();
@@ -77,13 +78,18 @@ final class RoadLanes {
   private final Element road;
 
   /// Read the design directly. The solver's column list could omit the very gap we need to find.
-  RoadLanes(Problem problem, Map<Position, LoweredCell> cells, boolean junction) {
+  RoadLanes(
+      Problem problem,
+      Map<Position, LoweredCell> cells,
+      boolean junction,
+      RoadPeers.Neighborhood neighbors) {
+    this.peers = neighbors.roads();
     road = problem.element();
     corners =
         junction || road.has(new Name("remove")) && road.choice(new Name("remove")) == 1
             ? List.of()
             : road.positions(new Name("line"));
-    bands = RoadBand.read(problem, junction);
+    bands = RoadBand.read(problem, junction, neighbors.inputs());
     var band = bands.get(road.name());
     if (band == null || band.invalid() != null) {
       firstHeight = 0;
@@ -99,6 +105,10 @@ final class RoadLanes {
       }
     }
     cells.forEach(this::takeSurface);
+  }
+
+  List<Element> peers() {
+    return peers;
   }
 
   @Nullable RoadBand band(Name name) {

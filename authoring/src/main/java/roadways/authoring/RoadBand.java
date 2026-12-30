@@ -108,11 +108,11 @@ final class RoadBand {
 
   /// A removed road keeps its historical identity but has no ends in the current design.
   static Map<Name, RoadBand> read(Problem problem) {
-    return read(problem, false);
+    return read(problem, false, RoadPeers.read(problem, false));
   }
 
   /// A junction contributes no line of its own. Only the road members take part in tapering.
-  static Map<Name, RoadBand> read(Problem problem, boolean junction) {
+  static Map<Name, RoadBand> read(Problem problem, boolean junction, List<Element> peers) {
     var types = new LinkedHashMap<Name, Element>();
     for (var type : problem.peers(new Name("road_type"))) {
       types.put(type.name(), type);
@@ -124,7 +124,7 @@ final class RoadBand {
       types.put(target.element(TYPE), type);
       roads.put(target.name(), new RoadBand(target, type));
     }
-    for (var peer : problem.peers(new Name("road"))) {
+    for (var peer : peers) {
       var candidate = readablePeer(peer, types, problem);
       if (candidate != null) {
         roads.put(peer.name(), candidate);

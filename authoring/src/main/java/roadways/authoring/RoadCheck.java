@@ -167,6 +167,30 @@ final class RoadCheck {
       Map<Position, Integer> hanging,
       Predicate<Position> slantedCliff,
       BooleanSupplier cancelled) {
+    return check(
+        problem,
+        forms,
+        declaredWaterChanges,
+        formation,
+        meeting,
+        junction,
+        hanging,
+        slantedCliff,
+        cancelled,
+        RoadPeers.nearby(problem, junction != null));
+  }
+
+  static Result check(
+      Problem problem,
+      List<Form> forms,
+      Map<Position, BlockState> declaredWaterChanges,
+      Formation.Decoded formation,
+      @Nullable RoadMeeting meeting,
+      @Nullable JunctionDetail junction,
+      Map<Position, Integer> hanging,
+      Predicate<Position> slantedCliff,
+      BooleanSupplier cancelled,
+      RoadPeers.Neighborhood neighbors) {
     var result = problem.lower(forms);
     if (result instanceof LoweringRefused refused) {
       return refused(problem, refused, junction);
@@ -175,7 +199,7 @@ final class RoadCheck {
     var check =
         new RoadCheck(
             problem, (Lowered) result, formation, junction != null, hanging, slantedCliff);
-    var lanes = new RoadLanes(problem, check.cells, junction != null);
+    var lanes = new RoadLanes(problem, check.cells, junction != null, neighbors);
     var band = lanes.band(problem.element().name());
     if (band != null && band.disconnected() != null) {
       check.stop(
@@ -193,7 +217,7 @@ final class RoadCheck {
     }
     MeetingCheck election = null;
     if (meeting != null) {
-      var junctions = new CheckedJunctions(problem, junction != null, cancelled);
+      var junctions = new CheckedJunctions(problem, junction != null, cancelled, neighbors);
       if (junction != null) {
         var failed =
             JunctionCheck.verify(
