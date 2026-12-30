@@ -132,7 +132,7 @@ class Junctions(roads.Roads):
             self.assertIsNone(answer["edit"])
             self.assertFalse(answer["files"])
         else:
-            accept(self.site, answer, "meeting", ("solved", "formation"), store=ROAD_STORE)
+            accept(self.site, answer, "meeting", ("solved", "formation"), store=ROAD_STORE, guard=(self.ae, self.inputs))
         return answer["report"]["summary"]
 
     def answer(self, name="meeting"):

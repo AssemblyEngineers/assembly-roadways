@@ -10,10 +10,10 @@ import sys
 import tempfile
 from time import monotonic
 
-from ae import checked_review, run, solve_stale, solved_payload
+from ae import run, solve_stale, solved_payload
 from capture import canonical, planned_cells, save_capture
 from fixture_java import fixture_runtime
-from gate_engine import accept_offer
+from gate_engine import accept_review
 from gate_meetings import connected
 from gate_roads import LANES
 from proof import terrain
@@ -107,12 +107,7 @@ def solve(launcher, site, inputs, phase):
     print(phase, "starts", len(offers), "seconds", round(monotonic() - start, 3), flush=True)
     for name, offer in offers.items():
         assert not offer["report"]["stops"], (name, offer["report"])
-    guarded = checked_review(launcher, site, inputs, list(offers.values()))
-    for name, offer in offers.items():
-        if guarded:
-            changes = offer["edit"]["documentChanges"]
-            offer = {**offer, "edit": {"documentChanges": changes[:-1]}}
-        accept_offer(site, name, offer)
+    accept_review(site, offers)
 
     start = monotonic()
     event = run(launcher, site, "plan", *inputs)[-1]

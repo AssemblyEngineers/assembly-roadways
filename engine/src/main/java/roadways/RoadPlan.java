@@ -3,6 +3,7 @@ package roadways;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.Position;
@@ -132,6 +133,53 @@ public final class RoadPlan {
     plan.readProposals(wire);
     wire.finish();
     return plan;
+  }
+
+  /// Check the owner's declared inputs before selecting a line. Only the host can replay the solved
+  /// envelope, including foreign settings, terrain and ownership observations.
+  public void requireCurrent(Element source) throws LoweringRefusal {
+    Name roadType = new Name(route ? "type" : "ramp");
+    if (!owner.equals(source.name())
+        || !RoadDetail.same(design, source.digest())
+        || !type.equals(source.element(roadType))
+        || !RoadDetail.same(typeDigest, source.digestOf(roadType))
+        || side != source.setting(new Name("drive_on")).choiceOrDefault()
+        || fill != source.setting(new Name("max_fill")).integerOrDefault()
+        || cut != source.setting(new Name("max_cut")).integerOrDefault()) {
+      throw new LoweringRefusal("stale_solution");
+    }
+    if (route) {
+      Route.checkInputs(source, this);
+      Route.checkLine(source, lines.get(0));
+    } else {
+      checkInterchange(source);
+    }
+  }
+
+  /// The order of the main roads is significant even when two roads have identical geometry.
+  private void checkInterchange(Element source) throws LoweringRefusal {
+    Name kind = new Name("type");
+    Name roads = new Name("roads");
+    if (pattern == null
+        || !pattern.equals(source.element(kind))
+        || patternDigest == null
+        || !RoadDetail.same(patternDigest, source.digestOf(kind))
+        || source.count(roads) != inputs.size()) {
+      throw new LoweringRefusal("stale_solution");
+    }
+    for (int i = 0; i < inputs.size(); i++) {
+      if (!inputs.get(i).equals(source.element(roads, i))
+          || !RoadDetail.same(digests.get(i), source.digestOf(roads, i))) {
+        throw new LoweringRefusal("stale_solution");
+      }
+    }
+    Name width = new Name("width");
+    long expected = source.has(width) ? source.integer(width) : 7;
+    for (Line line : lines) {
+      if (line.width() != expected) {
+        throw new LoweringRefusal("stale_solution");
+      }
+    }
   }
 
   private void readInputs(RoadWire wire) throws LoweringRefusal {

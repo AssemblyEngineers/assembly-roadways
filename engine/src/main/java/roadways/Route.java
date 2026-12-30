@@ -123,22 +123,14 @@ final class Route implements Lowerer {
       throw new LoweringRefusal("missing_solution");
     }
     var plan = RoadPlan.read(route.dataFile(SOLVED));
-    if (!plan.route()
-        || !plan.owner().equals(route.name())
-        || !RoadDetail.same(plan.design(), route.digest())
-        || !plan.type().equals(route.element(TYPE))
-        || !RoadDetail.same(plan.typeDigest(), route.digestOf(TYPE))
-        || plan.side() != route.setting(new Name("drive_on")).choiceOrDefault()
-        || plan.fill() != route.setting(new Name("max_fill")).integerOrDefault()
-        || plan.cut() != route.setting(new Name("max_cut")).integerOrDefault()) {
+    if (!plan.route()) {
       throw new LoweringRefusal("stale_solution");
     }
-    checkInputs(route, plan);
-    checkLine(route, plan.lines().get(0));
+    plan.requireCurrent(route);
     return List.of();
   }
 
-  private static void checkInputs(Element route, RoadPlan plan) throws LoweringRefusal {
+  static void checkInputs(Element route, RoadPlan plan) throws LoweringRefusal {
     List<Name> inputs = plan.inputs();
     int expected = 0;
     for (Name member : List.of(START, END)) {
@@ -164,7 +156,7 @@ final class Route implements Lowerer {
   }
 
   /// Each required point is an exact corner of the line. A rounded corner would miss it.
-  private static void checkLine(Element route, RoadPlan.Line line) throws LoweringRefusal {
+  static void checkLine(Element route, RoadPlan.Line line) throws LoweringRefusal {
     List<Position> points = route.positions(THROUGH);
     List<Position> corners = line.corners();
     List<Long> radii = line.radii();

@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import Mock, call, patch
 from zlib import crc32
 
-from ae import ROAD_MEMBERS, ROAD_STORE, fingerprint, store_digest
+from ae import Review, ROAD_MEMBERS, ROAD_STORE, fingerprint, store_digest
 from gate_cases import CASES
 from gate_detail import Detail, REVISION, Reader
 from gate_diff import AIR, MIN_Y, Capture, source_capture
@@ -424,7 +424,7 @@ class StaleTest(unittest.TestCase):
                     lane = self.offer(site, "lane", first * 64, site / "data/stores/roadways")
                     prior = site / ".ae/jobs" / lane["job"] / "store"
                     west = self.offer(site, "west", second * 64, prior)
-                    offers.append({"lane": lane, "west": west})
+                    offers.append(Review(session.ae, site, (), ["lane", "west"], [lane, west]))
                 if problem == "changed":
                     target = site / ".ae/jobs" / ("4" * 64) / "solution.formation"
                     target.write_bytes(b"changed")
@@ -433,7 +433,8 @@ class StaleTest(unittest.TestCase):
                     west["report"]["stops"] = ["stop"]
                 if problem == "store":
                     west["edit"]["documentChanges"][-1]["fingerprint"] = fingerprint(b"wrong")
-                with patch("gate_meetings.solve_stale", side_effect=offers):
+                with (patch("gate_meetings.solve_stale", side_effect=offers),
+                      patch("ae.checked_review", return_value=True) as check):
                     if problem:
                         with self.assertRaises(ValueError):
                             prepare_meeting(session, Mock(), Meeting("tee"))
@@ -441,6 +442,8 @@ class StaleTest(unittest.TestCase):
                     else:
                         results = prepare_meeting(session, Mock(), Meeting("tee"))
                         self.assertEqual(list(results), ["lane", "west"])
+                        self.assertEqual(check.call_args_list, [
+                            call(session.ae, site, (), list(review.values())) for review in offers])
                         self.assertEqual((site / "data/stores/roadways/ground.aer").read_text(),
                                          "westground.aer")
 

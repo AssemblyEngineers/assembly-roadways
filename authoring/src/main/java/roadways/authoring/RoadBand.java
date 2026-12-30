@@ -154,7 +154,7 @@ final class RoadBand {
   private static @Nullable RoadBand readablePeer(
       Element peer, Map<Name, Element> types, Problem problem) {
     try {
-      if (removed(peer) || peer.has(new Name("move")) || peer.has(new Name("follows"))) {
+      if (removed(peer)) {
         return null;
       }
       var type = types.get(peer.element(TYPE));

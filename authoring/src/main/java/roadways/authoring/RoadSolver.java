@@ -9,6 +9,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.TreeSet;
 import org.assemblyengine.authoring.api.Job;
 import org.assemblyengine.authoring.api.Outcome;
@@ -45,22 +46,29 @@ final class RoadSolver implements Solver {
 
   @Override
   public Outcome solve(Problem problem, Job job) {
+    RoadFollower following = null;
     try {
       if (job.cancelled()) {
         throw new IllegalArgumentException("The road solve was canceled.");
       }
-      return propose(problem, job);
+      following = RoadFollower.read(problem);
+      var result = propose(following, job);
+      return result instanceof Stopped stopped ? report(following, stopped) : result;
     } catch (RoadDeck.Refusal refused) {
-      return new Stopped(Objects.requireNonNull(refused.getMessage()), List.of(refused.stop()));
+      return report(
+          following,
+          new Stopped(Objects.requireNonNull(refused.getMessage()), List.of(refused.stop())));
     } catch (Refusal refused) {
-      return groundStop(problem, refused);
+      return report(following, groundStop(problem, refused));
     } catch (LoweringRefusal
+        | IllegalStateException
+        | UnsupportedOperationException
         | IllegalArgumentException
         | ArithmeticException
         | SolvedWriter.TooLarge
         | SolvedWriter.Unlayable refused) {
       String reason = "Road " + problem.element().name().text() + ". " + refused.getMessage();
-      return new Stopped(reason, List.of(new Stop(reason, problem.bounds())));
+      return report(following, new Stopped(reason, List.of(new Stop(reason, problem.bounds()))));
     }
   }
 
@@ -86,11 +94,43 @@ final class RoadSolver implements Solver {
     return new Stopped(reason, List.of(new Stop(reason, stop.box(), detail)));
   }
 
-  private Outcome propose(Problem problem, Job job) throws LoweringRefusal {
+  /// A proposed corner or radius may have no corresponding row in the captured design.
+  private static Stopped report(@Nullable RoadFollower following, Stopped stopped) {
+    if (following == null || following.edits().isEmpty()) {
+      return stopped;
+    }
+    var road = following.problem().element();
+    var move = new Name("move");
+    String key = road.has(move) ? road.name(move).text() : "main";
+    String prefix =
+        "Road "
+            + road.name().text()
+            + " following "
+            + key
+            + " in plan "
+            + road.element(new Name("follows")).text()
+            + ". ";
+    var stops =
+        stopped.stops().stream()
+            .map(stop -> {
+              var subject = stop.subject().orElse(null);
+              if (subject != null
+                  && road.name().equals(subject.element())
+                  && (RoadTool.LINE.equals(subject.member())
+                      || RoadTool.RADIUS.equals(subject.member()))) {
+                subject = new StopSubject(road.name(), subject.member());
+              }
+              return new Stop(prefix + stop.reason(), stop.box(), Optional.ofNullable(subject));
+            })
+            .toList();
+    return new Stopped(prefix + stopped.summary(), stops);
+  }
+
+  private Outcome propose(RoadFollower following, Job job) throws LoweringRefusal {
+    var problem = following.problem();
     Element road = problem.element();
     List<Element> types = problem.peers(new Name("road_type"));
     Element type = type(problem, types);
-
     var settings = RoadSettings.read(problem);
     int clearance = settings.clearance();
     boolean removed = road.has(REMOVE) && road.choice(REMOVE) == 1;
@@ -125,11 +165,10 @@ final class RoadSolver implements Solver {
     ground.verify(deck, accepted);
     var verified = RoadFiles.verify(accepted, solved, formation);
     history.verifyClaims(verified);
-    var forms = checkedForms(road, accepted, solved, formation, verified);
     var check =
         RoadCheck.check(
             problem,
-            unguarded(forms),
+            unguarded(checkedForms(road, accepted, solved, formation, verified)),
             Map.of(),
             verified,
             RoadEvidence.meeting(
@@ -154,14 +193,17 @@ final class RoadSolver implements Solver {
     detail = RoadWriter.withConnections(detail, accepted, check.connectedWalks());
     var stores = history.save(detail, ground.stations());
     ground.measure(standing);
-    String summary = RoadSummary.of(road.name(), deck, ground, slots, check) + handover.notice();
+    String summary =
+        RoadSummary.of(road.name(), deck, ground, slots, check)
+            + handover.notice()
+            + following.notice();
     return new Solution(
         RoadDetail.DETAIL,
         detail,
         summary,
         List.of(),
         stores,
-        List.of(),
+        following.edits(),
         List.of(
             new SolvedMember(RoadDetail.SOLVED, solved),
             new SolvedMember(RoadDetail.FORMATION, formation)));
@@ -235,10 +277,6 @@ final class RoadSolver implements Solver {
           bounds,
           "The road's width exceeds the site's horizontal span of " + span + ".");
     }
-    if (road.has(new Name("follows")) || road.has(new Name("move"))) {
-      throw new IllegalArgumentException("A followed road needs a route or interchange solver.");
-    }
-
     var deck = RoadDeck.lay(road, type, span);
     requireBuildable(deck, type, bounds);
     return deck;

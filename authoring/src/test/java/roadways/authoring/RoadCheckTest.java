@@ -5062,7 +5062,7 @@ class RoadCheckTest {
   }
 
   @Test
-  void unreadablePeersCannotDisplaceAValidContinuationOrRequireDeckEvidence() {
+  void planMembersKeepTheWrittenDeckInTheElection() {
     width = 7;
     rank = 1;
     var line = List.of(at(-2, 0), at(0, 0));
@@ -5073,9 +5073,11 @@ class RoadCheckTest {
     rows("ddd", "ddddd", "ddddddd");
     for (var plan : List.of("move", "follows")) {
       peerPlans.put(other, new Name(plan));
-      passes();
+      rows("ddddd", "ddddddd", "ddddddd");
+      stopped("omits the deck of other", line.getFirst(), "line");
     }
     peerPlans.clear();
+    rows("ddd", "ddddd", "ddddddd");
     for (long length : List.of(0L, -1L)) {
       peerTapers.put(other, length);
       passes();

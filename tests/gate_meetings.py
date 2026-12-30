@@ -3,9 +3,8 @@
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-import tempfile
 
-from ae import ROAD_MEMBERS, ROAD_STORE, fingerprint, publish, solve_stale, solved_payload, validate_offer
+from ae import ROAD_MEMBERS, ROAD_STORE, _reviewed_moves, fingerprint, publish_review, solve_stale, solved_payload
 from capture import planned_cells
 from gate_detail import REVISION, Reader
 from gate_diff import AIR, HEIGHT, MIN_Y
@@ -35,7 +34,7 @@ def stage(site, name, answer):
         members, store = ("solved", "formation"), ROAD_STORE
     else:
         members, store = ROAD_MEMBERS, ROAD_STORE
-    moves = validate_offer(site, answer, name, members, name + ".ae", store)
+    moves = _reviewed_moves(site, answer, name, members, name + ".ae", store)
     data = {target.relative_to(site).as_posix(): source.read_bytes() for source, target in moves}
     evidence = {"job": answer["job"], "check": "passed", "summary": report["summary"],
                 "design": answer["edit"]["documentChanges"][0]["designFingerprint"],
@@ -48,34 +47,23 @@ def prepare_meeting(session, capture, meeting):
     names = meeting.names
     first = stale(session, capture, names)
     second = stale(session, capture, names)
+    first.check()
     jobs = {item["job"] for offers in (first, second) for item in offers.values()}
     if len(jobs) != 2 * len(names):
         raise ValueError("Expected fresh meeting jobs")
     # A later road's store guard covers the preceding offer, not the original store.
-    evidence, backups = {}, {}
-    with tempfile.TemporaryDirectory(dir=session.site / ".ae") as folder:
-        try:
-            for name in names:
-                one, original, _ = stage(session.site, name, first[name])
-                two, repeated, moves = stage(session.site, name, second[name])
-                if (not original or original != repeated or one["design"] != two["design"]
-                        or one["summary"] != two["summary"]):
-                    raise ValueError(f"Changed meeting bytes for {name}")
-                for _, target in moves:
-                    if target not in backups:
-                        backup = Path(folder) / str(len(backups))
-                        if target.exists():
-                            backup.write_bytes(target.read_bytes())
-                        backups[target] = backup
-                publish(session.site, moves)
-                evidence[name] = [one, two]
-        except BaseException:
-            for target, backup in backups.items():
-                if backup.exists():
-                    backup.replace(target)
-                else:
-                    target.unlink(missing_ok=True)
-            raise
+    evidence = {}
+
+    def compare(site, name, answer):
+        one, original, _ = stage(site, name, first[name])
+        two, repeated, moves = stage(site, name, answer)
+        if (not original or original != repeated or one["design"] != two["design"]
+                or one["summary"] != two["summary"]):
+            raise ValueError(f"Changed meeting bytes for {name}")
+        evidence[name] = [one, two]
+        return moves
+
+    publish_review(session.site, second, compare)
     return evidence
 
 

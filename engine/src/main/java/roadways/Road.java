@@ -42,7 +42,7 @@ final class Road implements Lowerer {
     List<Read> reads =
         List.of(
             new Read.OfDigest(TYPE), new Read.OfDigest(BRIDGE_TYPE),
-            new Read.OfDigest(TUNNEL_TYPE), new Read.OfDigest(FOLLOWS));
+            new Read.OfDigest(TUNNEL_TYPE), new Read.OfDigest(FOLLOWS, RoadDetail.SOLVED));
     return new ElementKind(
         new Name("road"),
         Declarations.members(members),

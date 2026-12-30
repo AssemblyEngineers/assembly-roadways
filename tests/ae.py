@@ -36,6 +36,19 @@ def run(ae, site, *args, expect=0):
     return [json.loads(line) for line in result.stdout.splitlines()]
 
 
+class Review(dict):
+    """The entire ordered preview, with its selectors, awaiting acceptance."""
+
+    def __init__(self, ae, site, inputs, names, offers):
+        super().__init__(zip(names, offers, strict=True))
+        self.ae = ae
+        self.site = site
+        self.inputs = inputs
+
+    def check(self):
+        checked_review(self.ae, self.site, self.inputs, list(self.values()))
+
+
 class ReviewRefused(ValueError):
     """The Engine declined a guarded solve review."""
 
@@ -48,8 +61,8 @@ def checked_review(ae, site, inputs, offers):
         raise ValueError("Unexpected solve edit fields")
     guards = [offer["edit"]["documentChanges"][-1] for offer in offers]
     if all(guard["kind"] != "solveGuard" for guard in guards):
-        if any(path.endswith("/evidence.json") for offer in offers for path in offer["files"]):
-            raise ValueError("Missing solve guard")
+        for offer in offers:
+            require_ordinary(site, offer)
         return False
 
     digest = guards[0].get("fingerprint", "")
@@ -70,26 +83,37 @@ def checked_review(ae, site, inputs, offers):
     return True
 
 
+def require_ordinary(site, offer):
+    """A retained guarded job cannot become ordinary by dropping its final operation."""
+    job = offer["job"]
+    if not re.fullmatch("[0-9a-f]{64}", job):
+        raise ValueError("Invalid solver job")
+    evidence = f".ae/jobs/{job}/evidence.json"
+    site = Path(site)
+    if (evidence in offer.get("files", ()) or (site / evidence).exists() or (site / evidence).is_symlink()
+            or any(change["kind"] == "solveGuard" or
+                   change["kind"] == "solvedFile" and change["newUri"].endswith(".detail")
+                   for change in offer["edit"]["documentChanges"])):
+        raise ValueError("Missing solve guard for retained review")
+
+
 def accept_surveys(ae, site, inputs, answers):
     """Validate every marker destination before publishing the whole review in one transaction."""
-    guarded = checked_review(ae, site, inputs, list(answers.values()))
+    checked_review(ae, site, inputs, list(answers.values()))
     moves = []
     for name, offer in answers.items():
-        if guarded:
-            changes = offer["edit"]["documentChanges"]
-            offer = {**offer, "edit": {"documentChanges": changes[:-1]}}
-        moves.extend(validate_offer(site, offer, name, "survey"))
+        moves.extend(_reviewed_moves(site, offer, name, "survey"))
     publish(site, moves)
 
 
-def solve_stale(ae, site, inputs):
+def solve_stale(ae, site, inputs, pending=()):
     events = run(ae, site, "solve", "--stale", *inputs)
-    if events[-1]["event"] != "finished" or events[-1].get("pending"):
+    if events[-1]["event"] != "finished" or tuple(events[-1].get("pending", ())) != pending:
         raise AssertionError(events[-1])
     names = [event["element"] for event in events if event["event"] == "job"]
     if len(names) != len(set(names)):
         raise AssertionError(f"Repeated solve in one run: {names}")
-    return dict(zip(names, events[-1]["review"], strict=True))
+    return Review(ae, site, inputs, names, events[-1]["review"])
 
 
 def plan(ae, site, inputs):
@@ -103,14 +127,23 @@ ROAD_MEMBERS = ("detail", "formation", "solved")
 ROAD_STORE = ("roadways", ("ground.aer", "ground.aeground"))
 
 
-def accept(site, result, element, members, design=None, store=None):
+def accept(site, result, element, members, design=None, store=None, *, guard=None):
     """Accept a closed-file offer only after checking all of its paths and fingerprints."""
-    moves = validate_offer(site, result, element, members, design, store)
+    moves = validate_offer(site, result, element, members, design, store, guard=guard)
     publish(site, moves)
 
 
-def validate_offer(site, result, element, members, design=None, store=None):
-    """Return the exact staged paths and destinations without changing the private site."""
+def validate_offer(site, result, element, members, design=None, store=None, *, guard=None):
+    """Validate a singleton, checking its complete guard before reading staged bytes."""
+    if guard is None:
+        require_ordinary(site, result)
+    else:
+        checked_review(guard[0], site, guard[1], [result])
+    return _reviewed_moves(site, result, element, members, design, store)
+
+
+def _reviewed_moves(site, result, element, members, design=None, store=None):
+    """Resolve one operation inside a review already checked as a complete set."""
     site = site.resolve(strict=True)
     if result["outcome"] != "done" or result["refused"] is not None:
         raise ValueError(f"Unsuccessful solve for {element}")
@@ -124,6 +157,22 @@ def validate_offer(site, result, element, members, design=None, store=None):
         raise ValueError(f"Unexpected design {source}")
     moves = []
     changes = result["edit"]["documentChanges"]
+    guarded = changes[-1]["kind"] == "solveGuard"
+    if guarded:
+        changes = changes[:-1]
+    if changes[-1]["kind"] == "designFile":
+        if not guarded:
+            raise ValueError("A design edit needs a guarded review")
+        change = changes[-1]
+        check_path(change["uri"], source)
+        if change["version"] is not None or change["fingerprint"] != fingerprint(source.read_bytes()):
+            raise ValueError("Changed design for member edit")
+        # The guarded check matches this complete text against the exact offered splices.
+        evidence = json.loads((stage / "evidence.json").read_bytes())
+        if set(evidence["after"]) != {source.name}:
+            raise ValueError("Unexpected design in guarded review")
+        moves.append((evidence["after"][source.name].encode(), source))
+        changes = changes[:-1]
     if len(changes) != len(members) + int(store is not None):
         raise ValueError("Unexpected solved file or store offer")
     for index, (member, change) in enumerate(zip(members, changes[:len(members)], strict=True)):
@@ -150,25 +199,42 @@ def validate_offer(site, result, element, members, design=None, store=None):
 
 def publish(site, moves):
     """Keep the offer staged and restore earlier targets if an offline replacement fails."""
+    publish_groups(site, (moves,))
+
+
+def publish_review(site, review, prepare):
+    """Check once at acceptance. Later jobs see earlier writes, with one rollback for the set."""
+    if site.resolve() != review.site.resolve():
+        raise ValueError("Review belongs to a different site")
+    review.check()
+    publish_groups(site, (prepare(site, name, offer) for name, offer in review.items()))
+
+
+def publish_groups(site, groups):
+    """Validate each group against earlier writes and restore only successful replacements."""
+    backups = {}
     with tempfile.TemporaryDirectory(dir=site.resolve(strict=True) / ".ae") as folder:
         copies = Path(folder)
-        for i, (staged, target) in enumerate(moves):
-            (copies / f"new{i}").write_bytes(staged.read_bytes())
-            if target.exists():
-                (copies / f"old{i}").write_bytes(target.read_bytes())
-        done = []
         try:
-            for i, (_, target) in enumerate(moves):
-                target.parent.mkdir(parents=True, exist_ok=True)
-                (copies / f"new{i}").replace(target)
-                done.append((i, target))
-        except OSError:
-            for i, target in reversed(done):
-                previous = copies / f"old{i}"
-                if previous.exists():
-                    previous.replace(target)
+            for moves in groups:
+                for i, (staged, target) in enumerate(moves):
+                    data = staged if isinstance(staged, bytes) else staged.read_bytes()
+                    (copies / f"new{i}").write_bytes(data)
+                for i, (_, target) in enumerate(moves):
+                    backup = backups.get(target)
+                    if backup is None:
+                        backup = copies / f"old{len(backups)}"
+                        if target.exists():
+                            backup.write_bytes(target.read_bytes())
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    (copies / f"new{i}").replace(target)
+                    backups[target] = backup
+        except BaseException:
+            for target, backup in reversed(list(backups.items())):
+                if backup.exists():
+                    backup.replace(target)
                 else:
-                    target.unlink()
+                    target.unlink(missing_ok=True)
             raise
 
 

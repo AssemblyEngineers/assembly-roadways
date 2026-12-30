@@ -97,9 +97,7 @@ final class CheckedJunctions {
 
   private @Nullable RoadDeck deck(Element member, Map<Name, Element> types, Box site) {
     try {
-      if (member.has(REMOVE) && member.choice(REMOVE) == 1
-          || member.has(new Name("move"))
-          || member.has(new Name("follows"))) {
+      if (member.has(REMOVE) && member.choice(REMOVE) == 1) {
         return null;
       }
       var type = types.get(member.element(TYPE));

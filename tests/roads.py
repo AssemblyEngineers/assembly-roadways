@@ -11,12 +11,14 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from ae import ROAD_MEMBERS, ROAD_STORE, accept, run, solve_stale, solved_payload, validate_offer
+from ae import (ROAD_MEMBERS, ROAD_STORE, ReviewRefused, accept, checked_review, run, solve_stale,
+                solved_payload, validate_offer)
 from capture import planned_cells, repack, save, save_capture
 from fixture import build_snapshot
 from gate_detail import Reader
-from gate_engine import accept_offer
+from gate_engine import accept_review
 from proof import terrain
 from runtime import PIN, ROOT, sha
 
@@ -252,15 +254,14 @@ class Roads(unittest.TestCase):
         else:
             changes = result["edit"]["documentChanges"]
             self.assertEqual([c["kind"] for c in changes],
-                             ["solvedFile", "solvedFile", "solvedFile", "solverStore"])
-            accept(self.site, result, name, ROAD_MEMBERS, design=design, store=ROAD_STORE)
+                             ["solvedFile", "solvedFile", "solvedFile", "solverStore", "solveGuard"])
+            accept(self.site, result, name, ROAD_MEMBERS, design=design, store=ROAD_STORE, guard=(self.ae, self.inputs))
         return result["report"]["summary"]
 
-    def stale(self, expected):
-        offers = solve_stale(self.ae, self.site, self.inputs)
+    def stale(self, expected, pending=()):
+        offers = solve_stale(self.ae, self.site, self.inputs, pending)
         self.assertEqual(list(offers), expected)
-        for name, offer in offers.items():
-            accept_offer(self.site, name, offer)
+        accept_review(self.site, offers)
         return {name: offer["report"]["summary"] for name, offer in offers.items()}
 
     def blocked_clearance(self, name, *positions, pending=False, file=None, advice=None):
@@ -937,8 +938,7 @@ class Roads(unittest.TestCase):
     def settle_lane_and_lamps(self):
         for _ in range(4):
             offers = solve_stale(self.ae, self.site, self.inputs)
-            for name, offer in offers.items():
-                accept_offer(self.site, name, offer)
+            accept_review(self.site, offers)
             event = run(self.ae, self.site, "plan", *self.inputs)[-1]
             self.assertEqual(event["event"], "finished")
             path = self.site / event["path"]
@@ -1719,8 +1719,7 @@ section deck_5 {
                         self.assertEqual(east[at][1][0], "minecraft:stone_brick_wall" if built else "minecraft:air")
                         self.assertEqual(claims[at], (0, ("minecraft:air", {})))
                 if built:
-                    for name, offer in solve_stale(self.ae, self.site, self.inputs).items():
-                        accept_offer(self.site, name, offer)
+                    accept_review(self.site, solve_stale(self.ae, self.site, self.inputs))
                     self.settled(["west", "east", "arch"])
                     # The replacement only confirms the deck and rails. Its new name owns no cell.
                     self.archive("west")
@@ -2250,13 +2249,11 @@ section deck_5 {
                 before = "minecraft:stone_brick_wall" if built else "minecraft:air"
                 self.check_rail_takeover(before, target)
                 offers = solve_stale(self.ae, self.site, self.inputs)
-                for name, offer in offers.items():
-                    accept_offer(self.site, name, offer)
+                accept_review(self.site, offers)
                 path = self.plan(["firstspan", "west"] if built else [])
                 self.build(path)
                 offers = solve_stale(self.ae, self.site, self.inputs)
-                for name, offer in offers.items():
-                    accept_offer(self.site, name, offer)
+                accept_review(self.site, offers)
                 self.check_rail_takeover(target, target)
                 self.settled(["west", "east", "firstspan", "secondspan"])
                 if built and not extra:
@@ -2269,11 +2266,9 @@ section deck_5 {
         self.road([[48, 72, 40], [74, 72, 40]], name="east", extra='kit = "kits/repaint.aekit"')
         self.solve("east")
         self.check_rail_takeover("minecraft:stone_brick_wall", "minecraft:bricks")
-        for name, offer in solve_stale(self.ae, self.site, self.inputs).items():
-            accept_offer(self.site, name, offer)
+        accept_review(self.site, solve_stale(self.ae, self.site, self.inputs))
         self.build(self.plan(["west", "firstspan", "secondspan"]))
-        for name, offer in solve_stale(self.ae, self.site, self.inputs).items():
-            accept_offer(self.site, name, offer)
+        accept_review(self.site, solve_stale(self.ae, self.site, self.inputs))
         self.check_rail_takeover("minecraft:bricks", "minecraft:bricks")
         self.settled(["west", "east", "firstspan", "secondspan"])
 
@@ -2484,11 +2479,9 @@ section deck_5 {
                     self.assertEqual(street[at][2][0], "minecraft:air")
                 for name in order:
                     self.solve(name)
-                for name, offer in solve_stale(self.ae, self.site, self.inputs).items():
-                    accept_offer(self.site, name, offer)
+                accept_review(self.site, solve_stale(self.ae, self.site, self.inputs))
                 self.build(self.plan(["arch"]))
-                for name, offer in solve_stale(self.ae, self.site, self.inputs).items():
-                    accept_offer(self.site, name, offer)
+                accept_review(self.site, solve_stale(self.ae, self.site, self.inputs))
                 self.settled(["street", "arch", "path"])
 
     def test_hanging_sidewalks_check_the_walking_height_on_both_sides(self):
@@ -3802,7 +3795,6 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
     def test_unusable_distant_decks_stop_only_their_own_road(self):
         for y, extra, limit, message in (
                 (-64, "", "", "pin below"),
-                (65, "move = first_right", "", "followed road"),
                 (65, "", "taper = 0", "taper must be at least"),
                 (65, "min_radius = 0", "min_radius = -1", "min_radius must be between"),
                 (65, "max_grade = 1/8", "max_grade = -1", "max_grade must be at least")):
@@ -3829,6 +3821,115 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.solve("west")
         self.assertTrue(all(row[3] == "west" for _, row in columns(self.payloads("west")[0])))
 
+    def follow_route(self, name, points):
+        (self.site / (name + ".ae")).write_text(
+            f"route {name} {{ through = {points} type = std_lane width = 7 choice = follow_ground }}\n")
+
+    def test_follower_moves_in_a_guarded_review_and_detaches(self):
+        self.follow_route("valley", [[12, 65, 20], [42, 65, 20]])
+        self.road([[12, 65, 12], [42, 65, 12]], extra="follows = valley")
+        first = self.stale(["valley", "lane"])
+        self.assertIn("Plan valley supplied main", first["lane"])
+        self.assertIn("up to 8 blocks", first["lane"])
+        self.assertIn("radius = []", (self.site / "lane.ae").read_text())
+        self.stale([])
+        self.build(self.plan(["valley"]))
+        self.assertNotEqual(read(self.capture(), (20, 65, 20))["block"], "minecraft:air")
+
+        self.follow_route("valley", [[12, 65, 40], [42, 65, 40]])
+        self.road([[42, 65, 40], [78, 65, 40]], name="east")
+        first = self.stale(["east", "valley", "lane"], pending=("east",))
+        self.assertIn("up to 20 blocks", first["lane"])
+        self.stale(["east"])
+        self.stale([])
+        path = self.plan(["valley"])
+        cells = planned_cells(path)
+        self.assertEqual(sum(c["at"] == [42, 65, 40] for c in cells), 1)
+        self.build(path)
+        self.assertEqual(read(self.capture(), (20, 65, 20))["block"], "minecraft:air")
+        self.assertNotEqual(read(self.capture(), (42, 65, 40))["block"], "minecraft:air")
+
+        self.road([[12, 65, 42], [42, 65, 40]], extra="move = former_turn")
+        self.solve()
+        self.follow_route("valley", [[12, 65, 52], [42, 65, 52]])
+        self.stale(["east", "valley"])
+        self.assertIn("[12, 65, 42]", (self.site / "lane.ae").read_text())
+
+    def test_a_plan_change_refuses_the_whole_guarded_offer(self):
+        self.follow_route("valley", [[12, 65, 20], [42, 65, 20]])
+        self.road([[12, 65, 12], [42, 65, 12]], extra="follows = valley")
+        design = self.site / "lane.ae"
+        before = design.read_bytes()
+        events = run(self.ae, self.site, "solve", "--stale", *self.inputs)
+        review = events[-1]["review"]
+        self.assertEqual(len(review), 2)
+        self.assertEqual([offer["edit"]["documentChanges"][-1]["kind"] for offer in review],
+                         ["solveGuard", "solveGuard"])
+        with self.assertRaises(ReviewRefused):
+            checked_review(self.ae, self.site, self.inputs, review[-1:])
+        stripped = json.loads(json.dumps(review[0]))
+        stripped["edit"]["documentChanges"].pop()
+        with self.assertRaisesRegex(ValueError, "Missing solve guard"):
+            accept(self.site, stripped, "valley", "solved", store=("roadways", ()))
+        with self.assertRaisesRegex(ValueError, "Missing solve guard"):
+            checked_review(self.ae, self.site, self.inputs, [stripped])
+        stripped["files"] = [path for path in stripped["files"] if not path.endswith("evidence.json")]
+        with self.assertRaisesRegex(ValueError, "Missing solve guard"):
+            accept(self.site, stripped, "valley", "solved", store=("roadways", ()))
+        self.follow_route("valley", [[12, 65, 32], [42, 65, 32]])
+        with self.assertRaises(ReviewRefused):
+            checked_review(self.ae, self.site, self.inputs, review)
+        self.assertEqual(design.read_bytes(), before)
+        self.assertFalse((self.site / "data/solved/lane.detail").exists())
+
+    def test_guarded_review_rolls_back_the_first_job_when_the_second_write_fails(self):
+        self.follow_route("valley", [[12, 65, 20], [42, 65, 20]])
+        self.road([[12, 65, 12], [42, 65, 12]], extra="follows = valley")
+        self.check_failed_review()
+
+        self.stale(["valley", "lane"])
+        self.follow_route("valley", [[12, 65, 32], [42, 65, 32]])
+        self.check_failed_review()
+
+    def check_failed_review(self):
+        """The first job has landed when a persistent failure blocks the second."""
+        review = solve_stale(self.ae, self.site, self.inputs)
+        self.assertEqual(list(review), ["valley", "lane"])
+        before = (self.site / "lane.ae").read_bytes()
+        solution = self.site / "data/solved/valley.solved"
+        initial = {item: item.read_bytes() for item in (self.site / "data").rglob("*") if item.is_file()}
+        replace = Path.replace
+        attempts = []
+
+        def fail(source, target):
+            if target.name == "lane.formation":
+                attempts.append(target)
+                self.assertNotEqual(solution.read_bytes(), initial.get(solution))
+                raise OSError("Injected failure in second job")
+            return replace(source, target)
+
+        with patch.object(Path, "replace", fail):
+            with self.assertRaisesRegex(OSError, "Injected failure"):
+                accept_review(self.site, review)
+        self.assertEqual(attempts, [self.site / "data/solved/lane.formation"])
+        self.assertEqual({item: item.read_bytes() for item in (self.site / "data").rglob("*")
+                          if item.is_file()}, initial)
+        self.assertEqual((self.site / "lane.ae").read_bytes(), before)
+
+    def test_crossing_followers_have_one_writer_after_two_passes(self):
+        self.follow_route("valley", [[12, 65, 40], [78, 65, 40]])
+        self.follow_route("ridge", [[40, 65, 12], [40, 65, 78]])
+        self.road([[12, 65, 8], [78, 65, 8]], name="east", extra="follows = valley")
+        self.road([[84, 65, 12], [84, 65, 78]], name="north", extra="follows = ridge")
+        first = self.stale(["ridge", "north", "valley", "east"], pending=("north",))
+        self.assertIn("Plan valley supplied main", first["east"])
+        self.assertIn("Plan ridge supplied main", first["north"])
+        second = self.stale(["north"])
+        self.assertNotIn("Moved the road", second["north"])
+        self.stale([])
+        cells = planned_cells(self.plan(["ridge", "valley"]))
+        self.assertEqual(sum(c["at"] == [40, 65, 40] for c in cells), 1)
+
     def test_a_distant_road_that_follows_a_named_plan_stops_only_itself(self):
         (self.site / "valley.ae").write_text("""
 interchange_type one_exit {
@@ -3852,7 +3953,11 @@ interchange valley {
                           name="east", extra="follows = valley " + move)
                 self.solve("west")
                 self.assertTrue(all(row[3] == "west" for _, row in columns(self.payloads("west")[0])))
-                self.assertIn("followed road", self.solve("east", stop=True))
+                event = run(self.ae, self.site, "solve", "east", "--component", "roadways",
+                            "--solver", "road", *self.inputs, expect=1)[-1]
+                self.assertIsNone(event["result"], event)
+                self.assertEqual([(f["name"], f["cause"]) for f in event["findings"]],
+                                 [("avenue", "absent")])
 
     def test_a_level_return_can_win_a_crossing(self):
         (self.site / "loop.ae").write_text(
@@ -8011,12 +8116,12 @@ road_type narrow {
         self.assertEqual([(f["code"], f["cause"]) for f in event["findings"]], [("AE3005", "stale")])
         result = run(self.ae, self.site, "solve", "lane", "--component", "roadways",
                      "--solver", "road", *self.inputs)[-1]["result"]
-        moves = validate_offer(self.site, result, "lane", ROAD_MEMBERS, store=ROAD_STORE)
+        moves = validate_offer(self.site, result, "lane", ROAD_MEMBERS, store=ROAD_STORE, guard=(self.ae, self.inputs))
         self.assertEqual(len(moves), 5)
         self.assertEqual(self.payloads("lane"), before)
         moves[-1][0].write_bytes(b"changed")
-        with self.assertRaisesRegex(ValueError, "Changed staged file"):
-            accept(self.site, result, "lane", ROAD_MEMBERS, store=ROAD_STORE)
+        with self.assertRaises(ReviewRefused):
+            accept(self.site, result, "lane", ROAD_MEMBERS, store=ROAD_STORE, guard=(self.ae, self.inputs))
         self.assertEqual(self.payloads("lane"), before)
         self.solve()
         self.assertNotEqual(self.payloads("lane"), before)

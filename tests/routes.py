@@ -197,7 +197,7 @@ class Routes(unittest.TestCase):
         west.write_text("road west { line = [[16, 65, 12], [16, 65, 128]] width = 7 type = std_lane }\n")
         event = run(self.ae, self.site, "solve", "west", "--component", "roadways",
                     "--solver", "road", *self.inputs)[-1]
-        accept(self.site, event["result"], "west", ROAD_MEMBERS, store=ROAD_STORE)
+        accept(self.site, event["result"], "west", ROAD_MEMBERS, store=ROAD_STORE, guard=(self.ae, self.inputs))
         report = self.solve("choice = follow_ground start_road = west")
         self.assertIn("first road is selected", report["summary"])
         self.assertIn(b"\x04west", solved_payload(self.site, "valley", "solved"))
@@ -241,15 +241,15 @@ class Routes(unittest.TestCase):
         (self.site / "west.ae").write_text(
             f"road west {{ line = [[4, 65, 96], [16, 65, 96]] width = 5 type = {kind} }}\n")
         if clipped:
-            accept(self.site, self.solve_road("tail"), "tail", ROAD_MEMBERS, store=ROAD_STORE)
-        accept(self.site, self.solve_road("west"), "west", ROAD_MEMBERS, store=ROAD_STORE)
+            accept(self.site, self.solve_road("tail"), "tail", ROAD_MEMBERS, store=ROAD_STORE, guard=(self.ae, self.inputs))
+        accept(self.site, self.solve_road("west"), "west", ROAD_MEMBERS, store=ROAD_STORE, guard=(self.ae, self.inputs))
 
     def ordinary(self, line, stopped=False):
         (self.site / "east.ae").write_text(f"road east {{ line = {line} width = 9 type = raised }}\n")
         result = self.solve_road("east", stopped)
         if stopped:
             return result["report"]["summary"]
-        accept(self.site, result, "east", ROAD_MEMBERS, store=ROAD_STORE)
+        accept(self.site, result, "east", ROAD_MEMBERS, store=ROAD_STORE, guard=(self.ae, self.inputs))
         return handover(solved_payload(self.site, "east", "detail"))[0]
 
     def test_taper_checks_the_shifted_raised_edge(self):
@@ -330,7 +330,7 @@ class Routes(unittest.TestCase):
         if refresh:
             # The comparison road opened rails. Restore the named road's current solution
             # after removing that design, before planning the route alone.
-            accept(self.site, self.solve_road(refresh), refresh, ROAD_MEMBERS, store=ROAD_STORE)
+            accept(self.site, self.solve_road(refresh), refresh, ROAD_MEMBERS, store=ROAD_STORE, guard=(self.ae, self.inputs))
         route = self.solve(ends, stopped=reason is not None, line=line, road_type=kind, width=width,
                            expected_findings=expected_findings)
         if reason:
@@ -340,7 +340,7 @@ class Routes(unittest.TestCase):
     def named(self, name, line, width, kind):
         (self.site / f"{name}.ae").write_text(
             f"road {name} {{ line = {line} width = {width} type = {kind} }}\n")
-        accept(self.site, self.solve_road(name), name, ROAD_MEMBERS, store=ROAD_STORE)
+        accept(self.site, self.solve_road(name), name, ROAD_MEMBERS, store=ROAD_STORE, guard=(self.ae, self.inputs))
 
     def test_a_taper_can_join_a_lane_and_a_path_in_either_direction(self):
         for proposed, named in (("std_lane", "std_path"), ("std_path", "std_lane")):
@@ -537,7 +537,7 @@ road_type border {{
             (self.site / f"{name}.ae").write_text(
                 f"road {name} {{ line = [[{start}, {y}, 96], [{end}, {y}, 96]] width = 1 type = flat }}\n")
         for name in ("west", "east"):
-            accept(self.site, self.solve_road(name), name, ROAD_MEMBERS, store=ROAD_STORE)
+            accept(self.site, self.solve_road(name), name, ROAD_MEMBERS, store=ROAD_STORE, guard=(self.ae, self.inputs))
         if abs(west - east) == 1:
             saved = dict(columns(solved_payload(self.site, "west", "detail")))
             self.assertEqual(saved[32, 96], ("west", west, 0, "east" if keeper is None else "center"))
@@ -604,7 +604,7 @@ road_type border {{
             "{ name = right use = edge width = 1 paint = edge }] }\n")
         event = run(self.ae, self.site, "solve", "upper", "--component", "roadways",
                     "--solver", "road", *self.inputs)[-1]
-        accept(self.site, event["result"], "upper", ROAD_MEMBERS, store=ROAD_STORE)
+        accept(self.site, event["result"], "upper", ROAD_MEMBERS, store=ROAD_STORE, guard=(self.ae, self.inputs))
         report = self.solve("start_road = upper", stopped=True,
                             line="[[16, 60, 96], [240, 60, 96]]", road_type="lower", width=7)
         self.assertIn("clearance at road upper", report["summary"])

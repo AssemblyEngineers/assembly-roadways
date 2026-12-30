@@ -8,8 +8,6 @@ import earthworks.authoring.GroundHistory;
 import earthworks.authoring.NaturalGround;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Collection;
@@ -21,7 +19,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import org.assemblyengine.authoring.api.Builder;
 import org.assemblyengine.authoring.api.Problem;
@@ -1485,7 +1482,7 @@ final class RoadHistory {
   /// default methods whose implementation can be specific to the Engine worker.
   private GroundHistory history(ByteBuffer anchor, Optional<ByteBuffer> bytes) {
     var element =
-        forward(
+        CapturedView.forward(
             Element.class,
             road,
             (method, args) -> {
@@ -1500,38 +1497,18 @@ final class RoadHistory {
               return null;
             });
     var view =
-        forward(
+        CapturedView.forward(
             Problem.class,
             problem,
             (method, args) -> {
               if (method.equals("element")) {
                 return element;
               }
-              if (method.equals("storeFile") && GROUND.equals(args[0])) {
+              if (method.equals("storeFile") && args != null && GROUND.equals(args[0])) {
                 return bytes.map(ByteBuffer::asReadOnlyBuffer);
               }
               return null;
             });
     return GroundHistory.open(view, primary, GROUND, replaceable);
-  }
-
-  /// A null substitution means the call must reach the real problem or element unchanged.
-  private static <T> T forward(
-      Class<T> api, T original, BiFunction<String, Object[], Object> substitution) {
-    return api.cast(
-        Proxy.newProxyInstance(
-            api.getClassLoader(),
-            new Class<?>[] {api},
-            (proxy, method, args) -> {
-              Object value = substitution.apply(method.getName(), args);
-              if (value != null) {
-                return value;
-              }
-              try {
-                return method.invoke(original, args);
-              } catch (InvocationTargetException failure) {
-                throw failure.getCause();
-              }
-            }));
   }
 }

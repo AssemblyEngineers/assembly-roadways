@@ -52,9 +52,11 @@ of one block between the written heights can leave a step of a block and a
 half. If it does, adjust the heights or change the kit and solve again.
 
 Each road reports its own missing type, invalid strips or unusable line.
-Leave at least one block below the lowest deck for its pin. For a road with
-`follows` or `move`, the solver reports that it needs a plan. An unrelated
-road can still solve. If the check reports a missing readable deck, solve the
+Leave at least one block below the lowest deck for its pin. A road with
+`follows` waits for a current plan. The solver copies its line and radii when
+they differ and reports how far the road moved. Accept the whole review,
+then run `ae solve --stale` again to refresh affected roads. Delete `follows`
+to edit the line by hand. If the check reports a missing readable deck, solve the
 named road and check the lines and types before planning.
 
 The arms of a tight U can overlap at two heights even when the center line

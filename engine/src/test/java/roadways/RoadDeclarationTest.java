@@ -91,7 +91,7 @@ class RoadDeclarationTest {
             new Read.OfDigest(new Name("type")),
             new Read.OfDigest(new Name("bridge_type")),
             new Read.OfDigest(new Name("tunnel_type")),
-            new Read.OfDigest(new Name("follows"))),
+            new Read.OfDigest(new Name("follows"), RoadDetail.SOLVED)),
         road.reads());
     for (String name : List.of("bridge_type", "tunnel_type", "follows")) {
       var reference = member(road.presentation(), name);

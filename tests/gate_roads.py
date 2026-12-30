@@ -49,7 +49,7 @@ def solve_once(session, capture, name):
                               *session.inputs(capture))["result"]
     if answer["report"]["stops"] != []:
         raise ValueError(f"Solver check stopped {name}")
-    moves = validate_offer(session.site, answer, name, members, design, store)
+    moves = validate_offer(session.site, answer, name, members, design, store, guard=(session.ae, session.inputs(capture)))
     contents = {target.relative_to(session.site).as_posix(): stage.read_bytes()
                 for stage, target in moves}
     evidence = {"job": answer["job"], "check": "passed",

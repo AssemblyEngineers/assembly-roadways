@@ -113,7 +113,10 @@ final class RouteFixture implements Job {
       return new Name("ridge");
     }
     if (method.equals("digest")) {
-      return ByteBuffer.allocate(32).putInt(0, members.keySet().hashCode());
+      return ByteBuffer.allocate(32)
+          .putInt(
+              0,
+              members.keySet().stream().filter(key -> !key.equals("solved")).toList().hashCode());
     }
     String name = ((Name) args[0]).text();
     var value = members.get(name);

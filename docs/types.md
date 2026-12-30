@@ -164,9 +164,10 @@ The saved line is the one other roads read. To take control by hand, delete only
 `follows`. The corners and radii stay as written. A remaining `move` has no effect
 without `follows` and can be removed separately.
 
-The current road solver stops on either `follows` or `move`. Until it
-supports following, remove both to solve a detached road. The Engine already
-binds the design after deleting `follows` alone.
+A follower needs the Engine to verify the current plan and guard its acceptance.
+A missing or stale plan makes the road wait. A current plan supplies its line in the same solve.
+Other roads use its written line when checking crossings and connections.
+A detached road can solve with `move` still present.
 
 To take out a built road, keep its members and set `remove = yes`. The road leaves every
 meeting. Solve, review and apply the removal. Recapture and solve again before deleting

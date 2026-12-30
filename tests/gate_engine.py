@@ -7,7 +7,8 @@ import shutil
 import time
 from urllib.parse import unquote, urlsplit
 
-from ae import ROAD_MEMBERS, ROAD_STORE, accept, accept_surveys, run, solve_stale
+from ae import (ROAD_MEMBERS, ROAD_STORE, _reviewed_moves, accept_surveys, publish, publish_review, run,
+                solve_stale, validate_offer)
 from gate_diff import Capture, DIMENSION, compare, expected_writes, source_capture
 from gate_meetings import prepare_meeting, verify_meeting
 from gate_roads import solve_roads
@@ -39,24 +40,42 @@ def prepare_site(case=None):
     return components
 
 
-def accept_offer(site, name, offer):
-    """Use the same closed-file and fingerprint checks as the offline tests."""
+def offer_moves(site, name, offer, validate):
+    """Resolve one closed-file offer using the exact members and store of its component."""
     changes = offer["edit"]["documentChanges"]
     design = Path(unquote(urlsplit(changes[0]["designUri"]).path)).name
+    if changes[-1]["kind"] == "solveGuard":
+        changes = changes[:-1]
+    if changes[-1]["kind"] == "designFile":
+        changes = changes[:-1]
     if changes[-1]["kind"] == "solverStore":
-        if changes[-1]["directory"] == "data/stores/earthworks":
+        directory = changes[-1]["directory"]
+        if directory == "data/stores/earthworks":
             store = ("earthworks", (name + "/ground.aeground",))
-            accept(site, offer, name, "solved", design, store)
-        elif changes[-1]["directory"] == "data/stores/urban_infrastructure":
+            return validate(site, offer, name, "solved", design, store)
+        if directory == "data/stores/urban_infrastructure":
             store = ("urban_infrastructure", (name + "/ground.aeground",))
-            accept(site, offer, name, ("solved", "formation"), design, store)
-        else:
-            primary = Path(unquote(urlsplit(changes[0]["newUri"]).path)).suffix
-            members = ("solved", "formation") if primary == ".solved" else ROAD_MEMBERS
-            accept(site, offer, name, members, design, ROAD_STORE)
-        return
+            return validate(site, offer, name, ("solved", "formation"), design, store)
+        primary = Path(unquote(urlsplit(changes[0]["newUri"]).path)).suffix
+        if primary == ".solved" and not changes[-1]["files"]:
+            return validate(site, offer, name, "solved", design, ("roadways", ()))
+        members = ("solved", "formation") if primary == ".solved" else ROAD_MEMBERS
+        return validate(site, offer, name, members, design, ROAD_STORE)
     members = [Path(unquote(urlsplit(change["newUri"]).path)).suffix[1:] for change in changes]
-    accept(site, offer, name, members, design)
+    return validate(site, offer, name, members, design)
+
+
+def accept_offer(site, name, offer, *, guard):
+    """A single solve must be approved as a complete singleton review."""
+    def validate(*args):
+        return validate_offer(*args, guard=guard)
+
+    publish(site, offer_moves(site, name, offer, validate))
+
+
+def accept_review(site, review):
+    """Keep the complete guarded set together through the last store replacement."""
+    publish_review(site, review, lambda root, name, offer: offer_moves(root, name, offer, _reviewed_moves))
 
 
 class Session:

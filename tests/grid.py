@@ -14,7 +14,7 @@ from capture import save_capture
 from fixture import build_snapshot
 from fixture_java import separate_processes
 from gate_diff import Capture
-from gate_engine import accept_offer
+from gate_engine import accept_offer, accept_review
 from gate_roads import LANES
 from proof import terrain
 from roads import columns
@@ -149,8 +149,7 @@ class Grid(unittest.TestCase):
                 "cut_slope = 1 fill_slope = 1 replant = none fits = [" + ", ".join(names) + "] }\n")
         offers = solve_stale(self.ae, self.site, self.inputs)
         self.assertEqual(set(offers), set(names) | ({"grade"} if rolling else set()))
-        for name, offer in offers.items():
-            accept_offer(self.site, name, offer)
+        accept_review(self.site, offers)
         event = run(self.ae, self.site, "plan", *self.inputs)[-1]
         self.assertEqual(event["event"], "finished", event)
         self.snapshot, receipt = build_snapshot(
@@ -203,7 +202,7 @@ class Grid(unittest.TestCase):
         self.assertIn(f"road {name} ", self.propose("grid", prefix=prefix, spacing_z=11))
         event = run(self.ae, self.site, "solve", name, "--component", "roadways",
                     "--solver", "road", *self.inputs)[-1]
-        accept_offer(self.site, name, event["result"])
+        accept_offer(self.site, name, event["result"], guard=(self.ae, self.inputs))
         solved = self.site / "data/solved"
         self.assertEqual(len((name + ".formation").encode()), 255)
         for member in ROAD_MEMBERS:

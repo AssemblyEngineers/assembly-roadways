@@ -1150,15 +1150,10 @@ current too. A matching digest of `follows` binds the answer to the file
 the follower read. It cannot establish that the file still answers those
 inputs.
 
-The pinned Engine performs envelope checks for planning. In a solve,
-`Element.dataFile` unwraps a structurally valid file even when stale.
-`Problem` supplies no freshness verdict for a named plan. A standalone
-solve can start with a pending dependency, and the edited-design check
-tests the proposed target's solution. This leaves a host requirement for
-following roads. Before the worker uses a line, the host must enforce
-current dependencies or supply a verified verdict for the exact captured
-plan. A missing, stale or unverified plan makes the road wait without
-interpreting a line or proposing edits. Refuse a damaged payload.
+The road declares a read of the plan's `solved` file through `follows`.
+The Engine checks the full chain before starting the worker. The worker
+checks the plan owner, type, settings and named inputs before selecting a
+line. A missing or stale plan makes the road wait. Refuse a damaged payload.
 
 Before acceptance, verify the original check against the same pre-edit
 inputs. For a batch, check each job against the site with exactly the
@@ -1171,17 +1166,12 @@ owner stale. Accept an otherwise valid edit in that case. The plan was
 current when the road read it. Solve the affected peers and owner again
 on the next pass.
 
-For manual review, solve and accept the inputs and plan first. Run
-`ae plan` with the same registry and snapshot and check the plan element
-and its dependencies for pending or blocking findings. Keep the site,
-capture and store fixed through review. Reject the offer and repeat the
-checks on any intervening change. `ae solve --stale` orders initially pending
-jobs and passes earlier proposals to later jobs. An earlier edit can make
-a later follower's plan stale before that follower starts. That follower
-must wait for a fresh solve of the plan and its inputs. Manual ordering
-and inspection cannot supply the worker's missing freshness verdict or
-guarantee that a later job sees the same capture. Until the host provides
-that guarantee, a follower with unverified inputs must wait.
+Run `ae check-solve` on the whole review with the same registry and snapshot.
+The Engine checks each job against earlier proposals in order. If the review
+passes, publish the changes in that order. Restore earlier replacements if
+a later write fails. An edit can make a later follower's plan stale before
+that follower starts. It must wait for a fresh solve of the plan and its
+inputs.
 
 ### Line and proposal records
 
