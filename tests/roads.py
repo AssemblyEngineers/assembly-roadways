@@ -3898,11 +3898,12 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         before = (self.site / "lane.ae").read_bytes()
         solution = self.site / "data/solved/valley.solved"
         initial = {item: item.read_bytes() for item in (self.site / "data").rglob("*") if item.is_file()}
+        formation = self.site / "data/solved/lane.formation"
         replace = Path.replace
         attempts = []
 
         def fail(source, target):
-            if target.name == "lane.formation":
+            if target == formation:
                 attempts.append(target)
                 self.assertNotEqual(solution.read_bytes(), initial.get(solution))
                 raise OSError("Injected failure in second job")
@@ -3911,7 +3912,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         with patch.object(Path, "replace", fail):
             with self.assertRaisesRegex(OSError, "Injected failure"):
                 accept_review(self.site, review)
-        self.assertEqual(attempts, [self.site / "data/solved/lane.formation"])
+        self.assertEqual(attempts, [formation])
         self.assertEqual({item: item.read_bytes() for item in (self.site / "data").rglob("*")
                           if item.is_file()}, initial)
         self.assertEqual((self.site / "lane.ae").read_bytes(), before)
