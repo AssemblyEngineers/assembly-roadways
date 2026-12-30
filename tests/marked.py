@@ -5,7 +5,7 @@ from math import hypot
 from pathlib import Path
 import sys
 
-from ae import solved_payload
+from ae import run, solved_payload
 from capture import planned_cells
 from gate_detail import REVISION, Reader
 from junctions import Junctions
@@ -215,6 +215,61 @@ class Marked(Junctions):
             self.assertEqual(answer.cells[at][2], ("minecraft:white_concrete", {}))
         self.assertEqual({f.origin for f in answer.fittings.values()}, origins)
         return arrows
+
+    def test_built_crossing_reports_an_impossible_road_width(self):
+        site = self.site / "site.ae"
+        site.write_text(site.read_text().replace("95, 120, 95", "159, 120, 159"))
+        main = [[12, 65, 40], [147, 65, 40]]
+        self.road(main, 13, "std_street", name="main")
+        self.road([[100, 65, 12], [100, 65, 75]], 13, "std_street", name="cross")
+        self.design("std_crossing", ("main", "cross"), (100, 65, 40))
+        self.stale(["cross", "main", "meeting"])
+        self.build(self.plan())
+        self.road(main, 13, "std_avenue", name="main")
+        reason = ("Road main has width 13. The fixed strips take 14 blocks and the remaining "
+                  "strip needs at least 1. Set width to an odd number of at least 15 "
+                  "or choose a different type.")
+        expected = {"reason": reason, "subject": {"element": "main", "member": "width"},
+                    "box": {"min": main[0], "max": main[0]}}
+        for name in ("main", "cross", "meeting"):
+            solver = "junction" if name == "meeting" else "road"
+            result = run(self.ae, self.site, "solve", name, "--component", "roadways",
+                         "--solver", solver, *self.inputs, expect=1)[-1]["result"]
+            self.check_stopped(result, expected)
+        batch = run(self.ae, self.site, "solve", "--stale", *self.inputs, expect=1)[-1]
+        self.assertEqual(batch["event"], "refused")
+        self.assertEqual(batch["findings"][0]["name"], "cross")
+        self.check_stopped(batch["result"], expected)
+
+    def check_stopped(self, result, expected):
+        self.assertEqual(result["outcome"], "stopped")
+        self.assertIsNone(result["edit"])
+        self.assertFalse(result["files"])
+        self.assertEqual(result["report"]["stops"], [expected])
+
+    def test_only_named_invalid_roads_stop_a_crossing(self):
+        self.road([[16, 65, 40], [78, 65, 40]], 13, "std_street", name="west")
+        self.road([[40, 65, 12], [40, 65, 78]], 13, "std_street")
+        self.design("std_crossing", ("west", "lane"), (40, 65, 40))
+        self.road([[16, 65, 40], [78, 65, 40]], 13, "std_avenue", name="broken")
+        self.solve("west")
+        self.solve_junction()
+        self.assertEqual({arm.road for arm in self.answer().columns.values()}, {"west", "lane"})
+        (self.site / "broken.ae").unlink()
+
+        self.road([[40, 65, 12], [40, 65, 78]], extra="remove = yes")
+        command = ("solve", "meeting", "--component", "roadways", "--solver", "junction")
+        result = run(self.ae, self.site, *command, *self.inputs, expect=1)[-1]["result"]
+        self.check_stopped(result, {
+            "reason": "Road lane is missing, removed or not a road.",
+            "subject": {"element": "meeting", "member": "roads"},
+            "box": {"min": [40, 65, 40], "max": [40, 65, 40]},
+        })
+        (self.site / "lane.ae").unlink()
+        missing = run(self.ae, self.site, *command, *self.inputs, expect=1)[-1]
+        self.assertIsNone(missing["result"])
+        self.assertIn(("meeting", "unknown_read"),
+                      [(f["name"], f["cause"]) for f in missing["findings"]])
 
     def built_crossing_for_signals(self):
         """Save every block of the plain meeting, including its rounded walks and curbs."""

@@ -2,6 +2,7 @@ package roadways.authoring;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import earthworks.authoring.Formation;
@@ -23,6 +24,7 @@ import org.assemblyengine.authoring.api.Lowered;
 import org.assemblyengine.authoring.api.LoweredCell;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.SnapshotWorld;
+import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.Setting;
@@ -241,7 +243,21 @@ final class JunctionCheckTest {
     assertTrue(stops.getFirst().reason().contains(reason), stops.toString());
   }
 
+  @Test
+  void checkerKeepsTheNamedRoadsWidthStop() {
+    var refusal =
+        assertThrows(RoadDeck.Refusal.class, () -> new CheckedJunctions(problem(1L), true));
+    var stop = refusal.stop();
+    assertEquals(new StopSubject(WEST, new Name("width")), stop.subject().orElseThrow());
+    assertEquals(new Box(ENTRY, ENTRY), stop.box());
+    assertTrue(stop.reason().contains("Set width to 3"));
+  }
+
   private Problem problem() {
+    return problem(3L);
+  }
+
+  private Problem problem(long width) {
     var road =
         RoadMembers.element(
             "west",
@@ -249,7 +265,7 @@ final class JunctionCheckTest {
                 "line",
                 List.of(ENTRY, new Position(2, 0, 0)),
                 "width",
-                3L,
+                width,
                 "type",
                 new Name("custom")));
     var type =

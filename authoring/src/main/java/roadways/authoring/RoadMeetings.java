@@ -145,6 +145,7 @@ record RoadMeetings(
     }
 
     var others = new ArrayList<RoadDeck>();
+    var failures = new HashMap<Name, Refusal>();
     for (Element peer : problem.peers(new Name("road"))) {
       try {
         if (peer.has(REMOVE) && peer.choice(REMOVE) == 1) {
@@ -155,11 +156,10 @@ record RoadMeetings(
           RoadDeck deck = RoadSolver.deck(peer, type, problem.bounds());
           others.add(deck);
         }
-      } catch (Refusal
-          | IllegalArgumentException
-          | IllegalStateException
-          | ArithmeticException bad) {
-        // The peer's own solve reports its member and place. Its invalid deck has no vote.
+      } catch (Refusal invalid) {
+        failures.put(peer.name(), invalid);
+      } catch (IllegalArgumentException | IllegalStateException | ArithmeticException bad) {
+        // An unreadable peer has no vote.
       }
     }
     var typesOfJunctions = problem.peers(JUNCTION_TYPE);
@@ -178,13 +178,13 @@ record RoadMeetings(
                 () -> problem.element().setting(new Name("drive_on")).choiceOrDefault()));
       }
     }
-    return join(bare, others, clearance, specs, problem, cancelled);
+    return join(bare, others, clearance, specs, failures, problem, cancelled);
   }
 
   /// Read all terminal directions before clipping any road. In particular, a third road crossing
   /// the taper must see its actual columns and strips on every solve.
   static RoadMeetings join(@Nullable RoadDeck bare, List<RoadDeck> peers, int clearance) {
-    return join(bare, peers, clearance, List.of(), null, () -> false);
+    return join(bare, peers, clearance, List.of(), new HashMap<>(), null, () -> false);
   }
 
   private static RoadMeetings join(
@@ -192,6 +192,7 @@ record RoadMeetings(
       List<RoadDeck> peers,
       int clearance,
       List<JunctionSpec> specs,
+      Map<Name, Refusal> failures,
       @Nullable Problem problem,
       BooleanSupplier cancelled) {
     var tapers = new RoadTapers(bare, peers);
@@ -202,12 +203,12 @@ record RoadMeetings(
         try {
           others.add(tapers.apply(peer));
         } catch (Refusal invalid) {
-          // As for an unreadable bare deck, only the affected road reports this stop.
+          failures.put(peer.name(), invalid);
         }
       }
     }
     var site = problem == null ? null : problem.bounds();
-    var outlines = outlines(target, others, specs, site, clearance, cancelled);
+    var outlines = outlines(target, others, specs, failures, site, clearance, cancelled);
     var steps = meetingSteps(target, others, outlines, clearance, problem);
     if (target != null) {
       target = target.withWalkSteps(steps.getOrDefault(target.name(), Map.of()));
@@ -315,6 +316,7 @@ record RoadMeetings(
       @Nullable RoadDeck target,
       List<RoadDeck> others,
       List<JunctionSpec> specs,
+      Map<Name, Refusal> failures,
       @Nullable Box site,
       int clearance,
       BooleanSupplier cancelled) {
@@ -331,6 +333,7 @@ record RoadMeetings(
               spec.roads(),
               spec.corner(),
               active,
+              failures,
               Objects.requireNonNull(site),
               clearance,
               spec.style(),

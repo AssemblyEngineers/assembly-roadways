@@ -177,6 +177,21 @@ final class JunctionOutline {
       int clearance,
       JunctionStyle style,
       BooleanSupplier cancelled) {
+    return lay(junction, at, roads, corner, active, Map.of(), site, clearance, style, cancelled);
+  }
+
+  /// Keep rejected decks out of the election. Only a junction naming one needs its original stop.
+  static JunctionOutline lay(
+      Name junction,
+      Position at,
+      List<Name> roads,
+      long corner,
+      List<RoadDeck> active,
+      Map<Name, Refusal> failures,
+      Box site,
+      int clearance,
+      JunctionStyle style,
+      BooleanSupplier cancelled) {
     var limit = new JunctionLimit(junction, at, cancelled);
     limit.poll();
     if (!inside(site, at) || !inRange(at.x()) || !inRange(at.z())) {
@@ -189,7 +204,7 @@ final class JunctionOutline {
       throw new IllegalArgumentException("Set clear_over_road from 0 to 64 blocks.");
     }
 
-    var named = members(junction, at, roads, active);
+    var named = members(junction, at, roads, active, failures);
     var ring = style.ring();
     if (ring != null
         && (named.size() < 2
@@ -219,7 +234,11 @@ final class JunctionOutline {
   }
 
   private static List<JunctionOutlineRoad> members(
-      Name junction, Position at, List<Name> roads, List<RoadDeck> active) {
+      Name junction,
+      Position at,
+      List<Name> roads,
+      List<RoadDeck> active,
+      Map<Name, Refusal> failures) {
     if (roads.isEmpty()) {
       throw new Refusal(new StopSubject(junction, MEMBERS), at, "Name at least one active road.");
     }
@@ -231,6 +250,9 @@ final class JunctionOutline {
     var named = new LinkedHashMap<Name, JunctionOutlineRoad>();
     for (Name name : roads.stream().sorted(Comparator.comparing(Name::text)).toList()) {
       RoadDeck deck = byName.get(name);
+      if (deck == null && failures.containsKey(name)) {
+        throw failures.get(name);
+      }
       if (deck == null || named.containsKey(name)) {
         String reason = deck == null ? " is missing, removed or not a road." : " appears twice.";
         throw new Refusal(new StopSubject(junction, MEMBERS), at, "Road " + name.text() + reason);

@@ -1,6 +1,7 @@
 package roadways.authoring;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static roadways.authoring.RoadMembers.remainder;
 import static roadways.authoring.RoadMembers.road;
@@ -32,6 +33,32 @@ final class RoadDeckTest {
           new Position(-1, 0, 0),
           new Position(0, 0, 1),
           new Position(0, 0, -1));
+
+  @Test
+  void widthAdviceFitsAllFixedStripsAndAnOddRoad() {
+    var start = new Position(0, 64, 0);
+    var section = type(strip("first", 0, 4), remainder("middle", 0), strip("last", 2, 1));
+    var refusal =
+        assertThrows(
+            RoadDeck.Refusal.class, () -> RoadStrips.read(new Name("street"), 5, section, start));
+    assertTrue(refusal.getMessage().contains("odd number of at least 7"));
+    assertEquals(
+        List.of(4L, 2L, 1L),
+        RoadStrips.read(new Name("street"), 7, section, start).stream()
+            .map(RoadDeck.Strip::width)
+            .toList());
+  }
+
+  @Test
+  void widthAdviceHandlesImpossibleFixedTotalsWithoutOverflow() {
+    var start = new Position(0, 64, 0);
+    var section = type(strip("first", 0, Long.MAX_VALUE), strip("last", 2, 1));
+    var refusal =
+        assertThrows(
+            RoadDeck.Refusal.class, () -> RoadStrips.read(new Name("street"), 5, section, start));
+    assertTrue(refusal.getMessage().contains("9223372036854775808"));
+    assertTrue(refusal.getMessage().contains("adjust the fixed widths"));
+  }
 
   @ParameterizedTest
   @ValueSource(ints = {3, 5, 7, 9, 11, 13, 15, 17, 19, 21})

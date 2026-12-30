@@ -1,5 +1,6 @@
 package roadways.authoring;
 
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -48,8 +49,8 @@ final class RoadStrips {
     }
   }
 
-  /// Count the fixed widths first. Subtracting from the width of the road avoids overflow even for
-  /// a strip that asks for the largest integer.
+  /// Count all fixed widths before suggesting an edit, even if the first few already exceed the
+  /// road. Their sum may exceed the largest integer a single strip can ask for.
   static List<Strip> read(Element road, Element type, Position start) {
     return read(road.name(), road.integer(WIDTH), type, start);
   }
@@ -73,7 +74,7 @@ final class RoadStrips {
           "The road type needs at least one strip in strips.");
     }
 
-    long remainder = width;
+    var fixedWidth = BigInteger.ZERO;
     int flexible = -1;
     var names = new HashSet<Name>();
     for (int i = 0; i < count; i++) {
@@ -95,30 +96,48 @@ final class RoadStrips {
         throw invalid(
             type, start, i, WIDTH, "The width of strip " + name.text() + " must be positive.");
       }
-      if (fixed > remainder) {
-        throw new Refusal(
-            subject,
-            start,
-            "The road's width of " + width + " cannot fit strip " + name.text() + ".");
-      }
-      remainder -= fixed;
+      fixedWidth = fixedWidth.add(BigInteger.valueOf(fixed));
     }
-    if (flexible >= 0 && remainder == 0) {
-      Name name = type.record(STRIPS, flexible).name(NAME);
-      throw new Refusal(
-          subject, start, "The road's width leaves no room for strip " + name.text() + ".");
+    boolean hasRemainder = flexible >= 0;
+    var available = BigInteger.valueOf(width).subtract(fixedWidth);
+    if (available.signum() < 0 || hasRemainder && available.signum() == 0) {
+      throw new Refusal(subject, start, tooNarrow(road, width, fixedWidth, hasRemainder));
     }
-    if (flexible < 0 && remainder != 0) {
+    if (!hasRemainder && available.signum() != 0) {
       throw new Refusal(
           subject,
           start,
-          "The road's width of "
-              + width
-              + " exceeds the fixed strips' width of "
-              + (width - remainder)
-              + ".");
+          "Road " + road.text() + " has width " + width + ". " + fixedWidthEdit(fixedWidth));
     }
-    return allocate(type, start, width, remainder);
+    return allocate(type, start, width, available.longValueExact());
+  }
+
+  /// Only a flexible strip can absorb the extra block needed to make an even minimum odd.
+  private static String tooNarrow(Name road, long width, BigInteger fixed, boolean flexible) {
+    String reason = "Road " + road.text() + " has width " + width + ". ";
+    if (!flexible) {
+      return reason + fixedWidthEdit(fixed);
+    }
+    var minimum = fixed.add(BigInteger.ONE).setBit(0);
+    String needed =
+        "The fixed strips take " + fixed + " blocks and the remaining strip needs at least 1. ";
+    if (minimum.compareTo(BigInteger.valueOf(2 * RoadLine.MAX_RADIUS + 1)) > 0) {
+      return reason + needed + "Choose a different type or reduce the fixed widths.";
+    }
+    return reason
+        + needed
+        + "Set width to an odd number of at least "
+        + minimum
+        + " or choose a different type.";
+  }
+
+  private static String fixedWidthEdit(BigInteger fixed) {
+    String reason = "The fixed strips need exactly " + fixed + " blocks. ";
+    if (!fixed.testBit(0) || fixed.compareTo(BigInteger.valueOf(2 * RoadLine.MAX_RADIUS + 1)) > 0) {
+      return reason
+          + "Choose a different type or adjust the fixed widths to fit an odd road width.";
+    }
+    return reason + "Set width to " + fixed + " or choose a different type.";
   }
 
   /// The left edge starts at the most negative offset. Advance by each strip's full width.

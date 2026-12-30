@@ -18,6 +18,7 @@ final class CheckedJunctions {
   private static final Name TYPE = new Name("type");
   private static final Name REMOVE = new Name("remove");
   private final Map<Name, RoadDeck> roads = new LinkedHashMap<>();
+  private final Map<Name, RoadDeck.Refusal> failures = new LinkedHashMap<>();
   private final Map<Name, JunctionOutline> outlines = new LinkedHashMap<>();
   private final List<Element> peers;
   private final boolean target;
@@ -57,6 +58,7 @@ final class CheckedJunctions {
               spec.roads(),
               spec.corner(),
               decks,
+              failures,
               site,
               clearance,
               spec.style(),
@@ -89,12 +91,12 @@ final class CheckedJunctions {
       try {
         roads.put(road.name(), tapers.apply(road));
       } catch (RoadDeck.Refusal invalid) {
-        // The outline reports a missing named deck. An unrelated failure belongs to that road.
+        failures.put(road.name(), invalid);
       }
     }
   }
 
-  private static @Nullable RoadDeck deck(Element member, Map<Name, Element> types, Box site) {
+  private @Nullable RoadDeck deck(Element member, Map<Name, Element> types, Box site) {
     try {
       if (member.has(REMOVE) && member.choice(REMOVE) == 1
           || member.has(new Name("move"))
@@ -110,29 +112,34 @@ final class CheckedJunctions {
       if (width > span + 1) {
         return null;
       }
-      CheckedStrips.read(type, width);
       var deck = RoadDeck.lay(member, type);
+      CheckedStrips.read(type, width);
       deck.requireWithin(site);
-      long layers = 0;
-      for (var column : deck.columns()) {
-        var at = column.at();
-        layers += column.top() - at.y() + 1;
-        if (at.y() <= site.min().y()
-            || at.y() < Solved.MIN_HEIGHT
-            || column.top() > Solved.MAX_HEIGHT
-            || Math.abs(at.x()) > Solved.MAX_COORDINATE
-            || Math.abs(at.z()) > Solved.MAX_COORDINATE
-            || layers > RoadBand.MAX_HOST_LAYERS) {
-          return null;
-        }
-      }
-      return deck;
-    } catch (RoadDeck.Refusal
-        | IllegalArgumentException
-        | IllegalStateException
-        | ArithmeticException invalid) {
+      return fitsHost(deck, site) ? deck : null;
+    } catch (RoadDeck.Refusal invalid) {
+      failures.put(member.name(), invalid);
+      return null;
+    } catch (IllegalArgumentException | IllegalStateException | ArithmeticException invalid) {
       return null;
     }
+  }
+
+  /// Check every layer before allowing the road to participate in the independent election.
+  private static boolean fitsHost(RoadDeck deck, Box site) {
+    long layers = 0;
+    for (var column : deck.columns()) {
+      var at = column.at();
+      layers += column.top() - at.y() + 1;
+      if (at.y() <= site.min().y()
+          || at.y() < Solved.MIN_HEIGHT
+          || column.top() > Solved.MAX_HEIGHT
+          || Math.abs(at.x()) > Solved.MAX_COORDINATE
+          || Math.abs(at.z()) > Solved.MAX_COORDINATE
+          || layers > RoadBand.MAX_HOST_LAYERS) {
+        return false;
+      }
+    }
+    return true;
   }
 
   boolean target() {
