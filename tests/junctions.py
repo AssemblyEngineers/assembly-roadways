@@ -666,6 +666,27 @@ road_type raised {
                          "Cannot give back the plant at (40, 65, 40). "
                          "Move the junction to leave the plant and its support intact.")
 
+    def test_junction_crown_reaches_a_disjoint_road(self):
+        self.crossing()
+        self.junction(["west", "lane"])
+        (self.site / "types.ae").write_text(
+            "road_type narrow { rank = 0 strips = [{ name = run use = drive paint = asphalt }] }\n")
+        self.road([[46, 65, 50], [46, 65, 60]], 1, "narrow", name="remote")
+        capture = self.capture()
+        for y in range(65, 71):
+            roads.put(capture, (44, y, 44), "oak_log", axis="y")
+        for z in range(45, 51):
+            roads.put(capture, (44, 70, z), "oak_log", axis="z")
+        for x in (45, 46):
+            roads.put(capture, (x, 70, 50), "oak_log", axis="x")
+        roads.put(capture, (46, 71, 50), "oak_leaves", distance="1", persistent="false", waterlogged="false")
+        self.save(capture)
+        for name in ("west", "lane", "remote"):
+            self.solve(name)
+        self.solve_junction()
+        self.assertEqual(self.answer().cells[46, 70, 50][0], 1)
+        self.build(self.plan())
+
     def test_junction_move_covers_the_clear_above_a_tall_plant(self):
         capture = self.capture()
         roads.put(capture, (40, 65, 34), "tall_grass", half="lower")

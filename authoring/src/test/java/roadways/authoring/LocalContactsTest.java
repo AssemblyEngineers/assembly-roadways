@@ -81,6 +81,31 @@ final class LocalContactsTest {
     assertEquals(
         List.of(walk.name(), winner.name()),
         meetings.others().stream().map(RoadDeck::name).toList());
+
+    // The unrestricted search sees the continuation and its distant crossing as full roads.
+    // Compare the target and the complete walk, including clearance at its far contact.
+    var all = new RoadPeers.Neighborhood(List.of(walk, winner, end, remote), List.of());
+    var full =
+        RoadMeetings.read(
+            problem, RoadDeck.lay(target, lane), List.of(lane, path), 4, null, () -> false, all);
+    var localDeck = java.util.Objects.requireNonNull(meetings.deck());
+    var fullDeck = java.util.Objects.requireNonNull(full.deck());
+    assertEquals(fullDeck.columns(), localDeck.columns());
+    assertEquals(fullDeck.ownedColumns(), localDeck.ownedColumns());
+    var positions = new java.util.LinkedHashSet<Position>();
+    for (var deck : List.of(localDeck, meetings.others().getFirst())) {
+      for (var column : deck.columns()) {
+        positions.add(column.at());
+        positions.add(new Position(column.at().x(), column.top() + 1, column.at().z()));
+        assertEquals(fullDeck.winner(column), localDeck.winner(column));
+      }
+    }
+    var localClearance = new java.util.LinkedHashMap<Position, RoadMeetings.Clearance>();
+    var fullClearance = new java.util.LinkedHashMap<Position, RoadMeetings.Clearance>();
+    assertEquals(
+        full.coverage(positions, 4, fullClearance),
+        meetings.coverage(positions, 4, localClearance));
+    assertEquals(fullClearance, localClearance);
   }
 
   @Test
@@ -181,6 +206,14 @@ final class LocalContactsTest {
             Refusal.class,
             () -> RoadMeetings.read(problem, RoadDeck.lay(target, lane), List.of(lane), 4));
     assertTrue(failure.stop().reason().contains("above and junction meeting need clearance"));
+    var all = new RoadPeers.Neighborhood(List.of(arm, above), List.of(crossing));
+    var full =
+        assertThrows(
+            Refusal.class,
+            () ->
+                RoadMeetings.read(
+                    problem, RoadDeck.lay(target, lane), List.of(lane), 4, null, () -> false, all));
+    assertEquals(full.stop(), failure.stop());
   }
 
   @Test

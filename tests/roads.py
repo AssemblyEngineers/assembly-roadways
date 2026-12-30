@@ -7109,6 +7109,96 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertTrue(any(f["name"] == "lane" for f in event["findings"]), event)
         self.assertEqual(read(self.capture(), (20, 65, 20))["block"], "minecraft:oak_planks")
 
+    def test_moved_keeper_tapers_under_a_disjoint_crown(self):
+        (self.site / "types.ae").write_text("""
+road_type single { rank = 0 strips = [{ name = run use = drive paint = asphalt }] }
+road_type main { rank = 1 strips = [{ name = run use = drive paint = asphalt }] }
+""")
+        self.road([[24, 65, 32], [24, 65, 48]], 1, "single", name="keeper")
+        self.solve("keeper")
+        self.road([[16, 65, 40], [56, 65, 40]], 1, "main", name="alpha")
+        self.solve("alpha")
+        self.road([[40, 65, 46], [64, 65, 46]], 5, "single", name="keeper")
+        self.road([[16, 65, 46], [40, 65, 46]], 1, "single", name="narrow")
+        self.road([[32, 65, 43], [48, 65, 43]], 1, "single", name="third")
+
+        capture = self.capture()
+        for y in range(65, 69):
+            put(capture, (40, y, 41), "oak_log", axis="y")
+        for z in range(40, 45):
+            put(capture, (40, 68, z), "oak_log", axis="z")
+        put(capture, (40, 69, 44), "oak_leaves", distance="1", persistent="false", waterlogged="false")
+        self.save(capture)
+        self.solve("alpha")
+        writes, _ = handover(self.payloads("alpha")[0])
+        self.assertEqual(writes[40, 68, 44][0], 1)
+
+    def test_moved_keeper_still_checks_the_lane_at_its_planted_crossing(self):
+        self.build_planted_walk()
+        self.stale(["lane", "west"])
+        self.build(self.plan())
+        self.stale(["lane", "west"])
+        self.settled(["lane", "west"])
+        self.road([[16, 64, 80], [64, 64, 80]], 13, "std_street", name="west")
+        self.solve("west")
+        self.solve("lane")
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), (46, 65, 35))["block"], "minecraft:air")
+        self.assertEqual(read(self.capture(), (46, 64, 35))["block"], "minecraft:gray_concrete")
+
+    def test_shared_rail_checks_the_taper_at_the_far_end_of_an_accepted_walk(self):
+        capture = self.capture()
+        for i, chunk in enumerate(capture["chunks"]):
+            if chunk["chunk"] == [2, 2]:
+                capture["chunks"][i] = terrain.chunk(
+                    2, 2, lambda x, z: (57 if (x, z) == (32, 40) else 64, None))
+        self.save(capture)
+        (self.site / "type.ae").write_text(
+            "road_type wide { taper = 72 strips = [{ name = run use = drive paint = asphalt }] }\n")
+        self.road([[12, 65, 40], [36, 65, 40]], 3, "std_path", name="a")
+        self.road([[30, 65, 40], [84, 65, 40]], 3, "std_path", name="b")
+        self.road([[65, 65, 8], [65, 65, 80]], 13, "wide", name="c")
+        self.road([[65, 65, 80], [65, 65, 92]], 3, name="d")
+        for name in ("c", "b", "a"):
+            self.solve(name)
+        self.assertIn((32, 66, 39), self.rails_on(("a",)))
+
+    def test_saved_edge_reaches_a_taper_beyond_the_original_neighborhood(self):
+        self.road([[12, 65, 12], [32, 65, 12]], name="a")
+        self.road([[12, 65, 22], [32, 65, 22]], name="b")
+        self.road([[12, 65, 32], [62, 65, 32]], name="c")
+        self.road([[62, 65, 32], [82, 65, 32]], 5, name="d")
+        self.solve("a")
+        before = self.payloads("a")
+        self.solve("a")
+        self.assertEqual(self.payloads("a"), before)
+
+    def test_a_far_road_can_arrive_without_making_a_third_road_stale(self):
+        self.road([[12, 65, 12], [32, 65, 12]])
+        self.road([[12, 65, 48], [32, 65, 48]], name="west")
+        self.road([[12, 65, 84], [32, 65, 84]], name="south")
+        self.stale(["lane", "south", "west"])
+        self.road([[12, 65, 50], [32, 65, 50]], name="west")
+        self.stale(["west"])
+        self.road([[22, 65, 8], [22, 65, 20]], name="west")
+        self.stale(["lane", "west"])
+        self.stale([])
+
+    def test_changed_neighbor_type_switches_the_winner_at_a_shared_column(self):
+        style = self.site / "types.ae"
+        style.write_text(
+            "road_type cross { rank = 1 strips = [{ name = run use = drive paint = asphalt }] }\n"
+            "road_type local { rank = 1 strips = [{ name = run use = drive paint = asphalt }] }\n")
+        self.road([[12, 65, 12], [32, 65, 12]], 1, "cross", name="west")
+        self.road([[22, 65, 8], [22, 65, 20]], 1, "local")
+        self.stale(["lane", "west"])
+        self.assertEqual(dict(columns(self.payloads("lane")[0]))[22, 12][-1], "lane")
+        self.stale([])
+        style.write_text(style.read_text().replace("rank = 1", "rank = 2", 1))
+        self.stale(["lane", "west"])
+        self.assertEqual(dict(columns(self.payloads("lane")[0]))[22, 12][-1], "west")
+        self.stale([])
+
     def test_disjoint_history_does_not_make_the_other_road_stale(self):
         self.road([[12, 65, 12], [25, 65, 12]])
         self.road([[12, 65, 32], [25, 65, 32]], name="west")
