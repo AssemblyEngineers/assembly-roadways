@@ -275,19 +275,20 @@ public Engine bea7cefe on studio-duo. After building `fixtureSite`, run
 pinned runtime. It builds a flat six by five grid with 60 roads and 30
 junctions in a temporary site, then extends the northwest eastbound road
 four blocks west on the same capture. It checks the payloads of all 240
-members and every planned cell against the first public run. The saved
+members and every planned cell against the public run at 9cd9997f. The saved
 questions and answers are checked separately.
 
-On the second run the first solve took 122.167 seconds and planning took
-8.741 seconds for 41,373 cells. The extension started 12 solves in 33.826
-seconds. Planning took 9.009 seconds for 41,441 cells. The full comparison
+The first solve took 162.818 seconds and planning took 12.751 seconds for
+41,373 cells. The extension started 20 solves in 63.631 seconds. Planning
+took 13.255 seconds for 41,441 cells. The full comparison
 found 82 changed cells. The next stale run started zero solves.
 
 The edited road and seven elements with direct box answers account for eight
-starts. Four more had a named read of the edited road. The extra face,
-endpoint and history questions added zero starts. These counts use the
-first matching category for each element. The 12 starts cover both roads
-and the junction at each of the nearest four crossings.
+starts. Seven more had a named read of the edited road and one more read
+it through an additional contact question. Four junctions also had a
+changed fingerprint for a named arm. These counts use the first matching
+category for each element. The walk check includes the rest of an affected
+sidewalk when deciding whether a raise would leave enough room.
 
 #### Public network without junctions
 

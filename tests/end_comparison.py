@@ -24,9 +24,9 @@ MOVED = "east_0_0"
 WIDTH, DEPTH = 336, 288
 DIRECT = {MOVED, "east_0_1", "south_0_0", "meeting_0_0"}
 EXPECTED = {
-    "first": ("29e0e274fe47f24a99b42f0057bc418bddcae823d14b0b9ade19e27e79745836",
+    "first": ("4b14dbe8435a43a6b8545c12a89d64973f6ee7ffd4b7fe97bf9dae9f066560d7",
               "b87dada12c1e45cb3d06bbdd4b9602929849faa68c93898a50e52cba447a2280"),
-    "move": ("b74b08ac46e19a954deead76b0c71109ccce63518580fbda546b7f0ce7ccf19e",
+    "move": ("60866286bd49f2a9b7f7fc4615e2aad6dc77475d4a78b515f3a3c0fbe8c25aa1",
              "f78dc0ba33ae6ce929a6ddc8281285bdd35d065929da67f79ebe7c8a15b0fe86"),
 }
 
@@ -87,7 +87,18 @@ def causes(headers, changed):
     extra -= direct | named
     for reason, names in (("direct", direct), ("named", named), ("extra", extra)):
         print(reason, len(names), *sorted(names), flush=True)
-    assert direct | named | extra == changed, (changed, direct, named, extra)
+    # A junction also records the fingerprints of its two named arms. A changed
+    # arm can start its own junction even when that junction never read MOVED.
+    arms = {
+        "meeting_0_2": "east_0_2",
+        "meeting_1_2": "east_1_2",
+        "meeting_2_0": "south_2_0",
+        "meeting_2_1": "south_2_1",
+    }
+    assert set(arms.values()) <= changed
+    assert changed - direct - named - extra == arms.keys()
+    assert (len(direct), len(named), len(extra)) == (8, 7, 1)
+    print("named arms", len(arms), *sorted(arms), flush=True)
 
 
 def solve(launcher, site, inputs, phase):
