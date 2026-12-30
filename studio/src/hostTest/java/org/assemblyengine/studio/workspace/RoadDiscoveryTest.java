@@ -24,7 +24,7 @@ class RoadDiscoveryTest {
 
   @Test
   void loadsAllThreeModules() throws Exception {
-    assertEquals("2.2.1", StudioModule.API_VERSION);
+    assertEquals("2.3.0", StudioModule.API_VERSION);
     try (var window = new RoadWindow(temporary, Theme.DARK)) {
       var names = List.of("earthworks", "urban_infrastructure", "roadways");
       assertEquals(names, window.modules);
@@ -58,7 +58,7 @@ class RoadDiscoveryTest {
 
   @Test
   void refusesFileListingsAndKeepsConfinedReadsWorking() throws Exception {
-    assertEquals("2.2.1", StudioModule.API_VERSION);
+    assertEquals("2.3.0", StudioModule.API_VERSION);
     try (var window = new RoadWindow(temporary, Theme.DARK)) {
       var files =
           RoadWindow.edt(

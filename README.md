@@ -383,9 +383,16 @@ or solve one road by name.
   --registry "$REGISTRY_ID" --snapshot "$SNAPSHOT_ID"
 ```
 
-Review and accept all five files together. The three solved members record the guarded
-deck, the Urban Infrastructure host and the Earthworks formation. Two private store files
-keep the original ground across roads. Keep them with the accepted solution when backing
+Review and accept all five files together. If the offer ends in a `solveGuard`,
+Studio checks the complete review before accepting it. A host using the CLI must
+run `ae --json check-solve` with the same capture and registry selectors and the
+complete ordered offers and open documents on standard input. Keep the site and
+buffers fixed through acceptance. Require a successful approval of the exact guard
+fingerprint before writing any files. If the check refuses, solve again.
+
+The three solved members record the guarded deck, the Urban Infrastructure host
+and the Earthworks formation. Two private store files keep the original ground
+across roads. Keep them with the accepted solution when backing
 up the site. See [Saved roads and ground](docs/formats.md) for the formats and recovery.
 
 The review gives the walked length in blocks between stations, the smallest turn radius
@@ -734,7 +741,7 @@ a road. The next solve can return the ground a former meeting covered.
 
 Keep the solved members, both private ground files, the builder index and receipts
 with the capture of the built site. Install the pinned Engine, Urban Infrastructure
-and Roadways together. Keep the Studio 2.2.1 editor separate from the installer.
+and Roadways together. Use the Studio 2.3.0 API with the pinned installer.
 The old AEUI 4 host is stale for planning and slot reads. Use Solve stale on the
 built capture, review the new offers and plan again. The solver checks the old
 host's binding and recovers the original ground from the saved road and stores.
@@ -801,10 +808,14 @@ clear downhill outlet, such as a contained fall.
 
 When running water crosses cells the plan keeps empty, a rollback that takes
 more than one tick can fail with `AE6007` (`expectation_failed`). Water can
-drain or change level between ticks after the Engine reads it. The server
-writes at most 4,096 blocks per tick. The 20 ms time limit can split even a
-smaller rollback across ticks. To take out the build, mark the element for
-removal in the design and apply the new plan. See [Take out a built road or
+drain or change level between ticks after the Engine reads it. On the pinned
+Engine, rollback accepts grass, mycelium and dirt that turned into one another.
+When rollback uses the exact water states it read because soil turned, a failed
+expectation at a cell the apply left as air or running water gives `AE6007`
+followed by `AE6022` (`changed`). Retry the rollback to read the cells again.
+The server writes at most 4,096 blocks per tick. The 20 ms time limit can split
+even a smaller rollback across ticks. To take out the build, mark the element
+for removal in the design and apply the new plan. See [Take out a built road or
 junction](#take-out-a-built-road-or-junction).
 
 If the Engine refuses the forms, check the named cause, the kit blocks and that the
@@ -841,21 +852,24 @@ or `build`. The `assemble` task builds the component without a runtime. The buil
 
 | Repository | Packages |
 | --- | --- |
-| Assembly Engine | `extension-api:0.5.27`, `authoring-api:0.2.12` |
-| Assembly Studio | `studio-api:2.2.1`, `studio-testkit:2.2.1` (tests only) |
+| Assembly Engine | `extension-api:0.5.28`, `authoring-api:0.2.19` |
+| Assembly Studio | `studio-api:2.3.0`, `studio-testkit:2.3.0` (tests only) |
 | Earthworks | `earthworks-authoring:0.1.8`, `earthworks:0.1.8` (offline site) |
 | Urban Infrastructure | `urban-infrastructure:0.1.0`, `urban-infrastructure-authoring:0.1.0` |
 
 Earthworks 0.1.8 declares extension API 0.5.26, authoring API 0.2.12 and Studio API 2.0.0.
-Urban Infrastructure 0.1.0 and Roadways both use extension API 0.5.27, authoring API
-0.2.12 and Studio API 2.2.1. The offline fixture checks each dependency against its own
+Urban Infrastructure 0.1.0 declares extension API 0.5.27, authoring API 0.2.12 and
+Studio API 2.2.1. Roadways declares extension API 0.5.28, authoring API 0.2.19 and
+Studio API 2.3.0. The offline fixture checks each dependency against its own
 manifest and loads both with Roadways and the pinned Engine.
 
 The `urbanInfrastructure` pin selects the version and repository. For the 0.1.0 release,
 Gradle resolves both packages from GitHub Packages. The release build sets its own
 version. For a full commit pin, use the [staged build](#test-a-staged-commit).
 
-Studio 0.5.1 can apply plans that hold running water (`running_water`).
+The pinned Engine is a source build. Use a release of `ae` that carries these
+API levels when one is available. Studio 0.5.1 can apply plans that hold running
+water (`running_water`).
 With Studio 0.5.0, use `ae` to apply those plans.
 
 The `ae` 0.5.1 server mod starts on Fabric Loader 0.16.10 and listens on
@@ -885,8 +899,8 @@ To prepare the directory from source, use the following commands from a fresh Ro
 checkout. Each build stages packages in its own checkout. The final build uses the combined
 repository. Earthworks 0.1.8 builds against extension API 0.5.26, authoring API
 0.2.12 and Studio API 2.0.0. Stage those APIs in separate worktrees. Earthworks
-needs the older Studio testkit only for its own tests. Stage the current APIs once
-for both Urban Infrastructure and Roadways.
+needs the older Studio testkit only for its own tests. Stage the APIs for Urban
+Infrastructure and Roadways from their respective pins.
 
 ```sh
 set -e
@@ -897,11 +911,15 @@ stage_sources() {
   git clone "https://github.com/AssemblyEngineers/$1.git" "$sources/$1"
   git -C "$sources/$1" checkout --detach "$2"
 }
-stage_sources assembly-engine 3065746e057dc471004a91a263f7be1edbefc003
-stage_sources assembly-studio 432f16c983e017802e5fe69db145dae57859df51
+stage_sources assembly-engine bea7cefe98e1d346822006459ff35d2e0f31daa5
+stage_sources assembly-studio 955228ff4b4622bcd0fbe687acabc3b75975df1e
 stage_sources assembly-earthworks b5261c85d10b668be15f75c50d8b364873f68121
 stage_sources assembly-urban-infrastructure refs/tags/v0.1.0
 test "$(git -C "$sources/assembly-urban-infrastructure" rev-parse HEAD)" = 8ea78d4c19ad27d9d5f9a76cbfcbca053c876b83
+git -C "$sources/assembly-engine" worktree add --detach "$sources/urban-engine" \
+  3065746e057dc471004a91a263f7be1edbefc003
+git -C "$sources/assembly-studio" worktree add --detach "$sources/urban-studio" \
+  432f16c983e017802e5fe69db145dae57859df51
 git -C "$sources/assembly-engine" worktree add --detach "$sources/earthworks-engine" \
   e5450da1360ecf7d63f7d951e5db5b5c65450079
 git -C "$sources/assembly-studio" worktree add --detach "$sources/earthworks-studio" \
@@ -918,9 +936,11 @@ stage_apis() {
 stage_apis earthworks-engine/engine publishAllPublicationsToStagingRepository
 stage_apis earthworks-studio :studio-api:publishAllPublicationsToStagingRepository
 stage_apis assembly-earthworks -PapiRepository="$maven" publishAllPublicationsToStagingRepository
+stage_apis urban-engine/engine publishAllPublicationsToStagingRepository
+stage_apis urban-studio publishAllPublicationsToStagingRepository
+stage_apis assembly-urban-infrastructure -PapiRepository="$maven" publishAllPublicationsToStagingRepository
 stage_apis assembly-engine/engine publishAllPublicationsToStagingRepository
 stage_apis assembly-studio publishAllPublicationsToStagingRepository
-stage_apis assembly-urban-infrastructure -PapiRepository="$maven" publishAllPublicationsToStagingRepository
 export ORG_GRADLE_PROJECT_apiRepository="$maven"
 ./gradlew --max-workers=4 spotlessCheck javaQuality build
 ```
@@ -971,11 +991,13 @@ those checks to manual runs.
 The [runtime pin](gradle/engine-runtime.json) names the Engine and Studio installer commits,
 the vanilla pack digest and the Earthworks and Urban Infrastructure releases.
 From the Roadways root, run these commands to get fresh source checkouts and install the
-runtime. Studio installer 432f16c9 selects Engine 3065746e for Roadways. Provisioning
+runtime. Studio installer 955228ff selects Engine bea7cefe for Roadways. Provisioning
 checks those revisions and the installer selection. For Urban Infrastructure 0.1.0,
 both the checkout and the tag `v0.1.0` must resolve to
-`8ea78d4c19ad27d9d5f9a76cbfcbca053c876b83`. Its runtime pin must match Roadways
-on the Engine revision and path, Studio installer, vanilla pack digest and Earthworks 0.1.8.
+`8ea78d4c19ad27d9d5f9a76cbfcbca053c876b83`. Provisioning checks its original Engine
+3065746e, runtime path, Studio installer 432f16c9, vanilla pack digest and Earthworks
+0.1.8 against the reviewed release. The staged commit uses that same runtime with
+Earthworks 0.1.6. Only these exact upstream pins pair with the new Roadways runtime.
 
 ```sh
 set -e
@@ -1024,6 +1046,11 @@ and uses the Engine's receipt and index code to record the simulated build. `ae 
 report `landed`. An individual `ae solve` then sees the other marker as its neighbor's
 builder and its own stone through `ownBlocks`. The next plan gives two `AE5007` findings
 for unchanged markers and no writes. A final stale solve has no work.
+
+A separate fixture asks for the original block at a third marker point. The Engine guards
+the individual solve and both offers in the stale review. The harness checks the full review
+with `ae check-solve`, verifies that an incomplete or reordered set is refused, then
+accepts the checked files and confirms two stone writes and one clear.
 
 Run `./gradlew --max-workers=4 roadTest` to solve a curving, climbing street with a
 fitted earthwork, replay the build, move its corner and check the second plan for
@@ -1194,7 +1221,7 @@ clones of one revision and compare their `build/libs/roadways.jar` files with `c
 
 ## Install in a site
 
-Use the pinned Engine runtime with extension API 0.5.27 and authoring API 0.2.12. Set
+Use the pinned Engine runtime with extension API 0.5.28 and authoring API 0.2.19. Set
 `AE_RUNTIME` to its directory and `ROADWAYS_JAR`, `EARTHWORKS_JAR` and
 `URBAN_INFRASTRUCTURE_JAR` to absolute paths to the component jars. From a new site
 directory, install the three components and the vanilla physics pack together.
@@ -1364,7 +1391,7 @@ Use ordinary design files for local types. Studio can read links inside the site
 and gives locked definitions precedence, but its file API cannot identify every
 link or show the original path. Keep linked aliases out of the design folders.
 
-Studio 2.2.1 checks the file type before opening a directory to avoid a JDK-8392711
+Studio 2.3.0 checks the file type before opening a directory to avoid a JDK-8392711
 double close that can interrupt a save. Roadways also checks each directory candidate
 with a zero-byte read before listing it. The catalog skips unreadable designs and
 directories when Studio gives an ambiguous read error. Replacing a directory with a
@@ -1394,7 +1421,7 @@ Select the junction in Site or use Go to element. To change the crossing,
 choose Type and review the new choice, then solve again. For example, replace
 `std_signals` with `std_roundabout` on a crossing with room for the ring.
 
-Use the Roadways Type action to see only junction types. Studio 2.2.1 also
+Use the Roadways Type action to see only junction types. Studio 2.3.0 also
 lists roads, bridges and other elements in the Inspector's Junction type
 field. If you save a road type there, such as `std_lane`, the solve stops.
 Choose a junction type, save and solve again.
@@ -1440,10 +1467,9 @@ together and review the results.
 ## Check Studio
 
 Run the headless checks with `./gradlew --max-workers=4 :studio:check`. To test the
-installed host, build `:installDist` in the Studio 2.2.1 checkout at
-`1c05f3892db32a3698f9d709aa205c7a11f6eab8`. The separate Studio installer pin
-in `gradle/engine-runtime.json` supplies the Engine runtime. With that runtime
-and the dependencies above, run these checks from Roadways.
+installed host, build `:installDist` in the Studio 2.3.0 checkout at
+`955228ff4b4622bcd0fbe687acabc3b75975df1e`. The same checkout supplies the
+Engine installer. With that runtime and the dependencies above, run these checks from Roadways.
 
 ```sh
 ./gradlew --max-workers=4 -PstudioCheckout=../assembly-studio :studio:studioDiscoveryTest :studio:studioHostTest :studio:studioScreenshots

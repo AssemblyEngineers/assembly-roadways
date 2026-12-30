@@ -23,11 +23,16 @@ public final class Survey implements Authoring {
             SURVEY, List.of(new Name("fixture_marker")), (problem, _) -> survey(problem)));
   }
 
-  /// The first point belongs to the marker. The second asks about the adjacent element.
+  /// The first point belongs to the marker. The second asks about the adjacent element. A third
+  /// point requests the original block and requires a guarded review.
   static Outcome survey(Problem problem) {
     var points = problem.element().positions(new Name("points"));
     if (points.size() < 2 || points.size() > 3) {
       return new Stopped("A marker needs two or three points.", List.of());
+    }
+
+    if (points.size() == 3 && problem.originalBlocks(List.of(points.getLast())).isEmpty()) {
+      return new Stopped("The original block at the third point is unknown.", List.of());
     }
 
     var own = problem.ownBlocks(List.of(points.getFirst()));

@@ -13,7 +13,7 @@ import java.util.Map;
 import org.assemblyengine.studio.api.SiteFiles;
 import org.assemblyengine.studio.api.StudioContext;
 
-/// Give the testkit immediate directory entries and Studio 2.2.1's regular-file check. Keep a
+/// Give the testkit immediate directory entries and Studio 2.3.0's regular-file check. Keep a
 /// record even when the module's background failure handler catches an assertion.
 final class StrictSite {
   private final Map<String, List<String>> directories;

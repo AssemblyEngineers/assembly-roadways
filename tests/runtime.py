@@ -15,6 +15,19 @@ PACK = Path("packs/vanilla-1.20.1/vanilla-1.20.1.jar")
 MODULES = {"cli", "engine", "extension-api", "authoring", "authoring-api", "world",
            "sync-protocol", "canonical-json", "lsp", "workspace", "serve"}
 
+# Both reviewed Urban Infrastructure sources were built with the earlier runtime.
+# Allow only this exact transition, including the pack and installer on each side.
+UPSTREAM_RUNTIME = {
+    "revision": "3065746e057dc471004a91a263f7be1edbefc003",
+    "studioInstaller": "432f16c983e017802e5fe69db145dae57859df51",
+    "vanillaSha256": "c140e2966d51e5c839a7793946e91b021df1e9f60479a6660e48207b706a7160",
+}
+ROADWAYS_RUNTIME = {
+    "revision": "bea7cefe98e1d346822006459ff35d2e0f31daa5",
+    "studioInstaller": "955228ff4b4622bcd0fbe687acabc3b75975df1e",
+    "vanillaSha256": "a80982ac526205818f5a1d929ac1dec3c9989b12572639e6d25ddf4791e7068a",
+}
+
 # The published version selects the reviewed source, even if a local tag moves.
 INFRASTRUCTURE_RELEASES = {
     "0.1.0": ("8ea78d4c19ad27d9d5f9a76cbfcbca053c876b83", "0.1.8"),
@@ -41,6 +54,14 @@ def infrastructure_version(pin):
     return "0.0.0-" + value[:8] if re.fullmatch("[0-9a-f]{40}", value) else value
 
 
+def validate_roadways_runtime(pin):
+    for key, value in ROADWAYS_RUNTIME.items():
+        if pin[key] != value:
+            raise ValueError(f"Unreviewed Roadways runtime {key}")
+    if pin["path"] != ".config/assembly-studio/runtimes/" + pin["revision"]:
+        raise ValueError("Runtime path and Engine revision disagree")
+
+
 def validate_pin(pin, compiled):
     fields = {
         "revision": "[0-9a-f]{40}", "studioInstaller": "[0-9a-f]{40}",
@@ -54,8 +75,7 @@ def validate_pin(pin, compiled):
     for key, pattern in fields.items():
         if not isinstance(pin[key], str) or not re.fullmatch(pattern, pin[key]):
             raise ValueError(f"Invalid runtime pin {key}")
-    if Path(pin["path"]).name != pin["revision"]:
-        raise ValueError("Runtime path and Engine revision disagree")
+    validate_roadways_runtime(pin)
     infrastructure = infrastructure_version(pin)
     expected = [
         "org.assemblyengine:earthworks-authoring:" + pin["earthworks"],
@@ -124,8 +144,9 @@ def validate_sources(engine, studio, infrastructure, pin=PIN):
     if installer.read_text().strip() != pin["revision"]:
         raise ValueError("Studio installer points at a different Engine")
     upstream = json.loads((infrastructure / "gradle/engine-runtime.json").read_bytes())
-    expected = {key: value for key, value in pin.items() if key != "urbanInfrastructure"}
-    expected["earthworks"] = upstream_earthworks
+    validate_roadways_runtime(pin)
+    expected = {**UPSTREAM_RUNTIME, "earthworks": upstream_earthworks,
+                "path": str(Path(pin["path"]).with_name(UPSTREAM_RUNTIME["revision"]))}
     if not isinstance(upstream, dict) or upstream.keys() != expected.keys():
         raise ValueError("Unexpected Urban Infrastructure runtime pin fields")
     for key, value in expected.items():

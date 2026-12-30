@@ -36,6 +36,42 @@ def run(ae, site, *args, expect=0):
     return [json.loads(line) for line in result.stdout.splitlines()]
 
 
+class ReviewRefused(ValueError):
+    """The Engine declined a guarded solve review."""
+
+
+def checked_review(ae, site, inputs, offers):
+    """Check an entire guarded review before exposing its file changes to a private site."""
+    if not offers:
+        return offers
+    if any(offer["edit"].keys() != {"documentChanges"} for offer in offers):
+        raise ValueError("Unexpected solve edit fields")
+    guards = [offer["edit"]["documentChanges"][-1] for offer in offers]
+    if all(guard["kind"] != "solveGuard" for guard in guards):
+        if any(path.endswith("/evidence.json") for offer in offers for path in offer["files"]):
+            raise ValueError("Missing solve guard")
+        return offers
+
+    digest = guards[0].get("fingerprint", "")
+    if not re.fullmatch("sha256:[0-9a-f]{64}", digest):
+        raise ValueError("Invalid solve guard fingerprint")
+    for offer, guard in zip(offers, guards, strict=True):
+        if guard != {"kind": "solveGuard", "version": 1, "job": offer["job"], "fingerprint": digest}:
+            raise ValueError("Incomplete or mismatched solve guard")
+    request = json.dumps({"offers": offers, "open": {}})
+    result = subprocess.run([ae, "--json", "check-solve", *inputs], cwd=site, input=request,
+                            text=True, capture_output=True, timeout=600)
+    verdict = json.loads(result.stdout)
+    if result.returncode == 1 and verdict.get("event") == "refused" and verdict.get("reason"):
+        raise ReviewRefused(verdict["reason"])
+    if result.returncode != 0 or verdict != {"event": "approved", "fingerprint": digest}:
+        raise ValueError(f"Unapproved solve review {verdict}")
+
+    # The complete edit passed the Engine check. The guard itself has no file to publish.
+    return [{**offer, "edit": {"documentChanges": offer["edit"]["documentChanges"][:-1]}}
+            for offer in offers]
+
+
 def solve_stale(ae, site, inputs):
     events = run(ae, site, "solve", "--stale", *inputs)
     if events[-1]["event"] != "finished" or events[-1].get("pending"):
@@ -43,7 +79,8 @@ def solve_stale(ae, site, inputs):
     names = [event["element"] for event in events if event["event"] == "job"]
     if len(names) != len(set(names)):
         raise AssertionError(f"Repeated solve in one run: {names}")
-    return dict(zip(names, events[-1]["review"], strict=True))
+    offers = checked_review(ae, site, inputs, events[-1]["review"])
+    return dict(zip(names, offers, strict=True))
 
 
 def plan(ae, site, inputs):

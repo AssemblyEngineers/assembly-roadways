@@ -52,7 +52,7 @@ class RoadRejectionTest implements ExtensionSession.Host {
       assertEquals(1, notices.size());
       var notice = notices.getFirst();
       assertTrue(notice.message().contains("roadways"));
-      assertTrue(notice.details().contains("Extension Studio API: 2.2.1"));
+      assertTrue(notice.details().contains("Extension Studio API: 2.3.0"));
       assertTrue(notice.details().endsWith("2.2.0"));
     } finally {
       SwingUtilities.invokeAndWait(session::close);

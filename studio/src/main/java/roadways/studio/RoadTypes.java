@@ -73,7 +73,7 @@ final class RoadTypes implements Contributions.ElementPictures {
     return entries.stream().filter(entry -> entry.startsWith(child + "/")).toList();
   }
 
-  /// Keep the zero-byte probe even with Studio 2.2.1's directory check for JDK-8392711. Only the
+  /// Keep the zero-byte probe even with Studio 2.3.0's directory check for JDK-8392711. Only the
   /// host's specific refusal is evidence of a non-regular entry.
   private List<String> listDirectory(SiteFiles files, String path) throws Exception {
     try {

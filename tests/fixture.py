@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-from ae import accept, plan, run, solve_stale, solved_payload
+from ae import ReviewRefused, accept, checked_review, plan, run, solve_stale, solved_payload
 from capture import flat_ground, planned_cells, replay_with_tick, save
 from fixture_java import fixture_runtime, java_environment, offline_host
 from runtime import ROOT, sha, validate_components, validate_runtime
@@ -91,6 +91,7 @@ def verify_site(runtime, target, forbidden):
         shutil.copytree(target, site)
         registry, = (file.stem for file in (site / ".ae/registry").glob("*.json"))
         snapshot, = (file.stem for file in (site / ".ae/snapshots").glob("*.json"))
+        verify_guarded_review(runtime, site, registry, snapshot)
         verify_partial_plan(runtime, site, registry, snapshot)
         inputs = ("--registry", registry, "--snapshot", snapshot)
         ae = runtime / "ae"
@@ -147,6 +148,44 @@ def verify_site(runtime, target, forbidden):
         if solve_stale(ae, site, inputs):
             raise AssertionError("The built markers did not settle")
         print("Two markers built, checked and solved again with their builders and own blocks")
+
+
+def verify_guarded_review(runtime, site, registry, snapshot):
+    """Check a single survey and a stale review that also includes an ordinary marker."""
+    with tempfile.TemporaryDirectory() as folder:
+        copy = Path(folder).resolve() / "site"
+        shutil.copytree(site, copy)
+        (copy / "first.ae").write_text(
+            "fixture_marker first { points = [[3, -60, 4], [4, -60, 4], [3, -61, 4]] }\n")
+        inputs = ("--registry", registry, "--snapshot", snapshot)
+        ae = runtime / "ae"
+        single = run(ae, copy, "solve", "first", "--component", "roadways_fixture",
+                     "--solver", "survey", *inputs)[-1]["result"]
+        if single["edit"]["documentChanges"][-1]["kind"] != "solveGuard":
+            raise AssertionError(single)
+        checked_review(ae, copy, inputs, [single])
+
+        offers = run(ae, copy, "solve", "--stale", *inputs)[-1]["review"]
+        if len(offers) != 2 or any(o["edit"]["documentChanges"][-1]["kind"] != "solveGuard" for o in offers):
+            raise AssertionError(offers)
+        for incomplete in (offers[:1], offers[::-1]):
+            try:
+                checked_review(ae, copy, inputs, incomplete)
+            except ReviewRefused:
+                pass
+            else:
+                raise AssertionError("Accepted an incomplete or reordered stale review")
+
+        answers = solve_stale(ae, copy, inputs)
+        if list(answers) != ["first", "second"]:
+            raise AssertionError(answers)
+        for name, offer in answers.items():
+            accept(copy, offer, name, "survey")
+        cells = planned_cells(plan(ae, copy, inputs))
+        if [(c["at"], c["kind"]) for c in cells] != [
+                ([3, -61, 4], "clear"), ([3, -60, 4], "write"), ([4, -60, 4], "write")]:
+            raise AssertionError(cells)
+    print("Checked a guarded survey and the complete stale review, including the ordinary marker")
 
 
 def verify_partial_plan(runtime, site, registry, snapshot):

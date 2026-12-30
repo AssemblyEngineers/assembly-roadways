@@ -2,11 +2,13 @@
 
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
+from ae import checked_review
 from capture import flat_ground, replay, replay_with_tick, save
 from runtime import (MODULES, PACK, PIN, infrastructure_version, sha, validate_components, validate_pin,
                      validate_runtime, validate_sources)
@@ -91,6 +93,10 @@ class Pins(unittest.TestCase):
         for key in ("revision", "earthworks", "urbanInfrastructure"):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 validate_pin({**PIN, key: "0" * 40}, coordinates)
+        for key, value in (("studioInstaller", "a" * 40), ("vanillaSha256", "a" * 64),
+                           ("path", str(Path(PIN["path"]).with_name("a" * 40)))):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate_pin({**PIN, key: value}, coordinates)
         with self.assertRaises(ValueError):
             validate_pin(PIN, coordinates[:-1])
 
@@ -107,7 +113,13 @@ class Pins(unittest.TestCase):
             installer.write_text(PIN["revision"] + "\n")
             upstream = infrastructure / "gradle/engine-runtime.json"
             upstream.parent.mkdir(parents=True)
-            source = {key: value for key, value in PIN.items() if key != "urbanInfrastructure"}
+            source = {
+                "revision": "3065746e057dc471004a91a263f7be1edbefc003",
+                "studioInstaller": "432f16c983e017802e5fe69db145dae57859df51",
+                "vanillaSha256": "c140e2966d51e5c839a7793946e91b021df1e9f60479a6660e48207b706a7160",
+                "path": ".config/assembly-studio/runtimes/3065746e057dc471004a91a263f7be1edbefc003",
+                "earthworks": "0.1.8",
+            }
             upstream.write_text(json.dumps(source))
             release = "8ea78d4c19ad27d9d5f9a76cbfcbca053c876b83"
             tag = "refs/tags/v0.1.0^{commit}"
@@ -172,10 +184,34 @@ class Pins(unittest.TestCase):
                     validate_sources(engine, studio, infrastructure, {**STAGED, "earthworks": "0.1.6"})
                 heads[infrastructure] = release
                 upstream.write_text(json.dumps(source))
-                heads[engine] = "b" * 40
-                installer.write_text(heads[engine])
-                with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on revision"):
-                    validate_sources(engine, studio, infrastructure, {**RELEASE, "revision": heads[engine]})
+                for key in ("revision", "studioInstaller", "vanillaSha256"):
+                    with self.subTest(roadways=key):
+                        wrong = {**RELEASE, key: source[key]}
+                        heads[engine] = wrong["revision"]
+                        heads[studio] = wrong["studioInstaller"]
+                        installer.write_text(wrong["revision"])
+                        with self.assertRaisesRegex(ValueError, "Unreviewed Roadways runtime " + key):
+                            validate_sources(engine, studio, infrastructure, wrong)
+
+
+class GuardedReview(unittest.TestCase):
+    def test_rejects_missing_guards_and_wrong_approvals(self):
+        digest = "sha256:" + "1" * 64
+        guard = {"kind": "solveGuard", "version": 1, "job": "a" * 64, "fingerprint": digest}
+        file = {"kind": "solvedFile"}
+        offer = {"job": guard["job"], "files": [".ae/jobs/" + guard["job"] + "/evidence.json"],
+                 "edit": {"documentChanges": [file, guard]}}
+        with patch("ae.subprocess.run") as check:
+            missing = {**offer, "edit": {"documentChanges": [file]}}
+            with self.assertRaisesRegex(ValueError, "Missing solve guard"):
+                checked_review("ae", ".", (), [missing])
+            check.assert_not_called()
+            for code, fingerprint in ((1, digest), (0, "sha256:" + "0" * 64)):
+                with self.subTest(code=code, fingerprint=fingerprint):
+                    verdict = {"event": "approved", "fingerprint": fingerprint}
+                    check.return_value = subprocess.CompletedProcess([], code, json.dumps(verdict))
+                    with self.assertRaisesRegex(ValueError, "Unapproved solve review"):
+                        checked_review("ae", ".", (), [offer])
 
 
 class Replay(unittest.TestCase):

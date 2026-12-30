@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 class StudioModuleTest {
   @Test
   void usesTheStudioApiWithSafeFileListing() {
-    assertEquals("2.2.1", StudioModule.API_VERSION);
+    assertEquals("2.3.0", StudioModule.API_VERSION);
   }
 
   @Test
