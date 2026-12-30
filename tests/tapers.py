@@ -144,8 +144,10 @@ road_type narrow { strips = [{ name = drive use = drive paint = asphalt }] }
                 self.assertEqual({at for at, row in band.items() if row[2] == 1}, {(39, 41), (40, 42)})
                 expected = {(39, y, 41), (40, y, 42), (40, y, 40), (40, y, 41)}
                 self.assertEqual(set(roads.handover(detail)[0]), expected)
-                self.assertEqual(detail[-27:-4], struct.pack(">i", 2) + b"\x04left" + bytes(4)
-                                 + b"\x05right" + bytes(4))
+                slots = struct.pack(">i", 2) + b"\x04left" + bytes(4) + b"\x05right" + bytes(4)
+                # The slot list precedes the empty connected sidewalk list and checksum.
+                self.assertEqual(detail[-31:-8], slots)
+                self.assertEqual(detail[-8:-4], bytes(4))
                 # The host has the two names and two sectionless declarations with zero points.
                 self.assertEqual(host[:5], b"AEUI\x05")
                 self.assertIn(struct.pack(">i", 2) + b"\x04left\x05right", host)
