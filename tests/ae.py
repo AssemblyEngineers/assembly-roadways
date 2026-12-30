@@ -21,13 +21,13 @@ def offline(args):
                            or args[:2] == ("index", "diff"))
 
 
-def run(ae, site, *args, expect=0):
+def run(ae, site, *args, expect=0, timeout=600):
     command = [ae, "--json", *args]
     host = offline_host(ae) if offline(args) else None
     if host is None:
-        result = subprocess.run(command, cwd=site, capture_output=True, text=True, timeout=600)
+        result = subprocess.run(command, cwd=site, capture_output=True, text=True, timeout=timeout)
     else:
-        result = host.run(command, site, command[1:], timeout=600)
+        result = host.run(command, site, command[1:], timeout=timeout)
     if result.returncode != expect or not result.stdout.strip():
         raise AssertionError(
             f"{args} returned {result.returncode}, expected {expect}\n"
@@ -39,21 +39,22 @@ def run(ae, site, *args, expect=0):
 class Review(dict):
     """The entire ordered preview, with its selectors, awaiting acceptance."""
 
-    def __init__(self, ae, site, inputs, names, offers):
+    def __init__(self, ae, site, inputs, names, offers, *, timeout=600):
         super().__init__(zip(names, offers, strict=True))
         self.ae = ae
         self.site = site
         self.inputs = inputs
+        self.timeout = timeout
 
     def check(self):
-        checked_review(self.ae, self.site, self.inputs, list(self.values()))
+        checked_review(self.ae, self.site, self.inputs, list(self.values()), timeout=self.timeout)
 
 
 class ReviewRefused(ValueError):
     """The Engine declined a guarded solve review."""
 
 
-def checked_review(ae, site, inputs, offers):
+def checked_review(ae, site, inputs, offers, *, timeout=600):
     """Check a complete review and report whether it has guards."""
     if not offers:
         return False
@@ -73,7 +74,7 @@ def checked_review(ae, site, inputs, offers):
             raise ValueError("Incomplete or mismatched solve guard")
     request = json.dumps({"offers": offers, "open": {}})
     result = subprocess.run([ae, "--json", "check-solve", *inputs], cwd=site, input=request,
-                            text=True, capture_output=True, timeout=600)
+                            text=True, capture_output=True, timeout=timeout)
     verdict = json.loads(result.stdout)
     if result.returncode == 1 and verdict.get("event") == "refused" and verdict.get("reason"):
         raise ReviewRefused(verdict["reason"])
@@ -106,14 +107,14 @@ def accept_surveys(ae, site, inputs, answers):
     publish(site, moves)
 
 
-def solve_stale(ae, site, inputs, pending=()):
-    events = run(ae, site, "solve", "--stale", *inputs)
+def solve_stale(ae, site, inputs, pending=(), *, timeout=600):
+    events = run(ae, site, "solve", "--stale", *inputs, timeout=timeout)
     if events[-1]["event"] != "finished" or tuple(events[-1].get("pending", ())) != pending:
         raise AssertionError(events[-1])
     names = [event["element"] for event in events if event["event"] == "job"]
     if len(names) != len(set(names)):
         raise AssertionError(f"Repeated solve in one run: {names}")
-    return Review(ae, site, inputs, names, events[-1]["review"])
+    return Review(ae, site, inputs, names, events[-1]["review"], timeout=timeout)
 
 
 def plan(ae, site, inputs):

@@ -276,13 +276,20 @@ public Engine bea7cefe on studio-duo. After building `fixtureSite`, run
 `python3 -E -B tests/end_comparison.py "$AE_RUNTIME" build/fixture` with the
 pinned runtime. It builds a flat six by five grid with 60 roads and 30
 junctions in a temporary site, then extends the northwest eastbound road
-four blocks west on the same capture. It checks the payloads of all 240
-members and every planned cell against the public run at 9cd9997f. The saved
-questions and answers are checked separately.
+four blocks west on the same capture. It checks the saved questions and
+answers separately. The SHA-256 checks cover all 240 current payloads by
+member name and every planned cell in order. The revision 12 road details
+include the connected sidewalk list. The junctions record the current
+digests of their named roads. The plan hashes match the run at 9cd9997f.
 
-The first solve took 162.818 seconds and planning took 12.751 seconds for
-41,373 cells. The extension started 20 solves in 63.631 seconds. Planning
-took 13.255 seconds for 41,441 cells. The full comparison
+| Pass | Payloads | Planned cells |
+| --- | --- | --- |
+| First | `13dc3e37b5dd2efa5c7e3aafefca3ad13eb7c4527b1bc245dc23b0e1295427ac` | `b87dada12c1e45cb3d06bbdd4b9602929849faa68c93898a50e52cba447a2280` |
+| Extension | `22deaf8e8f27308533e0524e3dced3649dcc3c5e6ebe07f037b035d00865c143` | `f78dc0ba33ae6ce929a6ddc8281285bdd35d065929da67f79ebe7c8a15b0fe86` |
+
+At 9cd9997f the first solve took 162.818 seconds and planning took 12.751
+seconds for 41,373 cells. The extension started 20 solves in 63.631 seconds.
+Planning took 13.255 seconds for 41,441 cells. The full comparison
 found 82 changed cells. The next stale run started zero solves.
 
 The edited road and seven elements with direct box answers account for eight

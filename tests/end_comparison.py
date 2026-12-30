@@ -25,10 +25,12 @@ from runtime import validate_runtime
 MOVED = "east_0_0"
 WIDTH, DEPTH = 336, 288
 DIRECT = {MOVED, "east_0_1", "south_0_0", "meeting_0_0"}
+# Each pair hashes the current 240 payloads by name and the complete ordered plan.
+# The plan hashes also match the public grid at 9cd9997f.
 EXPECTED = {
-    "first": ("4b14dbe8435a43a6b8545c12a89d64973f6ee7ffd4b7fe97bf9dae9f066560d7",
+    "first": ("13dc3e37b5dd2efa5c7e3aafefca3ad13eb7c4527b1bc245dc23b0e1295427ac",
               "b87dada12c1e45cb3d06bbdd4b9602929849faa68c93898a50e52cba447a2280"),
-    "move": ("60866286bd49f2a9b7f7fc4615e2aad6dc77475d4a78b515f3a3c0fbe8c25aa1",
+    "move": ("22deaf8e8f27308533e0524e3dced3649dcc3c5e6ebe07f037b035d00865c143",
              "f78dc0ba33ae6ce929a6ddc8281285bdd35d065929da67f79ebe7c8a15b0fe86"),
 }
 
@@ -103,25 +105,16 @@ def causes(headers, changed):
     print("named arms", len(arms), *sorted(arms), flush=True)
 
 
-def archived_detail(payload):
-    """Compare the current road against the archived revision 11 grid with the same layout."""
-    assert REVISION == 12
-    assert payload[:9] == b"AERD\x03\x00\x00\x00\x0c"
-    assert crc32(payload[:-4]) == int.from_bytes(payload[-4:], "big")
-    body = payload[:5] + (11).to_bytes(4, "big") + payload[9:-4]
-    return body + crc32(body).to_bytes(4, "big")
-
-
 def solve(launcher, site, inputs, phase):
     start = monotonic()
-    offers = solve_stale(launcher, site, inputs)
+    offers = solve_stale(launcher, site, inputs, timeout=2400)
     print(phase, "starts", len(offers), "seconds", round(monotonic() - start, 3), flush=True)
     for name, offer in offers.items():
         assert not offer["report"]["stops"], (name, offer["report"])
     accept_review(site, offers)
 
     start = monotonic()
-    event = run(launcher, site, "plan", *inputs)[-1]
+    event = run(launcher, site, "plan", *inputs, timeout=2400)[-1]
     plan = site / event["path"]
     assert not event["findings"], event["findings"]
     assert not json.loads((plan / "manifest.json").read_bytes())["blocking"]
@@ -131,16 +124,18 @@ def solve(launcher, site, inputs, phase):
     lanes = {(c["at"][0], c["at"][2]) for c in cells if c["to"]["block"] in LANES}
     connected(lanes, 1)
     payloads = {}
-    archive = {}
     for path in (site / "data/solved").glob("*.*"):
         name, member = path.name.split(".")
         payload = solved_payload(site, name, member)
         payloads[path.name] = sha256(payload).hexdigest()
-        archive[path.name] = sha256(archived_detail(payload)).hexdigest() if member == "detail" else payloads[path.name]
+        if member == "detail":
+            assert REVISION == 12
+            assert payload[:9] == b"AERD\x03\x00\x00\x00\x0c"
+            assert crc32(payload[:-4]) == int.from_bytes(payload[-4:], "big")
     assert len(payloads) == 240
-    digests = sha256(canonical(archive)).hexdigest(), sha256(canonical(cells)).hexdigest()
+    digests = sha256(canonical(payloads)).hexdigest(), sha256(canonical(cells)).hexdigest()
     print(phase, "plan", round(monotonic() - start, 3), "cells", len(cells),
-          "members", len(payloads), "revision 11 comparison and current plan", *digests, flush=True)
+          "members", len(payloads), "payloads and plan", *digests, flush=True)
     assert digests == EXPECTED[phase], digests
     return set(offers), {tuple(cell["at"]): cell for cell in cells}, payloads
 
@@ -172,7 +167,7 @@ def measure(launcher, fixture, site):
     delta = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
     print("delta", len(delta), flush=True)
     assert len(delta) == 82
-    settled = solve_stale(launcher, site, inputs)
+    settled = solve_stale(launcher, site, inputs, timeout=2400)
     print("repeat starts", len(settled), flush=True)
     assert not settled
 

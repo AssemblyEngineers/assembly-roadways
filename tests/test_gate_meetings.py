@@ -443,7 +443,7 @@ class StaleTest(unittest.TestCase):
                         results = prepare_meeting(session, Mock(), Meeting("tee"))
                         self.assertEqual(list(results), ["lane", "west"])
                         self.assertEqual(check.call_args_list, [
-                            call(session.ae, site, (), list(review.values())) for review in offers])
+                            call(session.ae, site, (), list(review.values()), timeout=600) for review in offers])
                         self.assertEqual((site / "data/stores/roadways/ground.aer").read_text(),
                                          "westground.aer")
 
