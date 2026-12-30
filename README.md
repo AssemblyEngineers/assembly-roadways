@@ -289,6 +289,20 @@ endpoint and history questions added zero starts. These counts use the
 first matching category for each element. The 12 starts cover both roads
 and the junction at each of the nearest four crossings.
 
+#### Public network without junctions
+
+On studio-duo, the public solver at 9cd9997f with Engine bea7cefe used a
+flat ten by ten grid of 200 seven-block lanes. Each crossing had two
+56-block roads and no junction. The first solve took 260.503 seconds
+for 200 starts. Planning took 15.205 seconds for 63,560 cells. The
+600 solved members occupied 62,740,926 bytes and the stores 10,529,625.
+
+Extending the northwest eastbound lane four blocks west started six
+roads in 29.154 seconds. Planning took 15.106 seconds for 63,588 cells.
+The solved members occupied 63,144,201 bytes and the stores 10,598,557.
+The 56 changed cells were near the extension. All other roads retained
+their payloads, and the next stale solve started none.
+
 ## Round a meeting
 
 Add a [junction](docs/types.md#junction) to the street and lane above. The meeting
