@@ -91,6 +91,7 @@ final class MeetingCheck {
   private final Map<Position, List<Position>> writes = new LinkedHashMap<>();
   private final Map<Position, Deck> winners = new LinkedHashMap<>();
   private final Map<Position, Position> rails = new LinkedHashMap<>();
+  private final Set<Position> connectedWalks = new LinkedHashSet<>();
   private final Set<Position> guardedBases = new HashSet<>();
   private final Map<Name, Map<Position, Deck>> approaches = new LinkedHashMap<>();
   private final Map<Position, List<Deck>> joins = new LinkedHashMap<>();
@@ -1342,6 +1343,11 @@ final class MeetingCheck {
     return walkWarnings.warnings();
   }
 
+  /// The finished plan must keep the winning sidewalk clear at every open walk face.
+  Set<Position> connectedWalks() {
+    return new LinkedHashSet<>(connectedWalks);
+  }
+
   /// The actual sidewalk seam can lie inside either footprint after an overlap. Compare elected
   /// surfaces on both sides of each open face, never the losing strip underneath.
   @Nullable Stop walkFaces(
@@ -1448,6 +1454,9 @@ final class MeetingCheck {
       return stop(
           faceTop(local),
           "The walk cannot meet " + peer.road().text() + " here. Check the paint and headroom.");
+    }
+    if (!walkOnly(local)) {
+      connectedWalks.add(local.base());
     }
     if (!walk(local).endsAt(walk(peer))) {
       walkWarnings.compare(local, here, peer, there);

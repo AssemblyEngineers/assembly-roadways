@@ -487,7 +487,7 @@ class WireTest(unittest.TestCase):
         def seal(body):
             return body + pack(">I", crc32(body))
 
-        body = b"AERD\x02" + words(REVISION) + token("road") + token("lane") + bytes(1)
+        body = b"AERD\x03" + words(REVISION) + token("road") + token("lane") + bytes(1)
         body += bytes(148) + words(4) + bytes(65)
         body += words(2)
         for x in (1, 2):
@@ -502,7 +502,7 @@ class WireTest(unittest.TestCase):
         body += words(2)
         for x in (1, 2):
             body += words(x, 3, 65) + bytes(1) + token("minecraft:air") + words(0)
-        body += words(0)
+        body += words(0, 0)
         detail = Reader(seal(body)).detail("lane")
         self.assertEqual(detail.columns[1, 3], (65, 0, "lane"))
         self.assertEqual(detail.cells[2, 65, 3][3], state(ASPHALT))

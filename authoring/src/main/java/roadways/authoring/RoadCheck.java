@@ -41,9 +41,10 @@ final class RoadCheck {
       boolean hasFit,
       @Nullable Position firstCut,
       List<String> pendingApproaches,
-      List<Stop> warnings) {
+      List<Stop> warnings,
+      Set<Position> connectedWalks) {
     Result(List<Stop> stops) {
-      this(stops, false, null, List.of(), List.of());
+      this(stops, false, null, List.of(), List.of(), Set.of());
     }
 
     boolean requiresCut() {
@@ -256,8 +257,14 @@ final class RoadCheck {
     check.rootedClears();
     var pending = election == null ? List.<String>of() : election.pendingApproaches();
     var warnings = election == null ? List.<Stop>of() : election.warnings();
+    var connected = election == null ? Set.<Position>of() : election.connectedWalks();
     return new Result(
-        List.copyOf(check.stops), !check.fitted.isEmpty(), check.firstCut, pending, warnings);
+        List.copyOf(check.stops),
+        !check.fitted.isEmpty(),
+        check.firstCut,
+        pending,
+        warnings,
+        connected);
   }
 
   /// A junction checks the opened strips as well as travel. An ordinary road checks the full travel

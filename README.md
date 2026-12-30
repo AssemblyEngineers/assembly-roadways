@@ -519,9 +519,10 @@ over the gap. If the road stops at `clear_over_road` there, cross the cliff on
 a straight section along x or z.
 
 Check the full width and height of the clear space over the deck in the finished
-plan. Across a level trench, a single bridge can cover stretches reported as
-needing a tunnel and leave solid rock in the lane without a finding. Use a tunnel
-through the high ground or fit an earthwork to a standing grade where needed.
+plan. Across a level trench, a bridge can carry the road while rock blocks both
+approaches. The plan reports AE4361 at the first blocked cell in each lane column.
+Use a tunnel through the high ground or adjust the line. A fitted earthwork can
+cut a standing grade.
 
 ### Removing a bridge before a road edit
 
@@ -834,11 +835,14 @@ a road. The next solve can return the ground a former meeting covered.
 
 ### Upgrade a built road or junction
 
+A road saved in AERD 1 or 2 needs a new solve before planning. Keep its three
+solved files and shared stores. The solver reads the old history and writes
+AERD 3 with the winning sidewalks that connect to other walks.
+
 A junction saved in AERJ 1 or 2 needs a new solve before planning. Keep its original
 formation, solved file and shared stores. The solver reads the old history and writes
 AERJ 3 with each column's travel or opening status. Review the plan on the built
 capture. An unchanged junction should need only confirmations.
-
 
 Keep the solved members, both private ground files, the builder index and receipts
 with the capture of the built site. Install the pinned Engine, Urban Infrastructure
@@ -846,7 +850,7 @@ and Roadways together. Use the Studio 2.3.0 API with the pinned installer.
 The old AEUI 4 host is stale for planning and slot reads. Use Solve stale on the
 built capture, review the new offers and plan again. The solver checks the old
 host's binding and recovers the original ground from the saved road and stores.
-It writes a new host without changing the AERD layout. Do not delete a stale
+It writes a new host and updates the road detail to AERD 3. Do not delete a stale
 solution to force a solve. For a damaged or unsupported file, restore the
 [matching set](docs/formats.md#refusals-and-fixtures) first.
 
@@ -942,10 +946,12 @@ of a fitted earthwork can leave the road current.
 An earthwork can skip rows outside its areas. Check the full width, height and length of
 every required cut, including near the ends, and any fill against the combined areas.
 Inspect the plan after solving the earthwork, especially when it reports skipped rows.
-The plan checks the blocks left above each winning lane, the walks on a path and the
-travel surfaces and opened borders of a junction. It starts above the highest placed
-layer and reads through the saved `clear_over_road` height. An opened junction border
-needs at least one clear block. A post can still stand on an ordinary curb.
+The plan checks the blocks left above each winning lane, the walks on a path,
+the sidewalks where walks meet and the travel surfaces and opened borders of a
+junction. It starts above the highest placed layer and reads through the saved
+`clear_over_road` height. An opened junction border
+needs at least one clear block. A connected sidewalk needs the same minimum.
+A post can still stand on an ordinary curb.
 
 A missed travel cut blocks the plan with `AE4361` at the first occupied cell in each affected
 column. For example, if the grade ends at x = 28 and a lane at y = 65 still has soil at

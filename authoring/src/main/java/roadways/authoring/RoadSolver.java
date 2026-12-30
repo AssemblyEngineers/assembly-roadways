@@ -1,5 +1,6 @@
 package roadways.authoring;
 
+import earthworks.authoring.Formation;
 import earthworks.authoring.NaturalGround;
 import earthworks.authoring.Refusal;
 import java.nio.ByteBuffer;
@@ -124,11 +125,7 @@ final class RoadSolver implements Solver {
     ground.verify(deck, accepted);
     var verified = RoadFiles.verify(accepted, solved, formation);
     history.verifyClaims(verified);
-    var projection =
-        Solved.read(
-            solved.duplicate(), StructureRoles.ALL, RoadForms.inputs(road), formation.duplicate());
-    var forms = RoadForms.forms(accepted, projection);
-    RoadSpanCheck.verify(accepted, forms, verified);
+    var forms = checkedForms(road, accepted, solved, formation, verified);
     var check =
         RoadCheck.check(
             problem,
@@ -154,6 +151,7 @@ final class RoadSolver implements Solver {
       return new Stopped(check.stops().getFirst().reason(), check.stops());
     }
 
+    detail = RoadWriter.withConnections(detail, accepted, check.connectedWalks());
     var stores = history.save(detail, ground.stations());
     ground.measure(standing);
     String summary = RoadSummary.of(road.name(), deck, ground, slots, check) + handover.notice();
@@ -167,6 +165,22 @@ final class RoadSolver implements Solver {
         List.of(
             new SolvedMember(RoadDetail.SOLVED, solved),
             new SolvedMember(RoadDetail.FORMATION, formation)));
+  }
+
+  /// Check spans against the exact formation before checking the placement forms.
+  private static List<Form> checkedForms(
+      Element road,
+      RoadDetail accepted,
+      ByteBuffer solved,
+      ByteBuffer formation,
+      Formation.Decoded verified)
+      throws LoweringRefusal {
+    var projection =
+        Solved.read(
+            solved.duplicate(), StructureRoles.ALL, RoadForms.inputs(road), formation.duplicate());
+    var forms = RoadForms.forms(accepted, projection);
+    RoadSpanCheck.verify(accepted, forms, verified);
+    return forms;
   }
 
   /// Compare the recorded turns with the stations of the original walk before checking its forms.

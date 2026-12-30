@@ -6,7 +6,7 @@ import struct
 from zlib import crc32
 
 # Do not accept a saved road from before the span solve.
-REVISION = 10
+REVISION = 11
 
 
 @dataclass(frozen=True)
@@ -75,7 +75,7 @@ class Reader:
         return result
 
     def detail(self, name):
-        if (self.take(5) != b"AERD\x02" or self.word() != REVISION
+        if (self.take(5) != b"AERD\x03" or self.word() != REVISION
                 or self.token() != "road" or self.token() != name or self.choice(1)):
             raise ValueError(f"Unexpected AERD header for {name}")
         self.take(4 * 32 + 20)
@@ -115,6 +115,15 @@ class Reader:
                 raise ValueError("Unexpected fixture points in a level meeting")
         if slots != sorted(set(slots)):
             raise ValueError("Invalid AERD slot order")
+        previous = -1
+        ordered = list(columns.values())
+        has_drive = any(use == 0 for _, use, _ in ordered)
+        for _ in self.count(4):
+            index = self.word()
+            if (not previous < index < len(ordered) or ordered[index][1:] != (2, name)
+                    or not has_drive):
+                raise ValueError("Invalid AERD connected walk")
+            previous = index
         if self.offset != len(self.data):
             raise ValueError("Trailing AERD data")
         return Detail(columns, cells, claims)

@@ -712,8 +712,7 @@ final class RoadHistoryTest {
     assertThrows(
         LoweringRefusal.class,
         () -> RoadFiles.verifyHistory(saved, files.get("solved"), files.get("formation")));
-    bytes.putInt(5, 9);
-    repairChecksum(bytes);
+    bytes = earlierDetail(bytes, 9);
     RoadFiles.verifyHistory(RoadDetail.read(bytes), files.get("solved"), files.get("formation"));
   }
 
@@ -790,6 +789,15 @@ final class RoadHistoryTest {
     var catalog = GroundCatalog.read(changed, bytes);
     var ground = GroundFile.read(bytes, catalog.anchor);
     assertThrows(IllegalArgumentException.class, () -> catalog.verify(ground));
+  }
+
+  /// These fixtures have no connected walks. Drop the empty list for the historical layout.
+  private static ByteBuffer earlierDetail(ByteBuffer current, int revision) {
+    var earlier = ByteBuffer.wrap(current.array().clone());
+    earlier.limit(earlier.limit() - 4);
+    earlier.put(4, (byte) 2).putInt(5, revision);
+    repairChecksum(earlier);
+    return earlier;
   }
 
   private static void repairChecksum(ByteBuffer bytes) {
@@ -968,9 +976,7 @@ final class RoadHistoryTest {
     int firstRestoreZ = 261;
     assertEquals(-1, detail.getInt(firstRestoreZ));
     for (int revision = 1; revision < RoadDetail.REVISION; revision++) {
-      var earlier = ByteBuffer.wrap(detail.array().clone());
-      earlier.putInt(5, revision);
-      repairChecksum(earlier);
+      var earlier = earlierDetail(detail, revision);
       assertEquals(forms, RoadForms.forms(RoadDetail.read(earlier)));
       earlier.putInt(firstRestoreZ, -2);
       repairChecksum(earlier);
@@ -1303,7 +1309,7 @@ final class RoadHistoryTest {
                 change.cell(),
                 new RoadWriter.Write(2, "restore", change.predecessor(), change.original())));
     var detail = writeWithdrawal(writes, history.claims());
-    assertEquals(2, detail.get(4));
+    assertEquals(3, detail.get(4));
     var removed = RoadDetail.read(detail);
     assertTrue(removed.removed());
     assertTrue(removed.stations().isEmpty());

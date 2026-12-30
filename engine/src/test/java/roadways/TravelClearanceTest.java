@@ -90,6 +90,15 @@ final class TravelClearanceTest {
   }
 
   @Test
+  void keepsOneBlockAboveConnectedWalksEvenWithZeroClearance() throws IOException {
+    var element = saved("v3/road/detail.hex", RoadDetail.DETAIL, 0, 168);
+    var problems = rule("road").problems(element, (x, y, z) -> "minecraft:stone");
+    assertEquals(
+        List.of(new Position(0, 1, -1), new Position(1, 1, -1)),
+        problems.stream().map(problem -> problem.positions().getFirst()).toList());
+  }
+
+  @Test
   void skipsPostBasesAndLooksBelowOverhangingHeads() throws IOException {
     var element = saved("v3/junction/post.hex", JunctionDetail.SOLVED, 4, 175);
     var reads = new ArrayList<Position>();

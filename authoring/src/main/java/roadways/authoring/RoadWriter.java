@@ -9,9 +9,11 @@ import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.zip.CRC32;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
@@ -51,7 +53,34 @@ final class RoadWriter {
       writer.cells(cells);
       writer.claims(claims);
       writer.slots(slots);
+      writer.out.writeInt(0);
       return writer.finish();
+    } catch (IOException impossible) {
+      throw new UncheckedIOException(impossible);
+    }
+  }
+
+  /// The seam check needs the lowered deck. Replace the provisional empty list and checksum with
+  /// the checked sidewalk indices, in saved column order.
+  static ByteBuffer withConnections(ByteBuffer detail, RoadDetail accepted, Set<Position> connected)
+      throws LoweringRefusal {
+    if (connected.isEmpty()) {
+      return detail;
+    }
+    var writer = new RoadWriter("Road detail");
+    try {
+      writer.out.write(detail.array(), 0, detail.limit() - 8);
+      writer.out.writeInt(connected.size());
+      int index = 0;
+      for (var column : accepted.columns()) {
+        if (connected.contains(column.at())) {
+          writer.out.writeInt(index);
+        }
+        index++;
+      }
+      var result = writer.finish();
+      RoadDetail.read(result);
+      return result;
     } catch (IOException impossible) {
       throw new UncheckedIOException(impossible);
     }
@@ -61,7 +90,7 @@ final class RoadWriter {
       Element road, boolean removed, ByteBuffer settings, ByteBuffer solved, ByteBuffer formation)
       throws IOException {
     out.writeInt(0x41455244);
-    out.writeByte(2);
+    out.writeByte(3);
     out.writeInt(RoadDetail.REVISION);
     token("road");
     token(road.name().text());

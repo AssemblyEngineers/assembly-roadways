@@ -43,7 +43,7 @@ def diagonal(site):
 def station_bands(site, name):
     """Read the independent road's walked stations and assigned strip columns."""
     reader = Reader(solved_payload(site, name, "detail"))
-    if (reader.take(5) != b"AERD\2" or reader.word() != REVISION or reader.token() != "road"
+    if (reader.take(5) != b"AERD\3" or reader.word() != REVISION or reader.token() != "road"
             or reader.token() != name or reader.choice(1)):
         raise AssertionError(f"Expected a standing AERD for {name}")
     reader.take(4 * 32 + 24)

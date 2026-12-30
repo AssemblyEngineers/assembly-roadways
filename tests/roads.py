@@ -41,7 +41,7 @@ def columns(payload):
     return read_columns(BytesIO(payload))
 
 
-def read_columns(stream, allow_removed=False, revision=10):
+def read_columns(stream, allow_removed=False, revision=11):
 
     def word():
         return struct.unpack(">i", stream.read(4))[0]
@@ -49,7 +49,8 @@ def read_columns(stream, allow_removed=False, revision=10):
     def token():
         return stream.read(stream.read(1)[0]).decode("ascii")
 
-    if stream.read(5) != b"AERD\x02" or word() != revision or token() != "road":
+    version = 3 if revision == 11 else 2
+    if stream.read(5) != b"AERD" + bytes([version]) or word() != revision or token() != "road":
         raise AssertionError("Expected a meeting detail")
     name = token()
     removed = stream.read(1)
@@ -111,7 +112,7 @@ def formation_codes(payload):
     return codes
 
 
-def handover(payload, allow_removed=False, revision=10):
+def handover(payload, allow_removed=False, revision=11):
     """Read the proposed cells and claims by elevation, using the wire order x, z, y."""
     stream = BytesIO(payload)
     list(read_columns(stream, allow_removed, revision))
@@ -276,10 +277,12 @@ class Roads(unittest.TestCase):
             self.assertIn(f" {name} is blocked", finding["message"])
             self.assertEqual(finding["cause"], "failed")
             self.assertIn(str(at), finding["message"])
-            self.assertIn("fits", finding["message"])
             self.assertIn("adjust the line", finding["message"])
             if advice:
                 self.assertIn(advice, finding["message"])
+                self.assertNotIn("fits", finding["message"])
+            else:
+                self.assertIn("fits", finding["message"])
         if not pending:
             return self.site / event["path"]
 
@@ -3059,7 +3062,7 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         self.road([[14, 64, 50], [50, 66, 50], [80, 66, 71]], radius=[20])
         self.assertIn("Steepest climb 2/37", self.solve())
         detail = solved_payload(self.site, "lane", "detail")
-        self.assertEqual(detail[:9], b"AERD\x02\x00\x00\x00\x0a")
+        self.assertEqual(detail[:9], b"AERD\x03\x00\x00\x00\x0b")
         # The lane header has no followed plan. Its 88 stations each take 18 bytes.
         self.assertEqual(detail[237:241], (88).to_bytes(4))
         start = 241 + 88 * 18
@@ -3558,6 +3561,39 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
                         self.solve("path")
                     expected = "paint and headroom" if blocked == "paint" else "clear space at (31, 67, 42)"
                     self.assertIn(expected, self.solve("street", stop=True))
+
+    def test_connected_sidewalk_requires_a_fitted_cut_at_the_walk_face(self):
+        (self.site / "type.ae").write_text("""road_type border {
+  strips = [
+    { name = left use = walk width = 1 paint = sidewalk },
+    { name = lane use = drive width = 1 paint = asphalt },
+    { name = right use = walk paint = sidewalk }
+  ]
+}
+""")
+        self.road([[32, 65, 40], [32, 65, 52]], 3, "border", name="street")
+        self.road([[12, 65, 42], [30, 65, 42]], 1, "std_path", name="path",
+                  extra="walk_ends = [[30, 65, 42], [31, 65, 42]]")
+        capture = self.capture()
+        seam, border = (31, 67, 42), (31, 67, 50)
+        for at in (seam, border):
+            put(capture, at, "stone")
+        self.save(capture)
+        grade = self.site / "grade.ae"
+        grade.write_text(
+            "earthwork grade { areas = [{ box = { min = [5,48,23] max = [38,84,41] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [street] }\n")
+        names = ["path", "street", "grade"]
+        self.stale(names)
+        blocked = self.blocked_clearance("street", seam)
+        self.assertFalse(any(tuple(c["at"]) == seam for c in planned_cells(blocked)))
+        grade.write_text(grade.read_text().replace("[38,84,41]", "[38,84,46]"))
+        self.stale(["grade"])
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), seam)["block"], "minecraft:air")
+        self.assertEqual(read(self.capture(), border)["block"], "minecraft:stone")
+        self.stale(names)
+        self.settled(names)
 
     def test_ordinary_walk_warning_and_end(self):
         for order in permutations(("low", "high")):

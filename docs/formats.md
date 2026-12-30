@@ -8,7 +8,7 @@ protections, queries and declared reads separately.
 
 | Location | Format | Reader |
 | --- | --- | --- |
-| `detail` | AERD 1 and 2 | Roadways lowerer, solver and Studio |
+| `detail` | AERD 1 to 3 | Roadways lowerer, solver and Studio |
 | Road's `solved` | AEUI 5 | Urban Infrastructure's `HostSlots` and Roadways |
 | Junction's `solved` | [AERJ 1 to 3](#junction-solution-aerj-1-to-3) | Roadways lowerer and solver |
 | `formation` | AEFM 1, 2, 3 or 4 | Earthworks |
@@ -46,10 +46,10 @@ counts against the remaining bytes and field limits before allocating. Refuse un
 duplicate keys, out-of-order entries, invalid references, arithmetic overflow and trailing
 bytes. The writer reads back its answer before proposing it.
 
-## Road detail, AERD 1 and 2
+## Road detail, AERD 1 to 3
 
 Read the fields below in order. The first four bytes are ASCII `AERD`, followed by version
-byte 1 or 2 and solver revision integer 1 through 10. New solves write version 2, revision 10.
+byte 1 to 3 and solver revision integer 1 through 11. New solves write version 3, revision 11.
 Version 2 adds the corner station list and its checksum coverage. Revision 2 settles
 meetings. Revision 3 requires room above the walks of roads with no drive strip.
 Revision 4 preserves the first keeper when roads exchange blocks.
@@ -61,7 +61,9 @@ Revision 9 protects walks across ordinary edges and places meeting steps. A meet
 step is an ordinary placement in the cell table, with its height in the host and
 formation. The grade list still describes only changes between stations.
 Revision 10 distinguishes held clears from placements in the Earthworks formation.
-Read earlier revisions for history and drawings. A plan requires revision 10 and
+Revision 11 adds a list of connected sidewalk columns. Only version 3 carries
+revision 11. Versions 1 and 2 retain revisions 1 through 10.
+Read earlier revisions for history and drawings. A plan requires revision 11 and
 treats older revisions as stale. Advance the revision when a solver changes its answer
 for identical inputs. A different wire layout needs a new format version and a fixture.
 
@@ -75,12 +77,13 @@ for identical inputs. A different wire layout needs a new format version and a f
 | Follows | Flag, then `Element.digestOf(follows)` when present, including the plan files |
 | Host and formation | `solved` digest followed by `formation` digest |
 | Stations | List of station records |
-| Corner stations | Version 2 only. List of station indices, one integer per written corner |
+| Corner stations | Versions 2 and 3. List of station indices, one integer per written corner |
 | Steps | List of step records |
 | Columns | List of column records |
 | Cells | List of cell records |
 | Claims | List of claim records |
 | Slots | List of slot records |
+| Connected walks | Version 3 only. List of winning sidewalk column indices |
 | End | CRC-32 |
 
 The settings bytes are 24 bytes in order. Use a four-byte integer, 0 for right-hand
@@ -96,7 +99,7 @@ plan therefore invalidates the answer. A file move with identical bytes changes 
 
 ### Corner stations
 
-In version 2, write the station numbers the solver assigned to the corners, in written
+In versions 2 and 3, write the station numbers the solver assigned to the corners, in written
 line order, immediately after the station records. Include the two ends. A removal has
 count zero. Otherwise require 2 to 1,024 entries, at most the station count, starting
 at 0 and ending at the last station. Each number is strictly greater than its predecessor.
@@ -152,6 +155,15 @@ suppress the marking but keep the strip's own paint. A solver
 uses `Problem.peersNear` for roads and junctions, `Problem.peersAtEnds` for bare
 continuations and `Problem.peers` for types. The Engine records the questions,
 peer names and member digests. A peer supplies no files.
+
+After the slot list in version 3, write a count and zero-based indices into
+the column table in strictly increasing order. Include each winning sidewalk
+on a road with drive strips where a checked walk face joins another road.
+Exclude rail-guarded faces and ordinary decorative sidewalks. A path already
+checks all its winning walks. A withdrawal has an empty list. Reject repeated
+or out-of-range indices, non-walk columns, losing columns and entries on
+roads without drives. The [version 3 road fixture](fixtures/v3/road/README.md)
+shows the additional list.
 
 For checking physical surfaces, use the accepted non-air targets grouped by the
 record's writer and full position. Include only active peers with matching road
@@ -511,6 +523,8 @@ Read back the complete AERJ and verify its current inputs and formation.
 After composition, check the world above each winning drive column or, for a road
 without drives, each winning walk. Start immediately above the last placement,
 including a step or a rail. Ignore restorations and clears when finding this top.
+On a mixed road also check the saved connected sidewalks through the greater
+of one block and the saved clearance.
 For a junction use the saved deck top. Check columns with headroom code 1
 through the saved clearance and code 2 through the greater of one block and
 the saved clearance. Check every gap through the highest fitting in the column,

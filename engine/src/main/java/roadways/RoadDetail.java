@@ -10,10 +10,10 @@ import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
 
-/// The checked AERD 1 or 2 payload, shared by the lowerer and authoring worker.
+/// The checked AERD 1 through 3 payload, shared by the lowerer and authoring worker.
 public final class RoadDetail {
   /// The current solver revision. Earlier details remain readable for ground history.
-  public static final int REVISION = 10;
+  public static final int REVISION = 11;
 
   /// The three implicit solution members.
   public static final Name DETAIL = new Name("detail");
@@ -94,6 +94,7 @@ public final class RoadDetail {
     private final int station;
     private final int use;
     private final Name strip;
+    boolean connectedWalk;
     private final Name winner;
 
     Column(Position at, int station, int use, Name strip, Name winner) {
@@ -117,6 +118,11 @@ public final class RoadDetail {
     /// The saved use.
     public int use() {
       return use;
+    }
+
+    /// A winning sidewalk with a checked, open walk face.
+    public boolean connectedWalk() {
+      return connectedWalk;
     }
 
     /// The saved strip.
@@ -278,12 +284,12 @@ public final class RoadDetail {
     if (wire.word() != 0x41455244) {
       throw RoadWire.broken("AERD magic");
     }
-    version = wire.choice(2);
+    version = wire.choice(3);
     if (version == 0) {
       throw RoadWire.broken("AERD version");
     }
     revision = wire.word();
-    if (revision < 1 || revision > REVISION) {
+    if (revision < 1 || revision > REVISION || (version == 3) != (revision == REVISION)) {
       throw RoadWire.broken("solver revision");
     }
     if (!wire.name().text().equals("road")) {
@@ -354,7 +360,7 @@ public final class RoadDetail {
   }
 
   private void requireCornerCount(Element road) throws LoweringRefusal {
-    if (version == 2
+    if (version >= 2
         && !removed
         && road.positions(new Name("line")).size() != cornerStations.length) {
       throw RoadWire.broken("corner count");

@@ -17,12 +17,12 @@ import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import org.junit.jupiter.api.Test;
 
-/// Apply the current revision to the two-station fixture and check its exact projection.
+/// Check the two-station fixtures and their exact projections.
 final class RoadFormsTest {
   private static ByteBuffer fixture() throws IOException {
     String hex = Files.readString(Path.of("../docs/fixtures/v2/road/detail.hex"));
     var bytes = ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s+", "")));
-    bytes.putInt(5, RoadDetail.REVISION);
+    bytes.putInt(5, 10);
     return bytes;
   }
 
@@ -31,6 +31,26 @@ final class RoadFormsTest {
     crc.update(bytes.array(), 0, bytes.limit() - 4);
     bytes.putInt(bytes.limit() - 4, (int) crc.getValue());
     return RoadDetail.read(bytes);
+  }
+
+  @Test
+  void checksConnectedWalkIndices() throws IOException, LoweringRefusal {
+    var hex = Files.readString(Path.of("../docs/fixtures/v3/road/detail.hex"));
+    var bytes = ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s+", "")));
+    var detail = read(bytes);
+    assertEquals(
+        List.of(new Position(0, 0, -1), new Position(1, 0, -1)),
+        detail.columns().stream()
+            .filter(RoadDetail.Column::connectedWalk)
+            .map(RoadDetail.Column::at)
+            .toList());
+    int start = bytes.limit() - 12;
+    for (int index : List.of(-1, 0, 1, 6)) {
+      bytes.putInt(start + 4, index);
+      assertThrows(LoweringRefusal.class, () -> read(bytes));
+    }
+    bytes.putInt(start, 3).putInt(start + 4, 0);
+    assertThrows(LoweringRefusal.class, () -> read(bytes));
   }
 
   /// Replace just the slots in the two-station fixture with empty declarations.

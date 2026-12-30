@@ -34,7 +34,7 @@ final class RoadRecords {
 
   void read() throws LoweringRefusal {
     stations();
-    if (road.version == 2) {
+    if (road.version >= 2) {
       cornerStations();
     }
     steps();
@@ -43,6 +43,27 @@ final class RoadRecords {
     claims();
     CoveredGround.verifyClaims(road.claims, cells, wire);
     slots();
+    if (road.version == 3) {
+      connectedWalks();
+    }
+  }
+
+  /// Only a winning walk on a mixed road can add a sidewalk to the travel check.
+  private void connectedWalks() throws LoweringRefusal {
+    int count = wire.count(4, road.columns.size());
+    int previous = -1;
+    for (int i = 0; i < count; i++) {
+      int index = wire.word();
+      if (index <= previous || index >= road.columns.size()) {
+        throw RoadWire.broken("connected walk index");
+      }
+      var column = road.columns.get(index);
+      if (drives.size() == 0 || column.use() != 2 || !column.winner().equals(road.name())) {
+        throw RoadWire.broken("connected walk");
+      }
+      column.connectedWalk = true;
+      previous = index;
+    }
   }
 
   /// A station is one block away from its predecessor in plan. Earlier revisions save only standing

@@ -9,8 +9,8 @@ import java.util.List;
 import java.util.zip.CRC32;
 import org.assemblyengine.studio.api.Workspace;
 
-/// The saved station observations in AERD 1 and 2. The Engine validates the complete solution and
-/// reports its currency. The Inspector reads the checked station prefix, never a fresh walk.
+/// The saved station observations in AERD 1 through 3. The Engine validates the complete solution
+/// and reports its currency. The Inspector reads the checked station prefix, never a fresh walk.
 record RoadDetail(List<Station> stations, List<Integer> cornerStations) {
   static final int MAX_FILE = 64 * 1024 * 1024;
   private static final int MAX_PAYLOAD = 16_777_216;
@@ -73,7 +73,7 @@ record RoadDetail(List<Station> stations, List<Integer> cornerStations) {
       if (!stations.isEmpty()) checkStep(stations.getLast(), station);
       stations.add(station);
     }
-    var corners = version == 2 ? cornerStations(data, count) : List.<Integer>of();
+    var corners = version >= 2 ? cornerStations(data, count) : List.<Integer>of();
     if (data.remaining() < 5 * Integer.BYTES) throw damaged();
     return new RoadDetail(List.copyOf(stations), corners);
   }
@@ -82,8 +82,8 @@ record RoadDetail(List<Station> stations, List<Integer> cornerStations) {
     if (data.getInt() != 0x41455244) throw damaged();
     int version = data.get();
     int revision = data.getInt();
-    if ((version != 1 && version != 2)
-        || (revision < 1 || revision > 10)
+    if ((version < 1 || version > 3)
+        || (revision < 1 || revision > 11 || (version == 3) != (revision == 11))
         || !name(data).equals("road")
         || !name(data).equals(road)) throw damaged();
     return version;

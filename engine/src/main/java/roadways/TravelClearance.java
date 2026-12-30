@@ -19,7 +19,8 @@ final class TravelClearance implements PositionedRule {
   private static final String FIT_ADVICE =
       "Extend the area and add this element to fits, or adjust the line.";
   private static final String TUNNEL_ADVICE =
-      "Check the tunnel, extend the area and add this element to fits, or adjust the line.";
+      "Check the tunnel over this stretch or adjust the line.";
+  private static final String SPAN_ADVICE = "Check the carrier or adjust the line.";
   private final boolean junction;
 
   private TravelClearance(boolean junction) {
@@ -54,14 +55,15 @@ final class TravelClearance implements PositionedRule {
   /// The reader verifies a contiguous stack of placements at every winning base. Follow the ordered
   /// edits to its highest layer, ignoring clears and restorations.
   private static void road(RoadDetail detail, WorldView view, List<Problem> problems) {
-    if (detail.clearance() == 0 || detail.removed()) {
+    if (detail.removed()) {
       return;
     }
     int travel = travelUse(detail);
     int index = 0;
     var cells = detail.cells();
     for (var column : detail.columns()) {
-      if (!column.winner().equals(detail.name()) || column.use() != travel) {
+      if (!column.winner().equals(detail.name())
+          || column.use() != travel && !column.connectedWalk()) {
         continue;
       }
       var top = column.at();
@@ -76,11 +78,19 @@ final class TravelClearance implements PositionedRule {
         }
         index++;
       }
-      // The survey marks a hanging stretch through high ground with support 3.
-      var station = detail.stations().get(column.station());
-      String advice = station.support() == 3 ? TUNNEL_ADVICE : FIT_ADVICE;
-      check("Road " + detail.label, top, detail.clearance(), null, advice, view, problems);
+      int height =
+          column.connectedWalk() ? StrictMath.max(1, detail.clearance()) : detail.clearance();
+      int support = detail.stations().get(column.station()).support();
+      check("Road " + detail.label, top, height, null, advice(support), view, problems);
     }
+  }
+
+  /// Only a standing column has a pin for an earthwork. A high-ground span needs a tunnel.
+  private static String advice(int support) {
+    if (support == 0) {
+      return FIT_ADVICE;
+    }
+    return support == 3 ? TUNNEL_ADVICE : SPAN_ADVICE;
   }
 
   /// Use all columns, including those taken over by a junction, to distinguish a sidewalk from a
