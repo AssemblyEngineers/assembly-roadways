@@ -216,7 +216,7 @@ class Marked(Junctions):
         self.assertEqual({f.origin for f in answer.fittings.values()}, origins)
         return arrows
 
-    def test_built_crossing_reports_an_impossible_road_width(self):
+    def test_marked_built_crossing_reports_an_impossible_road_width(self):
         site = self.site / "site.ae"
         site.write_text(site.read_text().replace("95, 120, 95", "159, 120, 159"))
         main = [[12, 65, 40], [147, 65, 40]]
@@ -247,7 +247,7 @@ class Marked(Junctions):
         self.assertFalse(result["files"])
         self.assertEqual(result["report"]["stops"], [expected])
 
-    def test_only_named_invalid_roads_stop_a_crossing(self):
+    def test_marked_only_named_invalid_roads_stop_a_crossing(self):
         self.road([[16, 65, 40], [78, 65, 40]], 13, "std_street", name="west")
         self.road([[40, 65, 12], [40, 65, 78]], 13, "std_street")
         self.design("std_crossing", ("west", "lane"), (40, 65, 40))
