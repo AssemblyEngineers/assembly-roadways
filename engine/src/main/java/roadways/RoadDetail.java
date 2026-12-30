@@ -323,7 +323,12 @@ public final class RoadDetail {
     return detail;
   }
 
-  /// Historical formations predating the current solver could hold air without a clear flag.
+  /// Revision 10 introduced a distinct holding code for cleared cells.
+  public boolean recordsHeldClears() {
+    return revision >= 10;
+  }
+
+  /// Planning requires the current solver revision.
   public boolean currentRevision() {
     return revision == REVISION;
   }

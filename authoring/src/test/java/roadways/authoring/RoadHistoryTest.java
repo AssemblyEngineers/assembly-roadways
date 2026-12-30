@@ -712,8 +712,12 @@ final class RoadHistoryTest {
     assertThrows(
         LoweringRefusal.class,
         () -> RoadFiles.verifyHistory(saved, files.get("solved"), files.get("formation")));
-    bytes = earlierDetail(bytes, 9);
-    RoadFiles.verifyHistory(RoadDetail.read(bytes), files.get("solved"), files.get("formation"));
+    var revisionTen = RoadDetail.read(earlierDetail(bytes, 10));
+    assertThrows(
+        LoweringRefusal.class,
+        () -> RoadFiles.verifyHistory(revisionTen, files.get("solved"), files.get("formation")));
+    var revisionNine = RoadDetail.read(earlierDetail(bytes, 9));
+    RoadFiles.verifyHistory(revisionNine, files.get("solved"), files.get("formation"));
   }
 
   @Test

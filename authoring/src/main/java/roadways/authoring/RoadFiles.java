@@ -92,7 +92,7 @@ final class RoadFiles {
     }
     var decoded = Formation.decode(formation.duplicate());
     boolean legacyClaims =
-        history && !detail.currentRevision() && formation.get(formation.position() + 4) == 3;
+        history && !detail.recordsHeldClears() && formation.get(formation.position() + 4) == 3;
     verifyFormation(detail, decoded, legacyClaims);
     return new Verified(decoded, host);
   }

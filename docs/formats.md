@@ -1121,7 +1121,7 @@ on identical inputs. A wire change needs a new version and fixtures.
 A pattern, road type or input digest is `Element.digestOf` through the
 corresponding reference, using the index for an element list. Record the
 exact type inputs. A changed type or named road makes the plan stale.
-Use the [road settings encoding](#road-detail-aerd-1-and-2) for both kinds.
+Use the [road settings encoding](#road-detail-aerd-1-to-3) for both kinds.
 Resolve `drive_on`, `max_fill` and `max_cut` from Roadways and read
 `clear_over_road` through `Problem.setting` in `urban_infrastructure`.
 Check the digest and compare the bytes with the current values. A change
