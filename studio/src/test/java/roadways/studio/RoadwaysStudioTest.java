@@ -1017,7 +1017,7 @@ class RoadwaysStudioTest {
   void readsEarlierSolverRevisionsAndRefusesUnknownOnes() throws Exception {
     byte[] bytes = fixtureDetail("v2/road");
     var data = ByteBuffer.wrap(bytes);
-    for (int revision = 0; revision <= 11; revision++) {
+    for (int revision = 0; revision <= 13; revision++) {
       data.putInt(5, revision);
       var checksum = new CRC32();
       checksum.update(bytes, 0, bytes.length - 4);
@@ -1033,8 +1033,20 @@ class RoadwaysStudioTest {
 
   @Test
   void readsVersionThreeCornerStations() throws Exception {
-    var data = ByteBuffer.wrap(fixtureDetail("v3/road"));
-    assertEquals(List.of(0, 1), RoadDetail.read(data, "lane").cornerStations());
+    var bytes = fixtureDetail("v3/road");
+    var data = ByteBuffer.wrap(bytes);
+    for (int revision : List.of(10, 11, 12, 13)) {
+      data.putInt(5, revision);
+      var checksum = new CRC32();
+      checksum.update(bytes, 0, bytes.length - 4);
+      data.putInt(bytes.length - 4, (int) checksum.getValue());
+      if (revision == 11 || revision == 12) {
+        assertEquals(List.of(0, 1), RoadDetail.read(data.duplicate(), "lane").cornerStations());
+      } else {
+        org.junit.jupiter.api.Assertions.assertThrows(
+            IllegalArgumentException.class, () -> RoadDetail.read(data.duplicate(), "lane"));
+      }
+    }
   }
 
   @Test

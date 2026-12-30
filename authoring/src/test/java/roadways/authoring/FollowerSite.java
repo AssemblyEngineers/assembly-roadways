@@ -450,11 +450,7 @@ final class FollowerSite {
   /// Recreate the preceding solver revision with the same wire layout and its original bindings.
   void previousRevision(Road road) throws LoweringRefusal {
     var data = road.files.get(RoadDetail.DETAIL);
-    // Version 2 predates the trailing count of connected sidewalk columns.
-    assertEquals(0, data.getInt(data.limit() - 8));
-    var old = ByteBuffer.allocate(data.remaining() - 4);
-    old.put(data.duplicate().limit(data.limit() - 8)).putInt(0).flip();
-    old.put(4, (byte) 2);
+    var old = ByteBuffer.allocate(data.remaining()).put(data.duplicate()).flip();
     old.putInt(5, RoadDetail.REVISION - 1);
     var crc = new java.util.zip.CRC32();
     crc.update(old.array(), 0, old.limit() - 4);
@@ -497,6 +493,7 @@ final class FollowerSite {
         roads.values().stream()
             .filter(road ->
                 road.lastPeers == null
+                    || road.files.get(RoadDetail.DETAIL).getInt(5) != RoadDetail.REVISION
                     || road.follows && !planBytes.equals(road.lastPlan)
                     || !road.lastPeers.equals(peers(road).stream().map(Element::digest).toList()))
             .toList();

@@ -234,12 +234,12 @@ final class RoadFilesTest {
   void acceptsEarlierSolverRevisionsAndRefusesUnknownRevisions()
       throws IOException, LoweringRefusal {
     ByteBuffer bytes = fixture("detail");
-    for (int revision = 1; revision < RoadDetail.REVISION; revision++) {
+    for (int revision = 1; revision <= 10; revision++) {
       bytes.putInt(5, revision);
       checksum(bytes);
       assertEquals(6, RoadDetail.read(bytes).columns().size());
     }
-    for (int revision : List.of(0, RoadDetail.REVISION, RoadDetail.REVISION + 1)) {
+    for (int revision : List.of(0, 11, RoadDetail.REVISION, RoadDetail.REVISION + 1)) {
       bytes.putInt(5, revision);
       checksum(bytes);
       assertThrows(LoweringRefusal.class, () -> RoadDetail.read(bytes));

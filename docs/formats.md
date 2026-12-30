@@ -49,7 +49,7 @@ bytes. The writer reads back its answer before proposing it.
 ## Road detail, AERD 1 to 3
 
 Read the fields below in order. The first four bytes are ASCII `AERD`, followed by version
-byte 1 to 3 and solver revision integer 1 through 11. New solves write version 3, revision 11.
+byte 1 to 3 and solver revision integer 1 through 12. New solves write version 3, revision 12.
 Version 2 adds the corner station list and its checksum coverage. Revision 2 settles
 meetings. Revision 3 requires room above the walks of roads with no drive strip.
 Revision 4 preserves the first keeper when roads exchange blocks.
@@ -61,9 +61,11 @@ Revision 9 protects walks across ordinary edges and places meeting steps. A meet
 step is an ordinary placement in the cell table, with its height in the host and
 formation. The grade list still describes only changes between stations.
 Revision 10 distinguishes held clears from placements in the Earthworks formation.
-Revision 11 adds a list of connected sidewalk columns. Only version 3 carries
-revision 11. Versions 1 and 2 retain revisions 1 through 10.
-Read earlier revisions for history and drawings. A plan requires revision 11 and
+Revision 11 adds a list of connected sidewalk columns.
+Revision 12 includes the written decks of followers and detached roads with
+a remaining turn in the election. Version 3 carries revisions 11 and 12.
+Versions 1 and 2 retain revisions 1 through 10.
+Read earlier revisions for history and drawings. A plan requires revision 12 and
 treats older revisions as stale. Advance the revision when a solver changes its answer
 for identical inputs. A different wire layout needs a new format version and a fixture.
 

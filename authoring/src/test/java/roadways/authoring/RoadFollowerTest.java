@@ -125,6 +125,48 @@ final class RoadFollowerTest {
   }
 
   @Test
+  void aMatchingTurnReportsThePlanAndKeepsTheWrittenRadiusRow() throws LoweringRefusal {
+    var corners = List.of(at(-16, 0), at(0, 0), at(0, 16));
+    var road = site.road("west", corners, "first");
+    road.radii = List.of(2L);
+    road.minimum = 4;
+    site.interchange(
+        new RoadPlan.Line(new Name("first"), 1, FollowerSite.TYPE, corners, road.radii));
+    var stopped =
+        assertInstanceOf(Stopped.class, site.solver().solve(site.problem(road), site.job));
+    var stop = stopped.stops().getFirst();
+    assertTrue(stopped.summary().contains("Road west following first in plan valley"));
+    assertTrue(stop.reason().contains("Road west following first in plan valley"));
+    assertTrue(stop.reason().contains("min_radius 4"));
+    var subject = stop.subject().orElseThrow();
+    assertEquals(FollowerSite.RADIUS, subject.member());
+    assertEquals(0, subject.row().orElseThrow());
+    assertTrue(road.predicted.isEmpty());
+  }
+
+  @Test
+  void aChangedGradeReportsTheSteppedHeightWithTheSameHorizontalWalk() throws LoweringRefusal {
+    var road = site.road("west", horizontal(0), "first");
+    var raised = new Position(16, 67, 0);
+    site.interchange(line("first", List.of(at(-16, 0), raised)));
+    var moved = site.solve(road);
+    assertTrue(moved.summary().contains("up to 2 blocks"), moved.summary());
+    assertEquals(raised, RoadDetail.read(moved.data()).stations().getLast().at());
+
+    var middle = new Position(0, 67, 0);
+    site.interchange(
+        new RoadPlan.Line(
+            new Name("first"),
+            1,
+            FollowerSite.TYPE,
+            List.of(at(-16, 0), middle, raised),
+            List.of(0L)));
+    var crest = site.solve(road);
+    assertTrue(crest.summary().contains("up to 1 block"), crest.summary());
+    assertEquals(middle, RoadDetail.read(crest.data()).stations().get(16).at());
+  }
+
+  @Test
   void aDetourWithFixedEndsReportsItsInteriorDisplacement() throws LoweringRefusal {
     var road = site.road("west", horizontal(0), "first");
     var corners = List.of(at(-16, 0), at(-16, 8), at(16, 8), at(16, 0));
@@ -184,6 +226,34 @@ final class RoadFollowerTest {
     site.build(road);
     assertEquals(FollowerSite.AIR, site.at(at(0, 2)));
     assertEquals(FollowerSite.PAVING, site.at(at(0, 8)));
+  }
+
+  @Test
+  void anEarlierElectionIsRebuiltForAnUnchangedCrossingFollower() throws LoweringRefusal {
+    var west = site.road("west", horizontal(0), null);
+    west.follows = false;
+    site.solve(west);
+    site.previousRevision(west);
+    var northLine = List.of(at(0, -16), at(0, 16));
+    var north = site.road("north", northLine, "first");
+    site.interchange(line("first", northLine));
+    assertTrue(site.solve(north).edits().isEmpty());
+    // The former solver saw the written peer but ignored it in the election.
+    west.lastPeers = List.of(north.digest());
+    var previous = RoadDetail.read(west.files.get(RoadDetail.DETAIL));
+    assertThrows(
+        LoweringRefusal.class, () -> previous.requireCurrent(site.problem(west).element()));
+    assertTrue(previous.cells().stream().anyMatch(cell -> cell.at().equals(at(0, 0))));
+
+    var offers = site.stale();
+    assertEquals(1, offers.size());
+    assertTrue(offers.getFirst().edits().isEmpty());
+    var refreshed = RoadDetail.read(offers.getFirst().data());
+    assertTrue(refreshed.currentRevision());
+    assertTrue(refreshed.cells().stream().noneMatch(cell -> cell.at().equals(at(0, 0))));
+    var follower = RoadDetail.read(north.files.get(RoadDetail.DETAIL));
+    assertTrue(follower.cells().stream().anyMatch(cell -> cell.at().equals(at(0, 0))));
+    assertTrue(site.stale().isEmpty());
   }
 
   @Test

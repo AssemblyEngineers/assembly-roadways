@@ -13,7 +13,7 @@ import org.jspecify.annotations.Nullable;
 /// The checked AERD 1 through 3 payload, shared by the lowerer and authoring worker.
 public final class RoadDetail {
   /// The current solver revision. Earlier details remain readable for ground history.
-  public static final int REVISION = 11;
+  public static final int REVISION = 12;
 
   /// The three implicit solution members.
   public static final Name DETAIL = new Name("detail");
@@ -289,7 +289,7 @@ public final class RoadDetail {
       throw RoadWire.broken("AERD version");
     }
     revision = wire.word();
-    if (revision < 1 || revision > REVISION || (version == 3) != (revision == REVISION)) {
+    if (revision < 1 || revision > REVISION || (version == 3) != (revision >= 11)) {
       throw RoadWire.broken("solver revision");
     }
     if (!wire.name().text().equals("road")) {

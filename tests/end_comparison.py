@@ -9,10 +9,12 @@ import shutil
 import sys
 import tempfile
 from time import monotonic
+from zlib import crc32
 
 from ae import run, solve_stale, solved_payload
 from capture import canonical, planned_cells, save_capture
 from fixture_java import fixture_runtime
+from gate_detail import REVISION
 from gate_engine import accept_review
 from gate_meetings import connected
 from gate_roads import LANES
@@ -101,6 +103,15 @@ def causes(headers, changed):
     print("named arms", len(arms), *sorted(arms), flush=True)
 
 
+def archived_detail(payload):
+    """Compare the current road against the archived revision 11 grid with the same layout."""
+    assert REVISION == 12
+    assert payload[:9] == b"AERD\x03\x00\x00\x00\x0c"
+    assert crc32(payload[:-4]) == int.from_bytes(payload[-4:], "big")
+    body = payload[:5] + (11).to_bytes(4, "big") + payload[9:-4]
+    return body + crc32(body).to_bytes(4, "big")
+
+
 def solve(launcher, site, inputs, phase):
     start = monotonic()
     offers = solve_stale(launcher, site, inputs)
@@ -120,13 +131,16 @@ def solve(launcher, site, inputs, phase):
     lanes = {(c["at"][0], c["at"][2]) for c in cells if c["to"]["block"] in LANES}
     connected(lanes, 1)
     payloads = {}
+    archive = {}
     for path in (site / "data/solved").glob("*.*"):
         name, member = path.name.split(".")
-        payloads[path.name] = sha256(solved_payload(site, name, member)).hexdigest()
+        payload = solved_payload(site, name, member)
+        payloads[path.name] = sha256(payload).hexdigest()
+        archive[path.name] = sha256(archived_detail(payload)).hexdigest() if member == "detail" else payloads[path.name]
     assert len(payloads) == 240
-    digests = sha256(canonical(payloads)).hexdigest(), sha256(canonical(cells)).hexdigest()
+    digests = sha256(canonical(archive)).hexdigest(), sha256(canonical(cells)).hexdigest()
     print(phase, "plan", round(monotonic() - start, 3), "cells", len(cells),
-          "members", len(payloads), "payloads and plan", *digests, flush=True)
+          "members", len(payloads), "revision 11 comparison and current plan", *digests, flush=True)
     assert digests == EXPECTED[phase], digests
     return set(offers), {tuple(cell["at"]): cell for cell in cells}, payloads
 

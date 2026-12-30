@@ -1,9 +1,6 @@
 package roadways.authoring;
 
-import earthworks.authoring.Line;
 import java.nio.ByteBuffer;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import org.assemblyengine.authoring.api.DesignEdit;
 import org.assemblyengine.authoring.api.Edit;
@@ -12,12 +9,12 @@ import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
-import org.assemblyengine.extension.api.space.Path;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.RoadPlan;
 
 /// The design seen by the entire solve, including the independent walk and the ground history.
-record RoadFollower(Problem problem, List<DesignEdit> edits, String notice) {
+record RoadFollower(Problem problem, List<DesignEdit> edits, @Nullable Element original) {
   private static final Name FOLLOWS = new Name("follows");
   private static final Name MOVE = new Name("move");
   private static final Name SOLVED = new Name("solved");
@@ -116,7 +113,7 @@ record RoadFollower(Problem problem, List<DesignEdit> edits, String notice) {
   }
 
   private static RoadFollower unchanged(Problem problem) {
-    return new RoadFollower(problem, List.of(), "");
+    return new RoadFollower(problem, List.of(), null);
   }
 
   /// Omitted radii are equivalent to explicit zeros. A change writes both members together,
@@ -151,7 +148,7 @@ record RoadFollower(Problem problem, List<DesignEdit> edits, String notice) {
     var view =
         CapturedView.forward(
             Problem.class, problem, (method, args) -> method.equals("element") ? target : null);
-    return new RoadFollower(view, List.of(edit), review(owner, line, road, before, corners));
+    return new RoadFollower(view, List.of(edit), road);
   }
 
   /// Keep all named references, settings, files and queries on the captured worker. Only the
@@ -173,9 +170,14 @@ record RoadFollower(Problem problem, List<DesignEdit> edits, String notice) {
 
   /// Compare walked stations at equal fractions of travel, rounding to the nearest station. This
   /// measures a detour or a changed curve even when both ends stay put.
-  private static String review(
-      Name owner, RoadPlan.Line line, Element road, List<Position> before, List<Position> corners) {
-    String source = " Plan " + owner.text() + " supplied " + line.name().text() + ". ";
+  String notice(Element type, @Nullable RoadDeck deck) {
+    if (original == null || deck == null) {
+      return "";
+    }
+    String key = original.has(MOVE) ? original.name(MOVE).text() : "main";
+    String source = " Plan " + original.element(FOLLOWS).text() + " supplied " + key + ". ";
+    var before = original.positions(RoadTool.LINE);
+    var corners = deck.corners();
     String change = "";
     if (before.equals(corners)) {
       change = "Changed the corner radii. ";
@@ -183,32 +185,20 @@ record RoadFollower(Problem problem, List<DesignEdit> edits, String notice) {
       change = "Changed from " + before.size() + " to " + corners.size() + " corners. ";
     }
     try {
-      var oldRadii =
-          road.has(RoadTool.RADIUS)
-              ? road.integers(RoadTool.RADIUS)
-              : Collections.nCopies(Math.max(0, before.size() - 2), 0L);
-      var oldWalk = walk(before, oldRadii);
-      var newWalk = walk(corners, line.radii());
+      var oldWalk = RoadDeck.lay(original, type).stations();
+      var newWalk = deck.stations();
       int steps = Math.max(oldWalk.size(), newWalk.size()) - 1;
       long farthest = 0;
       for (int i = 0; i <= steps; i++) {
         int a = (int) Math.round((double) i * (oldWalk.size() - 1) / steps);
         int b = (int) Math.round((double) i * (newWalk.size() - 1) / steps);
-        farthest = Math.max(farthest, distance(oldWalk.get(a).at(), newWalk.get(b).at()));
+        farthest = Math.max(farthest, distance(oldWalk.get(a), newWalk.get(b)));
       }
       String unit = farthest == 1 ? " block" : " blocks";
       return source + change + "Moved the road by up to " + farthest + unit + ".";
-    } catch (IllegalArgumentException invalid) {
+    } catch (RoadDeck.Refusal | IllegalArgumentException invalid) {
       return source + change + "The previous line could not be walked to measure the move.";
     }
-  }
-
-  private static List<Path.Cell> walk(List<Position> corners, List<Long> radii) {
-    var full = new ArrayList<Long>();
-    full.add(0L);
-    full.addAll(radii);
-    full.add(0L);
-    return new Line(corners, full).stations();
   }
 
   /// A block step can change all three coordinates in one move.

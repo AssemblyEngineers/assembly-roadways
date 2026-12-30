@@ -17,7 +17,7 @@ from ae import (ROAD_MEMBERS, ROAD_STORE, ReviewRefused, accept, checked_review,
                 solved_payload, validate_offer)
 from capture import planned_cells, repack, save, save_capture
 from fixture import build_snapshot
-from gate_detail import Reader
+from gate_detail import REVISION, Reader
 from gate_engine import accept_review
 from proof import terrain
 from runtime import PIN, ROOT, sha
@@ -43,7 +43,7 @@ def columns(payload):
     return read_columns(BytesIO(payload))
 
 
-def read_columns(stream, allow_removed=False, revision=11):
+def read_columns(stream, allow_removed=False, revision=REVISION):
 
     def word():
         return struct.unpack(">i", stream.read(4))[0]
@@ -51,7 +51,7 @@ def read_columns(stream, allow_removed=False, revision=11):
     def token():
         return stream.read(stream.read(1)[0]).decode("ascii")
 
-    version = 3 if revision == 11 else 2
+    version = 3 if revision >= 11 else 2
     if stream.read(5) != b"AERD" + bytes([version]) or word() != revision or token() != "road":
         raise AssertionError("Expected a meeting detail")
     name = token()
@@ -114,7 +114,7 @@ def formation_codes(payload):
     return codes
 
 
-def handover(payload, allow_removed=False, revision=11):
+def handover(payload, allow_removed=False, revision=REVISION):
     """Read the proposed cells and claims by elevation, using the wire order x, z, y."""
     stream = BytesIO(payload)
     list(read_columns(stream, allow_removed, revision))
@@ -3055,7 +3055,7 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         self.road([[14, 64, 50], [50, 66, 50], [80, 66, 71]], radius=[20])
         self.assertIn("Steepest climb 2/37", self.solve())
         detail = solved_payload(self.site, "lane", "detail")
-        self.assertEqual(detail[:9], b"AERD\x03\x00\x00\x00\x0b")
+        self.assertEqual(detail[:9], b"AERD\x03\x00\x00\x00\x0c")
         # The lane header has no followed plan. Its 88 stations each take 18 bytes.
         self.assertEqual(detail[237:241], (88).to_bytes(4))
         start = 241 + 88 * 18

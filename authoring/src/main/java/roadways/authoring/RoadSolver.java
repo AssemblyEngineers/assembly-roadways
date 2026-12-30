@@ -96,10 +96,14 @@ final class RoadSolver implements Solver {
 
   /// A proposed corner or radius may have no corresponding row in the captured design.
   private static Stopped report(@Nullable RoadFollower following, Stopped stopped) {
-    if (following == null || following.edits().isEmpty()) {
+    if (following == null) {
       return stopped;
     }
     var road = following.problem().element();
+    var follows = new Name("follows");
+    if (!road.has(follows) || road.has(REMOVE) && road.choice(REMOVE) == 1) {
+      return stopped;
+    }
     var move = new Name("move");
     String key = road.has(move) ? road.name(move).text() : "main";
     String prefix =
@@ -108,13 +112,14 @@ final class RoadSolver implements Solver {
             + " following "
             + key
             + " in plan "
-            + road.element(new Name("follows")).text()
+            + road.element(follows).text()
             + ". ";
     var stops =
         stopped.stops().stream()
             .map(stop -> {
               var subject = stop.subject().orElse(null);
-              if (subject != null
+              if (!following.edits().isEmpty()
+                  && subject != null
                   && road.name().equals(subject.element())
                   && (RoadTool.LINE.equals(subject.member())
                       || RoadTool.RADIUS.equals(subject.member()))) {
@@ -196,7 +201,7 @@ final class RoadSolver implements Solver {
     String summary =
         RoadSummary.of(road.name(), deck, ground, slots, check)
             + handover.notice()
-            + following.notice();
+            + following.notice(type, deck);
     return new Solution(
         RoadDetail.DETAIL,
         detail,

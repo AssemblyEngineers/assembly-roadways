@@ -1,7 +1,9 @@
 package roadways;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -44,6 +46,25 @@ final class RoadFormsTest {
             .filter(RoadDetail.Column::connectedWalk)
             .map(RoadDetail.Column::at)
             .toList());
+    assertFalse(detail.currentRevision());
+    assertTrue(detail.recordsHeldClears());
+    bytes.putInt(5, 12);
+    var current = read(bytes);
+    assertTrue(current.currentRevision());
+    assertEquals(
+        detail.columns().stream()
+            .filter(RoadDetail.Column::connectedWalk)
+            .map(RoadDetail.Column::at)
+            .toList(),
+        current.columns().stream()
+            .filter(RoadDetail.Column::connectedWalk)
+            .map(RoadDetail.Column::at)
+            .toList());
+    for (int revision : List.of(10, 13)) {
+      bytes.putInt(5, revision);
+      assertThrows(LoweringRefusal.class, () -> read(bytes));
+    }
+    bytes.putInt(5, 12);
     int start = bytes.limit() - 12;
     for (int index : List.of(-1, 0, 1, 6)) {
       bytes.putInt(start + 4, index);

@@ -798,8 +798,11 @@ final class RoadHistoryTest {
   /// These fixtures have no connected walks. Drop the empty list for the historical layout.
   private static ByteBuffer earlierDetail(ByteBuffer current, int revision) {
     var earlier = ByteBuffer.wrap(current.array().clone());
-    earlier.limit(earlier.limit() - 4);
-    earlier.put(4, (byte) 2).putInt(5, revision);
+    if (revision <= 10) {
+      earlier.limit(earlier.limit() - 4);
+      earlier.put(4, (byte) 2);
+    }
+    earlier.putInt(5, revision);
     repairChecksum(earlier);
     return earlier;
   }
