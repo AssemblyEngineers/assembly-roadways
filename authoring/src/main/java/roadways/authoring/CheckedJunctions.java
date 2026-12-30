@@ -112,7 +112,7 @@ final class CheckedJunctions {
       if (width > span + 1) {
         return null;
       }
-      var deck = RoadDeck.lay(member, type);
+      var deck = RoadDeck.lay(member, type, span + 1);
       CheckedStrips.read(type, width);
       deck.requireWithin(site);
       return fitsHost(deck, site) ? deck : null;

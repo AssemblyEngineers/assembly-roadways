@@ -49,13 +49,14 @@ final class RoadStrips {
     }
   }
 
-  /// Count all fixed widths before suggesting an edit, even if the first few already exceed the
-  /// road. Their sum may exceed the largest integer a single strip can ask for.
-  static List<Strip> read(Element road, Element type, Position start) {
-    return read(road.name(), road.integer(WIDTH), type, start);
+  /// Before a route or turn has a walked line, no specific width can be recommended.
+  static List<Strip> read(Name road, long width, Element type, Position start) {
+    return read(road, width, type, start, 0);
   }
 
-  static List<Strip> read(Name road, long width, Element type, Position start) {
+  /// Count all fixed widths before suggesting an edit. Their sum may exceed the largest integer a
+  /// single strip can ask for. A zero limit means the walked line is still unknown.
+  static List<Strip> read(Name road, long width, Element type, Position start, long limit) {
     var subject = new StopSubject(road, WIDTH);
     if (width < 1 || width % 2 == 0 || width / 2 > RoadLine.MAX_RADIUS) {
       throw new Refusal(
@@ -101,28 +102,31 @@ final class RoadStrips {
     boolean hasRemainder = flexible >= 0;
     var available = BigInteger.valueOf(width).subtract(fixedWidth);
     if (available.signum() < 0 || hasRemainder && available.signum() == 0) {
-      throw new Refusal(subject, start, tooNarrow(road, width, fixedWidth, hasRemainder));
+      throw new Refusal(subject, start, tooNarrow(road, width, fixedWidth, hasRemainder, limit));
     }
     if (!hasRemainder && available.signum() != 0) {
       throw new Refusal(
           subject,
           start,
-          "Road " + road.text() + " has width " + width + ". " + fixedWidthEdit(fixedWidth));
+          "Road " + road.text() + " has width " + width + ". " + fixedWidthEdit(fixedWidth, limit));
     }
     return allocate(type, start, width, available.longValueExact());
   }
 
   /// Only a flexible strip can absorb the extra block needed to make an even minimum odd.
-  private static String tooNarrow(Name road, long width, BigInteger fixed, boolean flexible) {
+  private static String tooNarrow(
+      Name road, long width, BigInteger fixed, boolean flexible, long limit) {
     String reason = "Road " + road.text() + " has width " + width + ". ";
     if (!flexible) {
-      return reason + fixedWidthEdit(fixed);
+      return reason + fixedWidthEdit(fixed, limit);
     }
     var minimum = fixed.add(BigInteger.ONE).setBit(0);
     String needed =
         "The fixed strips take " + fixed + " blocks and the remaining strip needs at least 1. ";
-    if (minimum.compareTo(BigInteger.valueOf(2 * RoadLine.MAX_RADIUS + 1)) > 0) {
-      return reason + needed + "Choose a different type or reduce the fixed widths.";
+    if (minimum.compareTo(BigInteger.valueOf(limit)) > 0) {
+      return reason
+          + needed
+          + "Choose a different type or reduce the fixed widths to leave room for the remaining strip.";
     }
     return reason
         + needed
@@ -131,9 +135,13 @@ final class RoadStrips {
         + " or choose a different type.";
   }
 
-  private static String fixedWidthEdit(BigInteger fixed) {
+  private static String fixedWidthEdit(BigInteger fixed, long limit) {
     String reason = "The fixed strips need exactly " + fixed + " blocks. ";
-    if (!fixed.testBit(0) || fixed.compareTo(BigInteger.valueOf(2 * RoadLine.MAX_RADIUS + 1)) > 0) {
+    if (limit > 0 && fixed.compareTo(BigInteger.valueOf(limit)) > 0) {
+      return reason
+          + "Choose a different type or reduce the fixed widths to fit an odd road width.";
+    }
+    if (limit == 0 || !fixed.testBit(0)) {
       return reason
           + "Choose a different type or adjust the fixed widths to fit an odd road width.";
     }

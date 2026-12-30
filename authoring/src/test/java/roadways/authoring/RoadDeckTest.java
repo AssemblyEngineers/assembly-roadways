@@ -1,6 +1,7 @@
 package roadways.authoring;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static roadways.authoring.RoadMembers.remainder;
@@ -36,17 +37,13 @@ final class RoadDeckTest {
 
   @Test
   void widthAdviceFitsAllFixedStripsAndAnOddRoad() {
-    var start = new Position(0, 64, 0);
+    var line = List.of(new Position(0, 64, 0), new Position(12, 64, 0));
     var section = type(strip("first", 0, 4), remainder("middle", 0), strip("last", 2, 1));
-    var refusal =
-        assertThrows(
-            RoadDeck.Refusal.class, () -> RoadStrips.read(new Name("street"), 5, section, start));
+    var refusal = assertThrows(RoadDeck.Refusal.class, () -> RoadDeck.lay(road(5, line), section));
     assertTrue(refusal.getMessage().contains("odd number of at least 7"));
     assertEquals(
         List.of(4L, 2L, 1L),
-        RoadStrips.read(new Name("street"), 7, section, start).stream()
-            .map(RoadDeck.Strip::width)
-            .toList());
+        RoadDeck.lay(road(7, line), section).strips().stream().map(RoadDeck.Strip::width).toList());
   }
 
   @Test
@@ -58,6 +55,35 @@ final class RoadDeckTest {
             RoadDeck.Refusal.class, () -> RoadStrips.read(new Name("street"), 5, section, start));
     assertTrue(refusal.getMessage().contains("9223372036854775808"));
     assertTrue(refusal.getMessage().contains("adjust the fixed widths"));
+  }
+
+  @Test
+  void widthAdviceRespectsTheWalkedLinesHostBudget() {
+    var line = List.of(new Position(0, 64, 0), new Position(12, 64, 0));
+    for (long fixed : List.of(1_000_001L, 100_001L)) {
+      var exact = type(strip("first", 0, fixed));
+      var flexible = type(strip("first", 0, fixed - 1), remainder("last", 0));
+      for (var section : List.of(exact, flexible)) {
+        var refusal =
+            assertThrows(RoadDeck.Refusal.class, () -> RoadDeck.lay(road(5, line), section));
+        assertTrue(refusal.getMessage().contains("reduce the fixed widths"));
+        assertFalse(refusal.getMessage().contains("Set width"));
+      }
+    }
+  }
+
+  @Test
+  void widthAdviceRespectsTheSiteSpanAndUnknownWalks() {
+    var start = new Position(0, 64, 0);
+    var line = List.of(start, new Position(5, 64, 0));
+    var section = type(strip("first", 0, 7), remainder("last", 0));
+    var narrow =
+        assertThrows(RoadDeck.Refusal.class, () -> RoadDeck.lay(road(5, line), section, 6));
+    var unknown =
+        assertThrows(
+            RoadDeck.Refusal.class, () -> RoadStrips.read(new Name("street"), 5, section, start));
+    assertFalse(narrow.getMessage().contains("Set width"));
+    assertFalse(unknown.getMessage().contains("Set width"));
   }
 
   @ParameterizedTest

@@ -223,7 +223,7 @@ final class RoadSolver implements Solver {
       throw new IllegalArgumentException("A followed road needs a route or interchange solver.");
     }
 
-    var deck = RoadDeck.lay(road, type);
+    var deck = RoadDeck.lay(road, type, span);
     requireBuildable(deck, type, bounds);
     return deck;
   }

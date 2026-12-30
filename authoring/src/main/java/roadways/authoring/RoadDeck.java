@@ -138,9 +138,7 @@ public final class RoadDeck {
     radii = line.radii();
     cornerStations = line.cornerStations();
 
-    // Each explicit host cell needs 20 bytes. Bound the offset walks before asking Path
-    // to allocate them, including when a design has the largest possible width.
-    if (width > Solved.MAX_BYTES / 20 / line.walk().size()) {
+    if (width > widthLimit(line)) {
       throw new Refusal(
           new StopSubject(name, WIDTH),
           corners.getFirst(),
@@ -193,16 +191,31 @@ public final class RoadDeck {
   ///
   /// @throws Refusal if the line, limits or strips cannot make this deck
   public static RoadDeck lay(Element road, Element type) {
+    return lay(road, type, Long.MAX_VALUE);
+  }
+
+  /// Limit width advice to the available site span as well as the walked line's host budget.
+  static RoadDeck lay(Element road, Element type, long span) {
     RoadLine line = RoadLine.read(road, type);
-    List<Strip> strips = RoadStrips.read(road, type, line.corners().getFirst());
-    return new RoadDeck(road.integer(WIDTH), type, line, strips, WalkRules.ends(road));
+    long width = road.integer(WIDTH);
+    List<Strip> strips =
+        RoadStrips.read(
+            road.name(), width, type, line.corners().getFirst(), Math.min(span, widthLimit(line)));
+    return new RoadDeck(width, type, line, strips, WalkRules.ends(road));
+  }
+
+  /// Each explicit host cell needs 20 bytes. Bound the offset walks before asking Path to allocate
+  /// them, and use the same bound when suggesting a width.
+  private static long widthLimit(RoadLine line) {
+    return Solved.MAX_BYTES / 20 / line.walk().size();
   }
 
   /// Fit an ordinary road from proposed members before any design edit exists.
   static RoadDeck proposed(
       Name name, long width, Element type, List<Position> corners, List<Long> radii) {
     RoadLine line = RoadLine.proposed(name, type, corners, radii);
-    List<Strip> strips = RoadStrips.read(name, width, type, line.corners().getFirst());
+    List<Strip> strips =
+        RoadStrips.read(name, width, type, line.corners().getFirst(), widthLimit(line));
     return new RoadDeck(width, type, line, strips, Set.of());
   }
 
