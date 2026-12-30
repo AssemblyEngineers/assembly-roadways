@@ -16,6 +16,12 @@ from runtime import (MODULES, PACK, PIN, infrastructure_version, sha, validate_c
 
 RELEASE = {**PIN, "urbanInfrastructure": "0.1.0"}
 STAGED = {**PIN, "urbanInfrastructure": "a33ab70f40b4c2c8a5487b1ba52af910494ab22f"}
+CURRENT = {**PIN, "urbanInfrastructure": "f55c540c49ffff2ae7266b14c84d832f3fb678a6"}
+REVIEWED = {
+    RELEASE["urbanInfrastructure"]: ("0.1.0", "0.5.27", "0.2.12", "2.2.1"),
+    STAGED["urbanInfrastructure"]: ("0.0.0-a33ab70f", "0.5.27", "0.2.12", "2.2.1"),
+    CURRENT["urbanInfrastructure"]: ("0.0.0-f55c540c", "0.5.28", "0.2.19", "2.2.1"),
+}
 
 
 class Pins(unittest.TestCase):
@@ -40,11 +46,11 @@ class Pins(unittest.TestCase):
                     }))
 
             earth_pin = ("earthworks", PIN["earthworks"], "0.5.26", "0.2.12", "2.0.0")
-            urban_pin = ("urban_infrastructure", "0.0.0-f55c540c", "0.5.28", "0.2.19", "2.2.1")
+            urban_pin = ("urban_infrastructure", *REVIEWED[PIN["urbanInfrastructure"]])
             component(earth, *earth_pin)
             component(urban, *urban_pin)
             validate_components(earth, urban, library)
-            write_authoring("0.1.0")
+            write_authoring("0.0.0")
             with self.assertRaisesRegex(ValueError, "Expected urban-infrastructure-authoring.jar"):
                 validate_components(earth, urban, library)
             write_authoring(urban_pin[1])
@@ -58,19 +64,19 @@ class Pins(unittest.TestCase):
                                                "authoring API", "studio API")):
                     with self.subTest(path=path, field=field):
                         wrong = list(pinned)
-                        wrong[index] = ("other", "0.0.0", "0.5.27", "0.2.11", "2.2.0")[index]
+                        wrong[index] = ("other", "0.0.0", "0.5.25", "0.2.11", "2.2.0")[index]
                         component(path, *wrong)
                         with self.assertRaisesRegex(ValueError, field):
                             validate_components(earth, urban, library)
                 component(path, *pinned)
 
-            component(urban, *urban_pin[:2], "0.5.27", "0.2.12", "2.2.1")
+            component(urban, "urban_infrastructure", "0.0.0-f55c540c", "0.5.27", "0.2.12", "2.2.1")
             with self.assertRaisesRegex(ValueError, "Extension API mismatch"):
-                validate_components(earth, urban, library)
+                validate_components(earth, urban, library, CURRENT)
 
             # A staged artifact uses eight characters, but its API entry requires the full commit.
-            for pin, version in ((RELEASE, "0.1.0"), (STAGED, "0.0.0-a33ab70f")):
-                component(urban, "urban_infrastructure", version, "0.5.27", "0.2.12", "2.2.1")
+            for pin in (RELEASE, STAGED, CURRENT):
+                component(urban, "urban_infrastructure", *REVIEWED[pin["urbanInfrastructure"]])
                 validate_components(earth, urban, library, pin)
             for other in ("0.1.1", "a33ab70f" + "0" * 32, "f55c540c" + "0" * 32):
                 with self.assertRaisesRegex(ValueError, "Unknown API levels for urban_infrastructure"):
@@ -104,7 +110,7 @@ class Pins(unittest.TestCase):
                 validate_runtime(root, pin)
 
     def test_mismatched_dependencies_and_revision_are_refused(self):
-        version = "0.0.0-f55c540c"
+        version = REVIEWED[PIN["urbanInfrastructure"]][0]
         coordinates = [
             "org.assemblyengine:earthworks-authoring:" + PIN["earthworks"],
             "org.assemblyengine:urban-infrastructure:" + version,
@@ -120,17 +126,16 @@ class Pins(unittest.TestCase):
                 validate_pin({**PIN, key: value}, coordinates)
         for index in (1, 2):
             wrong = coordinates.copy()
-            wrong[index] = wrong[index].replace(version, "0.1.0")
+            wrong[index] = wrong[index].replace(version, "0.0.0")
             with self.assertRaises(ValueError):
                 validate_pin(PIN, wrong)
             with self.assertRaises(ValueError):
                 validate_pin(PIN, coordinates[:index] + coordinates[index + 1:])
 
     def test_commit_and_release_pins_select_distinct_version_rules(self):
-        self.assertEqual(PIN["urbanInfrastructure"], "f55c540c49ffff2ae7266b14c84d832f3fb678a6")
-        self.assertEqual(infrastructure_version(PIN), "0.0.0-f55c540c")
-        self.assertEqual(infrastructure_version(STAGED), "0.0.0-a33ab70f")
-        self.assertEqual(infrastructure_version(RELEASE), "0.1.0")
+        self.assertIn(PIN["urbanInfrastructure"], REVIEWED)
+        for pin in (RELEASE, STAGED, CURRENT):
+            self.assertEqual(infrastructure_version(pin), REVIEWED[pin["urbanInfrastructure"]][0])
 
     def test_installer_and_upstream_must_match_their_exact_revisions(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -210,16 +215,16 @@ class Pins(unittest.TestCase):
                 validate_sources(engine, studio, infrastructure, STAGED)
                 with self.assertRaisesRegex(ValueError, "requires Earthworks 0.1.8"):
                     validate_sources(engine, studio, infrastructure, {**STAGED, "earthworks": "0.1.6"})
-                heads[infrastructure] = PIN["urbanInfrastructure"]
-                current = {key: value for key, value in PIN.items() if key != "urbanInfrastructure"}
+                heads[infrastructure] = CURRENT["urbanInfrastructure"]
+                current = {key: value for key, value in CURRENT.items() if key != "urbanInfrastructure"}
                 upstream.write_text(json.dumps(current))
-                validate_sources(engine, studio, infrastructure)
+                validate_sources(engine, studio, infrastructure, CURRENT)
                 for key in current:
                     with self.subTest(current=key):
                         wrong = source[key] if key != "earthworks" else "0.1.6"
                         upstream.write_text(json.dumps({**current, key: wrong}))
                         with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on " + key):
-                            validate_sources(engine, studio, infrastructure)
+                            validate_sources(engine, studio, infrastructure, CURRENT)
                 heads[infrastructure] = release
                 upstream.write_text(json.dumps(source))
                 for key in ("revision", "studioInstaller", "vanillaSha256"):
