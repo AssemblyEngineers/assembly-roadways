@@ -349,7 +349,7 @@ final class RoadLimitsTest {
     for (long width : List.of(-1L, 0L, 2L, 4L, 6L, Long.MAX_VALUE)) {
       refused(road(width, STRAIGHT), type, "width", "odd");
     }
-    refused(road(3, STRAIGHT), type, "width", "fit");
+    refused(road(3, STRAIGHT), type, "width", "fixed strips need exactly 5 blocks");
     refused(road(7, STRAIGHT), type, "width", "fixed");
   }
 
@@ -359,7 +359,7 @@ final class RoadLimitsTest {
     var deck = RoadDeck.lay(road(5, STRAIGHT), type);
     assertEquals(List.of(1L, 2L, 2L), deck.strips().stream().map(RoadDeck.Strip::width).toList());
 
-    refused(road(3, STRAIGHT), type, "width", "no room");
+    refused(road(3, STRAIGHT), type, "width", "remaining strip needs at least 1");
     var two = type(remainder("first", 0), remainder("second", 2));
     Stop stop = refused(road(5, STRAIGHT), two, "strips", "omit");
     assertEquals(
