@@ -2523,6 +2523,37 @@ class RoadCheckTest {
   }
 
   @Test
+  void aDistantOverpassBlocksRaisingTheAdjoiningSidewalk() {
+    strips = List.of(fixedWalk(0));
+    report("road");
+    parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
+    var sidewalk = new ArrayList<Position>();
+    for (int x = 4; x <= 24; x++) {
+      for (int z = 7; z <= 9; z++) {
+        sidewalk.add(new Position(x, 63, z));
+      }
+    }
+    peer(
+        "street",
+        3,
+        List.of(new Position(4, 63, 8), new Position(24, 63, 8)),
+        List.of(fixedWalk(1), strip("lane", 0, 2)),
+        sidewalk);
+    var edge = sidewalk.getFirst();
+    peerSurfaces.put(new Name("street"), Map.of(edge, block("stone_slab")));
+    peerTypes.add(type());
+    var open = walkCheck();
+    assertEquals(List.of(), open.stops());
+    assertTrue(open.warnings().getFirst().reason().contains("set up = 1 on strip walk"));
+
+    peer("bridge", 0, 0, 0, List.of(new Position(20, 68, 6), new Position(20, 68, 7)));
+    var blocked = walkCheck();
+    assertEquals(List.of(), blocked.stops());
+    var warning = blocked.warnings().getFirst().reason();
+    assertTrue(warning.contains("Lower the line of road"), warning);
+  }
+
+  @Test
   void anOrdinaryMeetingChecksTheActualStepOnBothSides() {
     strips = List.of(strip("path", 2, 0));
     var neighbor = new Position(4, 64, 7);
@@ -7412,6 +7443,21 @@ class RoadCheckTest {
   /// The peer publishes only its line and type. The fixture supplies the bare deck separately.
   private void crossing(String name, int use, long rank, long raise, int y) {
     peer(name, use, rank, raise, across(y));
+  }
+
+  @Test
+  void aClearBesideTheSubjectIncludesItsWalkInTheStepElection() {
+    strips = List.of(fixedWalk(0));
+    report("road");
+    parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
+    peerTypes.add(type());
+    var low = new Position(4, 63, 7);
+    peer("low", 2, 0, 0, List.of(low, new Position(5, 63, 7)));
+    var crown = above(low, 5);
+    capture.put(crown, block("oak_leaves"));
+    guardedClears.put(crown, block("oak_leaves"));
+    clears.add(new Form.Clear(new Box(crown, crown)));
+    stopped("writes a column owned by low", crown, "line");
   }
 
   @Test

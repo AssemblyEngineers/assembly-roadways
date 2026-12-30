@@ -1,6 +1,7 @@
 package roadways.authoring;
 
 import java.math.BigInteger;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -368,52 +369,65 @@ final class JunctionOutline {
           new JunctionLimit(outline.name, outline.center, cancelled),
           scope);
     }
-    for (int i = 0; i < ordered.size(); i++) {
-      for (int j = 0; j < i; j++) {
-        var first = ordered.get(i);
-        var second = ordered.get(j);
-        var scope = target.equals(first.name) || target.equals(second.name) ? null : faces;
-        first.requireSeparate(second, scope);
-      }
-    }
+    checkSeparation(ordered, target, faces);
   }
 
   /// Check every active outline together. Diagonal contact also needs a gap between junctions.
   static void requireSeparate(List<JunctionOutline> outlines) {
     var ordered = outlines.stream().sorted(Comparator.comparing(o -> o.name.text())).toList();
-    for (int i = 0; i < ordered.size(); i++) {
-      for (int j = 0; j < i; j++) {
-        ordered.get(i).requireSeparate(ordered.get(j), null);
+    checkSeparation(ordered, null, null);
+  }
+
+  /// Index earlier outlines by plan column. Within each outline, report the earliest neighbor by
+  /// name, then its first contact in plan order, as in the ordered pair check.
+  private static void checkSeparation(
+      List<JunctionOutline> ordered, @Nullable Name target, @Nullable Set<Position> faces) {
+    var earlier = new HashMap<Position, List<JunctionOutline>>();
+    for (var outline : ordered) {
+      var scope = outline.name.equals(target) ? null : faces;
+      outline.checkContacts(earlier, target, scope);
+      for (var column : outline.columns) {
+        earlier
+            .computeIfAbsent(GroundWire.column(column.at()), _ -> new ArrayList<>())
+            .add(outline);
       }
     }
   }
 
-  private void requireSeparate(JunctionOutline other, @Nullable Set<Position> faces) {
-    if (!joins(center.y(), other.center.y())) {
-      return;
-    }
+  private void checkContacts(
+      Map<Position, List<JunctionOutline>> earlier,
+      @Nullable Name target,
+      @Nullable Set<Position> faces) {
+    JunctionOutline first = null;
+    Position contact = center;
     for (var column : columns) {
-      Position at = column.at();
+      var at = GroundWire.column(column.at());
       for (int x = -1; x <= 1; x++) {
         for (int z = -1; z <= 1; z++) {
-          var beside = new Position(at.x() + x, other.center.y(), at.z() + z);
-          if (other.owns(beside)
-              && (faces == null
-                  || faces.contains(GroundWire.column(at))
-                  || faces.contains(GroundWire.column(beside)))) {
-            throw stop(
-                name,
-                at,
-                "Junctions "
-                    + other.name.text()
-                    + " and "
-                    + name.text()
-                    + " touch at "
-                    + Refusal.coordinates(at)
-                    + ". Move them apart or design one meeting.");
+          var beside = move(at, x, z);
+          boolean outside = faces != null && !faces.contains(at) && !faces.contains(beside);
+          for (var other : earlier.getOrDefault(beside, List.of())) {
+            if ((!outside || other.name.equals(target))
+                && joins(center.y(), other.center.y())
+                && (first == null || other.name.text().compareTo(first.name.text()) < 0)) {
+              first = other;
+              contact = column.at();
+            }
           }
         }
       }
+    }
+    if (first != null) {
+      throw stop(
+          name,
+          contact,
+          "Junctions "
+              + first.name.text()
+              + " and "
+              + name.text()
+              + " touch at "
+              + Refusal.coordinates(contact)
+              + ". Move them apart or design one meeting.");
     }
   }
 

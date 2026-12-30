@@ -479,8 +479,9 @@ final class RoadEvidence {
     var steps = new LinkedHashMap<Name, List<Position>>();
     for (var peer : decks) {
       peers.put(peer.name(), peer.columns().stream().map(RoadDeck.Column::at).toList());
+      // The checker derives meeting steps from the elected walks, including at a junction.
       steps.put(
-          peer.name(), peer.columns().stream().flatMap(column -> column.step().stream()).toList());
+          peer.name(), peer.graded().stream().flatMap(column -> column.step().stream()).toList());
     }
     return new Decks(peers, steps, history.surfaces(peers.keySet(), types, neighbors.roads()));
   }

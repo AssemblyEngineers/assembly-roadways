@@ -306,6 +306,26 @@ final class JunctionOutlineTest {
   }
 
   @Test
+  void aLaterContactWithTheFirstNamedNeighborTakesPrecedence() {
+    var path =
+        RoadDeck.lay(
+            element("path", Map.of("line", List.of(at(-20, 0), at(20, 0)), "width", 3L)),
+            type(remainder("way", 2)));
+    var first =
+        JunctionOutline.lay(
+            new Name("alpha"), at(3, 0), List.of(path.name()), 0, List.of(path), SITE, 4);
+    var second =
+        JunctionOutline.lay(
+            new Name("beta"), at(-3, 0), List.of(path.name()), 0, List.of(path), SITE, 4);
+    var center = lay(CENTER, 0, path);
+    var conflict =
+        assertThrows(
+            Refusal.class, () -> JunctionOutline.requireSeparate(List.of(second, center, first)));
+    assertTrue(conflict.getMessage().contains("alpha and meeting"));
+    assertEquals(at(1, -1), conflict.stop().box().min());
+  }
+
+  @Test
   void aTaperKeepsItsResolvedWalksAndCurbs() {
     var wide = street("wide", at(-40, 0), CENTER);
     var narrow =

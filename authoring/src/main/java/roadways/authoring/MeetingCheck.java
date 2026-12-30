@@ -261,6 +261,8 @@ final class MeetingCheck {
             vegetation,
             localSurface,
             standingSeamClear);
+    // The subject can supply the higher walk beside a clear even though it cannot own the clear.
+    clears.records.putAll(records);
     var failure = clears.readPeers();
     if (failure != null) {
       return failure;

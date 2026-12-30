@@ -185,6 +185,37 @@ final class RoadHistoryTest {
   }
 
   @Test
+  void aWalkSeamBesideAJunctionIsNotAGradeStepInPeerEvidence() {
+    bounds = new Box(new Position(-10, -1, -10), new Position(10, 8, 10));
+    var walk = RoadMembers.type(RoadMembers.remainder("walk", 2));
+    var low =
+        RoadDeck.lay(
+            RoadMembers.element(
+                "low", Map.of("line", List.of(new Position(-4, 0, 0), FIRST), "width", 1L)),
+            walk);
+    var high =
+        RoadDeck.lay(
+            RoadMembers.element(
+                "high",
+                Map.of("line", List.of(new Position(1, 1, 0), new Position(4, 1, 0)), "width", 1L)),
+            walk);
+    var joined = RoadMeetings.join(null, List.of(low, high), 4);
+    var stepped = joined.others().getFirst();
+    assertEquals(
+        List.of(new Position(0, 1, 0)), stepped.columns().getLast().step().stream().toList());
+    var outline =
+        JunctionOutline.lay(
+            MEETING, new Position(-2, 0, 0), List.of(low.name()), 0, joined.others(), bounds, 4);
+    var meetings = new RoadMeetings(null, joined.others(), Map.of(MEETING, outline));
+    var history = open();
+    var types = List.of(walk);
+    var handover = history.meetings(meetings, types, 4);
+    var evidence =
+        RoadEvidence.meeting(List.of(), List.of(), meetings, history, types, handover, false);
+    assertEquals(List.of(), evidence.decks().steps().get(low.name()));
+  }
+
+  @Test
   void onlyAVerifiedForeignFittingCanRetireWithItsSupport() throws Exception {
     files.put("ground.aer", fixture("v5/junction-ground", "ground.aer"));
     files.put("ground.aeground", fixture("v5/junction-ground", "ground.aeground"));

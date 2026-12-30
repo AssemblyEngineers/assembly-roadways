@@ -63,6 +63,59 @@ final class LocalContactsTest {
   }
 
   @Test
+  void aCrownReachesTheClearanceAboveAnAdjacentWalkStep() {
+    var target = road("target", 0, 12, 1, lane);
+    var low =
+        element(
+            "low",
+            Map.of(
+                "line", List.of(new Position(0, 65, 40), new Position(0, 65, 50)),
+                "width", 1L,
+                "type", path.name()));
+    var raisedType =
+        element(
+            "raised_type",
+            Map.of(
+                "strips",
+                List.of(
+                    RoadMembers.strip(
+                        Map.of(
+                            "name",
+                            new Name("walk"),
+                            "use",
+                            2,
+                            "up",
+                            1L,
+                            "paint",
+                            new Name("stone"))))));
+    var raised =
+        element(
+            "raised",
+            Map.of(
+                "line", List.of(new Position(1, 65, 40), new Position(1, 65, 50)),
+                "width", 1L,
+                "type", raisedType.name()));
+    var types = List.of(lane, path, raisedType);
+    var roads = List.of(low, raised);
+    var problem = problem(target, roads, List.of(), List.of(), types);
+    var initial = RoadPeers.nearby(problem, false);
+    assertTrue(initial.roads().isEmpty());
+    var crown = new Position(0, 70, 45);
+    var local = RoadPeers.atClears(problem, false, java.util.Set.of(crown), initial);
+    assertEquals(roads, local.roads());
+    var full = new RoadPeers.Neighborhood(roads, List.of());
+    var bare = RoadDeck.lay(target, lane);
+    var step = new Position(0, 66, 45);
+    for (var scope : List.of(local, full)) {
+      var meetings = RoadMeetings.read(problem, bare, types, 4, null, () -> false, scope);
+      var clearance = new java.util.LinkedHashMap<Position, RoadMeetings.Clearance>();
+      var owners = meetings.coverage(java.util.Set.of(step, crown), 4, clearance);
+      assertEquals(Map.of(step, low.name()), owners);
+      assertEquals(low.name(), clearance.get(crown).road());
+    }
+  }
+
+  @Test
   void aSharedWalkNeedsItsFarWinnerAndBareEndButNotTheWinnersRoute() {
     var target = road("target", 0, 12, 3, lane);
     var walk = road("walk", 10, 80, 3, path);

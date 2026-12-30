@@ -76,12 +76,14 @@ final class RoadPeers {
     problem.peers(new Name("road_type")).forEach(type -> types.put(type.name(), type));
     // A historical road added by name may never have supplied its ends. Resolve the actual
     // contenders first, then retain the earlier inputs without following distant keepers.
-    lookup.askFaces(cells, types);
+    var contacts = new LinkedHashSet<Position>();
+    cells.forEach(at -> includeSides(at, contacts));
+    lookup.askFaces(contacts, types);
     lookup.add(lookup.roads, initial.roads());
     lookup.add(lookup.junctions, initial.junctions());
     lookup.add(lookup.ends, initial.ends());
     lookup.roads.keySet().forEach(lookup.ends::remove);
-    cells.forEach(at -> lookup.faces.add(GroundWire.column(at)));
+    contacts.forEach(at -> lookup.faces.add(GroundWire.column(at)));
     return lookup.result();
   }
 
@@ -288,21 +290,30 @@ final class RoadPeers {
     }
     for (var peer : layout.peers()) {
       if (peer.columns().stream().anyMatch(c -> contact.contains(GroundWire.column(c.at())))) {
-        includeWalk(peer, extra);
+        includeWalk(peer, contact, extra);
       }
       includeTaper(layout.tapers(), own, peer, extra);
       includeTaper(layout.tapers(), peer, own, extra);
     }
   }
 
-  /// One whole neighboring walk may have to stay open across a shared railing. Its winners can come
-  /// from other roads, but those roads' routes do not extend this walk.
-  private static void includeWalk(RoadDeck peer, Set<Position> extra) {
-    if (peer.columns().stream().anyMatch(c -> c.strip().use() == RoadDeck.Use.DRIVE)) {
-      return;
+  /// A walk-only road needs its whole route for openings. On a mixed street, a raise affects every
+  /// column of each adjoining walk strip, including distant crossings over that strip.
+  private static void includeWalk(RoadDeck peer, Set<Position> contact, Set<Position> extra) {
+    boolean mixed = peer.strips().stream().anyMatch(s -> s.use() == RoadDeck.Use.DRIVE);
+    var walks = new HashSet<Name>();
+    if (mixed) {
+      for (var column : peer.columns()) {
+        if (column.strip().use() == RoadDeck.Use.WALK
+            && contact.contains(GroundWire.column(column.at()))) {
+          walks.add(column.strip().name());
+        }
+      }
     }
     for (var column : peer.columns()) {
-      includeSides(column.at(), extra);
+      if (!mixed || walks.contains(column.strip().name())) {
+        includeSides(column.at(), extra);
+      }
     }
   }
 
