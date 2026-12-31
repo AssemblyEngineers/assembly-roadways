@@ -3,6 +3,7 @@ package roadways;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TreeMap;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
@@ -10,8 +11,8 @@ import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
 import urban_infrastructure.Solved;
 
-/// The AERP 1 payload. Read historical lines against their own format before using their proposal
-/// history. The caller checks current inputs separately.
+/// The AERP 1 and 2 payloads. Read historical lines against their own format before using their
+/// proposal history. The caller checks current inputs separately.
 public final class RoadPlan {
   public static final Name MAIN = new Name("main");
 
@@ -78,6 +79,49 @@ public final class RoadPlan {
     }
   }
 
+  /// A near-side identity survives omission from the current pattern.
+  public static final class Arm {
+    private final Name name;
+    private final int from;
+    private final int depart;
+    private final int source;
+    private final int target;
+
+    public Arm(Name name, int from, int depart, int source, int target) {
+      this.name = name;
+      this.from = from;
+      this.depart = depart;
+      this.source = source;
+      this.target = target;
+    }
+
+    /// The turn name in the proposal history.
+    public Name name() {
+      return name;
+    }
+
+    /// The source road slot.
+    public int from() {
+      return from;
+    }
+
+    /// The declared departure arm.
+    public int depart() {
+      return depart;
+    }
+
+    /// The physical departure direction.
+    public int source() {
+      return source;
+    }
+
+    /// The physical arrival direction.
+    public int target() {
+      return target;
+    }
+  }
+
+  private final int version;
   private final boolean route;
   private final Name owner;
   private final byte[] design;
@@ -95,8 +139,14 @@ public final class RoadPlan {
   private final List<Line> lines = new ArrayList<Line>();
   private final List<Proposal> proposals = new ArrayList<Proposal>();
 
+  private final List<Arm> arms = new ArrayList<Arm>();
+
   private RoadPlan(RoadWire wire) throws LoweringRefusal {
-    if (wire.word() != 0x41455250 || wire.choice(1) != 1 || wire.word() != 1) {
+    if (wire.word() != 0x41455250) {
+      throw wire.invalid("magic");
+    }
+    version = wire.choice(2);
+    if (version == 0 || wire.word() != version) {
       throw wire.invalid("version or solver revision");
     }
     Name kind = wire.name();
@@ -115,7 +165,7 @@ public final class RoadPlan {
       throw wire.invalid("settings");
     }
     boolean hasPattern = wire.choice(1) == 1;
-    if (hasPattern == route) {
+    if (hasPattern == route || route && version == 2) {
       throw wire.invalid("pattern");
     }
     pattern = hasPattern ? wire.name() : null;
@@ -131,6 +181,9 @@ public final class RoadPlan {
     plan.readInputs(wire);
     plan.readLines(wire);
     plan.readProposals(wire);
+    if (plan.version == 2) {
+      plan.readArms(wire);
+    }
     wire.finish();
     return plan;
   }
@@ -269,6 +322,31 @@ public final class RoadPlan {
       }
       proposals.add(new Proposal(line, wire.name()));
     }
+  }
+
+  private void readArms(RoadWire wire) throws LoweringRefusal {
+    int count = wire.count(6, proposals.size());
+    if (count == 0) {
+      throw wire.invalid("arm count");
+    }
+    var proposed = new TreeMap<String, Name>();
+    for (Proposal proposal : proposals) {
+      proposed.put(proposal.line().text(), proposal.line());
+    }
+    int previous = -1;
+    for (int i = 0; i < count; i++) {
+      previous = wire.ordered(previous);
+      Name name = wire.name();
+      if (!proposed.containsKey(name.text())) {
+        throw wire.invalid("arm without proposal");
+      }
+      arms.add(new Arm(name, wire.choice(1), wire.choice(1), wire.choice(1), wire.choice(1)));
+    }
+  }
+
+  /// The saved near-side identities, including omitted turns.
+  public List<Arm> arms() {
+    return copy(arms);
   }
 
   /// The extension API permits ordered list additions, but no collection copy factories.

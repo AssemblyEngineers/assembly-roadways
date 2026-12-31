@@ -48,6 +48,19 @@ class RoadPlanTest {
   }
 
   @Test
+  void versionTwoRetainsOmittedArmsAndRejectsInvalidRecords() throws Exception {
+    var text = Files.readString(Path.of("../docs/fixtures/v2/interchange/interchange.plan.hex"));
+    var bytes = ByteBuffer.wrap(HexFormat.of().parseHex(text.replaceAll("\\s", "")));
+    var plan = RoadPlan.read(bytes);
+    assertEquals(3, plan.arms().size());
+    assertEquals(new Name("second_right"), plan.arms().getLast().name());
+    assertEquals(1, plan.arms().getLast().source());
+    assertEquals(2, plan.lines().size());
+    reject(bytes.duplicate().put(bytes.limit() - 5, (byte) 2));
+    reject(bytes.duplicate().putInt(5, 1));
+  }
+
+  @Test
   void refusesDamagedOrInconsistentPayloads() throws Exception {
     reject(fixture("route").put(4, (byte) 2));
     reject(fixture("route").putInt(5, 2));

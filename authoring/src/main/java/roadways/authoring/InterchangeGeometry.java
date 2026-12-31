@@ -9,7 +9,6 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
-import roadways.RoadPlan;
 import roadways.authoring.RoadDeck.Refusal;
 
 /// Fit interchange moves against the main roads' written decks. The input order is the order of
@@ -124,7 +123,8 @@ public final class InterchangeGeometry {
       boolean driveOnRight,
       int clearance,
       Box site) {
-    return plan(roads, at, pattern, ramp, width, driveOnRight, clearance, site, List.of());
+    return plan(
+        roads, at, pattern, ramp, width, driveOnRight, clearance, site, new SavedTurns(null));
   }
 
   /// Refit against current inputs, using prior lines only to identify the physical turns.
@@ -137,7 +137,7 @@ public final class InterchangeGeometry {
       boolean driveOnRight,
       int clearance,
       Box site,
-      List<RoadPlan.Line> saved) {
+      SavedTurns saved) {
     var rows = TurnMove.read(pattern, at);
     var first = rows.getFirst();
     TurnLimits limits;
@@ -162,7 +162,7 @@ public final class InterchangeGeometry {
       TurnLimits limits,
       boolean driveOnRight,
       int clearance,
-      List<RoadPlan.Line> saved) {
+      SavedTurns saved) {
     var first = rows.getFirst();
     if (roads.size() > 2) {
       for (var row : rows) {
@@ -180,7 +180,8 @@ public final class InterchangeGeometry {
         shapes.add(new TurnShape(move, crossing, limits, moves));
       }
       var turns = fit(shapes, crossing, limits, rows);
-      SavedTurns.check(saved, rows, moves, crossing, turns);
+      saved.check(rows, turns);
+      crossing.remember(rows, moves, saved);
       return turns;
     } catch (Refusal fault) {
       throw first.stop(Objects.requireNonNull(fault.getMessage()));

@@ -19,8 +19,14 @@ import static roadways.authoring.InterchangeFixture.road;
 import static roadways.authoring.InterchangeFixture.solve;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.RecordValue;
+import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.Position;
 import org.junit.jupiter.api.Test;
 import roadways.RoadPlan;
@@ -121,35 +127,44 @@ final class NearTurnTest {
   }
 
   @Test
-  void oldDirectedPlanRetainsItsPhysicalNamesAfterReversal() throws IOException {
+  void oldDirectedPlanRetainsItsPhysicalNamesAfterReversal() throws Exception {
     var diamond = declared("std_diamond");
     var roads = crossing(false, false);
     var reversed = roads.stream().map(RoadDeck::reversed).toList();
     var old = solve(reversed, legacy(), true);
-    var lines =
-        old.stream()
-            .map(t -> new RoadPlan.Line(t.name(), WIDTH, ramp().name(), t.corners(), t.radii()))
-            .toList();
+    var history = new SavedTurns(accept(old, new SavedTurns(null), List.of()));
     assertEquals(
         old,
-        InterchangeGeometry.plan(roads, AT, diamond, ramp(), WIDTH, true, CLEARANCE, SITE, lines));
+        InterchangeGeometry.plan(
+            roads, AT, diamond, ramp(), WIDTH, true, CLEARANCE, SITE, history));
   }
 
   @Test
-  void aSavedFarSideTurnCannotBeSilentlyReassigned() throws IOException {
+  void aSavedFarSideTurnCannotBeSilentlyReassigned() throws Exception {
     var roads = crossing(false, false);
     var old = solve(roads, pattern(List.of(move("first_left", 1, 0, 0, DIRECT, 0, true))), true);
-    var lines =
-        old.stream()
-            .map(t -> new RoadPlan.Line(t.name(), WIDTH, ramp().name(), t.corners(), t.radii()))
-            .toList();
+    var history = new SavedTurns(accept(old, new SavedTurns(null), List.of()));
     var diamond = declared("std_diamond");
+    // The old southbound mouth is now on a northbound lane. A new lane cannot
+    // establish the traffic direction of a historical turn.
+    var moved =
+        List.of(
+            roads.getFirst(),
+            road("avenue", 9, List.of(new Position(-6, 64, -1200), new Position(-6, 64, 1200))));
     var stop =
         assertThrows(
             Stop.class,
             () ->
                 InterchangeGeometry.plan(
-                    roads, AT, diamond, ramp(), WIDTH, true, CLEARANCE, SITE, lines));
+                    moved,
+                    new Position(-6, 64, 0),
+                    diamond,
+                    ramp(),
+                    WIDTH,
+                    true,
+                    CLEARANCE,
+                    SITE,
+                    history));
     assertTrue(stop.getMessage().contains("saved connection"), stop.getMessage());
   }
 
@@ -165,6 +180,79 @@ final class NearTurnTest {
       assertTrue(initial.getFirst().corners().getFirst().x() < 0);
       assertTrue(changed.getFirst().corners().getFirst().x() > 0);
     }
+  }
+
+  @Test
+  void omittedArmsSurviveAnAcceptedSmallerPattern() throws Exception {
+    var diamond = declared("std_diamond");
+    var roads = crossing(false, false);
+    var old = solve(roads.stream().map(RoadDeck::reversed).toList(), legacy(), true);
+    var initial = accept(old, new SavedTurns(null), List.of());
+    var migrated = new SavedTurns(initial);
+    assertEquals(old, refit(roads, diamond, migrated));
+    var full = accept(old, migrated, initial.proposals());
+
+    for (int omitted : List.of(1, 2)) {
+      var retained = new ArrayList<RecordValue>();
+      for (int i = 0; i < 4; i++) {
+        if (i != 0 && (i != 2 || omitted == 1)) {
+          retained.add(diamond.record(new Name("moves"), i));
+        }
+      }
+      var smaller = new SavedTurns(full);
+      var active = refit(roads, pattern(retained), smaller);
+      var saved = accept(active, smaller, full.proposals());
+      assertEquals(4, saved.arms().size());
+      assertEquals(old, refit(roads, diamond, new SavedTurns(saved)));
+    }
+  }
+
+  @Test
+  void aChangedDepartureConflictsWithTheSavedDeclaration() throws Exception {
+    var roads = crossing(false, false);
+    var original = pattern(List.of(move("exit", FIRST, FORWARD, TurnMove.NEAR, DIRECT, 0)));
+    var history = new SavedTurns(null);
+    var accepted = accept(refit(roads, original, history), history, List.of());
+    var edited = pattern(List.of(move("exit", FIRST, 1, TurnMove.NEAR, DIRECT, 0)));
+    var stop = assertThrows(Stop.class, () -> refit(roads, edited, new SavedTurns(accepted)));
+    assertTrue(stop.getMessage().contains("saved near-side declaration"));
+  }
+
+  private static List<InterchangeGeometry.Turn> refit(
+      List<RoadDeck> roads, Element type, SavedTurns history) {
+    return InterchangeGeometry.plan(roads, AT, type, ramp(), WIDTH, true, CLEARANCE, SITE, history);
+  }
+
+  /// Exercise the actual wire reader and writer between accepted edits.
+  private static RoadPlan accept(
+      List<InterchangeGeometry.Turn> turns, SavedTurns history, List<RoadPlan.Proposal> proposals)
+      throws LoweringRefusal {
+    var lines =
+        turns.stream()
+            .sorted(Comparator.comparing(t -> t.name().text()))
+            .map(t -> new RoadPlan.Line(t.name(), WIDTH, ramp().name(), t.corners(), t.radii()))
+            .toList();
+    var prior =
+        proposals.isEmpty()
+            ? lines.stream().map(t -> new RoadPlan.Proposal(t.name(), t.name())).toList()
+            : proposals;
+    var digest = ByteBuffer.allocate(32);
+    var inputs =
+        List.of(
+            new PlanWriter.Input(new Name("highway"), digest),
+            new PlanWriter.Input(new Name("avenue"), digest));
+    var plan =
+        new PlanWriter.Plan(
+            new Name("valley"),
+            digest,
+            new RoadSettings(0, 6, 8, CLEARANCE),
+            new PlanWriter.Input(new Name("pattern"), digest),
+            new PlanWriter.Input(ramp().name(), digest),
+            inputs,
+            lines,
+            prior,
+            history.arms());
+    return PlanWriter.read(PlanWriter.write(plan));
   }
 
   private static Element legacy() {

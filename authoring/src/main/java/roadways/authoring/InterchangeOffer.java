@@ -21,7 +21,8 @@ record InterchangeOffer(
     PlanWriter.Input pattern,
     PlanWriter.Input type,
     List<PlanWriter.Input> inputs,
-    List<RoadPlan.Proposal> proposals) {
+    List<RoadPlan.Proposal> proposals,
+    List<RoadPlan.Arm> arms) {
   private static final Name REQUESTS = new Name("requests");
 
   Solution propose(Problem problem, int width, List<InterchangeGeometry.Turn> turns)
@@ -73,7 +74,8 @@ record InterchangeOffer(
     }
 
     var result =
-        new PlanWriter.Plan(owner.name(), design, settings, pattern, type, inputs, lines, history);
+        new PlanWriter.Plan(
+            owner.name(), design, settings, pattern, type, inputs, lines, history, arms);
     return new Solution(
         PlanOffer.SOLVED,
         PlanWriter.write(result),

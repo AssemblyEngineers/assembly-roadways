@@ -1592,12 +1592,13 @@ take it out using the road removal procedure. Restoring that turn restores
 the line without proposing another road. A new turn name gets a new proposal.
 Keep the same name for a turn that should keep its follower.
 
-When a named turn changes to `arrive = near`, the previous AERP 1 line
-identifies the physical connection. Check both travel directions and lane
-contacts, including the perpendicular lead at a junction. A translated
-crossing can move both mouths by the same distance. If the old connection
-cannot be confirmed, keep the directed row or choose a new turn name.
-The solver fits the current decks and keeps the full proposal history.
+When a named turn changes to `arrive = near`, first migrate the old
+AERP 1 plan at its original crossing. The fitted corners and radii must
+match the accepted line. If the old connection cannot be confirmed, keep
+the directed row or choose a new turn name. AERP 2 retains each near-side
+declaration and both physical arms even when the turn is omitted. Changing
+the declared departure or the physical connection requires a new turn
+name. Move the crossing after migration to refit the current decks.
 
 To rename `valley_first_right` to `orchard_exit`, use the road handover above.
 Keep `follows = valley` and `move = first_right` on the replacement. Retire the

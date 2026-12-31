@@ -74,8 +74,9 @@ must be positive for right-hand traffic and negative for left-hand traffic.
 Use the departure and traffic side to choose the arrival. Fit in the
 order of the declared arms so writing a road backwards cannot change
 the order of the staggered mouths. For a saved turn, use the old lead
-to recover its departure and check the two lane contacts. A perpendicular
-lead alone cannot tell a near-side junction from a turn across traffic.
+to recover its departure during migration and require the full fitted line
+to agree. A perpendicular lead alone cannot tell a near-side junction from
+a turn across traffic. Later solves use the saved physical arms.
 
 Select the shared column nearest `at` for each pair of carriageways.
 For undivided roads the column must be at the given x and z. For divided

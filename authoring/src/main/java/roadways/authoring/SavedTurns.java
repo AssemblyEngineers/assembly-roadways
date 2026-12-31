@@ -1,78 +1,78 @@
 package roadways.authoring;
 
 import java.util.List;
-import org.assemblyengine.extension.api.space.Position;
+import java.util.Map;
+import java.util.TreeMap;
+import org.jspecify.annotations.Nullable;
 import roadways.RoadPlan;
 import roadways.authoring.InterchangeGeometry.Turn;
-import roadways.authoring.RoadDeck.Use;
 
-/// A junction's first leg alone cannot distinguish a near-side turn from one across traffic. Check
-/// both saved mouths, including the lane on the second road, before reusing the identity.
+/// Preserve the declared and physical directions separately. An old plan contains only geometry, so
+/// migration requires the complete fitted line to match before recording an identity.
 final class SavedTurns {
-  private SavedTurns() {}
+  private final Map<String, RoadPlan.Arm> arms = new TreeMap<>();
+  private final List<RoadPlan.Line> lines;
+  private final List<RoadPlan.Proposal> proposals;
 
-  static void check(
-      List<RoadPlan.Line> saved,
-      List<TurnMove> rows,
-      List<TurnMove> moves,
-      InterchangeRoads roads,
-      List<Turn> turns) {
+  SavedTurns(@Nullable RoadPlan prior) {
+    lines = prior == null ? List.of() : prior.lines();
+    proposals = prior == null ? List.of() : prior.proposals();
+    if (prior != null) {
+      for (var arm : prior.arms()) {
+        arms.put(arm.name().text(), arm);
+      }
+    }
+  }
+
+  List<RoadPlan.Arm> arms() {
+    return List.copyOf(arms.values());
+  }
+
+  /// A retained name must refer to the same declaration, including after an omission.
+  RoadPlan.@Nullable Arm arm(TurnMove row) {
+    var arm = arms.get(row.name().text());
+    if (arm != null && (!row.near() || arm.from() != row.from() || arm.depart() != row.depart())) {
+      throw row.stop(
+          "changes the saved near-side declaration. Restore the previous row or choose a new turn name.");
+    }
+    return arm;
+  }
+
+  /// A proposal alone gives no evidence of a missing line's direction.
+  RoadPlan.@Nullable Line legacy(TurnMove row) {
+    for (var line : lines) {
+      if (line.name().equals(row.name())) {
+        return line;
+      }
+    }
+    for (var proposal : proposals) {
+      if (proposal.line().equals(row.name())) {
+        throw row.stop(
+            "cannot identify the omitted saved connection. Restore its earlier plan or choose a new turn name.");
+      }
+    }
+    return null;
+  }
+
+  void remember(TurnMove row, int source, int target) {
+    arms.put(
+        row.name().text(), new RoadPlan.Arm(row.name(), row.from(), row.depart(), source, target));
+  }
+
+  /// A new lane can occupy an old mouth after a move. Only the full original geometry establishes
+  /// the connection during migration. Once stored, physical arms survive later moves.
+  void check(List<TurnMove> rows, List<Turn> turns) {
     for (var row : rows) {
-      if (!row.near()) {
+      if (!row.near() || arms.containsKey(row.name().text())) {
         continue;
       }
-      for (var line : saved) {
-        if (row.name().equals(line.name())) {
-          check(row, line, roads, moves.get(row.index()), turns.get(row.index()));
-        }
+      var old = legacy(row);
+      var turn = turns.get(row.index());
+      if (old != null
+          && (!old.corners().equals(turn.corners()) || !old.radii().equals(turn.radii()))) {
+        throw row.stop(
+            "cannot confirm the saved connection for arrive = near. Restore the original crossing and migrate first, keep the directed row or use a new turn name.");
       }
     }
-  }
-
-  private static void check(
-      TurnMove row, RoadPlan.Line line, InterchangeRoads roads, TurnMove move, Turn turn) {
-    var old = line.corners();
-    var current = turn.corners();
-    var approaches = roads.approaches(move);
-    var from = approaches.getFirst();
-    var to = approaches.getLast();
-    var start = lead(old.getFirst(), old.get(1));
-    var end = lead(old.get(old.size() - 2), old.getLast());
-    if (row.junction() && row.from() == 1) {
-      start = start.right(-roads.drive());
-    }
-    if (row.junction() && row.from() == 0) {
-      end = end.right(roads.drive());
-    }
-    if (start.dot(from.heading()) <= 0 || end.dot(to.heading()) <= 0) {
-      throw changed(row);
-    }
-
-    // A translated crossing can move all its mouths away from the original roads.
-    var shift = TurnPoint.of(current.getFirst()).minus(TurnPoint.of(old.getFirst()));
-    if (shift.equals(TurnPoint.of(current.getLast()).minus(TurnPoint.of(old.getLast())))) {
-      return;
-    }
-    checkLane(row, roads, from, old.getFirst());
-    checkLane(row, roads, to, old.getLast());
-  }
-
-  private static TurnPoint lead(Position start, Position end) {
-    return TurnPoint.of(end).minus(TurnPoint.of(start));
-  }
-
-  private static void checkLane(
-      TurnMove row, InterchangeRoads roads, TurnApproach approach, Position mouth) {
-    var lane = roads.footprint(approach.index()).get(InterchangeRoads.plan(mouth));
-    if (lane == null
-        || lane.strip().use() != Use.DRIVE
-        || lane.offset() * approach.trafficSide() <= 0) {
-      throw changed(row);
-    }
-  }
-
-  private static InterchangeGeometry.Stop changed(TurnMove row) {
-    return row.stop(
-        "cannot confirm the saved connection for arrive = near. Keep the directed row or use a new turn name.");
   }
 }

@@ -1199,7 +1199,9 @@ Check the total length before allocating the payload. The bytes, including
 the envelope, must fit the Engine's file and buffer limits.
 
 Read the fields in order. Begin with ASCII `AERP`, version byte 1 and solver
-revision integer 1. Advance the revision for a change to the solver's answer
+revision integer 1 for routes and interchanges without near-side history.
+For an interchange with a near-side turn or a retained near-side identity,
+use version byte 2 and solver revision integer 2. Advance the revision for a change to the solver's answer
 on identical inputs. A wire change needs a new version and fixtures.
 
 | Field | Encoding and meaning |
@@ -1212,7 +1214,19 @@ on identical inputs. A wire change needs a new version and fixtures.
 | Inputs | List of main road names and digests, in `roads` order for an interchange. For a route, any named road inputs in name order. |
 | Lines | List of line records in ascending line name order |
 | Proposals | List of proposal records in acceptance order, as described below |
+| Arms | Version 2 only. Nonempty list of near-side identities in ascending turn name order |
 | End | CRC-32 |
+
+An arm record contains the turn name followed by four unsigned bytes.
+The first selects the source road, zero for first or one for second.
+The second stores the declared departure, zero for forward or one for backward.
+The third and fourth store the physical departure and arrival directions,
+zero along the local chord toward increasing x or, for a constant x,
+increasing z, and one in the opposite direction. Each name must occur in
+the proposal history. Keep records for omitted turns, including when all
+active turns are directed. Refuse duplicate or unordered keys, unknown
+codes, missing proposals and version 2 routes. See the
+[version 2 fixture](fixtures/v2/interchange/README.md).
 
 A pattern, road type or input digest is `Element.digestOf` through the
 corresponding reference, using the index for an element list. Record the

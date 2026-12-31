@@ -26,7 +26,7 @@ final class TurnAdvice {
         var reversed = road.reversed();
         reversed.requireWithin(site);
         changed.set(slot, reversed);
-        InterchangeGeometry.fit(changed, rows, limits, right, clearance, List.of());
+        InterchangeGeometry.fit(changed, rows, limits, right, clearance, new SavedTurns(null));
       } catch (Stop | Refusal | IllegalArgumentException | ArithmeticException ignored) {
         continue;
       }

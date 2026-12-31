@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.RoadPlan;
 import roadways.authoring.RoadDeck.Column;
 
@@ -229,10 +230,11 @@ final class InterchangeRoads {
 
   /// Use the same local chord as the approach walk. Resolve the traffic side before checking
   /// duplicates, since a directed row can select the same connection as a near row.
-  List<TurnMove> resolve(List<TurnMove> moves, List<RoadPlan.Line> saved) {
+  List<TurnMove> resolve(List<TurnMove> moves, SavedTurns saved) {
     var result = new ArrayList<TurnMove>();
     for (var row : moves) {
-      var move = row.near() ? near(row, saved) : row;
+      var arm = saved.arm(row);
+      var move = row.near() ? near(row, saved, arm) : row;
       for (var prior : result) {
         if (prior.direction() == move.direction()) {
           throw move.stop(
@@ -246,24 +248,51 @@ final class InterchangeRoads {
     return result;
   }
 
-  private TurnMove near(TurnMove row, List<RoadPlan.Line> saved) {
+  private TurnMove near(TurnMove row, SavedTurns saved, RoadPlan.@Nullable Arm arm) {
     var pair = crossings.getFirst();
     var first = TurnApproach.tangent(roads.getFirst(), pair.a.station());
     var second = TurnApproach.tangent(roads.getLast(), pair.b.station());
     var source = row.from() == 0 ? first : second;
     var target = row.from() == 0 ? second : first;
-    int departure = row.depart();
-    if (source.x() < 0 || source.x() == 0 && source.z() < 0) {
-      departure = 1 - departure;
-    }
-    for (var line : saved) {
-      if (line.name().equals(row.name())) {
+    int sourceOrder = order(source);
+    int targetOrder = order(target);
+    int departure = row.depart() ^ sourceOrder;
+    if (arm != null) {
+      departure = arm.source() ^ sourceOrder;
+    } else {
+      var line = saved.legacy(row);
+      if (line != null) {
         departure = savedDeparture(row, line, source);
       }
     }
 
     int arrival = source.cross(target) * drive > 0 ? departure : 1 - departure;
+    if (arm != null && (arrival ^ targetOrder) != arm.target()) {
+      throw row.stop(
+          "would change the saved arrival arm. Restore the crossing or use a new turn name.");
+    }
     return row.directed(departure, arrival);
+  }
+
+  /// Compare each fitted direction with the physical chord after checking legacy geometry.
+  void remember(List<TurnMove> rows, List<TurnMove> moves, SavedTurns saved) {
+    for (var row : rows) {
+      if (row.near()) {
+        var move = moves.get(row.index());
+        var ends = approaches(move);
+        int source =
+            move.depart()
+                ^ order(TurnApproach.tangent(ends.getFirst().road(), ends.getFirst().crossing()));
+        int target =
+            move.arrive()
+                ^ order(TurnApproach.tangent(ends.getLast().road(), ends.getLast().crossing()));
+        saved.remember(row, source, target);
+      }
+    }
+  }
+
+  private static int order(TurnPoint chord) {
+    return chord.x() < 0 || chord.x() == 0 && chord.z() < 0 ? 1 : 0;
   }
 
   /// A junction lead goes across the second road. Its first leg points at the destination, so a

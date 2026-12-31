@@ -60,6 +60,7 @@ final class InterchangeSolver implements Solver {
     var inputs = new ArrayList<PlanWriter.Input>();
     var roads = mains(problem, settings, inputs);
     long width = owner.has(WIDTH) ? owner.integer(WIDTH) : 7;
+    var history = new SavedTurns(saved);
     var turns =
         InterchangeGeometry.plan(
             roads,
@@ -70,7 +71,7 @@ final class InterchangeSolver implements Solver {
             settings.side() == 0,
             settings.clearance(),
             problem.bounds(),
-            saved == null ? List.of() : saved.lines());
+            history);
     checkJob(job);
 
     var plan =
@@ -79,7 +80,8 @@ final class InterchangeSolver implements Solver {
             new PlanWriter.Input(pattern.name(), owner.digestOf(TYPE)),
             new PlanWriter.Input(ramp.name(), owner.digestOf(RAMP)),
             inputs,
-            saved == null ? List.of() : saved.proposals());
+            saved == null ? List.of() : saved.proposals(),
+            history.arms());
     return plan.propose(problem, Math.toIntExact(width), turns);
   }
 

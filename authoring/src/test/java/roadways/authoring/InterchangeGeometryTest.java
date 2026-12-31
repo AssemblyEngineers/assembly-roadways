@@ -421,7 +421,7 @@ final class InterchangeGeometryTest {
       return rows;
     }
     var crossing = new InterchangeRoads(roads, rows.getFirst(), right ? 1 : -1, CLEARANCE);
-    return crossing.resolve(rows, List.of());
+    return crossing.resolve(rows, new SavedTurns(null));
   }
 
   static List<RoadDeck> verify(

@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
 import roadways.RoadPlan;
 import urban_infrastructure.Solved;
 
-/// The shared AERP 1 writer. Its caller supplies the accepted design digest and ordered inputs.
+/// The shared AERP writer. Its caller supplies the accepted design digest and ordered inputs.
 final class PlanWriter {
   /// A directly named input and its Engine digest.
   record Input(Name name, ByteBuffer digest) {}
@@ -25,7 +25,20 @@ final class PlanWriter {
       Input type,
       List<Input> inputs,
       List<RoadPlan.Line> lines,
-      List<RoadPlan.Proposal> proposals) {}
+      List<RoadPlan.Proposal> proposals,
+      List<RoadPlan.Arm> arms) {
+    Plan(
+        Name owner,
+        ByteBuffer design,
+        RoadSettings settings,
+        @Nullable Input pattern,
+        Input type,
+        List<Input> inputs,
+        List<RoadPlan.Line> lines,
+        List<RoadPlan.Proposal> proposals) {
+      this(owner, design, settings, pattern, type, inputs, lines, proposals, List.of());
+    }
+  }
 
   private PlanWriter() {}
 
@@ -59,6 +72,16 @@ final class PlanWriter {
         writer.token(proposal.line().text());
         writer.token(proposal.road().text());
       }
+      if (!plan.arms().isEmpty()) {
+        writer.out.writeInt(plan.arms().size());
+        for (var arm : plan.arms()) {
+          writer.token(arm.name().text());
+          writer.out.writeByte(arm.from());
+          writer.out.writeByte(arm.depart());
+          writer.out.writeByte(arm.source());
+          writer.out.writeByte(arm.target());
+        }
+      }
       var bytes = writer.finish();
       read(bytes);
       return bytes;
@@ -69,8 +92,9 @@ final class PlanWriter {
 
   private static void header(RoadWriter writer, Plan plan) throws IOException {
     writer.out.writeInt(0x41455250);
-    writer.out.writeByte(1);
-    writer.out.writeInt(1);
+    int version = plan.arms().isEmpty() ? 1 : 2;
+    writer.out.writeByte(version);
+    writer.out.writeInt(version);
     writer.token(plan.pattern() == null ? "route" : "interchange");
     writer.token(plan.owner().text());
     writer.digest(plan.design());
@@ -134,6 +158,12 @@ final class PlanWriter {
     }
     for (var proposal : plan.proposals()) {
       size += tokenSize(proposal.line()) + tokenSize(proposal.road());
+    }
+    if (!plan.arms().isEmpty()) {
+      size += 4;
+      for (var arm : plan.arms()) {
+        size += tokenSize(arm.name()) + 4;
+      }
     }
     if (size > Solved.MAX_BYTES) {
       throw new IllegalArgumentException("The road plan exceeds 16 MiB. Split the route or site.");
