@@ -6281,12 +6281,20 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         (self.site / (name + ".ae")).write_text(
             f"route {name} {{ through = {points} type = std_lane width = 7 choice = follow_ground }}\n")
 
+    def seed_route(self, name, points):
+        """Accept the first road before replacing it with a handwritten follower in its own file."""
+        self.follow_route(name, points)
+        event = run(self.ae, self.site, "solve", name, "--component", "roadways",
+                    "--solver", "route", *self.inputs)[-1]
+        accept(self.site, event["result"], name, "solved", store=("roadways", ()), guard=(self.ae, self.inputs))
+        self.assertIn(f"road {name}_road", (self.site / (name + ".ae")).read_text())
+
     def following_bridge(self):
         self.save(terrain.capture("river"))
         (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
         line = [[12, 65, 40], [89, 65, 40]]
+        self.seed_route("valley", line)
         self.follow_route("valley", line)
-        self.stale(["valley"])
         self.road(line, extra="follows = valley bridge_type = std_bents")
         return self.accept_bridge(self.bridge_offer())
 
@@ -6297,20 +6305,20 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.assertNotIn("from_at", design)
         self.assertNotIn("to_at", design)
         self.stale(["lane_bridge_23"])
-        self.plan(["valley"])
+        self.plan()
         self.follow_route("valley", [[12, 65, 60], [89, 65, 60]])
         first = self.stale(["valley", "lane", "lane_bridge_23"])
         self.assertNotIn("Proposes bridge", first["lane"])
         self.assertNotIn("Needs a bridge", first["lane"])
         self.stale([])
-        self.plan(["valley"])
+        self.plan()
         self.follow_route("valley", [[12, 65, 60], [75, 65, 60]])
         shorter = self.stale(["valley", "lane", "lane_bridge_23"])
         self.assertIn("Covered by an existing bridge", shorter["lane"])
         self.assertNotIn("Write from =", shorter["lane"])
         self.assertNotIn("Proposes bridge", shorter["lane"])
         self.stale([])
-        self.plan(["valley"])
+        self.plan()
 
     def test_following_bridge_recommends_both_stations_when_the_start_moves(self):
         design = self.following_bridge()
@@ -6388,6 +6396,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.assertNotIn("Proposes bridge", summary)
 
     def test_follower_moves_in_a_guarded_review_and_detaches(self):
+        self.seed_route("valley", [[12, 65, 12], [42, 65, 12]])
         self.follow_route("valley", [[12, 65, 20], [42, 65, 20]])
         self.road([[12, 65, 12], [42, 65, 12]], extra="follows = valley")
         first = self.stale(["valley", "lane"])
@@ -6395,7 +6404,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.assertIn("up to 8 blocks", first["lane"])
         self.assertIn("radius = []", (self.site / "lane.ae").read_text())
         self.stale([])
-        self.build(self.plan(["valley"]))
+        self.build(self.plan())
         self.assertNotEqual(read(self.capture(), (20, 65, 20))["block"], "minecraft:air")
 
         self.follow_route("valley", [[12, 65, 40], [42, 65, 40]])
@@ -6404,7 +6413,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.assertIn("up to 20 blocks", first["lane"])
         self.stale(["east"])
         self.stale([])
-        path = self.plan(["valley"])
+        path = self.plan()
         cells = planned_cells(path)
         self.assertEqual(sum(c["at"] == [42, 65, 40] for c in cells), 1)
         self.build(path)
@@ -6418,6 +6427,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.assertIn("[12, 65, 42]", (self.site / "lane.ae").read_text())
 
     def test_a_plan_change_refuses_the_whole_guarded_offer(self):
+        self.seed_route("valley", [[12, 65, 12], [42, 65, 12]])
         self.follow_route("valley", [[12, 65, 20], [42, 65, 20]])
         self.road([[12, 65, 12], [42, 65, 12]], extra="follows = valley")
         design = self.site / "lane.ae"
@@ -6445,6 +6455,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.assertFalse((self.site / "data/solved/lane.detail").exists())
 
     def test_guarded_review_rolls_back_the_first_job_when_the_second_write_fails(self):
+        self.seed_route("valley", [[12, 65, 12], [42, 65, 12]])
         self.follow_route("valley", [[12, 65, 20], [42, 65, 20]])
         self.road([[12, 65, 12], [42, 65, 12]], extra="follows = valley")
         self.check_failed_review()
@@ -6480,6 +6491,8 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.assertEqual((self.site / "lane.ae").read_bytes(), before)
 
     def test_crossing_followers_have_one_writer_after_two_passes(self):
+        self.seed_route("valley", [[12, 65, 8], [78, 65, 8]])
+        self.seed_route("ridge", [[84, 65, 12], [84, 65, 78]])
         self.follow_route("valley", [[12, 65, 40], [78, 65, 40]])
         self.follow_route("ridge", [[40, 65, 12], [40, 65, 78]])
         self.road([[12, 65, 8], [78, 65, 8]], name="east", extra="follows = valley")
@@ -6490,7 +6503,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         second = self.stale(["north"])
         self.assertNotIn("Moved the road", second["north"])
         self.stale([])
-        cells = planned_cells(self.plan(["ridge", "valley"]))
+        cells = planned_cells(self.plan())
         self.assertEqual(sum(c["at"] == [40, 65, 40] for c in cells), 1)
 
     def interchange_design(self, turns=("right",), requests="", z=192, ramp="std_ramp"):

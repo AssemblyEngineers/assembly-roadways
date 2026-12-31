@@ -1199,7 +1199,11 @@ Check the total length before allocating the payload. The bytes, including
 the envelope, must fit the Engine's file and buffer limits.
 
 Read the fields in order. Begin with ASCII `AERP`, version byte 1 and solver
-revision integer 1 for routes and interchanges without near-side history.
+revision integer 1 for interchanges without near-side history. Routes use
+version byte 1 and solver revision 2 for the first road proposal and editable
+fit. Read revision 1 routes for history and require a fresh solve before
+using their lines. An empty history from the earlier preview-only solver
+still needs its first proposal.
 For an interchange with a near-side turn or a retained near-side identity,
 use version byte 2 and solver revision integer 2. Advance the revision for a change to the solver's answer
 on identical inputs. A wire change needs a new version and fixtures.
@@ -1327,8 +1331,8 @@ road edit or identify a renamed or detached road.
 Each proposal takes at least four bytes. Check the count against the
 remaining bytes before allocating. Plan names take 1 to 255 ASCII bytes.
 Check generated road names before proposing. If a proposed road name is too
-long, give a shorter name in `requests`. Stop before overflowing a count or
-the payload.
+long, give a shorter name in `requests` on an interchange or `road` on a route.
+Stop before overflowing a count or the payload.
 Never discard a proposal to make room. Reject repeated current keys, repeated
 input names and duplicate proposals in a single solve. An explicit request
 may reuse an earlier name only after the previous road and its files are gone
@@ -1338,8 +1342,9 @@ A solver can read its own previous `solved` payload through
 `Problem.element().dataFile` even when the envelope is stale. The Engine
 unwraps a structurally valid file for the worker. Validate the entire payload
 and its owner before recovering history. Check historical geometry against
-its format, independent of changed design inputs. Use that history alone,
-and recompute the current lines. An unreadable or wrong-owner file stops the
+its format, independent of changed design inputs. Use that history to decide additions
+and recompute the current lines from scratch. The route can compare the old
+and new lines for its review. An unreadable or wrong-owner file stops the
 solve. Restore the last accepted file before continuing. An absent file
 means a first solve, so keep it even when moving or deleting roads. If it was
 lost, recover it before accepting any proposals. A new plan name starts a new
@@ -1359,14 +1364,17 @@ history.
    per proposal, in ascending line name order, to the plan's design file.
    Write the road's `line`, `radius`, `width`, `type`, `follows` and, for
    an interchange, `move`. A route proposes its one road once in the same
-   way. Use its chosen name or the route name followed by `_road`.
+   way. Use the optional local name in `road` or the route name followed by
+   `_road`. Check the unused name and absence of any road following this route.
+   A route has no requests. Ignore changes to `road` after the first proposal.
 3. Review the complete change, including [the name and follower checks](types.md#before-accepting-a-proposal).
    Require an actual new road for every history entry appended. Offer the
    plan, consumed requests and all roads together as one `Solution`. Accept
    or refuse them together. A rejected proposal cannot suppress a later one.
    For each turn show the road proposed now or the last proposal, the tightest
    curve and the steepest climb. For retained turns, ask the Engine to report
-   on the last proposal by `follows` and `move`. The report and the keyed
+   on the last proposal by `follows` and `move`. For a route use `follows`
+   alone for the report and the creation condition. The report and the keyed
    creation condition leave no continuing read of the followers.
 4. Solve the follower after its plan. Read the plan at the start, before
    checking neighbors. Apply the [freshness check](#when-a-follower-may-use-a-line)
