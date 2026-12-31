@@ -75,3 +75,20 @@ solved files. The first replay checks the built cells and lane clearance,
 then verifies the receipt, ownership and empty repeat. After the river
 withdrawal, it withdraws all three junctions and checks the restored
 streets, original ground and another empty repeat.
+
+## The eastern route and its follower
+
+```sh
+AE_PLAN_MAX_HEAP=2g ROAD_JAVA_HOST=warm python3 -E -B tests/city_check.py "$AE_RUNTIME" build/fixture --route
+```
+
+This includes the diamond and all three junctions. On each copy, check and
+accept the guarded [three-point route](east.ae) offer first. This declares
+exactly one follower, `east_road`, before the shared solve takes its dependency
+snapshot. The follower must join the first complete review. Check for an
+empty stale run after each review and compare both plans and all solved files.
+
+The replay checks the lane from z 150 through 230 and four blocks of
+headroom. The route must solve before its follower on the built capture,
+keep its saved bytes and propose no further design edit. The stale run and
+plan must then be empty before the river and junction withdrawals.

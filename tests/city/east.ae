@@ -1,0 +1,5 @@
+route east {
+  through = [[158, 65, 150], [158, 65, 190], [158, 65, 230]]
+  type = std_lane
+  width = 7
+}

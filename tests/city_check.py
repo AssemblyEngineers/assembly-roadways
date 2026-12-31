@@ -29,6 +29,8 @@ CARRIERS = {"span", "ridge_bore", "streetlights"}
 PHASES = (ROADS, CARRIERS, {"works"})
 
 
+ROUTE = "east"
+FOLLOWER = "east_road"
 DIAMOND = "interchange_1"
 MAINS = {"west", "north"}
 RAMPS = {f"{DIAMOND}_{leg}_{side}" for leg in ("first", "second") for side in ("left", "right")}
@@ -72,12 +74,52 @@ def verify_diamond(site):
             raise AssertionError(f"Wrong turn for {ramp}: {body}")
 
 
-def solve(ae, site, inputs, fresh, diamond=False, adding=False, junctions=False):
+def check_route_offer(offer, first):
+    operations = [change["kind"] for change in offer["edit"]["documentChanges"]]
+    expected = ["solvedFile", "solverStore"] + (["designFile"] if first else []) + ["solveGuard"]
+    if operations != expected:
+        raise AssertionError(f"Wrong route proposal: {operations}")
+    print("Route", offer["report"]["summary"], flush=True)
+
+
+def propose_route(ae, site, inputs):
+    """Install the new follower before taking the shared solve's dependency snapshot."""
+    event = run(ae, site, "solve", ROUTE, "--component", "roadways", "--solver", "route", *inputs)[-1]
+    offer = event["result"]
+    check_route_offer(offer, first=True)
+    accept_offer(site, ROUTE, offer, guard=(ae, inputs))
+    verify_route(site)
+
+
+def verify_route(site):
+    design = (site / "east.ae").read_text()
+    head = "road east_road {"
+    if design.count(head) != 1 or design.count("follows = east") != 1:
+        raise AssertionError(f"Expected one follower in east.ae: {design}")
+    body = design.split(head)[1].split("}")[0]
+    if "follows = east" not in map(str.strip, body.splitlines()):
+        raise AssertionError(f"Expected one follower in east.ae: {design}")
+    payload = solved_payload(site, ROUTE, "solved")
+    if not payload.startswith(b"AERP\x02") or payload.count(b"\x04main\x09east_road") != 1:
+        raise AssertionError("Expected one saved main proposal for east_road")
+
+
+def solve(ae, site, inputs, fresh, diamond=False, adding=False, junctions=False, replaying=False):
+    route = diamond and (Path(site) / "east.ae").is_file()
+    if route and fresh:
+        propose_route(ae, site, inputs)
     offers = solve_stale(ae, site, inputs)
     order = list(offers)
     print("Solved", order, flush=True)
     extra = MAINS | RAMPS | {DIAMOND} if diamond else set()
     initial = set().union(*PHASES)
+    if route:
+        extra.update((ROUTE, FOLLOWER))
+        initial.add(FOLLOWER)
+        if replaying and [name for name in order if name in (ROUTE, FOLLOWER)] != [ROUTE, FOLLOWER]:
+            raise AssertionError(f"Expected route then follower after building: {order}")
+        if ROUTE in offers:
+            check_route_offer(offers[ROUTE], first=False)
     if junctions:
         extra.update(STREETS, JUNCTIONS)
         initial.update(STREETS, JUNCTIONS)
@@ -95,6 +137,11 @@ def solve(ae, site, inputs, fresh, diamond=False, adding=False, junctions=False)
         raise AssertionError(f"Wrong solve order: {order}")
     if offers:
         accept_review(site, offers)
+    if route:
+        verify_route(site)
+        remaining = solve_stale(ae, site, inputs)
+        if remaining:
+            raise AssertionError(f"Still stale: {list(remaining)}")
 
 
 def plan(ae, site, inputs, removed=()):
@@ -147,6 +194,8 @@ def verify_cells(site, path, diamond=False, junctions=False):
             counts[cell["owner"]["element"]] += 1
     print("Writes", counts, flush=True)
     extra = MAINS | RAMPS if diamond else set()
+    if diamond and (site / "east.ae").is_file():
+        extra.add(FOLLOWER)
     if junctions:
         extra.update(STREETS)
         verify_junctions(site, cells)
@@ -213,6 +262,15 @@ def verify_diamond_lanes(site, built):
     print("Verified all four diamond ramps and both mains", flush=True)
 
 
+def verify_route_lane(snapshot):
+    for z in range(150, 231):
+        if snapshot.at((158, 65, z))["block"] not in LANES:
+            raise AssertionError(f"Broken eastern lane at {158, 65, z}")
+        for y in range(66, 70):
+            if snapshot.at((158, y, z)) != AIR:
+                raise AssertionError(f"Blocked eastern lane at {158, y, z}")
+
+
 def verify_built(site, built, diamond=False, junctions=False):
     """Inspect the actual replay at the meeting, the river, the bore and the raised lane."""
     data = json.loads((site / ".ae/snapshots" / (built + ".json")).read_bytes())
@@ -220,6 +278,8 @@ def verify_built(site, built, diamond=False, junctions=False):
     verify_crossing(snapshot)
     if diamond:
         verify_diamond_lanes(site, snapshot)
+        if (site / "east.ae").is_file():
+            verify_route_lane(snapshot)
     if junctions:
         for name in JUNCTIONS:
             answer = junction(site, name)
@@ -256,15 +316,18 @@ def verify_built(site, built, diamond=False, junctions=False):
             raise AssertionError(f"Missing fill at {158, 66, z}")
 
 
-def start(runtime, fixture, site, capture, diamond=False, junctions=False):
+def start(runtime, fixture, site, capture, diamond=False, junctions=False, route=False):
     shutil.copytree(fixture, site)
     for name in ("first.ae", "second.ae"):
         (site / name).unlink()
-    shutil.copytree(DESIGN, site, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.md", "junctions.ae"))
+    optional = shutil.ignore_patterns("*.md", "junctions.ae", "east.ae")
+    shutil.copytree(DESIGN, site, dirs_exist_ok=True, ignore=optional)
     registry_id, snapshot = save_capture(site, terrain.registry(), capture)
     inputs = ("--registry", registry_id, "--snapshot", snapshot)
     if diamond:
         add_mains(site)
+        if route:
+            shutil.copyfile(DESIGN / "east.ae", site / "east.ae")
         if junctions:
             shutil.copyfile(DESIGN / "junctions.ae", site / "junctions.ae")
         solve(runtime / "ae", site, inputs, fresh=True, diamond=True, junctions=junctions)
@@ -283,7 +346,7 @@ def files(site):
 
 def settle(ae, site, inputs, removed=(), diamond=False, junctions=False):
     if diamond:
-        solve(ae, site, inputs, fresh=False, diamond=True, junctions=junctions)
+        solve(ae, site, inputs, fresh=False, diamond=True, junctions=junctions, replaying=not removed)
         verify_diamond(site)
     else:
         solve(ae, site, inputs, fresh=False)
@@ -303,7 +366,11 @@ def replay(runtime, site, inputs, path, diamond=False, junctions=False):
     drift = run(ae, site, "index", "diff", "--snapshot", built)[-1]
     if drift["verdict"] != "agrees":
         raise AssertionError(drift)
+    route = diamond and (site / "east.ae").is_file()
+    prior = solved_payload(site, ROUTE, "solved") if route else None
     settle(ae, site, (*inputs[:-1], built), diamond=diamond, junctions=junctions)
+    if route and solved_payload(site, ROUTE, "solved") != prior:
+        raise AssertionError("The route changed after replay")
     return built
 
 
@@ -370,15 +437,16 @@ def withdraw_junctions(runtime, site, inputs, built):
     print("Restored the plain streets and junction ground", flush=True)
 
 
-def main(runtime, fixture, diamond=False, junctions=False):
+def main(runtime, fixture, diamond=False, junctions=False, route=False):
     begin = monotonic()
+    junctions = junctions or route
     diamond = diamond or junctions
     capture = terrain.capture("city", None if diamond else (192, 128))
     with tempfile.TemporaryDirectory(prefix="roadways-city-") as folder:
         root = Path(folder).resolve()
         first, second = root / "first", root / "second"
-        inputs, path = start(runtime, fixture, first, capture, diamond, junctions)
-        _, other = start(runtime, fixture, second, capture, diamond, junctions)
+        inputs, path = start(runtime, fixture, first, capture, diamond, junctions, route)
+        _, other = start(runtime, fixture, second, capture, diamond, junctions, route)
         if diamond and (path.name != other.name or planned_cells(path) != planned_cells(other)):
             raise AssertionError("Different fresh plans")
         a, b = files(first), files(second)
@@ -399,6 +467,7 @@ if __name__ == "__main__":
     parser.add_argument("fixture", type=Path)
     parser.add_argument("--diamond", action="store_true", help="include the four-turn interchange")
     parser.add_argument("--junctions", action="store_true", help="include the diamond and three junctions")
+    parser.add_argument("--route", action="store_true", help="include the diamond, junctions and eastern route")
     args = parser.parse_args()
     with fixture_runtime(args.runtime.resolve()) as private:
-        main(private, args.fixture.resolve(), args.diamond, args.junctions)
+        main(private, args.fixture.resolve(), args.diamond, args.junctions, args.route)

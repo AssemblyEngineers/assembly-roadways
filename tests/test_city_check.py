@@ -41,6 +41,48 @@ class CityCheckTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Wrong or missing owner for signals"):
                 city.verify_junctions("site", {at: cell})
 
+    def test_route_requires_one_guarded_design_edit_only_on_the_first_offer(self):
+        changes = [{"kind": kind} for kind in ("solvedFile", "solverStore", "designFile", "solveGuard")]
+        offer = {"edit": {"documentChanges": changes}, "report": {"summary": "east"}}
+        city.check_route_offer(offer, first=True)
+        with self.assertRaisesRegex(AssertionError, "Wrong route proposal"):
+            city.check_route_offer(offer, first=False)
+        changes.pop(2)
+        city.check_route_offer(offer, first=False)
+        with self.assertRaisesRegex(AssertionError, "Wrong route proposal"):
+            city.check_route_offer(offer, first=True)
+        changes.pop()
+        with self.assertRaisesRegex(AssertionError, "Wrong route proposal"):
+            city.check_route_offer(offer, first=False)
+
+    def test_route_replay_requires_the_follower_after_the_route_and_no_stale_work(self):
+        with TemporaryDirectory() as folder, patch("city_check.solve_stale") as stale, \
+                patch("city_check.accept_review") as accept, patch("city_check.verify_route"):
+            site = Path(folder)
+            (site / "east.ae").touch()
+            changes = [{"kind": kind} for kind in ("solvedFile", "solverStore", "solveGuard")]
+            offer = {"edit": {"documentChanges": changes}, "report": {"summary": "east"}}
+            for order in (["east_road"], ["east"], ["east_road", "east"]):
+                stale.return_value = dict.fromkeys(order, offer)
+                with self.assertRaisesRegex(AssertionError, "Expected route then follower"):
+                    city.solve("ae", site, (), fresh=False, diamond=True, replaying=True)
+                accept.assert_not_called()
+
+            review = dict.fromkeys(["east", "east_road"], offer)
+            stale.side_effect = [review, {"east_road": offer}]
+            with self.assertRaisesRegex(AssertionError, "Still stale"):
+                city.solve("ae", site, (), fresh=False, diamond=True, replaying=True)
+            accept.assert_called_once_with(site, review)
+
+    def test_route_checks_the_last_lane_block_and_fourth_block_of_headroom(self):
+        lane = {"block": city.ASPHALT}
+        for at, message in (((158, 65, 230), "Broken"), ((158, 69, 230), "Blocked")):
+            snapshot = unittest.mock.Mock(at=lambda p: city.AIR if p[1] > 65 else lane)
+            city.verify_route_lane(snapshot)
+            snapshot.at = lambda p: {"block": "minecraft:stone"} if p == at else city.AIR if p[1] > 65 else lane
+            with self.assertRaisesRegex(AssertionError, message + " eastern lane"):
+                city.verify_route_lane(snapshot)
+
     def test_diamond_rejects_one_displaced_drive_column(self):
         with patch("city_check.solved_payload"), patch("city_check.columns") as columns:
             columns.return_value = [((320, 160), ("north", 65, 0, "north")),
