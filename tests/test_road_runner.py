@@ -15,7 +15,7 @@ import unittest
 from unittest.mock import patch
 
 from fixture import build_snapshot
-from fixture_java import CLEAR, OPTIONS, fixture_runtime, offline_host
+from fixture_java import CLEAR, OPTIONS, fixture_runtime, offline_host, separate_processes
 import grid
 from interchanges.draw import Page
 import junctions
@@ -367,6 +367,10 @@ class Selection(unittest.TestCase):
                     def test_pending(self):
                         self.fail("started after stop")
 
+                    @separate_processes
+                    def test_deferred(self):
+                        self.fail("started after stop")
+
                 def stop_once(*args, **kwargs):
                     if waiting.call_count == 1:
                         active.wait(timeout=5)
@@ -376,7 +380,7 @@ class Selection(unittest.TestCase):
                     return wait(*args, **kwargs)
 
                 suite = unittest.TestSuite(Sample(name) for name in (
-                    "test_stop", "test_active", "test_pending"))
+                    "test_deferred", "test_stop", "test_active", "test_pending"))
                 with patch("unittest.runner.registerResult") as registered, \
                         patch("road_runner.wait", side_effect=stop_once) as waiting:
                     if interrupt:

@@ -1,8 +1,9 @@
 """Check offline host selection, framing, worker isolation and failure recovery."""
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
+from contextlib import ExitStack, redirect_stderr
 import fcntl
+from io import StringIO
 import os
 from pathlib import Path
 import subprocess
@@ -16,6 +17,7 @@ from unittest.mock import patch
 from ae import run
 from fixture import build_snapshot
 from fixture_java import CLEAR, MAIN, fixture_runtime, offline_host, reuse_host, separate_processes
+from road_runner import run_fixtures
 
 
 class Selection(unittest.TestCase):
@@ -180,6 +182,48 @@ class OfflineWorker(unittest.TestCase):
             self.assertEqual(refused["pid"], result["pid"])
             with self.assertRaisesRegex(ValueError, "NUL"):
                 run(ae, self.site, "plan", "a\0b")
+
+    def test_runner_reaps_worker_hosts_before_running_separate_cases(self):
+        barrier = Barrier(2)
+        processes = []
+        cleaned = []
+        order = []
+
+        class Sample(unittest.TestCase):
+            def visit(self):
+                ae = self.runtime / "ae"
+                run(ae, self.runtime, "solve")
+                processes.append(offline_host(ae).process)
+                self.addCleanup(cleaned.append, self.id())
+                barrier.wait(timeout=5)
+
+            test_first = visit
+            test_second = visit
+
+            @separate_processes
+            def test_large(self):
+                self.assertEqual(len(cleaned), 2)
+                self.assertEqual(len(processes), 2)
+                self.assertTrue(all(process.returncode == 0 for process in processes))
+                self.assertIsNone(offline_host(self.runtime / "ae"))
+                self.addCleanup(order.append, self.id())
+
+            @separate_processes
+            def test_last(self):
+                self.assertEqual(order, [Sample("test_large").id()])
+                self.skipTest("no capture")
+
+        output = StringIO()
+        with patch("road_runner.fixture_suites", return_value={Sample: None}), \
+                patch.dict(os.environ, ROAD_TEST_TIMINGS="1"), redirect_stderr(output), \
+                self.assertRaises(SystemExit) as status:
+            run_fixtures(["roads.py", str(self.runtime), str(self.site), "--workers", "2",
+                          "test_large", "test_first", "test_last", "test_second", "test_large"])
+        self.assertEqual(status.exception.code, 0, output.getvalue())
+        self.assertIn("Ran 4 tests", output.getvalue())
+        self.assertIn("skipped=1", output.getvalue())
+        for name in ("test_first", "test_second", "test_large", "test_last"):
+            self.assertEqual(output.getvalue().count("ROAD_TEST_TIME " + Sample(name).id()), 1)
 
     def test_separate_case_restores_the_host_after_an_exception(self):
         with fixture_runtime(self.runtime) as private:

@@ -107,9 +107,18 @@ def fixture_runtime(runtime):
         try:
             yield private
         finally:
+            close_hosts(private / "ae")
             del RUNTIMES[private / "ae"]
-            for host in hosts:
-                host.close()
+
+
+def close_hosts(launcher):
+    """Reap this fixture's hosts once its workers have finished."""
+    runtime = RUNTIMES.get(launcher)
+    if runtime is not None:
+        _, hosts = runtime
+        for host in hosts:
+            host.close()
+        hosts.clear()
 
 
 def separate_processes(case):
@@ -122,6 +131,7 @@ def separate_processes(case):
         finally:
             SEPARATE_PROCESSES.reset(previous)
 
+    run_case.separate_processes = True
     return run_case
 
 

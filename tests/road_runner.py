@@ -11,7 +11,7 @@ from statistics import median
 from time import monotonic
 import unittest
 
-from fixture_java import fixture_runtime
+from fixture_java import close_hosts, fixture_runtime
 
 
 PARTS = ("1/2", "2/2")
@@ -132,6 +132,7 @@ class RoadLoader(unittest.TestLoader):
 
 class RoadRunner(unittest.TextTestRunner):
     workers = 1
+    launcher = None
 
     def run(self, suite):
         selected = unittest.TestSuite(dict.fromkeys(cases(suite)))
@@ -147,8 +148,9 @@ class RoadRunner(unittest.TextTestRunner):
             test.run(result)
             return result, output.getvalue()
 
-        def parallel(result):
+        def run_selected(result):
             remaining = iter(selected)
+            deferred = []
             active = set()
             with ThreadPoolExecutor(max_workers=self.workers) as pool:
                 while True:
@@ -156,9 +158,13 @@ class RoadRunner(unittest.TextTestRunner):
                         test = next(remaining, None)
                         if test is None:
                             break
+                        method = getattr(test, test._testMethodName)
+                        if getattr(method, "separate_processes", False):
+                            deferred.append(test)
+                            continue
                         active.add(pool.submit(run_case, test))
                     if not active:
-                        return
+                        break
                     done, active = wait(active, return_when=FIRST_COMPLETED)
                     for job in done:
                         case, progress = job.result()
@@ -168,10 +174,15 @@ class RoadRunner(unittest.TextTestRunner):
                         self.stream.write(progress)
                         self.stream.flush()
 
-        return super().run(parallel)
+            # Joining the pool alone leaves its JVMs alive until fixture exit.
+            if deferred and not result.shouldStop:
+                close_hosts(self.launcher)
+                unittest.TestSuite(deferred).run(result)
+
+        return super().run(run_selected)
 
 
-def run(argv, module="__main__", *, suites=None):
+def run(argv, module="__main__", *, suites=None, launcher=None):
     parser = ArgumentParser(add_help=False, allow_abbrev=False)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--part", choices=PARTS, action="append", default=[])
@@ -188,6 +199,7 @@ def run(argv, module="__main__", *, suites=None):
         if part or os.environ.get("ROAD_TEST_TIMINGS") == "1":
             resultclass = TimedResult
 
+    Runner.launcher = launcher
     unittest.main(module=module, argv=[argv[0], *remaining], testRunner=Runner,
                   testLoader=RoadLoader(part, suites))
 
@@ -211,4 +223,4 @@ def run_fixtures(argv, module=None):
                 else:
                     cls.output = Path(argv[start]).resolve()
                     start += 1
-        run([argv[0], *argv[start:]], suites=suites)
+        run([argv[0], *argv[start:]], suites=suites, launcher=private / "ae")
