@@ -1,0 +1,25 @@
+settings roadways { max_cut = 10 }
+settings urban_infrastructure { clear_over_water = 0 }
+
+road artery {
+  line = [[12, 65, 40], [187, 65, 40]]
+  width = 7
+  type = std_lane
+}
+
+bridge span {
+  carries = artery
+  type = std_bents
+  from = 24
+  to = 55
+  in_water = yes
+  kit = "kits/bents.aekit"
+}
+
+tunnel ridge_bore {
+  carries = artery
+  type = std_covered
+  from = 111
+  to = 152
+  kit = "kits/bore.aekit"
+}

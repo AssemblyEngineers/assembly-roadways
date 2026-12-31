@@ -1,0 +1,17 @@
+road market {
+  line = [[76, 65, 96], [132, 65, 96]]
+  width = 13
+  type = std_street
+}
+
+road cross {
+  line = [[104, 65, 78], [104, 65, 114]]
+  width = 13
+  type = std_street
+}
+
+road orchard {
+  line = [[158, 67, 96], [158, 67, 114]]
+  width = 7
+  type = std_lane
+}

@@ -117,6 +117,12 @@ tasks.register('roundaboutTest', Exec) {
     commandLine python + ['tests/roundabouts.py', runtime, site.get().asFile,
                           layout.buildDirectory.dir('roundabouts').get().asFile]
 }
+tasks.register('cityTest', Exec) {
+    group = 'verification'
+    description = 'Solve the city twice and check the plan after replay on a private snapshot.'
+    dependsOn 'fixtureSite'
+    commandLine python + ['tests/city_check.py', runtime, site.get().asFile]
+}
 tasks.check {
-    dependsOn 'fixtureTests', 'fixtureTest', 'roadTest'
+    dependsOn 'fixtureTests', 'fixtureTest', 'roadTest', 'cityTest'
 }

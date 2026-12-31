@@ -1,0 +1,10 @@
+earthwork works {
+  areas = [
+    { box = { min = [100, 48, 20] max = [187, 89, 60] } },
+    { box = { min = [146, 48, 90] max = [170, 84, 120] } }
+  ]
+  cut_slope = 1
+  fill_slope = 1
+  replant = none
+  fits = [artery, ridge_bore, orchard]
+}

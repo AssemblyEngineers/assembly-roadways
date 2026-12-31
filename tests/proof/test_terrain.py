@@ -48,6 +48,14 @@ class TerrainTest(unittest.TestCase):
                     for content in chunk["palette"]:
                         self.assertIn(content["block"], blocks)
 
+    def test_city_window_preserves_the_origin_and_chunk_margin(self):
+        city = terrain.capture("city", (192, 128))
+        self.assertEqual(terrain.bounds(city), ((0, -64, 0), (191, 319, 127)))
+        self.assertEqual(city["box"], {"cx": -1, "cz": -1, "count_x": 14, "count_z": 10})
+        for size in ((0, 128), (192, 127), (496, 128), (192, 400)):
+            with self.assertRaises(ValueError):
+                terrain.capture("city", size)
+
     def test_slope_has_fill_cut_and_both_halves_of_each_plant(self):
         slope = terrain.capture("slope")
         self.assertEqual(block(slope, 36, 62, 32)["block"], "minecraft:grass_block")

@@ -1268,6 +1268,10 @@ the individual solve and both offers in the stale review. The harness checks the
 with `ae check-solve`, verifies that an incomplete or reordered set is refused, then
 accepts the checked files and confirms two stone writes and one clear.
 
+The [shared city check](tests/city/README.md) runs once during `check`, independently
+of the road suites. Run `./gradlew --max-workers=4 cityTest` on its own to compare two
+fresh solves and verify that replay leaves no writes after one more stale solve.
+
 Run `./gradlew --max-workers=4 roadTest` to solve a curving, climbing street with a
 fitted earthwork, replay the build, move its corner and check the second plan for
 writes. The same task checks vegetation and restoration, house stops, repeated
@@ -1315,7 +1319,7 @@ For example, run two cases in order with
   -ProadTests=Roads.test_partial_capture,Roads.test_repeat_lowered_road_before_apply
 ```
 
-The offline fixture, road, taper, junction, grid, route and terrain checks use a
+The offline fixture, city, road, taper, junction, grid, route and terrain checks use a
 temporary copy of the Engine launcher. After clearing inherited Java options
 and the classpath, it sets `-XX:TieredStopAtLevel=1` for short-lived CLI processes
 and solver workers.

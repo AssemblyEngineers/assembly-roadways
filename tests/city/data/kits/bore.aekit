@@ -1,0 +1,11 @@
+kit bore {
+  version = 1
+  roles = {
+    lining = "minecraft:stone_bricks"
+    invert = "minecraft:bricks"
+    tunnel_rib = "minecraft:polished_andesite"
+    portal = "minecraft:smooth_stone"
+    lamp_light = "minecraft:white_concrete"
+  }
+  legend = { l = lining i = invert r = tunnel_rib p = portal b = lamp_light }
+}

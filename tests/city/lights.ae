@@ -1,0 +1,7 @@
+fixtures streetlights {
+  carries = market
+  slot = walk_right
+  part = lamp_single
+  faces = road
+  every = 8
+}

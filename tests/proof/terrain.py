@@ -196,9 +196,13 @@ def chunk(cx, cz, surface, trees=False):
             "palette": [{"block": "minecraft:" + name, "properties": props} for name, props in (PALETTE[n] for n in indices)]}
 
 
-def capture(name):
-    """Generate a full-height capture with a one-chunk margin."""
+def capture(name, size=None):
+    """Generate a full-height capture with a one-chunk margin, optionally from the origin."""
     width, depth = SIZES[name]
+    if size is not None:
+        if any(n <= 0 or n % 16 or n > limit for n, limit in zip(size, (width, depth), strict=True)):
+            raise ValueError(f"Invalid capture size for {name}: {size}")
+        width, depth = size
     box = {"cx": -1, "cz": -1, "count_x": width // 16 + 2, "count_z": depth // 16 + 2}
     chunks = [chunk(cx, cz, lambda x, z: profile(name, x, z), name == "slope")
               for cz in range(-1, depth // 16 + 1) for cx in range(-1, width // 16 + 1)]
