@@ -1,7 +1,6 @@
 package roadways.authoring;
 
 import earthworks.authoring.NaturalGround;
-import java.util.BitSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -9,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.IntPredicate;
 import java.util.function.Predicate;
 import org.assemblyengine.authoring.api.Builder;
 import org.assemblyengine.authoring.api.Problem;
@@ -520,9 +520,9 @@ final class RoadEvidence {
       if (shared.isEmpty()) {
         continue;
       }
-      var railed = peer.railRule().peerStations(peer, ground);
-      if (!railed.isEmpty()
+      if (!ground.peerBanks(peer).isEmpty()
           || peer.stations().stream().anyMatch(at -> ground.peerSupport(at) != 0)) {
+        var railed = peer.railRule().peerStations(peer, ground);
         result.put(peer.name(), shared);
         rims.put(peer.name(), rimLayers(peer, railed, states));
         observeRails(peer, shared, handover, openings);
@@ -552,7 +552,7 @@ final class RoadEvidence {
   /// Only a current peer's upper layer on a railed base can be a rail. The checker independently
   /// tests the outer offset and exposure before excluding that cell.
   private static Set<Position> rimLayers(
-      RoadDeck peer, BitSet railed, Map<Position, BlockState> states) {
+      RoadDeck peer, IntPredicate railed, Map<Position, BlockState> states) {
     var result = new HashSet<Position>();
     for (var column : peer.columns()) {
       var at = column.at();
@@ -560,7 +560,7 @@ final class RoadEvidence {
       if (column.strip().use() == RoadDeck.Use.DRIVE || !states.containsKey(upper)) {
         continue;
       }
-      if (railed.get(column.station())) {
+      if (railed.test(column.station())) {
         result.add(at);
       }
     }

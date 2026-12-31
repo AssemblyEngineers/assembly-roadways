@@ -1751,6 +1751,31 @@ road_type overlay {
         self.assertEqual("The capture misses (12, 65, 9) for road lane.", self.solve(stop=True))
         self.assertEqual(self.payloads("west"), before)
 
+    def partial_sidewalk_successor(self, center, kind):
+        self.road([[12, 65, 40], [25, 65, 40]], 13, "std_street")
+        self.solve()
+        self.road([[12, 65, 12], [25, 65, 12]], 13, "std_street")
+        self.road([[12, 65, center], [48, 65, center]], kind=kind, name="west")
+        capture = self.capture()
+        capture["box"].update(cx=0, count_x=2)
+        capture["chunks"] = [c for c in capture["chunks"] if 0 <= c["chunk"][0] < 2]
+        self.save(capture)
+
+    def test_partial_capture_of_a_successor_under_a_former_sidewalk(self):
+        self.partial_sidewalk_successor(35, "std_lane")
+        self.solve()
+        cells, _ = handover(self.payloads("lane")[0])
+        self.assertNotIn((20, 66, 35), cells)
+
+    def test_partial_capture_of_a_successor_rim_only_needs_relevant_stations(self):
+        self.standing_rail_terrain(lambda x, z: x == 22 and z == 37)
+        self.partial_sidewalk_successor(37, "std_ramp")
+        self.assertEqual("The capture misses (32, 120, 37) for road lane.", self.solve(stop=True))
+        self.road([[12, 65, 37], [48, 65, 37]], name="west")
+        self.solve()
+        cells, _ = handover(self.payloads("lane")[0])
+        self.assertNotIn((20, 66, 34), cells)
+
     def check_street_settles(self, names, designs):
         originals = {name: (self.site / name).read_bytes() for name in designs}
         self.stale(names)

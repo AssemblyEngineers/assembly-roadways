@@ -1,7 +1,9 @@
 package roadways.authoring;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static roadways.authoring.RoadMembers.type;
 
 import java.util.BitSet;
@@ -41,6 +43,16 @@ final class RoadRailingsTest {
     assertEquals(
         List.of(1, 2, 3, 4, 7),
         rule.stations(support.size(), support::get, banks).stream().boxed().toList());
+  }
+
+  @Test
+  void aPeerReadsOnlyTheStationsNeededToBoundTheCandidate() {
+    var rule = RoadRailings.rule(type(Map.of("standing_rail_limit", 3L)), start);
+    var support = List.of(1, 0, 0, 0, 2);
+    var banks = new BitSet();
+    assertTrue(rule.railedAt(2, 20, support::get, banks));
+    assertFalse(rule.railedAt(3, 20, List.of(0, 0, 0, 0)::get, banks));
+    assertFalse(rule.railedAt(0, 20, List.of(0)::get, banks));
   }
 
   @Test

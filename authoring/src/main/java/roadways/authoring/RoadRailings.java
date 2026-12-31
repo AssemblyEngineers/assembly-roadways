@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.IntPredicate;
 import java.util.function.IntUnaryOperator;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.StopSubject;
@@ -57,11 +58,10 @@ final class RoadRailings {
       int previous = -1;
       for (int i = 0; i < count; i++) {
         int code = support.applyAsInt(i);
-        if (code == 0 && !banks.get(i)) {
-          continue;
-        }
-        if (code == 3 && !tunnels) {
-          previous = -1;
+        if (!requiresRail(code, banks.get(i))) {
+          if (code == 3) {
+            previous = -1;
+          }
           continue;
         }
         if (previous >= 0 && i - previous - 1 <= limit) {
@@ -73,11 +73,57 @@ final class RoadRailings {
       return railed;
     }
 
-    /// Read the peer's first survey in station order, including stations outside the contact.
-    BitSet peerStations(RoadDeck peer, RoadGround ground) {
+    private boolean requiresRail(int code, boolean bank) {
+      return code == 0 ? bank : code != 3 || tunnels;
+    }
+
+    /// An unsolved successor may extend beyond the capture. Read only the stations that can
+    /// determine a candidate's rail, sharing surveys across both rims and adjacent candidates.
+    IntPredicate peerStations(RoadDeck peer, RoadGround ground) {
       var points = peer.stations();
-      return stations(
-          points.size(), i -> ground.peerSupport(points.get(i)), ground.peerBanks(peer));
+      var banks = ground.peerBanks(peer);
+      var supports = new HashMap<Integer, Integer>();
+      IntUnaryOperator support =
+          i -> supports.computeIfAbsent(i, station -> ground.peerSupport(points.get(station)));
+      return i -> railedAt(i, points.size(), support, banks);
+    }
+
+    /// A standing candidate needs a rail on each side within one shared budget.
+    boolean railedAt(int station, int count, IntUnaryOperator support, BitSet banks) {
+      int code = support.applyAsInt(station);
+      if (requiresRail(code, banks.get(station))) {
+        return true;
+      }
+      if (code != 0 || limit == 0 || station == 0 || station == count - 1) {
+        return false;
+      }
+
+      int left = distance(station, -1, count, limit, support, banks);
+      return left > 0 && distance(station, 1, count, limit - left + 1, support, banks) > 0;
+    }
+
+    /// Stop at the first rail, an open tunnel, the end of the road or the remaining limit.
+    private int distance(
+        int station,
+        int direction,
+        int count,
+        long budget,
+        IntUnaryOperator support,
+        BitSet banks) {
+      for (int i = station + direction; i >= 0 && i < count; i += direction) {
+        int distance = Math.abs(i - station);
+        if (distance > budget) {
+          break;
+        }
+        int code = support.applyAsInt(i);
+        if (requiresRail(code, banks.get(i))) {
+          return distance;
+        }
+        if (code != 0) {
+          break;
+        }
+      }
+      return -1;
     }
   }
 
@@ -175,7 +221,7 @@ final class RoadRailings {
         continue;
       }
       Rim geometry = null;
-      BitSet railed = null;
+      IntPredicate railed = null;
       for (var column : peer.columns()) {
         var at = above(column);
         if (!relevant.contains(at)
@@ -189,9 +235,14 @@ final class RoadRailings {
         }
         if (geometry == null) {
           geometry = new Rim(peer, winners);
+        }
+        if (!geometry.rails(column)) {
+          continue;
+        }
+        if (railed == null) {
           railed = peer.railRule().peerStations(peer, Objects.requireNonNull(ground));
         }
-        if (Objects.requireNonNull(railed).get(column.station()) && geometry.rails(column)) {
+        if (railed.test(column.station())) {
           requireRoom(peer, column);
           coverage.put(at, peer.name());
           rails.add(at);
