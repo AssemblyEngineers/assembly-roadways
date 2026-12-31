@@ -607,6 +607,11 @@ A slanted road can meet rock at the edge of a cliff while its center is still
 over the gap. If the road stops at `clear_over_road` there, cross the cliff on
 a straight section along x or z.
 
+A straight road can also meet a bank at the edge of a lane. When the center
+hangs over low ground, the entire station has no pins for a fitted earthwork.
+Move the line clear of the bank or, before the first solve, grade the site so
+the center stands within the fill limit. Capture the new ground and solve again.
+
 Check the full width and height of the clear space over the deck in the finished
 plan. Across a level trench, a bridge can carry the road while rock blocks both
 approaches. The plan reports AE4361 at the first blocked cell in each lane column.

@@ -919,8 +919,74 @@ final class RoadCheck {
       advice =
           "The slanted road meets high ground at the edge of the bridge. "
               + "Cross the cliff on a straight section along x or z.";
+    } else if (cell == null && !fitted.isEmpty() && surface.equals("lane") && dryGround(state)) {
+      var bank = bankAdvice(top, at);
+      if (bank != null) {
+        advice = bank;
+      }
     }
     stop(at, TYPE, state.block() + " blocks the " + surface + " within clear_over_road. " + advice);
+  }
+
+  /// Explain why the named fit has no pin here. The station's original survey controls support,
+  /// while the obstruction and the height of the bank come from the current capture.
+  private @Nullable String bankAdvice(Position top, Position at) {
+    var base = railBase(top);
+    if (base == null || hanging.getOrDefault(base, 0) != 1) {
+      return null;
+    }
+    var bank = bases.bank().apply(base).orElse(null);
+    if (bank == null) {
+      return null;
+    }
+    long height = bankHeight(base, bank.maxCut());
+    if (height < at.y()) {
+      return null;
+    }
+    long rise = bank.center().y() - bank.ground();
+    return "At "
+        + RoadDeck.Refusal.coordinates(at)
+        + " the bank reaches Y "
+        + height
+        + ", "
+        + (height - base.y())
+        + " blocks above the deck. The center at "
+        + RoadDeck.Refusal.coordinates(bank.center())
+        + " stands "
+        + rise
+        + " blocks above ground at Y "
+        + bank.ground()
+        + ", exceeding max_fill "
+        + bank.maxFill()
+        + ". This station hangs, so the fitted earthwork has no pin here. "
+        + "Move the line clear of the bank or regrade the site to bring the center within "
+        + "the standing limits and solve again.";
+  }
+
+  /// Measure continuous dry ground through the deck. Leave the ordinary stop in place for a
+  /// floating block, a built layer, an incomplete capture or a bank beyond the cut limit.
+  private long bankHeight(Position base, long maxCut) {
+    var column = new ArrayList<Position>();
+    for (long y = base.y(); y <= problem.bounds().max().y(); y++) {
+      var cell = new Position(base.x(), y, base.z());
+      var state = observe(cell);
+      if (state != null && air(state)) {
+        break;
+      }
+      if (state == null
+          || y - base.y() > maxCut
+          || !dryGround(state)
+          || problem.world().hasBlockEntity((int) cell.x(), (int) cell.y(), (int) cell.z())) {
+        return Long.MIN_VALUE;
+      }
+      column.add(cell);
+    }
+    if (column.isEmpty()
+        || !problem.builders(column).isEmpty()
+        || !problem.ownBlocks(column).isEmpty()) {
+      return Long.MIN_VALUE;
+    }
+    return column.getLast().y();
   }
 
   /// Only unclaimed ground above a winning bridge base can indicate a slanted cliff crossing.

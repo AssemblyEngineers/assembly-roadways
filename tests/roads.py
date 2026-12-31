@@ -3819,6 +3819,72 @@ section deck_5 {
         self.stale(names)
         self.settled(names)
 
+    def freeway_bank(self, floor, *, stepped=False, fitted=True, high=81):
+        """Put one rock column at the last drive strip, five blocks from the center."""
+        def surface(x, z):
+            if (x, z) == (32, 45):
+                return high, None
+            if stepped and x == 32 and 40 < z < 45:
+                return min(80, floor + (z - 40) * 2), None
+            return floor, None
+
+        capture = self.capture()
+        capture["chunks"] = [terrain.chunk(*chunk["chunk"], surface) for chunk in capture["chunks"]]
+        for y in range(high - 2, high + 1):
+            put(capture, (32, y, 45), "stone")
+        self.save(capture)
+        self.road([[16, 80, 40], [64, 80, 40]], 13, "std_freeway")
+        (self.site / "settings.ae").write_text("settings roadways { max_cut = 16 }\n")
+        if fitted:
+            (self.site / "grade.ae").write_text(
+                "earthwork grade { areas = [{ box = { min = [5,48,5] max = [90,110,85] } }] "
+                "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
+
+    def test_fitted_bank_explains_the_hanging_center(self):
+        self.freeway_bank(60, high=96)
+        self.assertEqual(
+            self.solve(stop=True),
+            "minecraft:stone blocks the lane within clear_over_road. "
+            "At (32, 81, 45) the bank reaches Y 96, 16 blocks above the deck. "
+            "The center at (32, 80, 40) stands 20 blocks above ground at Y 60, exceeding max_fill 6. "
+            "This station hangs, so the fitted earthwork has no pin here. "
+            "Move the line clear of the bank or regrade the site to bring the center within "
+            "the standing limits and solve again.")
+
+    def check_fitted_bank_at_fill_limit(self, stepped):
+        self.freeway_bank(73, stepped=stepped)
+        message = self.solve(stop=True)
+        self.assertIn("At (32, 81, 45) the bank reaches Y 81", message)
+        self.assertIn("7 blocks above ground at Y 73, exceeding max_fill 6", message)
+        self.freeway_bank(74, stepped=stepped)
+        self.assertIn("ground above the deck at (32, 81, 45)", self.solve())
+        self.stale(["grade"])
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), (32, 81, 45))["block"], "minecraft:air")
+
+    def test_fitted_bank_at_the_fill_limit(self):
+        self.check_fitted_bank_at_fill_limit(False)
+
+    def test_fitted_stepped_bank_at_the_fill_limit(self):
+        self.check_fitted_bank_at_fill_limit(True)
+
+    def test_bank_without_a_fit_keeps_the_ordinary_stop(self):
+        self.freeway_bank(73, fitted=False)
+        self.assertEqual(
+            self.solve(stop=True),
+            "minecraft:stone blocks the lane within clear_over_road. "
+            "Move the obstruction or adjust the line and strips to leave room.")
+
+    def test_fitted_floating_stone_is_not_a_bank(self):
+        self.freeway_bank(73)
+        capture = self.capture()
+        put(capture, (32, 80, 45), "air")
+        self.save(capture)
+        self.assertEqual(
+            self.solve(stop=True),
+            "minecraft:stone blocks the lane within clear_over_road. "
+            "Move the obstruction or adjust the line and strips to leave room.")
+
     def test_a_fitted_grade_clears_the_approach_to_a_bridge(self):
         capture = self.dry_trench(floor=58)
         stone = (25, 66, 40)

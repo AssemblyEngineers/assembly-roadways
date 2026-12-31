@@ -131,8 +131,18 @@ final class RoadGround {
     return deck.ownedColumns().stream().filter(column -> support(column.station()) == 0).toList();
   }
 
+  /// Original center bearing and limits for explaining a blocked lane over low ground.
+  record Bank(Position center, int ground, long maxFill, long maxCut) {}
+
   /// A standing rail still needs a pin. Only actual hanging bases may rely on a carrier.
-  record Bases(Map<Position, Integer> hanging, Set<Position> standingRails) {
+  record Bases(
+      Map<Position, Integer> hanging,
+      Set<Position> standingRails,
+      Function<Position, Optional<Bank>> bank) {
+    Bases(Map<Position, Integer> hanging, Set<Position> standingRails) {
+      this(hanging, standingRails, at -> Optional.empty());
+    }
+
     boolean hasRailBases() {
       return !hanging.isEmpty() || !standingRails.isEmpty();
     }
@@ -156,7 +166,25 @@ final class RoadGround {
         }
       }
     }
-    return new Bases(result, standingRails);
+    return new Bases(result, standingRails, at -> bank(deck, at));
+  }
+
+  /// Look up the station that owns the blocked lane only when a clearance stop needs it.
+  private Optional<Bank> bank(@Nullable RoadDeck deck, Position base) {
+    if (deck == null) {
+      return Optional.empty();
+    }
+    for (var column : deck.ownedColumns()) {
+      if (!column.at().equals(base) || column.strip().use() != RoadDeck.Use.DRIVE) {
+        continue;
+      }
+      var center = deck.stations().get(column.station());
+      var survey = Objects.requireNonNull(stations.get(center));
+      if (support(column.station()) == 1 && survey.height() != Integer.MIN_VALUE) {
+        return Optional.of(new Bank(center, survey.height(), maxFill, maxCut));
+      }
+    }
+    return Optional.empty();
   }
 
   /// A slanted cross section can reach high ground a few stations before the center reaches it.
