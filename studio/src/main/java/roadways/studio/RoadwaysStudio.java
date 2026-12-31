@@ -2,6 +2,7 @@ package roadways.studio;
 
 import java.awt.BorderLayout;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -34,6 +35,7 @@ public final class RoadwaysStudio implements StudioModule {
   private @Nullable InterchangeSelection interchange;
   private Registration question = () -> {};
   private Registration findings = () -> {};
+  private Registration meetingLayer = () -> {};
   private @Nullable Registration draft;
   private Controls.@Nullable ReferenceList interchangeRoads;
   private Controls.@Nullable ReferenceList junctionRoads;
@@ -423,38 +425,38 @@ public final class RoadwaysStudio implements StudioModule {
     return Optional.empty();
   }
 
-  /// Both the shortcut and its question depend on the selected written road and the peer scan.
+  /// Bind each shortcut to the validated meetings of the current selection.
   private Optional<String> meetingReason(RoadContacts.Meeting meeting) {
     return roadReason()
         .or(() ->
-            finish == null
-                    || !finish.name().equals(Objects.requireNonNull(road).name())
-                    || !finish.design().text().equals(Objects.requireNonNull(road).text())
-                ? Optional.of("The written road changed. Check the meeting again.")
-                : Optional.empty())
+            Objects.requireNonNull(road).meetings().contains(meeting)
+                ? Optional.empty()
+                : Optional.of("The written road changed. Check the meeting again."))
         .or(() -> meetingAvailability(meeting));
   }
 
   private Optional<String> meetingAvailability(RoadContacts.Meeting meeting) {
-    if (finish == null || !finish.matches(context().selection().current()))
-      return Optional.of("The selection changed. Reopen the question.");
-    if (readFailed) return roadReason();
     return meeting.interchange() ? interchangeReason() : junctionReason();
   }
 
-  /// Studio can refresh the same selected road while a question closes. The written Finish and its
-  /// design revision, rather than the reloaded Inspector object, bind the proposed meeting.
+  /// A refresh of the same road can replace the Inspector snapshot while a question is open.
   private void addMeeting(RoadContacts.Meeting meeting) {
     if (meetingReason(meeting).isPresent()) return;
-    var selected = finish;
+    var selected = Objects.requireNonNull(road);
     long opened = revision;
     Supplier<Optional<String>> reason =
         () ->
             checkRevision(opened)
-                .or(() ->
-                    selected != finish
-                        ? Optional.of("The selection changed. Reopen the question.")
-                        : meetingAvailability(meeting));
+                .or(() -> {
+                  var elements = context().selection().current().elements();
+                  if (elements.size() != 1
+                      || !selected.name().equals(elements.getFirst().id())
+                      || !elements.getFirst().file().filter(selected.file()::equals).isPresent())
+                    return Optional.of("The selection changed. Reopen the question.");
+                  if (!reading && (road == null || !road.meetings().contains(meeting)))
+                    return Optional.of("The written road changed. Check the meeting again.");
+                  return meetingAvailability(meeting);
+                });
     if (meeting.interchange()) askInterchange(meeting, reason);
     else askJunction(meeting, reason);
   }
@@ -633,6 +635,8 @@ public final class RoadwaysStudio implements StudioModule {
   private void read(Workspace.Selected selection) {
     read.close();
     clearPlan();
+    meetingLayer.close();
+    meetingLayer = () -> {};
     if (profile != null) profile.clear();
     readFailed = false;
     findings.close();
@@ -649,6 +653,7 @@ public final class RoadwaysStudio implements StudioModule {
       routeInspector().showRoute(null, types);
       inspector().showRoad(null, types);
     } else {
+      inspector().checkingMeetings();
       inspector().loadingTypes();
       routeInspector().loadingTypes();
     }
@@ -685,11 +690,28 @@ public final class RoadwaysStudio implements StudioModule {
       inspector().showInterchange(interchange);
     } else if (junction == null) {
       inspector().showRoad(road, types);
+      if (road != null) showMeetings(road);
     } else {
       inspector().showJunction(junction, types);
       findings = context().findings().listen(junction.name(), _ -> inspector().refresh());
     }
     publish();
+  }
+
+  /// A written contact is selectable before the first solve. Capture this selection so an old
+  /// overlay cannot start a question after a new selection or a design edit.
+  private void showMeetings(RoadSelection selected) {
+    if (selected.meetings().isEmpty() || selected.saved() != null) return;
+    var items = new ArrayList<Viewport.Primitive>();
+    for (var meeting : selected.meetings()) {
+      items.add(
+          meeting.pickable(picked -> {
+            if (road == selected) addMeeting(picked);
+          }));
+    }
+    var key = List.of(new Viewport.LegendEntry("Written meetings", "cad-snap"));
+    var overlay = new Viewport.Overlay(items, key, "Written meetings");
+    meetingLayer = context().overlay("road-contact-actions", () -> overlay);
   }
 
   private void closeProfile() {
@@ -771,9 +793,11 @@ public final class RoadwaysStudio implements StudioModule {
     } else if (profile != null && profile.active()) {
       profile.update(stops);
     } else {
-      if (profile == null) profile = new RoadProfile(context());
+      if (profile == null) profile = new RoadProfile(context(), this::addMeeting);
       profile.show(
-          walk == null ? new RoadProfile.Walk(Objects.requireNonNull(road).name()) : walk, stops);
+          walk == null ? new RoadProfile.Walk(Objects.requireNonNull(road).name()) : walk,
+          stops,
+          Objects.requireNonNull(road).meetings());
     }
   }
 
@@ -782,6 +806,7 @@ public final class RoadwaysStudio implements StudioModule {
     if (finish != null) clearFinish();
     read.close();
     clearPlan();
+    meetingLayer.close();
     closeProfile();
     catalog.close();
     findings.close();

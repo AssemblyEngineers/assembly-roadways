@@ -34,6 +34,7 @@ final class RoadInspector extends InspectorRows {
   private int page;
   private @Nullable String notice;
   private RoadContacts.@Nullable Report finished;
+  private boolean checkingMeetings;
 
   RoadInspector(
       StudioContext context,
@@ -57,7 +58,12 @@ final class RoadInspector extends InspectorRows {
     }
     rebaseType(selected, types);
     road = selected;
+    checkingMeetings = false;
     refresh();
+  }
+
+  void checkingMeetings() {
+    checkingMeetings = true;
   }
 
   void showJunction(JunctionSelection selected, RoadTypes types) {
@@ -91,10 +97,13 @@ final class RoadInspector extends InspectorRows {
   void refresh() {
     removeAll();
     setVisible(road != null || junction != null || interchange != null || finished != null);
-    if (finished != null) writtenRoad();
+    if (finished != null) line(finished.message(), "text-primary");
     if (junction != null) showMeeting(junction, Objects.requireNonNull(types));
     if (interchange != null) showTurns(interchange);
     if (road != null) {
+      if (!checkingMeetings) {
+        for (var meeting : road.meetings()) meetingAction(road, meeting);
+      }
       surface(road);
       if (road.detach() != null) {
         line("Ramp · " + road.detach().owner() + " · " + road.detach().turn(), "text-primary");
@@ -110,29 +119,20 @@ final class RoadInspector extends InspectorRows {
     repaint();
   }
 
-  /// Keep the action next to the single identified meeting. A retained button can outlive a
-  /// refresh, so require the same report and selected road when it fires.
-  private void writtenRoad() {
-    var report = Objects.requireNonNull(finished);
-    line(report.message(), "text-primary");
-    var meeting = report.meeting();
-    if (meeting == null) return;
-    var selected = road;
-    var point = meeting.at();
-    String place = point.x() + ", " + point.y() + ", " + point.z();
+  /// A retained button can outlive a refresh. Require the same selected road when it fires.
+  private void meetingAction(RoadSelection selected, RoadContacts.Meeting meeting) {
+    String place = meeting.place();
+    if (selected.meetings().size() > 1 || finished == null)
+      line(String.join(" and ", meeting.roads()), "text-primary");
     line("Meeting point " + place, "text-secondary");
-    String title = meeting.interchange() ? "Add interchange" : "Add junction";
+    String title = meeting.title();
     var control =
         button(
             title,
             () -> {
-              if (report == finished && selected == road && availableForEditing())
-                addMeeting.accept(meeting);
+              if (selected == road && availableForEditing()) addMeeting.accept(meeting);
             });
-    control
-        .getAccessibleContext()
-        .setAccessibleName(
-            title + " for " + String.join(" and ", meeting.roads()) + " at " + place);
+    control.getAccessibleContext().setAccessibleName(meeting.label());
     var reason = meetingReason.apply(meeting);
     control.setEnabled(reason.isEmpty());
     line(reason.orElse("Save open files before reviewing the meeting."), "text-secondary");

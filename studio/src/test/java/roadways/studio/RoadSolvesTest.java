@@ -543,7 +543,7 @@ class RoadSolvesTest {
         fingerprint == null
             ? null
             : new RoadSelection.Saved(0, List.of(), Optional.empty(), fingerprint, null);
-    return new RoadSelection(name, "roads.ae", "", null, null, null, state, saved, null);
+    return new RoadSelection(name, "roads.ae", "", null, null, null, state, saved, null, List.of());
   }
 
   /// A terminal job with no summary can still propose an acceptance decision.

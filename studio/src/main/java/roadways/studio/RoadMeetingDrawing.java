@@ -33,7 +33,7 @@ record RoadMeetingDrawing(
       RoadMeetings evidence,
       RoadDrawing drawing,
       boolean stale,
-      BiConsumer<Integer, Workspace.Point> pick)
+      BiConsumer<Group, Workspace.Point> pick)
       throws InterruptedException {
     var meetings = new ArrayList<Viewport.Primitive>();
     var clearance = new ArrayList<>(drawing.water().primitives());
@@ -66,10 +66,9 @@ record RoadMeetingDrawing(
         note = "Some columns shown by mark only";
       }
 
-      int station = cell.column().station();
       var target = center(cell);
       if (number < MAX_LABELS) chip(parts, target, label, color, number, crossing);
-      var item = new Viewport.Pickable(parts, label, () -> pick.accept(station, target));
+      var item = new Viewport.Pickable(parts, label, () -> pick.accept(group, target));
       if (crossing) clearance.add(item);
       else meetings.add(item);
       markers.add(marker(number++, group, label));
@@ -169,7 +168,7 @@ record RoadMeetingDrawing(
         cell.fits(group.contact()) ? Optional.of(new Jobs.Box(low, high)) : Optional.empty());
   }
 
-  private static Workspace.Point center(Cell cell) {
+  static Workspace.Point center(Cell cell) {
     var at = cell.column();
     return new Workspace.Point(at.x() + 0.5, cell.low() + 0.5, at.z() + 0.5);
   }

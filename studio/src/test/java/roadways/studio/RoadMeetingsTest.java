@@ -12,8 +12,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import javax.swing.SwingUtilities;
+import org.assemblyengine.studio.api.Controls.Coordinate;
 import org.assemblyengine.studio.api.Jobs;
 import org.assemblyengine.studio.api.ProfileSource.MarkerState;
+import org.assemblyengine.studio.api.ProfileSource.Pick;
 import org.assemblyengine.studio.api.Viewport;
 import org.assemblyengine.studio.api.Workspace;
 import org.assemblyengine.studio.testkit.FakeStudioContext;
@@ -312,6 +314,52 @@ class RoadMeetingsTest {
   }
 
   @Test
+  void bothMeetingPicksUseTheirOwnVerifiedPeerAndRejectRetiredGroups() throws Exception {
+    var detail = detail(65, 2);
+    var road = RoadColumns.read("west", detail);
+    var first = road.columns().get(RoadColumns.plan(0, 0));
+    var last = road.columns().get(RoadColumns.plan(1, 0));
+    var groups =
+        List.of(
+            new RoadMeetings.Group(
+                new RoadMeetings.Contact("north", "west", Kind.SHARED, false),
+                List.of(new RoadMeetings.Cell(first, 65, 65, 65, 0)),
+                new RoadMeetings.Cell(first, 65, 65, 65, 0)),
+            new RoadMeetings.Group(
+                new RoadMeetings.Contact("east", "west", Kind.ABOVE, false),
+                List.of(new RoadMeetings.Cell(last, 65, 66, 72, 5)),
+                new RoadMeetings.Cell(last, 65, 66, 72, 5)));
+    var evidence = new RoadMeetings(road, groups, "");
+    var coverage = new RoadCoverage(List.of(), List.of(), List.of(), "");
+    var walk = new RoadProfile.Walk("west", detail, false, coverage, evidence);
+    var join =
+        new RoadContacts.Meeting(List.of("west", "north"), new Coordinate(0, 65, 0), false, 65);
+    var pass =
+        new RoadContacts.Meeting(List.of("west", "east"), new Coordinate(1, 65, 0), true, 72);
+    var actions = List.of(join, pass);
+    SwingUtilities.invokeAndWait(() -> {
+      var context = new FakeStudioContext("dark", Map.of());
+      var picked = new ArrayList<RoadContacts.Meeting>();
+      try (var profile = new RoadProfile(context, picked::add)) {
+        profile.show(walk, List.of(), actions);
+        var overlay =
+            (Viewport.Pickable) context.readOverlay("road-meetings").primitives().getFirst();
+        context.pickOverlayItem("road-meetings", overlay.description());
+        var marker = profile.markers().getLast();
+        profile.picked(new Pick(marker.distance(), Optional.of(marker.id())));
+        assertEquals(List.of(join, pass), picked);
+        assertEquals(1, profile.selectedAt().orElseThrow());
+        profile.clear();
+        overlay.picked().run();
+        profile.picked(new Pick(marker.distance(), Optional.of(marker.id())));
+        assertEquals(List.of(join, pass), picked);
+      } finally {
+        context.close();
+      }
+    });
+  }
+
+  @Test
   void onlyTheAddressedCellAndSolverMovementCanSupplyAConflict() throws Exception {
     var cell = new Jobs.Cell(37, -58, 34);
     var box = new Jobs.Box(cell, cell);
@@ -341,8 +389,8 @@ class RoadMeetingsTest {
 
     SwingUtilities.invokeAndWait(() -> {
       var context = new FakeStudioContext("dark", Map.of());
-      try (var profile = new RoadProfile(context)) {
-        profile.show(new RoadProfile.Walk("west"), conflicts);
+      try (var profile = new RoadProfile(context, _ -> {})) {
+        profile.show(new RoadProfile.Walk("west"), conflicts, List.of());
         var mark = profile.markers().getFirst();
         assertEquals(box, mark.cells().orElseThrow());
         assertTrue(mark.label().endsWith("No saved station"));

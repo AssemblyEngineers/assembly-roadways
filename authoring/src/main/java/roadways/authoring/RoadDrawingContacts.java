@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.assemblyengine.authoring.api.OverlayMark;
+import org.assemblyengine.authoring.api.OverlayStyle;
 import org.assemblyengine.authoring.api.ToolView;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
@@ -191,11 +192,11 @@ final class RoadDrawingContacts {
     throw new IllegalStateException("The road has no center strip.");
   }
 
-  /// Keep the nearest meeting to the last point visible even when the other marks fill the budget.
+  /// Keep the closest clash visible, or the closest meeting when every column clears.
   private static final class Marks {
     private final Position active;
     private final List<OverlayMark> columns = new ArrayList<>();
-    private @Nullable Meeting nearest;
+    private @Nullable Meeting limiting;
     private long distance = Long.MAX_VALUE;
 
     Marks(Position active) {
@@ -205,8 +206,10 @@ final class RoadDrawingContacts {
     void add(Meeting meeting) {
       var mark = meeting.mark();
       long distance = Math.abs(mark.x() - active.x()) + Math.abs(mark.z() - active.z());
-      if (distance < this.distance) {
-        nearest = meeting;
+      boolean warning = mark.style() == OverlayStyle.WARNING;
+      boolean warned = limiting != null && limiting.mark().style() == OverlayStyle.WARNING;
+      if (warning && !warned || warning == warned && distance < this.distance) {
+        limiting = meeting;
         this.distance = distance;
       }
       if (columns.size() < MAX_CONTACTS) {
@@ -215,8 +218,8 @@ final class RoadDrawingContacts {
     }
 
     void appendTo(List<OverlayMark> marks) {
-      if (nearest != null && !columns.contains(nearest.mark())) {
-        columns.set(MAX_CONTACTS - 1, nearest.mark());
+      if (limiting != null && !columns.contains(limiting.mark())) {
+        columns.set(MAX_CONTACTS - 1, limiting.mark());
       }
       marks.addAll(columns);
     }
@@ -248,7 +251,7 @@ final class RoadDrawingContacts {
       return "Check the line before comparing roads.";
     }
     contacts.appendTo(marks);
-    return contacts.nearest == null ? "" : describe(contacts.nearest);
+    return contacts.limiting == null ? "" : describe(contacts.limiting);
   }
 
   private static String describe(Meeting meeting) {

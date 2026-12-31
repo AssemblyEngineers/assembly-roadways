@@ -1761,11 +1761,20 @@ in the Inspector. The new road starts with the lane preset in
 inner corners. The build checks the preset type against `library/roads.ae` and compiles
 the values into the authoring worker.
 
+A point on a captured road takes the deck height there. Enter a height to override it.
+The preview reports the limiting contact, giving a clash priority over a clear column.
 After Finish, check the written heights at the top of Roadways in the Inspector.
 For a single overlap between straight, level decks, it shows the gap and whether
 the decks join, clash or pass over each other. Bends, slopes, possible tapers and
 incomplete designs can leave the result uncertain. Use Undo to take back the drawing.
 The solve checks the finished structures and their clearance.
+
+Select a road and click a written meeting in Top, or use its action in the Inspector
+with Space. A saved meeting in the key or profile can also open the question when it
+matches the current design. The question fills in the roads and point. Choose the
+junction or interchange type, then click Review. An interchange also needs a road type
+for its ramps. Save open files before reviewing, then accept the proposed changes
+separately. A stale or uncertain saved mark can still frame the road.
 
 Open the Inspector for the selected road, then use Type to edit its current type
 or choose another site or library road type. Save all design files before reviewing

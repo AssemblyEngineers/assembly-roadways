@@ -32,7 +32,7 @@ record RoadFinish(String name, Viewport.DesignText design) {
     if (line == null)
       return new RoadContacts.Report("Check the written line. Heights and contacts are uncertain.");
     var contact = RoadContacts.describe(line, types);
-    return new RoadContacts.Report(heights(line) + "\n" + contact.message(), contact.meeting());
+    return new RoadContacts.Report(heights(line) + "\n" + contact.message(), contact.meetings());
   }
 
   /// Keep a long drawing readable in the Inspector. Preserve corner order for short lines.

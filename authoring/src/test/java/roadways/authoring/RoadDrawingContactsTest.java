@@ -1,6 +1,7 @@
 package roadways.authoring;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static roadways.authoring.RoadMembers.element;
@@ -422,7 +423,13 @@ final class RoadDrawingContactsTest {
             List.of(street("west", 64, 3, -12, 12)),
             List.of(surface, PRESET),
             OptionalLong.empty());
-    var state = draw(scratch(binding.view()), 69);
+    var session = scratch(binding.view());
+    var preview = session.preview(new SequenceInput(line(69)), List.of());
+    var text = preview.text().orElseThrow();
+    assertTrue(text.contains("gap 4 blocks. Roads clash."), text);
+    assertFalse(text.contains("pass over"), text);
+    var state = draw(session, 69);
+    assertEquals(preview.overlay(), state.overlay());
     assertMark(state, 0, 0, 64, 69, OverlayStyle.GUIDE);
     assertMark(state, 0, -1, 65, 69, OverlayStyle.WARNING);
   }

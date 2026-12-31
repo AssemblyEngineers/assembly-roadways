@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.event.MouseEvent;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import javax.swing.AbstractButton;
@@ -55,8 +56,8 @@ class MeetingActionHostTest {
 
   @Test
   void addsSignalsFromTheFinishedJoinWithThePointer() throws Exception {
-    try (var window = draw(-61, false)) {
-      open(window, "Add junction", false);
+    try (var window = writtenCrossing(-61)) {
+      pickMeeting(window);
       SwingUtilities.invokeAndWait(() -> {
         assertRoads(window);
         assertEquals("7", field(window, "Meeting point X"));
@@ -65,7 +66,8 @@ class MeetingActionHostTest {
         assertFalse(Buttons.acts(window.question.primaryButton()));
         var signals =
             find(window.question, AbstractButton.class, b -> "std_signals".equals(b.getText()));
-        RoadWindow.clickAt(signals, signals.getWidth() / 2, signals.getHeight() / 2);
+        RoadWindow.key(signals, "pressed SPACE");
+        RoadWindow.key(signals, "released SPACE");
         assertTrue(signals.isSelected());
       });
       reviewAndUndo(window, Path.of("junction_1.ae"), "type = std_signals", -61);
@@ -74,7 +76,7 @@ class MeetingActionHostTest {
 
   @Test
   void addsAnInterchangeFromTheFinishedPassWithTheKeyboard() throws Exception {
-    try (var window = draw(-53, true)) {
+    try (var window = writtenCrossing(-53)) {
       open(window, "Add interchange", true);
       SwingUtilities.invokeAndWait(() -> {
         assertRoads(window);
@@ -91,11 +93,40 @@ class MeetingActionHostTest {
                 menu -> "Ramp type".equals(menu.getAccessibleContext().getAccessibleName()));
         assertEquals(-1, gallery.getSelectedIndex());
         assertEquals(-1, ramps.getSelectedIndex());
-        gallery.setSelectedIndex(0);
+        RoadWindow.key(gallery, "pressed HOME");
         assertFalse(Buttons.acts(window.question.primaryButton()));
         ramps.setSelectedItem("std_ramp");
       });
       reviewAndUndo(window, ROADS, "type = std_diamond", -61);
+    }
+  }
+
+  /// Open an existing design without a Finish event or a pending save.
+  private RoadWindow writtenCrossing(int height) throws Exception {
+    var site = temporary.resolve("site");
+    RoadWindow.install(site, false);
+    Files.writeString(
+        site.resolve(ROADS),
+        "road road_1 { line = [[2, -61, 7], [13, -61, 7]] width = 7 type = std_lane }\n");
+    Files.writeString(
+        site.resolve("west.ae"),
+        "road west { line = [[7, %d, 1], [7, %d, 13]] width = 3 type = std_lane }\n"
+            .formatted(height, height));
+    var window = new RoadWindow(temporary, Theme.DARK, true);
+    try {
+      window.await(() -> window.model.lsp().designCurrent(), "current design", 20);
+      SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("road_1"));
+      window.choose("Inspector", "view.inspector");
+      window.await(
+          () ->
+              window.view.unavailableReason(action("solve")) == null
+                  && LayerChecks.snapshots(window).containsKey("roadways/road-contact-actions"),
+          "selected existing road",
+          20);
+      return window;
+    } catch (Exception | Error failure) {
+      window.close();
+      throw failure;
     }
   }
 
@@ -138,11 +169,55 @@ class MeetingActionHostTest {
     }
   }
 
+  /// The first click is on a painted meeting. The keyboard chooses the type and the second click
+  /// opens the proposed edit for review.
+  private static void pickMeeting(RoadWindow window) throws Exception {
+    window.choose("Top", "scene.mode-plan");
+    var pane = window.view.view3dPane();
+    var slice = pane.sliceView();
+    SwingUtilities.invokeAndWait(() -> slice.setLayerY(-61));
+    window.await(
+        () ->
+            window.view.unavailableReason(action("solve")) == null
+                && window.view.unavailableReason(action("junction")) == null
+                && find(
+                        window.view,
+                        AbstractButton.class,
+                        button -> "Add junction".equals(button.getText()) && button.isEnabled())
+                    != null,
+        "ready to review this meeting",
+        20);
+    window.await(
+        () -> {
+          RoadWindow.layout(window.view);
+          RoadProfileScreenshotTest.paint(slice);
+          if (!LayerChecks.snapshots(window).containsKey("roadways/road-contact-actions")
+              || pane.overlayPickUnavailableReason() != null) return false;
+          var pixel = slice.placementPixel(12, -61, 12);
+          int x = (int) pixel[0];
+          int y = (int) pixel[1];
+          assertTrue(slice.drawingBounds().contains(x, y), "The meeting must fit in Top");
+          slice.dispatchEvent(new MouseEvent(slice, MouseEvent.MOUSE_MOVED, 1, 0, x, y, 0, false));
+          String tooltip = slice.getToolTipText();
+          if (tooltip == null || !tooltip.contains("Add junction for road_1 and west"))
+            return false;
+          RoadWindow.clickAt(slice, x, y);
+          return true;
+        },
+        "the painted meeting label and its pointer target",
+        20);
+    question(window);
+  }
+
   private static void open(RoadWindow window, String title, boolean keyboard) throws Exception {
     window.await(
         () ->
-            find(window.view, AbstractButton.class, b -> title.equals(b.getText()) && b.isEnabled())
-                != null,
+            window.view.unavailableReason(action("solve")) == null
+                && find(
+                        window.view,
+                        AbstractButton.class,
+                        b -> title.equals(b.getText()) && b.isEnabled())
+                    != null,
         title,
         20);
     SwingUtilities.invokeAndWait(() -> {
@@ -155,6 +230,10 @@ class MeetingActionHostTest {
         RoadWindow.clickAt(button, button.getWidth() / 2, button.getHeight() / 2);
       }
     });
+    question(window);
+  }
+
+  private static void question(RoadWindow window) throws Exception {
     window.await(() -> window.question != null && !window.question.dismissed(), "meeting question");
     SwingUtilities.invokeAndWait(() -> {
       window.question.setSize(window.question.getPreferredSize());
@@ -187,7 +266,10 @@ class MeetingActionHostTest {
         () -> Buttons.acts(window.question.primaryButton()),
         "review ready: " + edt(() -> window.question.primaryButton().getToolTipText()),
         10);
-    SwingUtilities.invokeAndWait(() -> window.question.primaryButton().doClick(0));
+    SwingUtilities.invokeAndWait(() -> {
+      var button = window.question.primaryButton();
+      RoadWindow.clickAt(button, button.getWidth() / 2, button.getHeight() / 2);
+    });
     window.await(() -> window.question.dismissed(), "closed meeting question");
     window.await(
         () -> window.view.unavailableReason("proposal.accept") == null, "meeting review", 10);

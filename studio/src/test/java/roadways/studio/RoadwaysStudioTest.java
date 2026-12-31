@@ -329,6 +329,46 @@ class RoadwaysStudioTest {
   }
 
   @Test
+  void picksTwoIndependentMeetingsOnAnExistingRoadAndRetiresTheOldPick() throws Exception {
+    String patterns = Files.readString(Path.of("../library/interchanges.ae"));
+    onUi(() -> {
+      context.setDesignBuffer(
+          "roads.ae", "road lane { line = [[0, 64, -8], [0, 64, 8]] width = 3 type = market }");
+      context.setDesignBuffer(
+          "local.ae",
+          WEST
+              + "road east { line = [[-8, 72, -3], [8, 72, -3]] width = 3 type = market }\n"
+              + "road hill { line = [[16, 64, 0], [24, 65, 0]] width = 3 type = market }\n"
+              + "junction_type plaza { corner = 3 parts = [{ part = lantern back = 3 }] }\n"
+              + patterns);
+    });
+    select(Workspace.SolveState.ABSENT);
+    onUi(() -> {
+      String overlay = "road-contact-actions";
+      var items = context.readOverlay(overlay).primitives();
+      assertEquals(2, items.size());
+      var first = (Viewport.Pickable) items.getFirst();
+      context.pickOverlayItem(overlay, "Add junction for lane and west at 0, 64, 3");
+      var question = context.openQuestion().orElseThrow();
+      assertEquals("Junction", question.title());
+      assertEquals("3", meetingControl(question, JTextField.class, "Meeting point Z").getText());
+      context.cancelQuestion();
+      context.pickOverlayItem(overlay, "Add interchange for lane and east at 0, 64, -3");
+      question = context.openQuestion().orElseThrow();
+      assertEquals("Interchange", question.title());
+      assertEquals(
+          "0, 64, -3", meetingControl(question, JTextField.class, "Crossing x, y, z").getText());
+      context.cancelQuestion();
+      context.setDesignBuffer("local.ae", WEST.replace("64", "67"));
+      first.picked().run();
+      assertTrue(context.openQuestion().isEmpty());
+      assertFalse(context.overlayIds().contains(overlay));
+    });
+    settle();
+    onUi(() -> assertFalse(hasMeetingAction()));
+  }
+
+  @Test
   void seedsAnInterchangeAtTheSharedColumnWhenTheCenterlinesMiss() throws Exception {
     finishMeeting(72);
     onUi(() -> draw("road lane { line = [[0, 72, 8], [0, 72, 4]] width = 1 type = path }"));
@@ -651,7 +691,8 @@ class RoadwaysStudioTest {
                 null,
                 Workspace.SolveState.ABSENT,
                 null,
-                null);
+                null,
+                List.of());
         var editor = new TypeEditor(context, road, types, () -> {});
         var name = descendants(editor, JTextField.class).getFirst();
         assertEquals("market_copy_4", name.getText());
@@ -1117,7 +1158,8 @@ class RoadwaysStudioTest {
               null,
               Workspace.SolveState.ABSENT,
               null,
-              null);
+              null,
+              List.of());
       var editor = new TypeEditor(context, road, new RoadTypes(), () -> {});
       var fields = descendants(editor, JTextArea.class);
       assertFalse(fields.getFirst().isEditable());

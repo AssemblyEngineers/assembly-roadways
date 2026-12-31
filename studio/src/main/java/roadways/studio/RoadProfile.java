@@ -1,11 +1,14 @@
 package roadways.studio;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import org.assemblyengine.studio.api.ProfileSource;
 import org.assemblyengine.studio.api.Registration;
 import org.assemblyengine.studio.api.StudioContext;
@@ -26,6 +29,8 @@ final class RoadProfile implements ProfileSource, Registration {
     private final @Nullable RoadColumns columns;
     private final RoadMeetingDrawing meetings;
     private final List<Marker> markers;
+    private final Map<String, RoadMeetings.Group> groups = new HashMap<>();
+    private final boolean stale;
     private @Nullable RoadProfile owner;
 
     Walk(
@@ -33,12 +38,16 @@ final class RoadProfile implements ProfileSource, Registration {
         throws InterruptedException {
       this.name = name;
       this.detail = detail;
+      this.stale = stale;
       drawing = RoadDrawing.prepare(detail, coverage, stale, this::select);
       columns = evidence.road();
       meetings = RoadMeetingDrawing.prepare(evidence, drawing, stale, this::select);
       // Studio may deliver a choice from a marker list opened before a refresh. Even a new
       // walk with the same corner index and distance must reject the old choice.
       String id = WALK_IDS.incrementAndGet() + "-";
+      for (int i = 0; i < evidence.groups().size(); i++) {
+        groups.put(id + "meeting-" + i, evidence.groups().get(i));
+      }
       markers =
           meetings.markers().stream()
               .map(mark ->
@@ -57,6 +66,7 @@ final class RoadProfile implements ProfileSource, Registration {
     Walk(String name) {
       this.name = name;
       detail = null;
+      stale = false;
       drawing = null;
       columns = null;
       meetings =
@@ -73,13 +83,15 @@ final class RoadProfile implements ProfileSource, Registration {
       if (owner != null) owner.select(index);
     }
 
-    private void select(int station, Workspace.Point target) {
-      if (owner != null) owner.frame(station, target);
+    private void select(RoadMeetings.Group group, Workspace.Point target) {
+      if (owner != null) owner.pickMeeting(group, target);
     }
   }
 
   private final StudioContext context;
   private final Registration profile;
+  private final Consumer<RoadContacts.Meeting> addMeeting;
+  private List<RoadContacts.Meeting> actions = List.of();
   private Registration center = () -> {};
   private Registration hanging = () -> {};
   private Registration water = () -> {};
@@ -91,14 +103,16 @@ final class RoadProfile implements ProfileSource, Registration {
   private List<Marker> markers = List.of();
   private List<Line> lines = List.of();
 
-  RoadProfile(StudioContext context) {
+  RoadProfile(StudioContext context, Consumer<RoadContacts.Meeting> addMeeting) {
+    this.addMeeting = addMeeting;
     this.context = context;
     profile = context.profile("road-section", this);
   }
 
   /// The supplier is read on invalidation. Replace the layers with the same IDs so Studio remembers
   /// the switches. Publish the new chart only once its walks and picks agree.
-  void show(Walk next, List<RoadConflict> stops) {
+  void show(Walk next, List<RoadConflict> stops, List<RoadContacts.Meeting> actions) {
+    this.actions = actions;
     walk = next;
     next.owner = this;
     if (next.drawing != null) {
@@ -150,6 +164,7 @@ final class RoadProfile implements ProfileSource, Registration {
     if (walk == null) return;
     walk.owner = null;
     walk = null;
+    actions = List.of();
     conflicts = null;
     markers = List.of();
     lines = List.of();
@@ -216,6 +231,11 @@ final class RoadProfile implements ProfileSource, Registration {
   }
 
   private void pickMark(Marker marker) {
+    var group = Objects.requireNonNull(walk).groups.get(marker.id());
+    if (group != null) {
+      pickMeeting(group, RoadMeetingDrawing.center(group.mark()));
+      return;
+    }
     int station = (int) Math.round(marker.distance());
     if (marker.cells().isEmpty()) {
       select(station);
@@ -227,6 +247,25 @@ final class RoadProfile implements ProfileSource, Registration {
     if (marker.id().contains("-conflict-"))
       station = RoadConflict.station(Objects.requireNonNull(walk).columns, cell);
     frame(station, target);
+  }
+
+  /// A saved group is only a pick target. Offer an edit when its partner, kind and location match
+  /// the current written design. A stale or uncertain group can still frame its cells.
+  private void pickMeeting(RoadMeetings.Group group, Workspace.Point target) {
+    frame(group.mark().column().station(), target);
+    var current = walk;
+    var contact = group.contact();
+    if (current == null
+        || current.stale
+        || contact.shortfall()
+        || contact.kind() == RoadMeetings.Kind.UNKNOWN
+        || !group.mark().fits(contact)) return;
+    for (var meeting : actions) {
+      if (meeting.matches(group)) {
+        addMeeting.accept(meeting);
+        return;
+      }
+    }
   }
 
   /// The chart and the saved corner labels both use the exact accepted cell, including at a rounded

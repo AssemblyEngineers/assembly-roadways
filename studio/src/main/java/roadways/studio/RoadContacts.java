@@ -5,7 +5,10 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 import org.assemblyengine.studio.api.Controls.Coordinate;
+import org.assemblyengine.studio.api.Viewport;
+import org.assemblyengine.studio.api.Workspace;
 import org.jspecify.annotations.Nullable;
 
 /// Check where written, level, axis-aligned decks share or touch columns. Work in runs of columns
@@ -18,42 +21,113 @@ final class RoadContacts {
   private RoadContacts() {}
 
   /// A shortcut is tied to this exact pair and the point established by the written design.
-  record Meeting(List<String> roads, Coordinate at, boolean interchange) {}
+  record Meeting(List<String> roads, Coordinate at, boolean interchange, long upper) {
+    String title() {
+      return interchange ? "Add interchange" : "Add junction";
+    }
 
-  record Report(String message, @Nullable Meeting meeting) {
-    Report(String message) {
-      this(message, null);
+    String place() {
+      return at.x() + ", " + at.y() + ", " + at.z();
+    }
+
+    String label() {
+      return title() + " for " + String.join(" and ", roads) + " at " + place();
+    }
+
+    Viewport.Pickable pickable(Consumer<Meeting> pick) {
+      var corner = new Workspace.Point(at.x(), at.y(), at.z());
+      var end = new Workspace.Point(at.x() + 1, at.y() + 1, at.z() + 1);
+      var cell =
+          new Viewport.Outline(
+              corner, end, "cad-snap", "stroke-selection", Viewport.LineStyle.SOLID);
+      var center = new Workspace.Point(at.x() + 0.5, at.y() + 0.5, at.z() + 0.5);
+      // Studio's native road outlines and handles receive pointer gestures first. Keep the
+      // actionable chip beyond both arms of the crossing.
+      var anchor = new Workspace.Point(center.x() + 5, center.y(), center.z() + 5);
+      var leader = new Viewport.Line(center, anchor, "cad-snap", "stroke-selection");
+      var label =
+          new Viewport.Label(anchor, title() + " · " + roads.getLast(), "cad-snap", "ui-caption");
+      return new Viewport.Pickable(List.of(cell, leader, label), label(), () -> pick.accept(this));
+    }
+
+    /// A saved measurement must agree with the written contact, including both deck levels.
+    boolean matches(RoadMeetings.Group group) {
+      var contact = group.contact();
+      if (!roads.getLast().equals(contact.peer())
+          || interchange != (contact.kind() != RoadMeetings.Kind.SHARED)) return false;
+      return group.cells().stream()
+          .anyMatch(cell ->
+              cell.column().x() == at.x()
+                  && cell.column().z() == at.z()
+                  && cell.high() == upper
+                  && (interchange ? cell.low() >= at.y() : cell.low() == at.y()));
     }
   }
 
-  /// Report only a single, proven deck overlap. A bend, slant, grade or another participant can
-  /// change which columns meet and which surface wins.
+  record Report(String message, List<Meeting> meetings) {
+    Report(String message) {
+      this(message, List.of());
+    }
+
+    Report(String message, Meeting meeting) {
+      this(message, List.of(meeting));
+    }
+  }
+
+  /// A selected road can have several distinct meetings. Keep the same conservative checks at each
+  /// one, including the possible footprint of a sloping or bent third road.
   static Report describe(RoadLine line, RoadTypes types) throws InterruptedException {
     var uncertain = new Report("Road contact uncertain. Check the design and solve.");
     if (!types.completeRoads()) return uncertain;
-    var peers = types.roadNames().stream().filter(name -> !name.equals(line.name())).toList();
-    if (peers.isEmpty()) return new Report("No other active roads.");
     var own = straight(line);
     if (own == null) return uncertain;
-    Deck other = null;
     var runs = new ArrayList<Deck>();
-    runs.add(own);
-    for (String name : peers) {
-      var peer = straight(types.line(name));
-      if (peer == null) return uncertain;
-      runs.add(peer);
-      if (own.x.gap(peer.x) + own.z.gap(peer.z) > 1) continue;
-      if (other != null) return uncertain;
-      other = peer;
+    var peers = new ArrayList<Deck>();
+    if (!collect(own, types, runs, peers)) return uncertain;
+    if (runs.isEmpty()) return new Report("No other active roads.");
+    if (runs.stream().anyMatch(own::mayTaperInto)) return uncertain;
+    var contacts = peers.stream().filter(own::near).toList();
+    if (contacts.isEmpty()) return new Report("No road contact.");
+    if ((long) contacts.size() * runs.size() > MAX_PAIRS) return uncertain;
+
+    var meetings = new ArrayList<Meeting>();
+    var only = uncertain;
+    for (var other : contacts) {
+      if (Thread.interrupted()) throw new InterruptedException();
+      if (!separate(own, other, runs)) continue;
+      only =
+          own.x.gap(other.x) + own.z.gap(other.z) == 0
+              ? overlap(own, other, types)
+              : new Report("Next to " + other.name + ". Join uncertain.");
+      meetings.addAll(only.meetings());
     }
-    if (other == null) return new Report("No road contact.");
-    for (var run : runs) {
-      if (own.mayTaperInto(run) || other.mayTaperInto(run)) return uncertain;
+    if (contacts.size() == 1) return only;
+    if (meetings.isEmpty()) return uncertain;
+    return new Report("Several road contacts. Choose a meeting below.", List.copyOf(meetings));
+  }
+
+  /// An unrelated slope cannot change this road's meetings. A slope approaching the selected band
+  /// has no exact footprint here, so its contacts remain uncertain.
+  private static boolean collect(Deck own, RoadTypes types, List<Deck> runs, List<Deck> peers)
+      throws InterruptedException {
+    for (String name : types.roadNames()) {
+      if (name.equals(own.name)) continue;
+      var peer = types.line(name);
+      if (peer == null || peer.width() == 0 || peer.rounded()) return false;
+      var bands = decks(List.of(peer));
+      runs.addAll(bands);
+      if (bands.size() == 1 && bands.getFirst().exact) peers.add(bands.getFirst());
+      else if (bands.stream().anyMatch(own::near)) return false;
     }
-    if (own.x.gap(other.x) + own.z.gap(other.z) != 0) {
-      return new Report("Next to " + other.name + ". Join uncertain.");
-    }
-    return overlap(own, other, types);
+    return true;
+  }
+
+  /// A third road at this patch can change its owner or turn two contacts into one junction.
+  private static boolean separate(Deck own, Deck other, List<Deck> runs) {
+    if (runs.stream().anyMatch(other::mayTaperInto) || other.mayTaperInto(own)) return false;
+    if (own.x.gap(other.x) + own.z.gap(other.z) != 0) return true;
+    var patch = new Area(own.x.contact(other.x), own.z.contact(other.z));
+    return runs.stream().noneMatch(run -> run != other && patch.touches(new Area(run.x, run.z)));
   }
 
   /// Only exact level runs give the full rectangle, including its terminal columns.
@@ -101,7 +175,8 @@ final class RoadContacts {
     var lower = below ? own : other;
     var upper = below ? other : own;
     var at = lower.contact(upper).project();
-    return new Report(message, new Meeting(List.of(own.name, other.name), at, true));
+    return new Report(
+        message, new Meeting(List.of(own.name, other.name), at, true, upper.height.low));
   }
 
   /// A plain road can step by a block. A junction needs both roads at the same height.
@@ -113,7 +188,9 @@ final class RoadContacts {
     }
     var at = RoadLine.crossing(List.of(types.line(own.name), types.line(other.name)));
     if (at.isEmpty()) return new Report(message);
-    return new Report(message, new Meeting(List.of(own.name, other.name), at.orElseThrow(), false));
+    return new Report(
+        message,
+        new Meeting(List.of(own.name, other.name), at.orElseThrow(), false, own.height.low));
   }
 
   /// Missing, ambiguous or unfit strips cannot establish a surface. A path that follows a plan may
@@ -329,6 +406,10 @@ final class RoadContacts {
           horizontal,
           Run.between(a.x(), b.x(), exact && horizontal ? 0 : half),
           Run.between(a.z(), b.z(), exact && !horizontal ? 0 : half));
+    }
+
+    boolean near(Deck other) {
+      return x.gap(other.x) + z.gap(other.z) <= 1;
     }
 
     boolean couldTouch(Deck other) {

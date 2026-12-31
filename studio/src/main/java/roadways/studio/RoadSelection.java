@@ -25,7 +25,8 @@ record RoadSelection(
     Surface surface,
     @Nullable SolveState state,
     @Nullable Saved saved,
-    @Nullable RampDetach detach)
+    @Nullable RampDetach detach,
+    List<RoadContacts.Meeting> meetings)
     implements TypeTarget {
   @Override
   public String kind() {
@@ -93,8 +94,17 @@ record RoadSelection(
           state = SolveState.INVALID;
         }
         var detach = RampDetach.forRoad(files, types, file, text, block, fields);
+        var source = types.writtenRoad(element.id());
+        var line = types.line(element.id());
+        var meetings =
+            source != null
+                    && line != null
+                    && source.file().equals(file)
+                    && source.text().equals(text)
+                ? RoadContacts.describe(line, types).meetings()
+                : List.<RoadContacts.Meeting>of();
         return new RoadSelection(
-            element.id(), file, text, reference, type, surface, state, saved, detach);
+            element.id(), file, text, reference, type, surface, state, saved, detach, meetings);
       }
     }
     return null;
