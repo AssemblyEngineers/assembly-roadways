@@ -13,6 +13,8 @@ final class RouteChange {
     var after = current.corners();
     var oldRadii = previous.radii();
     var newRadii = current.radii();
+    int firstChanged = -1;
+    int lastChanged = -1;
     int anchor = -1;
     int start = -1;
     int from = -1;
@@ -25,16 +27,24 @@ final class RouteChange {
       if (anchor >= 0
           && (!before.subList(start, end + 1).equals(after.subList(from, to + 1))
               || !oldRadii.subList(start, end - 1).equals(newRadii.subList(from, to - 1)))) {
-        return (i == anchor + 1 ? " The leg between points " : " The stretch between points ")
-            + (anchor + 1)
-            + " and "
-            + (i + 1)
-            + " changed because the search fits and prices the whole line together.";
+        if (firstChanged < 0) {
+          firstChanged = anchor;
+        }
+        lastChanged = i;
       }
       anchor = i;
       start = end;
       from = to;
     }
-    return "";
+    if (firstChanged < 0) {
+      return "";
+    }
+    return (lastChanged == firstChanged + 1
+            ? " The leg between points "
+            : " The stretch between points ")
+        + (firstChanged + 1)
+        + " and "
+        + (lastChanged + 1)
+        + " changed because the search fits and prices the whole line together.";
   }
 }

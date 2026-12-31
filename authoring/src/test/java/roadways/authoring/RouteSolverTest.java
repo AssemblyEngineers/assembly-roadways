@@ -682,6 +682,35 @@ class RouteSolverTest {
   }
 
   @Test
+  void movingTheSecondPointAlsoReportsARefitAtTheFarEnd() {
+    var points =
+        List.of(
+            new Position(0, 65, 0),
+            new Position(32, 65, 0),
+            new Position(64, 65, 0),
+            new Position(224, 65, 0));
+    var type = new Name("custom");
+    var previous =
+        new RoadPlan.Line(
+            RoadPlan.MAIN,
+            13,
+            type,
+            List.of(
+                points.getFirst(),
+                new Position(32, 66, 0),
+                points.get(2),
+                new Position(128, 65, 0),
+                new Position(144, 65, 16),
+                new Position(208, 65, 16),
+                points.getLast()),
+            List.of(0L, 0L, 8L, 8L, 8L));
+    var current = new RoadPlan.Line(RoadPlan.MAIN, 13, type, points, List.of(0L, 0L));
+
+    var explanation = RouteChange.describe(points, previous, current);
+    assertTrue(explanation.contains("stretch between points 1 and 4 changed because"), explanation);
+  }
+
+  @Test
   void aNewSearchKeepsThePreviousProposalEvenWhenTheTypeChanges() throws Exception {
     String bytes = Files.readString(Path.of("../docs/fixtures/v1/route.plan.hex"));
     site.members.put(
