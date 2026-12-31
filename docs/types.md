@@ -202,7 +202,8 @@ A ramp can see the freeway bridge's design before it can read its supports. The
 first review can offer a change to the ramp alone, such as `bridges = [freeway_bridge_0]`.
 Accept it, solve the named bridge and solve the ramp again. The ramp now checks
 the finished supports before proposing a span with `beside = [freeway_bridge_0]`.
-The list on the road adds a solve prerequisite. Keep only bridges you want to read.
+The road can solve before a listed bridge is current. It needs the bridge's current
+solution to check supports. Keep only bridges you want to read.
 Remove a reference yourself before deleting its bridge.
 
 If the earlier bridge depends on the ramp, including through another bridge, the
