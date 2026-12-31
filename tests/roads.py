@@ -2324,6 +2324,90 @@ road_type overlay {
                   radius=[16], name="ramp", extra=extra)
         self.road([[62, 65, 12], [62, 65, below_end]], name="below")
 
+    def test_freeway_ramp_viaduct(self):
+        self.freeway_ramp_viaduct()
+        self.stale(["below", "freeway", "ramp"])
+        names = ("freeway", "ramp")
+        saved = defaultdict(list)
+        bases = {}
+        for name in names:
+            detail, formation, *_ = self.payloads(name)
+            self.assertFalse(pins(formation))
+            for place, row in columns(detail):
+                saved[place].append(row)
+            cells, claims = handover(detail)
+            bases[name] = {at for at, (action, _, _) in cells.items() if action == 0 and at[1] == 80}
+            self.assertTrue(bases[name] <= claims.keys())
+
+        # Drive wins over shoulder. The freeway wins ties on both strips.
+        rank = {"freeway": 4, "ramp": 3}
+        expected = {name: set() for name in names}
+        for (x, z), rows in saved.items():
+            owner = min(rows, key=lambda row: (row[2], -rank[row[0]]))[0]
+            self.assertEqual({row[3] for row in rows}, {owner}, (x, z))
+            expected[owner].add((x, 80, z))
+        self.assertEqual(bases, expected)
+        self.assertEqual({z for x, _, z in bases["freeway"] if x == 20}, set(range(34, 46)))
+        self.assertEqual({z for x, _, z in bases["ramp"] if x == 20}, set(range(46, 50)))
+
+        # The installed worker checks the actual lowered spans before accepting a road.
+        # Without carriers the plan reports each entire hanging stretch separately.
+        event = run(self.ae, self.site, "plan", *self.inputs)[-1]
+        spans = [f for f in event["findings"] if f["code"] == "AE4173"]
+        self.assertEqual([f["name"] for f in spans], list(names))
+        for finding, last in zip(spans, (72, 88)):
+            name = finding["name"]
+            self.assertTrue(finding["message"].endswith(f"stations 0 to {last}"))
+            self.assertEqual(len(finding["cells"]) + finding.get("cells_omitted", 0), len(bases[name]))
+            self.assertTrue({tuple(at) for at in finding["cells"]} <= bases[name])
+
+        rails = self.rails_on(names)
+        self.assertTrue({(x, 81, 34) for x in range(12, 85)} <= rails)
+        self.assertTrue({(x, 81, 49) for x in range(12, 32)} <= rails)
+        self.assertTrue({(x, 81, 46) for x in range(42, 85)} <= rails)
+        self.assertIn((42, 81, 48), rails)
+        # Every shoulder on the separated ramp, including the far side of the bend, is guarded.
+        for (x, z), rows in saved.items():
+            if (x >= 42 or z >= 49) and rows[0][2] == 1:
+                self.assertIn((x, 81, z), rails)
+        # A diagonal rail can sit one cell behind an exposed face to join its neighbors.
+        for x, _, z in rails:
+            self.assertEqual(len(saved[x, z]), 1, (x, z))
+            self.assertEqual(saved[x, z][0][2], 1, (x, z))
+            self.assertTrue(any((x + dx, z + dz) not in saved
+                                for dx in (-1, 0, 1) for dz in (-1, 0, 1)), (x, z))
+        for x in range(12, 42):
+            self.assertFalse({(x, 81, z) for z in range(43, 48)} & rails)
+
+    def test_freeway_ramp_bridge_crossings(self):
+        self.freeway_ramp_viaduct("bridge_type = std_piers")
+        self.solve("below")
+        message = self.solve("ramp")
+        self.assertIn("Write the adjoining bridge on freeway first", message)
+        self.assertNotIn("Proposes bridge", message)
+        main = self.accept_bridge(self.bridge_offer("freeway"), "freeway")
+        self.assertNotIn("beside", main)
+        self.assertIn("crosses = [below]", main)
+        self.accept_bridge(self.bridge_offer("ramp"), "ramp")
+        pending = ("below", "freeway", "freeway_bridge_0", "ramp", "ramp_bridge_0")
+        reports = self.stale(list(pending[:-1]), pending)
+        self.assertIn("Proposes bridge ramp_bridge_0 at stations 0 to 88", reports["ramp"])
+        ramp = (self.site / "ramp.ae").read_text()
+        self.assertIn("beside = [freeway_bridge_0]", ramp)
+        self.assertNotIn("crosses", ramp)
+        self.assertEqual((self.site / "freeway.ae").read_text(), main)
+        self.stale(list(pending))
+        self.stale([])
+        self.check_built_viaduct(["freeway", "ramp"], below=["below"])
+
+    def test_ramp_crosses_the_freeway_only_when_above_it(self):
+        self.road([[12, 70, 40], [84, 70, 40]], 13, "std_freeway", name="freeway")
+        self.road([[40, 82, 12], [40, 82, 78]], 7, "std_ramp", name="ramp",
+                  extra="bridge_type = std_piers")
+        ramp = self.accept_bridge(self.bridge_offer("ramp"), "ramp")
+        self.assertIn("crosses = [freeway]", ramp)
+        self.assertNotIn("beside", ramp)
+
     def test_unreadable_neighbor_leaves_the_road_and_allows_a_handwritten_bridge(self):
         self.check_handwritten_ramp(52, "beside = [freeway_bridge_0]")
 
@@ -2480,16 +2564,28 @@ road_type overlay {
         self.stale(list(pending))
         self.stale([])
         self.assertIn("beside = [freeway_bridge_0]", (self.site / "ramp.ae").read_text())
-        self.check_built_viaduct(["freeway", "ramp"])
+        rails = self.check_built_viaduct(["freeway", "ramp"])
+        for name in ("freeway", "ramp"):
+            self.assertNotIn("crosses", (self.site / (name + ".ae")).read_text())
+        # The common shoulder opens along the lead. Both inner rails resume at the split.
+        for x in range(10, 30):
+            self.assertEqual({z for a, _, z in rails if a == x}, {14, 29})
+        self.assertTrue({(40, 81, 27), (40, 81, 29), (48, 81, 29), (48, 81, 37)} <= rails)
 
     def test_two_close_ramps_on_a_viaduct(self):
-        self.road([[12, 80, 40], [84, 80, 40]], 13, "std_freeway",
+        lines = {
+            "freeway": [[12, 80, 40], [84, 80, 40]],
+            "ramp": [[12, 80, 46], [32, 80, 46], [76, 80, 70]],
+            "outer": [[12, 80, 51], [32, 80, 51], [70, 80, 82]],
+        }
+        self.road(lines["freeway"], 13, "std_freeway",
                   name="freeway", extra="bridge_type = std_piers")
-        self.road([[12, 80, 46], [32, 80, 46], [76, 80, 70]], 7, "std_ramp",
+        self.road(lines["ramp"], 7, "std_ramp",
                   radius=[16], name="ramp", extra="bridge_type = std_piers")
-        self.road([[12, 80, 51], [32, 80, 51], [70, 80, 82]], 7, "std_ramp",
+        self.road(lines["outer"], 7, "std_ramp",
                   radius=[16], name="outer", extra="bridge_type = std_piers")
-        self.stale(["freeway", "outer", "ramp"], ("freeway", "freeway_bridge_0", "outer", "ramp"))
+        reports = self.stale(["freeway", "outer", "ramp"], ("freeway", "freeway_bridge_0", "outer", "ramp"))
+        self.assertIn("Write the adjoining bridge on ramp first", reports["outer"])
         pending = ("freeway", "freeway_bridge_0", "outer", "ramp", "ramp_bridge_0")
         self.stale(list(pending[:-1]), pending)
         self.stale(list(pending), pending)
@@ -2502,26 +2598,166 @@ road_type overlay {
         self.stale(["ramp", "ramp_bridge_0", "outer", "outer_bridge_0"])
         self.stale([])
         self.assertIn("beside = [ramp_bridge_0]", (self.site / "outer.ae").read_text())
-        self.check_built_viaduct(["freeway", "ramp", "outer"])
+        repeat = ["freeway", "freeway_bridge_0", "outer", "ramp", "ramp_bridge_0", "outer_bridge_0"]
+        rails = self.check_built_viaduct(list(lines))
+        self.assertNotIn("beside", (self.site / "freeway.ae").read_text())
+        self.assertIn("beside = [freeway_bridge_0]", (self.site / "ramp.ae").read_text())
+        self.assertIn("beside = [ramp_bridge_0]", (self.site / "outer.ae").read_text())
+        for name in lines:
+            self.assertNotIn("crosses", (self.site / (name + ".ae")).read_text())
+        # All three decks share an open lead. The freeway parts first, then the two ramps.
+        for x in range(12, 30):
+            self.assertEqual({z for a, _, z in rails if a == x}, {34, 54})
+        self.assertEqual({z for x, _, z in rails if x == 42}, {34, 46, 48, 63})
+        self.assertEqual({z for x, _, z in rails if x == 60}, {34, 46, 58, 65, 70, 78})
 
-    def check_built_viaduct(self, roads):
-        """Each deck and support has one writer. Verify the captured bridge set a second time."""
-        names = [name for road in roads for name in (road, road + "_bridge_0")]
+        self.move_three_roads(lines, repeat)
+
+    def move_three_roads(self, lines, repeat):
+        # The shifted freeway takes a connected wall and its paving from the middle ramp.
+        wall, base = (45, 81, 50), (45, 80, 50)
+        old, claims = handover(self.payloads("ramp")[0])
+        self.assertEqual(old[base][2], ("minecraft:light_gray_concrete", {}))
+        self.assertEqual(old[wall][2][0], "minecraft:stone_brick_wall")
+        for at in (wall, base):
+            self.assertEqual(claims[at], (0, ("minecraft:air", {})))
+        capture = self.capture()
+        connected = read(capture, wall)
+        self.assertEqual([connected["properties"][side] for side in ("east", "north")],
+                         ["low", "low"])
+        first = {name: handover(self.payloads(name)[0]) for name in lines}
+        designs = {}
+        for name, line in lines.items():
+            path = self.site / (name + ".ae")
+            moved = [[x, y, z + 4] for x, y, z in line]
+            design = path.read_text().replace(str(line), str(moved))
+            # These are independent drawn lines. Their written bridge ends move by hand.
+            for member, index in (("from_at", 0), ("to_at", -1)):
+                end = f"{member} = {line[index]}"
+                self.assertIn(end, design)
+                design = design.replace(end, f"{member} = {moved[index]}")
+            designs[path] = design
+            path.write_text(design)
+        # A different connection or bearing block cannot stand for the indexed pair.
+        before = self.payloads("freeway")
+        painted, paint = old[wall][2]
+        for at, block, properties in (
+            (wall, "stone_brick_wall", dict(connected["properties"], east="tall")),
+            (wall, painted.removeprefix("minecraft:"), paint),
+            (base, "stone", {}),
+        ):
+            changed = self.capture()
+            put(changed, at, block, **properties)
+            self.save(changed)
+            self.solve("freeway", stop=True)
+            self.assertEqual(self.payloads("freeway"), before)
+            self.save(capture)
+
+        # Retire exactly one live index entry in a private copy, then restore the capture.
+        # The unchanged paving still needs its own builder, even when the wall is indexed.
+        for at in (wall, base):
+            with tempfile.TemporaryDirectory() as folder:
+                trial = Path(folder) / "site"
+                shutil.copytree(self.site, trial)
+                changed = self.capture()
+                put(changed, at, "air")
+                drift = save(trial / ".ae/snapshots", changed)
+                accepted = run(self.ae, trial, "index", "accept-drift", "--snapshot", drift)[-1]
+                self.assertEqual(accepted["accepted"], 1)
+                event = run(self.ae, trial, "solve", "freeway", "--component", "roadways",
+                            "--solver", "road", *self.inputs, expect=1)[-1]
+                self.assertEqual(event["result"]["outcome"], "stopped")
+                self.assertIsNone(event["result"]["edit"])
+
+        # Check the road's own guarded offer before the carriers move their supports.
+        with tempfile.TemporaryDirectory() as folder:
+            trial = Path(folder) / "site"
+            shutil.copytree(self.site, trial)
+            offer = run(self.ae, trial, "solve", "freeway", "--component", "roadways",
+                        "--solver", "road", *self.inputs)[-1]["result"]
+            self.assertEqual([change["kind"] for change in offer["edit"]["documentChanges"]],
+                             ["solvedFile", "solvedFile", "solvedFile", "solverStore", "solveGuard"])
+            accept_offer(trial, "freeway", offer, guard=(self.ae, self.inputs))
+            new, claims = handover(solved_payload(trial, "freeway", "detail"))
+            remaining, kept = handover(solved_payload(trial, "ramp", "detail"))
+        for at in (wall, base):
+            self.assertNotIn(at, claims)
+            state = read(capture, at)
+            self.assertEqual(new[at][:2], (0, (state["block"], state["properties"])))
+        self.assertEqual(new[wall][2], old[wall][2])
+        for at in (wall, base):
+            self.assertEqual(kept[at], (0, ("minecraft:air", {})))
+            self.assertEqual(remaining[at], old[at])
+
+        review = solve_stale(self.ae, self.site, self.inputs)
+        self.assertCountEqual(review, repeat)
+        for offer in review.values():
+            self.assertEqual(offer["edit"]["documentChanges"][-1]["kind"], "solveGuard")
+        accept_review(self.site, review)
+        self.stale([])
+        transfers = self.transferred_rails(first, capture)
+        self.assertEqual(transfers[wall], "freeway")
+        self.assertEqual(transfers[58, 81, 68], "ramp")
+        rails = self.check_built_viaduct(list(lines), transfers=transfers)
+        self.assertEqual({path: path.read_text() for path in designs}, designs)
+        final = self.capture()
+        for at in rails:
+            self.assertEqual(read(final, at)["block"], "minecraft:stone_brick_wall", at)
+
+    def transferred_rails(self, first, capture):
+        """Even a wall that needs no write must have a previous owner and a matching guard."""
+        transfers = {}
+        moved = {name: handover(self.payloads(name)[0]) for name in first}
+        for name, (cells, claims) in moved.items():
+            for at, (action, prior, target) in cells.items():
+                if action or target[0] != "minecraft:stone_brick_wall" or at in claims:
+                    continue
+                past = read(capture, at)
+                self.assertEqual(prior, (past["block"], past["properties"]))
+                self.assertEqual(prior[0], "minecraft:stone_brick_wall")
+                previous = [other for other, (old, saved) in first.items()
+                            if other != name and at in saved and old[at][2][0] == prior[0]]
+                self.assertEqual(len(previous), 1, (name, at))
+                former = previous[0]
+                old, original = first[former]
+                outgoing, retained = moved[former]
+                x, y, z = at
+                for place in (at, (x, y - 1, z)):
+                    self.assertNotIn(place, outgoing)
+                    self.assertEqual(original[place], (0, ("minecraft:air", {})))
+                    self.assertEqual(retained[place], original[place])
+                    self.assertNotIn(place, claims)
+                    state = read(capture, place)
+                    self.assertEqual(cells[place][:2], (0, (state["block"], state["properties"])))
+                    self.assertEqual(cells[place][2], old[place][2])
+                self.assertNotIn(at, transfers)
+                transfers[at] = name
+        return transfers
+
+    def check_built_viaduct(self, roads, below=(), plans=(), transfers=None):
+        """Check each saved winner against the actual deck, then build and repeat the solve."""
+        bridges = [name + "_bridge_0" for name in roads]
+        names = [name for road in roads for name in (road, road + "_bridge_0")] + list(below)
         designs = {name: (self.site / (name + ".ae")).read_text() for name in roads}
-        plan = self.plan()
-        cells = [cell for cell in planned_cells(plan) if cell["kind"] != "confirm"]
+        plan = self.plan(plans)
+        cells = planned_cells(plan)
         owners = {tuple(cell["at"]): cell["owner"]["element"] for cell in cells}
         self.assertEqual(len(cells), len(owners))
         self.assertEqual(set(owners.values()), set(names))
         for road in roads:
             for (x, z), (_, y, _, winner) in columns(self.payloads(road)[0]):
                 self.assertEqual(owners[x, y, z], winner)
+        for bridge in bridges:
+            self.assertTrue(any(owner == bridge and y == 68 for (_, y, _), owner in owners.items()), bridge)
         self.build(plan)
-        self.stale(names)
+        review = solve_stale(self.ae, self.site, self.inputs)
+        self.assertCountEqual(review, names + list(plans))
+        accept_review(self.site, review)
         self.stale([])
-        self.settled(names)
+        self.settled(names + list(plans))
         for name, design in designs.items():
             self.assertEqual((self.site / (name + ".ae")).read_text(), design)
+        return self.rails_on(roads, transfers)
 
     def test_viaduct_waits_for_an_adjoining_bank_in_either_direction(self):
         for reverse in (False, True):
@@ -4127,7 +4363,7 @@ section deck_5 {
                 self.assertEqual(rails, {(x, 73, z) for x in range(12, 49)
                                          for z in (37, 43 + offset)})
 
-    def rails_on(self, names):
+    def rails_on(self, names, transfers=None):
         rails = set()
         for name in names:
             cells, claims = handover(self.payloads(name)[0])
@@ -4137,7 +4373,10 @@ section deck_5 {
                 x, y, z = at
                 self.assertNotIn(at, rails)
                 self.assertEqual(cells[x, y - 1, z][0], 0)
-                self.assertEqual(claims[at][0], 0)
+                if transfers is not None and at not in claims:
+                    self.assertEqual(transfers[at], name)
+                else:
+                    self.assertEqual(claims[at][0], 0)
                 rails.add(at)
         return rails
 
@@ -5717,6 +5956,26 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.assertIn("Write from = 15 to = 48 on bridge lane_bridge_23", summary)
         self.assertNotIn("Proposes bridge", summary)
 
+    def test_following_bridge_on_a_long_viaduct_keeps_both_station_ends(self):
+        capture = terrain.capture("river")
+        capture["chunks"] = [terrain.chunk(*chunk["chunk"], lambda *_: (64, None))
+                             for chunk in capture["chunks"]]
+        self.save(capture)
+        site = self.site / "site.ae"
+        site.write_text(site.read_text().replace("95, 120, 95", "223, 120, 95"))
+        line = [[12, 80, 40], [157, 80, 40]]
+        self.follow_route("valley", line)
+        self.stale(["valley"])
+        self.road(line, extra="follows = valley bridge_type = std_piers")
+        design = self.accept_bridge(self.bridge_offer())
+        self.assertIn("from = 0", design)
+        self.assertIn("to = 145", design)
+        self.assertNotIn("from_at", design)
+        self.assertNotIn("to_at", design)
+        summary = self.preview_following_move([[12, 80, 60], [157, 80, 60]])
+        self.assertIn("Covered by an existing bridge", summary)
+        self.assertNotIn("Proposes bridge", summary)
+
     def test_follower_moves_in_a_guarded_review_and_detaches(self):
         self.follow_route("valley", [[12, 65, 20], [42, 65, 20]])
         self.road([[12, 65, 12], [42, 65, 12]], extra="follows = valley")
@@ -5870,6 +6129,49 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         result = self.interchange_offer()
         accept_offer(self.site, "valley", result, guard=(self.ae, self.inputs))
         return result["report"]["summary"]
+
+    def test_moving_a_ramp_inside_a_freeway_bend(self):
+        self.mains()
+        self.road([[8, 74, 192], [272, 74, 192], [272, 74, 399]], 13, "std_freeway",
+                  radius=[86], name="west")
+        self.solve("west")
+        self.interchange_design()
+        self.interchange()
+        west = self.site / "west.ae"
+        valley = self.site / "valley.ae"
+        for path in (west, valley):
+            path.write_text(path.read_text().replace("type = std_", "bridge_type = std_piers type = std_"))
+        for name in ("west", "north"):
+            accept_offer(self.site, name, self.bridge_offer(name), guard=(self.ae, self.inputs))
+        pending = ("valley", "valley_right", "valley_right_bridge_0", "west", "west_bridge_0")
+        self.stale(["valley", "valley_right", "west_bridge_0"], pending)
+        self.stale(["west", "valley", "valley_right", "west_bridge_0", "valley_right_bridge_0"])
+        self.stale([])
+        self.assertIn("crosses = [north]", west.read_text())
+        self.assertNotIn("crosses", valley.read_text())
+        self.assertIn("beside = [west_bridge_0]", valley.read_text())
+        repeat = ["north", "west", "valley", "valley_right", "west_bridge_0", "valley_right_bridge_0"]
+        rails = self.check_built_viaduct(["west", "valley_right"], below=["north"], plans=["valley"])
+        self.assertEqual({z for x, y, z in rails if x == 35 and y == 75}, {186, 200})
+        self.assertEqual({z for x, y, z in rails if x == 80 and y == 75}, {186, 198, 204, 211})
+
+        west.write_text(west.read_text().replace("74, 192]", "74, 172]"))
+        valley.write_text(valley.read_text().replace("at = [192, 65, 192]", "at = [192, 65, 172]"))
+        first = self.stale(repeat, ("north", *pending))
+        self.assertIn("Moved the road", first["valley_right"])
+        self.assertIn("[28, 74, 177]", valley.read_text())
+        self.assertIn("from_at = [8, 74, 172]", west.read_text())
+        self.assertEqual(run(self.ae, self.site, "plan", *self.inputs, expect=1)[-1]["reason"],
+                         "needs_solve")
+        second = self.stale(repeat)
+        self.assertNotIn("Moved the road", second["valley_right"])
+        self.stale([])
+        moved = self.check_built_viaduct(["west", "valley_right"], below=["north"], plans=["valley"])
+        self.assertIn("crosses = [north]", west.read_text())
+        self.assertNotIn("crosses", valley.read_text())
+        self.assertIn("beside = [west_bridge_0]", valley.read_text())
+        self.assertEqual({z for x, y, z in moved if x == 35 and y == 75}, {166, 180})
+        self.assertEqual({z for x, y, z in moved if x == 80 and y == 75}, {166, 178, 184, 191})
 
     def test_interchange_offers_one_road_per_turn(self):
         self.mains()

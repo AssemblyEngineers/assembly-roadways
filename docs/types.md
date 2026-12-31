@@ -202,6 +202,12 @@ A ramp can see the freeway bridge's design before it can read its supports. The
 first review can offer a change to the ramp alone, such as `bridges = [freeway_bridge_0]`.
 Accept it, solve the named bridge and solve the ramp again. The ramp now checks
 the finished supports before proposing a span with `beside = [freeway_bridge_0]`.
+An adjoining deck opens the shared edge. Railings resume on each exposed edge
+where the decks separate. The ramp bridge starts at the first station of its
+own hanging stretch, including an available bank. On a wholly suspended ramp
+this is station 0, even when the freeway supplies part of the first column band.
+Use `crosses = [freeway]` only where the ramp actually passes over the freeway.
+
 The road can solve before a listed bridge is current. It needs the bridge's current
 solution to check supports. Keep only bridges you want to read.
 Remove a reference yourself before deleting its bridge.
