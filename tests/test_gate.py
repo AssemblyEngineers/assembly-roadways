@@ -281,6 +281,7 @@ class OwnershipRecoveryTest(unittest.TestCase):
         path = self.root / self.run_id / "result.json"
         path.parent.mkdir()
         steps = [{"step": step.name, "check": "landed", "comparison": {"differences": []},
+                  "edges": {"paving": {"lane": 1}, "open": []},
                   "verified": {"settled": {"writes": 0}}} for step in CASES["signals"].steps]
         result = {"start": "start", "status": "rollback_pending", "pin": PIN,
                   "case": "signals", "steps": steps, "wrong": False}
@@ -298,6 +299,24 @@ class OwnershipRecoveryTest(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "retained junction"):
                         down()
                     finish_gate.assert_not_called()
+
+    def test_retained_road_needs_edge_evidence_for_every_apply(self):
+        from runtime import PIN
+
+        path = self.root / self.run_id / "result.json"
+        path.parent.mkdir()
+        steps = [{"step": step.name, "check": "landed", "comparison": {"differences": []},
+                  "edges": {"paving": {"hill": 1}, "open": []}} for step in CASES["roads"].steps]
+        result = {"start": "start", "status": "rollback_pending", "pin": PIN,
+                  "case": "roads", "steps": steps, "wrong": False}
+        with patch("gate.reopen", return_value=(self.sandbox, self.run_id)), \
+                patch("gate.finish") as finish_gate:
+            for evidence in ({}, {"paving": {"hill": 1}, "open": [{"road": "hill"}]}):
+                steps[0]["edges"] = evidence
+                path.write_text(json.dumps(result))
+                with self.assertRaisesRegex(ValueError, "passing road edge check"):
+                    down()
+            finish_gate.assert_not_called()
 
     def test_missing_server_does_not_erase_an_unverified_rollback(self):
         self.lose_create_reply()
