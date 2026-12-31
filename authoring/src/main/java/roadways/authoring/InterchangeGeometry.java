@@ -123,8 +123,7 @@ public final class InterchangeGeometry {
       boolean driveOnRight,
       int clearance,
       Box site) {
-    return plan(
-        roads, at, pattern, ramp, width, driveOnRight, clearance, site, new SavedTurns(null));
+    return plan(roads, at, pattern, ramp, width, driveOnRight, clearance, site, new SavedTurns());
   }
 
   /// Refit against current inputs, using prior lines only to identify the physical turns.
@@ -150,7 +149,7 @@ public final class InterchangeGeometry {
       return fit(roads, rows, limits, driveOnRight, clearance, saved);
     } catch (Stop failure) {
       if (roads.size() == 2 && rows.stream().noneMatch(TurnMove::near)) {
-        TurnAdvice.check(roads, rows, limits, driveOnRight, clearance, site, failure);
+        TurnAdvice.check(roads, rows, limits, driveOnRight, clearance, site, saved, failure);
       }
       throw failure;
     }
@@ -180,7 +179,7 @@ public final class InterchangeGeometry {
         shapes.add(new TurnShape(move, crossing, limits, moves));
       }
       var turns = fit(shapes, crossing, limits, rows);
-      saved.check(rows, turns);
+      saved.check(rows, turns, crossing, moves);
       crossing.remember(rows, moves, saved);
       return turns;
     } catch (Refusal fault) {

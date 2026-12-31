@@ -235,6 +235,9 @@ final class InterchangeRoads {
     for (var row : moves) {
       var arm = saved.arm(row);
       var move = row.near() ? near(row, saved, arm) : row;
+      if (arm != null && !row.near()) {
+        checkDirected(row, arm);
+      }
       for (var prior : result) {
         if (prior.direction() == move.direction()) {
           throw move.stop(
@@ -274,18 +277,32 @@ final class InterchangeRoads {
     return row.directed(departure, arrival);
   }
 
+  /// A directed row can reuse a near-side identity if its actual two travel directions agree.
+  private void checkDirected(TurnMove row, RoadPlan.Arm arm) {
+    if (roads.size() != 2
+        || row.form() != TurnMove.Form.DIRECT
+        || arm.from() != row.from()
+        || physical(row, true) != arm.source()
+        || physical(row, false) != arm.target()) {
+      throw row.stop(
+          "would change the saved near-side connection. Restore the previous row or choose a new turn name.");
+    }
+  }
+
+  private int physical(TurnMove move, boolean start) {
+    var ends = approaches(move);
+    var end = start ? ends.getFirst() : ends.getLast();
+    int direction = start ? move.depart() : move.arrive();
+    return direction ^ order(TurnApproach.tangent(end.road(), end.crossing()));
+  }
+
   /// Compare each fitted direction with the physical chord after checking legacy geometry.
   void remember(List<TurnMove> rows, List<TurnMove> moves, SavedTurns saved) {
     for (var row : rows) {
       if (row.near()) {
         var move = moves.get(row.index());
-        var ends = approaches(move);
-        int source =
-            move.depart()
-                ^ order(TurnApproach.tangent(ends.getFirst().road(), ends.getFirst().crossing()));
-        int target =
-            move.arrive()
-                ^ order(TurnApproach.tangent(ends.getLast().road(), ends.getLast().crossing()));
+        int source = physical(move, true);
+        int target = physical(move, false);
         saved.remember(row, source, target);
       }
     }

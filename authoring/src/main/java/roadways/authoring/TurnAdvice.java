@@ -18,6 +18,7 @@ final class TurnAdvice {
       boolean right,
       int clearance,
       Box site,
+      SavedTurns saved,
       Stop original) {
     for (int slot = 0; slot < roads.size(); slot++) {
       var road = roads.get(slot);
@@ -26,7 +27,7 @@ final class TurnAdvice {
         var reversed = road.reversed();
         reversed.requireWithin(site);
         changed.set(slot, reversed);
-        InterchangeGeometry.fit(changed, rows, limits, right, clearance, new SavedTurns(null));
+        InterchangeGeometry.fit(changed, rows, limits, right, clearance, saved);
       } catch (Stop | Refusal | IllegalArgumentException | ArithmeticException ignored) {
         continue;
       }

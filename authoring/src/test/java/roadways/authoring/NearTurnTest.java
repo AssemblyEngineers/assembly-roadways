@@ -132,18 +132,18 @@ final class NearTurnTest {
     var roads = crossing(false, false);
     var reversed = roads.stream().map(RoadDeck::reversed).toList();
     var old = solve(reversed, legacy(), true);
-    var history = new SavedTurns(accept(old, new SavedTurns(null), List.of()));
-    assertEquals(
-        old,
-        InterchangeGeometry.plan(
-            roads, AT, diamond, ramp(), WIDTH, true, CLEARANCE, SITE, history));
+    var initial = accept(old, new SavedTurns(), List.of());
+    var history = saved(initial);
+    assertEquals(old, refit(reversed, diamond, history));
+    var migrated = accept(old, history, initial.proposals());
+    assertEquals(old, refit(roads, diamond, saved(migrated)));
   }
 
   @Test
   void aSavedFarSideTurnCannotBeSilentlyReassigned() throws Exception {
     var roads = crossing(false, false);
     var old = solve(roads, pattern(List.of(move("first_left", 1, 0, 0, DIRECT, 0, true))), true);
-    var history = new SavedTurns(accept(old, new SavedTurns(null), List.of()));
+    var history = changedInputs(accept(old, new SavedTurns(), List.of()));
     var diamond = declared("std_diamond");
     // The old southbound mouth is now on a northbound lane. A new lane cannot
     // establish the traffic direction of a historical turn.
@@ -187,9 +187,9 @@ final class NearTurnTest {
     var diamond = declared("std_diamond");
     var roads = crossing(false, false);
     var old = solve(roads.stream().map(RoadDeck::reversed).toList(), legacy(), true);
-    var initial = accept(old, new SavedTurns(null), List.of());
-    var migrated = new SavedTurns(initial);
-    assertEquals(old, refit(roads, diamond, migrated));
+    var initial = accept(old, new SavedTurns(), List.of());
+    var migrated = saved(initial);
+    assertEquals(old, refit(roads.stream().map(RoadDeck::reversed).toList(), diamond, migrated));
     var full = accept(old, migrated, initial.proposals());
 
     for (int omitted : List.of(1, 2)) {
@@ -199,11 +199,11 @@ final class NearTurnTest {
           retained.add(diamond.record(new Name("moves"), i));
         }
       }
-      var smaller = new SavedTurns(full);
+      var smaller = saved(full);
       var active = refit(roads, pattern(retained), smaller);
       var saved = accept(active, smaller, full.proposals());
       assertEquals(4, saved.arms().size());
-      assertEquals(old, refit(roads, diamond, new SavedTurns(saved)));
+      assertEquals(old, refit(roads, diamond, saved(saved)));
     }
   }
 
@@ -211,11 +211,79 @@ final class NearTurnTest {
   void aChangedDepartureConflictsWithTheSavedDeclaration() throws Exception {
     var roads = crossing(false, false);
     var original = pattern(List.of(move("exit", FIRST, FORWARD, TurnMove.NEAR, DIRECT, 0)));
-    var history = new SavedTurns(null);
+    var history = new SavedTurns();
     var accepted = accept(refit(roads, original, history), history, List.of());
     var edited = pattern(List.of(move("exit", FIRST, 1, TurnMove.NEAR, DIRECT, 0)));
-    var stop = assertThrows(Stop.class, () -> refit(roads, edited, new SavedTurns(accepted)));
+    var stop = assertThrows(Stop.class, () -> refit(roads, edited, saved(accepted)));
     assertTrue(stop.getMessage().contains("saved near-side declaration"));
+  }
+
+  @Test
+  void centerLaneCannotProveAFormerJunctionDirection() throws Exception {
+    var roads = narrow(3, 0);
+    var far = pattern(List.of(move("exit", 1, 0, 0, DIRECT, 0, true)));
+    var near = pattern(List.of(move("exit", 1, 1, TurnMove.NEAR, DIRECT, 0, true)));
+    var old = solve(roads, far, true);
+    assertEquals(old, solve(roads, near, true));
+    var history = saved(accept(old, new SavedTurns(), List.of()));
+    var stop = assertThrows(Stop.class, () -> refit(roads, near, history));
+    assertTrue(stop.getMessage().contains("saved connection"), stop.getMessage());
+  }
+
+  @Test
+  void aMovedLaneWithIdenticalCornersCannotProveTheOldConnection() throws Exception {
+    var far = pattern(List.of(move("exit", 1, 0, 0, DIRECT, 0, true)));
+    var near = pattern(List.of(move("exit", 1, 1, TurnMove.NEAR, DIRECT, 0, true)));
+    var old = solve(narrow(5, 0), far, true);
+    var moved = narrow(5, -2);
+    assertEquals(old, solve(moved, near, true));
+    var history = changedInputs(accept(old, new SavedTurns(), List.of()));
+    var stop = assertThrows(Stop.class, () -> refit(moved, near, history));
+    assertTrue(stop.getMessage().contains("changed main roads"), stop.getMessage());
+  }
+
+  private static List<RoadDeck> narrow(int width, int x) {
+    return List.of(
+        crossing(false, false).getFirst(),
+        road("avenue", width, List.of(new Position(x, 64, -1200), new Position(x, 64, 1200))));
+  }
+
+  @Test
+  void directedHalfDiamondCanReuseOnlyTheSamePhysicalConnections() throws Exception {
+    var roads = crossing(false, false);
+    var diamond = declared("std_diamond");
+    var half = declared("std_half_diamond");
+    var history = new SavedTurns();
+    var full = refit(roads, diamond, history);
+    var accepted = accept(full, history, List.of());
+    var smaller = saved(accepted);
+    var active = refit(roads, half, smaller);
+    var reduced = accept(active, smaller, accepted.proposals());
+    assertEquals(full, refit(roads, diamond, saved(reduced)));
+    // Both physical arms would change. Reversing just one road cannot restore both.
+    var conflicting = pattern(List.of(move("first_right", FIRST, 1, 1, DIRECT, 0, true)));
+    var stop = assertThrows(Stop.class, () -> refit(roads, conflicting, saved(reduced)));
+    assertTrue(stop.getMessage().contains("saved near-side connection"));
+    assertTrue(!stop.getMessage().contains("whole pattern fits"), stop.getMessage());
+
+    // A single changed arm can be restored by reversing that road.
+    var fixable = pattern(List.of(move("first_right", FIRST, 1, FORWARD, DIRECT, 0, true)));
+    var advice = assertThrows(Stop.class, () -> refit(roads, fixable, saved(reduced)));
+    assertTrue(advice.getMessage().contains("reverse the line and radii of highway"));
+  }
+
+  private static SavedTurns saved(RoadPlan plan) {
+    return new SavedTurns(plan, inputs(ByteBuffer.allocate(32)), 0);
+  }
+
+  private static SavedTurns changedInputs(RoadPlan plan) {
+    return new SavedTurns(plan, inputs(ByteBuffer.allocate(32).put(0, (byte) 1)), 0);
+  }
+
+  private static List<PlanWriter.Input> inputs(ByteBuffer avenue) {
+    return List.of(
+        new PlanWriter.Input(new Name("highway"), ByteBuffer.allocate(32)),
+        new PlanWriter.Input(new Name("avenue"), avenue));
   }
 
   private static List<InterchangeGeometry.Turn> refit(
@@ -237,10 +305,7 @@ final class NearTurnTest {
             ? lines.stream().map(t -> new RoadPlan.Proposal(t.name(), t.name())).toList()
             : proposals;
     var digest = ByteBuffer.allocate(32);
-    var inputs =
-        List.of(
-            new PlanWriter.Input(new Name("highway"), digest),
-            new PlanWriter.Input(new Name("avenue"), digest));
+    var inputs = inputs(digest);
     var plan =
         new PlanWriter.Plan(
             new Name("valley"),
