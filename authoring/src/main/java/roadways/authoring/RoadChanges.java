@@ -94,8 +94,7 @@ final class RoadChanges {
 
   /// Plan a single edit, then independently check the exact guard and permission at every cell.
   Map<Position, Write> finish(RoadMeetings meetings, int clearance) {
-    targets.putAll(placement.paint(problem));
-    findRoom(meetings.deck(), clearance);
+    prepareRoom(meetings.deck(), clearance, null);
     handover.keepClearance(targets, AIR);
 
     while (true) {
@@ -331,10 +330,20 @@ final class RoadChanges {
                 && (!requireSlot || row.written().containsKey(Fixtures.SLOT.name())));
   }
 
+  /// A proposed junction must leave the same room as a real placement, including fittings and prior
+  /// claims. Stop before selecting writes or updating the ground record.
+  void checkJunctionRoom(int clearance, JunctionLimit limit) {
+    prepareRoom(null, clearance, limit);
+  }
+
   /// A built obstruction cannot be cut away by an earthwork. The road's own old layer can retire.
-  private void findRoom(@Nullable RoadDeck deck, int clearance) {
+  private void prepareRoom(@Nullable RoadDeck deck, int clearance, @Nullable JunctionLimit limit) {
+    targets.putAll(placement.paint(problem));
     var builders = findBuilders(collectRoom(deck, clearance));
     for (Position at : room) {
+      if (limit != null) {
+        limit.poll();
+      }
       BlockState current = history.captured(at);
       String original = full.originalBlock(at);
       if (decorations.containsKey(at)) {

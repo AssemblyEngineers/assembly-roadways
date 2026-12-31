@@ -644,6 +644,36 @@ road_type promenade {
         self.assertEqual(paint(answer), {(x, 65, z) for x in (31, 32, 33) for z in (38, 40, 42)})
         self.land(["lane"])
 
+    def test_marked_bend_skips_blocked_clearance(self):
+        self.road([[16, 65, 40], [40, 65, 40], [40, 65, 76]], radius=[8])
+        capture = self.capture()
+        roads.put(capture, (32, 66, 40), "glass")
+        self.save(capture)
+        self.design("std_crosswalk", ["lane"], (32, 65, 40))
+        self.assertIn("needs clear space", self.solve_junction(stop=True))
+        self.design("std_crosswalk", ["lane"], (38, 65, 42))
+        for solve in (self.solve, self.solve_junction):
+            message = solve(stop=True)
+            self.assertIn("nearest usable place on this road is (40, 65, 48)", message)
+        self.design("std_crosswalk", ["lane"], (40, 65, 48))
+        self.solve_junction()
+        self.assertEqual(self.answer().center, (40, 65, 48))
+
+    def test_marked_bend_skips_the_active_junction(self):
+        self.road([[16, 65, 40], [40, 65, 40], [40, 65, 76]], radius=[8])
+        (self.site / "first.ae").write_text(
+            "junction first { roads = [lane] at = [32, 65, 40] type = std_crosswalk }\n")
+        self.design("std_crosswalk", ["lane"], (38, 65, 42))
+        command = ("solve", "first", "--component", "roadways", "--solver", "junction")
+        result = run(self.ae, self.site, *command, *self.inputs, expect=1)[-1]["result"]
+        self.assertEqual(result["outcome"], "stopped")
+        for message in (result["report"]["summary"], self.solve_junction(stop=True)):
+            self.assertIn("nearest usable place on this road is (40, 65, 48)", message)
+        self.design("std_crosswalk", ["lane"], (40, 65, 48))
+        self.stale(["lane", "first", "meeting"])
+        self.assertEqual(self.answer("first").center, (32, 65, 40))
+        self.assertEqual(self.answer().center, (40, 65, 48))
+
     def test_marked_slant_without_a_whole_crossing(self):
         self.road([[16, 65, 16], [64, 65, 64]])
         self.design("std_crosswalk", ["lane"], (40, 65, 40))

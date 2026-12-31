@@ -289,7 +289,8 @@ final class RoadGround {
 
   /// During a road solve the junction's kit and full solution are unavailable. Its original bearing
   /// still comes from the shared record and the capture under every outline column.
-  static void checkPeerJunction(Problem problem, JunctionOutline trial, JunctionLimit limit) {
+  static void checkPeerJunction(
+      Problem problem, JunctionOutline trial, int clearance, JunctionLimit limit) {
     RoadHistory.Saved saved;
     try {
       saved = RoadHistory.Saved.read(problem);
@@ -311,6 +312,40 @@ final class RoadGround {
         }
       }
       requireStanding(trial.name(), at, support(at, found, settings.fill(), settings.cut()));
+      checkPeerRoom(problem, trial.name(), column, clearance, saved.catalog(), natural, limit);
+    }
+  }
+
+  /// The peer's kit is unavailable. Check the space above the walked surface against the capture,
+  /// allowing natural cover and exact recorded placements that can take part in a handover.
+  private static void checkPeerRoom(
+      Problem problem,
+      Name name,
+      JunctionOutline.Column column,
+      int clearance,
+      GroundCatalog catalog,
+      NaturalGround natural,
+      JunctionLimit limit) {
+    var base = column.at();
+    long highest = Math.min(problem.bounds().max().y(), column.top() + clearance);
+    for (long y = column.top() + 1; y <= highest; y++) {
+      limit.poll();
+      var at = new Position(base.x(), y, base.z());
+      BlockState state;
+      try {
+        state =
+            problem
+                .world()
+                .blockState(Math.toIntExact(at.x()), Math.toIntExact(y), Math.toIntExact(at.z()));
+      } catch (IllegalStateException missing) {
+        throw JunctionOutline.stop(name, at, "The capture misses the proposed crossing.");
+      }
+      var entry = catalog.entries.get(at);
+      if (!RoadCheck.air(state)
+          && natural.kindOf(state) == NaturalGround.Kind.NONE
+          && (entry == null || !entry.target().equals(state))) {
+        throw JunctionOutline.stop(name, at, "The proposed crossing needs clear space.");
+      }
     }
   }
 

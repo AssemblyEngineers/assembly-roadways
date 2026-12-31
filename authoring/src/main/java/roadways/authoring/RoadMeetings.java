@@ -252,7 +252,7 @@ record RoadMeetings(
               roads.failures(),
               problem.bounds(),
               cancelled,
-              trial -> checkTrial(problem, roads, neighbors, spec, trial, cancelled));
+              trial -> checkTrial(problem, roads, neighbors, junction, spec, trial, cancelled));
       result.put(spec.name(), outline);
     }
     return result;
@@ -264,6 +264,7 @@ record RoadMeetings(
       Problem problem,
       Roads roads,
       RoadPeers.Neighborhood neighbors,
+      @Nullable Element junction,
       JunctionSpec spec,
       JunctionOutline trial,
       BooleanSupplier cancelled) {
@@ -285,7 +286,12 @@ record RoadMeetings(
         new JunctionSpec(spec.name(), trial.center(), spec.roads(), spec.corner(), spec.style());
     var fitted = JunctionOutline.fit(moved, active, problem.bounds(), cancelled);
     outlines.put(spec.name(), fitted);
-    for (var peer : nearby.junctions()) {
+    var peers = new ArrayList<>(nearby.junctions());
+    // Peer queries omit the active target, which can itself occupy the proposed crossing.
+    if (junction != null && !target) {
+      peers.add(junction);
+    }
+    for (var peer : peers) {
       if (!peer.name().equals(spec.name()) && !JunctionSpec.removed(peer)) {
         var other =
             JunctionSpec.read(
@@ -308,20 +314,20 @@ record RoadMeetings(
     var limit = new JunctionLimit(spec.name(), fitted.center(), cancelled);
     if (target) {
       var placement = JunctionSurface.paint(problem.element(), fitted, types, cancelled);
-      JunctionFit.check(
-          problem,
-          new RoadMeetings(null, layout.peers(), outlines),
-          placement,
-          clearance,
-          cancelled);
+      var meetings = new RoadMeetings(null, layout.peers(), outlines);
+      JunctionFit.check(problem, meetings, placement, clearance, cancelled);
       var type =
           JunctionSpec.type(problem.element(), problem.peers(JUNCTION_TYPE), problem.bounds());
       var history =
           RoadHistory.openJunction(
               problem, problem.named(type.name()), NaturalGround.vegetation(), fitted);
       history.peerGround().checkJunction(placement.columns(), limit);
+      var handover =
+          history.meetings(meetings, types, clearance, placement.fittings().keySet(), cancelled);
+      new RoadChanges(problem, history, placement, handover, new Name("at"))
+          .checkJunctionRoom(clearance, limit);
     } else {
-      RoadGround.checkPeerJunction(problem, fitted, limit);
+      RoadGround.checkPeerJunction(problem, fitted, clearance, limit);
     }
   }
 
