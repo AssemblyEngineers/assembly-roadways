@@ -78,7 +78,11 @@ record MergeLead(
   private static @Nullable MergeLead find(Shape road, List<Shape> neighbors, boolean first) {
     var corners = first ? road.corners() : road.corners().reversed();
     var at = corners.getFirst();
-    var next = corners.get(1);
+    int leg = 1;
+    while (continues(road, first ? leg : corners.size() - 1 - leg)) {
+      leg++;
+    }
+    var next = corners.get(leg);
     long x = next.x() - at.x();
     long z = next.z() - at.z();
     if (next.y() != at.y()) {
@@ -127,14 +131,15 @@ record MergeLead(
         || finish == 0 && !continues(other, leg)) {
       return null;
     }
-    long cross = dx * (at.z() - a.z()) - dz * (at.x() - a.x());
-    long offset = Math.round(Math.abs(cross) / StrictMath.hypot(dx, dz));
+    // Measure against the continuing line, then orient its normal along the lead.
+    long cross = x * (at.z() - a.z()) - z * (at.x() - a.x());
+    long offset = Math.round(Math.abs(cross) / StrictMath.hypot(x, z));
     long half = road.width() / 2;
     long depth = offset + half - other.width() / 2;
     if (depth <= 0 || depth > half || !other.covers(GroundWire.column(at))) {
       return null;
     }
-    int outward = Long.signum(cross);
+    int outward = Long.signum(cross) * Long.signum(x * dx + z * dz);
     int side = outward * (first ? 1 : -1);
     var lead = new MergeLead(at, dx, dz, side, outward, half, depth, road.taper(), Map.of());
     long length = lead.available(road, other, first);
@@ -259,8 +264,11 @@ record MergeLead(
     road.covers(GroundWire.column(end));
     for (var entry : road.band().entrySet()) {
       var at = entry.getKey();
+      long station = distance(at);
       if (entry.getValue() * side < half - depth
-          || distance(at) > Math.max(1, length)
+          || station < -1
+          || station > Math.max(1, length)
+          || !withinWidth(at)
           || includes(at) && clipped(at, entry.getValue())) {
         continue;
       }

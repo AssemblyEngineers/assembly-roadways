@@ -2,7 +2,7 @@
 
 from collections import defaultdict
 from io import BytesIO
-from itertools import permutations
+from itertools import permutations, product
 import json
 import math
 from pathlib import Path
@@ -2345,14 +2345,18 @@ road_type overlay {
                                      {48 - edge, 48 + edge}, (x, station))
 
     def test_merge_at_a_straight_waypoint(self):
-        self.road([[8, 80, 48], [24, 80, 48], [88, 80, 48]], 13, "std_freeway", name="main")
-        self.road([[24, 80, 53], [48, 80, 53], [80, 80, 80]], 7, "std_ramp",
-                  radius=[16], name="ramp")
-        self.stale(["main", "ramp"])
-        rails = self.rails_on(("main", "ramp"))
-        for x in range(24, 33):
-            self.assertEqual({z for a, y, z in rails if a == x and y == 81},
-                             {42, 54 + (x - 24) // 4})
+        ramp = [[24, 80, 53], [25, 80, 53], [48, 80, 53], [80, 80, 80]]
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                self.setUp()
+                self.road([[8, 80, 48], [24, 80, 48], [88, 80, 48]], 13, "std_freeway", name="main")
+                self.road(ramp[::-1] if reverse else ramp, 7, "std_ramp",
+                          radius=[16, 0] if reverse else [0, 16], name="ramp")
+                self.stale(["main", "ramp"])
+                rails = self.rails_on(("main", "ramp"))
+                for x in range(24, 33):
+                    self.assertEqual({z for a, y, z in rails if a == x and y == 81},
+                                     {42, 54 + (x - 24) // 4})
 
     def test_merged_lead_plan_and_withdrawal(self):
         main = [[8, 80, 48], [88, 80, 48]]
@@ -2466,20 +2470,44 @@ road_type overlay {
                 self.assertNotIn((24, 81, 31), rails)
                 self.assertEqual((22, 80, 33) in paving, taper == 1)
 
-    def test_rounded_slanted_lead_guards_both_written_directions(self):
-        main = [[8, 80, 8], [88, 80, 48]]
-        ramp = [[31, 80, 25], [60, 80, 39], [81, 80, 69]]
+    def test_short_cap_leaves_the_returning_ramp_open(self):
+        ramp = [[24, 80, 53], [60, 80, 53], [60, 80, 90], [8, 80, 90]]
         for reverse in (False, True):
-            for taper in (1, 8):
-                with self.subTest(reverse=reverse, taper=taper):
-                    self.setUp()
-                    paving, rails = self.slanted_merge(
-                        taper, main, ramp[::-1] if reverse else ramp, radius=[16])
-                    self.check_merge_faces(paving, rails, lambda x, z: 28 <= x <= 40 and z >= 25)
-                    self.assertNotIn((31, 81, 25), rails)
-                    self.assertEqual((30, 80, 27) in paving, taper == 1)
-                    self.assertIn((81, 80, 69), paving)
-                    self.assertNotIn((81, 81, 69), rails)
+            with self.subTest(reverse=reverse):
+                self.setUp()
+                paving, rails = self.slanted_merge(
+                    1, [[8, 80, 48], [88, 80, 48]], ramp[::-1] if reverse else ramp, radius=[16, 16])
+                self.assertTrue({(24, 81, 55), (24, 81, 56)} <= rails)
+                for x, center in ((24, 53), (8, 90)):
+                    for z in range(center - 2, center + 1):
+                        self.assertIn((x, 80, z), paving)
+                        self.assertNotIn((x, 81, z), rails)
+                self.assertEqual({z for x, y, z in rails if x == 8 and y == 81 and z > 80}, {87, 93})
+
+    def test_rounded_slanted_lead_guards_both_written_directions(self):
+        ramp = [[31, 80, 25], [60, 80, 39], [81, 80, 69]]
+        for far in ([88, 80, 48], [168, 80, 88]):
+            main = [[8, 80, 8], far]
+            for reverse_main, reverse_ramp in product((False, True), repeat=2):
+                for taper in (1, 8):
+                    with self.subTest(far=far, reverse_main=reverse_main, reverse_ramp=reverse_ramp, taper=taper):
+                        self.setUp()
+                        if far[0] > 95:
+                            capture = self.capture()
+                            capture["box"].update(count_x=14, count_z=8)
+                            capture["chunks"] = [terrain.chunk(x, z, lambda *_: (64, None))
+                                                 for z in range(-1, 7) for x in range(-1, 13)]
+                            self.save(capture)
+                            site = self.site / "site.ae"
+                            site.write_text(site.read_text().replace("95, 120, 95", "191, 120, 95"))
+                        paving, rails = self.slanted_merge(
+                            taper, main[::-1] if reverse_main else main,
+                            ramp[::-1] if reverse_ramp else ramp, radius=[16])
+                        self.check_merge_faces(paving, rails, lambda x, z: 28 <= x <= 40 and z >= 25)
+                        self.assertNotIn((31, 81, 25), rails)
+                        self.assertEqual((30, 80, 27) in paving, taper == 1)
+                        self.assertIn((81, 80, 69), paving)
+                        self.assertNotIn((81, 81, 69), rails)
 
     def test_merge_stops_where_the_freeway_bends_away(self):
         self.road([[8, 80, 20], [80, 80, 20], [80, 80, 88]], 13, "std_freeway",
