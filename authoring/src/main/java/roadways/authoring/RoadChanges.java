@@ -291,7 +291,7 @@ final class RoadChanges {
     if (attachedParts == null) {
       attachedParts = problem.namedBy(new Name("on"));
     }
-    if (attachedParts.contains(owner) || builder.followsTarget() && fixture(owner)) {
+    if (attachedParts.contains(owner) || builder.followsTarget() && fixture(owner, false)) {
       return;
     }
     if (history.previousPlace(at)) {
@@ -314,7 +314,7 @@ final class RoadChanges {
   }
 
   /// Check the direct fixture link independently of the indexed dependency chain.
-  private boolean fixture(Name owner) {
+  private boolean fixture(Name owner, boolean requireSlot) {
     if (fixtures == null) {
       fixtures =
           problem.incoming(
@@ -325,7 +325,10 @@ final class RoadChanges {
                   StructureMembers.CARRIES.name(),
                   List.of(Fixtures.SLOT.name())));
     }
-    return fixtures.stream().anyMatch(row -> row.name().equals(owner));
+    return fixtures.stream()
+        .anyMatch(row ->
+            row.name().equals(owner)
+                && (!requireSlot || row.written().containsKey(Fixtures.SLOT.name())));
   }
 
   /// A built obstruction cannot be cut away by an earthwork. The road's own old layer can retire.
@@ -356,30 +359,30 @@ final class RoadChanges {
 
   /// A built fixture at an old slot must vacate a new driving column before it can move.
   private Refusal blockedRoom(Position at, BlockState current, @Nullable Builder builder) {
-        if (history.previousPlace(at)
-            && builder != null
-            && builder.followsTarget()
-            && fixture(builder.element())) {
-          return stop(
-              at,
-              "The new lane needs clear space at "
-                  + Refusal.coordinates(at)
-                  + ". A built fixture still stands there. Move the road and fixtures clear of the "
-                  + "destination first, build that move, then solve the final line.");
-        }
-        var obstacle = builder == null ? "the " + current.block() : builder.element().text();
-        return stop(
-            at,
-            (kind.equals("road") ? "Road " : "Junction ")
-                + name.text()
-                + " needs clear space at "
-                + Refusal.coordinates(at)
-                + ". Move "
-                + obstacle
-                + " or the "
-                + kind
-                + "."
-                + RoadFollowers.clearanceAdvice(problem, at, builder));
+    if (history.previousPlace(at)
+        && builder != null
+        && builder.followsTarget()
+        && fixture(builder.element(), true)) {
+      return stop(
+          at,
+          "The new lane needs clear space at "
+              + Refusal.coordinates(at)
+              + ". A built fixture still stands there. Move the road and fixtures clear of the "
+              + "destination first, build that move, then solve the final line.");
+    }
+    var obstacle = builder == null ? "the " + current.block() : builder.element().text();
+    return stop(
+        at,
+        (kind.equals("road") ? "Road " : "Junction ")
+            + name.text()
+            + " needs clear space at "
+            + Refusal.coordinates(at)
+            + ". Move "
+            + obstacle
+            + " or the "
+            + kind
+            + "."
+            + RoadFollowers.clearanceAdvice(problem, at, builder));
   }
 
   /// A foreign log or leaf must stop here, before a tree search can mistake it for vegetation. The
@@ -658,7 +661,7 @@ final class RoadChanges {
                 + ".");
       }
       var before = history.captured(at);
-      if (handover.retiringFitting(at, before)) {
+      if (handover.retiringFitting(at, before) || followsSlot(at)) {
         continue;
       }
       String block = before.block();
@@ -695,6 +698,16 @@ final class RoadChanges {
       expanded = true;
     }
     return expanded;
+  }
+
+  /// A directly bound fixture must solve after the road. Its post can leave an old support with the
+  /// road. Offset fixtures still need a separate check of the ground beneath them.
+  private boolean followsSlot(Position at) {
+    if (!kind.equals("road") || writes.containsKey(at) || handover.witnesses().containsKey(at)) {
+      return false;
+    }
+    var builder = problem.builders(List.of(at)).get(at);
+    return builder != null && builder.followsTarget() && fixture(builder.element(), true);
   }
 
   /// Covering the upper half cannot take the lower half of a plant out of a formation pin.

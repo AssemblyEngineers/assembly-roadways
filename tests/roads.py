@@ -1518,8 +1518,11 @@ road_type overlay {
         self.lights("walk_right")
         self.stale(["lane", "arch", "lamps"])
         points = slots(self.payloads("lane")[0])["walk_right"]
-        self.assertEqual(points, {i: ((12 + i, 68 if 24 <= i <= 55 else 67, 46), 1)
-                                  for i in range(78)})
+        # The written bridge covers both banks as well as the 32 hanging stations.
+        self.assertEqual(points, {i: ((12 + i, 68, 46), 1) for i in range(78)})
+        cells, _ = handover(self.payloads("lane")[0])
+        self.assertTrue(all(cells[12 + i, 67, 46][2][0] == "minecraft:stone_brick_wall"
+                            for i in range(78)))
         plan = self.plan()
         self.assert_lamps(plan, "lamps", [points[i][0] for i in range(0, 78, 8)], [-1])
         self.build(plan)
@@ -1912,6 +1915,24 @@ road_type overlay {
         self.assertIn("The bridge's own solve may move the supports", summary)
         self.assertIn("cannot stand at stations 0 to 66", summary)
         self.assertNotIn("Proposes bridge", summary)
+
+    def test_a_built_lamp_can_follow_a_street_extended_over_water(self):
+        self.save(terrain.capture("river"))
+        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        self.road([[12, 65, 40], [32, 65, 40]], 13, "std_street")
+        self.lights("walk_right")
+        self.stale(["lane", "lamps"])
+        self.build(self.plan())
+        self.road([[12, 65, 40], [89, 65, 40]], 13, "std_street", extra="bridge_type = std_bents")
+        design = self.accept_bridge(self.bridge_offer())
+        self.assertIn("bridge lane_bridge_23", design)
+        self.stale(["lamps", "lane_bridge_23"])
+        self.build(self.plan())
+        names = ["lane", "lamps", "lane_bridge_23"]
+        self.stale(names)
+        self.settled(names)
+        self.assertEqual((self.site / "lane.ae").read_text(), design)
+        self.assertEqual(read(self.capture(), (12, 67, 46))["block"], "minecraft:dark_oak_fence")
 
     def test_bridge_on_a_path_writes_the_actual_grade(self):
         self.road([[12, 75, 40], [42, 85, 40]], 3, "std_path", extra="bridge_type = std_piers")

@@ -2,6 +2,7 @@ package roadways;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -100,6 +101,8 @@ final class RoadFormsTest {
   void rejectsChangedTunnelAndBridgeInputs() throws IOException, LoweringRefusal {
     var hex = Files.readString(Path.of("../docs/fixtures/v7/road/detail.hex"));
     var bytes = ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s+", "")));
+    assertFalse(read(bytes).currentRevision());
+    bytes.putInt(5, 15);
     checkInputs(bytes, List.of("bridge_type", "bridge_kit", "tunnel_type", "tunnel_kit"));
     bytes.put(237, (byte) 2);
     assertThrows(LoweringRefusal.class, () -> read(bytes));
@@ -199,7 +202,9 @@ final class RoadFormsTest {
     var detail = read(slots("curb", "walk"));
     assertEquals("walk", detail.slots().get(1).name().text());
     assertEquals(List.of(), detail.slots().get(1).points());
-    assertEquals(RoadForms.forms(read(fixture())), RoadForms.forms(detail));
+    var forms = RoadForms.forms(read(fixture()));
+    assertInstanceOf(Form.Sweep.class, forms.getLast());
+    assertEquals(forms.subList(0, forms.size() - 1), RoadForms.forms(detail));
   }
 
   @Test
@@ -246,7 +251,8 @@ final class RoadFormsTest {
     bytes.put(257, (byte) 1);
     bytes.put(275, (byte) 2);
     var forms = RoadForms.forms(read(bytes));
-    assertEquals(12, forms.size());
+    assertEquals(13, forms.size());
+    assertInstanceOf(Form.Sweep.class, forms.getLast());
     for (int i = 0; i < 6; i++) {
       var at = new Position(i / 3, 0, i % 3 - 1);
       assertEquals(new Form.Span(new Box(at, at), "station " + i / 3), forms.get(6 + i));
@@ -259,7 +265,7 @@ final class RoadFormsTest {
     }
 
     bytes.put(275, (byte) 0);
-    assertEquals(9, RoadForms.forms(read(bytes)).size());
+    assertEquals(10, RoadForms.forms(read(bytes)).size());
   }
 
   @Test
