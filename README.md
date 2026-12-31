@@ -63,6 +63,7 @@ to round the bend.
 ## Status
 
 Roadways is under active development. Try it on a copy of your world first, and keep a backup.
+If a road edit stops, see how to [move a road through a built tunnel](docs/reference.md#moving-a-road-through-a-built-tunnel).
 Report a bug or suggest an idea in the [issues](https://github.com/AssemblyEngineers/assembly-roadways/issues).
 
 ## Working on Roadways

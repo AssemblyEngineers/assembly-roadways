@@ -408,6 +408,12 @@ junction_type school_zone {
 ```
 
 Solve stale after adding the junction, changing its type or moving an approach.
+Raising or lowering one street can leave its deck at a different height from
+the junction's `at` point. If the solve stops there, restore the street's
+last built line. For example, if the cross street and meeting are at height 65,
+put the edited street back at 65. Run `ae solve --stale` and check that the
+plan has no writes.
+
 Review the junction's two implicit members, `solved` and `formation`, with the same
 two shared store files as the roads. For a fitted cut or fill, include the junction
 and its roads in the earthwork's `fits`. The junction pins the columns inside its
@@ -671,10 +677,23 @@ the element is a bridge and that the proposed road still has room for its suppor
    repeat plan. When AE5470 reports the unused downgrade, remove its declaration.
    Check that the final plan has no uncovered spans or writes.
 
-For a tunnel collision, restore the last built road design and check the plan.
+### Moving a road through a built tunnel
+
+If the road stops at a block placed by the tunnel that carries it, restore
+the last built road design and check the plan.
 Taking out a tunnel can return rock over the road or leave the proposed line
 blocked by restored stone. Check the intended route on a separate copy of the
 site before changing the built road.
+
+If the stop names ground cut or filled for the last tunnel build, the tunnel
+needs to read the hill at that spot again. Try the move in two stages.
+
+1. Move the road line clear of the altered ground. Solve stale elements, check
+   the plan and build.
+2. Move the road back to the intended line. Solve stale elements again, check
+   the new plan and build.
+
+### Bridge decks and road handovers
 
 A bridge with `carries` leaves the road's deck, steps, curbs and railings to the road.
 A bridge with its own `path` draws its deck from its kit. The shipped kits use a top slab
