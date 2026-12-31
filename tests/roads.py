@@ -6537,8 +6537,8 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         site = self.site / "site.ae"
         site.write_text(site.read_text().replace("95, 120, 95", "223, 120, 95"))
         line = [[12, 80, 40], [157, 80, 40]]
+        self.seed_route("valley", line)
         self.follow_route("valley", line)
-        self.stale(["valley"])
         self.road(line, extra="follows = valley bridge_type = std_piers")
         design = self.accept_bridge(self.bridge_offer())
         self.assertIn("from = 0", design)
