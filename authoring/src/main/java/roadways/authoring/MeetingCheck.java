@@ -1236,7 +1236,12 @@ final class MeetingCheck {
   private boolean exposed(Deck deck) {
     var band = lanes.requiredBand(deck.road());
     var footprint = deck.road().equals(road) ? lanes.footprint() : approachColumns(deck.road());
-    for (var outside : band.outside(plan(deck.base()))) {
+    var column = plan(deck.base());
+    var faces = band.outside(column);
+    if (!faces.isEmpty() && slantedFace(deck, column)) {
+      faces.addAll(RoadLanes.neighbors(column));
+    }
+    for (var outside : faces) {
       if (footprint.containsKey(outside)) {
         continue;
       }
@@ -1254,6 +1259,32 @@ final class MeetingCheck {
       }
     }
     return false;
+  }
+
+  /// At a diagonal merge one side can join while another remains exposed. Check the elected
+  /// neighboring surface independently of the solver's rim walk.
+  private boolean slantedFace(Deck deck, Position column) {
+    if (lanes.requiredBand(deck.road()).slantedLead(column)) {
+      return true;
+    }
+    for (var side : RoadLanes.neighbors(column)) {
+      var winner = winners.get(side);
+      if (winner != null && slantedNeighbor(deck, winner, side)) {
+        return true;
+      }
+      for (var peer : peers.getOrDefault(side, List.of())) {
+        if (winsAmongPeers(peer, Objects.requireNonNull(peers.get(side)))
+            && slantedNeighbor(deck, peer, side)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private boolean slantedNeighbor(Deck deck, Deck other, Position side) {
+    var band = lanes.band(other.road());
+    return band != null && joinedFace(deck, other) && band.slantedLead(side);
   }
 
   /// A railing opens only at the height of a reachable neighboring surface.

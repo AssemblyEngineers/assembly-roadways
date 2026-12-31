@@ -80,6 +80,7 @@ final class RoadBand {
   private final End last;
   private @Nullable Taper start;
   private @Nullable Taper finish;
+  private MergeLead.Ends merges = MergeLead.Ends.NONE;
   private @Nullable Position invalid;
   private @Nullable Position disconnected;
   private @Nullable List<Path.BandCell> full;
@@ -141,12 +142,23 @@ final class RoadBand {
           road.first.narrower(Objects.requireNonNull(ends.get(road.first.at()))),
           road.last.narrower(Objects.requireNonNull(ends.get(road.last.at()))));
     }
+    var leads = roads.values().stream().map(RoadBand::mergeShape).toList();
+    for (var road : roads.values()) {
+      if (!road.tapered()) {
+        road.merges = MergeLead.find(road.mergeShape(), leads);
+      }
+    }
     for (var road : roads.values()) {
       if (!road.name.equals(target.name()) && road.tapered() && !road.readable(problem)) {
         road.invalid = road.start == null ? road.last.at() : road.first.at();
       }
     }
     return roads;
+  }
+
+  private MergeLead.Shape mergeShape() {
+    return new MergeLead.Shape(
+        road.positions(LINE), line, width, rank, requested, strips.plainShoulders());
   }
 
   /// Only readable members can supply a continuation. Check the full walk before narrowing,
@@ -305,6 +317,10 @@ final class RoadBand {
     return partner.equals(taperPartners.get(column));
   }
 
+  boolean slantedLead(Position at) {
+    return merges.slantedLead(at);
+  }
+
   /// Independently check the actual outside offsets of the written line. A hanging station is
   /// always outside a taper, so it uses the full width.
   boolean rim(Position plan) {
@@ -312,6 +328,10 @@ final class RoadBand {
       rim = new HashSet<>();
       for (long offset : List.of(-width / 2, width / 2)) {
         for (var cell : line.path().cells(offset)) {
+          var lead = merges.at(cell.at());
+          if (lead != null && lead.clipped(cell.at(), offset)) {
+            continue;
+          }
           rim.add(cell.at());
           var at = cell.at();
           long side = Long.signum(offset);
@@ -324,6 +344,26 @@ final class RoadBand {
                 default -> throw new IllegalStateException("A road rim needs a horizontal face.");
               };
           outside.computeIfAbsent(at, _ -> new LinkedHashSet<>()).add(neighbor);
+        }
+      }
+      if (merges.present()) {
+        for (var cell : full()) {
+          var at = cell.at();
+          var lead = merges.at(at);
+          if (lead != null && lead.shoulder(at, cell.across())) {
+            rim.add(at);
+            var faces = outside.computeIfAbsent(at, _ -> new LinkedHashSet<>());
+            if (lead.guards().containsKey(at)) {
+              faces.addAll(lead.guards().get(at));
+            }
+            for (var neighbor : RoadLanes.neighbors(at)) {
+              if (lead.outward()
+                      * (lead.dx() * (neighbor.z() - at.z()) - lead.dz() * (neighbor.x() - at.x()))
+                  > 0) {
+                faces.add(neighbor);
+              }
+            }
+          }
         }
       }
     }
@@ -361,7 +401,7 @@ final class RoadBand {
   Map<Position, RoadLanes.Strip> footprint() {
     var band = full();
     var kept = new LinkedHashMap<Position, RoadLanes.Strip>();
-    if (approachZones.isEmpty() && !strips.hasMarkings()) {
+    if (approachZones.isEmpty() && !strips.hasMarkings() && !merges.present()) {
       var section = section(0, 0);
       for (var cell : band) {
         kept.put(cell.at(), section.at(cell.across()));
@@ -382,6 +422,14 @@ final class RoadBand {
       }
       var section = sections[station];
       indexApproach(cell.at(), station, walk.size() - 1 - station);
+      var lead = merges.at(cell.at());
+      if (lead != null && lead.clipped(cell.at(), cell.across())) {
+        continue;
+      }
+      if (lead != null && lead.shoulder(cell.at(), cell.across())) {
+        kept.put(cell.at(), section.at(lead.side() * width / 2));
+        continue;
+      }
       var strip = section.at(cell.across());
       paint.offer(cell, section, station);
       if (Math.abs(cell.across()) <= section.half()) {

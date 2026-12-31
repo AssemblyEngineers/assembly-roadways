@@ -25,6 +25,7 @@ final class RoadTapers {
   private static final Name LINE = new Name("line");
   private static final Name TAPER = new Name("taper");
   private final Map<Position, List<End>> ends = new HashMap<>();
+  private final List<MergeLead.Shape> leads = new ArrayList<>();
 
   /// Only the written ends, strip widths and bare footprint of a continuation affect the taper.
   /// Resolve the strips only for a selected continuation, never for a crossing.
@@ -71,10 +72,12 @@ final class RoadTapers {
   RoadTapers(@Nullable RoadDeck target, List<RoadDeck> peers) {
     if (target != null) {
       index(Band.of(target));
+      leads.add(target.mergeShape());
     }
     for (RoadDeck peer : peers) {
       if (target == null || !peer.name().equals(target.name())) {
         index(Band.of(peer));
+        leads.add(peer.mergeShape());
       }
     }
   }
@@ -111,7 +114,7 @@ final class RoadTapers {
     End start = continuation(new End(band, true));
     End finish = continuation(new End(band, false));
     if (start == null && finish == null) {
-      return deck;
+      return deck.merging(MergeLead.find(deck.mergeShape(), leads));
     }
 
     int span = deck.stations().size() - 1;

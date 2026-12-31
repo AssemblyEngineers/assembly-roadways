@@ -104,6 +104,7 @@ public final class RoadDeck {
   private final boolean mergeOnly;
   private final long taper;
   private final RoadTapers.Profiles profiles;
+  private final MergeLead.Ends merges;
   private final RoadLine line;
   private final Name stepRole;
   private final List<Strip> strips;
@@ -128,6 +129,7 @@ public final class RoadDeck {
     this.width = width;
     this.line = line;
     profiles = RoadTapers.Profiles.NONE;
+    merges = MergeLead.Ends.NONE;
     taper = type.has(TAPER) ? type.integer(TAPER) : 8;
     if (taper < 1) {
       throw new Refusal(
@@ -168,8 +170,10 @@ public final class RoadDeck {
       List<Column> graded,
       Map<Position, List<Position>> walkSteps,
       RoadTapers.Profiles profiles,
+      MergeLead.Ends merges,
       Map<Position, RoadMeetings.Decision> meetings) {
     this.profiles = profiles;
+    this.merges = merges;
     ends = bare.ends;
     this.graded = graded;
     this.walkSteps = walkSteps;
@@ -239,7 +243,73 @@ public final class RoadDeck {
   /// A turn can put an outer walk on the same cell as a smaller offset. Keep the two walks intact
   /// so a railing cannot silently lose the shared cell to the band assignment.
   List<Position> rim(long offset) {
-    return line.line().path().cells(offset).stream().map(Path.Cell::at).toList();
+    var raw = line.line().path().cells(offset).stream().map(Path.Cell::at).toList();
+    if (!merges.present()) {
+      return raw;
+    }
+    var rim = new ArrayList<Position>();
+    for (var at : raw) {
+      var lead = merges.at(at);
+      if (lead == null || !lead.clipped(at, offset)) {
+        rim.add(at);
+      }
+    }
+    for (var column : columns) {
+      var at = GroundWire.column(column.at());
+      var lead = merges.at(at);
+      if (lead != null
+          && offset * lead.side() > 0
+          && lead.shoulder(at, column.offset())
+          && column.offset() != offset) {
+        rim.add(at);
+      }
+    }
+    return rim;
+  }
+
+  /// A diagonal merge can leave a second face open beside a joined face.
+  boolean slantedLead(Position at) {
+    return merges.slantedLead(at);
+  }
+
+  boolean capped(Position at) {
+    var lead = merges.at(at);
+    return lead != null && lead.guards().containsKey(at);
+  }
+
+  MergeLead.Shape mergeShape() {
+    boolean shoulders =
+        strips.size() == 3
+            && strips.getFirst().use() == Use.EDGE
+            && strips.getLast().use() == Use.EDGE
+            && strips.getFirst().width() == 1
+            && strips.getLast().width() == 1
+            && strips.get(1).use() == Use.DRIVE
+            && strips.stream().allMatch(s -> s.up() == 0);
+    return new MergeLead.Shape(corners, line.line(), width, rank, taper, shoulders);
+  }
+
+  /// Clip just the projecting side. The ordinary width, station count and surveyed heights stay as
+  /// written, so a bridge can still carry the lead.
+  RoadDeck merging(MergeLead.Ends leads) {
+    if (!leads.present()) {
+      return this;
+    }
+    var kept = new LinkedHashMap<Position, Column>();
+    for (var column : columns) {
+      var at = GroundWire.column(column.at());
+      var lead = leads.at(at);
+      if (lead != null && lead.clipped(at, column.offset())) {
+        continue;
+      }
+      if (lead != null && lead.shoulder(at, column.offset())) {
+        var edge = lead.side() < 0 ? strips.getFirst() : strips.getLast();
+        column = new Column(column.at(), column.station(), column.offset(), edge, Optional.empty());
+      }
+      kept.put(at, column);
+    }
+    var pitched = steps(kept);
+    return new RoadDeck(this, pitched, pitched, Map.of(), profiles, leads, Map.of());
   }
 
   RoadLine.Terminals terminals() {
@@ -386,7 +456,7 @@ public final class RoadDeck {
         raised.add(column);
       }
     }
-    return new RoadDeck(this, List.copyOf(raised), graded, bases, profiles, meetings);
+    return new RoadDeck(this, List.copyOf(raised), graded, bases, profiles, merges, meetings);
   }
 
   /// Measure the stripe against the walk that supplied this band, before any taper or losses.
@@ -407,7 +477,7 @@ public final class RoadDeck {
   }
 
   RoadDeck settled(Map<Position, RoadMeetings.Decision> decisions) {
-    return new RoadDeck(this, columns, graded, walkSteps, profiles, decisions);
+    return new RoadDeck(this, columns, graded, walkSteps, profiles, merges, decisions);
   }
 
   /// Keep the original station heights and place steps against the new neighbors.
@@ -418,7 +488,7 @@ public final class RoadDeck {
       byColumn.put(new Position(at.x(), 0, at.z()), column);
     }
     var tapered = steps(byColumn);
-    return new RoadDeck(this, tapered, tapered, Map.of(), profiles, Map.of());
+    return new RoadDeck(this, tapered, tapered, Map.of(), profiles, merges, Map.of());
   }
 
   /// The road or junction that builds this column at its joining height.

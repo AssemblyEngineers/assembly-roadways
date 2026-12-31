@@ -1,0 +1,283 @@
+package roadways.authoring;
+
+import earthworks.authoring.Line;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
+
+/// A straight lead that ends inside a continuing deck. Its projecting side narrows to the
+/// continuing rim. Unlike a change of width between two end-to-end roads, this never moves a
+/// station or adds a column outside the written band.
+record MergeLead(
+    Position end,
+    long dx,
+    long dz,
+    int side,
+    int outward,
+    long half,
+    long depth,
+    long length,
+    Map<Position, Set<Position>> guards) {
+  /// Only plain shoulders can move into an adjacent drive strip. Retain the road's own paint.
+  record Shape(
+      List<Position> corners,
+      Line line,
+      long width,
+      long rank,
+      long taper,
+      boolean shoulders,
+      Map<Position, Long> band) {
+    Shape(List<Position> corners, Line line, long width, long rank, long taper, boolean shoulders) {
+      this(corners, line, width, rank, taper, shoulders, new HashMap<>());
+    }
+
+    /// Index the walked offsets only when a plausible parallel lead needs the band.
+    boolean covers(Position at) {
+      if (band.isEmpty()) {
+        for (var cell : line.cells(width)) {
+          band.put(cell.at(), cell.across());
+        }
+      }
+      return band.containsKey(at);
+    }
+  }
+
+  /// The solver and the independent checker both start with the written corners and strips.
+  record Ends(@Nullable MergeLead first, @Nullable MergeLead last) {
+    static final Ends NONE = new Ends(null, null);
+
+    boolean slantedLead(Position at) {
+      return first != null && first.slantedLead(at) || last != null && last.slantedLead(at);
+    }
+
+    boolean present() {
+      return first != null || last != null;
+    }
+
+    @Nullable MergeLead at(Position position) {
+      if (first != null && first.includes(position)) {
+        return first;
+      }
+      return last != null && last.includes(position) ? last : null;
+    }
+  }
+
+  static Ends find(Shape road, List<Shape> neighbors) {
+    if (!road.shoulders()) {
+      return Ends.NONE;
+    }
+    return new Ends(find(road, neighbors, true), find(road, neighbors, false));
+  }
+
+  /// Find the continuing road by geometry. A coincident pair of ends has no exposed longitudinal
+  /// step. A sloping leg, crossing or side contact isn't a parallel merge.
+  private static @Nullable MergeLead find(Shape road, List<Shape> neighbors, boolean first) {
+    var corners = first ? road.corners() : road.corners().reversed();
+    var at = corners.getFirst();
+    var next = corners.get(1);
+    long x = next.x() - at.x();
+    long z = next.z() - at.z();
+    if (next.y() != at.y()) {
+      return null;
+    }
+    MergeLead best = null;
+    for (var other : neighbors) {
+      if (other == road
+          || other.rank() <= road.rank()
+          || other.width() < road.width()
+          || !other.shoulders()) {
+        continue;
+      }
+      for (int i = 1; i < other.corners().size(); i++) {
+        var start = other.corners().get(i - 1);
+        var finish = other.corners().get(i);
+        var lead = against(road, other, at, start, finish, x, z, first, i);
+        if (lead != null && (best == null || lead.depth() > best.depth())) {
+          best = lead;
+        }
+      }
+    }
+    return best;
+  }
+
+  private static @Nullable MergeLead against(
+      Shape road,
+      Shape other,
+      Position at,
+      Position a,
+      Position b,
+      long dx,
+      long dz,
+      boolean first,
+      int leg) {
+    long x = b.x() - a.x();
+    long z = b.z() - a.z();
+    if (a.y() != at.y() || b.y() != at.y() || !aligned(x, z, dx, dz)) {
+      return null;
+    }
+    long start = (a.x() - at.x()) * dx + (a.z() - at.z()) * dz;
+    long finish = (b.x() - at.x()) * dx + (b.z() - at.z()) * dz;
+    if (Math.min(start, finish) > 0
+        || Math.max(start, finish) < 0
+        || start == 0 && !continues(other, leg - 1)
+        || finish == 0 && !continues(other, leg)) {
+      return null;
+    }
+    long cross = dx * (at.z() - a.z()) - dz * (at.x() - a.x());
+    long offset = Math.round(Math.abs(cross) / StrictMath.hypot(dx, dz));
+    long half = road.width() / 2;
+    long depth = offset + half - other.width() / 2;
+    if (depth <= 0 || depth > half || !other.covers(GroundWire.column(at))) {
+      return null;
+    }
+    int outward = Long.signum(cross);
+    int side = outward * (first ? 1 : -1);
+    var lead = new MergeLead(at, dx, dz, side, outward, half, depth, road.taper(), Map.of());
+    long length = lead.available(road, other, first);
+    var fitted = new MergeLead(at, dx, dz, side, outward, half, depth, length, Map.of());
+    var guards = fitted.guards(road);
+    return new MergeLead(at, dx, dz, side, outward, half, depth, length, guards);
+  }
+
+  /// A turn rounds the end of its lead to a grid cell. Measure the deviation at that end against
+  /// the continuing direction, allowing half a cell on each coordinate.
+  private static boolean aligned(long x, long z, long dx, long dz) {
+    long cross = Math.abs(x * dz - z * dx);
+    if (cross <= Math.max(Math.abs(dx), Math.abs(dz))) {
+      return true;
+    }
+    return dx != 0 && dz != 0 && x != 0 && z != 0 && cross <= (Math.abs(x) + Math.abs(z)) / 2;
+  }
+
+  /// A waypoint in the middle of a straight run is a single continuing station.
+  private static boolean continues(Shape road, int index) {
+    var corners = road.corners();
+    if (index == 0 || index == corners.size() - 1) {
+      return false;
+    }
+    var a = corners.get(index - 1);
+    var b = corners.get(index);
+    var c = corners.get(index + 1);
+    long x = b.x() - a.x();
+    long z = b.z() - a.z();
+    long nextX = c.x() - b.x();
+    long nextZ = c.z() - b.z();
+    return a.y() == b.y() && b.y() == c.y() && x * nextZ == z * nextX && x * nextX + z * nextZ > 0;
+  }
+
+  /// Follow the actual straight portion of the lead. The continuing shoulder must still be under
+  /// the proposed rim. A bend can consume part of either written straight.
+  private long available(Shape road, Shape other, boolean first) {
+    var cells = road.line().stations();
+    var walk = first ? cells : cells.reversed();
+    long count = 0;
+    for (var cell : walk) {
+      var at = cell.at();
+      long station = distance(at);
+      if (station >= length || station >= Math.max(Math.abs(dx), Math.abs(dz))) {
+        break;
+      }
+      if (!other.covers(at) || !straight(at) || !onRim(other, at)) {
+        break;
+      }
+      count = station + 1;
+    }
+    return Math.min(count, length);
+  }
+
+  /// The axis-aligned shoulder must still meet the same physical rim, even at a curved neighbor.
+  /// For a slant the offset walk can alternate between two adjacent faces.
+  private boolean onRim(Shape other, Position at) {
+    if (dx != 0 && dz != 0) {
+      return true;
+    }
+    long reach = outward * (half - depth);
+    var rim = new Position(at.x() - reach * Long.signum(dz), 0, at.z() + reach * Long.signum(dx));
+    return other.covers(rim) && !other.covers(outside(rim));
+  }
+
+  private boolean straight(Position at) {
+    long cross = dx * (at.z() - end.z()) - dz * (at.x() - end.x());
+    long tolerance = dx == 0 || dz == 0 ? 0 : Math.max(Math.abs(dx), Math.abs(dz));
+    return Math.abs(cross) <= tolerance;
+  }
+
+  private long distance(Position at) {
+    long along = (at.x() - end.x()) * dx + (at.z() - end.z()) * dz;
+    return Math.round(along / StrictMath.hypot(dx, dz));
+  }
+
+  /// One stepped cell immediately behind the terminal can touch the continuing shoulder.
+  private boolean slantedLead(Position at) {
+    if (dx == 0 || dz == 0) {
+      return false;
+    }
+    long station = distance(at);
+    return station >= -1 && station <= Math.max(1, length) && withinWidth(at);
+  }
+
+  private boolean includes(Position at) {
+    long distance = distance(at);
+    return guards.containsKey(at) || distance >= 0 && distance < length && withinWidth(at);
+  }
+
+  private boolean withinWidth(Position at) {
+    long across = dx * (at.z() - end.z()) - dz * (at.x() - end.x());
+    return Math.abs(across) <= (half + 1) * StrictMath.hypot(dx, dz);
+  }
+
+  /// Retreat by whole columns at the taper's evenly spaced stations. If the lead cannot fit the
+  /// requested taper, retain the outer strip as a cap across the unwidened end instead.
+  private long edge(Position at) {
+    return length < depth ? half - depth : half - depth + depth * distance(at) / length;
+  }
+
+  boolean clipped(Position at, long offset) {
+    return length >= depth && offset * side > edge(at);
+  }
+
+  boolean shoulder(Position at, long offset) {
+    long projected = offset * side;
+    return guards.containsKey(at) || length >= depth && projected == edge(at);
+  }
+
+  Position outside(Position at) {
+    return new Position(at.x() - outward * Long.signum(dz), 0, at.z() + outward * Long.signum(dx));
+  }
+
+  /// A slant can leave another face exposed at a taper step. Follow the actual cut, including the
+  /// first cell beyond the taper and the filled corners of a short cap.
+  private Map<Position, Set<Position>> guards(Shape road) {
+    if (length >= depth && (dx == 0 || dz == 0)) {
+      return Map.of();
+    }
+    var faces = new HashMap<Position, Set<Position>>();
+    road.covers(GroundWire.column(end));
+    for (var entry : road.band().entrySet()) {
+      var at = entry.getKey();
+      if (entry.getValue() * side < half - depth
+          || distance(at) > Math.max(1, length)
+          || includes(at) && clipped(at, entry.getValue())) {
+        continue;
+      }
+      for (var neighbor : RoadLanes.neighbors(at)) {
+        if (exposes(road, at, neighbor)) {
+          faces.computeIfAbsent(at, ignored -> new LinkedHashSet<>()).add(neighbor);
+        }
+      }
+    }
+    return faces;
+  }
+
+  private boolean exposes(Shape road, Position at, Position neighbor) {
+    if (length < depth) {
+      return distance(at) <= 1 && distance(neighbor) < distance(at) && !road.covers(neighbor);
+    }
+    var offset = road.band().get(neighbor);
+    return offset != null && includes(neighbor) && clipped(neighbor, offset);
+  }
+}

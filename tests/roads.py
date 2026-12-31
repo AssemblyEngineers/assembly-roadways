@@ -2324,6 +2324,174 @@ road_type overlay {
                   radius=[16], name="ramp", extra=extra)
         self.road([[62, 65, 12], [62, 65, below_end]], name="below")
 
+    def test_paired_ramps_taper_at_the_shared_lead(self):
+        for mirror in (False, True):
+            with self.subTest(mirror=mirror):
+                self.setUp()
+                self.road([[8, 80, 48], [88, 80, 48]], 13, "std_freeway", name="main")
+                for name, side in (("left", -1), ("right", 1)):
+                    points = [[24, 80, 48 + side * 5], [48, 80, 48 + side * 5],
+                              [80, 80, 48 + side * 32]]
+                    if mirror:
+                        points = [[96 - x, y, z] for x, y, z in points[::-1]]
+                    self.road(points, 7, "std_ramp", radius=[16], name=name)
+                names = ("main", "left", "right")
+                self.stale(sorted(names))
+                rails = self.rails_on(names)
+                for station in range(9):
+                    x = 72 - station if mirror else 24 + station
+                    edge = 6 + station // 4
+                    self.assertEqual({z for a, y, z in rails if a == x and y == 81},
+                                     {48 - edge, 48 + edge}, (x, station))
+
+    def test_merge_at_a_straight_waypoint(self):
+        self.road([[8, 80, 48], [24, 80, 48], [88, 80, 48]], 13, "std_freeway", name="main")
+        self.road([[24, 80, 53], [48, 80, 53], [80, 80, 80]], 7, "std_ramp",
+                  radius=[16], name="ramp")
+        self.stale(["main", "ramp"])
+        rails = self.rails_on(("main", "ramp"))
+        for x in range(24, 33):
+            self.assertEqual({z for a, y, z in rails if a == x and y == 81},
+                             {42, 54 + (x - 24) // 4})
+
+    def test_merged_lead_plan_and_withdrawal(self):
+        main = [[8, 80, 48], [88, 80, 48]]
+        ramp = [[24, 80, 53], [48, 80, 53], [80, 80, 80]]
+        self.road(main, 13, "std_freeway", name="main")
+        self.road(ramp, 7, "std_ramp", radius=[16], name="ramp")
+        for name, beside in (("main", ""), ("ramp", "beside = [main_bridge_0]")):
+            (self.site / (name + "_bridge_0.ae")).write_text(
+                f"bridge {name}_bridge_0 {{ carries = {name} type = std_piers {beside} }}\n")
+        names = ["main", "main_bridge_0", "ramp", "ramp_bridge_0"]
+        self.stale(names)
+        self.stale([])
+        plan = self.plan()
+        actual = {tuple(cell["at"]): cell for cell in planned_cells(plan)}
+        for x in range(24, 33):
+            edge = 54 + (x - 24) // 4
+            self.assertEqual(actual[x, 81, edge]["to"]["block"], "minecraft:stone_brick_wall")
+            self.assertNotIn((x, 80, edge + 1), actual)
+            self.assertEqual(actual[x, 80, edge]["owner"]["element"],
+                             actual[x, 81, edge]["owner"]["element"])
+        self.assertEqual(len(actual), len(planned_cells(plan)))
+        self.build(plan)
+        self.stale(names)
+        self.stale([])
+        self.settled(names)
+        moved = [[x + 4, y, z] for x, y, z in ramp]
+        self.road(moved, 7, "std_ramp", radius=[16], name="ramp")
+        self.stale(names)
+        self.stale([])
+        self.build(self.plan(["main_bridge_0"]))
+        self.stale(names)
+        self.stale([])
+        self.settled(names)
+        capture = self.capture()
+        for x in range(28, 37):
+            edge = 54 + (x - 28) // 4
+            self.assertEqual(read(capture, (x, 81, edge))["block"], "minecraft:stone_brick_wall")
+            self.assertEqual(read(capture, (x, 80, edge + 1))["block"], "minecraft:air")
+        self.road(moved, 7, "std_ramp", radius=[16], name="ramp", extra="remove = yes")
+        bridge = self.site / "ramp_bridge_0.ae"
+        bridge.write_text(bridge.read_text().replace("type = std_piers", "type = std_piers remove = yes"))
+        self.stale(names)
+        self.stale([])
+        self.build(self.plan(["main_bridge_0"]))
+        self.stale(names)
+        self.stale([])
+        self.settled(names)
+        capture = self.capture()
+        for x in range(24, 37):
+            self.assertEqual(read(capture, (x, 81, 54))["block"], "minecraft:stone_brick_wall")
+            for z in (55, 56):
+                self.assertEqual(read(capture, (x, 80, z))["block"], "minecraft:air")
+                self.assertEqual(read(capture, (x, 81, z))["block"], "minecraft:air")
+
+    def test_short_merge_closes_the_exposed_end(self):
+        (self.site / "types.ae").write_text('''road_type short {
+  taper = 1
+  rank = 1
+  strips = [
+    { name = left use = edge width = 1 paint = edge },
+    { name = traffic use = drive paint = asphalt },
+    { name = right use = edge width = 1 paint = edge }
+  ]
+}
+''')
+        self.road([[8, 80, 48], [24, 80, 48], [88, 80, 48]], 13, "std_freeway", name="main")
+        self.road([[24, 80, 53], [48, 80, 53], [80, 80, 80]], 7, "short",
+                  radius=[16], name="ramp")
+        self.stale(["main", "ramp"])
+        rails = self.rails_on(("main", "ramp"))
+        self.assertTrue({(24, 81, 55), (24, 81, 56)} <= rails)
+        self.assertFalse({(24, 81, z) for z in range(49, 54)} & rails)
+
+    def slanted_merge(self, taper, main, ramp, radius=None):
+        (self.site / "types.ae").write_text(f"""road_type slant {{
+  taper = {taper}
+  rank = 1
+  strips = [
+    {{ name = left use = edge width = 1 paint = edge }},
+    {{ name = traffic use = drive paint = asphalt }},
+    {{ name = right use = edge width = 1 paint = edge }}
+  ]
+}}
+""")
+        self.road(main, 13, "std_freeway", name="main")
+        self.road(ramp, 7, "slant", name="ramp", radius=radius)
+        self.stale(["main", "ramp"])
+        rails = self.rails_on(("main", "ramp"))
+        paving = set()
+        for name in ("main", "ramp"):
+            cells, _ = handover(self.payloads(name)[0])
+            for at, (action, _, _) in cells.items():
+                if not action and at[1] == 80:
+                    self.assertNotIn(at, paving)
+                    paving.add(at)
+        return paving, rails
+
+    def check_merge_faces(self, paving, rails, near_end):
+        for x, y, z in paving:
+            if near_end(x, z) and any((x + dx, y, z + dz) not in paving
+                                      for dx, dz in ((1, 0), (0, 1), (-1, 0), (0, -1))):
+                self.assertIn((x, 81, z), rails)
+
+    def test_diagonal_merge_guards_the_exposed_end(self):
+        for taper in (1, 8):
+            with self.subTest(taper=taper):
+                self.setUp()
+                paving, rails = self.slanted_merge(
+                    taper, [[8, 80, 8], [56, 80, 56]], [[24, 80, 31], [64, 80, 71]])
+                self.check_merge_faces(paving, rails, lambda x, z: 54 <= x + z <= 67 and z - x >= 9)
+                self.assertNotIn((24, 81, 31), rails)
+                self.assertEqual((22, 80, 33) in paving, taper == 1)
+
+    def test_rounded_slanted_lead_guards_both_written_directions(self):
+        main = [[8, 80, 8], [88, 80, 48]]
+        ramp = [[31, 80, 25], [60, 80, 39], [81, 80, 69]]
+        for reverse in (False, True):
+            for taper in (1, 8):
+                with self.subTest(reverse=reverse, taper=taper):
+                    self.setUp()
+                    paving, rails = self.slanted_merge(
+                        taper, main, ramp[::-1] if reverse else ramp, radius=[16])
+                    self.check_merge_faces(paving, rails, lambda x, z: 28 <= x <= 40 and z >= 25)
+                    self.assertNotIn((31, 81, 25), rails)
+                    self.assertEqual((30, 80, 27) in paving, taper == 1)
+                    self.assertIn((81, 80, 69), paving)
+                    self.assertNotIn((81, 81, 69), rails)
+
+    def test_merge_stops_where_the_freeway_bends_away(self):
+        self.road([[8, 80, 20], [80, 80, 20], [80, 80, 88]], 13, "std_freeway",
+                  radius=[48], name="freeway")
+        self.road([[8, 80, 15], [72, 80, 15]], 7, "std_ramp", name="ramp")
+        self.stale(["freeway", "ramp"])
+        rails = self.rails_on(("freeway", "ramp"))
+        cells, _ = handover(self.payloads("ramp")[0])
+        for x in range(64, 73):
+            self.assertEqual({z for a, y, z in cells if a == x and y == 80}, set(range(12, 19)))
+            self.assertTrue({(x, 81, 12), (x, 81, 18)} <= rails)
+
     def test_freeway_ramp_viaduct(self):
         self.freeway_ramp_viaduct()
         self.stale(["below", "freeway", "ramp"])
@@ -2569,7 +2737,8 @@ road_type overlay {
             self.assertNotIn("crosses", (self.site / (name + ".ae")).read_text())
         # The common shoulder opens along the lead. Both inner rails resume at the split.
         for x in range(10, 30):
-            self.assertEqual({z for a, _, z in rails if a == x}, {14, 29})
+            edge = 26 + min(3, 3 * (x - 10) // 8)
+            self.assertEqual({z for a, _, z in rails if a == x}, {14, edge})
         self.assertTrue({(40, 81, 27), (40, 81, 29), (48, 81, 29), (48, 81, 37)} <= rails)
 
     def test_two_close_ramps_on_a_viaduct(self):
@@ -6260,7 +6429,9 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.assertIn("beside = [west_bridge_0]", valley.read_text())
         repeat = ["north", "west", "valley", "west_bridge_0", "valley_right", "valley_right_bridge_0"]
         rails = self.check_built_viaduct(["west", "valley_right"], below=["north"], plans=["valley"])
-        self.assertEqual({z for x, y, z in rails if x == 35 and y == 75}, {186, 200})
+        for station in range(9):
+            self.assertEqual({z for x, y, z in rails if x == 28 + station and y == 75},
+                             {186, 198 + station // 4})
         self.assertEqual({z for x, y, z in rails if x == 80 and y == 75}, {186, 198, 204, 211})
 
         west.write_text(west.read_text().replace("74, 192]", "74, 172]"))
@@ -6278,7 +6449,9 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.assertIn("crosses = [north]", west.read_text())
         self.assertNotIn("crosses", valley.read_text())
         self.assertIn("beside = [west_bridge_0]", valley.read_text())
-        self.assertEqual({z for x, y, z in moved if x == 35 and y == 75}, {166, 180})
+        for station in range(9):
+            self.assertEqual({z for x, y, z in moved if x == 28 + station and y == 75},
+                             {166, 178 + station // 4})
         self.assertEqual({z for x, y, z in moved if x == 80 and y == 75}, {166, 178, 184, 191})
 
     def test_interchange_offers_one_road_per_turn(self):

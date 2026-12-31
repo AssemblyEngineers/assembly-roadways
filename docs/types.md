@@ -405,6 +405,15 @@ in the list wins. A later dash changes the paint at a shared sample. The sample
 still belongs to the earlier solid line, so the line never detours around the
 dash. Leave out paint where another road's lanes cross.
 
+On a level, parallel lead, a road can end inside a wider or equally wide road of
+higher rank. If both have a drive strip between single, level edge strips, the
+projecting shoulder of the ending road narrows to the continuing rim. The shared
+drive stays open. The shoulder returns to full width over its type's `taper` length,
+limited by the shared straight run. If the run is too short for one column per
+station, the edge closes across the projecting part of the end instead. An end
+shared by both roads stays open. The written width and station numbers stay the
+same for carriers.
+
 The step role sits on the low side of a rise or fall, across the full step including
 the edges. The plain kit uses a slab. The railing role stands along both outer edges
 where the deck hangs. Leave an opening where another road joins and leave out the

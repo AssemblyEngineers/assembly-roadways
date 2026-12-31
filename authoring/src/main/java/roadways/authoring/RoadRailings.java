@@ -280,6 +280,7 @@ final class RoadRailings {
     private final Set<Position> rim = new HashSet<>();
     private final Set<Position> shared = new HashSet<>();
     private final Set<Position> openings = new HashSet<>();
+    private final Set<Position> slantedLeads = new HashSet<>();
     private final Set<Position> exposed = new HashSet<>();
 
     Rim(RoadDeck deck, Map<Position, List<RoadMeetings.Face>> winners) {
@@ -311,7 +312,8 @@ final class RoadRailings {
       }
       // On a one-column deck both rims coincide. An opening on one face cannot
       // remove the need to guard its opposite face.
-      if (exposed.contains(at) && (deck.width() == 1 || !openings.contains(at))) {
+      if (exposed.contains(at)
+          && (deck.width() == 1 || !openings.contains(at) || slantedLeads.contains(at))) {
         return true;
       }
       if (openings.contains(at)) {
@@ -332,12 +334,16 @@ final class RoadRailings {
 
     private void sides(Column column, Position at, List<Position> walk) {
       for (var side : RoadLanes.neighbors(at)) {
-        if (footprint.containsKey(side) || endFace(at, side, walk)) {
+        if (footprint.containsKey(side) || !deck.capped(at) && endFace(at, side, walk)) {
           continue;
         }
         var faces = winners.get(side);
         if (faces != null && faces.stream().anyMatch(face -> face.meets(column))) {
           openings.add(at);
+          if (deck.slantedLead(at)
+              || faces.stream().anyMatch(face -> face.slantedLead() && face.meets(column))) {
+            slantedLeads.add(at);
+          }
         } else {
           exposed.add(at);
         }

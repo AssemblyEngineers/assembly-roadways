@@ -54,6 +54,16 @@ final class CheckedStrips {
   private final long width;
   private final long[] full;
 
+  boolean plainShoulders() {
+    return spans.size() == 3
+        && spans.getFirst().use() == 1
+        && spans.getLast().use() == 1
+        && spans.getFirst().width() == 1
+        && spans.getLast().width() == 1
+        && spans.get(1).use() == 0
+        && spans.stream().allMatch(s -> s.strip().raise() == 0);
+  }
+
   private CheckedStrips(List<Span> spans, long width) {
     this.spans = spans;
     this.width = width;

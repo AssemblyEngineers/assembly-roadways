@@ -508,7 +508,11 @@ record RoadMeetings(
   }
 
   /// A shared face needs both meeting decks and reachable finished layers.
-  record Face(long base, long top) {
+  record Face(long base, long top, boolean slantedLead) {
+    Face(long base, long top) {
+      this(base, top, false);
+    }
+
     boolean meets(Column column) {
       return Math.abs(base - column.at().y()) <= 1 && Math.abs(top - column.top()) <= 1;
     }
@@ -536,7 +540,9 @@ record RoadMeetings(
             if (wins(candidate, group)) {
               result
                   .computeIfAbsent(key, _ -> new ArrayList<>())
-                  .add(new Face(candidate.height(), candidate.top()));
+                  .add(
+                      new Face(
+                          candidate.height(), candidate.top(), candidate.deck().slantedLead(key)));
             }
           }
         });
