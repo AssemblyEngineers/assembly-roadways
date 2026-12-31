@@ -1,9 +1,10 @@
 kit bents {
   version = 1
   roles = {
+    beam = "minecraft:smooth_stone"
     leg = "minecraft:stone_bricks"
     cap = "minecraft:polished_andesite"
     footing = "minecraft:bricks"
   }
-  legend = { l = leg c = cap f = footing }
+  legend = { b = beam l = leg c = cap f = footing }
 }

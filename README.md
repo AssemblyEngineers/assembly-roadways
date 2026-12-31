@@ -570,10 +570,23 @@ bridge below a road named `river_road` can use this design.
 ```ae
 bridge crossing {
   carries = river_road
-  type = std_bents
+  type = lined_river
   in_water = yes
 }
 ```
+
+To cover the road from below, copy a bridge type into your site under a new name,
+add `underside = beam` and `underside_deep = 1`, and name that type on the bridge
+or in the road's `bridge_type` for proposals.
+
+The [sample bridge types](tests/city/bridges.ae) include the `lined_river` used
+above. A custom bridge kit needs a solid `beam` role as well as the parts for
+the supports and footings. See the [city kit](tests/city/data/kits/bents.aekit).
+Leave room below the deck for the lining, any cap and the required clearance
+over water or another road. In the city, the deck at y 65 leaves two blocks
+above water at y 62. The lining occupies y 64 and the one-block cap sits at
+y 63 with `clear_over_water = 0`. Use `lined_bents` where there is room for
+a two-block cap or `lined_piers` for a single row of piers.
 
 Solve the road before the bridge. A plan with a missing carrier reports AE4173 for
 each uncovered stretch and names its stations. A bridge can carry up to 33 blocks

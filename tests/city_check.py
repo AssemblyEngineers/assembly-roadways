@@ -9,6 +9,7 @@ import tempfile
 from time import monotonic
 
 from ae import run, solve_stale, solved_payload
+from bridge_underside import check_underside
 from capture import planned_cells, save_capture
 from fixture import build_snapshot
 from fixture_java import fixture_runtime
@@ -36,14 +37,15 @@ def solve(ae, site, inputs, fresh):
         accept_review(site, offers)
 
 
-def plan(ae, site, inputs):
+def plan(ae, site, inputs, removed=()):
     event = run(ae, site, "plan", *inputs)[-1]
     path = site / event["path"]
     if event["event"] != "finished" or json.loads((path / "manifest.json").read_bytes())["blocking"]:
         raise AssertionError(event)
     findings = [(f["name"], f["code"], f["cause"]) for f in event["findings"]]
     print("Findings", findings, flush=True)
-    if any((code, cause) != ("AE5007", "nothing_written") for _, code, cause in findings):
+    if any(code != "AE5007" or cause != ("sets_no_cells" if name in removed else "nothing_written")
+           for name, code, cause in findings):
         raise AssertionError(event)
     return path
 
@@ -105,6 +107,10 @@ def verify_built(site, built):
     data = json.loads((site / ".ae/snapshots" / (built + ".json")).read_bytes())
     snapshot = Capture.read(built, data, data["box"])
     verify_crossing(snapshot)
+    deck = ((x, 65, z) for x in range(36, 68) for z in range(37, 44))
+    count = check_underside(snapshot, deck, cover={"minecraft:smooth_stone"},
+                            surface=LANES | {"minecraft:light_gray_concrete"})
+    print(f"Checked {count} covered deck columns", flush=True)
     for x in range(36, 68):
         for z in (37, 43):
             rail = snapshot.at((x, 66, z))
@@ -143,6 +149,14 @@ def files(site):
     return {file.relative_to(solved): file.read_bytes() for file in sorted(solved.rglob("*")) if file.is_file()}
 
 
+def settle(ae, site, inputs, removed=()):
+    solve(ae, site, inputs, fresh=False)
+    settled = plan(ae, site, inputs, removed)
+    writes = [cell for cell in planned_cells(settled) if cell["kind"] != "confirm"]
+    if writes:
+        raise AssertionError(f"{len(writes)} remaining writes, first {writes[0]}")
+
+
 def replay(runtime, site, inputs, path):
     ae = runtime / "ae"
     built, receipt = build_snapshot(runtime, site, inputs[-1], path)
@@ -153,12 +167,36 @@ def replay(runtime, site, inputs, path):
     drift = run(ae, site, "index", "diff", "--snapshot", built)[-1]
     if drift["verdict"] != "agrees":
         raise AssertionError(drift)
-    inputs = (*inputs[:-1], built)
-    solve(ae, site, inputs, fresh=False)
-    settled = plan(ae, site, inputs)
-    writes = [cell for cell in planned_cells(settled) if cell["kind"] != "confirm"]
-    if writes:
-        raise AssertionError(f"{len(writes)} remaining writes, first {writes[0]}")
+    settle(ae, site, (*inputs[:-1], built))
+    return built
+
+
+def take_out(runtime, site, inputs, built):
+    """Remove the artery and both carriers, keeping the earthwork's fit through removal."""
+    design = site / "river.ae"
+    design.write_text(design.read_text().replace("{\n  carries", "{\n  remove = yes\n  carries")
+                      .replace("road artery {", "road artery {\n  remove = yes"))
+    ae = runtime / "ae"
+    current = (*inputs[:-1], built)
+    solve(ae, site, current, fresh=False)
+    removed, receipt = build_snapshot(runtime, site, built, plan(ae, site, current))
+    check = run(ae, site, "check", receipt, "--snapshot", removed)[-1]
+    if check["verdict"] != "landed":
+        raise AssertionError(check)
+    settle(ae, site, (*inputs[:-1], removed), {"artery", "span", "ridge_bore"})
+
+    before, after = [json.loads((site / ".ae/snapshots" / (name + ".json")).read_bytes())
+                     for name in (inputs[-1], removed)]
+    original = Capture.read(inputs[-1], before, before["box"])
+    restored = Capture.read(removed, after, before["box"])
+    # Include the approaches and the footings below the bed and outside the deck.
+    for x in range(12, 89):
+        for z in range(36, 45):
+            for y in range(50, 67):
+                at = (x, y, z)
+                if restored.at(at) != original.at(at):
+                    raise AssertionError(f"River crossing changed at {at}: {restored.at(at)}")
+    print("Restored the river crossing", flush=True)
 
 
 def main(runtime, fixture):
@@ -174,7 +212,8 @@ def main(runtime, fixture):
         if changed:
             raise AssertionError(f"Different solved files: {changed}")
         print(f"Matched {len(a)} solved files", flush=True)
-        replay(runtime, first, inputs, path)
+        built = replay(runtime, first, inputs, path)
+        take_out(runtime, first, inputs, built)
     print(f"City settled with no writes in {monotonic() - begin:.1f}s", flush=True)
 
 

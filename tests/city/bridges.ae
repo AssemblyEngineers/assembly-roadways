@@ -1,0 +1,44 @@
+# Site copies of std_piers and std_bents with a one-block underside.
+bridge_type lined_piers {
+  underside = beam
+  underside_deep = 1
+  guides = [
+    { name = edge side = both }
+  ]
+  supports = [
+    { part = pier every = 8 footing = footing }
+  ]
+  slots = [
+    { name = parapet follows = edge up = 1 }
+  ]
+}
+
+# A viaduct that crosses other roads. Two legs stand at the edges of the deck under a crosshead.
+bridge_type lined_bents {
+  underside = beam
+  underside_deep = 1
+  guides = [
+    { name = edge side = both }
+  ]
+  supports = [
+    { part = leg every = 12 side = both cap = cap cap_deep = 2 footing = footing }
+  ]
+  slots = [
+    { name = parapet follows = edge up = 1 }
+  ]
+}
+
+# Leave two blocks below the deck for the lining and cap above the river.
+bridge_type lined_river {
+  underside = beam
+  underside_deep = 1
+  guides = [
+    { name = edge side = both }
+  ]
+  supports = [
+    { part = leg every = 12 side = both cap = cap cap_deep = 1 footing = footing }
+  ]
+  slots = [
+    { name = parapet follows = edge up = 1 }
+  ]
+}
