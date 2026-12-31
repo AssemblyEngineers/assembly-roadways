@@ -342,10 +342,10 @@ final class RoadTypes implements Contributions.ElementPictures {
 
   /// Only an active junction at this point can take the place of a new meeting.
   private void indexJunctionPoint(Design.Block block) {
-    var fields = block.fields();
-    var point = fields.get("at");
-    if (point == null) return;
     try {
+      var fields = block.fields();
+      var point = fields.get("at");
+      if (point == null) return;
       if (!Design.scalar(fields, "remove", "no").equals("yes"))
         junctionPoints.add(RoadLine.point(point));
     } catch (IllegalArgumentException invalid) {
@@ -362,8 +362,8 @@ final class RoadTypes implements Contributions.ElementPictures {
     if (!complete) return false;
     for (var source : targets.values()) {
       var block = source.block();
-      if (!block.kind().equals("road")) continue;
       if (ambiguous.contains(block.name())) return false;
+      if (!block.kind().equals("road")) continue;
       if (line(block.name()) != null) continue;
       try {
         if (!Design.scalar(block.fields(), "remove", "no").equals("yes")) return false;

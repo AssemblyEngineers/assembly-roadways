@@ -369,6 +369,45 @@ class RoadwaysStudioTest {
   }
 
   @Test
+  void anUnfinishedJunctionLeavesTheOtherRoadAndItsMeetingAvailable() throws Exception {
+    finishMeeting(64);
+    onUi(() ->
+        context.setDesignBuffer(
+            "local.ae",
+            WEST
+                + "junction_type plaza { corner = 3 parts = [{ part = lantern back = 3 }] }\n"
+                + "junction j { at = }"));
+    settle();
+    onUi(() -> {
+      assertTrue(inspectorLines().contains("market · 3 blocks wide"));
+      context.pickOverlayItem("road-contact-actions", "Add junction for lane and west at 0, 64, 3");
+      assertEquals("Junction", context.openQuestion().orElseThrow().title());
+      context.cancelQuestion();
+    });
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void aRoadSharingAJunctionNameCannotHideAThirdParticipant(boolean junctionFirst)
+      throws Exception {
+    finishMeeting(64);
+    String crossing = "road third { line = [[-8, 64, 3], [8, 64, 3]] width = 3 type = market }\n";
+    String junction = "junction third { roads = [lane, west] at = [0, 64, -6] type = plaza }\n";
+    onUi(() ->
+        context.setDesignBuffer(
+            "local.ae",
+            WEST
+                + "junction_type plaza { corner = 3 parts = [{ part = lantern back = 3 }] }\n"
+                + (junctionFirst ? junction + crossing : crossing + junction)));
+    settle();
+    onUi(() -> {
+      assertTrue(inspectorLines().getFirst().contains("uncertain"));
+      assertFalse(hasMeetingAction());
+      assertFalse(context.overlayIds().contains("road-contact-actions"));
+    });
+  }
+
+  @Test
   void onlyAnActiveJunctionAtTheMeetingRetiresThatChoice() throws Exception {
     finishMeeting(64);
     String junction =
