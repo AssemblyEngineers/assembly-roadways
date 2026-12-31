@@ -2,9 +2,11 @@ package roadways.authoring;
 
 import earthworks.authoring.Refusal;
 import java.nio.ByteBuffer;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.assemblyengine.authoring.api.Builder;
 import org.assemblyengine.authoring.api.DesignLink;
 import org.assemblyengine.authoring.api.Problem;
@@ -13,12 +15,12 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
-import urban_infrastructure.authoring.StructureLine;
 
 /// A carrier can explain a change only at a winning column of the same following road and within
 /// its written stretch. Bridge bodies and tunnel clears have different evidence.
 final class RouteCarriers {
   private static final Name ROAD = new Name("road");
+  private static final Name TUNNEL_RAILINGS = new Name("tunnel_railings");
   private final RouteRequest request;
   private final Problem problem;
   private final GroundCatalog catalog;
@@ -71,23 +73,45 @@ final class RouteCarriers {
       tunnels = tunnelColumns();
     }
     var column = tunnels.get(GroundWire.column(at));
-    return column != null
-        && at.y() > column.top()
-        && at.y() <= column.top() + request.settings.clearance()
+    if (column == null) {
+      return false;
+    }
+    long top = clearanceTop(column);
+    return at.y() > top
+        && at.y() <= top + request.settings.clearance()
         && prior.equals(problem.originalBlocks(List.of(at)).get(at));
   }
 
-  /// Only a tunnel carrying the road can reserve its clearance. An invalid range supplies none.
+  /// The deck includes steps and raised strips. Only the same writer's accepted railing immediately
+  /// above that surface can raise the clearance by another block.
+  private long clearanceTop(RoadDeck.Column column) {
+    long top = column.top();
+    if (!request.type.has(TUNNEL_RAILINGS) || request.type.choice(TUNNEL_RAILINGS) != 1) {
+      return top;
+    }
+    var base = column.at();
+    var rail = new Position(base.x(), top + 1, base.z());
+    var writer = Objects.requireNonNull(catalog.entries.get(base)).writer();
+    return writer != null && placed(writer, rail) && catalog.lists(writer, rail) ? top + 1 : top;
+  }
+
+  /// Collect the inclusive stretches before laying each road once. An invalid range supplies no
+  /// reservation, and a gap between stretches stays open.
   private Map<Position, RoadDeck.Column> tunnelColumns() {
     var result = new HashMap<Position, RoadDeck.Column>();
     for (var road : followers()) {
+      var stations = new BitSet();
       for (var row : problem.incoming(CarrierLine.tunnelLink(road))) {
+        request.poll();
         try {
-          var tunnel = TunnelCover.read(problem, road, row);
-          result.putAll(columns(road, tunnel.line()));
+          var line = TunnelCover.read(problem, road, row).line();
+          stations.set(line.first(), line.last() + 1);
         } catch (Refusal refused) {
           // The tunnel review reports the invalid range.
         }
+      }
+      if (!stations.isEmpty()) {
+        result.putAll(columns(road, stations));
       }
     }
     return result;
@@ -99,7 +123,10 @@ final class RouteCarriers {
       for (var row : problem.incoming(BridgeCover.link(road))) {
         if (row.name().equals(bridge) && !BridgeCover.removed(row)) {
           try {
-            return columns(road, BridgeCover.read(problem, road, row).line());
+            var line = BridgeCover.read(problem, road, row).line();
+            var stations = new BitSet();
+            stations.set(line.first(), line.last() + 1);
+            return columns(road, stations);
           } catch (Refusal refused) {
             // An invalid written range supplies no reservation.
             return Map.of();
@@ -122,20 +149,24 @@ final class RouteCarriers {
 
   /// Include standing stations at the ends, but only the road's own saved deck can reserve a
   /// column.
-  private Map<Position, RoadDeck.Column> columns(Element road, StructureLine line) {
+  private Map<Position, RoadDeck.Column> columns(Element road, BitSet stations) {
+    request.poll();
     var deck = RoadDeck.lay(road, request.type);
     var result = new HashMap<Position, RoadDeck.Column>();
+    int scanned = 0;
     for (var column : deck.fullColumns()) {
-      int index = column.station();
-      if (index < line.first() || index > line.last()) {
-        continue;
+      if ((scanned++ & 255) == 0) {
+        request.poll();
       }
-      var at = column.at();
-      var entry = catalog.entries.get(at);
-      if (entry != null && road.name().equals(entry.writer()) && !RoadCheck.air(entry.target())) {
-        result.put(GroundWire.column(at), column);
+      if (stations.get(column.station()) && placed(road.name(), column.at())) {
+        result.put(GroundWire.column(column.at()), column);
       }
     }
     return result;
+  }
+
+  private boolean placed(Name writer, Position at) {
+    var entry = catalog.entries.get(at);
+    return entry != null && writer.equals(entry.writer()) && !RoadCheck.air(entry.target());
   }
 }

@@ -31,6 +31,7 @@ class RouteCarriersTest {
   private Map<Position, BlockState> first = Map.of(body, prior);
   private Map<Position, BlockState> originals = Map.of();
   private boolean carriesTunnel;
+  private boolean secondTunnel;
 
   @Test
   void aReceiptMustConfirmTheExactSavedState() {
@@ -78,6 +79,58 @@ class RouteCarriersTest {
     catalog.entries.remove(deck);
     originals = Map.of(cut, stone);
     assertFalse(fresh.cleared(cut, stone));
+  }
+
+  @Test
+  void onlyTheAcceptedWritersRailExtendsTheClearance() {
+    carriesTunnel = true;
+    var rail = new Position(12, 66, 0);
+    var cut = new Position(12, 70, 0);
+    var above = new Position(12, 71, 0);
+    var stone = new BlockState("minecraft:stone", Map.of());
+    originals = Map.of(cut, stone, above, stone);
+    var tunnelRailings = new Name("tunnel_railings");
+    site.type =
+        CapturedView.forward(
+            Element.class,
+            site.type,
+            (method, args) ->
+                switch (method) {
+                  case "has" -> tunnelRailings.equals(args[0]) ? true : null;
+                  case "choice" -> tunnelRailings.equals(args[0]) ? 1 : null;
+                  default -> null;
+                });
+    var carriers = carriers();
+    var road = new Name("street");
+    var member = catalog.members.get(road.text());
+    catalog.members.put(
+        road.text(),
+        new GroundCatalog.Member(
+            member.detail(), member.road(), member.type(), false, List.of(deck, rail), List.of()));
+    var wall = new BlockState("minecraft:stone_brick_wall", Map.of());
+    catalog.entries.put(rail, new GroundCatalog.Entry(road, new Name("other"), wall, 0));
+    assertFalse(carriers.cleared(cut, stone));
+    catalog.entries.put(rail, new GroundCatalog.Entry(road, road, wall, 0));
+    assertTrue(carriers.cleared(cut, stone));
+    assertFalse(carriers.cleared(above, stone));
+  }
+
+  @Test
+  void disjointTunnelsLeaveTheGapUnreserved() {
+    carriesTunnel = true;
+    secondTunnel = true;
+    var carriers = carriers();
+    var stone = new BlockState("minecraft:stone", Map.of());
+    var firstCut = new Position(12, 66, 0);
+    var gap = new Position(17, 66, 0);
+    var secondCut = new Position(20, 66, 0);
+    var entry = catalog.entries.get(deck);
+    catalog.entries.put(new Position(17, 65, 0), entry);
+    catalog.entries.put(new Position(20, 65, 0), entry);
+    originals = Map.of(firstCut, stone, gap, stone, secondCut, stone);
+    assertTrue(carriers.cleared(firstCut, stone));
+    assertFalse(carriers.cleared(gap, stone));
+    assertTrue(carriers.cleared(secondCut, stone));
   }
 
   @Test
@@ -156,7 +209,7 @@ class RouteCarriersTest {
             : Map.of(
                 new Name("from"), new DesignValue.IntegerValue(8),
                 new Name("to"), new DesignValue.IntegerValue(16));
-    return List.of(
+    var row =
         new DesignRow(
             link.component(),
             link.kind(),
@@ -164,6 +217,21 @@ class RouteCarriersTest {
             link.reference(),
             List.of(link.subject().name()),
             false,
-            written));
+            written);
+    if (!tunnel || !secondTunnel) {
+      return List.of(row);
+    }
+    return List.of(
+        row,
+        new DesignRow(
+            link.component(),
+            link.kind(),
+            new Name("second"),
+            link.reference(),
+            List.of(link.subject().name()),
+            false,
+            Map.of(
+                new Name("from"), new DesignValue.IntegerValue(18),
+                new Name("to"), new DesignValue.IntegerValue(22))));
   }
 }

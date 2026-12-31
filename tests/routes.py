@@ -430,8 +430,10 @@ class Routes(unittest.TestCase):
 
         # Hold a point on the same line and solve the changed route and follower again.
         self.design.write_bytes(design.replace(b"[88, 65, 40]", b"[48, 65, 40], [88, 65, 40]", 1))
+        self.assertIn(b"through = [[10, 65, 40], [48, 65, 40], [88, 65, 40]]", self.design.read_bytes())
         self.settle_route()
         self.stale([])
+        self.assertNotEqual(first, solved_payload(self.site, "valley", "solved"))
         self.assertEqual(self.saved_ground(cut), read(self.capture, cut))
         self.assertFalse(planned_cells(self.route_plan()))
 
@@ -444,6 +446,33 @@ class Routes(unittest.TestCase):
         put(self.capture, cut, "bricks")
         self.save()
         self.assert_route_stop(cut)
+
+    def test_built_railed_tunnel_keeps_the_route(self):
+        self.capture["chunks"] = [
+            terrain.chunk(*chunk["chunk"], lambda x, z: (84 if 24 <= x <= 40 else 64, None))
+            for chunk in self.capture["chunks"]
+        ]
+        self.save()
+        (self.site / "types.ae").write_text(
+            "road_type guarded { max_grade = 0 tunnel_railings = yes strips = ["
+            "{ name = left use = edge width = 1 paint = edge }, "
+            "{ name = lane use = drive paint = asphalt }, "
+            "{ name = right use = edge width = 1 paint = edge }] }\n"
+            "tunnel_type mine { method = bored min_cover = 3 clear_height = 6 "
+            "lining = [{ part = lining }] }\n")
+        self.design.write_text("route valley { through = [[16, 65, 96], [48, 65, 96]] "
+                               "type = guarded width = 7 choice = favor_shorter }\n")
+        self.accept_route(self.offer())
+        self.design.write_text(self.design.read_text().replace("follows = valley", "follows = valley tunnel_type = mine"))
+        self.settle_route()
+        first = solved_payload(self.site, "valley", "solved")
+        built = self.build_route(self.route_plan())
+        self.assertEqual(read(built, (32, 66, 93))["block"], "minecraft:stone_brick_wall")
+        self.assertEqual(read(built, (32, 70, 93))["block"], "minecraft:air")
+        self.settle_route()
+        self.stale([])
+        self.assertEqual(first, solved_payload(self.site, "valley", "solved"))
+        self.assertFalse(planned_cells(self.route_plan()))
 
     def test_built_bridge_keeps_the_route_and_requires_live_owned_blocks(self):
         self.narrow_site()
