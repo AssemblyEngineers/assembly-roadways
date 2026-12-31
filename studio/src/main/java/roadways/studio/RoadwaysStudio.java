@@ -41,6 +41,7 @@ public final class RoadwaysStudio implements StudioModule {
   private boolean loading;
   private @Nullable RouteInspector routeInspector;
   private @Nullable RouteSelection route;
+  private @Nullable RoadProfile profile;
   private boolean reading;
   private boolean readFailed;
 
@@ -180,6 +181,16 @@ public final class RoadwaysStudio implements StudioModule {
         "solve",
         this::targetReason,
         () -> solves().start(Objects.requireNonNull(target()), context()));
+    action(
+        "road-profile",
+        "Road profile",
+        "Show the saved deck and ground. Pick a station in the profile or a saved corner in the view.",
+        "elevation",
+        () ->
+            walk() == null
+                ? Optional.of("Select a road with a saved walk first.")
+                : Optional.empty(),
+        context()::showProfile);
     action(
         "route-profile",
         "Route profile",
@@ -570,12 +581,14 @@ public final class RoadwaysStudio implements StudioModule {
   /// A superseded selection cannot publish observations for the next element.
   private void read(Workspace.Selected selection) {
     read.close();
+    if (profile != null) profile.clear();
     readFailed = false;
     findings.close();
     var elements = selection.elements();
     var element = elements.size() == 1 ? elements.getFirst() : null;
     reading = element != null && element.file().isPresent();
     var selected = target();
+    if (!reading) closeProfile();
     if (element == null || !reading || selected != null && !selected.name().equals(element.id())) {
       junction = null;
       interchange = null;
@@ -609,6 +622,12 @@ public final class RoadwaysStudio implements StudioModule {
   private void selected(@Nullable SolveTarget selected) {
     reading = false;
     road = selected instanceof RoadSelection current ? current : null;
+    var walk = walk();
+    if (walk == null) closeProfile();
+    else {
+      if (profile == null) profile = new RoadProfile(context());
+      profile.show(walk);
+    }
     route = selected instanceof RouteSelection current ? current : null;
     routeInspector().showRoute(route, types);
     junction = selected instanceof JunctionSelection current ? current : null;
@@ -625,7 +644,17 @@ public final class RoadwaysStudio implements StudioModule {
     publish();
   }
 
+  private RoadProfile.@Nullable Walk walk() {
+    return reading || road == null || road.saved() == null ? null : road.saved().profile();
+  }
+
+  private void closeProfile() {
+    if (profile != null) profile.close();
+    profile = null;
+  }
+
   private void unavailable() {
+    closeProfile();
     clearFinish();
     if (loading) {
       types = new RoadTypes();
@@ -663,6 +692,7 @@ public final class RoadwaysStudio implements StudioModule {
   public void close() {
     if (finish != null) clearFinish();
     read.close();
+    closeProfile();
     catalog.close();
     findings.close();
     closeQuestion();

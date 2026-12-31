@@ -6,6 +6,7 @@ dependencies {
 tasks.jar { archiveFileName = 'studio.jar' }
 
 tasks.test {
+    exclude '**/CityCoverageTest.class'
     systemProperty 'java.awt.headless', 'true'
     inputs.dir(rootProject.file('docs/fixtures/v3/road')).withPropertyName('roadDetailsV3')
         .withPathSensitivity(PathSensitivity.RELATIVE)
@@ -55,6 +56,18 @@ tasks.named('compileHostTestJava') { onlyIf { available() } }
 
 def screenshots = layout.buildDirectory.dir('screenshots')
 def gridFixture = layout.buildDirectory.dir('grid-fixture')
+def cityFixture = layout.buildDirectory.dir('city-fixture')
+tasks.register('cityFixture', Exec) {
+    dependsOn ':fixtureSite'
+    workingDir rootProject.projectDir
+    commandLine 'python3', '-E', '-B', 'studio/src/hostTest/city.py', rootProject.runtimeDirectory,
+        rootProject.fixtureDirectory.get().asFile, cityFixture.get().asFile
+    inputs.dir(rootProject.fixtureDirectory)
+    inputs.dir(rootProject.file('tests'))
+    inputs.file('src/hostTest/city.py')
+    outputs.dir(cityFixture)
+    doFirst { project.delete(cityFixture) }
+}
 tasks.register('gridFixture', Exec) {
     workingDir rootProject.projectDir
     commandLine 'python3', '-E', '-B', 'studio/src/hostTest/grid.py', gridFixture.get().asFile
@@ -84,6 +97,23 @@ def hostCheck = { Test task ->
 tasks.register('studioDiscoveryTest', Test) {
     hostCheck(it)
     filter { includeTestsMatching '*DiscoveryTest' }
+}
+tasks.register('cityCoverageScreenshots', Test) {
+    hostCheck(it)
+    dependsOn 'cityFixture'
+    systemProperty 'roadways.city', cityFixture.get().asFile.absolutePath
+    filter { includeTestsMatching '*CityCoverageScreenshotTest' }
+}
+tasks.register('cityCoverageTest', Test) {
+    dependsOn 'cityFixture'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform()
+    systemProperty 'java.awt.headless', 'true'
+    systemProperty 'roadways.city', cityFixture.get().asFile.absolutePath
+    inputs.dir(cityFixture)
+    filter { includeTestsMatching '*CityCoverageTest' }
 }
 tasks.register('studioRejectionTest', Test) {
     hostCheck(it)
@@ -121,6 +151,7 @@ tasks.register('studioScreenshots', Test) {
     dependsOn 'gridFixture'
     filter {
         includeTestsMatching '*ScreenshotTest'
+        excludeTestsMatching '*CityCoverageScreenshotTest'
         excludeTestsMatching '*RouteInspectorScreenshotTest'
         excludeTestsMatching '*RoutePlacementScreenshotTest'
         excludeTestsMatching '*RouteReviewScreenshotTest'

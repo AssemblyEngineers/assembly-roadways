@@ -19,6 +19,7 @@ final class StrictSite {
   private final Map<String, List<String>> directories;
   private final Map<String, Exception> failures;
   private final List<String> listed = new ArrayList<>();
+  private final List<String> reads = new ArrayList<>();
 
   StrictSite(Map<String, List<String>> directories, Map<String, Exception> failures) {
     this.directories = directories;
@@ -27,6 +28,10 @@ final class StrictSite {
 
   List<String> listed() {
     return List.copyOf(listed);
+  }
+
+  List<String> reads() {
+    return List.copyOf(reads);
   }
 
   StudioContext wrap(StudioContext context) {
@@ -56,7 +61,10 @@ final class StrictSite {
                 assertTrue(directories.containsKey(path), "File or unknown path listed: " + path);
                 return directories.get(path);
               }
-              if (operation.equals("readBytes")) assertEquals(0, args[1]);
+              reads.add(path);
+              if (operation.equals("readBytes") && !path.startsWith("data/solved/")) {
+                assertEquals(0, args[1]);
+              }
               if (directories.containsKey(path))
                 throw new IOException("A regular site file is required");
               if (failures.containsKey(path)) throw failures.get(path);

@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.NotDirectoryException;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +26,9 @@ final class RoadTypes implements Contributions.ElementPictures {
   private final Map<String, Source> sources = new LinkedHashMap<>();
   private final Map<String, RoadLine> roads = new LinkedHashMap<>();
   private final Map<String, Source> elements = new LinkedHashMap<>();
+  private final Map<String, List<Design.Block>> carriers = new LinkedHashMap<>();
+  private boolean incompleteCarriers;
+  private @Nullable Integer waterClearance;
   private final Map<String, InterchangeType> interchanges = new LinkedHashMap<>();
   private final Map<String, Crossing> choices = new LinkedHashMap<>();
   private final Map<String, Long> widths = new LinkedHashMap<>();
@@ -220,6 +224,7 @@ final class RoadTypes implements Contributions.ElementPictures {
     var parsed = Design.parse(text);
     complete &= parsed.complete();
     for (var block : parsed.blocks()) {
+      if (block.kind().equals("bridge") || block.kind().equals("tunnel")) indexCarrier(block);
       if (settings(block)) continue;
       if (!occupied.add(block.name())) ambiguous.add(block.name());
       var element = new Source(file, text, block, shipped);
@@ -275,7 +280,10 @@ final class RoadTypes implements Contributions.ElementPictures {
 
   private boolean settings(Design.Block block) {
     if (!block.kind().equals("settings")) return false;
-    if (block.name().equals("urban_infrastructure")) readClearance(block);
+    if (block.name().equals("urban_infrastructure")) {
+      readClearance(block);
+      indexClearance(block);
+    }
     return true;
   }
 
@@ -330,6 +338,46 @@ final class RoadTypes implements Contributions.ElementPictures {
 
   boolean hasJunctionTypes() {
     return junctions.keySet().stream().anyMatch(name -> !ambiguous.contains(name));
+  }
+
+  /// Keep duplicate candidates visible even when another declaration wins the element lookup.
+  private void indexCarrier(Design.Block block) {
+    try {
+      String road = Design.scalar(block.fields(), "carries", "");
+      if (!road.isEmpty()) carriers.computeIfAbsent(road, unused -> new ArrayList<>()).add(block);
+    } catch (IllegalArgumentException malformed) {
+      incompleteCarriers = true;
+    }
+  }
+
+  List<Design.Block> carriers(String road) {
+    return carriers.getOrDefault(road, List.of());
+  }
+
+  boolean incompleteCarriers() {
+    return !complete || incompleteCarriers;
+  }
+
+  /// Only an explicit setting in the effective design overrides the saved clearance.
+  private void indexClearance(Design.Block block) {
+    try {
+      var value = block.fields().get("clear_over_water");
+      if (value == null) return;
+      int asked = Integer.parseInt(value.scalar());
+      if (asked < 0 || asked > 64 || waterClearance != null || incompleteCarriers) {
+        incompleteCarriers = true;
+        waterClearance = null;
+      } else {
+        waterClearance = asked;
+      }
+    } catch (IllegalArgumentException malformed) {
+      incompleteCarriers = true;
+      waterClearance = null;
+    }
+  }
+
+  @Nullable Integer waterClearance() {
+    return waterClearance;
   }
 
   List<String> roadNames() {

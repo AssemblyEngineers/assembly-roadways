@@ -224,6 +224,11 @@ final class RoadInspector extends InspectorRows {
       line("The last solve removed this road.", "text-secondary");
       return;
     }
+    button(
+        "Road profile",
+        () -> {
+          if (saved.profile() != null && saved.profile().active()) context.showProfile();
+        });
     // A batch solve can replace a road while another road is selected. Take every fact
     // from the same accepted detail, regardless of which command produced it.
     String summary = solves.summary(road);

@@ -1,5 +1,6 @@
 package roadways.studio;
 
+import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -44,13 +45,14 @@ record RoadSelection(
       @Nullable String limits,
       @Nullable String warning) {}
 
-  record Stretch(int first, int last, Station start, int low, int high) {
+  record Stretch(int first, int last, Station start, int low, int high, boolean unknown) {
     String description() {
       String range = first == last ? "Station " + first : "Stations " + first + " to " + last;
       String ground =
           low == Integer.MIN_VALUE
               ? "No bearing ground"
               : low == high ? "Ground at " + low : "Ground from " + low + " to " + high;
+      if (unknown && high != Integer.MIN_VALUE) ground += ", with gaps in bearing";
       return range + ". " + start.reason() + ". " + ground + ".";
     }
   }
@@ -59,7 +61,8 @@ record RoadSelection(
       int length,
       List<Stretch> stretches,
       Optional<RoadMeasurements> measurements,
-      String fingerprint) {}
+      String fingerprint,
+      RoadProfile.@Nullable Walk profile) {}
 
   /// Only a block of the selected name in the selected file can supply this section.
   static @Nullable TypeTarget read(SiteFiles files, Workspace.Element element, RoadTypes types)
@@ -79,7 +82,7 @@ record RoadSelection(
         var state = element.solved().get("detail");
         Saved saved = null;
         try {
-          saved = readSaved(files, element.id(), fields, state);
+          saved = readSaved(files, element.id(), fields, state, types);
         } catch (InterruptedException cancelled) {
           throw cancelled;
         } catch (Exception unreadable) {
@@ -95,47 +98,65 @@ record RoadSelection(
   }
 
   private static @Nullable Saved readSaved(
-      SiteFiles files, String name, Map<String, Design.Value> fields, @Nullable SolveState state)
+      SiteFiles files,
+      String name,
+      Map<String, Design.Value> fields,
+      @Nullable SolveState state,
+      RoadTypes types)
       throws Exception {
     if (state != SolveState.CURRENT && state != SolveState.STALE) return null;
     var bytes = files.readBytes("data/solved/" + name + ".detail", RoadDetail.MAX_FILE);
     var detail = RoadDetail.fromFile(bytes, name);
     var stations = detail.stations();
     String fingerprint = fingerprint(bytes);
-    if (stations.isEmpty()) return new Saved(0, List.of(), Optional.empty(), fingerprint);
+    if (stations.isEmpty()) return new Saved(0, List.of(), Optional.empty(), fingerprint, null);
     var measurements =
         state == SolveState.CURRENT
             ? RoadMeasurements.of(fields, detail)
             : Optional.<RoadMeasurements>empty();
-    return new Saved(stations.size() - 1, stretches(stations), measurements, fingerprint);
+    var stretches = stretches(stations);
+    var coverage =
+        RoadCoverage.read(files, types, name, detail, stretches, state == SolveState.STALE);
+    var profile = new RoadProfile.Walk(name, detail, state == SolveState.STALE, coverage);
+    return new Saved(stations.size() - 1, stretches, measurements, fingerprint, profile);
   }
 
   /// Bind an optional review summary to the entire solved envelope, including its context.
   static String fingerprint(byte[] bytes) {
+    return fingerprint(ByteBuffer.wrap(bytes));
+  }
+
+  static String fingerprint(ByteBuffer bytes) {
     try {
-      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+      var digest = MessageDigest.getInstance("SHA-256");
+      digest.update(bytes.duplicate());
+      return HexFormat.of().formatHex(digest.digest());
     } catch (NoSuchAlgorithmException unavailable) {
       throw new IllegalStateException(unavailable);
     }
   }
 
   /// Merge consecutive stations only when the support and the named carrier agree.
-  private static List<Stretch> stretches(List<Station> stations) {
+  static List<Stretch> stretches(List<Station> stations) {
     var result = new ArrayList<Stretch>();
     int first = 0;
     while (first < stations.size()) {
       var start = stations.get(first);
-      int low = start.ground();
-      int high = low;
+      int low = start.ground() == Integer.MIN_VALUE ? Integer.MAX_VALUE : start.ground();
+      int high = start.ground();
+      boolean unknown = start.ground() == Integer.MIN_VALUE;
       int end = first + 1;
       while (end < stations.size()) {
         var next = stations.get(end);
         if (next.support() != start.support() || !next.carrier().equals(start.carrier())) break;
-        low = Math.min(low, next.ground());
+        if (next.ground() == Integer.MIN_VALUE) unknown = true;
+        else low = Math.min(low, next.ground());
         high = Math.max(high, next.ground());
         end++;
       }
-      result.add(new Stretch(first, end - 1, start, low, high));
+      result.add(
+          new Stretch(
+              first, end - 1, start, high == Integer.MIN_VALUE ? high : low, high, unknown));
       first = end;
     }
     return List.copyOf(result);

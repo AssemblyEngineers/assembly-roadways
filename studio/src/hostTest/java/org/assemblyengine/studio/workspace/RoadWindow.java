@@ -122,7 +122,7 @@ final class RoadWindow implements AutoCloseable {
     Files.writeString(site.resolve("roads.ae"), "# Roads\n");
   }
 
-  private static void copy(Path fixture, Path site, boolean replaceGround) throws Exception {
+  static void copy(Path fixture, Path site, boolean replaceGround) throws Exception {
     try (var files = Files.walk(fixture)) {
       for (Path path : files.toList()) {
         var relative = fixture.relativize(path);

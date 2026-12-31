@@ -30,6 +30,7 @@ import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import org.assemblyengine.studio.api.Contributions;
+import org.assemblyengine.studio.api.ProfileSource;
 import org.assemblyengine.studio.api.ProposedEdits;
 import org.assemblyengine.studio.api.SiteFiles;
 import org.assemblyengine.studio.api.StudioContext;
@@ -76,6 +77,7 @@ class RoadwaysStudioTest {
               ".ae/libraries/" + "a".repeat(64) + "/roads.ae",
               TYPE));
   private final RoadwaysStudio module = new RoadwaysStudio();
+  private final List<ProfileSource> sources = new ArrayList<>();
   private RoadInspector inspector;
   private RouteInspector routeInspector;
 
@@ -89,6 +91,7 @@ class RoadwaysStudioTest {
                   StudioContext.class.getClassLoader(),
                   new Class<?>[] {StudioContext.class},
                   (_, method, args) -> {
+                    if (method.getName().equals("profile")) sources.add((ProfileSource) args[1]);
                     if (method.getName().equals("inspector")) {
                       var section = (Contributions.InspectorSection) args[0];
                       var panel = section.content().get();
@@ -320,6 +323,7 @@ class RoadwaysStudioTest {
               "take-out",
               "kit",
               "solve",
+              "road-profile",
               "route-profile",
               "solve-stale"),
           context.actions().stream().map(Contributions.Action::id).toList());
@@ -521,6 +525,7 @@ class RoadwaysStudioTest {
                 new IOException("The file exceeds the byte limit.")));
     onUi(() -> context.setDesignBuffer("district/.types.ae", TYPE.replace("market", "draft")));
     var types = readCatalog(context, site);
+    assertTrue(types.incompleteCarriers());
     assertEquals(List.of("draft", "market"), types.names());
     assertFalse(types.completeRoads());
     assertTrue(types.source("market").shipped());
@@ -1084,6 +1089,193 @@ class RoadwaysStudioTest {
     assertEquals(
         new RoadMeasurements("none", "0/1"),
         RoadMeasurements.of(Design.blocks(ROAD).getFirst().fields(), saved).orElseThrow());
+  }
+
+  @Test
+  void readsOnlyTheSelectedDesignAndDetailAcrossTwoHundredRoads() throws Exception {
+    var files = new java.util.LinkedHashMap<String, String>();
+    for (int i = 0; i < 200; i++) {
+      String name = "r%03d".formatted(i);
+      files.put(name + ".ae", ROAD.replace("lane", name));
+    }
+    var site = new StrictSite(Map.of("", List.copyOf(files.keySet())), Map.of());
+    var network = new FakeStudioContext("dark", files);
+    var roads = new RoadwaysStudio();
+    byte[] fixture = fixtureDetail("v2/road");
+    try {
+      onUi(() -> roads.start(site.wrap(network)));
+      network.runBackgroundTasks();
+      int initialReads = site.reads().size();
+      var expected = new ArrayList<String>();
+      for (int i = 0; i < 200; i++) {
+        String name = "r%03d".formatted(i);
+        String detail = "data/solved/" + name + ".detail";
+        String file = name + ".ae";
+        var element =
+            new Workspace.Element(
+                name, Optional.of(file), Map.of("detail", Workspace.SolveState.CURRENT));
+        System.arraycopy(
+            name.getBytes(java.nio.charset.StandardCharsets.US_ASCII), 0, fixture, 15, 4);
+        onUi(() -> {
+          network.setBinaryFile(detail, checkedFile(fixture));
+          network.select(new Workspace.Selected(List.of(element)));
+          if (!expected.isEmpty()) {
+            assertEquals(List.of("road-section"), network.profileIds());
+            assertTrue(network.readProfile("road-section").lines().isEmpty());
+          }
+        });
+        network.runBackgroundTasks();
+        onUi(() -> assertEquals(Optional.of(name), network.readProfile("road-section").element()));
+        expected.add(file);
+        expected.add(detail);
+      }
+      assertEquals(List.of(""), site.listed());
+      assertEquals(expected, site.reads().subList(initialReads, site.reads().size()));
+      onUi(() -> {
+        network.select(new Workspace.Selected(List.of()));
+        assertTrue(network.profileIds().isEmpty());
+      });
+    } finally {
+      onUi(() -> {
+        roads.close();
+        network.close();
+      });
+    }
+  }
+
+  @Test
+  void aNewerDesignSupersedesThePendingWalkEvenForTheSameSelection() throws Exception {
+    byte[] saved = solvedBend(0);
+    var element =
+        new Workspace.Element(
+            "lane", Optional.of("roads.ae"), Map.of("detail", Workspace.SolveState.STALE));
+    onUi(() -> {
+      context.setBinaryFile("data/solved/lane.detail", saved);
+      context.select(new Workspace.Selected(List.of(element)));
+      context.setDesignBuffer("roads.ae", ROAD.replace("width = 3", "width = 5"));
+    });
+    // Let the catalog finish, then supersede its pending selection with the next buffer.
+    context.runBackgroundTasks();
+    onUi(() -> {
+      assertNoRoadProfile();
+      context.setDesignBuffer("roads.ae", ROAD.replace("width = 3", "width = 7"));
+      context.setBinaryFile("data/solved/lane.detail", new byte[9]);
+    });
+    settle();
+    onUi(() -> {
+      assertNoRoadProfile();
+      assertTrue(inspectorLines().contains("market · 7 blocks wide"));
+    });
+  }
+
+  @Test
+  void picksTheSavedWalkAndIgnoresSupersededMarks() throws Exception {
+    byte[] bend = solvedBend(0);
+    onUi(() -> {
+      context.setDesignBuffer("roads.ae", ROAD.replace("[1, 0, 0]", "[12, 0, 0], [12, 0, 12]"));
+      context.setBinaryFile("data/solved/lane.detail", bend);
+    });
+    select(Workspace.SolveState.CURRENT);
+    var old = new AtomicReference<Viewport.Pickable>();
+    var oldMarker = new AtomicReference<ProfileSource.Marker>();
+    onUi(() -> {
+      assertEquals(List.of("road-center", "road-hanging"), context.overlayIds());
+      assertEquals(List.of("road-section"), context.profileIds());
+      assertEquals(Optional.of("lane"), context.readProfile("road-section").element());
+      assertTrue(context.runAction("road-profile").isEmpty());
+      assertEquals(1, context.profileRequests());
+      context.pickProfileDistance(10.6);
+      assertEquals(new Workspace.Point(10.5, 0.5, 1.5), context.camera().current().target());
+      context.pickOverlayItem("road-center", "Corner 2 · S12");
+      assertEquals(new Workspace.Point(11.5, 0.5, 1.5), context.camera().current().target());
+      old.set((Viewport.Pickable) context.readOverlay("road-center").primitives().getLast());
+      oldMarker.set(context.readProfile("road-section").markers().getLast());
+      assertEquals(12, context.readProfile("road-section").selectedAt().orElseThrow());
+      context.setDesignBuffer("roads.ae", ROAD.replace("[1, 0, 0]", "[60, 0, 0]"));
+      assertTrue(context.overlayIds().isEmpty());
+      assertEquals(List.of("road-section"), context.profileIds());
+      assertTrue(context.readProfile("road-section").lines().isEmpty());
+      assertTrue(context.readProfile("road-section").selectedAt().isEmpty());
+      sources.getFirst().picked(new ProfileSource.Pick(24, Optional.empty()));
+      old.get().picked().run();
+      assertEquals(new Workspace.Point(11.5, 0.5, 1.5), context.camera().current().target());
+    });
+    select(Workspace.SolveState.STALE);
+    onUi(() -> {
+      var profile = context.readProfile("road-section");
+      assertTrue(profile.selectedAt().isEmpty());
+      assertEquals("Stale deck", profile.lines().getFirst().label());
+      assertEquals(1, sources.size());
+      assertEquals("Stale road", context.readOverlay("road-center").caption());
+      var previous = oldMarker.get();
+      sources
+          .getFirst()
+          .picked(new ProfileSource.Pick(previous.distance(), Optional.of(previous.id())));
+      assertTrue(profile.selectedAt().isEmpty());
+      assertTrue(context.readProfile("road-section").selectedAt().isEmpty());
+      assertEquals(new Workspace.Point(11.5, 0.5, 1.5), context.camera().current().target());
+      context.pickProfileMarker("road-section", profile.markers().getLast().id());
+      assertEquals(new Workspace.Point(12.5, 0.5, 12.5), context.camera().current().target());
+      context.pickOverlayItem("road-center", "Stale Corner 2 · S12");
+      assertEquals(new Workspace.Point(11.5, 0.5, 1.5), context.camera().current().target());
+      old.get().picked().run();
+      assertEquals(12, context.readProfile("road-section").selectedAt().orElseThrow());
+      context.select(new Workspace.Selected(List.of()));
+      assertTrue(context.profileIds().isEmpty());
+      assertTrue(context.overlayIds().isEmpty());
+    });
+  }
+
+  @Test
+  void replacesOldGeometryAndClearsDamagedAndWithdrawnWalks() throws Exception {
+    byte[] first = solvedFile();
+    onUi(() -> context.setBinaryFile("data/solved/lane.detail", first));
+    select(Workspace.SolveState.STALE);
+    onUi(() -> {
+      var profile = context.readProfile("road-section");
+      assertTrue(profile.markers().isEmpty());
+      assertEquals(3, context.readOverlay("road-center").primitives().size());
+      context.pickProfileDistance(1);
+      assertEquals(new Workspace.Point(1.5, 0.5, 0.5), context.camera().current().target());
+    });
+    byte[] hanging = fixtureDetail("v2/road");
+    ByteBuffer.wrap(hanging).putInt(5, 8).putInt(253, Integer.MIN_VALUE).put(257, (byte) 1);
+    onUi(() -> context.setBinaryFile("data/solved/lane.detail", checkedFile(hanging)));
+    select(Workspace.SolveState.CURRENT);
+    onUi(() -> {
+      var profile = context.readProfile("road-section");
+      assertTrue(profile.selectedAt().isEmpty());
+      assertEquals("Deck", profile.lines().getFirst().label());
+      assertEquals(
+          List.of(new ProfileSource.Point(0.5, 0), new ProfileSource.Point(1, 0)),
+          profile.lines().get(1).points());
+      assertEquals("Unknown ground · Station 0", profile.markers().get(1).label());
+      assertEquals(3, context.readOverlay("road-hanging").primitives().size());
+      context.setBinaryFile("data/solved/lane.detail", new byte[80]);
+    });
+    select(Workspace.SolveState.STALE);
+    onUi(this::assertNoRoadProfile);
+    var removed = java.util.Arrays.copyOf(hanging, 237 + 8 + 20 + 4);
+    ByteBuffer.wrap(removed).put(19, (byte) 1).putInt(237, 0).putInt(241, 0);
+    onUi(() -> context.setBinaryFile("data/solved/lane.detail", checkedFile(removed)));
+    select(Workspace.SolveState.CURRENT);
+    onUi(() -> {
+      assertNoRoadProfile();
+      assertTrue(inspectorLines().contains("The last solve removed this road."));
+    });
+  }
+
+  private void assertNoRoadProfile() {
+    assertTrue(context.profileIds().isEmpty());
+    assertTrue(context.overlayIds().isEmpty());
+    assertTrue(context.actionUnavailableReason("road-profile").isPresent());
+  }
+
+  private static byte[] checkedFile(byte[] detail) {
+    var checksum = new CRC32();
+    checksum.update(detail, 0, detail.length - 4);
+    ByteBuffer.wrap(detail).putInt(detail.length - 4, (int) checksum.getValue());
+    return envelope(detail);
   }
 
   @Test

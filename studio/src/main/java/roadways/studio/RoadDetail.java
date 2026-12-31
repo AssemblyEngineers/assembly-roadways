@@ -5,13 +5,19 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.zip.CRC32;
 import org.assemblyengine.studio.api.Workspace;
 
 /// The saved station observations in AERD 1 through 6. The Engine validates the complete solution
 /// and reports its currency. The Inspector reads the checked station prefix, never a fresh walk.
-record RoadDetail(List<Station> stations, List<Integer> cornerStations) {
+record RoadDetail(
+    List<Station> stations, List<Integer> cornerStations, String hostDigest, ByteBuffer records) {
+  RoadDetail(List<Station> stations, List<Integer> cornerStations) {
+    this(stations, cornerStations, "", ByteBuffer.allocate(0));
+  }
+
   static final int MAX_FILE = 64 * 1024 * 1024;
   private static final int MAX_PAYLOAD = 16_777_216;
   private static final int MAX_STATIONS = 1_048_576;
@@ -37,7 +43,7 @@ record RoadDetail(List<Station> stations, List<Integer> cornerStations) {
   }
 
   /// Read an Engine envelope, whose context is private to the Engine.
-  static RoadDetail fromFile(byte[] file, String road) {
+  static RoadDetail fromFile(byte[] file, String road) throws InterruptedException {
     return read(payload(file), road);
   }
 
@@ -54,14 +60,20 @@ record RoadDetail(List<Station> stations, List<Integer> cornerStations) {
     return data.slice();
   }
 
-  static RoadDetail read(ByteBuffer data, String road) {
+  static RoadDetail read(ByteBuffer data, String road) throws InterruptedException {
     checkChecksum(data);
     int version = version(data, road);
+    if (version == 3) {
+      if (data.remaining() < 2 * DIGEST) throw damaged();
+      data.limit(data.limit() - 2 * DIGEST);
+    }
     boolean removed = flag(data);
     data.position(data.position() + 3 * DIGEST);
     checkSettings(data);
     if (flag(data)) data.position(data.position() + DIGEST);
-    data.position(data.position() + 2 * DIGEST);
+    var host = new byte[DIGEST];
+    data.get(host);
+    data.position(data.position() + DIGEST);
     if (version >= 4) {
       skipCarrierInputs(data, version);
     }
@@ -73,13 +85,18 @@ record RoadDetail(List<Station> stations, List<Integer> cornerStations) {
     }
     var stations = new ArrayList<Station>(count);
     for (int index = 0; index < count; index++) {
+      if (Thread.interrupted()) throw new InterruptedException();
       var station = station(data);
       if (!stations.isEmpty()) checkStep(stations.getLast(), station);
       stations.add(station);
     }
     var corners = version >= 2 ? cornerStations(data, count) : List.<Integer>of();
     if (data.remaining() < 5 * Integer.BYTES) throw damaged();
-    return new RoadDetail(List.copyOf(stations), corners);
+    return new RoadDetail(
+        List.copyOf(stations),
+        corners,
+        HexFormat.of().formatHex(host),
+        data.slice().asReadOnlyBuffer());
   }
 
   /// Skip the adjoining inputs and exclude the selected type and kit pairs from the station view.

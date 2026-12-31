@@ -542,7 +542,7 @@ class RoadSolvesTest {
     var saved =
         fingerprint == null
             ? null
-            : new RoadSelection.Saved(0, List.of(), Optional.empty(), fingerprint);
+            : new RoadSelection.Saved(0, List.of(), Optional.empty(), fingerprint, null);
     return new RoadSelection(name, "roads.ae", "", null, null, null, state, saved, null);
   }
 
