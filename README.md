@@ -578,6 +578,8 @@ bridge crossing {
 To cover the road from below, copy a bridge type into your site under a new name,
 add `underside = beam` and `underside_deep = 1`, and name that type on the bridge
 or in the road's `bridge_type` for proposals.
+The cover is optional. A type without it still works where there is too little
+room for the extra layer.
 
 The [sample bridge types](tests/city/bridges.ae) include the `lined_river` used
 above. A custom bridge kit needs a solid `beam` role as well as the parts for
