@@ -596,9 +596,11 @@ a two-block cap or `lined_piers` for a single row of piers.
 Solve the road before the bridge. A plan with a missing carrier reports AE4173 for
 each uncovered stretch and names its stations. A bridge can carry up to 33 blocks
 of width. Leave room for the railing on both outer edges above the strip and step.
-The railing opens at a joining road and along a shared edge. A tunnel uses railings
-only when its road type sets `tunnel_railings = yes`. Set `standing_rail_limit` to
-continue both rails across up to that many standing stations between railed runs.
+The road rails the entire written or proposed bridge span, including both ends and
+stations within the fill limit. The railing opens at a joining road and along a
+shared edge. A tunnel uses railings only when its road type sets
+`tunnel_railings = yes`. Set `standing_rail_limit` to continue both rails across
+up to that many standing stations between railed runs.
 The default is zero. The standard ramp allows 14 stations.
 
 A slanted road can meet rock at the edge of a cliff while its center is still

@@ -220,7 +220,7 @@ If the earlier bridge depends on the ramp, including through another bridge, the
 road leaves the reference out. You can also decline the edit and write the bridge
 by hand using the listed `crosses` and `beside` members. Solve the handwritten
 bridge after its road and the bridges it names.
-The road includes railings on the proposed banks in the same review as the deck.
+The road includes railings over the whole proposed span in the same review as the deck.
 Deleting a bridge makes its stretch available for another proposal on the next solve.
 
 To remove a built bridge, keep its members and add `remove = yes`. For example,
@@ -417,11 +417,13 @@ same for carriers.
 
 The step role sits on the low side of a rise or fall, across the full step including
 the edges. The plain kit uses a slab. The railing role stands along both outer edges
-where the deck hangs. Leave an opening where another road joins and leave out the
-shared inner edge of two hanging roads. In a tunnel, apply this rule only with
-`tunnel_railings = yes`. Count the standing stations between two runs that require
-railings. If the count is at most `standing_rail_limit`, continue both rails across
-the whole stretch, including around bends. A longer stretch or one with an open
+where the deck hangs and throughout each written or proposed bridge span that carries
+the road. Both bridge ends count. A bridge still requires rails where the survey
+allows fill. Leave an opening where another road joins and leave out the shared
+inner edge of two hanging roads. In a tunnel, apply this rule only with
+`tunnel_railings = yes`. Count the uncovered standing stations between two runs
+that require railings. If the count is at most `standing_rail_limit`, continue both
+rails across the whole stretch, including around bends. A longer stretch or one with an open
 end stays unrailed. The standing stations keep their pins, and joining roads
 still open the edges. The solver resolves every named role against the road's kit,
 including roles unused on this particular line. A missing role stops the solve and

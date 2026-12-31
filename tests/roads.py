@@ -5011,6 +5011,79 @@ section deck_5 {
                 self.solve()
                 self.assertEqual(self.rails_on(("lane",)), expected)
 
+    def test_written_bridge_rails_a_long_standing_run_on_both_edges(self):
+        self.standing_rail_terrain(lambda x, z: x < 24 or x > 52)
+        self.road([[12, 65, 40], [60, 65, 40]], kind="std_ramp")
+        self.solve()
+        self.assertEqual(self.rails_on(("lane",)),
+                         {(x, 66, z) for x in range(12, 61) if x < 24 or x > 52 for z in (37, 43)})
+        before = pins(solved_payload(self.site, "lane", "formation"))
+        bridge = self.site / "arch.ae"
+        design = "bridge arch { carries = lane from = 0 to = 48 type = std_piers }\n"
+        bridge.write_text(design)
+        self.stale(["lane", "arch"])
+        self.stale([])
+        after = pins(solved_payload(self.site, "lane", "formation"))
+        self.assertEqual([row[:3] for row in after], [row[:3] for row in before])
+        walls = {(x, 66, z) for x in range(12, 61) for z in (37, 43)}
+        self.assertEqual(self.rails_on(("lane",)), walls)
+        plan = self.plan()
+        self.assertEqual({tuple(cell["at"]) for cell in planned_cells(plan)
+                          if cell["to"]["block"] == "minecraft:stone_brick_wall"}, walls)
+        self.build(plan)
+        self.stale(["lane", "arch"])
+        self.settled(["lane", "arch"])
+        self.road([[12, 65, 40], [60, 65, 40]], kind="std_ramp", extra="remove = yes")
+        bridge.write_text(design.replace("carries", "remove = yes carries"))
+        self.stale(["lane", "arch"])
+        self.build(self.plan())
+        capture = self.capture()
+        for at in walls:
+            self.assertEqual(read(capture, at)["block"], "minecraft:air", at)
+
+    def test_four_carried_ramps_keep_both_rails_over_long_standing_ground(self):
+        self.standing_rail_terrain(lambda x, z: x < 24 or x > 52)
+        names = []
+        order = []
+        walls = set()
+        for index, center in enumerate((20, 32, 44, 56)):
+            name = f"ramp_{index}"
+            names.append(name)
+            line = [[12, 65, center], [60, 65, center]]
+            self.road(line if index < 2 else line[::-1], kind="std_ramp", name=name)
+            bridge = f"arch_{index}"
+            order.extend((name, bridge))
+            (self.site / f"{bridge}.ae").write_text(
+                f"bridge {bridge} {{ carries = {name} from = 0 to = 48 type = std_piers }}\n")
+            walls.update((x, 66, z) for x in range(12, 61) for z in (center - 3, center + 3))
+        self.stale(order)
+        self.stale([])
+        self.assertEqual(self.rails_on(names), walls)
+        self.assertEqual({tuple(cell["at"]) for cell in planned_cells(self.plan())
+                          if cell["to"]["block"] == "minecraft:stone_brick_wall"}, walls)
+
+    def test_only_the_written_bridge_stretch_rails_standing_ground(self):
+        self.road([[12, 65, 40], [64, 65, 40]], kind="std_ramp")
+        self.road([[12, 65, 60], [64, 65, 60]], name="other")
+        bridge = self.site / "arch.ae"
+        design = "bridge arch { carries = lane from = 7 to = 39 type = std_piers }\n"
+        bridge.write_text(design)
+        self.solve()
+        self.assertEqual(self.rails_on(("lane",)),
+                         {(x, 66, z) for x in range(19, 52) for z in (37, 43)})
+        offer = self.bridge_offer()
+        for changed in (design.replace("from = 7 to = 39", "from = 14 to = 28"),
+                        design.replace("to = 39", "to = 90"),
+                        design.replace("carries = lane", "carries = other"),
+                        design.replace("carries", "remove = yes carries")):
+            bridge.write_text(changed)
+            with self.assertRaises(ReviewRefused):
+                checked_review(self.ae, self.site, self.inputs, [offer])
+            self.solve()
+            expected = ({(x, 66, z) for x in range(26, 41) for z in (37, 43)}
+                        if "from = 14" in changed else set())
+            self.assertEqual(self.rails_on(("lane",)), expected)
+
     def standing_rail_in_soil(self, height):
         self.standing_rail_terrain(lambda x, z: x in (24, 36))
         capture = self.capture()
@@ -5062,8 +5135,19 @@ section deck_5 {
                 capture["chunks"][index] = terrain.chunk(
                     cx, cz, lambda x, z: (58 if x in (16, 18) else 59 if x == 17 else 64, None))
         self.save(capture)
-        self.road([[12, 65, 20], [25, 65, 20]])
-        summary = self.solve()
+        line = [[12, 65, 20], [25, 65, 20]]
+        self.road(line, extra="bridge_type = std_piers structures = none")
+        self.solve()
+        event = run(self.ae, self.site, "plan", *self.inputs)[-1]
+        spans = [f for f in event["findings"] if f["code"] == "AE4173"]
+        self.assertEqual({f["message"] for f in spans},
+                         {"No element carries this span of lane: station " + n for n in ("4", "6")})
+        self.road(line, extra="bridge_type = std_piers")
+        offer = self.bridge_offer()
+        summary = offer["report"]["summary"]
+        self.assertIn("Proposes bridge lane_bridge_3 at stations 3 to 7", summary)
+        self.assertEqual(summary.count("Proposes bridge"), 1)
+        self.accept_bridge(offer)
         self.assertIn("over low ground at station 4", summary)
         self.assertIn("over low ground at station 6", summary)
         self.assertIn("Fill 35 blocks", summary)
@@ -5071,14 +5155,19 @@ section deck_5 {
         self.assertEqual([(x, z) for x, z, _, _, _ in rows],
                          [(x, z) for x in range(12, 26) if x not in (16, 18) for z in range(17, 24)])
         self.assertIn("Maximum fill 6 blocks. Maximum cut 8 blocks.", summary)
-        cells, _ = handover(self.payloads("lane")[0])
-        self.assertEqual({at for at, (_, _, target) in cells.items()
-                          if target[0] == "minecraft:stone_brick_wall"},
-                         {(x, 66, z) for x in (16, 18) for z in (17, 23)})
-        event = run(self.ae, self.site, "plan", *self.inputs)[-1]
-        spans = [f for f in event["findings"] if f["code"] == "AE4173"]
-        self.assertEqual({f["message"] for f in spans},
-                         {"No element carries this span of lane: station " + n for n in ("4", "6")})
+        walls = {(x, 66, z) for x in range(15, 20) for z in (17, 23)}
+        self.assertEqual(self.rails_on(("lane",)), walls)
+        self.stale(["lane_bridge_3"])
+        self.stale([])
+        self.assertEqual({tuple(cell["at"]) for cell in planned_cells(self.plan())
+                          if cell["to"]["block"] == "minecraft:stone_brick_wall"}, walls)
+        summary = self.solve()
+        self.assertIn("Covered by an existing bridge", summary)
+        self.assertEqual(self.rails_on(("lane",)), walls)
+        self.stale(["lane_bridge_3"])
+        self.stale([])
+        self.assertEqual({tuple(cell["at"]) for cell in planned_cells(self.plan())
+                          if cell["to"]["block"] == "minecraft:stone_brick_wall"}, walls)
         for x in (16, 17, 18):
             for y in range(59, 65):
                 put(capture, (x, y, 20), "dirt")
