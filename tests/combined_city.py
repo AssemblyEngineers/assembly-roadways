@@ -1,0 +1,212 @@
+"""Run the complete synthetic city proof alongside the smaller city checks."""
+
+import argparse
+from pathlib import Path
+import shutil
+
+from ae import solved_payload
+from capture import repack
+import city_check as city
+from fixture_java import fixture_runtime
+from gate_meetings import connected
+from proof import terrain
+from roads import columns
+
+
+EXAMPLES = Path(__file__).resolve().parents[1] / "docs/examples"
+WALKS = {"towpath", "parade", "skywalk"}
+STREETS = {name + "_street" for name in WALKS}
+GRID_ORIGIN = (341, 245)
+
+
+def prepare(site):
+    """Install the published type and kit bytes beside their translated approaches."""
+    for name in sorted(WALKS):
+        example = EXAMPLES / name
+        shutil.copyfile(example / "type.ae", site / (name + "_type.ae"))
+        kit = Path("data/kits") / (name + ".aekit")
+        shutil.copyfile(example / kit, site / kit)
+    (site / "walks.ae").write_text("""road towpath_street { line = [[216, 65, 242], [216, 65, 306]] width = 13 type = std_street }
+road towpath {
+  line = [[223, 65, 272], [264, 65, 272]]
+  width = 5
+  type = towpath
+  kit = "kits/towpath.aekit"
+}
+
+road parade_street { line = [[216, 65, 310], [216, 65, 374]] width = 13 type = std_street }
+road parade {
+  line = [[223, 65, 340], [264, 65, 340]]
+  width = 15
+  type = parade
+  kit = "kits/parade.aekit"
+}
+
+road skywalk_street { line = [[208, 65, 28], [208, 65, 92]] width = 13 type = std_street }
+road skywalk {
+  line = [[215, 66, 58], [264, 66, 58]]
+  width = 5
+  type = skywalk
+  kit = "kits/skywalk.aekit"
+}
+bridge skywalk_span {
+  carries = skywalk
+  type = std_bents
+  from = 8
+  kit = "kits/bents.aekit"
+}
+""")
+
+
+def registry():
+    blocks = terrain.registry()
+    for name in ("glass", "light_blue_stained_glass"):
+        blocks["blocks"]["minecraft:" + name] = {
+            "mod": "minecraft",
+            "traits": {"block_entity": False,
+                       "sturdy": [{"when": {}, "faces": ["down", "up", "north", "south", "west", "east"]}]},
+            "states": {"default": {}, "properties": {}},
+        }
+    return blocks
+
+
+def profile(x, z):
+    if 224 <= x <= 307 and 250 <= z <= 269:
+        return 58, 63
+    if 223 <= x <= 264 and 48 <= z <= 68:
+        return 54, None
+    if 215 <= x <= 222 and 56 <= z <= 60:
+        return 65, None
+    return terrain.profile("city", x, z)
+
+
+def add_halls(snapshot):
+    """Give both halls a floor, roof and a clear five-block opening at each end."""
+    chunks = {tuple(chunk["chunk"]): chunk for chunk in snapshot["chunks"]}
+    edits = {}
+    for start in (215, 265):
+        for x in range(start, start + 8):
+            for z in range(52, 65):
+                for y in range(65, 77):
+                    if y == 65 and start == 215 and 56 <= z <= 60:
+                        continue
+                    if 65 < y < 76 and 52 < z < 64:
+                        if x not in (start, start + 7) or (56 <= z <= 60 and y <= 71):
+                            continue
+                    edits.setdefault((x // 16, z // 16), []).append((x, y, z))
+    for key, cells in edits.items():
+        chunk = chunks[key]
+        runs = chunk["runs"]
+        values = [index for index, count in zip(runs[::2], runs[1::2], strict=True)
+                  for _ in range(count)]
+        brick = len(chunk["palette"])
+        chunk["palette"].append({"block": "minecraft:stone_bricks", "properties": {}})
+        for x, y, z in cells:
+            values[(y - terrain.MIN_Y) * 256 + (z % 16) * 16 + x % 16] = brick
+        repack(chunk, values)
+
+
+def capture():
+    snapshot = terrain.capture("city")
+    for index, chunk in enumerate(snapshot["chunks"]):
+        cx, cz = chunk["chunk"]
+        if 13 <= cx <= 19 and (3 <= cz <= 4 or 15 <= cz <= 16):
+            snapshot["chunks"][index] = terrain.chunk(cx, cz, profile)
+    add_halls(snapshot)
+    return snapshot
+
+
+def verify_owners(cells):
+    """Pin the installed lamps to the market slot and the two legs of each skywalk bent to its span."""
+    lamps = {(x, 71, 100) for x in (76, 84, 92, 116, 124, 132)}
+    actual = {at for at, cell in cells.items() if cell.get("to", {}).get("block") == "minecraft:lantern"}
+    if actual != lamps or any(cells[at]["owner"]["element"] != "streetlights" for at in lamps):
+        raise AssertionError(f"Wrong market lamps: {actual}")
+    legs = {at for at, cell in cells.items()
+            if cell["kind"] == "write" and cell["owner"]["element"] == "skywalk_span"
+            and cell["to"]["block"] == "minecraft:stone_bricks" and at[1] == 60}
+    if not legs or any((x, 60, 116 - z) not in legs or z not in (56, 60) for x, _, z in legs):
+        raise AssertionError(f"Missing paired supports beneath the skywalk: {legs}")
+    print("Verified market fixtures and skywalk support owners", flush=True)
+
+
+def verify_walks(snapshot):
+    """Read the full walk surfaces and their surroundings from the replay."""
+    def expect(x, y, z, block):
+        at = (x, y, z)
+        if snapshot.at(at)["block"] != "minecraft:" + block:
+            raise AssertionError(f"Expected {block} at {at}, found {snapshot.at(at)}")
+
+    for x in range(223, 265):
+        expect(x, 65, 270, "stone_bricks")
+        if x >= 224:
+            expect(x, 63, 269, "water")
+        for z in range(271, 275):
+            expect(x, 66, z, "oak_planks")
+            expect(x, 67, z, "air")
+        for z in range(333, 348):
+            if 339 <= z <= 341:
+                for y in (65, 66):
+                    expect(x, y, z, "oak_leaves")
+                    if snapshot.at((x, y, z))["properties"]["persistent"] != "true":
+                        raise AssertionError(f"Unstable hedge at {x, y, z}")
+            else:
+                expect(x, 66, z, "bricks")
+                expect(x, 67, z, "air")
+    for x in range(215, 265):
+        for z in range(57, 60):
+            expect(x, 66, z, "glass")
+            for y in range(67, 71):
+                expect(x, y, z, "air")
+        if x >= 223:
+            for z in (56, 60):
+                expect(x, 67, z, "light_blue_stained_glass")
+    for x in (214, 265):
+        for z in range(57, 60):
+            if x == 265:
+                expect(x, 65, z, "stone_bricks")
+            else:
+                expect(x, 66, z, "smooth_stone")
+            expect(x, 67, z, "air")
+    print("Verified the canal bank, planted parade and glass skywalk", flush=True)
+
+
+def verify_ramps(site):
+    """Require a continuous drive for each turn and contact with both mains."""
+    def deck(name):
+        return dict(columns(solved_payload(site, name, "detail")))
+
+    def drive(deck):
+        return {at for at, (_, _, use, _) in deck.items() if use == 0}
+
+    mains = {name: drive(deck(name)) for name in city.MAINS}
+    for name in sorted(city.RAMPS):
+        ramp = deck(name)
+        if any(x >= 352 and z >= 256 for x, z in ramp):
+            raise AssertionError(f"{name} intrudes into the township")
+        lane = drive(ramp)
+        connected(lane, 1)
+        if any(not lane & main for main in mains.values()):
+            raise AssertionError(f"{name} does not meet both mains")
+    print("Verified four continuous turns between the freeway and avenue", flush=True)
+
+
+def check(site, snapshot):
+    verify_walks(snapshot)
+    verify_ramps(site)
+
+
+def main(runtime, fixture):
+    layout = city.Layout(grid_origin=GRID_ORIGIN, roads=frozenset(WALKS | STREETS),
+                         carriers=frozenset({"skywalk_span"}), prepare=prepare, registry=registry,
+                         check_plan=verify_owners, check=check)
+    city.main(runtime, fixture, route=True, grid=True, layout=layout, capture=capture(), withdraw=False)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("runtime", type=Path)
+    parser.add_argument("fixture", type=Path)
+    args = parser.parse_args()
+    with fixture_runtime(args.runtime.resolve()) as private:
+        main(private, args.fixture.resolve())
