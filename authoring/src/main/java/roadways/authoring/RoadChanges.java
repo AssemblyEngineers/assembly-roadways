@@ -630,6 +630,10 @@ final class RoadChanges {
         continue;
       }
       var below = new Position(at.x(), at.y() - 1, at.z());
+      if (leavesWithOtherKeeper(at, below, above)) {
+        withdrawn.add(at);
+        continue;
+      }
       if (writes.containsKey(below)
           || !handover.witnesses().containsKey(below)
           || !handover.withdrawsPavingForRail(at, history.captured(at), history.captured(below))) {
@@ -652,6 +656,18 @@ final class RoadChanges {
       stranded.addAll(problem.stranded(projected, replacements));
     }
     return stranded;
+  }
+
+  /// One keeper is returning its original air. The other must independently account for the
+  /// stranded layer before checking the effect of both withdrawals on anything above them.
+  private boolean leavesWithOtherKeeper(Position at, Position below, Position above) {
+    return (returnsAir(below) && handover.retiringRim(at))
+        || (returnsAir(above) && handover.retiringRim(above));
+  }
+
+  private boolean returnsAir(Position at) {
+    var write = writes.get(at);
+    return write != null && write.action() == 2 && write.target().equals(AIR);
   }
 
   /// A decoration may itself be made of logs or plants. It is invisible to vegetation clearing

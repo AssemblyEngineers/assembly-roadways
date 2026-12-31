@@ -3169,6 +3169,97 @@ road_type overlay {
             self.assertIn(at, rails)
         return rails
 
+    def test_move_a_ramp_clear_of_its_former_paving_keeper(self):
+        """The old road keeps the paving's original. The ramp keeps and writes the wall."""
+        names = ["freeway", "freeway_bridge_0", "outer", "outer_bridge_0", "ramp", "ramp_bridge_0"]
+        for along, reverse in ((False, False), (False, True), (True, False)):
+            with self.subTest(along_lead=along, ramp_first=reverse):
+                self.setUp()
+                for name, line, width, kind, beside in (
+                    ("freeway", [[12, 80, 40], [84, 80, 40]], 13, "std_freeway", ""),
+                    ("outer", [[12, 80, 51], [32, 80, 51], [70, 80, 82]], 7, "std_ramp", ""),
+                    ("ramp", [[12, 80, 46], [32, 80, 46], [76, 80, 70]], 7, "std_ramp",
+                     "beside = [freeway_bridge_0, outer_bridge_0]"),
+                ):
+                    self.road(line, width, kind, radius=[16] if len(line) == 3 else None, name=name)
+                    path = self.site / (name + ".ae")
+                    with path.open("a") as stream:
+                        stream.write(f"bridge {name}_bridge_0 {{ carries = {name} from_at = {line[0]} "
+                                     f"to_at = {line[-1]} type = std_piers {beside} }}\n")
+                self.stale(names)
+                self.stale([])
+                self.build(self.plan())
+                self.stale(names)
+                self.stale([])
+                self.settled(names)
+
+                # The outer road moves away first. Where it kept the original, the middle ramp
+                # now supplies the paving. It can also inherit an unchanged block.
+                outer = self.site / "outer.ae"
+                outer.write_text(outer.read_text().replace("80, 51]", "80, 55]").replace("80, 82]", "80, 86]"))
+                self.stale(names)
+                self.stale([])
+                self.build(self.plan(["freeway", "freeway_bridge_0", "ramp_bridge_0"]))
+                self.stale(names[2:])
+                self.stale([])
+                self.settled(names)
+
+                cells, walls = handover(self.payloads("ramp")[0])
+                _, paving = handover(self.payloads("outer")[0])
+                pairs = []
+                for (x, y, z), (action, _, target) in cells.items():
+                    base, wall = (x, y - 1, z), (x, y, z)
+                    if not action and target[0] == "minecraft:stone_brick_wall" and base in paving:
+                        self.assertEqual(paving[base], (0, ("minecraft:air", {})))
+                        self.assertEqual(walls[wall], paving[base])
+                        pairs.append((base, wall))
+                self.assertEqual(len(pairs), 36)
+                ramp = self.site / "ramp.ae"
+                moved = ramp.read_text()
+                if along:
+                    # At x=34 the shifted lead ends at z=49. The old wall at z=51 must go.
+                    for x in (12, 32, 76):
+                        moved = moved.replace(f"[{x}, 80,", f"[{x + 8}, 80,")
+                    pair = ((34, 80, 51), (34, 81, 51))
+                    new_wall = (34, 81, 49)
+                else:
+                    moved = moved.replace("80, 46]", "80, 10]").replace("80, 70]", "80, 28]")
+                    pair = ((12, 80, 49), (12, 81, 49))
+                    new_wall = (12, 81, 13)
+                self.assertIn(pair, pairs)
+                ramp.write_text(moved)
+                if reverse:
+                    self.solve("ramp")
+                else:
+                    self.check_missing_rim_builders("outer", pair)
+                    if not along:
+                        self.check_stranded_block_above_rim(pair[1])
+                self.stale([name for name in names if not reverse or name != "ramp"])
+                self.stale([])
+                self.assertEqual(ramp.read_text(), moved)
+                plan = self.plan(["freeway_bridge_0"])
+                clears = {tuple(cell["at"]) for cell in planned_cells(plan) if cell["kind"] == "clear"}
+                released = [pair] if along else pairs
+                self.assertTrue({at for old_pair in released for at in old_pair} <= clears)
+                self.build(plan)
+                self.stale(names)
+                self.stale([])
+                self.settled(names)
+                capture = self.capture()
+                self.assertEqual(read(capture, new_wall)["block"], "minecraft:stone_brick_wall")
+                for old_pair in released:
+                    for at in old_pair:
+                        self.assertEqual(read(capture, at), {"block": "minecraft:air", "properties": {}}, at)
+
+    def check_stranded_block_above_rim(self, wall):
+        original = self.capture()
+        changed = self.capture()
+        at = (wall[0], wall[1] + 1, wall[2])
+        put(changed, at, "stone")
+        self.save(changed)
+        self.assertIn(f"leave minecraft:stone unsupported at {at}.", self.solve("outer", stop=True))
+        self.save(original)
+
     def test_moving_parallel_ramps_exchanges_a_suspended_rim(self):
         """The old edge loses support before the incoming ramp supplies its own deck."""
         for built, first, second in ((True, "outer", "ramp"), (False, "outer", "ramp"),

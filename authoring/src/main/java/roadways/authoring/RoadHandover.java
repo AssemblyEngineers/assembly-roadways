@@ -32,6 +32,8 @@ import roadways.authoring.RoadHistory.Participants;
 final class RoadHandover {
   private static final Name REMOVE = new Name("remove");
   private static final Name TYPE = new Name("type");
+  private static final BlockState AIR = new BlockState("minecraft:air", Map.of());
+
   private final Name road;
   private final String kind;
   private final Name subject;
@@ -809,6 +811,115 @@ final class RoadHandover {
     return true;
   }
 
+  /// A vacated wall and the paving below can have different keepers. The road that painted both
+  /// keeps the wall while the other road keeps the paving. Only project their paired withdrawal for
+  /// the support check. The two keepers still have to return their own original cells.
+  boolean retiringRim(Position rail) {
+    var base = below(rail);
+    var lower = witnesses.get(base);
+    var upper = witnesses.get(rail);
+    if (lower == null || upper == null || !retiringKeepers(lower, upper)) {
+      return false;
+    }
+    var writer = upper.keeper();
+    var paving = history.captured(base);
+    var wall = history.captured(rail);
+    if (!new Observation(writer, wall).equals(builders.get(rail))
+        || !RoadLanes.bearing(paving)
+        || !wall.block().endsWith("_wall")
+        || RoadCheck.waterLevel(paving) != null
+        || RoadCheck.waterLevel(wall) != null
+        || !retiringRail(rail, upper, wall)
+        || !retiringPaving(base, lower, writer, paving)) {
+      return false;
+    }
+    full.verifyPermission(base);
+    full.verifyPermission(rail);
+    return true;
+  }
+
+  private boolean retiringKeepers(RoadMeeting.Witness lower, RoadMeeting.Witness upper) {
+    return lower.retired()
+        && upper.retired()
+        && lower.original().equals(AIR)
+        && upper.original().equals(AIR)
+        && !lower.keeper().equals(upper.keeper())
+        && (road.equals(lower.keeper()) || road.equals(upper.keeper()))
+        && active.contains(upper.keeper())
+        && active.contains(lower.keeper());
+  }
+
+  /// The rail's keeper can already have accepted a return. Its guarded restoration must still name
+  /// the live wall, and the keeper's accepted footprint can no longer list that layer.
+  private boolean retiringRail(Position rail, RoadMeeting.Witness upper, BlockState wall) {
+    var writer = upper.keeper();
+    if (catalog.hasPending(rail)) {
+      return false;
+    }
+    if (writer.equals(upper.writer())) {
+      return catalog.lists(writer, rail)
+          && upper.transferredFrom() == null
+          && upper.successor() == null
+          && upper.transferredState() == null
+          && HandoverCheck.installedRail(upper, wall, writer);
+    }
+    return !road.equals(writer)
+        && !catalog.lists(writer, rail)
+        && !catalog.lists(writer, below(rail))
+        && upper.direct()
+        && returningRim(rail, upper, wall);
+  }
+
+  /// The other keeper's return still has its writer's pending footprint until that road solves. An
+  /// unchanged adoption can leave the first keeper indexed instead of the new writer.
+  private boolean retiringPaving(
+      Position base, RoadMeeting.Witness lower, Name writer, BlockState paving) {
+    if (!paving.equals(lower.witnessed())) {
+      return false;
+    }
+    boolean adopted = adoptedPaving(base, lower, writer, paving);
+    boolean built = new Observation(writer, paving).equals(builders.get(base));
+    if (writer.equals(lower.writer())) {
+      return !catalog.hasPending(base)
+          && catalog.lists(writer, base) == catalog.lists(writer, CoveredGround.above(base))
+          && paving.equals(lower.target())
+          && (built && lower.direct() || adopted);
+    }
+    return road.equals(writer)
+        && catalog.hasPending(base)
+        && catalog.lists(writer, base)
+        && returningRim(base, lower, paving)
+        && (built && returnedByWriter(lower, writer) || adopted);
+  }
+
+  private static boolean returnedByWriter(RoadMeeting.Witness lower, Name writer) {
+    return writer.equals(lower.observedBuilder())
+        && lower.transferredFrom() == null
+        && lower.successor() == null
+        && lower.transferredState() == null;
+  }
+
+  private boolean adoptedPaving(
+      Position base, RoadMeeting.Witness lower, Name writer, BlockState paving) {
+    return lower.keeper().equals(lower.transferredFrom())
+        && writer.equals(lower.successor())
+        && paving.equals(lower.transferredState())
+        && lower.applied() == null
+        && lower.observedBuilder() == null
+        && lower.settled() == null
+        && new Observation(lower.keeper(), paving).equals(builders.get(base));
+  }
+
+  /// A pending withdrawal must still be a guarded return to the exact recorded air.
+  private boolean returningRim(Position at, RoadMeeting.Witness prior, BlockState before) {
+    return prior.writer() == null
+        && prior.target().equals(prior.original())
+        && prior.witnessed().equals(before)
+        && prior.applied() == null
+        && prior.settled() == null
+        && Objects.requireNonNull(catalog.entries.get(at)).holding() == 1;
+  }
+
   /// A moved deck can strand the rim it still keeps for the next road. Check both predecessors even
   /// where one cell still touches a pier and the physical query only reports its neighbors.
   Set<Position> vacatedRims(RoadHistory history, List<Position> stranded) {
@@ -857,7 +968,7 @@ final class RoadHandover {
     var entry = Objects.requireNonNull(catalog.entries.get(at));
     if (entry.holding() != 0
         || !entry.keeper().equals(road)
-        || !prior.original().equals(new BlockState("minecraft:air", Map.of()))
+        || !prior.original().equals(AIR)
         || !new Observation(road, before).equals(builders.get(at))
         || prior.applied() != null
         || road.equals(prior.writer()) && prior.transferredFrom() != null
