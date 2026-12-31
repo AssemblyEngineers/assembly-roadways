@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -76,6 +77,8 @@ final class InterchangeFixture {
             Map.of(
                 "rank",
                 4L,
+                "merge_only",
+                1,
                 "min_radius",
                 48L,
                 "max_grade",
@@ -85,7 +88,7 @@ final class InterchangeFixture {
                     RoadMembers.strip("shoulder_left", 1, 1),
                     RoadMembers.remainder("lanes", 0),
                     RoadMembers.strip("shoulder_right", 1, 1))));
-    var crossroad = avenue ? avenue() : freeway;
+    var crossroad = avenue ? avenue("custom", Map.of()) : freeway;
     return List.of(
         RoadDeck.lay(
             RoadMembers.element(
@@ -108,22 +111,25 @@ final class InterchangeFixture {
             crossroad));
   }
 
-  private static Element avenue() {
-    return RoadMembers.type(
-        Map.of(
-            "rank",
-            3L,
-            "min_radius",
-            12L,
-            "max_grade",
-            new Rational(1, 10),
-            "strips",
-            List.of(
-                raised("walk_left", 2, 2),
-                RoadMembers.strip("west", 0, 7),
-                raised("median", 1, 3),
-                RoadMembers.remainder("east", 0),
-                raised("walk_right", 2, 2))));
+  static Element avenue(String name, Map<String, ?> overrides) {
+    var fields =
+        new HashMap<String, Object>(
+            Map.of(
+                "rank",
+                3L,
+                "min_radius",
+                12L,
+                "max_grade",
+                new Rational(1, 10),
+                "strips",
+                List.of(
+                    raised("walk_left", 2, 2),
+                    RoadMembers.strip("west", 0, 7),
+                    raised("median", 1, 3),
+                    RoadMembers.remainder("east", 0),
+                    raised("walk_right", 2, 2))));
+    fields.putAll(overrides);
+    return RoadMembers.element(name, fields);
   }
 
   private static RecordValue raised(String name, int use, long width) {

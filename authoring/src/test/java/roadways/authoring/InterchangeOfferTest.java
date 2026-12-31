@@ -1,17 +1,136 @@
 package roadways.authoring;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static roadways.authoring.InterchangeFixture.AT;
+import static roadways.authoring.InterchangeFixture.CLEARANCE;
+import static roadways.authoring.InterchangeFixture.SITE;
+import static roadways.authoring.InterchangeFixture.WIDTH;
+import static roadways.authoring.InterchangeFixture.road;
 
+import java.lang.reflect.Proxy;
+import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Map;
+import org.assemblyengine.authoring.api.Problem;
+import org.assemblyengine.authoring.api.Solution;
+import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.RecordValue;
+import org.assemblyengine.extension.api.space.Position;
 import org.junit.jupiter.api.Test;
 
 /// Check the requests against the fitted keys, independent of their order in the pattern.
 class InterchangeOfferTest {
+  @Test
+  void warnsAtBothEndsOfTheDiamondOnlyOnTheRoadWithTheRestriction() throws Exception {
+    var roads = InterchangeFixture.libraryRoads(true, false, 64);
+    var pattern = InterchangeFixture.declared("std_diamond");
+    var ordinary = offer(roads, pattern);
+    assertFalse(ordinary.summary().contains("Warning."));
+
+    var restricted = withType(roads.getLast(), "express", Map.of("merge_only", 1));
+    var result = offer(List.of(roads.getFirst(), restricted), pattern);
+    assertEquals(ordinary.edits(), result.edits());
+    assertEquals(4, result.edits().size());
+    for (var turn : List.of("first_right", "first_left", "second_right", "second_left")) {
+      assertTrue(
+          result.summary().contains("Warning. Move " + turn + " requests a junction on crossroad"),
+          result.summary());
+    }
+  }
+
+  @Test
+  void anUnmarkedTypeAllowsJunctionsRegardlessOfItsNameAndRank() throws Exception {
+    var roads = InterchangeFixture.libraryRoads(true, false, 64);
+    var second = withType(roads.getLast(), "std_freeway", Map.of("rank", 4L));
+    var result =
+        offer(List.of(roads.getFirst(), second), InterchangeFixture.declared("std_half_diamond"));
+    assertFalse(result.summary().contains("Warning."));
+  }
+
+  @Test
+  void warnsOnlyForMovesOnTheRestrictedReverseCarriageway() throws Exception {
+    var north = road("north", 21, List.of(new Position(25, 64, 900), new Position(25, 64, -900)));
+    var roads =
+        List.of(
+            road("east", 9, List.of(new Position(-900, 72, 10), new Position(900, 72, 10))),
+            road("south", 21, List.of(new Position(-25, 64, -900), new Position(-25, 64, 900))),
+            road("west", 9, List.of(new Position(900, 72, -10), new Position(-900, 72, -10))),
+            withType(north, "express", Map.of("merge_only", 1)));
+    var directed = InterchangeFixture.declared("std_partial_clover");
+    var moves = new Name("moves");
+    var pattern =
+        InterchangeFixture.pattern(
+            List.of(
+                directed.record(moves, 0),
+                directed.record(moves, 1),
+                directed.record(moves, 2),
+                directed.record(moves, 3)));
+    var result = offer(roads, pattern);
+    assertEquals(
+        List.of(
+            "Warning. Move first_left requests a junction on north, whose road type is meant for merges only.",
+            "Warning. Move second_right requests a junction on north, whose road type is meant for merges only."),
+        result.summary().lines().filter(line -> line.startsWith("Warning.")).toList());
+  }
+
+  @Test
+  void automaticMovesOnMergeOnlyRoadsKeepTheirExistingFit() throws Exception {
+    var roads = InterchangeFixture.libraryRoads(false, false, 72);
+    var result = offer(roads, InterchangeFixture.declared("std_clover"));
+    assertFalse(result.summary().contains("Warning."));
+  }
+
+  private static RoadDeck withType(RoadDeck road, String name, Map<String, ?> fields) {
+    var type = InterchangeFixture.avenue(name, fields);
+    var design =
+        RoadMembers.element(
+            road.name().text(), Map.of("width", road.width(), "line", road.corners()));
+    return RoadDeck.lay(design, type);
+  }
+
+  /// Exercise the normal offer and writer with fresh ramp names and a fixed design digest.
+  private static Solution offer(List<RoadDeck> roads, Element pattern) throws Exception {
+    var owner =
+        CapturedView.forward(
+            Element.class,
+            RoadMembers.element("valley", Map.of()),
+            (method, _) -> method.equals("digest") ? ByteBuffer.allocate(32) : null);
+    var problem =
+        (Problem)
+            Proxy.newProxyInstance(
+                Problem.class.getClassLoader(),
+                new Class<?>[] {Problem.class},
+                (_, method, _) ->
+                    switch (method.getName()) {
+                      case "element" -> owner;
+                      case "requireUnused", "requireUnlinked" -> null;
+                      default -> throw new AssertionError(method);
+                    });
+    var ramp = InterchangeFixture.ramp();
+    var history = new SavedTurns();
+    var fit =
+        InterchangeGeometry.plan(roads, AT, pattern, ramp, WIDTH, true, CLEARANCE, SITE, history);
+    var inputs = roads.stream().map(road -> input(road.name())).toList();
+    var offer =
+        new InterchangeOffer(
+            new RoadSettings(0, 6, 8, CLEARANCE),
+            input(pattern.name()),
+            input(ramp.name()),
+            inputs,
+            List.of(),
+            history.arms());
+    return offer.propose(problem, WIDTH, fit);
+  }
+
+  private static PlanWriter.Input input(Name name) {
+    return new PlanWriter.Input(name, ByteBuffer.allocate(32));
+  }
+
   @Test
   void refusesAMissingTurnAndRepeatedRequests() {
     var right = new Name("right");

@@ -25,9 +25,10 @@ record InterchangeOffer(
     List<RoadPlan.Arm> arms) {
   private static final Name REQUESTS = new Name("requests");
 
-  Solution propose(Problem problem, int width, List<InterchangeGeometry.Turn> turns)
+  Solution propose(Problem problem, int width, InterchangeGeometry.Plan fit)
       throws LoweringRefusal {
     var owner = problem.element();
+    var turns = fit.turns();
     var requests = requests(owner, turns);
     var history = new ArrayList<>(proposals);
     var previous = new HashMap<Name, RoadPlan.Proposal>();
@@ -70,6 +71,15 @@ record InterchangeOffer(
         edits.add(PlanOffer.ramp(problem, name, line));
         history.add(new RoadPlan.Proposal(turn.name(), name));
         describe(summary, turn, name, true);
+      }
+      var junction = fit.junctionWarnings().get(turn.name());
+      if (junction != null) {
+        summary
+            .append("\nWarning. Move ")
+            .append(turn.name().text())
+            .append(" requests a junction on ")
+            .append(junction.text())
+            .append(", whose road type is meant for merges only.");
       }
     }
 

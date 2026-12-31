@@ -293,6 +293,9 @@ record. See [Take out a built road or junction](../README.md#take-out-a-built-ro
 
 ## Road type
 
+Road type version 2 adds the optional `merge_only` choice. Version 1 types
+allow junctions by default.
+
 | Member | Label | Group | Type | Unit | Default | Range and meaning |
 | --- | --- | --- | --- | --- | --- | --- |
 | `strips` | Strips | Surface | Records | - | Required | One or more strips, from left to right. |
@@ -301,6 +304,7 @@ record. See [Take out a built road or junction](../README.md#take-out-a-built-ro
 | `railing` | Railing role | Surface | Name | - | `railing` | One kit role along both outer edges of a hanging deck. |
 | `tunnel_railings` | Railings in tunnels | Surface | Choice | - | `no` | `yes` applies the railing rule inside tunnels. `no` leaves tunnel edges open. |
 | `rank` | Meeting rank | Meetings | Integer | - | 0 | Any signed integer. Higher wins between equal uses. |
+| `merge_only` | Merges only | Meetings | Choice | - | `no` | `yes` warns when a move requests a junction on this road. |
 | `taper` | Taper length | Meetings | Integer | Blocks | 8 | At least 1. Length over which a wider road narrows at an end. |
 | `min_radius` | Minimum radius | Limits | Integer | Blocks | 0 | 0 to 33,554,432. Smallest allowed turn. |
 | `max_grade` | Maximum grade | Limits | Number | Blocks per station | 1/6 | At least 0. Steepest rise or fall. |
@@ -744,6 +748,7 @@ road_type std_avenue {
 
 road_type std_freeway {
   rank = 4
+  merge_only = yes
   min_radius = 48
   max_grade = 1/16
   strips = [
@@ -1416,6 +1421,12 @@ parent until their decks part. Check the full widths, all corners, the type's
 missing room if a curve, climb, clearance or merge cannot fit. A road cannot
 pass over itself. A second revolution cannot solve a shortfall in length.
 Reject duplicate directed turns and a turn from a road back to itself.
+
+If a move requests `meeting = junction` and the second road has
+`merge_only = yes`, the interchange summary names the move and the road.
+For a divided road, the warning follows the carriageway that meets the ramp.
+The plan still offers the requested junction. Use `auto` for a merge where
+the turn follows traffic, or choose a road type that allows junctions.
 
 ## Interchange type examples
 

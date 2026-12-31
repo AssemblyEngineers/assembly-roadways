@@ -1,4 +1,4 @@
-# Roadways road types, version 1.
+# Roadways road types, version 2.
 road_type std_path {
   max_grade = 1/3
   strips = [
@@ -46,6 +46,7 @@ road_type std_avenue {
 
 road_type std_freeway {
   rank = 4
+  merge_only = yes
   min_radius = 48
   max_grade = 1/16
   strips = [

@@ -31,7 +31,7 @@ def check_library(site):
 
     definitions = (installed / "roads.ae").read_text(encoding="utf-8")
     published = example("Type examples").split("road_type towpath", 1)[0]
-    if definitions != "# Roadways road types, version 1.\n" + published.rstrip() + "\n":
+    if definitions != "# Roadways road types, version 2.\n" + published.rstrip() + "\n":
         raise AssertionError("The installed road types differ from docs/types.md")
 
     definitions = (installed / "junctions.ae").read_text(encoding="utf-8")

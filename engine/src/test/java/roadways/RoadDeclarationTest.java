@@ -159,6 +159,10 @@ class RoadDeclarationTest {
     assertEquals(new NumberValue(new Rational(1, 6)), defaultOf(type.presentation(), "max_grade"));
     assertEquals(new IntegerValue(0), defaultOf(type.presentation(), "min_radius"));
     assertEquals(new ChoiceValue("no"), defaultOf(type.presentation(), "tunnel_railings"));
+    assertEquals(
+        Member.optional(Member.choice(new Name("merge_only"), "no", "yes")),
+        member(type.presentation(), "merge_only").member());
+    assertEquals(new ChoiceValue("no"), defaultOf(type.presentation(), "merge_only"));
     assertEquals(new IntegerValue(1), lines.fields().get(3).facts().defaultValue().orElseThrow());
     assertEquals(new IntegerValue(0), lines.fields().get(4).facts().defaultValue().orElseThrow());
   }

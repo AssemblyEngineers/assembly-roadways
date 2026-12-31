@@ -2,7 +2,9 @@ package roadways.authoring;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
@@ -15,6 +17,9 @@ import roadways.authoring.RoadDeck.Refusal;
 /// roads, with reverse carriageways after the two mains. The output follows moves order.
 public final class InterchangeGeometry {
   private InterchangeGeometry() {}
+
+  /// Keep the road at each warned junction alongside the fit for the solve summary.
+  record Plan(List<Turn> turns, Map<Name, Name> junctionWarnings) {}
 
   /// An ordinary road's written corners and inner radii. The two summary values come from the
   /// fitted turns and station runs. A straight line has no tightest radius.
@@ -123,11 +128,12 @@ public final class InterchangeGeometry {
       boolean driveOnRight,
       int clearance,
       Box site) {
-    return plan(roads, at, pattern, ramp, width, driveOnRight, clearance, site, new SavedTurns());
+    return plan(roads, at, pattern, ramp, width, driveOnRight, clearance, site, new SavedTurns())
+        .turns();
   }
 
   /// Refit against current inputs, using prior lines only to identify the physical turns.
-  static List<Turn> plan(
+  static Plan plan(
       List<RoadDeck> roads,
       Position at,
       Element pattern,
@@ -155,7 +161,7 @@ public final class InterchangeGeometry {
     }
   }
 
-  static List<Turn> fit(
+  static Plan fit(
       List<RoadDeck> roads,
       List<TurnMove> rows,
       TurnLimits limits,
@@ -178,10 +184,10 @@ public final class InterchangeGeometry {
       for (var move : moves) {
         shapes.add(new TurnShape(move, crossing, limits, moves));
       }
-      var turns = fit(shapes, crossing, limits, rows);
-      saved.check(rows, turns, crossing, moves);
+      var plan = fit(shapes, crossing, limits, rows);
+      saved.check(rows, plan.turns(), crossing, moves);
       crossing.remember(rows, moves, saved);
-      return turns;
+      return plan;
     } catch (Refusal fault) {
       throw first.stop(Objects.requireNonNull(fault.getMessage()));
     }
@@ -189,7 +195,7 @@ public final class InterchangeGeometry {
 
   /// Give loops the inside of each quadrant. Fit a lower flyover before a higher one, then restore
   /// the type's order. A turn's name plays no part in its shape or priority.
-  private static List<Turn> fit(
+  private static Plan fit(
       List<TurnShape> shapes, InterchangeRoads crossing, TurnLimits limits, List<TurnMove> rows) {
     var fitted = new ArrayList<TurnFit>();
     var order =
@@ -203,6 +209,17 @@ public final class InterchangeGeometry {
       fitted.add(shape.fit(crossing, fitted));
     }
     fitted.sort(Comparator.comparingInt(fit -> fit.move().index()));
-    return fitted.stream().map(fit -> Turn.of(fit.deck())).toList();
+    var warnings = new LinkedHashMap<Name, Name>();
+    for (var fit : fitted) {
+      var move = fit.move();
+      if (move.junction()) {
+        int second = move.from() == 0 ? fit.target() : fit.source();
+        var road = crossing.roads().get(second);
+        if (road.mergeOnly()) {
+          warnings.put(move.name(), road.name());
+        }
+      }
+    }
+    return new Plan(fitted.stream().map(fit -> Turn.of(fit.deck())).toList(), warnings);
   }
 }

@@ -48,6 +48,14 @@ final class RoadType {
                             "Higher ranks win between strips of the same use.")
                         .defaultValue(0)
                         .build()),
+            Member.optional(Member.choice(new Name("merge_only"), "no", "yes"))
+                .withPresentation(
+                    Declarations.facts(
+                            MEETINGS,
+                            "Merges only",
+                            "Warn when an interchange move requests a junction on this road.")
+                        .defaultValue("no")
+                        .build()),
             Member.optional(new Name("taper"), Member.Type.INTEGER)
                 .withPresentation(
                     Declarations.facts(

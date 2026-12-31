@@ -91,6 +91,7 @@ public final class RoadDeck {
   private static final Name STEP = new Name("step");
   private static final Name TAPER = new Name("taper");
   private static final Name RANK = new Name("rank");
+  private static final Name MERGE_ONLY = new Name("merge_only");
   private static final Name WIDTH = new Name("width");
   private static final Name LINE = new Name("line");
   private static final Name STRIPS = new Name("strips");
@@ -100,6 +101,7 @@ public final class RoadDeck {
   private final Name typeName;
   private final long width;
   private final long rank;
+  private final boolean mergeOnly;
   private final long taper;
   private final RoadTapers.Profiles profiles;
   private final RoadLine line;
@@ -134,6 +136,7 @@ public final class RoadDeck {
           "The taper must be at least one block.");
     }
     rank = type.has(RANK) ? type.integer(RANK) : 0;
+    mergeOnly = type.has(MERGE_ONLY) && type.choice(MERGE_ONLY) == 1;
     stepRole = type.has(STEP) ? type.name(STEP) : STEP;
     this.strips = strips;
     corners = line.corners();
@@ -175,6 +178,7 @@ public final class RoadDeck {
     name = bare.name;
     type = bare.type;
     typeName = bare.typeName;
+    mergeOnly = bare.mergeOnly;
     width = bare.width;
     rank = bare.rank;
     stepRole = bare.stepRole;
@@ -249,6 +253,10 @@ public final class RoadDeck {
 
   Name typeName() {
     return typeName;
+  }
+
+  boolean mergeOnly() {
+    return mergeOnly;
   }
 
   long taper() {

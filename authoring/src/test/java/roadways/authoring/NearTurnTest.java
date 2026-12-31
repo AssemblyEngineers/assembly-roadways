@@ -288,7 +288,8 @@ final class NearTurnTest {
 
   private static List<InterchangeGeometry.Turn> refit(
       List<RoadDeck> roads, Element type, SavedTurns history) {
-    return InterchangeGeometry.plan(roads, AT, type, ramp(), WIDTH, true, CLEARANCE, SITE, history);
+    return InterchangeGeometry.plan(roads, AT, type, ramp(), WIDTH, true, CLEARANCE, SITE, history)
+        .turns();
   }
 
   /// Exercise the actual wire reader and writer between accepted edits.

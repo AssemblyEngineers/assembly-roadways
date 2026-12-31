@@ -61,7 +61,7 @@ final class InterchangeSolver implements Solver {
     var roads = mains(problem, settings, inputs);
     long width = owner.has(WIDTH) ? owner.integer(WIDTH) : 7;
     var history = new SavedTurns(saved, inputs, settings.side());
-    var turns =
+    var fit =
         InterchangeGeometry.plan(
             roads,
             at,
@@ -82,7 +82,7 @@ final class InterchangeSolver implements Solver {
             inputs,
             saved == null ? List.of() : saved.proposals(),
             history.arms());
-    return plan.propose(problem, Math.toIntExact(width), turns);
+    return plan.propose(problem, Math.toIntExact(width), fit);
   }
 
   private static void checkJob(Job job) {
