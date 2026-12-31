@@ -283,7 +283,7 @@ four blocks west on the same capture. It checks the saved questions and
 answers separately. The script reports SHA-256 digests of all 240 payloads by
 member name and every planned cell in order. It checks the revision 16
 header and checksum and compares the plan against the earlier public run.
-Revision 16 moves the places on even walks closer to the centerline. The
+Revision 16 moves the places on even walks closer to the drive. The
 road details, hosts and junction input digests change. Both plans still
 match the earlier public run.
 
@@ -859,8 +859,9 @@ to z = 27. The direct move would put the south post at z = 29 over a lane.
 The [AEUI 5 host](docs/formats.md#slots-and-lanes) lists every edge and walk
 strip under its own name. The place is one block above the finished middle
 column, including raised paint, steps and rails. For an even walk, use the
-middle column closer to the centerline. An even edge uses the right middle
-column. On a 13-wide street running east at z = 24, the posts stand at z = 19
+middle column nearer the closest drive strip at that station. If the distances
+tie or the section has no drive, use the middle column closer to the centerline.
+An even edge uses the right middle column. On a 13-wide street running east at z = 24, the posts stand at z = 19
 and z = 29. Their lanterns face the road at z = 20 and z = 28.
 A crossing lane, a junction, a narrowed strip, a lost column or a guarded
 clear or restoration can leave a gap. Keep the place above a connected

@@ -91,7 +91,7 @@ answer stale. An edit to `bridges` binds the edited road digest but records only
 the original bridge inputs. The accepted road is pending once so a fresh solve
 can read the new supports. See the [version 6 fixture](fixtures/v8/road/README.md). The [viaduct tests](../tests/roads.py) check both
 passes and the plan after a second solve with the bridges in place.
-Revision 16 moves the place on an even walk to the middle column nearer the centerline.
+Revision 16 moves the place on an even walk to the middle column nearer the drive.
 It retains the layouts of versions 3 through 6.
 Versions 1 and 2 retain revisions 1 through 10.
 Read earlier revisions for history and drawings. A plan requires revision 16 and
@@ -361,7 +361,10 @@ where the strip survives, including beside a lost section of the drive.
 
 Take the middle offset of each non-driving strip in the actual cross section.
 Before revision 16, choose the right middle offset for every even strip.
-In revision 16, choose the middle offset closer to zero for an even walk.
+In revision 16, measure from the boundary between the two middle columns of an
+even walk to the nearest drive boundary on each side of the current cross section.
+Choose the middle column on the nearer side. For equal distances or no drive in
+the section, choose the middle offset closer to zero.
 An even edge still uses the right middle offset. At a station where a taper reduces
 the strip below its full width, leave out the place. Among the columns assigned to
 that station and offset, choose the one closest in plan to the station, breaking

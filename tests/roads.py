@@ -1347,6 +1347,47 @@ class Roads(unittest.TestCase):
                              [(x, 67, z) for x in range(64, 15, -1)])
             self.assert_lamps(plan, name, [(x, 67, z) for x in range(64, 15, -8)], [arm])
 
+    def test_slots_face_a_shifted_drive_through_a_taper(self):
+        (self.site / "types.ae").write_text("""
+road_type shifted {
+  strips = [
+    { name = first use = walk width = 2 up = 1 paint = sidewalk },
+    { name = near use = edge width = 1 paint = curb },
+    { name = lane use = drive paint = asphalt },
+    { name = far use = edge width = 1 paint = curb },
+    { name = second use = walk width = 2 up = 1 paint = sidewalk },
+    { name = verge use = edge width = 8 paint = edge }
+  ]
+}
+road_type narrow {
+  strips = [
+    { name = left use = walk width = 2 up = 1 paint = sidewalk },
+    { name = curb_left use = edge width = 1 paint = curb },
+    { name = lane use = drive paint = asphalt },
+    { name = curb_right use = edge width = 1 paint = curb },
+    { name = right use = walk width = 2 up = 1 paint = sidewalk }
+  ]
+}
+""")
+        self.road([[16, 65, 40], [40, 65, 40]], 17, "shifted")
+        self.road([[40, 65, 40], [64, 65, 40]], 9, "narrow", name="west")
+        self.stale(["lane", "west"])
+        detail = self.payloads("lane")[0]
+        offered = slots(detail)
+        # The drive moves south through the taper. Its right curb closes at x = 38.
+        self.assertEqual(offered["first"][0], ((16, 67, 33), 1))
+        self.assertEqual(offered["second"][0], ((16, 67, 39), 1))
+        self.assertEqual(offered["second"][22], ((38, 67, 41), 1))
+        band = dict(columns(detail))
+        for x in range(16, 40):
+            drive = [z for (column, z), (_, _, use, _) in band.items() if column == x and use == 0]
+            walks = [z for (column, z), (_, _, use, _) in band.items() if column == x and use == 2]
+            left = max(z for z in walks if z < min(drive))
+            right = min(z for z in walks if z > max(drive))
+            self.assertEqual(offered["first"][x - 16], ((x, 67, left), 1))
+            self.assertEqual(offered["second"][x - 16], ((x, 67, right), 1))
+        self.plan()
+
     def test_slots_use_the_actual_strip_width_and_offset(self):
         (self.site / "types.ae").write_text("""
 road_type custom {

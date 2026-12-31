@@ -86,6 +86,8 @@ final class RoadSlots {
   private static Map<Name, Map<Integer, Column>> candidates(RoadDeck deck) {
     boolean hasLanes = deck.ownedColumns().stream().anyMatch(c -> c.strip().use() == Use.DRIVE);
     var widths = new HashMap<Name, Long>();
+    var full = placeOffsets(deck.strips());
+    var tapers = new HashMap<Integer, Map<Name, Long>>();
     var candidates = new TreeMap<Name, Map<Integer, Column>>(Comparator.comparing(Name::text));
     for (var strip : deck.strips()) {
       if (strip.use() != Use.DRIVE) {
@@ -97,8 +99,15 @@ final class RoadSlots {
       var strip = column.strip();
       if (strip.use() == Use.DRIVE
           || strip.use() == Use.WALK && !hasLanes
-          || strip.width() < Objects.requireNonNull(widths.get(strip.name()))
-          || column.offset() != placeOffset(strip)) {
+          || strip.width() < Objects.requireNonNull(widths.get(strip.name()))) {
+        continue;
+      }
+      int station = column.station();
+      var offsets = full;
+      if (deck.taperedEnd(station).isPresent()) {
+        offsets = tapers.computeIfAbsent(station, i -> placeOffsets(deck.stripsAt(i)));
+      }
+      if (column.offset() != Objects.requireNonNull(offsets.get(strip.name()))) {
         continue;
       }
       Position center = deck.stations().get(column.station());
@@ -113,13 +122,36 @@ final class RoadSlots {
     return candidates;
   }
 
-  /// On an even walk, use the middle column nearer offset zero. Edges keep the right middle.
-  static long placeOffset(Strip strip) {
-    long middle = strip.offset() + strip.width() / 2;
-    if (strip.use() == Use.WALK && strip.width() % 2 == 0 && middle > 0) {
-      return middle - 1;
+  /// Use the whole cross section, including drives that have no surviving column at this station.
+  static Map<Name, Long> placeOffsets(List<Strip> section) {
+    var boundaries = new TreeSet<Long>();
+    for (var strip : section) {
+      if (strip.use() == Use.DRIVE) {
+        boundaries.add(strip.offset());
+        boundaries.add(strip.offset() + strip.width());
+      }
     }
-    return middle;
+    var offsets = new HashMap<Name, Long>();
+    for (var strip : section) {
+      if (strip.use() != Use.DRIVE) {
+        offsets.put(strip.name(), placeOffset(strip, boundaries));
+      }
+    }
+    return offsets;
+  }
+
+  /// The middle of an even walk is the boundary between its two central columns. Choose the column
+  /// toward the nearest drive boundary. A tie keeps the choice nearest offset zero.
+  private static long placeOffset(Strip strip, TreeSet<Long> boundaries) {
+    long middle = strip.offset() + strip.width() / 2;
+    if (strip.use() != Use.WALK || strip.width() % 2 != 0) {
+      return middle;
+    }
+    var left = boundaries.floor(middle);
+    var right = boundaries.ceiling(middle);
+    long toLeft = left == null ? Long.MAX_VALUE : middle - left;
+    long toRight = right == null ? Long.MAX_VALUE : right - middle;
+    return toLeft < toRight || toLeft == toRight && middle > 0 ? middle - 1 : middle;
   }
 
   /// The band's z then x order gives the tie break for equal distances.
