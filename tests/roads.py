@@ -18,6 +18,7 @@ from ae import (ROAD_MEMBERS, ROAD_STORE, ReviewRefused, accept, checked_review,
                 solved_payload, validate_offer)
 from capture import planned_cells, repack, save, save_capture
 from fixture import add, build_snapshot
+from fixture_java import separate_processes
 from gate_cases import CASES
 from gate_detail import REVISION, Reader
 from gate_diff import Capture, compare, source_capture
@@ -5896,6 +5897,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.assertNotIn(" proposes ", self.interchange())
         self.assertEqual(design.read_text().count("type = std_lane"), 2)
 
+    @separate_processes
     def test_interchange_ramp_crosses_low_ground_on_a_bridge(self):
         def surface(x, z):
             return (54 if 120 <= x < 144 and 228 <= z < 277 else 64, None)
@@ -5929,6 +5931,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.assertTrue(any(cell["owner"]["element"] == bridge and cell["at"][1] < 65
                             and 120 <= cell["at"][0] < 144 for cell in cells))
 
+    @separate_processes
     def test_interchange_moves_the_following_ramp_and_restores_ground(self):
         self.mains()
         self.interchange_design(("right", "back"))
