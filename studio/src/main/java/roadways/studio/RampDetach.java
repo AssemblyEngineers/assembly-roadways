@@ -59,14 +59,14 @@ record RampDetach(String owner, String turn, ProposedEdits.Proposal proposal) {
     if (type == null || types.ambiguous(pattern)) return false;
     if (type.moves().stream().anyMatch(move -> move.name().equals(turn))) return true;
 
-    // A retired turn needs one live link and one historical proposal for the turn. A renamed
+    // A retired turn needs one live link and a historical proposal for the turn. A renamed
     // follower is identified by its current members. History can only corroborate the turn and
     // veto a conflicting reuse of the selected name.
     if (!onlyFollower(types, owner, turn, road)) return false;
     try {
       var bytes = files.readBytes("data/solved/" + owner + ".solved", RoadDetail.MAX_FILE);
       var saved = InterchangePlan.fromFile(bytes, owner);
-      return saved.history().stream().filter(p -> p.turn().equals(turn)).count() == 1
+      return saved.history().stream().anyMatch(p -> p.turn().equals(turn))
           && saved.history().stream()
               .noneMatch(p -> p.road().equals(road) && !p.turn().equals(turn));
     } catch (InterruptedException cancelled) {

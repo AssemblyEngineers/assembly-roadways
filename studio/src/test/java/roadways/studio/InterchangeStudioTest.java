@@ -214,8 +214,8 @@ class InterchangeStudioTest {
   @Test
   void matchesPicturesByDirectedTurnsIncludingTheNearSideDiamond() throws Exception {
     onUi(() -> {
-      assertTrue(context.pictures("interchange", "type"));
-      assertTrue(context.pictures("interchange", "ramp"));
+      assertFalse(context.pictures("interchange", "type"));
+      assertFalse(context.pictures("interchange", "ramp"));
       assertEquals(context.picture("std_diamond"), context.picture("renamed"));
       assertTrue(context.picture("std_diamond").isPresent());
       assertTrue(context.picture("custom").isEmpty());
@@ -319,6 +319,8 @@ class InterchangeStudioTest {
     select(design, "valley", SolveState.CURRENT, "solved");
     onUi(() -> {
       assertFalse(lines().contains("valley_1_right · Deleted"));
+      assertFalse(lines().contains("No ramp proposed yet"));
+      assertTrue(lines().contains("Ramp history unavailable"));
       assertTrue(lines().stream().anyMatch(line -> line.contains("damaged")));
     });
   }
@@ -333,6 +335,61 @@ class InterchangeStudioTest {
     assertEquals(null, previous.state());
     onUi(() -> context.setBinaryFile("data/solved/valley.solved", new byte[] {1}));
     assertFalse(read(target).firstReference());
+    select(ROADS + INTERCHANGE, "valley", null, "solved");
+    onUi(() -> {
+      assertFalse(lines().contains("No ramp proposed yet"));
+      assertTrue(lines().contains("Ramp history unavailable"));
+    });
+  }
+
+  @Test
+  void detachesTheOnlyLiveFollowerOfARetiredTurnWithTwoHistoricalOffers() throws Exception {
+    String design =
+        ROADS
+            + INTERCHANGE.replace("std_half_diamond", "renamed")
+            + "road orchard_exit { follows = valley move = first_right }";
+    onUi(() -> context.setBinaryFile("data/solved/valley.solved", plan(1)));
+    select(design, "orchard_exit", SolveState.ABSENT, "detail");
+    onUi(() -> {
+      assertTrue(context.runAction("detach-ramp").isEmpty());
+      context.confirmQuestion();
+      assertEquals(
+          List.of(
+              new ProposedEdits.Replace(
+                  "roads.ae", design, design.replace("follows = valley", ""))),
+          context.proposedChanges().getFirst().changes());
+    });
+    select(
+        design + "\nroad other { follows = valley move = first_right }",
+        "orchard_exit",
+        SolveState.ABSENT,
+        "detail");
+    onUi(() -> assertTrue(context.runAction("detach-ramp").isPresent()));
+  }
+
+  @Test
+  void displaysOneLiveRowForRepeatedOffersWithoutDiscardingHistory() throws Exception {
+    var original = plan(1);
+    var bytes = java.util.Arrays.copyOf(original, original.length + 2);
+    var data = RoadDetail.payload(bytes);
+    // The final offer repeats the first_right road from the second offer.
+    int offset = data.limit() - 4 - "valley_1_right".length() - 1;
+    data.position(offset);
+    data.put((byte) 14).put("valley_1_right".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+    var checksum = new java.util.zip.CRC32();
+    checksum.update(data.duplicate().position(0).limit(data.limit() - 4));
+    data.putInt(data.limit() - 4, (int) checksum.getValue());
+    var parsed = InterchangePlan.fromFile(bytes, "valley");
+    assertEquals(4, parsed.history().size());
+    onUi(() -> context.setBinaryFile("data/solved/valley.solved", bytes));
+    select(
+        ROADS + INTERCHANGE + "road valley_1_right { follows = valley move = first_right }",
+        "valley",
+        SolveState.CURRENT,
+        "solved");
+    onUi(() ->
+        assertEquals(
+            1, lines().stream().filter("valley_1_right · Follows this turn"::equals).count()));
   }
 
   private InterchangeSelection read(Workspace.Element target) throws Exception {

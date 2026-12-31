@@ -29,7 +29,7 @@ class InterchangeReviewHostTest {
   @Test
   void showsAllFourRampsOnOnlyTheSelectedSideOfTheGuardedReview() throws Exception {
     var site = temporary.resolve("site");
-    prepare(site);
+    prepare(site, false);
     var file = site.resolve("data/solved/valley.solved");
     try (var window = new RoadWindow(temporary, Theme.DARK, true)) {
       select(window);
@@ -133,7 +133,7 @@ class InterchangeReviewHostTest {
     return RoadWindow.find(window.view, SolvePreviewCard.class, card -> true);
   }
 
-  static void prepare(Path site) throws Exception {
+  static void prepare(Path site, boolean freeway) throws Exception {
     RoadWindow.install(site, false);
     var process =
         new ProcessBuilder(
@@ -142,7 +142,8 @@ class InterchangeReviewHostTest {
                 "-B",
                 System.getProperty("roadways.interchangeScript"),
                 System.getProperty("roadways.ae"),
-                site.toString())
+                site.toString(),
+                freeway ? "workflow" : "review")
             .redirectErrorStream(true)
             .start();
     String log = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);

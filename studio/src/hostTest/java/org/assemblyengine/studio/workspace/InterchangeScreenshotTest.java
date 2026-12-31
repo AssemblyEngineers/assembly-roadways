@@ -19,9 +19,9 @@ class InterchangeScreenshotTest {
   @EnumSource(Theme.class)
   void showsTheGalleryAndInspector(Theme theme) throws Exception {
     try (var window = InterchangeHostTest.open(temporary, theme)) {
-      InterchangeHostTest.ask(window, false);
+      InterchangeHostTest.ask(window, false, false);
       save(RoadWindow.picture(window.question), theme, "patterns");
-      InterchangeHostTest.confirm(window, false);
+      InterchangeHostTest.confirm(window, false, false);
       save(window.picture(), theme, "inspector");
     }
   }

@@ -4,6 +4,7 @@ import java.io.FileNotFoundException;
 import java.nio.file.NoSuchFileException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -136,15 +137,15 @@ record InterchangeSelection(
       for (var move : type.moves()) active.add(move.name());
     }
     var lines = new LinkedHashMap<String, InterchangePlan.Line>();
-    var history = new LinkedHashMap<String, List<String>>();
-    for (var name : active) history.put(name, new ArrayList<>());
+    var history = new LinkedHashMap<String, LinkedHashSet<String>>();
+    for (var name : active) history.put(name, new LinkedHashSet<>());
     if (plan != null) {
       for (var line : plan.lines()) {
         lines.put(line.name(), line);
-        history.putIfAbsent(line.name(), new ArrayList<>());
+        history.putIfAbsent(line.name(), new LinkedHashSet<>());
       }
       for (var proposal : plan.history()) {
-        history.computeIfAbsent(proposal.turn(), _ -> new ArrayList<>()).add(proposal.road());
+        history.computeIfAbsent(proposal.turn(), _ -> new LinkedHashSet<>()).add(proposal.road());
       }
     }
     addFollowers(owner, types, history);
@@ -162,7 +163,7 @@ record InterchangeSelection(
   }
 
   private static void addFollowers(
-      String owner, RoadTypes types, Map<String, List<String>> history) {
+      String owner, RoadTypes types, Map<String, LinkedHashSet<String>> history) {
     for (var source : types.roads()) {
       if (types.ambiguous(source.block().name())) continue;
       try {
@@ -170,8 +171,7 @@ record InterchangeSelection(
         if (!Design.scalar(fields, "follows", "").equals(owner)) continue;
         String turn = Design.scalar(fields, "move", "");
         if (turn.isEmpty()) continue;
-        var ramps = history.computeIfAbsent(turn, _ -> new ArrayList<>());
-        if (!ramps.contains(source.block().name())) ramps.add(source.block().name());
+        history.computeIfAbsent(turn, _ -> new LinkedHashSet<>()).add(source.block().name());
       } catch (IllegalArgumentException malformed) {
         // A damaged road cannot establish a new attachment.
       }

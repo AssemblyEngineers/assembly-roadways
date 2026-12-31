@@ -386,7 +386,8 @@ final class RoadTypes implements Contributions.ElementPictures {
 
   @Override
   public boolean pictures(String kind, String member) {
-    if (kind.equals("interchange")) return member.equals("type") || member.equals("ramp");
+    // Interchange references share an untyped host picker. Only the creation question can filter
+    // them.
     return (kind.equals("road") || kind.equals("junction")) && member.equals("type");
   }
 

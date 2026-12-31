@@ -166,7 +166,13 @@ final class RoadInspector extends JPanel {
     }
     for (var turn : selected.turns()) {
       line(turn.name() + (turn.active() ? "" : " · Former turn"), "text-primary");
-      if (turn.ramps().isEmpty()) line("No ramp proposed yet", "text-secondary");
+      if (turn.ramps().isEmpty()) {
+        String status =
+            selected.firstReference() || selected.plan() != null
+                ? "No ramp proposed yet"
+                : "Ramp history unavailable";
+        line(status, "text-secondary");
+      }
       for (var ramp : turn.ramps()) {
         line(ramp.name() + " · " + ramp.status(), "text-secondary");
         if (ramp.grade() != null) line("Saved ramp climb " + ramp.grade(), "text-secondary");
