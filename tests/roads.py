@@ -3846,7 +3846,7 @@ section deck_5 {
             self.solve(stop=True),
             "minecraft:stone blocks the lane within clear_over_road. "
             "At (32, 81, 45) the bank reaches Y 96, 16 blocks above the deck. "
-            "The center at (32, 80, 40) stands 20 blocks above ground at Y 60, exceeding max_fill 6. "
+            "The center at (32, 80, 40) is 20 blocks above the original survey at Y 60, exceeding max_fill 6. "
             "This station hangs, so the fitted earthwork has no pin here. "
             "Move the line clear of the bank or regrade the site to bring the center within "
             "the standing limits and solve again.")
@@ -3855,7 +3855,7 @@ section deck_5 {
         self.freeway_bank(73, stepped=stepped)
         message = self.solve(stop=True)
         self.assertIn("At (32, 81, 45) the bank reaches Y 81", message)
-        self.assertIn("7 blocks above ground at Y 73, exceeding max_fill 6", message)
+        self.assertIn("7 blocks above the original survey at Y 73, exceeding max_fill 6", message)
         self.freeway_bank(74, stepped=stepped)
         self.assertIn("ground above the deck at (32, 81, 45)", self.solve())
         self.stale(["grade"])
@@ -3867,6 +3867,18 @@ section deck_5 {
 
     def test_fitted_stepped_bank_at_the_fill_limit(self):
         self.check_fitted_bank_at_fill_limit(True)
+
+    def test_widening_into_a_bank_keeps_the_original_center_survey(self):
+        self.freeway_bank(73)
+        self.road([[16, 80, 40], [64, 80, 40]], 7)
+        self.assertIn("over low ground", self.solve())
+        self.freeway_bank(74)
+        message = self.solve(stop=True)
+        self.assertIn("7 blocks above the original survey at Y 73, exceeding max_fill 6", message)
+        self.assertIn("The road retains this survey even after recapture.", message)
+        self.assertNotIn("regrade", message)
+        self.road([[16, 80, 38], [64, 80, 38]], 13, "std_freeway")
+        self.assertIn("Length 48 blocks", self.solve())
 
     def test_bank_without_a_fit_keeps_the_ordinary_stop(self):
         self.freeway_bank(73, fitted=False)

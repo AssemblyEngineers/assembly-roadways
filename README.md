@@ -611,6 +611,7 @@ A straight road can also meet a bank at the edge of a lane. When the center
 hangs over low ground, the entire station has no pins for a fitted earthwork.
 Move the line clear of the bank or, before the first solve, grade the site so
 the center stands within the fill limit. Capture the new ground and solve again.
+Once a road records that center, it keeps the original survey across captures.
 
 Check the full width and height of the clear space over the deck in the finished
 plan. Across a level trench, a bridge can carry the road while rock blocks both

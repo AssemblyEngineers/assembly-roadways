@@ -132,7 +132,7 @@ final class RoadGround {
   }
 
   /// Original center bearing and limits for explaining a blocked lane over low ground.
-  record Bank(Position center, int ground, long maxFill, long maxCut) {}
+  record Bank(Position center, int ground, long maxFill, long maxCut, boolean retained) {}
 
   /// A standing rail still needs a pin. Only actual hanging bases may rely on a carrier.
   record Bases(
@@ -181,7 +181,8 @@ final class RoadGround {
       var center = deck.stations().get(column.station());
       var survey = Objects.requireNonNull(stations.get(center));
       if (support(column.station()) == 1 && survey.height() != Integer.MIN_VALUE) {
-        return Optional.of(new Bank(center, survey.height(), maxFill, maxCut));
+        return Optional.of(
+            new Bank(center, survey.height(), maxFill, maxCut, history.survey(center).isPresent()));
       }
     }
     return Optional.empty();

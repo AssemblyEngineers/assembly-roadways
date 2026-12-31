@@ -944,6 +944,11 @@ final class RoadCheck {
       return null;
     }
     long rise = bank.center().y() - bank.ground();
+    String advice =
+        bank.retained()
+            ? "The road retains this survey even after recapture. Move the line clear of the bank."
+            : "Move the line clear of the bank or regrade the site to bring the center within "
+                + "the standing limits and solve again.";
     return "At "
         + RoadDeck.Refusal.coordinates(at)
         + " the bank reaches Y "
@@ -952,15 +957,14 @@ final class RoadCheck {
         + (height - base.y())
         + " blocks above the deck. The center at "
         + RoadDeck.Refusal.coordinates(bank.center())
-        + " stands "
+        + " is "
         + rise
-        + " blocks above ground at Y "
+        + " blocks above the original survey at Y "
         + bank.ground()
         + ", exceeding max_fill "
         + bank.maxFill()
         + ". This station hangs, so the fitted earthwork has no pin here. "
-        + "Move the line clear of the bank or regrade the site to bring the center within "
-        + "the standing limits and solve again.";
+        + advice;
   }
 
   /// Measure continuous dry ground through the deck. Leave the ordinary stop in place for a
