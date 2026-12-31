@@ -1040,9 +1040,17 @@ class RoadwaysStudioTest {
     assertEquals(List.of(0, 1, 2), plan.trace().held());
     assertThrows(IllegalArgumentException.class, () -> RoutePlan.fromFile(file, "other"));
     selectRoute(source, Workspace.SolveState.CURRENT, file);
-    onUi(() -> assertTrue(routeLines().contains("Saved line")));
+    onUi(() -> {
+      assertTrue(routeLines().contains("Saved line"));
+      var drawing = context.readOverlay("saved-plan");
+      assertEquals("Saved route · 2 blocks", drawing.caption());
+      assertEquals(5, drawing.primitives().size());
+    });
     selectRoute(source.replace("[1, 65, 0], ", ""), Workspace.SolveState.CURRENT, file);
-    onUi(() -> assertTrue(routeLines().contains("Previous line · Solve again to update it")));
+    onUi(() -> {
+      assertTrue(routeLines().contains("Previous line · Solve again to update it"));
+      assertTrue(context.readOverlay("saved-plan").caption().startsWith("Stale route"));
+    });
 
     for (var entry :
         Map.of(
@@ -1066,16 +1074,23 @@ class RoadwaysStudioTest {
   @Test
   void hidesUnsupportedAndDamagedPlansAndMarksTheEarlierRevisionAsPrevious() throws Exception {
     selectRoute(ROUTE, Workspace.SolveState.CURRENT, plan("route"));
-    onUi(() -> assertTrue(routeLines().contains("Previous line · Solve again to update it")));
+    onUi(() -> {
+      assertTrue(routeLines().contains("Previous line · Solve again to update it"));
+      assertTrue(context.readOverlay("saved-plan").caption().startsWith("Stale route"));
+    });
     var bytes = plan("route-editable");
     bytes[bytes.length - 1] ^= 1;
     selectRoute(ROUTE, Workspace.SolveState.CURRENT, bytes);
     onUi(() -> {
       assertTrue(routeLines().stream().anyMatch(text -> text.contains("damaged or unreadable")));
       assertFalse(routeLines().stream().anyMatch(text -> text.contains("Point 1")));
+      assertTrue(context.overlayIds().isEmpty());
     });
     selectRoute(ROUTE, Workspace.SolveState.ABSENT, plan("route-editable"));
-    onUi(() -> assertTrue(routeLines().contains("No saved line")));
+    onUi(() -> {
+      assertTrue(routeLines().contains("No saved line"));
+      assertTrue(context.overlayIds().isEmpty());
+    });
   }
 
   @Test

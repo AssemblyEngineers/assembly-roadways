@@ -5,7 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
 import javax.imageio.ImageIO;
+import javax.swing.SwingUtilities;
+import org.assemblyengine.studio.lsp.LanguageServer.Box;
 import org.assemblyengine.studio.theme.Theme;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -37,7 +40,30 @@ class RouteReviewScreenshotTest {
       save(window, theme, "proposed-profile");
       window.choose("Reject changes", "proposal.reject");
       RouteReviewHostTest.closed(window);
+      RouteReviewHostTest.waitForWalk(window, "Stale route");
+      assertTrue(ink(RouteReviewHostTest.top(window), "cad-role-2") > 50);
+      LayerChecks.save(window, Set.of("roadways/saved-plan"), "route-stale-" + theme.id());
+      savedViews(window, theme);
     }
+  }
+
+  /// The diagonal crosses the Side slice at z 50. In 3D the saved walk is a vector over the scene.
+  /// Hide its layer to distinguish it from the selected design's own outline.
+  private static void savedViews(RoadWindow window, Theme theme) throws Exception {
+    var pane = window.view.view3dPane();
+    window.choose("Side", "scene.mode-elevation");
+    SwingUtilities.invokeAndWait(() -> {
+      pane.sliceView().setSectionZ(50);
+      pane.sliceView().fitBounds(new Box(45, 60, 49, 55, 70, 51));
+    });
+    assertTrue(ink(RoadWindow.picture(pane.sliceView()), "cad-role-2") > 0, "Side crossing");
+    LayerChecks.save(window, Set.of("roadways/saved-plan"), "route-side-" + theme.id());
+    window.choose("3D", "scene.mode-3d");
+    LayerChecks.save(window, Set.of("roadways/saved-plan"), "route-3d-" + theme.id());
+    int shown = ink(RoadWindow.edt(() -> RoadProfileScreenshotTest.paint(pane)), "cad-role-2");
+    SwingUtilities.invokeAndWait(() -> pane.restoreHiddenOverlays(Set.of("roadways/saved-plan")));
+    int hidden = ink(RoadWindow.edt(() -> RoadProfileScreenshotTest.paint(pane)), "cad-role-2");
+    assertTrue(shown > hidden, "3D measured walk");
   }
 
   private static void save(RoadWindow window, Theme theme, String side) throws Exception {

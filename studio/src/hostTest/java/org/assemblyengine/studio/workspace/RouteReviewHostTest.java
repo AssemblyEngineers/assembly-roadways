@@ -5,11 +5,13 @@ import static org.assemblyengine.studio.workspace.RouteInspectorHostTest.contain
 import static org.assemblyengine.studio.workspace.RouteInspectorHostTest.preview;
 import static org.assemblyengine.studio.workspace.RouteInspectorHostTest.select;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import javax.swing.text.JTextComponent;
@@ -43,7 +45,24 @@ class RouteReviewHostTest {
       window.choose("Reject changes", "proposal.reject");
       closed(window);
       assertArrayEquals(accepted, Files.readAllBytes(plan));
+      waitForWalk(window, "Stale route");
+      LayerChecks.toggle(window, "roadways/saved-plan");
+      assertEquals(0, ink(top(window), "cad-role-2"));
+      SwingUtilities.invokeAndWait(() -> window.view.view3dPane().restoreHiddenOverlays(Set.of()));
+      waitForWalk(window, "Stale route");
     }
+  }
+
+  /// Studio can restore the slice after registering the saved plan. Check the caption and the
+  /// painted walk together on the EDT so a comparison line cannot satisfy the saved layer check.
+  static void waitForWalk(RoadWindow window, String caption) throws Exception {
+    top(window);
+    var slice = window.view.view3dPane().sliceView();
+    window.await(
+        () ->
+            LayerChecks.hasPlan(window, caption)
+                && ink(RoadProfileScreenshotTest.paint(slice), "cad-role-2") > 50,
+        caption + " painted in Top");
   }
 
   static void offerChange(RoadWindow window) throws Exception {
@@ -65,6 +84,7 @@ class RouteReviewHostTest {
     SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("ridge"));
     window.choose("Inspector", "view.inspector");
     window.await(() -> contains(window, "Saved line"), "saved diagonal", 30);
+    window.await(() -> LayerChecks.hasPlan(window, "Saved route"), "saved route layer");
 
     SwingUtilities.invokeAndWait(() -> {
       var editor = window.view.editorPanel().tabOfFile(file).editor;
@@ -78,6 +98,7 @@ class RouteReviewHostTest {
         "the changed points");
     offer(window);
     expect(window, "Proposed deck, Original ground, 3 markers");
+    window.await(() -> !LayerChecks.hasPlan(window, ""), "comparison owns the drawing");
     var summary =
         RoadWindow.edt(() ->
             RoadWindow.find(

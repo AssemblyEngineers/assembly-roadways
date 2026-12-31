@@ -9,6 +9,7 @@ import java.awt.image.BufferedImage;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
 import javax.swing.AbstractButton;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
@@ -50,6 +51,12 @@ class InterchangeReviewHostTest {
       window.await(
           () -> contains(window, "Tightest curve 4 blocks · Level"),
           "written turns before any ramp solve");
+      window.await(() -> LayerChecks.hasPlan(window, "Saved interchange"), "saved ramps");
+      assertFourTurns(top(window), "cad-role-2");
+      LayerChecks.save(window, Set.of("roadways/saved-plan"), "interchange-saved-dark");
+      LayerChecks.toggle(window, "roadways/saved-plan");
+      assertEquals(0, ink(top(window), "cad-role-2"));
+      LayerChecks.toggle(window, "roadways/saved-plan");
     }
     byte[] accepted = Files.readAllBytes(file);
     try (var window = new RoadWindow(temporary, Theme.DARK, true)) {
@@ -64,7 +71,9 @@ class InterchangeReviewHostTest {
       window.await(
           () -> contains(window, "Previous plan") && window.model.lsp().designCurrent(),
           "changed type");
+      window.await(() -> LayerChecks.hasPlan(window, "Stale interchange"), "stale ramps");
       offer(window);
+      window.await(() -> !LayerChecks.hasPlan(window, ""), "comparison owns the drawing");
       var proposed = top(window);
       assertTrue(ink(proposed, "cad-role-4", 80) > 50);
       window.click(window.button("solvePreviewBefore"));

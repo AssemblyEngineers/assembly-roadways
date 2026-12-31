@@ -4,6 +4,7 @@ import java.nio.ByteBuffer;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -45,9 +46,11 @@ record RoadSelection(
       @Nullable String limits,
       @Nullable String warning) {}
 
-  record Stretch(int first, int last, Station start, int low, int high, boolean unknown) {
+  record Stretch(
+      int first, int last, Station start, int low, int high, boolean unknown, boolean surrendered) {
     String description() {
       String range = first == last ? "Station " + first : "Stations " + first + " to " + last;
+      if (surrendered) return range + ". This road holds no columns here.";
       String ground =
           low == Integer.MIN_VALUE
               ? "No bearing ground"
@@ -114,10 +117,11 @@ record RoadSelection(
         state == SolveState.CURRENT
             ? RoadMeasurements.of(fields, detail)
             : Optional.<RoadMeasurements>empty();
-    var stretches = stretches(stations);
-    var coverage =
-        RoadCoverage.read(files, types, name, detail, stretches, state == SolveState.STALE);
-    var profile = new RoadProfile.Walk(name, detail, state == SolveState.STALE, coverage);
+    var columns = RoadColumns.checked(name, detail);
+    var stretches = stretches(stations, columns);
+    var coverage = RoadCoverage.read(files, types, name, detail, stretches);
+    var meetings = types.network().read(files, types, name, detail, columns, coverage, state);
+    var profile = new RoadProfile.Walk(name, detail, state == SolveState.STALE, coverage, meetings);
     return new Saved(stations.size() - 1, stretches, measurements, fingerprint, profile);
   }
 
@@ -138,10 +142,17 @@ record RoadSelection(
 
   /// Merge consecutive stations only when the support and the named carrier agree.
   static List<Stretch> stretches(List<Station> stations) {
+    return stretches(stations, null);
+  }
+
+  /// A station still needs support if even one of its columns belongs to this road.
+  static List<Stretch> stretches(List<Station> stations, @Nullable RoadColumns columns) {
+    var owned = ownedStations(columns);
     var result = new ArrayList<Stretch>();
     int first = 0;
     while (first < stations.size()) {
       var start = stations.get(first);
+      boolean surrendered = start.support() != 0 && owned != null && !owned.get(first);
       int low = start.ground() == Integer.MIN_VALUE ? Integer.MAX_VALUE : start.ground();
       int high = start.ground();
       boolean unknown = start.ground() == Integer.MIN_VALUE;
@@ -149,6 +160,7 @@ record RoadSelection(
       while (end < stations.size()) {
         var next = stations.get(end);
         if (next.support() != start.support() || !next.carrier().equals(start.carrier())) break;
+        if (next.support() != 0 && owned != null && surrendered == owned.get(end)) break;
         if (next.ground() == Integer.MIN_VALUE) unknown = true;
         else low = Math.min(low, next.ground());
         high = Math.max(high, next.ground());
@@ -156,10 +168,25 @@ record RoadSelection(
       }
       result.add(
           new Stretch(
-              first, end - 1, start, high == Integer.MIN_VALUE ? high : low, high, unknown));
+              first,
+              end - 1,
+              start,
+              high == Integer.MIN_VALUE ? high : low,
+              high,
+              unknown,
+              surrendered));
       first = end;
     }
     return List.copyOf(result);
+  }
+
+  private static @Nullable BitSet ownedStations(@Nullable RoadColumns columns) {
+    if (columns == null) return null;
+    var owned = new BitSet();
+    for (var column : columns.columns().values()) {
+      if (column.built()) owned.set(column.station());
+    }
+    return owned;
   }
 
   /// A structured value in place of a scalar is common while editing a design. Use a repair prompt

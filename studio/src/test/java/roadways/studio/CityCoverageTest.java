@@ -37,6 +37,155 @@ class CityCoverageTest {
   }
 
   @Test
+  void readsTheSameCheckedBeamFromEitherRoadWithAnEditedRequest() throws Exception {
+    String text =
+        design.replace("clear_over_water = 0", "clear_over_road = 5")
+            + "\nroad ground { line = [[40, 58, 40], [41, 58, 40]] width = 1 type = std_lane }"
+            + "\nroad shared { line = [[40, 64, 40], [41, 64, 40]] width = 1 type = std_lane }";
+    var context = new FakeStudioContext("dark", Map.of("river.ae", text));
+    byte[] upper = Files.readAllBytes(city.resolve("data/solved/artery.detail"));
+    byte[] lower = road("ground", 58, "ground");
+    byte[] shared = road("shared", 64, "artery");
+    context.setBinaryFile("data/solved/shared.detail", shared);
+    context.setBinaryFile("data/solved/artery.detail", upper);
+    context.setBinaryFile("data/solved/ground.detail", lower);
+    context.setBinaryFile("data/solved/artery.solved", solved("artery"));
+    context.setBinaryFile("data/solved/span.solved", beam());
+    context.setBinaryFile("data/solved/ridge_bore.solved", tunnel);
+    try {
+      var manifest =
+          new StrictSite(
+              Map.of(
+                  "",
+                  List.of("river.ae", "data"),
+                  "data/solved",
+                  List.of(
+                      "data/solved/ground.detail",
+                      "data/solved/artery.detail",
+                      "data/solved/shared.detail")),
+              Map.of());
+      SwingUtilities.invokeAndWait(() -> {
+        var files = manifest.wrap(context.siteFiles());
+        context
+            .background()
+            .submit(
+                () -> {
+                  checkBeam(files, upper, lower, shared);
+                  return true;
+                },
+                unused -> {},
+                failure -> {
+                  throw new AssertionError(failure);
+                });
+      });
+      context.runBackgroundTasks();
+    } finally {
+      SwingUtilities.invokeAndWait(context::close);
+    }
+  }
+
+  private static void checkBeam(
+      org.assemblyengine.studio.api.SiteFiles files, byte[] upper, byte[] lower, byte[] shared)
+      throws Exception {
+    var types = RoadTypes.read(files);
+    assertEquals(5, types.roadClearance());
+    var roads = Map.of("ground", lower, "artery", upper, "shared", shared);
+    for (String name : List.of("shared", "ground", "artery", "ground")) {
+      var detail = RoadDetail.fromFile(roads.get(name), name);
+      var columns = RoadColumns.read(name, detail);
+      var stretches = RoadSelection.stretches(detail.stations(), columns);
+      var coverage = RoadCoverage.read(files, types, name, detail, stretches);
+      var meetings =
+          types
+              .network()
+              .read(files, types, name, detail, columns, coverage, Workspace.SolveState.CURRENT);
+      var group =
+          meetings.groups().stream()
+              .filter(g -> g.contact().crossing() != null)
+              .findFirst()
+              .orElseThrow();
+      assertEquals(4, group.mark().room());
+      assertEquals(63, group.mark().clearTo());
+      assertEquals(65, group.mark().high());
+      assertEquals(5, group.contact().asked());
+      assertEquals(4, group.contact().saved());
+      assertTrue(group.contact().shortfall());
+      assertEquals("span", group.contact().crossing().carrier());
+      assertEquals(name.equals("artery") ? 28 : 0, group.mark().column().station());
+    }
+  }
+
+  /// Give the city bridge a named road band in place of its water band. Keep the original deck and
+  /// host line and update the drawing length and checksum after changing the kind token.
+  private byte[] beam() {
+    var data = RoadDetail.payload(bridge);
+    int start = data.limit() - 8 - data.getInt(data.limit() - 8);
+    int at = indexOf(data, new byte[] {5, 'w', 'a', 't', 'e', 'r'});
+    var changed = ByteBuffer.allocate(data.limit() - 1);
+    changed.put(data.slice(0, at)).put(new byte[] {4, 'r', 'o', 'a', 'd'});
+    changed.put(data.slice(at + 6, data.limit() - at - 6));
+    changed.putInt(changed.limit() - 8, changed.limit() - 8 - start);
+    int band =
+        indexOf(
+            changed,
+            ByteBuffer.allocate(24)
+                .putInt(-1)
+                .putInt(24)
+                .putInt(55)
+                .putInt(62)
+                .putInt(0)
+                .putInt(2)
+                .array());
+    changed.putInt(band, 1);
+    changed.putInt(band + 12, 58);
+    changed.putInt(band + 16, 4);
+    changed.putInt(band + 20, 4);
+    checksum(changed);
+    return RoadwaysStudioTest.envelope(changed.array());
+  }
+
+  /// Two pavement cells under or alongside the bridge, with the artery's saved settings.
+  private byte[] road(String road, int y, String winner) throws Exception {
+    var data = ByteBuffer.allocate(512);
+    var saved = RoadDetail.payload(Files.readAllBytes(city.resolve("data/solved/artery.detail")));
+    int name = indexOf(saved, new byte[] {6, 'a', 'r', 't', 'e', 'r', 'y'});
+    // These synthetic peers have no elected carrier inputs. Use AERD 3 with the city's
+    // settings and revision, ending the header at the formation digest.
+    data.put(saved.slice(0, name))
+        .put((byte) 6)
+        .put(road.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+    data.put(4, (byte) 3);
+    int prefix = 1 + 96 + 32 + 24;
+    int member = name + 7;
+    int digests = saved.get(member + prefix) == 0 ? 64 : 96;
+    data.put(saved.slice(member, prefix + 1 + digests));
+    data.putInt(2);
+    for (int x = 40; x <= 41; x++) {
+      data.putInt(x).putInt(40).putInt(y).putInt(y - 1).put((byte) 0).put((byte) 0);
+    }
+    data.putInt(2).putInt(0).putInt(1);
+    data.putInt(0).putInt(2);
+    for (int x = 40; x <= 41; x++) {
+      data.putInt(x).putInt(40).putInt(x - 40).putInt(y).put((byte) 0);
+      data.put(new byte[] {4, 'l', 'a', 'n', 'e', 6});
+      data.put(winner.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+    }
+    int count = winner.equals(road) ? 2 : 0;
+    data.putInt(count);
+    for (int x = 40; x < 40 + count; x++) {
+      data.putInt(x).putInt(40).putInt(y).put((byte) 0);
+      data.put(new byte[] {4, 'l', 'a', 'n', 'e', 3, 'a', 'i', 'r'}).putInt(0);
+      data.put(new byte[] {5, 's', 't', 'o', 'n', 'e'}).putInt(0);
+    }
+    data.putInt(0).putInt(0).putInt(0);
+    data.flip();
+    checksum(data);
+    var bytes = new byte[data.remaining()];
+    data.get(bytes);
+    return RoadwaysStudioTest.envelope(bytes);
+  }
+
+  @Test
   void namesBothSavedRangesAndUsesTheMeasuredSurfaceAboveTheBed() throws Exception {
     try (var site = new Site(design, bridge, tunnel)) {
       var profile = site.profile();
@@ -56,8 +205,8 @@ class CityCoverageTest {
       var overlay = site.overlay("road-water");
       assertEquals(1, overlay.primitives().size());
       var pick = (Viewport.Pickable) overlay.primitives().getFirst();
-      assertEquals(4, pick.parts().size());
-      var stem = (Viewport.Line) pick.parts().get(1);
+      assertEquals(6, pick.parts().size());
+      var stem = (Viewport.Line) pick.parts().get(3);
       assertEquals(63, stem.from().y());
       assertEquals(65, stem.to().y());
       SwingUtilities.invokeAndWait(pick.picked());
@@ -249,6 +398,10 @@ class CityCoverageTest {
       var pick = (Viewport.Pickable) site.overlay("road-water").primitives().getFirst();
       var line = (Viewport.Line) pick.parts().getFirst();
       assertEquals("cad-conflict", line.colorToken());
+      var top = (Viewport.Line) pick.parts().get(1);
+      assertEquals(65.5, top.from().y());
+      assertEquals(65.5, top.to().y());
+      assertEquals("cad-conflict", top.colorToken());
     }
   }
 

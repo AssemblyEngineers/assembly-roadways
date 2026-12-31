@@ -105,6 +105,7 @@ record RoadDrawing(
     private final List<Viewport.Primitive> hanging = new ArrayList<>();
     private final List<Viewport.Primitive> water = new ArrayList<>();
     private int supportLabels;
+    private boolean surrendered;
 
     Builder(List<Station> walk, List<Integer> corners, boolean stale, boolean overview) {
       this.walk = walk;
@@ -310,6 +311,12 @@ record RoadDrawing(
         var parts = new ArrayList<Viewport.Primitive>();
         waterLine(parts, first, last, surface, color, budget);
         var at = waterPoint(middle, surface);
+        var deckPoint = walk.get(middle).center();
+        var top = new Workspace.Point(deckPoint.x(), deckPoint.y(), deckPoint.z() + 5);
+        parts.add(new Viewport.Line(deckPoint, top, color, "stroke-selection"));
+        if (number < LABELS) {
+          parts.add(new Viewport.Label(top, figure, color, "ui-caption"));
+        }
         if (band.found() > 0) {
           parts.add(
               new Viewport.Line(
@@ -393,8 +400,9 @@ record RoadDrawing(
       int last = run.last();
       var at = walk.get(first);
       boolean tunnel = at.support() == 3;
-      String color = tunnel ? TUNNEL : BRIDGE;
-      String type = tunnel ? "Tunnel" : "Bridge";
+      if (run.surrendered()) surrendered = true;
+      String color = run.surrendered() ? RoadMeetingDrawing.SHARED : tunnel ? TUNNEL : BRIDGE;
+      String type = run.surrendered() ? "No columns held" : tunnel ? "Tunnel" : "Bridge";
       String text = run.label();
       int middle = (first + last) / 2;
       if (segments(first, last) <= budget) {
@@ -552,10 +560,11 @@ record RoadDrawing(
           List.of(
               new Viewport.LegendEntry("Center line", DECK),
               new Viewport.LegendEntry("Stations", CORNER));
-      var supportKey =
-          List.of(
-              new Viewport.LegendEntry("Bridge", BRIDGE),
-              new Viewport.LegendEntry("Tunnel", TUNNEL));
+      var supportKey = new ArrayList<Viewport.LegendEntry>();
+      supportKey.add(new Viewport.LegendEntry("Bridge", BRIDGE));
+      supportKey.add(new Viewport.LegendEntry("Tunnel", TUNNEL));
+      if (surrendered)
+        supportKey.add(new Viewport.LegendEntry("No columns held", RoadMeetingDrawing.SHARED));
       String evidence = note.isEmpty() ? caption : caption + " · " + note;
       var waterKey =
           List.of(

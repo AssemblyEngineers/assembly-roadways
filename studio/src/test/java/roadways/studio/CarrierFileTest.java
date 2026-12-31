@@ -40,6 +40,25 @@ class CarrierFileTest {
   }
 
   @Test
+  void preservesNamedRoadBandsWithTheirOwnRangesAndMeasuredRoom() throws Exception {
+    var drawing = ByteBuffer.allocate(128);
+    drawing.putInt(2);
+    name(drawing, "road");
+    name(drawing, "lower");
+    drawing.putInt(0).putInt(2);
+    drawing.putInt(1).putInt(3).putInt(2).putInt(3);
+    drawing.putInt(0).putInt(0).putInt(1);
+    drawing.putInt(0).putInt(24).putInt(1);
+    drawing.putInt(1).putInt(1).putInt(2).putInt(4).putInt(3);
+    drawing.putInt(0);
+    var span = CarrierFile.read(file("tunnel", drawing.flip(), 4), "tunnel", road, line);
+    assertEquals(
+        List.of(new CarrierFile.Crossing("lower", new CarrierFile.Band(1, 1, 2, 4, 3))),
+        span.roads());
+    assertTrue(span.water().isEmpty());
+  }
+
+  @Test
   void requiresStrictBoxOrderEvenWhenTheLowestCellsAgree() throws Exception {
     CarrierFile.read(file("tunnel", 3, 4), "tunnel", road, line);
     assertThrows(
@@ -64,6 +83,10 @@ class CarrierFileTest {
   }
 
   private static byte[] file(String kind, int... endColumns) {
+    return file(kind, ByteBuffer.allocate(0), endColumns);
+  }
+
+  private static byte[] file(String kind, ByteBuffer drawing, int... endColumns) {
     var data = ByteBuffer.allocate(512);
     data.putInt(0x41455549).put((byte) 5).putInt(1);
     name(data, kind);
@@ -87,7 +110,8 @@ class CarrierFileTest {
       data.putInt(1).putInt(3).putInt(7);
       data.putInt(2).putInt(endZ).putInt(7);
     }
-    data.putInt(0);
+    int length = drawing.remaining();
+    data.put(drawing).putInt(length);
     var crc = new CRC32();
     crc.update(data.duplicate().flip());
     data.putInt((int) crc.getValue());

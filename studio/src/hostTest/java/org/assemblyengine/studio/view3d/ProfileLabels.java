@@ -21,6 +21,11 @@ public final class ProfileLabels {
     }
   }
 
+  /// Read Studio's painted marker layout, including labels available only through the picker.
+  public static List<String> marks(Container pane) {
+    return chart(pane).layoutPainted().markers().stream().map(hit -> hit.marker().label()).toList();
+  }
+
   private static ProfileChart chart(Container parent) {
     for (var child : parent.getComponents()) {
       if (child instanceof ProfileChart chart) return chart;

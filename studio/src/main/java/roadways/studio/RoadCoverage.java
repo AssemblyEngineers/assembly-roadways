@@ -5,17 +5,20 @@ import java.nio.ByteBuffer;
 import java.nio.file.NoSuchFileException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.TreeSet;
 import org.assemblyengine.studio.api.SiteFiles;
 import org.jspecify.annotations.Nullable;
+import roadways.studio.CarrierFile.Band;
 import roadways.studio.CarrierFile.Span;
-import roadways.studio.CarrierFile.Water;
 import roadways.studio.RoadSelection.Stretch;
 
 /// Saved carrier observations for one selected road. Work is limited to its design candidates, with
 /// a separate budget for the total bytes read and the number of drawing bands published.
-record RoadCoverage(List<Run> runs, List<Measurement> water, String note) {
+record RoadCoverage(List<Run> runs, List<Measurement> water, List<Crossing> roads, String note) {
   private static final int MAX_CANDIDATES = 32;
   private static final int MAX_BANDS = 256;
   private static final int MAX_BYTES = 32 * 1024 * 1024;
@@ -27,17 +30,21 @@ record RoadCoverage(List<Run> runs, List<Measurement> water, String note) {
   private static final String UNCHECKED = "Coverage unchecked";
   private static final String BINDING = "Carrier binding unchecked";
 
-  record Run(int first, int last, String label, boolean named) {}
+  record Run(int first, int last, String label, boolean named, boolean surrendered) {}
 
-  record Measurement(String name, Water band, int asked) {}
+  record Measurement(String name, Band band, int asked) {}
+
+  record Crossing(String carrier, String below, Band band) {}
 
   private record Candidate(String name, boolean tunnel, Span span, boolean changed) {}
 
   private static final class Evidence {
     private final List<Candidate> candidates = new ArrayList<>();
     private final List<Measurement> water = new ArrayList<>();
+    private final List<Crossing> roads = new ArrayList<>();
     private final List<String> problems = new ArrayList<>();
     private int remaining = MAX_BYTES;
+    private int candidatesLeft = MAX_CANDIDATES;
 
     private byte[] file(SiteFiles files, String name) throws Exception {
       if (remaining <= 0) throw new IllegalArgumentException(LIMITED);
@@ -55,11 +62,12 @@ record RoadCoverage(List<Run> runs, List<Measurement> water, String note) {
       }
       if (types.incompleteCarriers()) problems.add("Incomplete carrier design");
       if (blocks.isEmpty()) return;
-      if (blocks.size() > MAX_CANDIDATES) {
+      if (blocks.size() > candidatesLeft) {
         problems.add(LIMITED);
         return;
       }
 
+      candidatesLeft -= blocks.size();
       ByteBuffer host;
       try {
         host = CarrierFile.host(file(files, road), detail);
@@ -123,32 +131,66 @@ record RoadCoverage(List<Run> runs, List<Measurement> water, String note) {
       }
       candidates.sort(Comparator.comparingInt(c -> c.span().first()));
       for (var candidate : candidates) {
+        String name = candidate.name() + (candidate.changed() ? " · Range changed" : "");
+        for (var crossing : candidate.span().roads()) {
+          if (roads.size() == MAX_BANDS) {
+            problems.add("Road bands limited");
+            break;
+          }
+          roads.add(new Crossing(name, crossing.name(), crossing.band()));
+        }
         for (var band : candidate.span().water()) {
           if (water.size() == MAX_BANDS) {
             problems.add("Water bands limited");
             return;
           }
-          String name = candidate.name() + (candidate.changed() ? " · Range changed" : "");
           water.add(new Measurement(name, band, requested == null ? band.asked() : requested));
         }
       }
     }
   }
 
-  static RoadCoverage read(
+  /// On a lower road, consult only carriers of upper roads that actually touch its columns. Share
+  /// the read budget across all these peers and keep their host checks independent.
+  static boolean peers(
       SiteFiles files,
       RoadTypes types,
-      String road,
-      RoadDetail detail,
-      List<Stretch> stretches,
-      boolean stale)
+      RoadColumns own,
+      Map<Long, List<RoadNetwork.Face>> plans,
+      Map<String, RoadDetail> carried,
+      Map<String, List<Crossing>> bands)
+      throws InterruptedException {
+    if (carried.isEmpty()) return false;
+    var upper = new LinkedHashSet<String>();
+    int remaining = 65_536;
+    for (var column : own.columns().values()) {
+      if (Thread.interrupted()) throw new InterruptedException();
+      for (var peer : plans.getOrDefault(column.key(), List.of())) {
+        if (--remaining < 0) return true;
+        if (!peer.column().built() || !carried.containsKey(peer.road())) continue;
+        boolean winner = !column.built() && peer.road().equals(column.winner());
+        if (winner || peer.column().base() > column.base() + 1) upper.add(peer.road());
+      }
+    }
+    var evidence = new Evidence();
+    for (var name : upper) {
+      evidence.candidates.clear();
+      evidence.roads.clear();
+      evidence.water.clear();
+      evidence.collect(files, types, name, Objects.requireNonNull(carried.get(name)));
+      bands.put(name, List.copyOf(evidence.roads));
+    }
+    return !evidence.problems.isEmpty();
+  }
+
+  static RoadCoverage read(
+      SiteFiles files, RoadTypes types, String road, RoadDetail detail, List<Stretch> stretches)
       throws InterruptedException {
     var evidence = new Evidence();
     if (stretches.stream().anyMatch(s -> s.start().support() != 0)
         || !types.carriers(road).isEmpty()) {
       evidence.collect(files, types, road, detail);
     }
-    if (stale) evidence.problems.add("Stale road");
     return split(stretches, evidence);
   }
 
@@ -170,6 +212,10 @@ record RoadCoverage(List<Run> runs, List<Measurement> water, String note) {
     for (var stretch : stretches) {
       if (Thread.interrupted()) throw new InterruptedException();
       if (stretch.start().support() == 0) continue;
+      if (stretch.surrendered()) {
+        runs.add(new Run(stretch.first(), stretch.last(), "No columns held", false, true));
+        continue;
+      }
       int first = stretch.first();
       int last = stretch.last();
       for (int next : boundaries.subSet(first, false, last, true)) {
@@ -184,7 +230,8 @@ record RoadCoverage(List<Run> runs, List<Measurement> water, String note) {
       if (evidence.problems.size() > 1) problem += " · More unknown";
       note = note.isEmpty() ? problem : note + " · " + problem;
     }
-    return new RoadCoverage(List.copyOf(runs), List.copyOf(evidence.water), note);
+    return new RoadCoverage(
+        List.copyOf(runs), List.copyOf(evidence.water), List.copyOf(evidence.roads), note);
   }
 
   private static Run run(Stretch stretch, int first, int last, Evidence evidence) {
@@ -192,21 +239,21 @@ record RoadCoverage(List<Run> runs, List<Measurement> water, String note) {
     boolean tunnel = station.support() == 3;
     String type = tunnel ? "Tunnel" : "Bridge";
     if (!station.carrier().isEmpty()) {
-      return new Run(first, last, type + " · " + station.carrier(), true);
+      return new Run(first, last, type + " · " + station.carrier(), true, false);
     }
-    @Nullable Candidate match = null;
+    Candidate match = null;
     for (var candidate : evidence.candidates) {
       if (first < candidate.span().first() || first > candidate.span().last()) continue;
-      if (match != null) return new Run(first, last, type + " · " + AMBIGUOUS, false);
+      if (match != null) return new Run(first, last, type + " · " + AMBIGUOUS, false, false);
       match = candidate;
     }
     if (match != null && match.tunnel() == tunnel) {
       String label =
           type + " · Saved " + match.name() + (match.changed() ? " · Range changed" : "");
-      return new Run(first, last, label, true);
+      return new Run(first, last, label, true, false);
     }
     String reason = evidence.problems.isEmpty() ? "Uncarried" : evidence.problems.getFirst();
     if (match != null) reason = "Mismatched carrier kind";
-    return new Run(first, last, type + " needed · " + reason, false);
+    return new Run(first, last, type + " needed · " + reason, false, false);
   }
 }

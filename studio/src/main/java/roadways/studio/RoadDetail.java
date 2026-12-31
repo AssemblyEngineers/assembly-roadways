@@ -13,9 +13,18 @@ import org.assemblyengine.studio.api.Workspace;
 /// The saved station observations in AERD 1 through 6. The Engine validates the complete solution
 /// and reports its currency. The Inspector reads the checked station prefix, never a fresh walk.
 record RoadDetail(
-    List<Station> stations, List<Integer> cornerStations, String hostDigest, ByteBuffer records) {
+    List<Station> stations,
+    List<Integer> cornerStations,
+    String hostDigest,
+    ByteBuffer records,
+    int clearance) {
   RoadDetail(List<Station> stations, List<Integer> cornerStations) {
-    this(stations, cornerStations, "", ByteBuffer.allocate(0));
+    this(stations, cornerStations, "", ByteBuffer.allocate(0), 0);
+  }
+
+  RoadDetail(
+      List<Station> stations, List<Integer> cornerStations, String hostDigest, ByteBuffer records) {
+    this(stations, cornerStations, hostDigest, records, 0);
   }
 
   static final int MAX_FILE = 64 * 1024 * 1024;
@@ -63,13 +72,9 @@ record RoadDetail(
   static RoadDetail read(ByteBuffer data, String road) throws InterruptedException {
     checkChecksum(data);
     int version = version(data, road);
-    if (version == 3) {
-      if (data.remaining() < 2 * DIGEST) throw damaged();
-      data.limit(data.limit() - 2 * DIGEST);
-    }
     boolean removed = flag(data);
     data.position(data.position() + 3 * DIGEST);
-    checkSettings(data);
+    int clearance = checkSettings(data);
     if (flag(data)) data.position(data.position() + DIGEST);
     var host = new byte[DIGEST];
     data.get(host);
@@ -96,7 +101,8 @@ record RoadDetail(
         List.copyOf(stations),
         corners,
         HexFormat.of().formatHex(host),
-        data.slice().asReadOnlyBuffer());
+        data.slice().asReadOnlyBuffer(),
+        clearance);
   }
 
   /// Skip the adjoining inputs and exclude the selected type and kit pairs from the station view.
@@ -162,7 +168,7 @@ record RoadDetail(
   }
 
   /// The settings digest covers the exact 24 bytes that follow it.
-  static void checkSettings(ByteBuffer data) {
+  static int checkSettings(ByteBuffer data) {
     var digest = new byte[DIGEST];
     data.get(digest);
     var bytes = new byte[24];
@@ -179,6 +185,7 @@ record RoadDetail(
     if (side < 0 || side > 1 || settings.getLong() < 0 || settings.getLong() < 0) throw damaged();
     int clearance = settings.getInt();
     if (clearance < 0 || clearance > 64) throw damaged();
+    return clearance;
   }
 
   private static Station station(ByteBuffer data) {

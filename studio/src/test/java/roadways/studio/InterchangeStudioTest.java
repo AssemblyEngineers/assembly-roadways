@@ -305,6 +305,9 @@ class InterchangeStudioTest {
     onUi(() -> context.setBinaryFile("data/solved/valley.solved", plan(2)));
     select(design, "valley", SolveState.CURRENT, "solved");
     onUi(() -> {
+      var drawing = context.readOverlay("saved-plan");
+      assertTrue(drawing.caption().startsWith("Saved interchange"));
+      assertFalse(drawing.primitives().isEmpty());
       assertTrue(lines().contains("valley_first_left · Detached"));
       assertTrue(lines().contains("valley_1_right · Deleted"));
       assertTrue(lines().contains("orchard_exit · Follows this turn"));
@@ -320,6 +323,7 @@ class InterchangeStudioTest {
     onUi(() -> {
       assertFalse(lines().contains("valley_1_right · Deleted"));
       assertFalse(lines().contains("No ramp proposed yet"));
+      assertTrue(context.overlayIds().isEmpty());
       assertTrue(lines().contains("Ramp history unavailable"));
       assertTrue(lines().stream().anyMatch(line -> line.contains("damaged")));
     });
@@ -338,6 +342,7 @@ class InterchangeStudioTest {
     select(ROADS + INTERCHANGE, "valley", null, "solved");
     onUi(() -> {
       assertFalse(lines().contains("No ramp proposed yet"));
+      assertTrue(context.overlayIds().isEmpty());
       assertTrue(lines().contains("Ramp history unavailable"));
     });
   }

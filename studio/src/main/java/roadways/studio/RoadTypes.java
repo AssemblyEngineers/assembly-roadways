@@ -26,6 +26,7 @@ final class RoadTypes implements Contributions.ElementPictures {
   private final Map<String, Source> sources = new LinkedHashMap<>();
   private final Map<String, RoadLine> roads = new LinkedHashMap<>();
   private final Map<String, Source> elements = new LinkedHashMap<>();
+  private final RoadNetwork network = new RoadNetwork();
   private final Map<String, List<Design.Block>> carriers = new LinkedHashMap<>();
   private boolean incompleteCarriers;
   private @Nullable Integer waterClearance;
@@ -38,6 +39,7 @@ final class RoadTypes implements Contributions.ElementPictures {
   private final Map<String, Contributions.Picture> pictures = new LinkedHashMap<>();
   private int clearance = 4;
   private boolean hasClearance;
+  private boolean hasRoadRequest;
   private boolean complete = true;
 
   /// Read only design files. A library's text is read from its locked directory, never from jars.
@@ -50,6 +52,7 @@ final class RoadTypes implements Contributions.ElementPictures {
 
   private void scanSite(SiteFiles files) throws Exception {
     var site = files.list("");
+    network.observe(site);
     scan(files, "", site);
     String lock;
     try {
@@ -281,8 +284,13 @@ final class RoadTypes implements Contributions.ElementPictures {
   private boolean settings(Design.Block block) {
     if (!block.kind().equals("settings")) return false;
     if (block.name().equals("urban_infrastructure")) {
+      if (hasClearance) {
+        incompleteCarriers = true;
+        waterClearance = null;
+      } else {
+        indexClearance(block);
+      }
       readClearance(block);
-      indexClearance(block);
     }
     return true;
   }
@@ -298,11 +306,20 @@ final class RoadTypes implements Contributions.ElementPictures {
     try {
       var value = block.fields().get("clear_over_road");
       if (value == null) return;
+      hasRoadRequest = true;
       int blocks = Integer.parseInt(value.scalar());
       clearance = blocks < 0 || blocks > 64 ? -1 : blocks;
     } catch (IllegalArgumentException invalid) {
       clearance = -1;
     }
+  }
+
+  RoadNetwork network() {
+    return network;
+  }
+
+  @Nullable Integer roadClearance() {
+    return hasRoadRequest && clearance >= 0 ? clearance : null;
   }
 
   int clearance() {
@@ -364,7 +381,7 @@ final class RoadTypes implements Contributions.ElementPictures {
       var value = block.fields().get("clear_over_water");
       if (value == null) return;
       int asked = Integer.parseInt(value.scalar());
-      if (asked < 0 || asked > 64 || waterClearance != null || incompleteCarriers) {
+      if (asked < 0 || asked > 64) {
         incompleteCarriers = true;
         waterClearance = null;
       } else {

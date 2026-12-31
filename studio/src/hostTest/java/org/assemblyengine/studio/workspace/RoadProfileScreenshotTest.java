@@ -246,7 +246,7 @@ class RoadProfileScreenshotTest {
         "the saved corner beside the native handle and its profile mark");
   }
 
-  private static BufferedImage paint(JComponent view) {
+  static BufferedImage paint(JComponent view) {
     var pixels = new BufferedImage(view.getWidth(), view.getHeight(), BufferedImage.TYPE_INT_RGB);
     var graphics = pixels.createGraphics();
     try {

@@ -42,6 +42,8 @@ public final class RoadwaysStudio implements StudioModule {
   private @Nullable RouteInspector routeInspector;
   private @Nullable RouteSelection route;
   private @Nullable RoadProfile profile;
+  private Viewport.@Nullable Overlay plan;
+  private @Nullable Registration planLayer;
   private boolean reading;
   private boolean readFailed;
 
@@ -187,7 +189,7 @@ public final class RoadwaysStudio implements StudioModule {
         "Show the saved deck and ground. Pick a station in the profile or a saved corner in the view.",
         "elevation",
         () ->
-            walk() == null
+            profile == null || !profile.active()
                 ? Optional.of("Select a road with a saved walk first.")
                 : Optional.empty(),
         context()::showProfile);
@@ -581,6 +583,7 @@ public final class RoadwaysStudio implements StudioModule {
   /// A superseded selection cannot publish observations for the next element.
   private void read(Workspace.Selected selection) {
     read.close();
+    clearPlan();
     if (profile != null) profile.clear();
     readFailed = false;
     findings.close();
@@ -610,24 +613,20 @@ public final class RoadwaysStudio implements StudioModule {
             .submit(
                 () -> {
                   var current = RoadSelection.read(files, element, snapshot);
-                  if (current != null) return current;
+                  if (current != null) return AcceptedPlan.prepare(current);
                   var meeting = JunctionSelection.read(files, element, snapshot);
-                  if (meeting != null) return meeting;
-                  return InterchangeSelection.read(files, element, snapshot);
+                  if (meeting != null) return AcceptedPlan.prepare(meeting);
+                  return AcceptedPlan.prepare(InterchangeSelection.read(files, element, snapshot));
                 },
                 this::selected,
                 failure -> unavailable());
   }
 
-  private void selected(@Nullable SolveTarget selected) {
+  private void selected(AcceptedPlan loaded) {
+    var selected = loaded.target();
+    plan = loaded.drawing();
     reading = false;
     road = selected instanceof RoadSelection current ? current : null;
-    var walk = walk();
-    if (walk == null) closeProfile();
-    else {
-      if (profile == null) profile = new RoadProfile(context());
-      profile.show(walk);
-    }
     route = selected instanceof RouteSelection current ? current : null;
     routeInspector().showRoute(route, types);
     junction = selected instanceof JunctionSelection current ? current : null;
@@ -642,10 +641,6 @@ public final class RoadwaysStudio implements StudioModule {
       findings = context().findings().listen(junction.name(), _ -> inspector().refresh());
     }
     publish();
-  }
-
-  private RoadProfile.@Nullable Walk walk() {
-    return reading || road == null || road.saved() == null ? null : road.saved().profile();
   }
 
   private void closeProfile() {
@@ -673,6 +668,8 @@ public final class RoadwaysStudio implements StudioModule {
   }
 
   private void publish() {
+    updatePlan();
+    if (!reading) updateProfile();
     var status =
         Optional.ofNullable(target())
             .map(selected ->
@@ -688,10 +685,49 @@ public final class RoadwaysStudio implements StudioModule {
     routeInspector().refreshSearch();
   }
 
+  /// A guarded comparison owns its own before and proposed geometry. Restore only the last
+  /// selection read when it closes, including after rejection.
+  private void updatePlan() {
+    if (plan == null || solves().reviewing(target())) {
+      if (planLayer != null) planLayer.close();
+      planLayer = null;
+    } else if (planLayer == null) {
+      var snapshot = plan;
+      planLayer = context().overlay("saved-plan", () -> snapshot);
+    }
+  }
+
+  private void clearPlan() {
+    plan = null;
+    if (planLayer != null) planLayer.close();
+    planLayer = null;
+  }
+
+  /// A first solve may stop before a walk exists. Keep a stop-only source while the structured
+  /// refusal is current, and retain the saved profile subscription across a selection refresh.
+  private void updateProfile() {
+    var walk = road == null || road.saved() == null ? null : road.saved().profile();
+    var stops =
+        road == null
+            ? List.<RoadConflict>of()
+            : RoadConflict.current(road.name(), solves().stops(road));
+    if (walk == null && stops.isEmpty()) {
+      if (profile != null) profile.close();
+      profile = null;
+    } else if (profile != null && profile.active()) {
+      profile.update(stops);
+    } else {
+      if (profile == null) profile = new RoadProfile(context());
+      profile.show(
+          walk == null ? new RoadProfile.Walk(Objects.requireNonNull(road).name()) : walk, stops);
+    }
+  }
+
   @Override
   public void close() {
     if (finish != null) clearFinish();
     read.close();
+    clearPlan();
     closeProfile();
     catalog.close();
     findings.close();

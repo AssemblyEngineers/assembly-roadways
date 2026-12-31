@@ -96,6 +96,11 @@ final class RoadSolves implements Registration {
     }
   }
 
+  /// A pending guarded comparison has its own geometry for this selection.
+  boolean reviewing(@Nullable SolveTarget selected) {
+    return selected != null && active == null && pending.containsValue(Key.of(selected));
+  }
+
   boolean profileAvailable() {
     return review != null && review.available();
   }

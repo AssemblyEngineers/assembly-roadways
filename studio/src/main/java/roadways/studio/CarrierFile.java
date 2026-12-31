@@ -19,9 +19,13 @@ final class CarrierFile {
   private static final int HEIGHT = 2047;
   private static final int MIN_HEIGHT = -2048;
 
-  record Water(int first, int last, int surface, int asked, int found) {}
+  record Band(int first, int last, int surface, int asked, int found) {}
 
-  record Span(int first, int last, String carries, List<Water> water) {}
+  record Crossing(String name, Band band) {}
+
+  private record Bands(List<Band> water, List<Crossing> roads) {}
+
+  record Span(int first, int last, String carries, List<Band> water, List<Crossing> roads) {}
 
   static final class Mismatch extends IllegalArgumentException {
     private static final long serialVersionUID = 1L;
@@ -69,7 +73,8 @@ final class CarrierFile {
     String carries = reader.header(kind);
     match(reader.line().equals(host));
     reader.body();
-    return new Span(reader.first, reader.last, carries, reader.water());
+    var bands = reader.drawing();
+    return new Span(reader.first, reader.last, carries, bands.water(), bands.roads());
   }
 
   /// The carries input is a named digest, not the road's own digest. Keep it for comparison between
@@ -274,8 +279,8 @@ final class CarrierFile {
     records.position(records.position() + size);
   }
 
-  private List<Water> water() throws InterruptedException {
-    if (!drawing.hasRemaining()) return List.of();
+  private Bands drawing() throws InterruptedException {
+    if (!drawing.hasRemaining()) return new Bands(List.of(), List.of());
     var strings = new ArrayList<String>();
     var seen = new HashSet<String>();
     int count = count(drawing, 2, ENTRIES);
@@ -352,8 +357,9 @@ final class CarrierFile {
     }
   }
 
-  private List<Water> bands(List<String> strings) {
-    var result = new ArrayList<Water>();
+  private Bands bands(List<String> strings) {
+    var water = new ArrayList<Band>();
+    var roads = new ArrayList<Crossing>();
     int count = count(drawing, 8, 4096);
     for (int i = 0; i < count; i++) {
       String kind = strings.get(drawing.getInt());
@@ -369,14 +375,17 @@ final class CarrierFile {
       require(start >= first && start <= end && end <= last);
       require(surface >= MIN_HEIGHT && surface <= HEIGHT);
       require(asked >= 0 && asked <= 4095 && found >= 0 && found <= 4095);
+      var band = new Band(start, end, surface, asked, found);
       if (kind.equals("water")) {
         require(name == -1);
-        result.add(new Water(start, end, surface, asked, found));
+        water.add(band);
       } else {
         require(name >= 0 && name < strings.size());
+        require(surface + found < HEIGHT);
+        roads.add(new Crossing(strings.get(name), band));
       }
     }
-    return List.copyOf(result);
+    return new Bands(List.copyOf(water), List.copyOf(roads));
   }
 
   private ByteBuffer entry() {

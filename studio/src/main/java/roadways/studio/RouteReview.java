@@ -70,15 +70,10 @@ final class RouteReview implements ProfileSource, Registration {
     // Studio draws the selected through shape in cad-selection, including the sharp chords.
     String color = before ? "cad-role-2" : "cad-role-4";
     var strokes = new ArrayList<Viewport.Primitive>();
+    drawWalk(trace, color, strokes);
     var deck = new ArrayList<Point>();
-    Workspace.@Nullable Point previous = null;
     for (var station : trace.walk()) {
-      var center = center(station.at());
-      if (previous != null) {
-        strokes.add(new Viewport.Line(previous, center, color, "stroke-selection"));
-      }
       deck.add(new Point(deck.size(), station.at().y()));
-      previous = center;
     }
 
     var markers = new ArrayList<Marker>();
@@ -110,7 +105,19 @@ final class RouteReview implements ProfileSource, Registration {
     return new Side(overlay, List.copyOf(lines), List.copyOf(markers));
   }
 
-  private static Workspace.Point center(RoutePlan.Point at) {
+  /// Draw the saved steps for the selected plan and its guarded comparison.
+  static void drawWalk(RouteTrace trace, String color, List<Viewport.Primitive> strokes) {
+    Workspace.@Nullable Point previous = null;
+    for (var station : trace.walk()) {
+      var center = center(station.at());
+      if (previous != null) {
+        strokes.add(new Viewport.Line(previous, center, color, "stroke-selection"));
+      }
+      previous = center;
+    }
+  }
+
+  static Workspace.Point center(RoutePlan.Point at) {
     return new Workspace.Point(at.x() + 0.5, at.y() + 0.5, at.z() + 0.5);
   }
 
