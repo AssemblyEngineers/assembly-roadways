@@ -90,11 +90,14 @@ Use the traffic directions at the crossing to find the angle of the turn.
 On a direct connection, the two leads leave the parent decks before the
 straight middle run. Stagger the mouths when another turn uses the opposite
 side of the same arm. If the stagger exceeds the available approach,
-check the shorter layout against all the decks. On a direct turn across
-traffic, use an ordinary
-meeting on the second road. Use the arm beside the through lane. A
-departure from this junction uses the downstream arm of the second
-road and an arrival uses its upstream arm.
+check the shorter layout against all the decks. A direct turn with
+`meeting = junction` approaches the second road across its width.
+This leaves a separate arm for an ordinary junction.
+With the default `auto`, a turn across traffic uses the same lead.
+Other direct turns merge along the road. A turn across traffic uses
+the arm beside the through lane. A departure from this junction uses
+the downstream arm of the second road and an arrival uses its
+upstream arm.
 
 A loop starts after passing the crossing and usually finishes on the
 other road before its crossing. Offset the two travel tangents outside
@@ -149,13 +152,46 @@ decks. A second circuit would bring the road back over itself.
 
 ## Reproduce the drawings
 
-Run `InterchangeGeometryTest` and then `python3 tests/interchanges/draw.py`
-from the repository root. The six PDFs in `build/interchanges` show the
+Run `./gradlew --max-workers=4 :authoring:test --tests '*InterchangeGeometryTest'`
+and then `python3 tests/interchanges/draw.py` from the repository root.
+The 14 PDFs in `build/interchanges` show the
 tested station walks and heights. The tests re-lay each output with the
 ordinary road reader and compare all pairs of road and ramp decks. The
 drawing script uses those measured walks and the actual corner stations.
 
-The examples use width 7, minimum radius 16, grade 2 in 25 and four
+To reproduce the seven plan images and measurements in the
+[README](../README.md#interchanges), run
+`python3 tests/interchanges/draw.py --pictures docs/interchanges` with
+`pdftoppm` installed. The drawings include the seven library types, the
+three-turn example and the six cases below. For each library pattern
+and the three-turn example, the tests also walk the winning drive
+columns from twelve stations before the mouth to twelve stations after
+the other end. Each step shares a side and changes the finished height
+by at most one block. The plan must agree when the type is renamed.
+Each of the four diamond mouths also fits the three arms of `std_signals`.
+The radius is 10 blocks,
+with five stations for marks and fittings. The first station beyond the
+extension is 16 blocks from the mouth on the ramp.
+
+For the library drawings, the freeway and avenue are at 64. The two-freeway
+cases use 72 and 64. The stack has flyovers at 78 and 84, with five clear
+blocks at the tightest crossing. The turbine sweeps at 80 and leaves four
+clear blocks at its tightest crossing. The room measurements include
+every ramp column. The drawings show the station walks and the main
+roads extending beyond them. The room is a measured span for these
+layouts, with the crossing at the origin. A stem or a half diamond can
+use more space on one side than the other.
+
+For a full-size ground build, run `./gradlew --max-workers=4 fixtureSite`
+and then `python3 -B tests/ground_diamond.py "$AE_RUNTIME" build/fixture`
+with the pinned Engine runtime. This serial trial uses the installed launcher
+on a private 512 by 512 site. It checks the guarded proposals, all four
+followers and the signal junction. Before adding the signals, it replays
+the ground plan and checks the surface at height 65 and four clear blocks
+above every drive column on both main roads and all four ramps. The warm
+test host's 256 MB heap is too small for this site.
+
+The six examples below use width 7, minimum radius 16, grade 2 in 25 and four
 clear blocks. The first road is at 72 and the second at 64. Each station
 count below is the difference between the last and first station numbers.
 The 60-degree cases use the integer bearing 600 east and 1,039 south.

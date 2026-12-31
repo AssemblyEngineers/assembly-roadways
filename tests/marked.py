@@ -322,6 +322,16 @@ class Marked(Junctions):
         self.stale(names)
         self.check_withdrawn_signals(plain)
 
+    def test_marked_signal_on_a_ramp_arm(self):
+        self.road([[48, 65, 8], [48, 65, 88]], 21, "std_avenue", name="north")
+        self.road([[8, 65, 48], [40, 65, 48]], 7, "std_ramp", name="ramp")
+        self.design("std_signals", ("north", "ramp"), (40, 65, 48))
+        self.stale(["north", "ramp", "meeting"])
+        answer = self.answer()
+        self.assertEqual(answer.radius, 10)
+        self.assertEqual(len({part.origin for part in answer.fittings.values()}), 3)
+        self.plan()
+
     def test_marked_library(self):
         """Use fresh sites for each traffic rule and geometry, sharing only the unchanged roads."""
         figures = defaultdict(dict)

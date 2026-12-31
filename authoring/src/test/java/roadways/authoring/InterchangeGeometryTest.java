@@ -26,6 +26,7 @@ import static roadways.authoring.InterchangeFixture.solve;
 import static roadways.authoring.InterchangeFixture.trumpet;
 import static roadways.authoring.InterchangeFixture.type;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -43,6 +44,87 @@ import roadways.authoring.RoadDeck.Column;
 /// Re-lay the written ramps as ordinary roads. Use the independent road footprint and walk, with
 /// the actual steps and strips, to check the planner's answer.
 final class InterchangeGeometryTest {
+  @Test
+  void declaredPatternsFitTheLibraryRoads() throws IOException {
+    for (String name :
+        List.of("std_diamond", "std_half_diamond", "std_partial_clover", "town_access")) {
+      checkLibrary(name, true, false, 64);
+    }
+    for (String name : List.of("std_clover", "std_stack", "std_turbine")) {
+      checkLibrary(name, false, false, 72);
+    }
+    checkLibrary("std_trumpet", false, true, 72);
+  }
+
+  private static void checkLibrary(String name, boolean avenue, boolean stem, int height)
+      throws IOException {
+    var roads = InterchangeFixture.libraryRoads(avenue, stem, height);
+    var type = InterchangeFixture.declared(name);
+    var turns = solve(roads, type, true);
+    var decks = verify(name + "-90", roads, type, true, turns);
+    InterchangeDrive.check(decks, type);
+    for (var move : TurnMove.read(type, AT)) {
+      if (move.junction()) {
+        checkSignalArm(decks, move);
+      }
+    }
+    var copy = new ArrayList<RecordValue>();
+    for (int i = 0; i < turns.size(); i++) {
+      copy.add(type.record(new Name("moves"), i));
+    }
+    var renamed = RoadMembers.element("custom", Map.of("moves", copy));
+    assertEquals(turns, solve(roads, renamed, true));
+  }
+
+  /// The second road has two arms. The ramp must leave a third, with space for the signal and stop
+  /// line five stations behind the core and a clear station beyond them.
+  private static void checkSignalArm(List<RoadDeck> decks, TurnMove move) {
+    var ramp = decks.get(2 + move.index());
+    var avenue = decks.get(1);
+    var mouth = move.from() == SECOND ? ramp.corners().getFirst() : ramp.corners().getLast();
+    var line = new Name("line");
+    var crossing = new JunctionStyle.Mark(new Name("crosswalk"), 1, 3, false, 1, 1, line, 0);
+    var stop = new JunctionStyle.Mark(new Name("stop"), 5, 1, true, 1, 0, line, 0);
+    var signal = new JunctionStyle.Fitting(new Name("signal"), 5, 0);
+    var style = new JunctionStyle(List.of(crossing, stop), List.of(signal), 0);
+    var outline =
+        JunctionOutline.lay(
+            new Name("meeting"),
+            mouth,
+            List.of(avenue.name(), ramp.name()),
+            4,
+            decks,
+            SITE,
+            CLEARANCE,
+            style,
+            () -> false);
+    assertEquals(3, outline.arms().size(), ramp.name().text());
+    var arm = outline.arms().stream().filter(a -> a.road() == ramp).findFirst().orElseThrow();
+    assertEquals(5, arm.extent());
+    var exit = arm.exit();
+    assertTrue(Math.abs(exit.x() - mouth.x()) > outline.radius());
+    assertEquals(mouth.z(), exit.z());
+    System.out.println(
+        "ARM "
+            + move.name().text()
+            + " "
+            + outline.radius()
+            + " "
+            + arm.extent()
+            + " "
+            + Math.abs(exit.x() - mouth.x()));
+  }
+
+  @Test
+  void aLoopCannotRequestASeparateJunctionArm() {
+    var moves =
+        pattern(List.of(InterchangeFixture.move("loop", FIRST, FORWARD, BACKWARD, LOOP, 0, true)));
+    var stop =
+        assertThrows(
+            InterchangeGeometry.Stop.class, () -> solve(crossing(false, false), moves, true));
+    assertTrue(stop.getMessage().contains("meeting = junction"));
+  }
+
   @Test
   void diamondAtRightAngles() {
     check("diamond-90", crossing(false, false), pattern(direct()), true);
@@ -333,7 +415,7 @@ final class InterchangeGeometryTest {
     return turns;
   }
 
-  private static void verify(
+  private static List<RoadDeck> verify(
       String label, List<RoadDeck> roads, Element moves, boolean right, List<Turn> turns) {
     assertEquals(moves.count(new Name("moves")), turns.size());
     var decks = new ArrayList<>(roads);
@@ -355,19 +437,19 @@ final class InterchangeGeometryTest {
       decks.add(deck);
       levels.add(move.integer(new Name("level")));
     }
-    checkEveryPair(decks, roads.size(), moves, levels);
+    var clearance = checkEveryPair(decks, roads.size(), moves, levels);
     if (label.startsWith("trumpet")) {
       var loop = columns(decks.get(roads.size()));
       var flyover = columns(decks.getLast());
       assertTrue(
           loop.keySet().stream().anyMatch(flyover::containsKey), "the flyover crosses the loop");
     }
-    for (RoadDeck deck : decks) {
-      deck.meet(decks, CLEARANCE);
-    }
+    var settled = decks.stream().map(deck -> deck.meet(decks, CLEARANCE)).toList();
+
     if (label.endsWith("-90") || label.endsWith("-60")) {
-      InterchangeDrawing.write(label, decks, roads.size());
+      InterchangeDrawing.write(label, decks, roads.size(), clearance);
     }
+    return settled;
   }
 
   private static void checkLimits(RoadDeck deck, Turn turn, RecordValue move) {
@@ -494,8 +576,9 @@ final class InterchangeGeometryTest {
         "separate junction on " + parent.name() + " for " + ramp.name() + " at " + contacts);
   }
 
-  private static void checkEveryPair(
+  private static long checkEveryPair(
       List<RoadDeck> decks, int parents, Element moves, List<Long> levels) {
+    long minimum = Long.MAX_VALUE;
     var footprints = decks.stream().map(InterchangeGeometryTest::columns).toList();
     for (int i = 0; i < decks.size(); i++) {
       for (int j = i + 1; j < decks.size(); j++) {
@@ -519,7 +602,9 @@ final class InterchangeGeometryTest {
           var low = a.at().y() < b.at().y() ? a : b;
           var high = a == low ? b : a;
           assertTrue(high.at().y() - low.at().y() >= 2, label);
-          assertTrue(high.at().y() - low.top() > CLEARANCE, label);
+          long gap = high.at().y() - low.top() - 1;
+          assertTrue(gap >= CLEARANCE, label);
+          minimum = Math.min(minimum, gap);
           if (ramps) {
             long first = levels.get(i - parents);
             long second = levels.get(j - parents);
@@ -528,6 +613,7 @@ final class InterchangeGeometryTest {
         }
       }
     }
+    return minimum;
   }
 
   private static Map<Position, Column> columns(RoadDeck deck) {

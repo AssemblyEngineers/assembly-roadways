@@ -20,7 +20,7 @@ record TurnFit(TurnMove move, int source, int target, RoadDeck deck, int leave, 
     var approaches = roads.approaches(fit.move);
     var from = approaches.getFirst();
     var to = approaches.getLast();
-    boolean junction = from.crossesTraffic(to);
+    boolean junction = from.crossesTraffic(to) || fit.move.junction();
     if (!junction || fit.move.from() == 0) {
       fit.checkSide(from, roads.footprint(fit.source));
     }

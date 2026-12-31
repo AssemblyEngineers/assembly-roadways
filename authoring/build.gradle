@@ -61,6 +61,8 @@ rootProject.tasks.named('orderedSources') { source generatePreset }
 tasks.jar { archiveFileName = 'authoring.jar' }
 
 tasks.test {
+    inputs.file(rootProject.file('library/interchanges.ae')).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(rootProject.file('docs/types.md')).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(preset).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootProject.file('docs/fixtures/v5/road')).withPropertyName('roadSlotsV5')
         .withPathSensitivity(PathSensitivity.RELATIVE)

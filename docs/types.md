@@ -1374,6 +1374,7 @@ direction, so it cannot be an interchange dependency.
 | `to` | To road | Turns | Choice | - | Required | The other road, `first` or `second`. |
 | `arrive` | Arrival | Turns | Choice | - | Required | `forward` or `backward` on the destination road. |
 | `form` | Form | Turns | Choice | - | Required | `direct` for a connection, `loop` for a single loop, `over` for a flyover. |
+| `meeting` | Meeting | Turns | Choice | - | `auto` | `junction` gives a direct turn a separate arm on the second road. |
 | `level` | Level | Turns | Integer | - | Required | Any signed 64-bit integer. Higher levels pass over lower ones where ramps cross. |
 
 A turn runs from its departure to its arrival. Use the site's `drive_on` to
@@ -1382,7 +1383,10 @@ road slots and direction fields determine travel. Names such as `east` and
 `first_right` are labels. A builder can change a turn name without changing
 its geometry. The new name changes which line a road follows.
 
-A direct turn can meet the smaller road at an ordinary junction. A loop takes
+Set `meeting = junction` on a direct turn to approach the second road
+across its width, with a separate arm for a junction. With `auto`, a
+turn across traffic uses that arm and other direct turns merge along
+the road. A loop or flyover uses `auto`. A loop takes
 the long way around one quadrant. An over turn carries traffic across the
 interchange on a flyover. Where two ramps cross without joining, give the upper
 one a higher level and leave the required clear height. At equal levels, keep
@@ -1401,23 +1405,25 @@ where traffic can turn either way. The half diamond serves eastbound traffic.
 For the trumpet the second road comes from the north and ends at the first.
 The partial clover adds two loops. The full clover uses four. The stack
 separates crossing flyovers by level. In the turbine the four flyovers sweep
-past one another at the same level. These are type definitions for binding and
-review on paper. The geometry solver will test their fit at a particular site.
+past one another at the same level. The first seven definitions are in
+[interchanges.ae](../library/interchanges.ae). Use the shipped name in
+`type` or give your own pattern a fresh name. The [geometry examples](interchange-geometry.md)
+show how much room the fitted ramps use.
 
 ```ae
 interchange_type std_diamond {
   moves = [
-    { name = first_right from = first depart = forward to = second arrive = forward form = direct level = 0 },
-    { name = first_left from = second depart = backward to = first arrive = forward form = direct level = 0 },
-    { name = second_right from = first depart = backward to = second arrive = backward form = direct level = 0 },
-    { name = second_left from = second depart = forward to = first arrive = backward form = direct level = 0 }
+    { name = first_right from = first depart = forward to = second arrive = forward form = direct meeting = junction level = 0 },
+    { name = first_left from = second depart = backward to = first arrive = forward form = direct meeting = junction level = 0 },
+    { name = second_right from = first depart = backward to = second arrive = backward form = direct meeting = junction level = 0 },
+    { name = second_left from = second depart = forward to = first arrive = backward form = direct meeting = junction level = 0 }
   ]
 }
 
 interchange_type std_half_diamond {
   moves = [
-    { name = first_right from = first depart = forward to = second arrive = forward form = direct level = 0 },
-    { name = first_left from = second depart = backward to = first arrive = forward form = direct level = 0 }
+    { name = first_right from = first depart = forward to = second arrive = forward form = direct meeting = junction level = 0 },
+    { name = first_left from = second depart = backward to = first arrive = forward form = direct meeting = junction level = 0 }
   ]
 }
 
@@ -1432,10 +1438,10 @@ interchange_type std_trumpet {
 
 interchange_type std_partial_clover {
   moves = [
-    { name = first_right from = first depart = forward to = second arrive = forward form = direct level = 0 },
-    { name = first_left from = second depart = backward to = first arrive = forward form = direct level = 0 },
-    { name = second_right from = first depart = backward to = second arrive = backward form = direct level = 0 },
-    { name = second_left from = second depart = forward to = first arrive = backward form = direct level = 0 },
+    { name = first_right from = first depart = forward to = second arrive = forward form = direct meeting = junction level = 0 },
+    { name = first_left from = second depart = backward to = first arrive = forward form = direct meeting = junction level = 0 },
+    { name = second_right from = first depart = backward to = second arrive = backward form = direct meeting = junction level = 0 },
+    { name = second_left from = second depart = forward to = first arrive = backward form = direct meeting = junction level = 0 },
     { name = east_north from = first depart = forward to = second arrive = backward form = loop level = 0 },
     { name = west_south from = first depart = backward to = second arrive = forward form = loop level = 0 }
   ]
@@ -1496,6 +1502,30 @@ interchange_type five_turns {
   ]
 }
 ```
+
+### A partial interchange with three turns
+
+For a town south of the freeway, let drivers leave the eastbound freeway
+for the town and enter the freeway from the town in either direction.
+Write the freeway eastbound first and the avenue southbound second.
+The westbound entrance crosses the avenue at an ordinary meeting.
+Leave out a westbound exit and any turns from the north.
+
+```ae
+interchange_type town_access {
+  moves = [
+    { name = into_town from = first depart = forward to = second arrive = forward form = direct meeting = junction level = 0 },
+    { name = toward_east from = second depart = backward to = first arrive = forward form = direct meeting = junction level = 0 },
+    { name = toward_west from = second depart = backward to = first arrive = backward form = direct meeting = junction level = 0 }
+  ]
+}
+```
+
+In the interchange above, set `type = town_access`. Use a freeway and
+an avenue with the room shown in the geometry examples. Solve
+the main roads first, then the interchange. Check the three proposed lines
+before accepting the roads. The turn names become the suffixes of the
+three proposed road names.
 
 ### Ramp requests and names
 
@@ -1584,7 +1614,7 @@ a new proposal.
 ## Checking the examples
 
 Run `./gradlew --max-workers=4 typeExamples` with the pinned offline fixture.
-The Engine plans nine road types, six junction types and nine interchange types
+The Engine plans nine road types, six junction types and ten interchange types
 without findings. The check then adds both sample crossings and their roads and
 requests their Inspector members from `ae serve` without a world selection. This
 checks binding and declared reads. The combined plan reports `AE3005` for the

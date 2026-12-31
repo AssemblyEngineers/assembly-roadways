@@ -1,9 +1,14 @@
 package roadways.authoring;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.RecordValue;
 import org.assemblyengine.extension.api.space.Box;
@@ -25,7 +30,116 @@ final class InterchangeFixture {
   static final int MIN_RADIUS = 16;
   static final Rational MAX_GRADE = new Rational(2, 25);
 
+  private static final Pattern MOVE =
+      Pattern.compile(
+          "\\{ name = (\\w+) from = (first|second) depart = (forward|backward) "
+              + "to = (first|second) arrive = (forward|backward) form = (direct|loop|over) "
+              + "(?:meeting = (junction) )?level = (-?\\d+) },?");
+
   private InterchangeFixture() {}
+
+  /// Read the same turn rows the installed binding check compares with the published examples.
+  static Element declared(String name) throws IOException {
+    var file = name.equals("town_access") ? "../docs/types.md" : "../library/interchanges.ae";
+    var lines = Files.readAllLines(Path.of(file));
+    int start = lines.indexOf("interchange_type " + name + " {");
+    if (start < 0 || !lines.get(start + 1).equals("  moves = [")) {
+      throw new AssertionError(name);
+    }
+    var moves = new ArrayList<RecordValue>();
+    for (int i = start + 2; !lines.get(i).equals("  ]"); i++) {
+      var row = MOVE.matcher(lines.get(i).strip());
+      if (!row.matches() || row.group(2).equals(row.group(4))) {
+        throw new AssertionError(lines.get(i));
+      }
+      moves.add(
+          move(
+              row.group(1),
+              List.of("first", "second").indexOf(row.group(2)),
+              direction(row.group(3)),
+              direction(row.group(5)),
+              List.of("direct", "loop", "over").indexOf(row.group(6)),
+              Long.parseLong(row.group(8)),
+              row.group(7) != null));
+    }
+    return RoadMembers.element(name, Map.of("moves", moves));
+  }
+
+  private static int direction(String value) {
+    return value.equals("forward") ? FORWARD : BACKWARD;
+  }
+
+  /// The library's 13-wide freeway and 21-wide avenue, including the raised median and walks.
+  static List<RoadDeck> libraryRoads(boolean avenue, boolean stem, int firstHeight) {
+    var freeway =
+        RoadMembers.type(
+            Map.of(
+                "rank",
+                4L,
+                "min_radius",
+                48L,
+                "max_grade",
+                new Rational(1, 16),
+                "strips",
+                List.of(
+                    RoadMembers.strip("shoulder_left", 1, 1),
+                    RoadMembers.remainder("lanes", 0),
+                    RoadMembers.strip("shoulder_right", 1, 1))));
+    var crossroad = avenue ? avenue() : freeway;
+    return List.of(
+        RoadDeck.lay(
+            RoadMembers.element(
+                "highway",
+                Map.of(
+                    "width",
+                    13L,
+                    "line",
+                    List.of(
+                        new Position(-1200, firstHeight, 0), new Position(1200, firstHeight, 0)))),
+            freeway),
+        RoadDeck.lay(
+            RoadMembers.element(
+                "crossroad",
+                Map.of(
+                    "width",
+                    avenue ? 21L : 13L,
+                    "line",
+                    List.of(new Position(0, 64, -1200), stem ? AT : new Position(0, 64, 1200)))),
+            crossroad));
+  }
+
+  private static Element avenue() {
+    return RoadMembers.type(
+        Map.of(
+            "rank",
+            3L,
+            "min_radius",
+            12L,
+            "max_grade",
+            new Rational(1, 10),
+            "strips",
+            List.of(
+                raised("walk_left", 2, 2),
+                RoadMembers.strip("west", 0, 7),
+                raised("median", 1, 3),
+                RoadMembers.remainder("east", 0),
+                raised("walk_right", 2, 2))));
+  }
+
+  private static RecordValue raised(String name, int use, long width) {
+    return RoadMembers.strip(
+        Map.of(
+            "name",
+            new Name(name),
+            "use",
+            use,
+            "width",
+            width,
+            "up",
+            1L,
+            "paint",
+            new Name("stone")));
+  }
 
   static Element type(long radius, Rational grade) {
     return RoadMembers.type(
@@ -40,7 +154,19 @@ final class InterchangeFixture {
   }
 
   static Element ramp() {
-    return type(MIN_RADIUS, MAX_GRADE);
+    return RoadMembers.type(
+        Map.of(
+            "rank",
+            3L,
+            "min_radius",
+            (long) MIN_RADIUS,
+            "max_grade",
+            MAX_GRADE,
+            "strips",
+            List.of(
+                RoadMembers.strip("left", 1, 1),
+                RoadMembers.remainder("lanes", 0),
+                RoadMembers.strip("right", 1, 1))));
   }
 
   static RoadDeck road(String name, long width, List<Position> corners, Long... radii) {
@@ -58,9 +184,15 @@ final class InterchangeFixture {
   }
 
   static RecordValue move(String name, int from, int depart, int arrive, int form, long level) {
+    return move(name, from, depart, arrive, form, level, false);
+  }
+
+  static RecordValue move(
+      String name, int from, int depart, int arrive, int form, long level, boolean junction) {
     return RoadMembers.strip(
         Map.of(
-            "name", new org.assemblyengine.extension.api.Name(name),
+            "meeting", junction ? 1 : 0,
+            "name", new Name(name),
             "from", from,
             "depart", depart,
             "to", 1 - from,

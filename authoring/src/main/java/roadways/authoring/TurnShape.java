@@ -102,13 +102,14 @@ final class TurnShape {
   /// Hold the first and last corners beyond the parent decks to their parents' heights. A direct
   /// turn across the traffic direction uses an ordinary junction on the second road.
   private TurnPath direct(List<TurnFit> previous, double extra, boolean compact) {
-    boolean junction = from.crossesTraffic(to);
+    boolean crosses = from.crossesTraffic(to);
+    boolean junction = crosses || move.junction();
     double distance = Math.max(4 * run + radius, 2 * run + 100);
     var source = from.heading();
     var target = to.heading();
-    if (junction && move.from() == 1) {
+    if (crosses && move.from() == 1) {
       source = source.rotate(Math.PI);
-    } else if (junction) {
+    } else if (crosses) {
       target = target.rotate(Math.PI);
     }
     double arc = StrictMath.acos(Math.clamp(-source.dot(target), -1.0, 1.0));
@@ -161,7 +162,7 @@ final class TurnShape {
   /// crossroad at right angles and reaches the chosen lane across its width.
   private List<Position> lead(
       TurnApproach approach, TurnApproach opposite, double distance, boolean junction) {
-    int direction = junction ? -approach.end() : approach.end();
+    int direction = junction && from.crossesTraffic(to) ? -approach.end() : approach.end();
     var mouth = approach.mouth(distance, direction, radius);
     var along = mouth.direction();
     var out = along.right(drive);

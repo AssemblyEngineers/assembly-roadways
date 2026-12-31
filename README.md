@@ -2,7 +2,8 @@
 
 Roadways is an Assembly Engine component for roads, streets, paths and the places where they meet.
 The Engine reads roads, junctions, interchanges, their types and the `roadways` settings.
-The library supplies six road types, four junction types and the default plain kit.
+The library supplies six road types, four junction types, seven interchange types
+and the default plain kit.
 The road solver lays roads, including crossings, T intersections and ramps. It marks
 hanging stretches for bridges and tunnels and stops at meetings with insufficient
 clearance. The junction solver lays roundabouts and meetings with rounded curbs,
@@ -408,6 +409,48 @@ An [interchange](docs/types.md#interchange) names the main roads, a turn pattern
 and a ramp type. Its [plan](docs/formats.md#road-plans-aerp-1) supplies a line
 for each turn. Each ramp follows one line as an ordinary road. The interchange
 owns no blocks. The plan remembers its proposals so a deleted ramp stays deleted.
+
+The [interchange library](library/interchanges.ae) supplies seven patterns.
+These right-hand examples use the 7-wide `std_ramp` on level ground. The
+first road is a 13-wide freeway running east. The second runs south.
+The diamond, half diamond and partial clover use a 21-wide avenue at the
+freeway's height. The others use a second 13-wide freeway eight blocks
+below the first. For the trumpet, that road ends at the crossing.
+
+| Type | Plan | Turns | Levels | Ramp footprint in blocks | Least clear height in blocks |
+| --- | --- | --- | --- | --- | --- |
+| `std_diamond` | ![Diamond](docs/interchanges/std_diamond.png) | 4 | 1 | 473 by 479 | - |
+| `std_half_diamond` | ![Half diamond](docs/interchanges/std_half_diamond.png) | 2 | 1 | 401 by 238 | - |
+| `std_trumpet` | ![Trumpet](docs/interchanges/std_trumpet.png) | 4 | 3 | 597 by 509 | 4 |
+| `std_partial_clover` | ![Partial clover](docs/interchanges/std_partial_clover.png) | 6 | 1 | 473 by 479 | - |
+| `std_clover` | ![Clover](docs/interchanges/std_clover.png) | 8 | 2 | 681 by 681 | 7 |
+| `std_stack` | ![Stack](docs/interchanges/std_stack.png) | 8 | 4 | 849 by 849 | 5 |
+| `std_turbine` | ![Turbine](docs/interchanges/std_turbine.png) | 8 | 3 | 2007 by 1801 | 4 |
+
+On the avenue, each diamond ramp has a separate arm. For example, at a
+crossing at `[256, 65, 256]` with the interchange named `valley`, this
+junction adds signals to the eastbound freeway exit toward the south.
+
+```ae
+junction meeting {
+  roads = [north, valley_first_right]
+  at = [248, 65, 420]
+  type = std_signals
+}
+```
+
+Name the avenue `north` and solve the ramps first. The meeting uses a
+10-block core radius and five extension stations on each arm. The first
+station beyond the signal on the ramp is 16 blocks from the mouth.
+
+Room is the east-west by north-south span of all ramp columns, including
+shoulders. Allow additional room for the main roads beyond the mouths.
+Levels count the main decks and the distinct flyover heights. A dash means
+the roads meet on one level. The [geometry checks](docs/interchange-geometry.md#reproduce-the-drawings)
+measure empty blocks above the lower surface, including steps and raised
+strips. A raised deck also needs support in a build. See the
+[three-turn example](docs/types.md#a-partial-interchange-with-three-turns)
+for a town with fewer connections.
 
 ## Survey a street grid
 
@@ -1476,7 +1519,7 @@ compile the design and confirm that the Engine loads the component.
 
 Run `./gradlew --max-workers=4 typeExamples` to check the [type contract](docs/types.md)
 and the [plan fixtures](docs/fixtures/v1/README.md#road-plans). This check also runs
-during `build`. It plans nine road types, six junction types, nine interchange types
+during `build`. It plans nine road types, six junction types, ten interchange types
 and the settings in a temporary site. It then adds the sample roads, midblock
 crossing and interchange and checks their Inspector members with `ae serve`.
 The combined plan must report `AE3005` for the three unsolved roads and `AE3003`

@@ -71,6 +71,7 @@ class InterchangeDeclarationTest {
                 Member.choice(new Name("to"), "first", "second"),
                 Member.choice(new Name("arrive"), "forward", "backward"),
                 Member.choice(new Name("form"), "direct", "loop", "over"),
+                Member.optional(Member.choice(new Name("meeting"), "auto", "junction")),
                 new Member(new Name("level"), Member.Type.INTEGER))),
         type.members());
     var level = type.presentation().members().getFirst().fields().getLast().facts();

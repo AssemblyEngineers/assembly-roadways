@@ -10,7 +10,15 @@ import roadways.authoring.InterchangeGeometry.Stop;
 
 /// One directed turn. The rank follows the physical direction, independent of the name or order.
 record TurnMove(
-    Name name, int index, int from, int depart, int arrive, Form form, long level, Position at) {
+    Name name,
+    int index,
+    int from,
+    int depart,
+    int arrive,
+    Form form,
+    boolean junction,
+    long level,
+    Position at) {
   enum Form {
     LOOP,
     OVER,
@@ -40,6 +48,11 @@ record TurnMove(
             case 2 -> Form.OVER;
             default -> throw new Stop(name, at, "has an unknown form.");
           };
+      var meeting = new Name("meeting");
+      boolean junction = row.has(meeting) && row.choice(meeting) == 1;
+      if (junction && form != Form.DIRECT) {
+        throw new Stop(name, at, "needs form = direct for meeting = junction.");
+      }
       var move =
           new TurnMove(
               name,
@@ -48,6 +61,7 @@ record TurnMove(
               row.choice(new Name("depart")),
               row.choice(new Name("arrive")),
               form,
+              junction,
               row.integer(new Name("level")),
               at);
       for (var previous : result) {

@@ -1,0 +1,75 @@
+# Roadways interchange types, version 1.
+interchange_type std_diamond {
+  moves = [
+    { name = first_right from = first depart = forward to = second arrive = forward form = direct meeting = junction level = 0 },
+    { name = first_left from = second depart = backward to = first arrive = forward form = direct meeting = junction level = 0 },
+    { name = second_right from = first depart = backward to = second arrive = backward form = direct meeting = junction level = 0 },
+    { name = second_left from = second depart = forward to = first arrive = backward form = direct meeting = junction level = 0 }
+  ]
+}
+
+interchange_type std_half_diamond {
+  moves = [
+    { name = first_right from = first depart = forward to = second arrive = forward form = direct meeting = junction level = 0 },
+    { name = first_left from = second depart = backward to = first arrive = forward form = direct meeting = junction level = 0 }
+  ]
+}
+
+interchange_type std_trumpet {
+  moves = [
+    { name = east_north from = first depart = forward to = second arrive = backward form = loop level = 0 },
+    { name = second_right from = first depart = backward to = second arrive = backward form = direct level = 0 },
+    { name = second_left from = second depart = forward to = first arrive = backward form = direct level = 0 },
+    { name = south_east from = second depart = forward to = first arrive = forward form = over level = 1 }
+  ]
+}
+
+interchange_type std_partial_clover {
+  moves = [
+    { name = first_right from = first depart = forward to = second arrive = forward form = direct meeting = junction level = 0 },
+    { name = first_left from = second depart = backward to = first arrive = forward form = direct meeting = junction level = 0 },
+    { name = second_right from = first depart = backward to = second arrive = backward form = direct meeting = junction level = 0 },
+    { name = second_left from = second depart = forward to = first arrive = backward form = direct meeting = junction level = 0 },
+    { name = east_north from = first depart = forward to = second arrive = backward form = loop level = 0 },
+    { name = west_south from = first depart = backward to = second arrive = forward form = loop level = 0 }
+  ]
+}
+
+interchange_type std_clover {
+  moves = [
+    { name = first_right from = first depart = forward to = second arrive = forward form = direct level = 0 },
+    { name = first_left from = second depart = backward to = first arrive = forward form = direct level = 0 },
+    { name = second_right from = first depart = backward to = second arrive = backward form = direct level = 0 },
+    { name = second_left from = second depart = forward to = first arrive = backward form = direct level = 0 },
+    { name = east_north from = first depart = forward to = second arrive = backward form = loop level = 0 },
+    { name = west_south from = first depart = backward to = second arrive = forward form = loop level = 0 },
+    { name = south_east from = second depart = forward to = first arrive = forward form = loop level = 0 },
+    { name = north_west from = second depart = backward to = first arrive = backward form = loop level = 0 }
+  ]
+}
+
+interchange_type std_stack {
+  moves = [
+    { name = first_right from = first depart = forward to = second arrive = forward form = direct level = 0 },
+    { name = first_left from = second depart = backward to = first arrive = forward form = direct level = 0 },
+    { name = second_right from = first depart = backward to = second arrive = backward form = direct level = 0 },
+    { name = second_left from = second depart = forward to = first arrive = backward form = direct level = 0 },
+    { name = east_north from = first depart = forward to = second arrive = backward form = over level = 1 },
+    { name = west_south from = first depart = backward to = second arrive = forward form = over level = 1 },
+    { name = south_east from = second depart = forward to = first arrive = forward form = over level = 2 },
+    { name = north_west from = second depart = backward to = first arrive = backward form = over level = 2 }
+  ]
+}
+
+interchange_type std_turbine {
+  moves = [
+    { name = first_right from = first depart = forward to = second arrive = forward form = direct level = 0 },
+    { name = first_left from = second depart = backward to = first arrive = forward form = direct level = 0 },
+    { name = second_right from = first depart = backward to = second arrive = backward form = direct level = 0 },
+    { name = second_left from = second depart = forward to = first arrive = backward form = direct level = 0 },
+    { name = east_north from = first depart = forward to = second arrive = backward form = over level = 1 },
+    { name = west_south from = first depart = backward to = second arrive = forward form = over level = 1 },
+    { name = south_east from = second depart = forward to = first arrive = forward form = over level = 1 },
+    { name = north_west from = second depart = backward to = first arrive = backward form = over level = 1 }
+  ]
+}

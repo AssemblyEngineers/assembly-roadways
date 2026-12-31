@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 TURN_COUNTS = {
     "std_diamond": 4, "std_half_diamond": 2, "std_trumpet": 4, "std_partial_clover": 6,
     "std_clover": 8, "std_stack": 8, "std_turbine": 8, "one_exit": 1, "five_turns": 5,
+    "town_access": 3,
 }
 
 
@@ -24,7 +25,7 @@ def check_library(site):
     digest = lock["libraries"]["roadways"].removeprefix("sha256:")
     installed = site / ".ae/libraries" / digest
     sources = ROOT / "library"
-    for path in ("library.json", "roads.ae", "junctions.ae", "data/kits/plain.aekit"):
+    for path in ("library.json", "roads.ae", "junctions.ae", "interchanges.ae", "data/kits/plain.aekit"):
         if (installed / path).read_bytes() != (sources / path).read_bytes():
             raise AssertionError(f"The locked Roadways library differs at {path}")
 
@@ -39,6 +40,12 @@ def check_library(site):
                if block.split()[1] in {"std_crossing", "std_signals", "std_roundabout", "std_crosswalk"}]
     if definitions != "# Roadways junction types, version 1.\n" + "\n\n".join(shipped) + "\n":
         raise AssertionError("The installed junction types differ from docs/types.md")
+
+    definitions = (installed / "interchanges.ae").read_text(encoding="utf-8")
+    published = example("Interchange type examples")
+    shipped = [block for block in published.split("\n\n") if block.startswith("interchange_type std_")]
+    if definitions != "# Roadways interchange types, version 1.\n" + "\n\n".join(shipped) + "\n":
+        raise AssertionError("The installed interchange types differ from docs/types.md")
 
 
 def example(heading):
@@ -65,15 +72,17 @@ def examples():
         "std_crossing", "std_signals", "std_roundabout", "std_crosswalk",
         "fountain_square", "raised_crossing",
     })
-    interchanges = types("Interchange type examples", "interchange_type", set(TURN_COUNTS))
+    interchanges = types("Interchange type examples", "interchange_type", set(TURN_COUNTS) - {"town_access"})
+    town = types("A partial interchange with three turns", "interchange_type", {"town_access"})
+    interchanges += "\n" + town
     return roads + "\n" + junctions + "\n" + interchanges
 
 
 def crossings(site):
     """Add both published crossings to the same site with their example types."""
-    for heading, path in [("Junction", "meeting.ae"), ("Interchange", "interchange.ae")]:
-        design = example(heading).replace(" = std_", " = example_std_")
-        (site / path).write_text(design, encoding="utf-8")
+    meeting = example("Junction").replace(" = std_", " = example_std_")
+    (site / "meeting.ae").write_text(meeting, encoding="utf-8")
+    (site / "interchange.ae").write_text(example("Interchange"), encoding="utf-8")
 
 
 def prepare(source, site):
@@ -170,7 +179,7 @@ def check_crossings(ae, site):
         raise AssertionError(values)
     values = {m["name"]: m["value"] for m in results["valley"]["members"]}
     if (values["roads"] != ["route_3", "mill_road"] or values["at"] != [7, -61, 7]
-            or values["type"] != "example_std_diamond" or values["ramp"] != "example_std_ramp"
+            or values["type"] != "std_diamond" or values["ramp"] != "std_ramp"
             or "solved" in values):
         raise AssertionError(values)
     for name, count in TURN_COUNTS.items():
@@ -190,7 +199,7 @@ def check_detachment(ae, site):
   line = [[0, -53, 7], [7, -53, 7], [14, -53, 10]]
   radius = [16]
   width = 7
-  type = example_std_ramp
+  type = std_ramp
   follows = valley
   move = first_right
 }
@@ -212,7 +221,7 @@ def check_detachment(ae, site):
 
 def check_requests(ae, site):
     """Bind both the request and the empty list left by the reviewed member edit."""
-    requested = example("Ramp requests and names").replace(" = std_", " = example_std_")
+    requested = example("Ramp requests and names")
     consumed = requested.replace("interchange valley", "interchange consumed").replace(
         "[{ move = first_right road = valley_1_right }]", "[]"
     )

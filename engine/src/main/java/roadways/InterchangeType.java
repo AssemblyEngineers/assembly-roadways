@@ -30,6 +30,14 @@ final class InterchangeType {
                 .withPresentation(
                     Declarations.facts(MOVES, "Form", "Direct connection, loop or flyover.")
                         .build()),
+            Member.optional(Member.choice(new Name("meeting"), "auto", "junction"))
+                .withPresentation(
+                    Declarations.facts(
+                            MOVES,
+                            "Meeting",
+                            "Use a junction on the second road for a direct turn.")
+                        .defaultValue("auto")
+                        .build()),
             new Member(new Name("level"), Member.Type.INTEGER)
                 .withPresentation(
                     Declarations.facts(MOVES, "Level", "Higher levels pass over lower ones.")
