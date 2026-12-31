@@ -81,18 +81,18 @@ final class JunctionRingLayout {
   /// The four axial extremes also bound a disk. Count the exact footprint before allocating it.
   private void bounds(Box site) {
     long radius = ring.outerRadius();
+    long extent = extent(radius);
     if (radius > RoadLine.MAX_RADIUS
-        || Math.abs(center.x()) + radius > RoadLine.MAX_RADIUS
-        || Math.abs(center.z()) + radius > RoadLine.MAX_RADIUS
-        || !JunctionOutline.inside(site, JunctionOutline.move(center, -radius, -radius))
-        || !JunctionOutline.inside(site, JunctionOutline.move(center, radius, radius))) {
+        || Math.abs(center.x()) + extent > RoadLine.MAX_RADIUS
+        || Math.abs(center.z()) + extent > RoadLine.MAX_RADIUS
+        || !JunctionOutline.inside(site, JunctionOutline.move(center, -extent, -extent))
+        || !JunctionOutline.inside(site, JunctionOutline.move(center, extent, extent))) {
       throw JunctionOutline.stop(
           limit.name(), center, "The ring extends outside the site or coordinate limits.");
     }
     long half = ring.square() ? radius : radius * 7 / 10;
     limit.columns(Math.toIntExact(Math.min(Integer.MAX_VALUE, (2 * half + 1) * (2 * half + 1))));
     int count = 0;
-    long extent = extent(radius);
     for (long z = -extent; z <= extent; z++) {
       limit.poll();
       count += Math.toIntExact(2 * side(radius, z) + 1);

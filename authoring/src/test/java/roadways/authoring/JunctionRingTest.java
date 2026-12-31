@@ -189,6 +189,16 @@ final class JunctionRingTest {
 
   private static JunctionOutline lay(
       Element design, List<RoadDeck> roads, int side, Box site, BooleanSupplier cancelled) {
+    return lay(design, roads, side, site, cancelled, CENTER);
+  }
+
+  private static JunctionOutline lay(
+      Element design,
+      List<RoadDeck> roads,
+      int side,
+      Box site,
+      BooleanSupplier cancelled,
+      Position center) {
     var junction =
         element(
             "plaza",
@@ -196,7 +206,7 @@ final class JunctionRingTest {
                 "type",
                 design.name(),
                 "at",
-                List.of(0L, 64L, 0L),
+                List.of(center.x(), center.y(), center.z()),
                 "roads",
                 roads.stream().map(RoadDeck::name).toList()));
     var spec = JunctionSpec.read(junction, List.of(design), site, () -> side);
@@ -359,6 +369,42 @@ final class JunctionRingTest {
     var narrow = lay(design(ring(3, 3, 0, 1)), roads);
     band(narrow, 0, -7, "ring_splitter", 65);
     assertFalse(narrow.columns().stream().anyMatch(c -> c.strip().use() == Use.WALK));
+  }
+
+  @Test
+  void boundsTheRoundFootprintAtTheLastOccupiedRowButKeepsTheNominalCore() {
+    var roads = List.of(lane("west", at(-40, 0), at(40, 0)), lane("north", CENTER, at(0, -40)));
+    var type = design(ring(3, 3, 0, 2));
+    var exact = new Box(SITE.min(), new Position(200, 100, 7));
+    var outline = lay(type, roads, 0, exact, () -> false);
+    assertEquals(8, outline.radius());
+    band(outline, 0, 7, "ring_outer", 64);
+    assertFalse(outline.columns().stream().anyMatch(c -> c.at().z() > 7));
+    verify(outline);
+
+    var shortSite = new Box(SITE.min(), new Position(200, 100, 6));
+    var failure = assertThrows(Refusal.class, () -> lay(type, roads, 0, shortSite, () -> false));
+    assertTrue(failure.getMessage().contains("outside the site or coordinate limits"));
+  }
+
+  @Test
+  void checksTheLastOccupiedRowAtTheCoordinateLimit() {
+    long edge = RoadLine.MAX_RADIUS;
+    var site = new Box(SITE.min(), new Position(200, 100, edge + 1));
+    var type = design(ring(3, 3, 0, 2));
+    for (long z : List.of(edge - 7, edge - 6)) {
+      var center = at(0, z);
+      var roads =
+          List.of(lane("west", at(-40, z), at(40, z)), lane("north", center, at(0, z - 40)));
+      if (z == edge - 7) {
+        var outline = lay(type, roads, 0, site, () -> false, center);
+        assertTrue(outline.columns().stream().anyMatch(c -> c.at().equals(at(0, edge))));
+      } else {
+        var failure =
+            assertThrows(Refusal.class, () -> lay(type, roads, 0, site, () -> false, center));
+        assertTrue(failure.getMessage().contains("outside the site or coordinate limits"));
+      }
+    }
   }
 
   private static List<RoadDeck> narrowCrossing() {
