@@ -164,6 +164,14 @@ an unrelated placement, a missing original or a block the builder no longer
 owns. For a railing that has connected after placement, require the saved
 writer's live block and verify the captured predecessor through Earthworks.
 
+A tunnel cut can leave air above the deck with no builder or first block.
+Use the original run only where a written tunnel carries the matching
+following road, above a winning deck column within its travel clearance.
+The Engine's `originalBlocks` answer must match the saved block and all
+its properties. A crossing, a missing original, an outstanding road write
+or a different standing block cannot use this exception. The answer
+confirms the original state of the clear and gives no authority to write.
+
 A downstream earthwork can explain a fill or a cut only if it lists the
 following road in `fits` and the changed cell lies inside a written area.
 A bridge that only crosses the road cannot use this rule, even if the site

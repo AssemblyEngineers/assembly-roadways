@@ -13,16 +13,18 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
+import urban_infrastructure.authoring.StructureLine;
 
-/// A carried span reserves its deck, but its body is a separate builder's work. Recover only the
-/// saved ground under a winning column of the same following road and the same written stretch.
+/// A carrier can explain a change only at a winning column of the same following road and within
+/// its written stretch. Bridge bodies and tunnel clears have different evidence.
 final class RouteCarriers {
   private static final Name ROAD = new Name("road");
   private final RouteRequest request;
   private final Problem problem;
   private final GroundCatalog catalog;
-  private final Map<Name, Map<Position, Long>> bridges = new HashMap<>();
+  private final Map<Name, Map<Position, RoadDeck.Column>> bridges = new HashMap<>();
   private @Nullable List<Element> followers;
+  private @Nullable Map<Position, RoadDeck.Column> tunnels;
 
   RouteCarriers(RouteRequest request, Problem problem, GroundCatalog catalog) {
     this.request = request;
@@ -56,17 +58,48 @@ final class RouteCarriers {
       return false;
     }
     var columns = bridges.computeIfAbsent(builder.element(), this::reserved);
-    var base = columns.get(GroundWire.column(at));
-    return base != null && at.y() < base && prior.equals(problem.firstBlocks(List.of(at)).get(at));
+    var column = columns.get(GroundWire.column(at));
+    return column != null
+        && at.y() < column.at().y()
+        && prior.equals(problem.firstBlocks(List.of(at)).get(at));
+  }
+
+  /// A clear leaves no builder or first block. Require the Engine's original for this exact cell
+  /// and limit the exception to the saved deck's travel clearance.
+  boolean cleared(Position at, BlockState prior) {
+    if (tunnels == null) {
+      tunnels = tunnelColumns();
+    }
+    var column = tunnels.get(GroundWire.column(at));
+    return column != null
+        && at.y() > column.top()
+        && at.y() <= column.top() + request.settings.clearance()
+        && prior.equals(problem.originalBlocks(List.of(at)).get(at));
+  }
+
+  /// Only a tunnel carrying the road can reserve its clearance. An invalid range supplies none.
+  private Map<Position, RoadDeck.Column> tunnelColumns() {
+    var result = new HashMap<Position, RoadDeck.Column>();
+    for (var road : followers()) {
+      for (var row : problem.incoming(CarrierLine.tunnelLink(road))) {
+        try {
+          var tunnel = TunnelCover.read(problem, road, row);
+          result.putAll(columns(road, tunnel.line()));
+        } catch (Refusal refused) {
+          // The tunnel review reports the invalid range.
+        }
+      }
+    }
+    return result;
   }
 
   /// A crossing alone does not reserve the road's deck. Ask for bridges that carry this road.
-  private Map<Position, Long> reserved(Name bridge) {
+  private Map<Position, RoadDeck.Column> reserved(Name bridge) {
     for (var road : followers()) {
       for (var row : problem.incoming(BridgeCover.link(road))) {
         if (row.name().equals(bridge) && !BridgeCover.removed(row)) {
           try {
-            return columns(road, BridgeCover.read(problem, road, row));
+            return columns(road, BridgeCover.read(problem, road, row).line());
           } catch (Refusal refused) {
             // An invalid written range supplies no reservation.
             return Map.of();
@@ -87,20 +120,20 @@ final class RouteCarriers {
         && ByteBuffer.wrap(member.road()).equals(road.digest());
   }
 
-  /// Include the standing stations at the abutments. A bridge can carry more than the hanging
-  /// stations, but only the road's own saved deck can reserve a column.
-  private Map<Position, Long> columns(Element road, BridgeCover bridge) {
+  /// Include standing stations at the ends, but only the road's own saved deck can reserve a
+  /// column.
+  private Map<Position, RoadDeck.Column> columns(Element road, StructureLine line) {
     var deck = RoadDeck.lay(road, request.type);
-    var result = new HashMap<Position, Long>();
+    var result = new HashMap<Position, RoadDeck.Column>();
     for (var column : deck.fullColumns()) {
       int index = column.station();
-      if (index < bridge.line().first() || index > bridge.line().last()) {
+      if (index < line.first() || index > line.last()) {
         continue;
       }
       var at = column.at();
       var entry = catalog.entries.get(at);
       if (entry != null && road.name().equals(entry.writer()) && !RoadCheck.air(entry.target())) {
-        result.put(GroundWire.column(at), at.y());
+        result.put(GroundWire.column(at), column);
       }
     }
     return result;

@@ -29,6 +29,8 @@ class RouteCarriersTest {
   private final BlockState prior = new BlockState("minecraft:water", Map.of("level", "0"));
   private final Builder owner = new Builder(bridge, true);
   private Map<Position, BlockState> first = Map.of(body, prior);
+  private Map<Position, BlockState> originals = Map.of();
+  private boolean carriesTunnel;
 
   @Test
   void aReceiptMustConfirmTheExactSavedState() {
@@ -54,6 +56,36 @@ class RouteCarriersTest {
     var fresh = carriers();
     catalog.entries.remove(deck);
     assertFalse(fresh.restores(body, prior, owner));
+  }
+
+  @Test
+  void aTunnelClearNeedsTheExactOriginalAndTheWinningDeck() {
+    carriesTunnel = true;
+    var carriers = carriers();
+    var cut = new Position(12, 66, 0);
+    var stone = new BlockState("minecraft:stone", Map.of());
+    assertFalse(carriers.cleared(cut, stone));
+    originals = Map.of(cut, prior);
+    assertFalse(carriers.cleared(cut, stone));
+    originals = Map.of(cut, stone);
+    assertTrue(carriers.cleared(cut, stone));
+
+    for (var outside : List.of(new Position(4, 66, 0), body, deck, new Position(12, 70, 0))) {
+      originals = Map.of(outside, stone);
+      assertFalse(carriers.cleared(outside, stone));
+    }
+    var fresh = carriers();
+    catalog.entries.remove(deck);
+    originals = Map.of(cut, stone);
+    assertFalse(fresh.cleared(cut, stone));
+  }
+
+  @Test
+  void aTunnelThatOnlyCrossesTheRoadDoesNotReserveItsClearance() {
+    var cut = new Position(12, 66, 0);
+    var stone = new BlockState("minecraft:stone", Map.of());
+    originals = Map.of(cut, stone);
+    assertFalse(carriers().cleared(cut, stone));
   }
 
   @Test
@@ -84,6 +116,7 @@ class RouteCarriersTest {
                   case "incoming" -> incoming((DesignLink) args[0], road);
                   case "peer" -> Optional.of(road);
                   case "firstBlocks" -> first;
+                  case "originalBlocks" -> originals;
                   default -> null;
                 });
     var request = new RouteRequest(problem, site);
@@ -112,6 +145,10 @@ class RouteCarriersTest {
 
   private List<DesignRow> incoming(DesignLink link, Element road) {
     boolean follows = link.kind().text().equals("road");
+    boolean tunnel = link.kind().text().equals("tunnel");
+    if (tunnel && !carriesTunnel) {
+      return List.of();
+    }
     assertEquals(follows ? new Name("ridge") : road.name(), link.subject().name());
     Map<Name, DesignValue> written =
         follows
@@ -123,7 +160,7 @@ class RouteCarriersTest {
         new DesignRow(
             link.component(),
             link.kind(),
-            follows ? road.name() : bridge,
+            follows ? road.name() : tunnel ? new Name("bore") : bridge,
             link.reference(),
             List.of(link.subject().name()),
             false,

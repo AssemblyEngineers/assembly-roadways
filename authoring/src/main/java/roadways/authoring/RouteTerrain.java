@@ -27,6 +27,7 @@ import org.jspecify.annotations.Nullable;
 /// Survey the accepted shared ground records. Only a live downstream change needs a carrier check.
 /// The route never selects cells for handover or opens a writable road history.
 final class RouteTerrain implements RouteSurface {
+  private static final BlockState AIR = new BlockState("minecraft:air", Map.of());
   private static final Name AREAS = new Name("areas");
   private static final Name BOX = new Name("box");
   private static final int MAX_COLUMNS = 524288;
@@ -186,6 +187,12 @@ final class RouteTerrain implements RouteSurface {
     if (builder != null
         && builder.followsTarget()
         && restores(at, prior, captured, write, builder)) {
+      return prior;
+    }
+    if (write == null
+        && builder == null
+        && AIR.equals(captured)
+        && Objects.requireNonNull(carriers).cleared(at, prior)) {
       return prior;
     }
     throw missingOriginal(at, "the captured block differs from the saved ground");

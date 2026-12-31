@@ -411,6 +411,12 @@ class Routes(unittest.TestCase):
         path = plan(self.ae, self.site, self.inputs)
         owners = {c["owner"]["element"] for c in planned_cells(path) if c["owner"] is not None}
         self.assertTrue({"valley_road", "valley_road_bridge_9", "valley_road_tunnel_46"} <= owners, owners)
+        cut = (56, 66, 37)
+        self.assertEqual(read(self.capture, cut)["block"], "minecraft:stone")
+        self.assertEqual(self.saved_ground(cut), read(self.capture, cut))
+        built = self.build_route(path)
+        self.assertEqual(read(built, cut)["block"], "minecraft:air")
+        self.settle_route()
         self.stale([])
         repeated = self.offer()
         self.assertIn("Last proposed road valley_road", repeated["report"]["summary"])
@@ -419,7 +425,25 @@ class Routes(unittest.TestCase):
         self.stale([])
         self.assertEqual(design, self.design.read_bytes())
         self.assertEqual(first, solved_payload(self.site, "valley", "solved"))
-        self.assertEqual(planned_cells(path), planned_cells(plan(self.ae, self.site, self.inputs)))
+        self.assertFalse(planned_cells(self.route_plan()))
+        self.assertEqual(self.saved_ground(cut), read(self.capture, cut))
+
+        # Hold a point on the same line and solve the changed route and follower again.
+        self.design.write_bytes(design.replace(b"[88, 65, 40]", b"[48, 65, 40], [88, 65, 40]", 1))
+        self.settle_route()
+        self.stale([])
+        self.assertEqual(self.saved_ground(cut), read(self.capture, cut))
+        self.assertFalse(planned_cells(self.route_plan()))
+
+        edited = self.design.read_text()
+        self.assertIn("from_at = [56, 65, 40]", edited)
+        self.design.write_text(edited.replace("from_at = [56, 65, 40]", "from_at = [57, 65, 40]"))
+        self.assert_route_stop(cut)
+        self.design.write_text(edited)
+        self.capture = built
+        put(self.capture, cut, "bricks")
+        self.save()
+        self.assert_route_stop(cut)
 
     def test_built_bridge_keeps_the_route_and_requires_live_owned_blocks(self):
         self.narrow_site()
