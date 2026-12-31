@@ -2423,6 +2423,65 @@ class RoadCheckTest {
   }
 
   @Test
+  void aProposedOpeningCannotOverrideTheWorkingRailsContinuingCoverage() {
+    strips = List.of(strip("walk", 2, 0));
+    parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
+    parts.remove(END);
+    var side = new Name("street");
+    reported =
+        List.of(
+            new RoadMeeting.Column(START, targetName),
+            new RoadMeeting.Column(MIDDLE, targetName),
+            new RoadMeeting.Column(END, side));
+    var line = List.of(new Position(4, 64, 6), new Position(4, 64, 8));
+    var band =
+        Line.sharp(line).cells(3).stream()
+            .map(cell -> new Position(cell.at().x(), 64, cell.at().z()))
+            .toList();
+    peer(
+        "street",
+        1,
+        line,
+        3,
+        List.of(strip("one", 2, 1), strip("lane", 0, 1), strip("two", 2, 1)),
+        band);
+    var rail = above(END, 1);
+    var wall = block("stone_brick_wall");
+    peerSurfaces.put(side, Map.of(END, WALL, rail, wall));
+    var opening = new RoadMeeting.Witness(side, side, AIR, wall, AIR, null, null, null, null, true);
+    witnesses.put(
+        END, new RoadMeeting.Witness(side, side, AIR, WALL, AIR, null, null, null, null, false));
+    witnesses.put(rail, opening);
+    var meeting =
+        new RoadMeeting(
+            reported,
+            decks,
+            decks,
+            guardedClears,
+            witnesses,
+            acceptedClears,
+            savedSoils::get,
+            Map.of(),
+            plants,
+            guardedPlants,
+            soilReleases,
+            Map.of(),
+            false,
+            Map.of(side, Set.of(END)),
+            Map.of(rail, opening));
+    var forms = List.<Form>of(new Form.Cells(parts));
+    var formation = new Formation.Decoded(rows, List.of(), claims);
+    assertEquals(
+        List.of(), RoadCheck.check(problem(forms), forms, declared, formation, meeting).stops());
+
+    witnesses.put(
+        rail, new RoadMeeting.Witness(side, side, AIR, wall, AIR, null, null, null, null, false));
+    var stops = RoadCheck.check(problem(forms), forms, declared, formation, meeting).stops();
+    assertEquals(1, stops.size(), stops.toString());
+    assertTrue(stops.getFirst().reason().contains("The walk cannot meet"), stops.toString());
+  }
+
+  @Test
   void aStandingWalkCanMeetAnotherWalkWithAnExactFittedCut() {
     strips = List.of(fixedWalk(0));
     report("road");

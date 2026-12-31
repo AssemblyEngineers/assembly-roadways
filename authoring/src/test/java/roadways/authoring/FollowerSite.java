@@ -51,6 +51,13 @@ final class FollowerSite {
   static final Name RADIUS = new Name("radius");
   static final Name FOLLOWS = new Name("follows");
   static final Name MOVE = new Name("move");
+  static final BlockState WALL =
+      new BlockState(
+          "minecraft:stone_brick_wall",
+          Map.of("east", "none", "west", "none", "up", "true", "waterlogged", "false"));
+  static final BlockState FENCE =
+      new BlockState(
+          "minecraft:oak_fence", Map.of("east", "false", "west", "false", "waterlogged", "false"));
   static final BlockState PAVING = new BlockState("minecraft:stone_bricks", Map.of());
   static final BlockState AIR = new BlockState("minecraft:air", Map.of());
   static final BlockState SOIL = new BlockState("minecraft:dirt", Map.of());
@@ -62,11 +69,37 @@ final class FollowerSite {
   private final Map<Position, Name> owners = new TreeMap<>();
   private final Map<Position, BlockState> built = new TreeMap<>();
   private final Map<String, Road> roads = new TreeMap<>();
-  private final Element type =
-      CapturedView.forward(
-          Element.class,
-          RoadMembers.type(RoadMembers.remainder("lane", 0)),
-          (method, args) -> method.equals("digest") ? digest(TYPE) : null);
+  private final Element type;
+  private Position strandedPaving;
+  private Position strandedBlock;
+  private boolean strandedByWithdrawal;
+
+  FollowerSite() {
+    this(0);
+  }
+
+  FollowerSite(int use) {
+    this(use, 0);
+  }
+
+  FollowerSite(int use, long up) {
+    type =
+        CapturedView.forward(
+            Element.class,
+            RoadMembers.type(
+                RoadMembers.strip(
+                    Map.of(
+                        "name",
+                        new Name("lane"),
+                        "use",
+                        use,
+                        "paint",
+                        new Name("brick"),
+                        "up",
+                        up))),
+            (method, args) -> method.equals("digest") ? digest(TYPE) : null);
+  }
+
   final Job job =
       new Job() {
         @Override
@@ -98,6 +131,7 @@ final class FollowerSite {
     long width = 1;
     long minimum;
     BlockState paving = PAVING;
+    BlockState railing = PAVING;
     List<ByteBuffer> observed;
     ByteBuffer observedTarget;
     List<Edit> predicted = List.of();
@@ -118,6 +152,7 @@ final class FollowerSite {
               Optional.ofNullable(radii),
               width,
               paving,
+              railing,
               follows,
               Optional.ofNullable(turn)));
     }
@@ -129,6 +164,7 @@ final class FollowerSite {
       target.follows = follows;
       target.width = width;
       target.paving = paving;
+      target.railing = railing;
       target.apply(predicted);
       return target.digest();
     }
@@ -151,6 +187,10 @@ final class FollowerSite {
                   .map(Long::valueOf)
                   .toList();
     }
+  }
+
+  Road road(String name) {
+    return roads.get(name);
   }
 
   Road road(String name, List<Position> line, String turn) {
@@ -178,7 +218,17 @@ final class FollowerSite {
             Element.class,
             RoadMembers.element(
                 PLAN.text(),
-                Map.of("solved", bytes, "type", PATTERN, "roads", MAIN, "ramp", TYPE, "width", 1L)),
+                Map.of(
+                    "solved",
+                    bytes,
+                    "type",
+                    PATTERN,
+                    "roads",
+                    MAIN,
+                    "ramp",
+                    TYPE,
+                    "width",
+                    (long) lines[0].width())),
             (method, args) ->
                 switch (method) {
                   case "digest" -> design.duplicate();
@@ -256,7 +306,7 @@ final class FollowerSite {
               case "dataFile" -> road.files.get(args[0]).duplicate();
               case "dataFileDigest" ->
                   args[0].equals(new Name("kit"))
-                      ? digest(road.paving)
+                      ? digest(List.of(road.paving, road.railing))
                       : ByteBuffer.wrap(RoadFiles.digest(road.files.get(args[0])));
               case "setting" -> setting((Name) args[0]);
               case "kitOrDefault" ->
@@ -266,7 +316,8 @@ final class FollowerSite {
                       (key, values) ->
                           switch (key) {
                             case "hasRole" -> true;
-                            case "role" -> road.paving;
+                            case "role" ->
+                                new Name("railing").equals(values[0]) ? road.railing : road.paving;
                             default -> throw new AssertionError(key);
                           });
               default -> throw new AssertionError(method);
@@ -345,8 +396,9 @@ final class FollowerSite {
               }
               case "world" -> world();
               case "storeFile" -> Optional.ofNullable(stores.get(((StoreName) args[0]).path()));
-              case "protections", "namedBy", "stranded" -> List.of();
-              case "defaultBlockState" -> Optional.of(new BlockState((String) args[0], Map.of()));
+              case "protections", "namedBy" -> List.of();
+              case "stranded" -> stranded((List<?>) args[0], (Map<?, ?>) args[1]);
+              case "defaultBlockState" -> Optional.of(defaultState((String) args[0]));
               case "ownBlocks" -> own(road, (List<?>) args[0]);
               case "builders" -> builders(road, (List<?>) args[0]);
               case "lower" -> lower((List<?>) args[0]);
@@ -354,11 +406,20 @@ final class FollowerSite {
             });
   }
 
+  private static BlockState defaultState(String block) {
+    return switch (block) {
+      case "minecraft:stone_brick_wall" -> WALL;
+      case "minecraft:oak_fence" -> FENCE;
+      default -> new BlockState(block, Map.of());
+    };
+  }
+
   private ProposedView proposed(Road road, DesignEdit.Members edit) {
     assertEquals(road.predicted, edit.edits());
     var edited = new Road(road.name.text(), road.corners, road.turn);
     edited.width = road.width;
     edited.paving = road.paving;
+    edited.railing = road.railing;
     edited.follows = road.follows;
     edited.apply(edit.edits());
     return CapturedView.forward(
@@ -397,6 +458,44 @@ final class FollowerSite {
 
   Name owner(Position at) {
     return owners.get(at);
+  }
+
+  void removeRoad(String name) {
+    roads.remove(name);
+  }
+
+  /// The old paving loses support until the query includes its withdrawal.
+  void strand(Position at) {
+    strandedPaving = at;
+  }
+
+  /// An existing block can lose support in the local edit or only when the paving goes.
+  void strandBlock(Position at, boolean byWithdrawal) {
+    strandedBlock = at;
+    strandedByWithdrawal = byWithdrawal;
+    replaceBlock(at, new BlockState("minecraft:gold_block", Map.of()));
+  }
+
+  private List<Position> stranded(List<?> gone, Map<?, ?> replacements) {
+    if (strandedPaving == null) {
+      return List.of();
+    }
+    var below = new Position(strandedPaving.x(), strandedPaving.y() - 1, strandedPaving.z());
+    var result = new ArrayList<Position>();
+    boolean withdrawn = gone.contains(strandedPaving);
+    if (!withdrawn) {
+      result.add(strandedPaving);
+    }
+    // The proposed deck hangs until its own carrier is built. The keeper cannot supply it.
+    if (replacements.containsKey(below)
+        || gone.contains(below)
+        || replacements.containsKey(strandedPaving)) {
+      result.add(below);
+    }
+    if (strandedBlock != null && withdrawn == strandedByWithdrawal) {
+      result.add(strandedBlock);
+    }
+    return result;
   }
 
   /// Change the live index independently of the captured block.
@@ -521,6 +620,16 @@ final class FollowerSite {
             member.stations()));
     stores.put("ground.aer", catalog.encode(ground));
     road.files.put(RoadDetail.DETAIL, old);
+  }
+
+  /// Replace only the lower adoption to exercise the saved catalog and its detail binding.
+  void adoption(Position at, GroundCatalog.Transfer transfer) throws LoweringRefusal {
+    var catalog = catalog();
+    var old = catalog.entries.get(at);
+    catalog.entries.put(
+        at,
+        new GroundCatalog.Entry(old.keeper(), old.writer(), old.target(), old.holding(), transfer));
+    stores.put("ground.aer", catalog.encode(stores.get("ground.aeground")));
   }
 
   /// Apply accepted writes to the test capture only, checking every predecessor first.

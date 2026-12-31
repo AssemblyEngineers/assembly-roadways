@@ -6,6 +6,7 @@ import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -95,16 +96,33 @@ final class RoadRailings {
     return rails;
   }
 
+  /// A raised edge can put the rail more than one layer above the winning base. Include that base
+  /// in the election without adding a foreign placement to the keeper's working history.
+  static void includePeerBases(
+      RoadMeetings meetings, Set<Position> relevant, Set<Position> inspected) {
+    if (relevant.isEmpty()) {
+      return;
+    }
+    for (var peer : meetings.others()) {
+      for (var column : peer.columns()) {
+        if (column.top() > column.at().y() && relevant.contains(above(column))) {
+          inspected.add(column.at());
+        }
+      }
+    }
+  }
+
   /// Confirm a successor's upper layer from its exact winning base, offset walk and first survey.
   /// The earlier keeper retains the claim. Only the successor resolves kit paint.
-  static void reservePeers(
+  static Set<Position> reservePeers(
       RoadMeetings meetings,
       Map<Name, Element> types,
       RoadHistory history,
       Set<Position> relevant,
       Map<Position, Name> coverage) {
+    var rails = new LinkedHashSet<Position>();
     if (relevant.isEmpty()) {
-      return;
+      return rails;
     }
     Map<Position, List<RoadMeetings.Face>> winners = null;
     RoadGround ground = null;
@@ -138,10 +156,12 @@ final class RoadRailings {
           if (needsRail(code, tunnels, Objects.requireNonNull(banks).get(column.station()))) {
             requireRoom(peer, column);
             coverage.put(at, peer.name());
+            rails.add(at);
           }
         }
       }
     }
+    return rails;
   }
 
   /// A written bridge can rail a standing bank. A tunnel still follows its own type rule.

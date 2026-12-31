@@ -74,7 +74,7 @@ final class HandoverCheck {
       var witness = entry.getValue();
       var claim = claims.apply(at);
       boolean covered = meeting.covers(at);
-      if (witness.retired() && covered) {
+      if (witness.retired() && covered && !pendingRail(at, witness)) {
         return stop(
             at,
             "The ground record would give back a covered cell. Solve the winning road "
@@ -481,7 +481,28 @@ final class HandoverCheck {
               + witness.keeper().text()
               + ". Let that road keep its claim and solve both roads again.");
     }
-    return null;
+    return vacatedRailFailure(at, witness);
+  }
+
+  /// An unchanged wall can be adopted without entering the changed-cell list. Recheck the indexed
+  /// pair during custody whenever a foreign writer has moved away from this rim.
+  private @Nullable Stop vacatedRailFailure(Position at, RoadMeeting.Witness upper) {
+    var writer = upper.writer();
+    var below = meeting.railBase(at);
+    if (writer == null
+        || road.equals(writer)
+        || below == null
+        || !upper.target().block().endsWith("_wall")
+        || meeting.departing(writer)
+        || meeting.joins(below, writer)) {
+      return null;
+    }
+    var builder = problem.builders(List.of(at)).get(at);
+    if (replacesRail(at, captured(at), upper, builder)) {
+      return null;
+    }
+    return stop(
+        at, "Cannot verify the vacated railing and its paving. Check both guards and builders.");
   }
 
   /// A winner can write the clear while the keeper retains both originals. Distinguish an unapplied
@@ -1075,7 +1096,8 @@ final class HandoverCheck {
       }
     }
     if (own) {
-      return !matches(witness, before) && !settled(witness, before, road);
+      return at.equals(witness.verifiedReturn())
+          || !matches(witness, before) && !settled(witness, before, road);
     }
     return !before.equals(witness.original());
   }
@@ -1540,6 +1562,42 @@ final class HandoverCheck {
         && restores(below, restoration);
   }
 
+  /// A moved turn can open a main's rim after the main proposed its rail. Only the main can
+  /// withdraw that proposal. Both layers must still be vacant and have their original guards.
+  private boolean pendingRail(Position at, RoadMeeting.Witness upper) {
+    var owner = upper.keeper();
+    if (road.equals(owner)
+        || meeting.departing(owner)
+        || !upper.equals(witnesses.get(at))
+        || !upper.equals(openingRails.get(at))
+        || !meeting.openedPeerRail(at, owner)
+        || !vacantProposal(at, upper, owner)) {
+      return false;
+    }
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var lower = witnesses.get(below);
+    var surfaces = peerSurfaces.get(owner);
+    return lower != null
+        && !lower.retired()
+        && surfaces != null
+        && upper.target().equals(surfaces.get(at))
+        && lower.target().equals(surfaces.get(below))
+        && RoadConnections.walkableBlock(lower.target())
+        && vacantProposal(below, lower, owner);
+  }
+
+  private boolean vacantProposal(Position at, RoadMeeting.Witness witness, Name owner) {
+    return witness.unbuiltBy(owner)
+        && witness.original().equals(new BlockState("minecraft:air", Map.of()))
+        && witness.original().equals(captured(at))
+        && !RoadCheck.air(witness.target())
+        && RoadCheck.waterLevel(witness.target()) == null
+        && !cells.containsKey(at)
+        && claims.apply(at) == null
+        && unclaimed(at)
+        && !problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z());
+  }
+
   /// Only an exact adjacent rail held by the active owner may retire. A matching block without its
   /// indexed builder, or a different material, is still an obstruction.
   boolean openingRail(Position at, Name owner) {
@@ -1553,6 +1611,11 @@ final class HandoverCheck {
         || problem.world().hasBlockEntity((int) at.x(), (int) at.y(), (int) at.z())) {
       return false;
     }
+    return pendingRail(at, witness) || installedOpening(at, owner, witness);
+  }
+
+  /// A built opening still requires its exact indexed owner and a dry rail or withdrawal.
+  private boolean installedOpening(Position at, Name owner, RoadMeeting.Witness witness) {
     var builder = problem.builders(List.of(at)).get(at);
     var before = captured(at);
     return builder != null
@@ -1670,12 +1733,87 @@ final class HandoverCheck {
       return false;
     }
     var name = builder.element();
+    if (at.equals(upper.verifiedReturn())) {
+      return upper.writer() == null
+          ? replacesReturnedPaving(at, before, upper, name)
+          : repeatsReturnedPaving(at, before, upper, name);
+    }
     if (!installedRail(upper, before, name)) {
       return false;
     }
     var below = new Position(at.x(), at.y() - 1, at.z());
     var lower = witnesses.get(below);
     return pairedRail(at, before, upper, name, below, lower);
+  }
+
+  /// A new rail can take the exact paving a required input is about to return to air. The
+  /// independent election must still put a local bearing edge under it. There was no old rail.
+  private boolean replacesReturnedPaving(
+      Position at, BlockState before, RoadMeeting.Witness upper, Name builder) {
+    var base = meeting.railBase(at);
+    return !road.equals(builder)
+        && !meeting.departing(builder)
+        && upper.returnedAirBy(builder, before)
+        && heldByKeeper(at, upper)
+        && !problem.ownBlocks(List.of(at)).contains(at)
+        && base != null
+        && solidPlacement(base);
+  }
+
+  /// A repeated rail still sees the keeper's paving. Check the new election, both accepted targets
+  /// and the live predecessor at each elevation independently of the saved pair.
+  private boolean repeatsReturnedPaving(
+      Position at, BlockState before, RoadMeeting.Witness upper, Name builder) {
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var lower = witnesses.get(below);
+    var base = meeting.railBase(at);
+    var rail = cells.get(at);
+    if (lower == null
+        || lower.retired()
+        || rail == null
+        || !upper.takesReturnedAir(builder, road, before, null)
+        || !upper.target().equals(rail.state())
+        || !heldByKeeper(at, upper)
+        || meeting.departing(builder)
+        || base == null
+        || !solidPlacement(base)
+        || !acceptedRailBase(below, lower)) {
+      return false;
+    }
+
+    var pair = List.of(at, below);
+    if (!problem.ownBlocks(pair).isEmpty()) {
+      return false;
+    }
+    var lowerBuilder = problem.builders(pair).get(below);
+    if (lowerBuilder == null) {
+      return heldClaim(below, lower) && RoadHandover.supportsRail(lower, road, captured(below));
+    }
+    return repeatsAdoptedBase(below, lower, builder, lowerBuilder)
+        && repeatsConnectedWall(upper, before, builder);
+  }
+
+  /// Both kinds of repeat require an independently elected bearing layer with its original air.
+  private boolean acceptedRailBase(Position below, RoadMeeting.Witness lower) {
+    return solidPlacement(below)
+        && lower.target().equals(Objects.requireNonNull(cells.get(below)).state())
+        && lower.original().equals(new BlockState("minecraft:air", Map.of()));
+  }
+
+  /// The old keeper can still own both indexed blocks. The base must have a separate unchanged
+  /// adoption, while the rail's direct guard may differ only in its connection properties.
+  private boolean repeatsAdoptedBase(
+      Position below, RoadMeeting.Witness lower, Name keeper, Builder builder) {
+    var before = captured(below);
+    return keeper.equals(builder.element())
+        && keeper.equals(lower.keeper())
+        && heldByKeeper(below, lower)
+        && lower.applied() == null
+        && lower.settled() == null
+        && lower.observedBuilder() == null
+        && lower.witnessed().equals(before)
+        && RoadCheck.waterLevel(before) == null
+        && adoptedRail(lower, before, keeper);
   }
 
   /// The upper layer cannot stand for a different builder's deck. Keep the original claim with its
@@ -1700,11 +1838,52 @@ final class HandoverCheck {
     if (lowerBuilder == null || !name.equals(lowerBuilder.element())) {
       return false;
     }
+    return canTakeRail(at, before, upper, name, below, lower);
+  }
+
+  /// Both cells belong to the same live builder. Match either its direct placement or an earlier
+  /// adoption before changing the railing above it.
+  private boolean canTakeRail(
+      Position at,
+      BlockState before,
+      RoadMeeting.Witness upper,
+      Name name,
+      Position below,
+      RoadMeeting.Witness lower) {
     if (name.equals(lower.writer()) && name.equals(upper.writer())) {
-      return meeting.joins(below, name) || meeting.departing(name);
+      return meeting.joins(below, name)
+          || meeting.departing(name)
+          || lower.pendingPavingBy(name, captured(below))
+              && vacatedRail(at, before, upper, name, below, lower);
     }
-    var base = problem.world().blockState((int) below.x(), (int) below.y(), (int) below.z());
-    return adoptedRail(upper, before, name) && adoptedRail(lower, base, name);
+    return adoptedRail(lower, captured(below), name)
+        && (adoptedRail(upper, before, name)
+            || road.equals(upper.writer()) && vacatedRail(at, before, upper, name, below, lower));
+  }
+
+  /// The new rail can keep a connected wall's exact guard over either a direct placement or a
+  /// separately transferred base. The former road must have vacated both layers.
+  private boolean vacatedRail(
+      Position at,
+      BlockState before,
+      RoadMeeting.Witness upper,
+      Name builder,
+      Position below,
+      RoadMeeting.Witness lower) {
+    var air = new BlockState("minecraft:air", Map.of());
+    return meeting.takesVacatedRim(at, below, builder)
+        && builder.equals(upper.keeper())
+        && builder.equals(lower.keeper())
+        && upper.direct()
+        && upper.original().equals(air)
+        && lower.original().equals(air)
+        && heldByKeeper(below, lower)
+        && solidPlacement(below)
+        && problem.ownBlocks(List.of(at, below)).isEmpty()
+        && before.equals(upper.witnessed())
+        && repeatsConnectedWall(upper, before, builder)
+        && RoadCheck.waterLevel(before) == null
+        && upper.target().equals(Objects.requireNonNull(cells.get(at)).state());
   }
 
   /// Repainting an adopted rail still sees the original builder. Require a separate transfer to
@@ -1717,9 +1896,17 @@ final class HandoverCheck {
         && before.equals(witness.target());
   }
 
+  /// Only connection changes on a wall can accompany a separate adoption of the base.
+  private static boolean repeatsConnectedWall(
+      RoadMeeting.Witness upper, BlockState before, Name builder) {
+    return before.block().startsWith("minecraft:")
+        && before.block().endsWith("_wall")
+        && installedRail(upper, before, builder);
+  }
+
   /// A wall's arms can change on placement. Only the exact witnessed block with the same material
   /// and unchanged non-connection properties can stand for its written state.
-  private static boolean installedRail(RoadMeeting.Witness upper, BlockState before, Name builder) {
+  static boolean installedRail(RoadMeeting.Witness upper, BlockState before, Name builder) {
     if (before.equals(upper.target())
         || before.equals(upper.applied())
         || settled(upper, before, builder)) {
@@ -1732,6 +1919,15 @@ final class HandoverCheck {
         && before.block().startsWith("minecraft:")
         && (before.block().endsWith("_wall") || before.block().endsWith("_fence"))
         && fixedProperties(before).equals(fixedProperties(target));
+  }
+
+  /// An exact captured wall may differ from its painted state only in the connections.
+  static boolean connectedWall(BlockState target, BlockState before) {
+    return target.block().equals(before.block())
+        && target.block().startsWith("minecraft:")
+        && target.block().endsWith("_wall")
+        && RoadCheck.waterLevel(before) == null
+        && fixedProperties(target).equals(fixedProperties(before));
   }
 
   private static Map<String, String> fixedProperties(BlockState state) {

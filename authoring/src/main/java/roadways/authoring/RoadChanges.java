@@ -603,6 +603,48 @@ final class RoadChanges {
     }
   }
 
+  /// The old paving leaves with the keeper's withdrawals. Its successor's new deck can wait for its
+  /// own support like any other placement. Check what else loses support when the paving goes.
+  private Set<Position> stranded(List<Position> gone, Map<Position, BlockState> replacements) {
+    var stranded = new TreeSet<>(RoadSolver.ORDER);
+    stranded.addAll(problem.stranded(gone, replacements));
+    var rims = handover.vacatedRims(history, List.copyOf(stranded));
+    var withdrawn = new ArrayList<Position>();
+    for (var at : stranded) {
+      if (writes.containsKey(at) || !handover.witnesses().containsKey(at)) {
+        continue;
+      }
+      var above = CoveredGround.above(at);
+      if (!writes.containsKey(above) && rims.contains(at)) {
+        withdrawn.add(at);
+        withdrawn.add(above);
+        continue;
+      }
+      var below = new Position(at.x(), at.y() - 1, at.z());
+      if (writes.containsKey(below)
+          || !handover.witnesses().containsKey(below)
+          || !handover.withdrawsPavingForRail(at, history.captured(at), history.captured(below))) {
+        continue;
+      }
+      var pair = List.of(at, below);
+      var own = problem.ownBlocks(pair);
+      if (!own.contains(at) || own.contains(below) || !problem.builders(pair).isEmpty()) {
+        continue;
+      }
+      full.verifyPermission(at);
+      full.verifyPermission(below);
+      withdrawn.add(at);
+    }
+
+    if (!withdrawn.isEmpty()) {
+      var projected = new ArrayList<>(gone);
+      projected.addAll(withdrawn);
+      stranded.removeAll(withdrawn);
+      stranded.addAll(problem.stranded(projected, replacements));
+    }
+    return stranded;
+  }
+
   /// A decoration may itself be made of logs or plants. It is invisible to vegetation clearing
   /// alone. Only the road's own verified layers can serve as evidence for a replacement.
   private boolean builtBlock(Position at) {
@@ -646,8 +688,9 @@ final class RoadChanges {
       }
     });
 
+    var stranded = stranded(gone, replacements);
     boolean expanded = false;
-    for (Position at : problem.stranded(gone, replacements)) {
+    for (Position at : stranded) {
       if (targets.containsKey(at) || byPeer.contains(at)) {
         continue;
       }

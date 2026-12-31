@@ -140,6 +140,7 @@ final class RoadHistory {
   private final GroundCatalog catalog;
   private final @Nullable GroundFile ground;
   private final GroundHistory full;
+  private final List<RoadDetail.Cell> acceptedCells;
   private final Map<Position, BlockState> acceptedClears;
   private final Set<Position> previousPlaces = new TreeSet<>(GroundWire.ORDER);
   private final RoadEvidence.PlantHistory plants;
@@ -234,6 +235,7 @@ final class RoadHistory {
       catalog.verify(accepted);
     }
     var prior = verifyMembers(accepted);
+    acceptedCells = prior == null ? List.of() : prior.cells();
     acceptedClears = prior == null ? Map.of() : RoadEvidence.guardedClears(prior.cells());
     plants =
         RoadEvidence.PlantHistory.of(
@@ -907,6 +909,19 @@ final class RoadHistory {
   /// The keeper's verified previous detail, including the paving guard on a recent descent.
   Map<Position, BlockState> acceptedClears() {
     return acceptedClears;
+  }
+
+  /// A repeated placement needs the exact accepted detail of the current road and type.
+  List<RoadDetail.Cell> currentCells() {
+    var member = catalog.members.get(road.name().text());
+    if (member == null
+        || member.removed()
+        || member.junction()
+        || !ByteBuffer.wrap(member.road()).equals(road.digest())
+        || !ByteBuffer.wrap(member.type()).equals(type.digest())) {
+      return List.of();
+    }
+    return acceptedCells;
   }
 
   /// Only the verified previous detail can establish a withdrawal or an unapplied plant guard.

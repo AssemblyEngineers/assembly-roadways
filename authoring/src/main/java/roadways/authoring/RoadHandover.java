@@ -21,6 +21,7 @@ import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
 import roadways.CoveredGround;
 import roadways.JunctionDetail;
+import roadways.RoadDetail;
 import roadways.authoring.GroundCatalog.Entry;
 import roadways.authoring.GroundCatalog.Transfer;
 import roadways.authoring.RoadDeck.Refusal;
@@ -39,6 +40,8 @@ final class RoadHandover {
   private final @Nullable GroundFile ground;
   private final GroundHistory full;
   private final NaturalGround natural;
+  private final Set<Position> verifiedReturns = new TreeSet<>(GroundWire.ORDER);
+  private final Set<Position> peerRails;
   private final Map<Position, Name> coverage;
   private final Set<Position> placements = new TreeSet<>(GroundWire.ORDER);
   private final Map<Position, RoadMeetings.Clearance> clearances = new HashMap<>();
@@ -52,6 +55,8 @@ final class RoadHandover {
   private final Map<Position, RoadMeeting.Witness> witnesses = new TreeMap<>(GroundWire.ORDER);
   private final Map<Position, RoadMeeting.Witness> sideWitnesses = new TreeMap<>(GroundWire.ORDER);
   private final Set<String> followUp = new TreeSet<>();
+  private final @Nullable RoadFollower following;
+  private final RoadHistory history;
 
   /// A live ownership answer for the exact block checked during this solve.
   private record Observation(Name builder, BlockState state) {}
@@ -69,6 +74,8 @@ final class RoadHandover {
       @Nullable RoadFollower following) {
     this.cancelled = cancelled;
     this.catalog = catalog;
+    this.following = following;
+    this.history = history;
     this.ground = ground;
     full = history.full();
     natural = history.natural();
@@ -83,6 +90,7 @@ final class RoadHandover {
         inspected.add(CoveredGround.above(at));
       }
     }
+    RoadRailings.includePeerBases(meetings, relevant, inspected);
     coverage = meetings.coverage(inspected, clearance, clearances);
     active.addAll(meetings.activeJunctions());
     if (meetings.deck() != null) {
@@ -95,7 +103,7 @@ final class RoadHandover {
     index(participants.roads(), types);
     index(participants.junctions(), participants.junctionTypes());
     retainUpperLayers(meetings, relevant, placed, following);
-    RoadRailings.reservePeers(meetings, peerTypes, history, relevant, coverage);
+    peerRails = RoadRailings.reservePeers(meetings, peerTypes, history, relevant, coverage);
     // The next pass adds retained vegetation clears to coverage. Only the elected layers
     // above are placements, even when their previous writer left air.
     placements.addAll(coverage.keySet());
@@ -176,6 +184,7 @@ final class RoadHandover {
       }
     }
     checkReturns(returns, following);
+    checkRepeatedReturns(placed, following);
     if (relevant.isEmpty()) {
       return;
     }
@@ -229,8 +238,49 @@ final class RoadHandover {
           || !currentInput(keeper, following)) {
         throw pendingReturn(at);
       }
+      verifiedReturns.add(at);
       followUp.add(keeper.text());
     }
+  }
+
+  /// Once the keeper has accepted its held claim, the writer can repeat the same guarded pair. A
+  /// footprint or a still-pending return alone cannot establish either predecessor.
+  private void checkRepeatedReturns(Set<Position> placed, @Nullable RoadFollower following) {
+    if (following == null || following.interchange() == null || placed.isEmpty()) {
+      return;
+    }
+    var guarded = new HashSet<Position>();
+    for (var cell : history.currentCells()) {
+      var at = cell.at();
+      var entry = catalog.entries.get(at);
+      if (placed.contains(at) && entry != null && repeatsPlacement(cell, entry)) {
+        guarded.add(at);
+      }
+    }
+
+    for (var at : guarded) {
+      var entry = Objects.requireNonNull(catalog.entries.get(at));
+      var keeper = entry.keeper();
+      var upper = witness(at, entry, false);
+      if (!road.equals(keeper)
+          && guarded.contains(below(at))
+          && currentInput(keeper, following)
+          && upper.takesReturnedAir(keeper, road, upper.witnessed(), null)) {
+        verifiedReturns.add(at);
+      }
+    }
+  }
+
+  /// A footprint is insufficient without the exact accepted guard and target in the detail.
+  private boolean repeatsPlacement(RoadDetail.Cell cell, Entry entry) {
+    var at = cell.at();
+    return cell.action() == 0
+        && road.equals(entry.writer())
+        && road.equals(coverage.get(at))
+        && catalog.lists(road, at)
+        && !catalog.hasPending(at)
+        && cell.target().equals(entry.target())
+        && cell.predecessor().equals(savedGround().requiredWrite(at).witness());
   }
 
   /// The keeper's accepted design and type must still match its current, active road.
@@ -605,10 +655,9 @@ final class RoadHandover {
       deck.columns().forEach(column -> plans.add(GroundWire.column(column.at())));
     }
     var relevant = new TreeSet<Position>(GroundWire.ORDER);
+    var former = catalog.formerCells(road);
     catalog.entries.forEach((at, entry) -> {
-      if (road.equals(entry.keeper())
-          || road.equals(entry.writer())
-          || plans.contains(GroundWire.column(at))) {
+      if (former.contains(at) || plans.contains(GroundWire.column(at))) {
         relevant.add(at);
         if (road.equals(entry.keeper())
             && CoveredGround.changesUnderCover(savedGround().original(at))) {
@@ -674,7 +723,8 @@ final class RoadHandover {
         retired,
         catalog.observed.get(at),
         null,
-        handedOn(at, entry));
+        handedOn(at, entry),
+        verifiedReturns.contains(at) ? at : null);
   }
 
   /// The catalog already checked the transfer digest for a listed position. After withdrawal the
@@ -702,7 +752,21 @@ final class RoadHandover {
             : !owner.equals(entry.writer()) || !catalog.lists(owner, at))) {
       return null;
     }
-    return witness(at, entry, true);
+    var prior = witness(at, entry, true);
+    if (prior.equals(witnesses.get(at))
+        && prior.unbuiltBy(owner)
+        && RoadCheck.air(prior.original())
+        && prior.original().equals(history.captured(at))) {
+      if (following == null
+          || following.interchange() == null
+          || !owner.equals(coverage.get(below(at)))
+          || catalog.hasPending(at)
+          || !currentInput(owner, following)) {
+        return null;
+      }
+      followUp.add(owner.text());
+    }
+    return prior;
   }
 
   Map<Position, RoadMeeting.Witness> witnesses() {
@@ -745,6 +809,94 @@ final class RoadHandover {
     return true;
   }
 
+  /// A moved deck can strand the rim it still keeps for the next road. Check both predecessors even
+  /// where one cell still touches a pier and the physical query only reports its neighbors.
+  Set<Position> vacatedRims(RoadHistory history, List<Position> stranded) {
+    var result = new TreeSet<Position>(GroundWire.ORDER);
+    for (var rail : peerRails) {
+      var base = below(rail);
+      var peer = coverage.get(rail);
+      if (peer == null || !peer.equals(coverage.get(base)) || !oldRim(history, base, rail)) {
+        continue;
+      }
+      if (!stranded.contains(base)
+          && !stranded.contains(rail)
+          && !road.equals(Objects.requireNonNull(witnesses.get(base)).writer())) {
+        continue;
+      }
+      verifyRimLayer(history, base, peer, false);
+      verifyRimLayer(history, rail, peer, true);
+      result.add(base);
+    }
+    return result;
+  }
+
+  /// Only a built wall and its dry paving, both over the road's own original air, form a pair.
+  private boolean oldRim(RoadHistory history, Position base, Position rail) {
+    var lower = witnesses.get(base);
+    var upper = witnesses.get(rail);
+    if (lower == null
+        || upper == null
+        || !road.equals(lower.keeper())
+        || !road.equals(upper.keeper())) {
+      return false;
+    }
+    var paving = history.captured(base);
+    var wall = history.captured(rail);
+    return RoadLanes.bearing(paving)
+        && RoadCheck.waterLevel(paving) == null
+        && wall.block().endsWith("_wall")
+        && RoadCheck.waterLevel(wall) == null;
+  }
+
+  /// A peer's election cannot stand for a live builder. The next road must still verify its own
+  /// placement and rim independently before it can use this original.
+  private void verifyRimLayer(RoadHistory history, Position at, Name peer, boolean rail) {
+    var prior = Objects.requireNonNull(witnesses.get(at));
+    var before = history.captured(at);
+    if (!prior.original().equals(new BlockState("minecraft:air", Map.of()))
+        || !new Observation(road, before).equals(builders.get(at))
+        || prior.applied() != null
+        || !holdsRimLayer(at, peer, prior, before, rail)) {
+      throw stop(
+          at,
+          "Cannot verify the old rim for "
+              + peer.text()
+              + ". Check both builders and the saved guards.");
+    }
+    full.verifyPermission(at);
+  }
+
+  /// An accepted transfer can leave the original keeper indexed for an unchanged block. Require the
+  /// exact volume and state that the successor recorded for this layer.
+  private boolean holdsRimLayer(
+      Position at, Name peer, RoadMeeting.Witness prior, BlockState before, boolean rail) {
+    if (road.equals(prior.writer())) {
+      return prior.transferredFrom() == null
+          && !catalog.hasPending(at)
+          && catalog.lists(road, at)
+          && (rail
+              ? HandoverCheck.installedRail(prior, before, road)
+              : before.equals(prior.target()));
+    }
+    return peer.equals(prior.writer())
+        && catalog.permitsRimTransfer(at, road, before)
+        && catalog.lists(peer, at)
+        && prior.observedBuilder() == null
+        && prior.settled() == null
+        && before.equals(prior.witnessed())
+        && (rail && prior.direct() && HandoverCheck.connectedWall(prior.target(), before)
+            || unchangedTransfer(peer, prior, before));
+  }
+
+  /// A transfer must supply every part of the former builder's exact placement.
+  private boolean unchangedTransfer(Name peer, RoadMeeting.Witness prior, BlockState before) {
+    return peer.equals(prior.successor())
+        && road.equals(prior.transferredFrom())
+        && before.equals(prior.transferredState())
+        && before.equals(prior.target());
+  }
+
   /// A continuing winner can be the keeper's successor or a different writer. A first solve never
   /// guesses its paint. A departing keeper waits for the successor's first accepted row.
   Name keeper(Position at, Entry entry) {
@@ -769,6 +921,44 @@ final class RoadHandover {
       return winner;
     }
     return entry.keeper();
+  }
+
+  /// A follower has already taken a pending return. The keeper's selection excludes both layers.
+  /// Only the exact pair can justify counting the old paving as a withdrawal in the support check.
+  boolean withdrawsPavingForRail(Position at, BlockState before, BlockState base) {
+    if (!peerRails.contains(at) || !road.equals(observedBuilder(at))) {
+      return false;
+    }
+    var peer = coverage.get(at);
+    var below = below(at);
+    var upper = witnesses.get(at);
+    var lower = witnesses.get(below);
+    var prior = history.plants().priorReturns().get(at);
+    if (peer == null
+        || upper == null
+        || lower == null
+        || !peer.equals(coverage.get(below))
+        || !upper.takesReturnedAir(road, peer, before, prior)
+        || catalog.hasPending(at) != (prior != null)
+        || catalog.hasPending(below)
+        || !supportsRail(lower, peer, base)) {
+      return false;
+    }
+    var follower = peers.get(peer);
+    return follower != null
+        && follower.has(new Name("follows"))
+        && follower.has(new Name("move"))
+        && holdsCover(at, peer)
+        && holdsCover(below, peer);
+  }
+
+  /// The follower's lower layer must still have its original vacant guard and dry bearing paint.
+  static boolean supportsRail(RoadMeeting.Witness lower, Name peer, BlockState base) {
+    return lower.unbuiltBy(peer)
+        && lower.original().equals(base)
+        && RoadCheck.air(base)
+        && RoadLanes.bearing(lower.target())
+        && RoadCheck.waterLevel(lower.target()) == null;
   }
 
   /// Only a current, accepted peer can keep a returned original under its placement.
@@ -951,6 +1141,13 @@ final class RoadHandover {
       return false;
     }
     var saved = savedGround().requiredWrite(at);
+    // Even a wall that now looks like the proposed target cannot be adopted from the keeper
+    // when its indexed predecessor has changed. The writer's own applied rail is checked normally.
+    if (verifiedReturns.contains(at)
+        && builder.equals(entry.keeper())
+        && !before.equals(saved.witness())) {
+      throw stop(at, "The keeper's block changed since the accepted handover. Check the capture.");
+    }
     boolean matched =
         before.equals(saved.target())
             || before.equals(saved.witness())

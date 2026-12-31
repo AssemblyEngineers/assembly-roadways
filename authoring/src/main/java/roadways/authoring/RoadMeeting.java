@@ -98,7 +98,8 @@ record RoadMeeting(
       boolean retired,
       @Nullable Name observedBuilder,
       @Nullable BlockState settled,
-      boolean handedOn) {
+      boolean handedOn,
+      @Nullable Position verifiedReturn) {
     /// Only the keeper's own unapplied write can leave its original in place.
     boolean unbuiltBy(Name road) {
       return unbuiltWrite(road, road);
@@ -123,6 +124,20 @@ record RoadMeeting(
           && RoadMaterials.bearsLane(witnessed)
           && RoadCheck.waterLevel(witnessed) == null
           && direct();
+    }
+
+    boolean takesReturnedAir(
+        Name owner, Name peer, BlockState before, RoadEvidence.@Nullable Restoration prior) {
+      return !retired
+          && owner.equals(keeper)
+          && peer.equals(writer)
+          && !owner.equals(peer)
+          && direct()
+          && original.equals(new BlockState("minecraft:air", Map.of()))
+          && witnessed.equals(before)
+          && dryPaving(before)
+          && (prior == null
+              || prior.original().equals(original) && prior.predecessor().equals(before));
     }
 
     /// A fitted cut returned the keeper's owed plant. The earlier clear, its witness and the
@@ -364,7 +379,7 @@ record RoadMeeting(
       return road.equals(keeper) && writer == null && target.equals(original) && direct();
     }
 
-    private boolean direct() {
+    boolean direct() {
       return applied == null
           && observedBuilder == null
           && settled == null
@@ -380,6 +395,38 @@ record RoadMeeting(
           && (witnessed.equals(original)
               || witnessed.equals(target)
               || RoadMaterials.bearsLane(witnessed) && RoadCheck.waterLevel(witnessed) == null);
+    }
+
+    /// A transfer history alone cannot prove a pending return at a particular position.
+    Witness(
+        Name keeper,
+        @Nullable Name writer,
+        BlockState original,
+        BlockState target,
+        BlockState witnessed,
+        @Nullable BlockState applied,
+        @Nullable Name transferredFrom,
+        @Nullable Name successor,
+        @Nullable BlockState transferredState,
+        boolean retired,
+        @Nullable Name observedBuilder,
+        @Nullable BlockState settled,
+        boolean handedOn) {
+      this(
+          keeper,
+          writer,
+          original,
+          target,
+          witnessed,
+          applied,
+          transferredFrom,
+          successor,
+          transferredState,
+          retired,
+          observedBuilder,
+          settled,
+          handedOn,
+          null);
     }
 
     /// A standalone observation does not establish a later handover.

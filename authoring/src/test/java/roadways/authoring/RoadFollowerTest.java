@@ -369,6 +369,346 @@ final class RoadFollowerTest {
     assertEquals(horizontal(-12), second.corners);
   }
 
+  @Test
+  void theKeeperChecksTheAcceptedRailAndBaseWithoutWritingEither() throws LoweringRefusal {
+    var elevated = new FollowerSite(2);
+    var main = movedShoulder(elevated);
+    var upper = new Position(0, 74, 0);
+    var lower = new Position(0, 73, 0);
+    elevated.strand(upper);
+    var turn = elevated.road("turn");
+    for (int pass = 0; pass < 2; pass++) {
+      var detail = RoadDetail.read(elevated.solve(main).data());
+      assertTrue(
+          detail.cells().stream()
+              .noneMatch(cell -> cell.at().equals(upper) || cell.at().equals(lower)));
+      var claim =
+          detail.claims().stream().filter(c -> c.at().equals(upper)).findFirst().orElseThrow();
+      assertEquals(0, claim.holding());
+      assertEquals(FollowerSite.AIR, claim.original());
+      assertFalse(elevated.catalog().hasPending(upper));
+      assertEquals(new Name("turn"), elevated.catalog().entries.get(upper).writer());
+      assertEquals(FollowerSite.PAVING, elevated.at(upper));
+      assertEquals(FollowerSite.AIR, elevated.at(lower));
+      elevated.solve(turn);
+      assertEquals(turn.railing, cell(turn, upper).target());
+      assertEquals(FollowerSite.PAVING, cell(turn, upper).predecessor());
+      assertEquals(turn.paving, cell(turn, lower).target());
+      assertEquals(FollowerSite.AIR, cell(turn, lower).predecessor());
+      assertEquals(main.name, elevated.catalog().entries.get(upper).keeper());
+    }
+
+    elevated.solve(main);
+    elevated.solve(main);
+    elevated.solve(turn);
+    elevated.solve(turn);
+    assertFalse(elevated.catalog().hasPending(upper));
+    assertEquals(turn.name, elevated.catalog().entries.get(upper).writer());
+  }
+
+  @Test
+  void aChangedWallCanRepeatOverTheKeepersAdoptedPaving() throws LoweringRefusal {
+    var elevated = new FollowerSite(2);
+    var main = movedRail(elevated);
+    var turn = elevated.road("turn");
+    var upper = new Position(0, 75, 1);
+    var lower = new Position(0, 74, 1);
+    for (int pass = 0; pass < 2; pass++) {
+      elevated.solve(main);
+      elevated.solve(turn);
+      var catalog = elevated.catalog();
+      assertFalse(catalog.hasPending(upper));
+      assertFalse(catalog.hasPending(lower));
+      assertEquals(main.name, catalog.entries.get(upper).keeper());
+      assertEquals(main.name, catalog.entries.get(lower).keeper());
+      assertEquals(turn.name, catalog.entries.get(upper).writer());
+      assertEquals(turn.name, catalog.entries.get(lower).writer());
+      assertNull(catalog.entries.get(upper).transfer());
+      var adoption = catalog.entries.get(lower).transfer();
+      assertEquals(main.name, adoption.builder());
+      assertEquals(turn.name, adoption.successor());
+      assertEquals(FollowerSite.PAVING, adoption.state());
+      assertEquals(main.railing, cell(turn, upper).predecessor());
+      assertEquals(turn.railing, cell(turn, upper).target());
+      assertEquals(FollowerSite.PAVING, cell(turn, lower).predecessor());
+      assertEquals(FollowerSite.PAVING, cell(turn, lower).target());
+    }
+  }
+
+  @Test
+  void aRepeatedWallNeedsTheExactLowerAdoptionAndBothLiveBuilders() throws LoweringRefusal {
+    var elevated = new FollowerSite(2);
+    var main = movedRail(elevated);
+    var turn = elevated.road("turn");
+    var upper = new Position(0, 75, 1);
+    var lower = new Position(0, 74, 1);
+    elevated.solve(main);
+    elevated.solve(turn);
+    var adoption = elevated.catalog().entries.get(lower).transfer();
+
+    elevated.owner(lower, null);
+    assertRefused(elevated, turn);
+    elevated.owner(lower, turn.name);
+    assertRefused(elevated, turn);
+    elevated.owner(lower, new Name("other"));
+    assertRefused(elevated, turn);
+    elevated.owner(lower, main.name);
+    elevated.owner(upper, turn.name);
+    assertRefused(elevated, turn);
+    elevated.owner(upper, main.name);
+    elevated.replaceBlock(upper, FollowerSite.WALL);
+    assertRefused(elevated, turn);
+    elevated.replaceBlock(upper, main.railing);
+
+    elevated.adoption(lower, null);
+    assertRefused(elevated, turn);
+    elevated.adoption(
+        lower,
+        new GroundCatalog.Transfer(
+            new Name("other"), turn.name, adoption.detail(), adoption.state()));
+    assertRefused(elevated, turn);
+    elevated.adoption(
+        lower, new GroundCatalog.Transfer(main.name, turn.name, new byte[32], adoption.state()));
+    assertRefused(elevated, turn);
+    elevated.adoption(lower, adoption);
+    elevated.solve(turn);
+  }
+
+  @Test
+  void aRepeatedFenceCannotUseTheWallsConnectionException() throws LoweringRefusal {
+    var elevated = new FollowerSite(2);
+    var connected =
+        new BlockState(
+            "minecraft:oak_fence", Map.of("east", "true", "west", "true", "waterlogged", "false"));
+    var main = movedRail(elevated, connected, FollowerSite.FENCE);
+    var turn = elevated.road("turn");
+    elevated.solve(main);
+    var upper = new Position(0, 75, 1);
+    var lower = new Position(0, 74, 1);
+    assertEquals(connected, cell(turn, upper).predecessor());
+    assertEquals(FollowerSite.FENCE, cell(turn, upper).target());
+    assertEquals(main.name, elevated.catalog().entries.get(lower).transfer().builder());
+    assertFalse(elevated.catalog().hasPending(upper));
+    assertRefused(elevated, turn);
+  }
+
+  private static FollowerSite.Road movedRail(FollowerSite elevated) throws LoweringRefusal {
+    var connected =
+        new BlockState(
+            "minecraft:stone_brick_wall",
+            Map.of("east", "low", "west", "low", "up", "false", "waterlogged", "false"));
+    return movedRail(elevated, connected, FollowerSite.WALL);
+  }
+
+  /// The keeper withdraws a connected rail and the paving directly underneath. The turn keeps the
+  /// paving unchanged and proposes the same material with different connections.
+  private static FollowerSite.Road movedRail(
+      FollowerSite elevated, BlockState connected, BlockState target) throws LoweringRefusal {
+    var main = elevated.road("main_a", raised(74, 0), null);
+    main.follows = false;
+    main.width = 3;
+    main.railing = connected;
+    var turn = elevated.road("turn", raised(74, -12), "first");
+    turn.width = 3;
+    turn.railing = target;
+    elevated.interchange(
+        new RoadPlan.Line(new Name("first"), 3, FollowerSite.TYPE, turn.corners, List.of()));
+    elevated.solve(main);
+    elevated.solve(turn);
+    elevated.build(main);
+    elevated.build(turn);
+    main.corners = raised(74, 12);
+    elevated.solve(main);
+    elevated.interchange(
+        new RoadPlan.Line(new Name("first"), 3, FollowerSite.TYPE, raised(74, 0), List.of()));
+    elevated.solve(turn);
+    var upper = new Position(0, 75, 1);
+    var lower = new Position(0, 74, 1);
+    assertEquals(2, cell(main, upper).action());
+    assertEquals(2, cell(main, lower).action());
+    assertEquals(0, cell(turn, upper).action());
+    assertEquals(0, cell(turn, lower).action());
+    assertTrue(elevated.catalog().hasPending(upper));
+    assertTrue(elevated.catalog().hasPending(lower));
+    return main;
+  }
+
+  @Test
+  void aRaisedEdgeRepeatsItsRailAboveBothBearingLayers() throws LoweringRefusal {
+    var elevated = new FollowerSite(2, 1);
+    var main = movedShoulder(elevated, 72);
+    var turn = elevated.road("turn");
+    var upper = new Position(0, 74, 0);
+    var below = new Position(0, 73, 0);
+    var base = new Position(0, 72, 0);
+    elevated.strand(upper);
+    elevated.solve(main);
+    elevated.solve(turn);
+    elevated.solve(main);
+    elevated.solve(turn);
+    assertEquals(turn.railing, cell(turn, upper).target());
+    assertEquals(turn.paving, cell(turn, below).target());
+    assertEquals(turn.paving, cell(turn, base).target());
+    assertEquals(main.name, elevated.catalog().entries.get(upper).keeper());
+    assertEquals(turn.name, elevated.catalog().entries.get(upper).writer());
+    assertFalse(elevated.catalog().hasPending(upper));
+  }
+
+  @Test
+  void aRepeatedRailNeedsTheSameKeeperBuilderAndPaint() throws LoweringRefusal {
+    var elevated = new FollowerSite(2);
+    var main = movedShoulder(elevated);
+    var turn = elevated.road("turn");
+    var upper = new Position(0, 74, 0);
+    var lower = new Position(0, 73, 0);
+    elevated.solve(main);
+    elevated.solve(turn);
+
+    main.corners = raised(74, 16);
+    assertRefused(elevated, turn);
+    main.corners = raised(74, 12);
+    elevated.owner(upper, turn.name);
+    assertRefused(elevated, turn);
+    elevated.owner(upper, new Name("other"));
+    assertRefused(elevated, turn);
+    elevated.owner(upper, null);
+    assertRefused(elevated, turn);
+    elevated.owner(upper, main.name);
+    var rail = turn.railing;
+    turn.railing = new BlockState("minecraft:gold_block", Map.of());
+    assertRefused(elevated, turn);
+    turn.railing = rail;
+    var paint = turn.paving;
+    turn.paving = new BlockState("minecraft:gold_block", Map.of());
+    assertRefused(elevated, turn);
+    turn.paving = paint;
+    elevated.replaceBlock(upper, new BlockState("minecraft:gold_block", Map.of()));
+    assertRefused(elevated, turn);
+    elevated.replaceBlock(upper, FollowerSite.PAVING);
+    elevated.replaceBlock(lower, new BlockState("minecraft:gold_block", Map.of()));
+    assertRefused(elevated, turn);
+    elevated.replaceBlock(lower, FollowerSite.AIR);
+    elevated.solve(turn);
+  }
+
+  private static void assertRefused(FollowerSite elevated, FollowerSite.Road turn) {
+    assertInstanceOf(Stopped.class, elevated.solver().solve(elevated.problem(turn), elevated.job));
+  }
+
+  @Test
+  void theKeeperStillRefusesLostSupportAndChangedBuildersOrGuards() throws LoweringRefusal {
+    var elevated = new FollowerSite(2);
+    var main = movedShoulder(elevated);
+    var upper = new Position(0, 74, 0);
+    var lower = new Position(0, 73, 0);
+    elevated.strand(upper);
+    var turn = elevated.road("turn");
+    var paint = turn.paving;
+    turn.paving = FollowerSite.PAVING;
+    assertUnsupported(elevated, main);
+    turn.paving = paint;
+    elevated.owner(upper, null);
+    assertUnsupported(elevated, main);
+    elevated.owner(upper, new Name("turn"));
+    assertUnsupported(elevated, main);
+    elevated.owner(upper, main.name);
+    elevated.owner(lower, new Name("other"));
+    assertUnsupported(elevated, main);
+    elevated.owner(lower, null);
+    elevated.replaceBlock(upper, new BlockState("minecraft:gold_block", Map.of()));
+    assertChangedGuard(elevated, main);
+    elevated.replaceBlock(upper, FollowerSite.PAVING);
+    elevated.replaceBlock(lower, new BlockState("minecraft:gold_block", Map.of()));
+    assertUnsupported(elevated, main);
+    assertTrue(elevated.catalog().hasPending(upper));
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void anExistingBlockStillNeedsSupportOnEitherQuery(boolean byWithdrawal) throws LoweringRefusal {
+    var elevated = new FollowerSite(2);
+    var main = movedShoulder(elevated);
+    var upper = new Position(0, 74, 0);
+    var block = new Position(0, 76, 0);
+    elevated.strand(upper);
+    elevated.strandBlock(block, byWithdrawal);
+    var stopped =
+        assertInstanceOf(
+            Stopped.class, elevated.solver().solve(elevated.problem(main), elevated.job));
+    assertEquals(block, stopped.stops().getFirst().box().min());
+    assertTrue(stopped.summary().contains("minecraft:gold_block unsupported"), stopped.summary());
+    assertTrue(elevated.catalog().hasPending(upper));
+  }
+
+  @Test
+  void aMissingPeerCannotSupplyTheRailAndBase() throws LoweringRefusal {
+    var elevated = new FollowerSite(2);
+    var main = movedShoulder(elevated);
+    var upper = new Position(0, 74, 0);
+    elevated.strand(upper);
+    elevated.removeRoad("turn");
+    var stopped =
+        assertInstanceOf(
+            Stopped.class, elevated.solver().solve(elevated.problem(main), elevated.job));
+    assertTrue(stopped.summary().contains("turn"), stopped.summary());
+    assertTrue(elevated.catalog().hasPending(upper));
+  }
+
+  private static void assertChangedGuard(FollowerSite elevated, FollowerSite.Road main) {
+    var stopped =
+        assertInstanceOf(
+            Stopped.class, elevated.solver().solve(elevated.problem(main), elevated.job));
+    assertTrue(stopped.summary().contains("changed since"), stopped.summary());
+  }
+
+  private static void assertUnsupported(FollowerSite elevated, FollowerSite.Road main) {
+    var stopped =
+        assertInstanceOf(
+            Stopped.class, elevated.solver().solve(elevated.problem(main), elevated.job));
+    assertTrue(stopped.summary().contains("unsupported at (0, 74, 0)"), stopped.summary());
+  }
+
+  /// The first pass gives back the main's shoulder, then a checked turn supplies the rail and base.
+  private static FollowerSite.Road movedShoulder(FollowerSite elevated) throws LoweringRefusal {
+    return movedShoulder(elevated, 73);
+  }
+
+  private static FollowerSite.Road movedShoulder(FollowerSite elevated, int height)
+      throws LoweringRefusal {
+    var main = elevated.road("main_a", raised(74, 0), null);
+    main.follows = false;
+    main.width = 3;
+    var turn = elevated.road("turn", raised(height, -12), "first");
+    turn.width = 3;
+    turn.paving = new BlockState("minecraft:bricks", Map.of());
+    turn.railing = new BlockState("minecraft:polished_andesite", Map.of());
+    elevated.interchange(
+        new RoadPlan.Line(new Name("first"), 3, FollowerSite.TYPE, turn.corners, List.of()));
+    elevated.solve(main);
+    elevated.solve(turn);
+    elevated.build(main);
+    elevated.build(turn);
+    main.corners = raised(74, 12);
+    elevated.solve(main);
+    elevated.interchange(
+        new RoadPlan.Line(new Name("first"), 3, FollowerSite.TYPE, raised(height, 1), List.of()));
+    elevated.solve(turn);
+    var upper = new Position(0, 74, 0);
+    assertEquals(2, cell(main, upper).action());
+    assertEquals(0, cell(turn, upper).action());
+    assertEquals(FollowerSite.PAVING, cell(turn, upper).predecessor());
+    assertEquals(turn.railing, cell(turn, upper).target());
+    var base = cell(turn, new Position(0, 73, 0));
+    assertEquals(FollowerSite.AIR, base.predecessor());
+    assertEquals(turn.paving, base.target());
+    assertTrue(elevated.catalog().hasPending(upper));
+    return main;
+  }
+
+  private static List<Position> raised(int height, int z) {
+    return List.of(new Position(-16, height, z), new Position(16, height, z));
+  }
+
   private void assertPendingReturn(FollowerSite.Road road, Position at) {
     var stopped =
         assertInstanceOf(Stopped.class, site.solver().solve(site.problem(road), site.job));

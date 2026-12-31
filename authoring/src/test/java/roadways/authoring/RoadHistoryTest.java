@@ -122,6 +122,28 @@ final class RoadHistoryTest {
   }
 
   @Test
+  void aRimTransferNeedsTheKeepersExactPendingPlacementAndNoOtherPendingWriter() {
+    var catalog = new GroundCatalog();
+    var successor = new Name("successor");
+    var member =
+        new GroundCatalog.Member(
+            new byte[32], new byte[32], new byte[32], false, List.of(FIRST), null);
+    catalog.members.put(WEST.text(), member);
+    catalog.members.put(successor.text(), member);
+    var transfer = new GroundCatalog.Transfer(WEST, successor, member.detail(), STONE);
+    var adopted = new GroundCatalog.Entry(WEST, successor, STONE, 0, transfer);
+    catalog.entries.put(FIRST, new GroundCatalog.Entry(WEST, WEST, STONE, 0));
+    catalog.change(successor, FIRST, adopted, AIR);
+    assertTrue(catalog.hasPending(FIRST));
+    assertTrue(catalog.permitsRimTransfer(FIRST, WEST, STONE));
+    assertFalse(catalog.permitsRimTransfer(FIRST, WEST, DIRT));
+    assertFalse(catalog.permitsRimTransfer(FIRST, successor, STONE));
+
+    catalog.change(road, FIRST, new GroundCatalog.Entry(WEST, road, STONE, 0), AIR);
+    assertFalse(catalog.permitsRimTransfer(FIRST, WEST, STONE));
+  }
+
+  @Test
   void aFormerClaimReadsTheSupportAndBothTransferPartiesButNotAnUnrelatedLayer() {
     var catalog = new GroundCatalog();
     var support = new Position(0, -1, 0);

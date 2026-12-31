@@ -1087,15 +1087,17 @@ final class MeetingCheck {
   /// Only the elected deck occupies its layers. A separate pass-over can cover another height in
   /// the same column. A moved or removed road may have no current column at a former meeting.
   boolean covers(Position at) {
+    return coversDeck(at) || peerLayer(at, winners.get(plan(at)));
+  }
+
+  /// A peer's saved upper paint is separate from the elected layers, including a pass-over.
+  private boolean coversDeck(Position at) {
     if (localFittings.contains(at) || rails.containsKey(at)) {
       return true;
     }
     var column = plan(at);
     var winner = winners.get(column);
     if (winner != null && at.y() >= winner.base().y() && at.y() <= top(column).y()) {
-      return true;
-    }
-    if (peerLayer(at, winner)) {
       return true;
     }
     var nearby = peers.getOrDefault(column, List.of());
@@ -1110,6 +1112,22 @@ final class MeetingCheck {
       }
     }
     return false;
+  }
+
+  /// The saved rail is above the current winner, but an adjoining deck now closes the rim. A step,
+  /// fitting, local rail or separate crossing at this height still counts as coverage.
+  boolean openedPeerRail(Position at, Name owner) {
+    var winner = winners.get(plan(at));
+    return winner != null
+        && owner.equals(winner.road())
+        && !winner.junction()
+        && !winner.strip().drive()
+        && winner.top().equals(winner.base())
+        && peerLayer(at, winner)
+        && !coversDeck(at)
+        && evidence.peerRims().getOrDefault(owner, Set.of()).contains(winner.base())
+        && lanes.requiredBand(owner).rim(plan(at))
+        && !exposed(winner);
   }
 
   boolean writesDeck(Position at) {
@@ -1197,6 +1215,21 @@ final class MeetingCheck {
 
   @Nullable Position railBase(Position at) {
     return rails.get(at);
+  }
+
+  /// Only a fully checked peer deck can rule out both its paving and its rail at this column. The
+  /// local winner must have an accepted rail directly over its own bare rim.
+  boolean takesVacatedRim(Position at, Position below, Name former) {
+    var column = plan(below);
+    var deck = approaches.get(former);
+    var winner = winners.get(column);
+    return deck != null
+        && !deck.containsKey(column)
+        && !peers.containsKey(column)
+        && winner != null
+        && road.equals(winner.road())
+        && below.equals(railBase(at))
+        && lanes.requiredBand(road).rim(column);
   }
 
   /// Look beyond the lateral face. Only the elected neighbor at the joining height can close it.

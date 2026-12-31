@@ -2389,8 +2389,8 @@ road_type overlay {
         self.assertNotIn("beside", main)
         self.assertIn("crosses = [below]", main)
         self.accept_bridge(self.bridge_offer("ramp"), "ramp")
-        pending = ("below", "freeway", "freeway_bridge_0", "ramp", "ramp_bridge_0")
-        reports = self.stale(list(pending[:-1]), pending)
+        pending = ("freeway", "freeway_bridge_0", "ramp", "ramp_bridge_0")
+        reports = self.stale(["below", *pending[:-1]], pending)
         self.assertIn("Proposes bridge ramp_bridge_0 at stations 0 to 88", reports["ramp"])
         ramp = (self.site / "ramp.ae").read_text()
         self.assertIn("beside = [freeway_bridge_0]", ramp)
@@ -2653,21 +2653,7 @@ road_type overlay {
             self.assertEqual(self.payloads("freeway"), before)
             self.save(capture)
 
-        # Retire exactly one live index entry in a private copy, then restore the capture.
-        # The unchanged paving still needs its own builder, even when the wall is indexed.
-        for at in (wall, base):
-            with tempfile.TemporaryDirectory() as folder:
-                trial = Path(folder) / "site"
-                shutil.copytree(self.site, trial)
-                changed = self.capture()
-                put(changed, at, "air")
-                drift = save(trial / ".ae/snapshots", changed)
-                accepted = run(self.ae, trial, "index", "accept-drift", "--snapshot", drift)[-1]
-                self.assertEqual(accepted["accepted"], 1)
-                event = run(self.ae, trial, "solve", "freeway", "--component", "roadways",
-                            "--solver", "road", *self.inputs, expect=1)[-1]
-                self.assertEqual(event["result"]["outcome"], "stopped")
-                self.assertIsNone(event["result"]["edit"])
+        self.check_missing_rim_builders("freeway", (wall, base))
 
         # Check the road's own guarded offer before the carriers move their supports.
         with tempfile.TemporaryDirectory() as folder:
@@ -2738,12 +2724,13 @@ road_type overlay {
         """Check each saved winner against the actual deck, then build and repeat the solve."""
         bridges = [name + "_bridge_0" for name in roads]
         names = [name for road in roads for name in (road, road + "_bridge_0")] + list(below)
-        designs = {name: (self.site / (name + ".ae")).read_text() for name in roads}
-        plan = self.plan(plans)
+        files = {name.split("_")[0] for name in roads}
+        designs = {name: (self.site / (name + ".ae")).read_text() for name in files}
+        plan = self.plan()
         cells = planned_cells(plan)
-        owners = {tuple(cell["at"]): cell["owner"]["element"] for cell in cells}
+        owners = {tuple(cell["at"]): (cell["owner"] or {}).get("element") for cell in cells}
         self.assertEqual(len(cells), len(owners))
-        self.assertEqual(set(owners.values()), set(names))
+        self.assertEqual(set(owners.values()) - {None}, set(names))
         for road in roads:
             for (x, z), (_, y, _, winner) in columns(self.payloads(road)[0]):
                 self.assertEqual(owners[x, y, z], winner)
@@ -2754,10 +2741,70 @@ road_type overlay {
         self.assertCountEqual(review, names + list(plans))
         accept_review(self.site, review)
         self.stale([])
-        self.settled(names + list(plans))
+        self.settled(names)
         for name, design in designs.items():
             self.assertEqual((self.site / (name + ".ae")).read_text(), design)
         return self.rails_on(roads, transfers)
+
+    def test_moving_parallel_ramps_exchanges_a_suspended_rim(self):
+        """The old edge loses support before the incoming ramp supplies its own deck."""
+        names = ["outer", "outer_bridge_0", "ramp", "ramp_bridge_0"]
+        for name, z in (("outer", 50), ("ramp", 40)):
+            self.road([[12, 80, z], [72, 80, z]], name=name, kind="std_ramp")
+            path = self.site / (name + ".ae")
+            beside = "beside = [outer_bridge_0]" if name == "ramp" else ""
+            with path.open("a") as stream:
+                stream.write(f"bridge {name}_bridge_0 {{ carries = {name} from_at = [12, 80, {z}] "
+                             f"to_at = [72, 80, {z}] type = std_piers {beside} }}\n")
+        self.stale(names)
+        self.stale([])
+        self.build(self.plan())
+        self.stale(names)
+        self.stale([])
+        self.settled(names)
+
+        base, wall = (32, 80, 47), (32, 81, 47)
+        pair = (base, wall)
+        old, claims = handover(self.payloads("outer")[0])
+        for at in pair:
+            self.assertEqual(claims[at], (0, ("minecraft:air", {})))
+        self.assertEqual(old[base][2][0], "minecraft:light_gray_concrete")
+        self.assertEqual(old[wall][2][0], "minecraft:stone_brick_wall")
+        for name, z in (("outer", 50), ("ramp", 40)):
+            path = self.site / (name + ".ae")
+            path.write_text(path.read_text().replace(f"80, {z}]", f"80, {z + 4}]"))
+        self.check_missing_rim_builders("outer", pair)
+        self.stale(names)
+        self.stale([])
+        kept, claims = handover(self.payloads("outer")[0])
+        adopted, incoming = handover(self.payloads("ramp")[0])
+        for at in pair:
+            self.assertNotIn(at, kept)
+            self.assertEqual(claims[at], (0, ("minecraft:air", {})))
+            self.assertNotIn(at, incoming)
+            self.assertEqual(adopted[at][:2], (0, old[at][1]))
+            self.assertEqual(adopted[at][2], old[at][2])
+        self.build(self.plan())
+        self.check_missing_rim_builders("ramp", pair)
+        self.stale(names)
+        self.stale([])
+        self.settled(names)
+
+    def check_missing_rim_builders(self, road, pair):
+        """Remove one index answer at a time on a private copy, keeping the original capture."""
+        for at in pair:
+            with tempfile.TemporaryDirectory() as folder:
+                trial = Path(folder) / "site"
+                shutil.copytree(self.site, trial)
+                changed = self.capture()
+                put(changed, at, "air")
+                drift = save(trial / ".ae/snapshots", changed)
+                accepted = run(self.ae, trial, "index", "accept-drift", "--snapshot", drift)[-1]
+                self.assertEqual(accepted["accepted"], 1)
+                event = run(self.ae, trial, "solve", road, "--component", "roadways",
+                            "--solver", "road", *self.inputs, expect=1)[-1]
+                self.assertEqual(event["result"]["outcome"], "stopped")
+                self.assertIsNone(event["result"]["edit"])
 
     def test_viaduct_waits_for_an_adjoining_bank_in_either_direction(self):
         for reverse in (False, True):
@@ -6130,8 +6177,11 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         accept_offer(self.site, "valley", result, guard=(self.ae, self.inputs))
         return result["report"]["summary"]
 
+    @separate_processes
     def test_moving_a_ramp_inside_a_freeway_bend(self):
-        self.mains()
+        # Carry the entire descent to the lower street. Even a one-block rise needs a span.
+        (self.site / "settings.ae").write_text("settings roadways { max_fill = 0 }\n")
+        self.mains(lambda *_: (65, None))
         self.road([[8, 74, 192], [272, 74, 192], [272, 74, 399]], 13, "std_freeway",
                   radius=[86], name="west")
         self.solve("west")
@@ -6139,25 +6189,29 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.interchange()
         west = self.site / "west.ae"
         valley = self.site / "valley.ae"
-        for path in (west, valley):
-            path.write_text(path.read_text().replace("type = std_", "bridge_type = std_piers type = std_"))
-        for name in ("west", "north"):
-            accept_offer(self.site, name, self.bridge_offer(name), guard=(self.ae, self.inputs))
-        pending = ("valley", "valley_right", "valley_right_bridge_0", "west", "west_bridge_0")
-        self.stale(["valley", "valley_right", "west_bridge_0"], pending)
-        self.stale(["west", "valley", "valley_right", "west_bridge_0", "valley_right_bridge_0"])
+        west.write_text(west.read_text().replace("type = std_", "bridge_type = std_piers type = std_"))
+        valley.write_text(valley.read_text().replace("type = std_ramp", "bridge_type = std_piers type = std_ramp"))
+        self.accept_bridge(self.bridge_offer("west"), "west")
+        self.solve("north")
+        pending = ("north", "valley", "valley_right", "west", "west_bridge_0")
+        first = self.stale(["valley", "valley_right", "west_bridge_0"], pending)
+        self.assertIn("Proposes road member bridges = [west_bridge_0]", first["valley_right"])
+        pending = ("north", "valley", "valley_right", "valley_right_bridge_0", "west", "west_bridge_0")
+        second = self.stale(["north", "west", "valley", "west_bridge_0", "valley_right"], pending)
+        self.assertIn("Proposes bridge valley_right_bridge_0 at stations 0 to", second["valley_right"])
+        self.stale(["north", "west", "valley", "west_bridge_0", "valley_right", "valley_right_bridge_0"])
         self.stale([])
         self.assertIn("crosses = [north]", west.read_text())
         self.assertNotIn("crosses", valley.read_text())
         self.assertIn("beside = [west_bridge_0]", valley.read_text())
-        repeat = ["north", "west", "valley", "valley_right", "west_bridge_0", "valley_right_bridge_0"]
+        repeat = ["north", "west", "valley", "west_bridge_0", "valley_right", "valley_right_bridge_0"]
         rails = self.check_built_viaduct(["west", "valley_right"], below=["north"], plans=["valley"])
         self.assertEqual({z for x, y, z in rails if x == 35 and y == 75}, {186, 200})
         self.assertEqual({z for x, y, z in rails if x == 80 and y == 75}, {186, 198, 204, 211})
 
         west.write_text(west.read_text().replace("74, 192]", "74, 172]"))
         valley.write_text(valley.read_text().replace("at = [192, 65, 192]", "at = [192, 65, 172]"))
-        first = self.stale(repeat, ("north", *pending))
+        first = self.stale(repeat, pending)
         self.assertIn("Moved the road", first["valley_right"])
         self.assertIn("[28, 74, 177]", valley.read_text())
         self.assertIn("from_at = [8, 74, 172]", west.read_text())

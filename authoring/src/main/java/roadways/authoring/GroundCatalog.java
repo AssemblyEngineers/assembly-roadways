@@ -360,6 +360,25 @@ final class GroundCatalog {
     return pending.values().stream().anyMatch(rows -> rows.containsKey(at));
   }
 
+  /// The only permitted superseded row is the keeper's own unchanged placement.
+  boolean permitsRimTransfer(Position at, Name keeper, BlockState before) {
+    var original = pending.getOrDefault(keeper.text(), Map.of()).get(at);
+    if (original == null) {
+      return !hasPending(at);
+    }
+    var prior = original.entry();
+    return prior.holding() == 0
+        && keeper.equals(prior.keeper())
+        && keeper.equals(prior.writer())
+        && prior.transfer() == null
+        && (prior.target().equals(before) || HandoverCheck.connectedWall(prior.target(), before))
+        && AIR.equals(original.original())
+        && lists(keeper, at)
+        && pending.entrySet().stream()
+            .noneMatch(
+                row -> !row.getKey().equals(keeper.text()) && row.getValue().containsKey(at));
+  }
+
   /// A withdrawal can leave this participant named only in an earlier claim or builder record.
   boolean involves(Name name, Position at, Entry entry) {
     var transfer = entry.transfer();
