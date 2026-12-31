@@ -9879,6 +9879,61 @@ road_type narrow {
                 else:
                     self.solve()
 
+    def test_a_bridge_moves_its_footing_away_from_a_fall_beside_a_dry_gap(self):
+        """The proposed bridge must keep the opening dry even after the deck is built."""
+        capture = terrain.capture("river")
+        capture["chunks"] = [
+            terrain.chunk(*chunk["chunk"], lambda x, z: (61, 62) if 36 <= x < 68 else (64, None))
+            for chunk in capture["chunks"]
+        ]
+        names = ["lane", "lane_bridge_23"]
+
+        def propose():
+            self.save(capture)
+            (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+            self.road([[12, 65, 40], [89, 65, 40]], extra="bridge_type = std_piers")
+            self.accept_bridge(self.bridge_offer())
+            self.stale(names[1:])
+
+        propose()
+        corner = (42, 59, 39)
+        self.assertIn(corner, {tuple(cell["at"]) for cell in planned_cells(self.plan())})
+
+        # A source above the footing feeds a fall beside a dry opening. Filling the
+        # bottom would divert the water into the opening, which no element writes.
+        for y in range(59, 62):
+            put(capture, (42, y, 39), "water", level="8")
+        for y in (60, 61):
+            put(capture, (41, y, 39), "air")
+        self.save(capture)
+        # Changing a saved footing is still a refusal. Start the wet case from
+        # the original design, with no previously accepted supports.
+        event = run(self.ae, self.site, "solve", names[1], "--component", "urban_infrastructure",
+                    "--solver", "bridge", *self.inputs, expect=1)[-1]
+        self.assertIn("This block changed since the Saved solution was accepted",
+                      event["result"]["report"]["summary"])
+        self.setUp()
+        propose()
+        path = self.plan()
+        writes = {tuple(cell["at"]) for cell in planned_cells(path)}
+        self.assertNotIn(corner, writes)
+        self.assertIn((46, 59, 39), writes)
+        self.assertNotIn((41, 60, 39), writes)
+        self.build(path)
+        built = self.capture()
+        for at in (corner, (42, 60, 39), (41, 60, 39), (41, 61, 39)):
+            self.assertEqual(read(built, at), read(capture, at))
+        self.stale(names)
+        self.settled(names)
+
+        design = self.site / "lane.ae"
+        design.write_text(design.read_text().replace("{", "{ remove = yes"))
+        self.stale(names)
+        self.build(self.plan())
+        self.stale(names)
+        self.settled(names)
+        self.assertEqual(self.capture()["chunks"], capture["chunks"])
+
     def test_withdrawal_beside_a_contained_fall_and_its_foot(self):
         self.road([[12, 65, 20], [35, 65, 20]], 1, "narrow")
         (self.site / "narrow.ae").write_text(
