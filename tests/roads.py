@@ -2780,47 +2780,69 @@ road_type overlay {
 
     def test_moving_parallel_ramps_exchanges_a_suspended_rim(self):
         """The old edge loses support before the incoming ramp supplies its own deck."""
-        names = ["outer", "outer_bridge_0", "ramp", "ramp_bridge_0"]
-        for name, z in (("outer", 50), ("ramp", 40)):
-            self.road([[12, 80, z], [72, 80, z]], name=name, kind="std_ramp")
-            path = self.site / (name + ".ae")
-            beside = "beside = [outer_bridge_0]" if name == "ramp" else ""
-            with path.open("a") as stream:
-                stream.write(f"bridge {name}_bridge_0 {{ carries = {name} from_at = [12, 80, {z}] "
-                             f"to_at = [72, 80, {z}] type = std_piers {beside} }}\n")
-        self.stale(names)
-        self.stale([])
-        self.build(self.plan())
-        self.stale(names)
-        self.stale([])
-        self.settled(names)
+        for built, first, second in ((True, "outer", "ramp"), (False, "outer", "ramp"),
+                                     (False, "ramp", "outer")):
+            with self.subTest(built=built, first=first):
+                self.setUp()
+                names = ["outer", "outer_bridge_0", "ramp", "ramp_bridge_0"]
+                for name, z in (("outer", 50), ("ramp", 40)):
+                    self.road([[12, 80, z], [72, 80, z]], name=name, kind="std_ramp")
+                    path = self.site / (name + ".ae")
+                    beside = "beside = [outer_bridge_0]" if name == "ramp" else ""
+                    with path.open("a") as stream:
+                        stream.write(f"bridge {name}_bridge_0 {{ carries = {name} from_at = [12, 80, {z}] "
+                                     f"to_at = [72, 80, {z}] type = std_piers {beside} }}\n")
+                self.stale(names)
+                self.stale([])
+                if built:
+                    self.build(self.plan())
+                    self.stale(names)
+                    self.stale([])
+                    self.settled(names)
 
-        base, wall = (32, 80, 47), (32, 81, 47)
-        pair = (base, wall)
-        old, claims = handover(self.payloads("outer")[0])
-        for at in pair:
-            self.assertEqual(claims[at], (0, ("minecraft:air", {})))
-        self.assertEqual(old[base][2][0], "minecraft:light_gray_concrete")
-        self.assertEqual(old[wall][2][0], "minecraft:stone_brick_wall")
-        for name, z in (("outer", 50), ("ramp", 40)):
-            path = self.site / (name + ".ae")
-            path.write_text(path.read_text().replace(f"80, {z}]", f"80, {z + 4}]"))
-        self.check_missing_rim_builders("outer", pair)
-        self.stale(names)
-        self.stale([])
-        kept, claims = handover(self.payloads("outer")[0])
-        adopted, incoming = handover(self.payloads("ramp")[0])
-        for at in pair:
-            self.assertNotIn(at, kept)
-            self.assertEqual(claims[at], (0, ("minecraft:air", {})))
-            self.assertNotIn(at, incoming)
-            self.assertEqual(adopted[at][:2], (0, old[at][1]))
-            self.assertEqual(adopted[at][2], old[at][2])
-        self.build(self.plan())
-        self.check_missing_rim_builders("ramp", pair)
-        self.stale(names)
-        self.stale([])
-        self.settled(names)
+                base, wall = (32, 80, 47), (32, 81, 47)
+                pair = (base, wall)
+                old, claims = handover(self.payloads("outer")[0])
+                for at in pair:
+                    self.assertEqual(claims[at], (0, ("minecraft:air", {})))
+                self.assertEqual(old[base][2][0], "minecraft:light_gray_concrete")
+                self.assertEqual(old[wall][2][0], "minecraft:stone_brick_wall")
+                for name, z in (("outer", 50), ("ramp", 40)):
+                    path = self.site / (name + ".ae")
+                    path.write_text(path.read_text().replace(f"80, {z}]", f"80, {z + 4}]"))
+                if built:
+                    self.check_missing_rim_builders("outer", pair)
+                else:
+                    # Neither layer may have an unindexed block in place of the original air.
+                    original = self.capture()
+                    for at in pair:
+                        self.assertEqual(read(original, at)["block"], "minecraft:air")
+                        changed = self.capture()
+                        put(changed, at, old[at][2][0].removeprefix("minecraft:"))
+                        self.save(changed)
+                        self.solve("ramp", stop=True)
+                        self.save(original)
+                self.solve(first)
+                if first == "outer":
+                    self.solve("outer")
+                self.solve(second)
+                review = solve_stale(self.ae, self.site, self.inputs)
+                accept_review(self.site, review)
+                self.stale([])
+                kept, claims = handover(self.payloads("outer")[0])
+                adopted, incoming = handover(self.payloads("ramp")[0])
+                for at in pair:
+                    self.assertNotIn(at, kept)
+                    self.assertEqual(claims[at], (0, ("minecraft:air", {})))
+                    self.assertNotIn(at, incoming)
+                    self.assertEqual(adopted[at][:2], (0, old[at][1]))
+                    self.assertEqual(adopted[at][2], old[at][2])
+                self.build(self.plan())
+                if built:
+                    self.check_missing_rim_builders("ramp", pair)
+                self.stale(names)
+                self.stale([])
+                self.settled(names)
 
     def check_missing_rim_builders(self, road, pair):
         """Remove one index answer at a time on a private copy, keeping the original capture."""

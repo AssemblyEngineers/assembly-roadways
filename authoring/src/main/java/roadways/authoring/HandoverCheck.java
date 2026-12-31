@@ -484,8 +484,8 @@ final class HandoverCheck {
     return vacatedRailFailure(at, witness);
   }
 
-  /// An unchanged wall can be adopted without entering the changed-cell list. Recheck the indexed
-  /// pair during custody whenever a foreign writer has moved away from this rim.
+  /// An unchanged wall can be adopted without entering the changed-cell list. Recheck the pair
+  /// during custody whenever a foreign writer has moved away from this rim.
   private @Nullable Stop vacatedRailFailure(Position at, RoadMeeting.Witness upper) {
     var writer = upper.writer();
     var below = meeting.railBase(at);
@@ -1725,11 +1725,29 @@ final class HandoverCheck {
     return meeting.stop(at, reason);
   }
 
-  /// A foreign railing needs its own indexed predecessor and a matching handover of the deck below
-  /// it. The keeper retains the upper original while the winning road supplies new paint.
+  /// A standing rail needs its own indexed predecessor and a matching handover of the deck below.
+  /// The keeper retains the upper original while the winning road supplies new paint.
   private boolean replacesRail(
       Position at, BlockState before, RoadMeeting.Witness upper, @Nullable Builder builder) {
-    if (builder == null || upper.retired() || !provesBuilder(at, before, upper, builder)) {
+    var below = new Position(at.x(), at.y() - 1, at.z());
+    var lower = witnesses.get(below);
+    if (upper.retired()) {
+      return false;
+    }
+    if (builder == null) {
+      // An unbuilt proposal has no builder. Both layers must still be vacant.
+      var writer = upper.keeper();
+      return lower != null
+          && upper.target().block().endsWith("_wall")
+          && upper.unbuiltBy(writer)
+          && lower.unbuiltBy(writer)
+          && lower.original().equals(captured(below))
+          && acceptedRailBase(below, lower)
+          && unclaimed(at)
+          && unclaimed(below)
+          && vacatedRail(at, before, upper, writer, below, lower);
+    }
+    if (!provesBuilder(at, before, upper, builder)) {
       return false;
     }
     var name = builder.element();
@@ -1741,8 +1759,6 @@ final class HandoverCheck {
     if (!installedRail(upper, before, name)) {
       return false;
     }
-    var below = new Position(at.x(), at.y() - 1, at.z());
-    var lower = witnesses.get(below);
     return pairedRail(at, before, upper, name, below, lower);
   }
 
@@ -1795,7 +1811,8 @@ final class HandoverCheck {
 
   /// Both kinds of repeat require an independently elected bearing layer with its original air.
   private boolean acceptedRailBase(Position below, RoadMeeting.Witness lower) {
-    return solidPlacement(below)
+    return !lower.retired()
+        && solidPlacement(below)
         && lower.target().equals(Objects.requireNonNull(cells.get(below)).state())
         && lower.original().equals(new BlockState("minecraft:air", Map.of()));
   }
@@ -1881,7 +1898,7 @@ final class HandoverCheck {
         && solidPlacement(below)
         && problem.ownBlocks(List.of(at, below)).isEmpty()
         && before.equals(upper.witnessed())
-        && repeatsConnectedWall(upper, before, builder)
+        && (before.equals(air) || repeatsConnectedWall(upper, before, builder))
         && RoadCheck.waterLevel(before) == null
         && upper.target().equals(Objects.requireNonNull(cells.get(at)).state());
   }

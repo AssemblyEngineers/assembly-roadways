@@ -854,9 +854,13 @@ final class RoadHandover {
   private void verifyRimLayer(RoadHistory history, Position at, Name peer, boolean rail) {
     var prior = Objects.requireNonNull(witnesses.get(at));
     var before = history.captured(at);
-    if (!prior.original().equals(new BlockState("minecraft:air", Map.of()))
+    var entry = Objects.requireNonNull(catalog.entries.get(at));
+    if (entry.holding() != 0
+        || !entry.keeper().equals(road)
+        || !prior.original().equals(new BlockState("minecraft:air", Map.of()))
         || !new Observation(road, before).equals(builders.get(at))
         || prior.applied() != null
+        || road.equals(prior.writer()) && prior.transferredFrom() != null
         || !holdsRimLayer(at, peer, prior, before, rail)) {
       throw stop(
           at,
@@ -872,9 +876,10 @@ final class RoadHandover {
   private boolean holdsRimLayer(
       Position at, Name peer, RoadMeeting.Witness prior, BlockState before, boolean rail) {
     if (road.equals(prior.writer())) {
-      return prior.transferredFrom() == null
-          && !catalog.hasPending(at)
-          && catalog.lists(road, at)
+      // The accepted detail has already verified the keeper's held claim against the ground
+      // record. After withdrawal the last writer stays recorded without a footprint entry.
+      return !catalog.hasPending(at)
+          && (catalog.lists(road, at) || prior.direct())
           && (rail
               ? HandoverCheck.installedRail(prior, before, road)
               : before.equals(prior.target()));
