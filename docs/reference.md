@@ -580,6 +580,11 @@ When a ramp needs the supports of a freeway bridge, the first review can offer
 freeway bridge and solve the ramp again. The ramp checks the solved supports
 before offering its own bridge with `beside = [freeway_bridge_0]`.
 
+When both ends of a ramp bridge meet other bridge decks, its bridge type can
+set `abutments = none` to leave out the end walls. Check what supports each
+end and review the plan before building. The [clover example](interchange-geometry.md)
+also shows a ramp with one end supported by ground or a footing.
+
 Set `tunnel_type` to review a tunnel where the ground exceeds `max_cut`.
 Write a bridge or tunnel by hand to choose its own span. For example, a
 bridge below a road named `river_road` can use this design.
