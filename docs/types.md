@@ -1261,6 +1261,22 @@ leaves the walks and median intact. For a raised arm mark, count the low
 stations immediately before and after its band, including the edge at 0 if
 the band starts at 1.
 
+Check the cells each mark would paint on its own band. Each bar must stay in
+one piece within each uninterrupted span of travel strips. A median separates
+the spans while the paint pattern continues counting across it. A gap must
+keep adjacent bars apart. For a repeating pattern the
+bars must run parallel, with the specified depth and painted width, including
+any shorter final repeat across the lanes. A bend can keep these shapes even
+when the road changes direction. A slant can also break them on a straight road.
+
+If a mark fails, the solve stops before offering paint. The review names the
+mark, road and first station of the band. It gives the nearest usable meeting
+point on that road, or says when none fits. Distance is measured from the
+requested `at` in blocks, with ties going to the earlier written station.
+The solver tries the complete junction at each candidate, including its
+approaches, other marks, parts, nearby roads and standing ground. Set `at` to the suggested
+point and solve again.
+
 On a slant, follow shared faces across the whole marked band. Each sidewalk
 must connect to the drive surface through the opening. If an arm misses a
 walk, try a larger core. A shared band stays centered and stops if it misses

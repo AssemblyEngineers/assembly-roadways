@@ -6,8 +6,10 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.BooleanSupplier;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
@@ -24,6 +26,7 @@ final class RoadPeers {
   private final Problem problem;
   private final Element target;
   private final boolean junction;
+  private final BooleanSupplier cancelled;
   private final Map<String, Element> roads = new LinkedHashMap<>();
   private final Map<String, Element> junctions = new TreeMap<>();
   private final Map<String, Element> ends = new TreeMap<>();
@@ -31,9 +34,14 @@ final class RoadPeers {
   private final Set<Position> faces = new LinkedHashSet<>();
 
   private RoadPeers(Problem problem, boolean junction) {
+    this(problem, junction, () -> false);
+  }
+
+  private RoadPeers(Problem problem, boolean junction, BooleanSupplier cancelled) {
     this.problem = problem;
     target = problem.element();
     this.junction = junction;
+    this.cancelled = cancelled;
   }
 
   /// Bare end inputs help determine a taper but never enter an election. The scope is horizontal
@@ -67,6 +75,10 @@ final class RoadPeers {
     return nearby(problem, junction, List.of(), List.of());
   }
 
+  static Neighborhood nearby(Problem problem, boolean junction, BooleanSupplier cancelled) {
+    return new RoadPeers(problem, junction, cancelled).select(List.of(), List.of(), null);
+  }
+
   /// A spreading crown can reach another band. Ask just at its cells and reconstruct the contenders
   /// there, including named arms and bare continuations. Do not follow their routes.
   static Neighborhood atClears(
@@ -91,11 +103,28 @@ final class RoadPeers {
   /// Engine alone expands the questions by the registered reaches.
   static Neighborhood nearby(
       Problem problem, boolean junction, List<Position> previous, List<Name> participants) {
-    return new RoadPeers(problem, junction).select(previous, participants);
+    return nearby(problem, junction, previous, participants, null, () -> false);
   }
 
-  private Neighborhood select(List<Position> previous, List<Name> participants) {
+  /// The current outline already supplies the target's faces, including during a relocation trial.
+  /// Its location may differ from the original design's at.
+  static Neighborhood nearby(
+      Problem problem,
+      boolean junction,
+      List<Position> previous,
+      List<Name> participants,
+      @Nullable JunctionOutline outline,
+      BooleanSupplier cancelled) {
+    return new RoadPeers(problem, junction, cancelled).select(previous, participants, outline);
+  }
+
+  private Neighborhood select(
+      List<Position> previous, List<Name> participants, @Nullable JunctionOutline outline) {
     var boxes = junction ? junctionBox(target) : segments(target.positions(LINE));
+    if (outline != null) {
+      boxes.clear();
+      boxes.add(new Box(outline.center(), outline.center()));
+    }
     includePrevious(previous, boxes);
     add(roads, problem.peersNear(ROAD, boxes));
     add(junctions, problem.peersNear(JUNCTION, boxes));
@@ -113,7 +142,7 @@ final class RoadPeers {
     }
     junctions.values().forEach(this::includeArms);
     askEnds();
-    contactFaces(bare, types, byName);
+    contactFaces(bare, types, byName, outline);
     addNamed(roads, ROAD, participants);
     roads.keySet().forEach(ends::remove);
     return result();
@@ -216,7 +245,10 @@ final class RoadPeers {
   /// Construct the first shapes before deciding how far their travel and rail checks reach. A
   /// removed target still needs the elections at its former positions.
   private void contactFaces(
-      @Nullable RoadDeck bare, List<Element> types, Map<Name, Element> byName) {
+      @Nullable RoadDeck bare,
+      List<Element> types,
+      Map<Name, Element> byName,
+      @Nullable JunctionOutline known) {
     boolean active = junction ? !JunctionSpec.removed(target) : bare != null;
     if (types.isEmpty() || !active && faces.isEmpty()) {
       return;
@@ -225,15 +257,18 @@ final class RoadPeers {
     var layout = RoadMeetings.roads(problem, bare, types, result());
     var extra = new LinkedHashSet<Position>();
     if (active) {
-      var outlines =
-          RoadMeetings.outlines(problem, layout, junction ? target : null, result(), () -> false);
       if (junction) {
-        var outline = java.util.Objects.requireNonNull(outlines.get(target.name()));
+        var outline = known;
+        if (outline == null) {
+          var outlines = RoadMeetings.outlines(problem, layout, target, result(), cancelled);
+          outline = Objects.requireNonNull(outlines.get(target.name()));
+        }
         outline.columns().forEach(column -> faces.add(GroundWire.column(column.at())));
         includeOutline(outline, extra);
         extra.forEach(at -> faces.add(GroundWire.column(at)));
         extra.clear();
       } else {
+        var outlines = RoadMeetings.outlines(problem, layout, null, result(), cancelled);
         contacts(layout, outlines, extra);
       }
     }

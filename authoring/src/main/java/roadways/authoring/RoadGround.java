@@ -16,6 +16,7 @@ import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
@@ -267,28 +268,70 @@ final class RoadGround {
   /// Every junction column stands, including the corners outside the original road bands. Survey
   /// these at deck height, keeping the first bearing even where a fitted earthwork has moved it.
   void surveyJunction(List<? extends StandingColumn> columns, Job job) {
-    Name name = problem.element().name();
     for (var column : columns) {
       if (job.cancelled()) {
         throw new IllegalArgumentException("The junction solve was canceled.");
       }
       Position at = column.at();
-      Survey found = history.survey(at).orElseGet(() -> ground(at, history::original));
-      int support = support(at, found);
-      if (support != 0) {
-        throw JunctionOutline.stop(
-            name,
-            at,
-            "Junction "
-                + name.text()
-                + " would hang "
-                + reason(support)
-                + " at "
-                + Refusal.coordinates(at)
-                + ". Move the meeting or change its standing limits.");
-      }
-      stations.put(at, found);
+      stations.put(at, standingJunction(at));
       job.progress(stations.size(), columns.size());
+    }
+  }
+
+  /// The same bearing rule applies to a proposed move. A trial never records stations or publishes
+  /// progress for a solution the builder has not requested.
+  void checkJunction(List<? extends StandingColumn> columns, JunctionLimit limit) {
+    for (var column : columns) {
+      limit.poll();
+      standingJunction(column.at());
+    }
+  }
+
+  /// During a road solve the junction's kit and full solution are unavailable. Its original bearing
+  /// still comes from the shared record and the capture under every outline column.
+  static void checkPeerJunction(Problem problem, JunctionOutline trial, JunctionLimit limit) {
+    RoadHistory.Saved saved;
+    try {
+      saved = RoadHistory.Saved.read(problem);
+    } catch (LoweringRefusal invalid) {
+      throw JunctionOutline.stop(
+          trial.name(), trial.center(), "The recorded ground cannot be verified.");
+    }
+    var settings = RoadSettings.read(problem);
+    var natural = NaturalGround.read(problem);
+    for (var column : trial.columns()) {
+      limit.poll();
+      var at = column.at();
+      var found = saved.catalog().surveys.get(GroundWire.column(at));
+      if (found == null) {
+        try {
+          found = ground(problem, natural, at, cell -> saved.original(problem, cell));
+        } catch (IllegalStateException missing) {
+          throw JunctionOutline.stop(trial.name(), at, "The capture misses the proposed crossing.");
+        }
+      }
+      requireStanding(trial.name(), at, support(at, found, settings.fill(), settings.cut()));
+    }
+  }
+
+  private Survey standingJunction(Position at) {
+    Survey found = history.survey(at).orElseGet(() -> ground(at, history::original));
+    requireStanding(problem.element().name(), at, support(at, found));
+    return found;
+  }
+
+  private static void requireStanding(Name name, Position at, int support) {
+    if (support != 0) {
+      throw JunctionOutline.stop(
+          name,
+          at,
+          "Junction "
+              + name.text()
+              + " would hang "
+              + reason(support)
+              + " at "
+              + Refusal.coordinates(at)
+              + ". Move the meeting or change its standing limits.");
     }
   }
 
@@ -335,6 +378,10 @@ final class RoadGround {
   }
 
   private int support(Position at, Survey found) {
+    return support(at, found, maxFill, maxCut);
+  }
+
+  private static int support(Position at, Survey found, long maxFill, long maxCut) {
     if (found.water()) {
       return 2;
     }
@@ -391,6 +438,14 @@ final class RoadGround {
 
   /// Look past vegetation and built blocks. The road cannot use water as a bearing layer.
   private Survey ground(Position at, Function<Position, BlockState> originalBlock) {
+    return ground(problem, natural, at, originalBlock);
+  }
+
+  private static Survey ground(
+      Problem problem,
+      NaturalGround natural,
+      Position at,
+      Function<Position, BlockState> originalBlock) {
     boolean water = false;
     for (long y = problem.bounds().max().y(); y >= problem.bounds().min().y(); y--) {
       var cell = new Position(at.x(), y, at.z());

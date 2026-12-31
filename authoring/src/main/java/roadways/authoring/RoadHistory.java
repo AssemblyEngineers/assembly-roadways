@@ -48,6 +48,36 @@ final class RoadHistory {
   /// The first bearing height and water observation for a station or outline column.
   record Survey(int height, boolean water) {}
 
+  /// A peer junction can ask about original ground before the road has elected its participants.
+  /// Read the same verified store without reopening the road or following its junctions again.
+  record Saved(GroundCatalog catalog, @Nullable GroundFile ground, Optional<ByteBuffer> bytes) {
+    static Saved read(Problem problem) throws LoweringRefusal {
+      var index = problem.storeFile(CATALOG);
+      var bytes = problem.storeFile(GROUND);
+      require(
+          index.isPresent() == bytes.isPresent(),
+          "missing " + (index.isEmpty() ? CATALOG.path() : GROUND.path()));
+      var catalog =
+          index.isEmpty()
+              ? new GroundCatalog()
+              : GroundCatalog.read(index.get(), bytes.orElseThrow());
+      var accepted = bytes.isEmpty() ? null : GroundFile.read(bytes.get(), catalog.anchor);
+      if (accepted != null) {
+        catalog.verify(accepted);
+      }
+      return new Saved(catalog, accepted, bytes);
+    }
+
+    BlockState original(Problem problem, Position at) {
+      var current =
+          problem
+              .world()
+              .blockState(
+                  Math.toIntExact(at.x()), Math.toIntExact(at.y()), Math.toIntExact(at.z()));
+      return ground != null && ground.hasColumn(at) ? ground.original(at) : current;
+    }
+  }
+
   /// The target and the member-only inputs used for history, handover and inspection.
   record Participants(
       Name target,
@@ -79,6 +109,16 @@ final class RoadHistory {
         GroundCatalog catalog,
         @Nullable RoadDeck bare,
         @Nullable JunctionOutline outline) {
+      return read(problem, junction, catalog, bare, outline, () -> false);
+    }
+
+    static Participants read(
+        Problem problem,
+        boolean junction,
+        GroundCatalog catalog,
+        @Nullable RoadDeck bare,
+        @Nullable JunctionOutline outline,
+        BooleanSupplier cancelled) {
       var target = problem.element().name();
       var previous = catalog.formerCells(target);
       var names = new TreeSet<String>();
@@ -121,7 +161,12 @@ final class RoadHistory {
       });
       var neighbors =
           RoadPeers.nearby(
-              problem, junction, List.copyOf(previous), names.stream().map(Name::new).toList());
+              problem,
+              junction,
+              List.copyOf(previous),
+              names.stream().map(Name::new).toList(),
+              outline,
+              cancelled);
       var junctions = neighbors.junctions();
       var types =
           junctions.isEmpty() ? List.<Element>of() : problem.peers(new Name("junction_type"));
@@ -168,7 +213,16 @@ final class RoadHistory {
   /// Match historical participants against the bare deck before tapering and election.
   static RoadHistory open(
       Problem problem, Element type, Collection<String> replaceable, @Nullable RoadDeck bare) {
-    return open(problem, type, replaceable, false, bare, null);
+    return open(problem, type, replaceable, bare, () -> false);
+  }
+
+  static RoadHistory open(
+      Problem problem,
+      Element type,
+      Collection<String> replaceable,
+      @Nullable RoadDeck bare,
+      BooleanSupplier cancelled) {
+    return open(problem, type, replaceable, false, bare, null, cancelled);
   }
 
   /// A junction binds the same store to its primary solved member.
@@ -182,7 +236,7 @@ final class RoadHistory {
       Element type,
       Collection<String> replaceable,
       @Nullable JunctionOutline outline) {
-    return open(problem, type, replaceable, true, null, outline);
+    return open(problem, type, replaceable, true, null, outline, () -> false);
   }
 
   private static RoadHistory open(
@@ -191,10 +245,11 @@ final class RoadHistory {
       Collection<String> replaceable,
       boolean junction,
       @Nullable RoadDeck bare,
-      @Nullable JunctionOutline outline) {
+      @Nullable JunctionOutline outline,
+      BooleanSupplier cancelled) {
     var road = problem.element();
     try {
-      return new RoadHistory(problem, type, replaceable, junction, bare, outline);
+      return new RoadHistory(problem, type, replaceable, junction, bare, outline, cancelled);
     } catch (LoweringRefusal | IllegalArgumentException bad) {
       throw new IllegalArgumentException(
           (junction ? "Saved junction " : "Saved road ")
@@ -211,7 +266,8 @@ final class RoadHistory {
       Collection<String> replaceable,
       boolean junction,
       @Nullable RoadDeck bare,
-      @Nullable JunctionOutline outline)
+      @Nullable JunctionOutline outline,
+      BooleanSupplier cancelled)
       throws LoweringRefusal {
     this.problem = problem;
     road = problem.element();
@@ -221,19 +277,10 @@ final class RoadHistory {
     primary = junction ? JunctionDetail.SOLVED : RoadDetail.DETAIL;
     this.replaceable = List.copyOf(replaceable);
 
-    var index = problem.storeFile(CATALOG);
-    var bytes = problem.storeFile(GROUND);
-    require(
-        index.isPresent() == bytes.isPresent(),
-        "missing " + (index.isEmpty() ? CATALOG.path() : GROUND.path()));
-    catalog =
-        index.isEmpty()
-            ? new GroundCatalog()
-            : GroundCatalog.read(index.get(), bytes.orElseThrow());
-    var accepted = bytes.isEmpty() ? null : GroundFile.read(bytes.get(), catalog.anchor);
-    if (accepted != null) {
-      catalog.verify(accepted);
-    }
+    var saved = Saved.read(problem);
+    catalog = saved.catalog();
+    var bytes = saved.bytes();
+    var accepted = saved.ground();
     var prior = verifyMembers(accepted);
     acceptedCells = prior == null ? List.of() : prior.cells();
     acceptedClears = prior == null ? Map.of() : RoadEvidence.guardedClears(prior.cells());
@@ -241,7 +288,7 @@ final class RoadHistory {
         RoadEvidence.PlantHistory.of(
             prior, RoadEvidence.restorations(prior), dormantReturns(accepted));
     restorations = plants.withdrawn() ? plants.priorReturns() : Map.of();
-    participants = Participants.read(problem, junction, catalog, bare, outline);
+    participants = Participants.read(problem, junction, catalog, bare, outline, cancelled);
     checkPeers();
     ground = releaseCompletedReturns(accepted);
     if (recoverGround(accepted, prior)) {

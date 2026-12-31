@@ -1,5 +1,6 @@
 package roadways.authoring;
 
+import earthworks.authoring.NaturalGround;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collections;
@@ -118,7 +119,14 @@ record RoadMeetings(
       List<Element> types,
       int clearance,
       BooleanSupplier cancelled) {
-    return read(problem, bare, types, clearance, null, cancelled, RoadPeers.nearby(problem, false));
+    return read(
+        problem,
+        bare,
+        types,
+        clearance,
+        null,
+        cancelled,
+        RoadPeers.nearby(problem, false, cancelled));
   }
 
   /// A junction has its own surface, so its target is never included as a road deck.
@@ -135,7 +143,7 @@ record RoadMeetings(
         clearance,
         problem.element(),
         cancelled,
-        RoadPeers.nearby(problem, true));
+        RoadPeers.nearby(problem, true, cancelled));
   }
 
   static RoadMeetings read(
@@ -238,10 +246,83 @@ record RoadMeetings(
     var result = new LinkedHashMap<Name, JunctionOutline>();
     for (var spec : specs.stream().sorted(Comparator.comparing(s -> s.name().text())).toList()) {
       var outline =
-          JunctionOutline.design(spec, active, roads.failures(), problem.bounds(), cancelled);
+          JunctionOutline.design(
+              spec,
+              active,
+              roads.failures(),
+              problem.bounds(),
+              cancelled,
+              trial -> checkTrial(problem, roads, neighbors, spec, trial, cancelled));
       result.put(spec.name(), outline);
     }
     return result;
+  }
+
+  /// Ask at the proposed footprint, since a move may reach a road or meeting outside the original
+  /// neighborhood. Trial peers use the ordinary fit without suggesting further moves.
+  private static void checkTrial(
+      Problem problem,
+      Roads roads,
+      RoadPeers.Neighborhood neighbors,
+      JunctionSpec spec,
+      JunctionOutline trial,
+      BooleanSupplier cancelled) {
+    var cells = new LinkedHashSet<Position>();
+    for (var column : trial.columns()) {
+      cells.add(column.at());
+      cells.addAll(JunctionOutline.sides(column.at()));
+    }
+    boolean target = problem.element().name().equals(spec.name());
+    var nearby = RoadPeers.atClears(problem, roads.target() == null, cells, neighbors);
+    var types = problem.peers(new Name("road_type"));
+    var layout = roads(problem, roads.target(), types, nearby);
+    var active = new ArrayList<>(layout.peers());
+    if (layout.target() != null) {
+      active.add(layout.target());
+    }
+    var outlines = new LinkedHashMap<Name, JunctionOutline>();
+    var moved =
+        new JunctionSpec(spec.name(), trial.center(), spec.roads(), spec.corner(), spec.style());
+    var fitted = JunctionOutline.fit(moved, active, problem.bounds(), cancelled);
+    outlines.put(spec.name(), fitted);
+    for (var peer : nearby.junctions()) {
+      if (!peer.name().equals(spec.name()) && !JunctionSpec.removed(peer)) {
+        var other =
+            JunctionSpec.read(
+                peer,
+                problem.peers(JUNCTION_TYPE),
+                problem.bounds(),
+                () -> problem.element().setting(new Name("drive_on")).choiceOrDefault());
+        outlines.put(other.name(), JunctionOutline.fit(other, active, problem.bounds(), cancelled));
+      }
+    }
+    int clearance = Math.toIntExact(RoadCheck.clearance(problem));
+    JunctionOutline.validate(
+        spec.name(),
+        layout.target(),
+        layout.peers(),
+        outlines,
+        nearby.faces(),
+        clearance,
+        cancelled);
+    var limit = new JunctionLimit(spec.name(), fitted.center(), cancelled);
+    if (target) {
+      var placement = JunctionSurface.paint(problem.element(), fitted, types, cancelled);
+      JunctionFit.check(
+          problem,
+          new RoadMeetings(null, layout.peers(), outlines),
+          placement,
+          clearance,
+          cancelled);
+      var type =
+          JunctionSpec.type(problem.element(), problem.peers(JUNCTION_TYPE), problem.bounds());
+      var history =
+          RoadHistory.openJunction(
+              problem, problem.named(type.name()), NaturalGround.vegetation(), fitted);
+      history.peerGround().checkJunction(placement.columns(), limit);
+    } else {
+      RoadGround.checkPeerJunction(problem, fitted, limit);
+    }
   }
 
   /// Read all terminal directions before clipping any road. In particular, a third road crossing
