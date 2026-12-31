@@ -20,8 +20,6 @@ import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
-import urban_infrastructure.Bridge;
-import urban_infrastructure.StructureMembers;
 import urban_infrastructure.authoring.Host;
 import urban_infrastructure.authoring.StructureLine;
 import urban_infrastructure.authoring.StructureType;
@@ -41,6 +39,7 @@ final class BridgeReview {
   private final RoadMeetings meetings;
   private final List<RoadDeck> peers;
   private final RoadGround ground;
+  private final BridgeReferences references;
   private final StringBuilder summary = new StringBuilder();
   private final List<DesignEdit.NewElement> edits = new ArrayList<>();
   private final BitSet offered = new BitSet();
@@ -67,6 +66,7 @@ final class BridgeReview {
     this.meetings = meetings;
     this.peers = meetings.others();
     this.ground = ground;
+    this.references = new BridgeReferences(problem);
   }
 
   /// A refusal to place a bridge leaves the road's own deck available to accept.
@@ -78,7 +78,22 @@ final class BridgeReview {
       RoadGround ground,
       List<Formation.Claim> claims) {
     var review = new BridgeReview(problem, target, meetings, ground);
-    review.inspect(crossings, claims, review::place);
+    var candidates = new ArrayList<BridgeProposal>();
+    var types = new ArrayList<StructureType>();
+    review.inspect(
+        crossings,
+        claims,
+        (candidate, type) -> {
+          if (review.references.readable(candidate, review.summary)) {
+            candidates.add(candidate);
+            types.add(type);
+          }
+        });
+    if (!review.references.needsEdit()) {
+      for (int i = 0; i < candidates.size(); i++) {
+        review.place(candidates.get(i), types.get(i));
+      }
+    }
     return review;
   }
 
@@ -141,6 +156,10 @@ final class BridgeReview {
 
   List<DesignEdit.NewElement> edits() {
     return List.copyOf(edits);
+  }
+
+  Optional<DesignEdit.Members> referenceEdit(boolean available) {
+    return references.edit(available, summary);
   }
 
   /// Only a successful trial reserves a name and extends the road's railing.
@@ -469,10 +488,9 @@ final class BridgeReview {
       RoadDeck peer, BitSet here, BitSet there, int first, int last, Neighborhood neighbors) {
     int order = BridgeOrder.compare(Objects.requireNonNull(deck), here, peer, there);
     var host = problem.peer(new Name("road"), peer.name()).orElseThrow();
-    var link = CarrierLine.link(host, Bridge.KIND, List.of(StructureMembers.REMOVE.name()));
     var covered = new BitSet();
     boolean written = false;
-    for (var row : problem.incoming(link)) {
+    for (var row : references.carriers(host)) {
       if (BridgeCover.removed(row)) {
         continue;
       }

@@ -1045,6 +1045,12 @@ class RoadwaysStudioTest {
   }
 
   @Test
+  void readsVersionSixAdjoiningBridges() throws Exception {
+    var bytes = fixtureDetail("v8/road");
+    assertEquals(List.of(0, 1), RoadDetail.read(ByteBuffer.wrap(bytes), "lane").cornerStations());
+  }
+
+  @Test
   void readsVersionThreeCornerStations() throws Exception {
     var bytes = fixtureDetail("v3/road");
     var data = ByteBuffer.wrap(bytes);

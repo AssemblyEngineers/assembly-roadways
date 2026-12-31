@@ -1,5 +1,6 @@
 package roadways.authoring;
 
+import earthworks.authoring.Refusal;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
@@ -9,14 +10,20 @@ import java.util.OptionalLong;
 import java.util.Set;
 import org.assemblyengine.authoring.api.DesignEdit;
 import org.assemblyengine.authoring.api.Edit;
+import org.assemblyengine.authoring.api.Lowered;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Member;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.Rational;
+import org.assemblyengine.extension.api.SpatialClass;
+import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.Position;
 import urban_infrastructure.Bridge;
+import urban_infrastructure.HostSlots;
+import urban_infrastructure.Solved;
 import urban_infrastructure.StructureMembers;
+import urban_infrastructure.StructureRoles;
 import urban_infrastructure.authoring.Ground;
 import urban_infrastructure.authoring.KeepOut;
 import urban_infrastructure.authoring.StructureEdit;
@@ -78,7 +85,7 @@ record BridgeProposal(
     // The trial must see each dependency. Only the actual crossings go into the edit's crosses.
     var dependencies = new ArrayList<>(below);
     for (var neighbor : beside) {
-      dependencies.add(new Supports.Below(neighbor, Supports.Below.Kind.BESIDE, List.of()));
+      dependencies.add(neighbor(problem, neighbor));
     }
     return TypeSupports.of(bridgeType, request)
         .settle(
@@ -90,6 +97,54 @@ record BridgeProposal(
             bridges,
             Optional.empty(),
             supplies);
+  }
+
+  /// Give Infrastructure exactly the placed blocks it checks against the neighbor's solved file.
+  /// Exclude clears and returned earth. A sweep contributes its lowered cells as well.
+  private Supports.Below neighbor(Problem problem, Name name) {
+    var roles = CarrierLine.roles();
+    try {
+      var bridge = problem.named(name);
+      var bytes = StructureMembers.solvedFile(bridge);
+      // A direct solve can be requested before the bridge has caught up with its host.
+      Solved.read(
+          bytes.duplicate(),
+          StructureRoles.ALL,
+          Bridge.inputs(bridge),
+          StructureMembers.formationFile(bridge));
+      var file =
+          HostSlots.read(
+              bytes,
+              List.of(
+                  roles.body(),
+                  roles.surface(),
+                  roles.edge(),
+                  roles.fixture(),
+                  StructureRoles.GROUND));
+      var cells = new ArrayList<Position>();
+      for (var cell : file.cells()) {
+        var part = cell.part();
+        if (part != null && part.role().spatialClass() != SpatialClass.EARTH) {
+          cells.add(cell.at());
+        }
+      }
+      var sweep = file.line();
+      if (sweep != null) {
+        if (!(problem.lower(List.of(sweep.sweep())) instanceof Lowered lowered)) {
+          throw new LoweringRefusal("Cannot lower the neighboring bridge.");
+        }
+        cells.addAll(lowered.cells().keySet());
+      }
+      return new Supports.Below(name, Supports.Below.Kind.BESIDE, cells);
+    } catch (LoweringRefusal | IllegalStateException | IllegalArgumentException unavailable) {
+      throw new Refusal(
+          "Cannot read solved supports of "
+              + name.text()
+              + ". Solve that bridge first or write the bridge by hand with "
+              + manualDependencies(name)
+              + ".",
+          problem.bounds());
+    }
   }
 
   /// The whole grade of a leg applies wherever the stretch contains two of its stations.
@@ -194,8 +249,7 @@ record BridgeProposal(
   }
 
   /// A peer's name alone gives no evidence of its supports. Leave the bridge to its own solve.
-  private void explainUnknown(
-      StringBuilder summary, String stretch, Supports.Answer.Unknown unknown) {
+  void explainUnknown(StringBuilder summary, String stretch, Supports.Answer.Unknown unknown) {
     summary
         .append(" Cannot check supports for bridge ")
         .append(type.text())

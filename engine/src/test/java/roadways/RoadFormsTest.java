@@ -110,6 +110,36 @@ final class RoadFormsTest {
     assertThrows(LoweringRefusal.class, () -> read(bytes));
   }
 
+  @Test
+  void checksTheCapturedAdjoiningBridgesInOrder() throws IOException, LoweringRefusal {
+    var hex = Files.readString(Path.of("../docs/fixtures/v8/road/detail.hex"));
+    var bytes = ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s+", "")));
+    var detail = read(bytes);
+    var digests = new HashMap<String, ByteBuffer>();
+    digests.put("bridges", bytes.slice(243, 64));
+    int offset = bytes.limit() - 4 - detail.proposalBytes();
+    for (var key : List.of("bridge_type", "bridge_kit", "tunnel_type", "tunnel_kit")) {
+      digests.put(key, bytes.slice(offset, 32));
+      offset += 32;
+    }
+    detail.requireCurrent(road(detail, digests));
+    for (int size : List.of(0, 32, 64)) {
+      var changed = new HashMap<>(digests);
+      var replacement = ByteBuffer.allocate(size).put(bytes.slice(243, size)).flip();
+      if (size == 64) {
+        replacement.put(32, (byte) 0);
+      }
+      changed.put("bridges", replacement);
+      var refusal =
+          assertThrows(LoweringRefusal.class, () -> detail.requireCurrent(road(detail, changed)));
+      assertEquals("stale_solution", refusal.getMessage());
+    }
+    for (int count : List.of(-1, 0, Integer.MAX_VALUE)) {
+      bytes.putInt(239, count);
+      assertThrows(LoweringRefusal.class, () -> read(bytes));
+    }
+  }
+
   /// Each selected type and kit must match the digest used by the solver.
   private static void checkInputs(ByteBuffer bytes, List<String> names) throws LoweringRefusal {
     var detail = read(bytes);
@@ -145,10 +175,12 @@ final class RoadFormsTest {
                 switch (method.getName()) {
                   case "name" -> detail.name();
                   case "has" -> digests.containsKey(((Name) args[0]).text());
+                  case "count" -> digests.get("bridges").remaining() / 32;
                   case "digest" -> ByteBuffer.wrap(detail.roadDigest());
                   case "digestOf" ->
                       switch (((Name) args[0]).text()) {
                         case "type" -> ByteBuffer.wrap(detail.typeDigest());
+                        case "bridges" -> digests.get("bridges").slice((int) args[1] * 32, 32);
                         case "bridge_type", "tunnel_type" -> digests.get(((Name) args[0]).text());
                         default -> throw new AssertionError(args[0]);
                       };

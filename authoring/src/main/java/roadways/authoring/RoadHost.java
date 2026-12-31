@@ -12,6 +12,7 @@ import org.assemblyengine.authoring.api.Lowered;
 import org.assemblyengine.authoring.api.Lowering;
 import org.assemblyengine.authoring.api.LoweringRefused;
 import org.assemblyengine.authoring.api.Problem;
+import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.Anchor;
 import org.assemblyengine.extension.api.lowering.Form;
@@ -120,7 +121,10 @@ final class RoadHost {
 
   /// Read the published file as a fixture would and compare its full projection.
   ByteBuffer encode(
-      ByteBuffer formation, Map<Position, Write> writes, Map<Name, List<SolvedSlotPoint>> slots)
+      Element road,
+      ByteBuffer formation,
+      Map<Position, Write> writes,
+      Map<Name, List<SolvedSlotPoint>> slots)
       throws LoweringRefusal {
     var cells = new ArrayList<SolvedCell>();
     var clears = new ArrayList<Position>();
@@ -144,8 +148,7 @@ final class RoadHost {
     }
 
     var line = line(slots);
-    ByteBuffer bytes =
-        SolvedWriter.write(1, RoadForms.inputs(problem.element()), formation, line, cells);
+    ByteBuffer bytes = SolvedWriter.write(1, RoadForms.inputs(road), formation, line, cells);
     verifyProjection(bytes, line, writes, clears);
     return bytes;
   }

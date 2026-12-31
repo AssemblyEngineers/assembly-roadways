@@ -42,8 +42,11 @@ final class Road implements Lowerer {
             new Group(SOLUTION, "Solution"));
     List<Read> reads =
         List.of(
-            new Read.OfDigest(TYPE), new Read.OfDigest(BRIDGE_TYPE),
-            new Read.OfDigest(TUNNEL_TYPE), new Read.OfDigest(FOLLOWS, RoadDetail.SOLVED));
+            new Read.OfDigest(TYPE),
+            new Read.OfDigest(BRIDGE_TYPE),
+            new Read.OfDigest(RoadDetail.BRIDGES),
+            new Read.OfDigest(TUNNEL_TYPE),
+            new Read.OfDigest(FOLLOWS, RoadDetail.SOLVED));
     return new ElementKind(
         new Name("road"),
         Declarations.members(members),
@@ -109,6 +112,7 @@ final class Road implements Lowerer {
                     .build()),
         proposal(BRIDGE_TYPE, "Bridge type", "Type to propose over low ground or water."),
         structureKit(RoadDetail.BRIDGE_KIT, "Bridge kit", "Blocks for proposed bridge supports."),
+        adjoiningBridges(),
         proposal(TUNNEL_TYPE, "Tunnel type", "Type and method to propose through high ground."),
         structureKit(RoadDetail.TUNNEL_KIT, "Tunnel kit", "Blocks for the proposed tunnel."),
         Member.optional(FOLLOWS, Member.Type.ELEMENT)
@@ -130,6 +134,17 @@ final class Road implements Lowerer {
             "solved", "Host solution", "The host line, slots and cells for Urban Infrastructure."),
         solution("formation", "Formation", "The standing deck for Earthworks."),
         solution("detail", "Road solution", "The road's decisions and ground record binding."));
+  }
+
+  private static Declaration adjoiningBridges() {
+    return Member.optional(Member.elements(RoadDetail.BRIDGES))
+        .withPresentation(
+            Declarations.facts(
+                    STRUCTURES,
+                    "Adjoining bridges",
+                    "Read the solved supports of these bridges before proposing a span.")
+                .singular("Bridge")
+                .build());
   }
 
   /// Each proposed carrier uses its own kit or the installed Infrastructure default.

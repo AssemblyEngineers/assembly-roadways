@@ -510,6 +510,11 @@ A station between two stretches keeps its pin if it stands.
 
 For low ground or water, set the road's bridge type to review a proposed bridge
 with the deck. See [bridge proposals](docs/types.md#structures-following-and-removal).
+When a ramp needs the supports of a freeway bridge, the first review can offer
+`bridges = [freeway_bridge_0]` on the ramp. Accept that road edit, solve the
+freeway bridge and solve the ramp again. The ramp checks the solved supports
+before offering its own bridge with `beside = [freeway_bridge_0]`.
+
 Set `tunnel_type` to review a tunnel where the ground exceeds `max_cut`.
 Write a bridge or tunnel by hand to choose its own span. For example, a
 bridge below a road named `river_road` can use this design.

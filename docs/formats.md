@@ -8,7 +8,7 @@ protections, queries and declared reads separately.
 
 | Location | Format | Reader |
 | --- | --- | --- |
-| `detail` | AERD 1 to 5 | Roadways lowerer, solver and Studio |
+| `detail` | AERD 1 to 6 | Roadways lowerer, solver and Studio |
 | Road's `solved` | AEUI 5 | Urban Infrastructure's `HostSlots` and Roadways |
 | Junction's `solved` | [AERJ 1 to 3](#junction-solution-aerj-1-to-3) | Roadways lowerer and solver |
 | `formation` | AEFM 1, 2, 3 or 4 | Earthworks |
@@ -46,12 +46,13 @@ counts against the remaining bytes and field limits before allocating. Refuse un
 duplicate keys, out-of-order entries, invalid references, arithmetic overflow and trailing
 bytes. The writer reads back its answer before proposing it.
 
-## Road detail, AERD 1 to 5
+## Road detail, AERD 1 to 6
 
 Read the fields below in order. The first four bytes are ASCII `AERD`, followed by version
-byte 1 to 5 and solver revision integer 1 through 15. New solves write revision 15.
-Use version 5 for a road naming `tunnel_type`. Otherwise use version 4 for a road
-naming `bridge_type` and version 3 for the remaining roads.
+byte 1 to 6 and solver revision integer 1 through 15. New solves write revision 15.
+Use version 6 for a road with a nonempty captured `bridges` list. Otherwise use
+version 5 for a road naming `tunnel_type`, version 4 for a road naming
+`bridge_type` and version 3 for the remaining roads.
 Version 2 adds the corner station list and its checksum coverage. Revision 2 settles
 meetings. Revision 3 requires room above the walks of roads with no drive strip.
 Revision 4 preserves the first keeper when roads exchange blocks.
@@ -80,6 +81,16 @@ write the bridge pair if the flag is set. Then write the digest of the named tun
 type and the digest of `tunnel_kit`, including the installed default when omitted.
 Compare both pairs and the presence of the types with the current road before planning.
 See the [version 5 fixture](fixtures/v7/road/README.md).
+
+Version 6 requires revision 15. Immediately after the formation digest write the
+bridge and tunnel type flags in that order, then a positive count and one digest
+per captured `bridges` entry in written order. Use `Element.digestOf(bridges, index)`,
+including the solved files. After the connected walk indices write each flagged
+type and kit pair, bridge first. A change to the count or any digest makes the
+answer stale. An edit to `bridges` binds the edited road digest but records only
+the original bridge inputs. The accepted road is pending once so a fresh solve
+can read the new supports. See the [version 6 fixture](fixtures/v8/road/README.md). The [viaduct tests](../tests/roads.py) check both
+passes and the plan after a second solve with the bridges in place.
 Versions 1 and 2 retain revisions 1 through 10.
 Read earlier revisions for history and drawings. A plan requires revision 15 and
 treats older revisions as stale. Advance the revision when a solver changes its answer
@@ -94,16 +105,17 @@ for identical inputs. A different wire layout needs a new format version and a f
 | Settings | Digest of the setting bytes below, then those bytes |
 | Follows | Flag, then `Element.digestOf(follows)` when present, including the plan files |
 | Host and formation | `solved` digest followed by `formation` digest |
-| Bridge flag | Version 5 only. Flag for the bridge pair |
+| Bridge flag | Versions 5 and 6. Flag for the bridge pair |
+| Tunnel flag and adjoining bridges | Version 6 only. Flag for the tunnel pair, then a list of named bridge digests |
 | Stations | List of station records |
-| Corner stations | Versions 2 through 5. List of station indices, one integer per written corner |
+| Corner stations | Versions 2 through 6. List of station indices, one integer per written corner |
 | Steps | List of step records |
 | Columns | List of column records |
 | Cells | List of cell records |
 | Claims | List of claim records |
 | Slots | List of slot records |
-| Connected walks | Versions 3 through 5. List of winning sidewalk column indices |
-| Carrier inputs | Version 4 bridge pair or version 5 optional bridge pair and tunnel pair |
+| Connected walks | Versions 3 through 6. List of winning sidewalk column indices |
+| Carrier inputs | Version 4 bridge pair or version 5 optional bridge pair and tunnel pair or version 6 flagged pairs |
 | End | CRC-32 |
 
 The settings bytes are 24 bytes in order. Use a four-byte integer, 0 for right-hand

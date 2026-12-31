@@ -42,7 +42,11 @@ public final class Engine implements Component {
         height,
         List.of(new Name("width"), radius),
         List.of(radius),
-        List.of(new Name("type"), new Name("bridge_type"), new Name("tunnel_type")));
+        List.of(
+            new Name("type"),
+            new Name("bridge_type"),
+            RoadDetail.BRIDGES,
+            new Name("tunnel_type")));
   }
 
   /// The site's traffic side and the limits for standing on fill or in a cut.

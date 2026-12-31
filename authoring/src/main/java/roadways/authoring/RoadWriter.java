@@ -101,8 +101,12 @@ final class RoadWriter {
       Element road, boolean removed, ByteBuffer settings, ByteBuffer solved, ByteBuffer formation)
       throws IOException {
     out.writeInt(0x41455244);
+    int bridges = road.has(RoadDetail.BRIDGES) ? road.count(RoadDetail.BRIDGES) : 0;
     int version = road.has(RoadDetail.BRIDGE_TYPE) ? 4 : 3;
-    out.writeByte(road.has(RoadDetail.TUNNEL_TYPE) ? 5 : version);
+    if (road.has(RoadDetail.TUNNEL_TYPE)) {
+      version = 5;
+    }
+    out.writeByte(bridges > 0 ? 6 : version);
     out.writeInt(RoadDetail.REVISION);
     token("road");
     token(road.name().text());
@@ -120,8 +124,15 @@ final class RoadWriter {
     }
     out.write(RoadFiles.digest(solved));
     out.write(RoadFiles.digest(formation));
-    if (road.has(RoadDetail.TUNNEL_TYPE)) {
+    if (version == 5 || bridges > 0) {
       out.writeBoolean(road.has(RoadDetail.BRIDGE_TYPE));
+    }
+    if (bridges > 0) {
+      out.writeBoolean(road.has(RoadDetail.TUNNEL_TYPE));
+      out.writeInt(bridges);
+      for (int i = 0; i < bridges; i++) {
+        digest(road.digestOf(RoadDetail.BRIDGES, i));
+      }
     }
   }
 

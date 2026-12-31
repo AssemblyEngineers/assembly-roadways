@@ -9,8 +9,9 @@ import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
+import urban_infrastructure.Solved;
 
-/// The checked AERD 1 through 5 payload, shared by the lowerer and authoring worker.
+/// The checked AERD 1 through 6 payload, shared by the lowerer and authoring worker.
 public final class RoadDetail {
   /// The current solver revision. Earlier details remain readable for ground history.
   public static final int REVISION = 15;
@@ -23,6 +24,7 @@ public final class RoadDetail {
   private static final Name TYPE = new Name("type");
   private static final Name KIT = new Name("kit");
   public static final Name BRIDGE_TYPE = new Name("bridge_type");
+  public static final Name BRIDGES = new Name("bridges");
   public static final Name BRIDGE_KIT = new Name("bridge_kit");
   public static final Name TUNNEL_TYPE = new Name("tunnel_type");
   public static final Name TUNNEL_KIT = new Name("tunnel_kit");
@@ -272,6 +274,8 @@ public final class RoadDetail {
   private final byte[] solvedDigest;
   private final byte[] formationDigest;
   private final boolean hasBridge;
+  private final boolean hasTunnel;
+  private final List<byte[]> adjoining = new ArrayList<byte[]>();
   private byte @Nullable [] tunnelTypeDigest;
   private byte @Nullable [] tunnelKitDigest;
   private byte @Nullable [] bridgeTypeDigest;
@@ -293,7 +297,7 @@ public final class RoadDetail {
     if (wire.word() != 0x41455244) {
       throw RoadWire.broken("AERD magic");
     }
-    version = wire.choice(5);
+    version = wire.choice(6);
     if (version == 0) {
       throw RoadWire.broken("AERD version");
     }
@@ -319,7 +323,21 @@ public final class RoadDetail {
     followsDigest = wire.choice(1) == 0 ? null : wire.digest();
     solvedDigest = wire.digest();
     formationDigest = wire.digest();
-    hasBridge = version == 4 || version == 5 && wire.choice(1) == 1;
+    hasBridge = version == 4 || version >= 5 && wire.choice(1) == 1;
+    hasTunnel = version == 5 || version == 6 && wire.choice(1) == 1;
+    if (version == 6) {
+      readAdjoining(wire);
+    }
+  }
+
+  private void readAdjoining(RoadWire wire) throws LoweringRefusal {
+    int count = wire.count(32, Solved.MAX_BYTES / 32);
+    if (count == 0) {
+      throw RoadWire.broken("adjoining bridge count");
+    }
+    for (int i = 0; i < count; i++) {
+      adjoining.add(wire.digest());
+    }
   }
 
   /// Each version starts at the revision that first wrote its fields.
@@ -328,7 +346,8 @@ public final class RoadDetail {
         || revision > REVISION
         || (version >= 3) != (revision >= 11)
         || version == 4 && revision < 13
-        || version == 5 && revision < 14) {
+        || version == 5 && revision < 14
+        || version == 6 && revision < 15) {
       throw RoadWire.broken("solver revision");
     }
   }
@@ -342,7 +361,7 @@ public final class RoadDetail {
       detail.bridgeTypeDigest = wire.digest();
       detail.bridgeKitDigest = wire.digest();
     }
-    if (detail.version == 5) {
+    if (detail.hasTunnel) {
       detail.tunnelTypeDigest = wire.digest();
       detail.tunnelKitDigest = wire.digest();
     }
@@ -352,7 +371,7 @@ public final class RoadDetail {
 
   /// Number of proposal input bytes after the connected walks.
   public int proposalBytes() {
-    return (hasBridge ? 64 : 0) + (version == 5 ? 64 : 0);
+    return (hasBridge ? 64 : 0) + (hasTunnel ? 64 : 0);
   }
 
   /// Revision 10 introduced a distinct holding code for cleared cells.
@@ -382,8 +401,22 @@ public final class RoadDetail {
     }
     requireCarrier(road, BRIDGE_TYPE, bridgeTypeDigest, BRIDGE_KIT, bridgeKitDigest);
     requireCarrier(road, TUNNEL_TYPE, tunnelTypeDigest, TUNNEL_KIT, tunnelKitDigest);
+    requireAdjoining(road);
     requireCornerCount(road);
     requireSettings(road);
+  }
+
+  /// A member edit can name a bridge after this capture. Its first solve must read the new list.
+  private void requireAdjoining(Element road) throws LoweringRefusal {
+    int count = road.has(BRIDGES) ? road.count(BRIDGES) : 0;
+    if (count != adjoining.size()) {
+      throw new LoweringRefusal("stale_solution");
+    }
+    for (int i = 0; i < count; i++) {
+      if (!same(adjoining.get(i), road.digestOf(BRIDGES, i))) {
+        throw new LoweringRefusal("stale_solution");
+      }
+    }
   }
 
   private void requireSettings(Element road) throws LoweringRefusal {

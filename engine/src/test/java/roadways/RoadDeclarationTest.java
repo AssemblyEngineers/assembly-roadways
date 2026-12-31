@@ -54,7 +54,8 @@ class RoadDeclarationTest {
     assertTrue(place.up() >= Solved.MAX_HEIGHT - Solved.MIN_HEIGHT + 64);
     assertTrue(place.down() >= Solved.MAX_HEIGHT - Solved.MIN_HEIGHT);
     assertEquals(
-        List.of(new Name("type"), new Name("bridge_type"), new Name("tunnel_type")),
+        List.of(
+            new Name("type"), new Name("bridge_type"), RoadDetail.BRIDGES, new Name("tunnel_type")),
         place.coveredReferences());
   }
 
@@ -76,6 +77,7 @@ class RoadDeclarationTest {
             "structures",
             "bridge_type",
             "bridge_kit",
+            "bridges",
             "tunnel_type",
             "tunnel_kit",
             "follows",
@@ -92,9 +94,13 @@ class RoadDeclarationTest {
         List.of(
             new Read.OfDigest(new Name("type")),
             new Read.OfDigest(new Name("bridge_type")),
+            new Read.OfDigest(new Name("bridges")),
             new Read.OfDigest(new Name("tunnel_type")),
             new Read.OfDigest(new Name("follows"), RoadDetail.SOLVED)),
         road.reads());
+    assertEquals(
+        Member.optional(Member.elements(new Name("bridges"))),
+        member(road.presentation(), "bridges").member());
     for (String name : List.of("bridge_type", "tunnel_type", "follows")) {
       var reference = member(road.presentation(), name);
       assertEquals(Member.optional(new Name(name), Member.Type.ELEMENT), reference.member());

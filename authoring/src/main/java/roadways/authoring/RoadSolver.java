@@ -195,7 +195,9 @@ final class RoadSolver implements Solver {
         TunnelReview.read(captured, road, deck, placement, crossings, ground, history, clearance);
     // The seam check needs the lowered deck. If it reserves a place, rebuild the host and its
     // digest together before publishing the connected sidewalk indices.
-    if (RoadSlots.reserveWalks(slots, check.connectedWalks())) {
+    var memberEdit = bridges.referenceEdit(following.edits().isEmpty());
+    road = withReferenceDigest(captured, road, memberEdit);
+    if (RoadSlots.reserveWalks(slots, check.connectedWalks()) || memberEdit.isPresent()) {
       saved = encode(road, deck, settings, host, formation, ground, writes, claims, slots);
       checkedForms(problem, road, saved.accepted(), saved.solved(), formation, saved.verified());
     }
@@ -215,10 +217,23 @@ final class RoadSolver implements Solver {
         summary,
         List.of(),
         stores,
-        edits(captured, following.edits(), bridges, tunnels),
+        edits(captured, following.edits(), memberEdit, bridges, tunnels),
         List.of(
             new SolvedMember(RoadDetail.SOLVED, saved.solved()),
             new SolvedMember(RoadDetail.FORMATION, formation)));
+  }
+
+  /// Bind the edited digest to both saved files. All reference reads still use the capture.
+  private static Element withReferenceDigest(
+      Problem captured, Element road, Optional<DesignEdit.Members> memberEdit) {
+    if (memberEdit.isEmpty()) {
+      return road;
+    }
+    var digest = captured.digestWith(memberEdit.orElseThrow().edits());
+    return CapturedView.forward(
+        Element.class,
+        road,
+        (method, args) -> method.equals("digest") ? digest.asReadOnlyBuffer() : null);
   }
 
   /// The detail and host must agree on the exact ordered strip places and the guarded deck.
@@ -236,7 +251,7 @@ final class RoadSolver implements Solver {
       List<Formation.Claim> claims,
       Map<Name, List<SolvedSlotPoint>> slots)
       throws LoweringRefusal {
-    var solved = host.encode(formation, writes, slots);
+    var solved = host.encode(road, formation, writes, slots);
     var detail =
         RoadWriter.write(
             road, deck, settings.bytes(), solved, formation, ground, writes, claims, slots);
@@ -285,10 +300,15 @@ final class RoadSolver implements Solver {
   /// Both trials can ask about both kinds. Predict the full set of matches once for each
   /// Infrastructure question and each more detailed Roadways question.
   private static List<DesignEdit> edits(
-      Problem problem, List<DesignEdit> following, BridgeReview bridges, TunnelReview tunnels) {
+      Problem problem,
+      List<DesignEdit> following,
+      Optional<DesignEdit.Members> memberEdit,
+      BridgeReview bridges,
+      TunnelReview tunnels) {
     var additions = new ArrayList<>(bridges.edits());
     additions.addAll(tunnels.edits());
     var all = new ArrayList<>(following);
+    memberEdit.ifPresent(all::add);
     all.addAll(additions);
     if (!additions.isEmpty()) {
       var subject = problem.element();

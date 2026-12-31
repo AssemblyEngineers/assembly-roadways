@@ -77,6 +77,7 @@ member and the offending corner, run, strip, marking or cell where applicable.
 | `max_grade` | Maximum grade | Limits | Number | Blocks per station | Type's value | At least 0. Replaces the type's limit for this road. |
 | `structures` | Structure proposals | Structures | Choice | - | `auto` | `auto` proposes missing structures. `none` leaves all proposals to the builder. |
 | `bridge_type` | Bridge type | Structures | Element | - | Absent | One `bridge_type` for a proposed bridge. Required to propose one. |
+| `bridges` | Adjoining bridges | Structures | Elements | - | Absent | Bridges whose solved supports this road reads before proposing a span. |
 | `bridge_kit` | Bridge kit | Structures | Kit | - | `urban_infrastructure:kits/plain_stone.aekit` | Support blocks for the proposed bridge. |
 | `tunnel_type` | Tunnel type | Structures | Element | - | Absent | One `tunnel_type` for a proposed tunnel. Required to propose one. Its method controls how the tunnel is built. |
 | `tunnel_kit` | Tunnel kit | Structures | Kit | - | `urban_infrastructure:kits/plain_stone.aekit` | Lining and portal blocks for the proposed tunnel. |
@@ -193,11 +194,21 @@ again. This check also runs without `bridge_type`. If a bridge stops a stale rev
 solve the plan first and preview the road on its own to see the advice.
 
 The support check uses the lower roads' written decks. The bridge solve checks their
-finished blocks. If another structure's supports are unknown, write the bridge by hand
-using the listed dependencies. For adjoining bridges, solve the higher ranked road
-first. If the support check can place the later bridge, it names the earlier bridge
-in `beside`. Otherwise use the suggested list when writing it by hand. At equal ranks the
-continuing road takes precedence over a departing ramp. Check ambiguous ties by hand.
+finished blocks. For adjoining bridges, solve the higher ranked road first. At equal
+ranks the continuing road takes precedence over a departing ramp. Check ambiguous
+ties by hand.
+
+A ramp can see the freeway bridge's design before it can read its supports. The
+first review can offer a change to the ramp alone, such as `bridges = [freeway_bridge_0]`.
+Accept it, solve the named bridge and solve the ramp again. The ramp now checks
+the finished supports before proposing a span with `beside = [freeway_bridge_0]`.
+The list on the road adds a solve prerequisite. Keep only bridges you want to read.
+Remove a reference yourself before deleting its bridge.
+
+If the earlier bridge depends on the ramp, including through another bridge, the
+road leaves the reference out. You can also decline the edit and write the bridge
+by hand using the listed `crosses` and `beside` members. Solve the handwritten
+bridge after its road and the bridges it names.
 The road includes railings on the proposed banks in the same review as the deck.
 Deleting a bridge makes its stretch available for another proposal on the next solve.
 

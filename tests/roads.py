@@ -58,7 +58,8 @@ def read_columns(stream, allow_removed=False, revision=REVISION):
     header = stream.read(5)
     if (header != b"AERD" + bytes([version])
             and not (header == b"AERD\x04" and revision >= 13)
-            and not (header == b"AERD\x05" and revision >= 14)) or word() != revision or token() != "road":
+            and not (header == b"AERD\x05" and revision >= 14)
+            and not (header == b"AERD\x06" and revision >= 15)) or word() != revision or token() != "road":
         raise AssertionError("Expected a meeting detail")
     name = token()
     removed = stream.read(1)
@@ -70,6 +71,9 @@ def read_columns(stream, allow_removed=False, revision=REVISION):
     stream.read(2 * 32)
     if header == b"AERD\x05":
         stream.read(1)
+    if header == b"AERD\x06":
+        stream.read(2)
+        stream.read(32 * word())
     for _ in range(word()):
         stream.read(17)
         if stream.read(1) == b"\x01":
@@ -2257,12 +2261,16 @@ road_type overlay {
         self.freeway_ramp_viaduct("bridge_type = std_piers", below_end=below_end)
         first = self.accept_bridge(self.bridge_offer("freeway"), "freeway")
         self.assertIn("crosses = [below]", first)
-        summary = self.solve("ramp")
+        offer = self.bridge_offer("ramp")
+        summary = offer["report"]["summary"]
+        self.assertIn("Proposes road member bridges = [freeway_bridge_0] on ramp", summary)
         self.assertIn("Cannot check supports for bridge std_piers at stations 0 to 88", summary)
         self.assertIn("freeway_bridge_0 is not named by this road", summary)
         self.assertIn(f"bridge by hand with {members} and solve the bridge", summary)
         self.assertNotIn("Proposes bridge", summary)
 
+        # Decline the reference edit and take the handwritten path instead.
+        self.assertNotIn("bridges =", (self.site / "ramp.ae").read_text())
         bridge = self.site / "span.ae"
         written = ("bridge ramp_arch { carries = ramp type = std_piers "
                    f"from = 0 to = 88 {members} }}\n")
@@ -2276,6 +2284,171 @@ road_type overlay {
             self.assertTrue(any(cell["owner"]["element"] == name for cell in cells))
         self.assertEqual(bridge.read_text(), written)
         self.assertEqual((self.site / "freeway.ae").read_text(), first)
+
+    def test_ramp_reads_the_solved_freeway_bridge_before_offering_its_span(self):
+        for order in permutations(("freeway", "ramp")):
+            with self.subTest(order=order):
+                self.setUp()
+                self.freeway_ramp_viaduct("bridge_type = std_piers", below_end=78)
+                self.solve("below")
+                if order[0] == "ramp":
+                    self.assertIn("Write the adjoining bridge on freeway first", self.solve("ramp"))
+                main = self.accept_bridge(self.bridge_offer("freeway"), "freeway")
+                ramp = self.site / "ramp.ae"
+                before = ramp.read_text()
+                offer = self.bridge_offer("ramp")
+                message = offer["report"]["summary"]
+                self.assertIn("Proposes road member bridges = [freeway_bridge_0] on ramp", message)
+                self.assertNotIn("Proposes bridge ramp_bridge", message)
+                self.assertEqual(ramp.read_text(), before)
+                first = self.accept_bridge(offer, "ramp")
+                self.assertIn("bridges = [freeway_bridge_0]", first)
+                self.assertIn("radius = [16]", first)
+                self.assertNotIn("bridge ramp_bridge", first)
+                self.assertEqual((self.site / "freeway.ae").read_text(), main)
+                self.assertEqual(run(self.ae, self.site, "plan", *self.inputs, expect=1)[-1]["reason"],
+                                 "needs_solve")
+                pending = ("below", "freeway", "freeway_bridge_0", "ramp", "ramp_bridge_0")
+                second = self.stale(list(pending[:-1]), pending)
+                self.assertIn("Proposes bridge ramp_bridge_0", second["ramp"])
+                self.assertIn("crosses = [below]", ramp.read_text())
+                self.assertIn("beside = [freeway_bridge_0]", ramp.read_text())
+                self.stale(list(pending))
+                self.stale([])
+                self.assertEqual((self.site / "freeway.ae").read_text(), main)
+                cells = planned_cells(self.plan())
+                for name in ("freeway_bridge_0", "ramp_bridge_0"):
+                    self.assertTrue(any(cell["owner"]["element"] == name for cell in cells))
+
+    def test_ramp_rejects_a_changed_reference_offer_and_rechecks_the_neighbor(self):
+        self.freeway_ramp_viaduct("bridge_type = std_piers")
+        main = self.site / "main.ae"
+        original = "bridge arch { carries = freeway type = std_piers crosses = [below] }\n"
+        main.write_text(original)
+        offer = self.bridge_offer("ramp")
+        self.assertIn("Proposes road member bridges = [arch]", offer["report"]["summary"])
+        for changed in (original.replace("arch", "other"), original.replace("type =", "from = 50 type ="),
+                        original.replace("crosses = [below]", "crosses = [ramp]")):
+            main.write_text(changed)
+            with self.assertRaises(ReviewRefused):
+                checked_review(self.ae, self.site, self.inputs, [offer])
+        main.write_text(original.replace("arch", "other"))
+        first = self.accept_bridge(self.bridge_offer("ramp"), "ramp")
+        self.assertIn("bridges = [other]", first)
+        self.assertNotIn("bridges = [arch]", first)
+        ramp = self.site / "ramp.ae"
+        ramp.write_text(first.replace("bridges = [other]", ""))
+        self.assertIn("Proposes road member bridges = [other]", self.bridge_offer("ramp")["report"]["summary"])
+        self.assertNotIn("bridges =", ramp.read_text())
+
+    def test_ramp_withholds_the_span_until_a_handwritten_neighbor_is_current(self):
+        self.freeway_ramp_viaduct("bridge_type = std_piers")
+        main = self.site / "main.ae"
+        original = "bridge arch { carries = freeway type = std_piers crosses = [below] }\n"
+        main.write_text(original)
+        self.accept_bridge(self.bridge_offer("ramp"), "ramp")
+        message = self.solve("ramp")
+        self.assertIn("Cannot read solved supports of arch", message)
+        self.assertIn("bridge by hand with beside = [arch]", message)
+        self.assertNotIn("Proposes bridge", message)
+        self.assertEqual(main.read_text(), original)
+        self.assertNotIn("bridge ramp_bridge", (self.site / "ramp.ae").read_text())
+
+    def test_ramp_does_not_add_its_own_written_carrier_to_bridges(self):
+        self.freeway_ramp_viaduct("bridge_type = std_piers")
+        spans = self.site / "spans.ae"
+        spans.write_text("bridge arch { carries = freeway type = std_piers }\n"
+                         "bridge existing { carries = ramp type = std_piers from = 70 to = 88 }\n")
+        offer = self.bridge_offer("ramp")
+        self.assertIn("Proposes road member bridges = [arch]", offer["report"]["summary"])
+        self.assertIn("bridges = [arch]", self.accept_bridge(offer, "ramp"))
+        self.assertNotIn("existing", (self.site / "ramp.ae").read_text())
+
+    def test_ramp_does_not_reference_a_bridge_that_depends_on_it(self):
+        self.freeway_ramp_viaduct("bridge_type = std_piers")
+        spans = self.site / "spans.ae"
+        for member in ("crosses = [ramp]", "beside = [other]"):
+            with self.subTest(member=member):
+                written = (f"bridge arch {{ carries = freeway type = std_piers {member} }}\n"
+                           "bridge other { carries = below type = std_piers crosses = [ramp] }\n")
+                spans.write_text(written)
+                message = self.solve("ramp")
+                self.assertIn("Cannot safely add arch to bridges", message)
+                self.assertIn("bridge by hand with beside = [arch]", message)
+                self.assertNotIn("Proposes bridge", message)
+                self.assertEqual(spans.read_text(), written)
+                self.assertNotIn("bridges =", (self.site / "ramp.ae").read_text())
+
+    def test_ramp_preserves_explicit_bridge_choices_and_ignores_its_own_carrier(self):
+        self.freeway_ramp_viaduct("bridge_type = std_piers")
+        spans = self.site / "spans.ae"
+        self.road([[12, 80, 84], [84, 80, 84]], name="remote")
+        spans.write_text("bridge arch { carries = freeway type = std_piers crosses = [below] }\n"
+                         "bridge extra { carries = remote type = std_piers }\n")
+        ramp = self.site / "ramp.ae"
+        before = ramp.read_text()
+        ramp.write_text(before.replace("bridge_type =", "structures = none bridge_type ="))
+        self.assertNotIn("Proposes road member bridges", self.solve("ramp"))
+        ramp.write_text(before.replace("bridge_type =", "bridges = [extra] bridge_type ="))
+        pending = ("arch", "below", "extra", "freeway", "ramp", "remote")
+        self.stale(["below", "freeway", "arch", "remote", "extra", "ramp"], pending)
+        self.assertIn("bridges = [extra, arch]", ramp.read_text())
+        self.assertNotIn("bridge ramp_bridge", ramp.read_text())
+        self.assertNotIn("bridges =", (self.site / "freeway.ae").read_text())
+
+    def test_ramp_inside_a_freeway_bend(self):
+        self.road([[8, 80, 20], [80, 80, 20], [80, 80, 88]], 13, "std_freeway",
+                  radius=[48], name="freeway", extra="bridge_type = std_piers")
+        self.road([[10, 80, 26], [33, 80, 26], [57, 80, 52]], 7, "std_ramp",
+                  radius=[16], name="ramp", extra="bridge_type = std_piers")
+        self.stale(["freeway", "ramp"], ("freeway", "freeway_bridge_0", "ramp"))
+        pending = ("freeway", "freeway_bridge_0", "ramp", "ramp_bridge_0")
+        self.stale(list(pending[:-1]), pending)
+        self.stale(list(pending))
+        self.stale([])
+        self.assertIn("beside = [freeway_bridge_0]", (self.site / "ramp.ae").read_text())
+        self.check_built_viaduct(["freeway", "ramp"])
+
+    def test_two_close_ramps_on_a_viaduct(self):
+        self.road([[12, 80, 40], [84, 80, 40]], 13, "std_freeway",
+                  name="freeway", extra="bridge_type = std_piers")
+        self.road([[12, 80, 46], [32, 80, 46], [76, 80, 70]], 7, "std_ramp",
+                  radius=[16], name="ramp", extra="bridge_type = std_piers")
+        self.road([[12, 80, 51], [32, 80, 51], [70, 80, 82]], 7, "std_ramp",
+                  radius=[16], name="outer", extra="bridge_type = std_piers")
+        self.stale(["freeway", "outer", "ramp"], ("freeway", "freeway_bridge_0", "outer", "ramp"))
+        pending = ("freeway", "freeway_bridge_0", "outer", "ramp", "ramp_bridge_0")
+        self.stale(list(pending[:-1]), pending)
+        self.stale(list(pending), pending)
+        ramp = (self.site / "ramp.ae").read_text()
+        self.assertIn("beside = [freeway_bridge_0]", ramp)
+        outer = (self.site / "outer.ae").read_text()
+        self.assertIn("bridges = [ramp_bridge_0]", outer)
+        pending = ("outer", "outer_bridge_0", "ramp", "ramp_bridge_0")
+        self.stale(["freeway", "freeway_bridge_0", "ramp", "ramp_bridge_0", "outer"], pending)
+        self.stale(["ramp", "ramp_bridge_0", "outer", "outer_bridge_0"])
+        self.stale([])
+        self.assertIn("beside = [ramp_bridge_0]", (self.site / "outer.ae").read_text())
+        self.check_built_viaduct(["freeway", "ramp", "outer"])
+
+    def check_built_viaduct(self, roads):
+        """Each deck and support has one writer. Verify the captured bridge set a second time."""
+        names = [name for road in roads for name in (road, road + "_bridge_0")]
+        designs = {name: (self.site / (name + ".ae")).read_text() for name in roads}
+        plan = self.plan()
+        cells = [cell for cell in planned_cells(plan) if cell["kind"] != "confirm"]
+        owners = {tuple(cell["at"]): cell["owner"]["element"] for cell in cells}
+        self.assertEqual(len(cells), len(owners))
+        self.assertEqual(set(owners.values()), set(names))
+        for road in roads:
+            for (x, z), (_, y, _, winner) in columns(self.payloads(road)[0]):
+                self.assertEqual(owners[x, y, z], winner)
+        self.build(plan)
+        self.stale(names)
+        self.stale([])
+        self.settled(names)
+        for name, design in designs.items():
+            self.assertEqual((self.site / (name + ".ae")).read_text(), design)
 
     def test_viaduct_waits_for_an_adjoining_bank_in_either_direction(self):
         for reverse in (False, True):
@@ -2293,7 +2466,9 @@ road_type overlay {
                 self.assertIn("Write the adjoining bridge on main first", self.solve("lane"))
                 main = self.accept_bridge(self.bridge_offer("main"), "main")
                 self.assertNotIn("beside", main)
-                message = self.solve("lane")
+                offer = self.bridge_offer("lane")
+                message = offer["report"]["summary"]
+                self.assertIn("Proposes road member bridges = [main_bridge_0]", message)
                 self.assertIn("Cannot check supports for bridge std_piers", message)
                 self.assertIn("bridge by hand with beside = [main_bridge_0]", message)
                 self.assertNotIn("Proposes bridge", message)
@@ -2335,7 +2510,9 @@ road_type overlay {
         self.assertNotIn("crosses", message)
         self.assertNotIn("Proposes bridge", message)
         accept(self.site, offer, "east", ROAD_MEMBERS, store=ROAD_STORE, guard=(self.ae, self.inputs))
-        self.assertNotIn("bridge east_bridge", (self.site / "east.ae").read_text())
+        east = (self.site / "east.ae").read_text()
+        self.assertNotIn("bridge east_bridge", east)
+        self.assertIn("bridges = [alpha, zeta]", east)
         self.assertEqual(spans.read_text(), earlier.replace("other", "distant"))
 
     def split_viaduct(self, bank=64):
