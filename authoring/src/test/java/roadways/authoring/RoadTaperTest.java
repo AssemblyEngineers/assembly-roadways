@@ -171,6 +171,40 @@ final class RoadTaperTest {
   }
 
   @Test
+  void aGuardedTaperDistinguishesACornerOnlyWalkFromAnEndedWalk() {
+    var mixed =
+        type(strip("left", 1, 2), remainder("run", 0), strip("walk", 2, 1), strip("right", 1, 2));
+    var ended = type(strip("left", 1, 2), remainder("run", 0), strip("right", 1, 2));
+    var joint = new Position(40, 65, 40);
+    var wide = deck("west", mixed, 9, new Position(16, 65, 40), joint, false);
+    var wall =
+        Part.of(
+            RoadForms.role(3), "railing", new BlockState("minecraft:stone_brick_wall", Map.of()));
+    var railed = new BitSet();
+    railed.set(0, wide.stations().size());
+    for (var narrow : List.of(mixed, ended)) {
+      var other = deck("east", narrow, 7, joint, new Position(64, 65, 40), false);
+      var joined = wide.meet(List.of(other), 4);
+      var rails = new HashMap<Position, Part>();
+      for (var column : joined.ownedColumns()) {
+        if (column.at().z() == (column.at().x() <= 36 ? 44 : 43)) {
+          rails.put(RoadRailings.above(column), wall);
+        }
+      }
+      var summary = new StringBuilder();
+      RoadRailings.warnAboutWidth(summary, joined, rails, railed);
+      if (narrow == mixed) {
+        assertTrue(
+            summary.toString().contains(
+                "walk strip walk. The railing leaves 0 blocks clear."
+                    + " The walk is blocked at (37, 65, 42)."));
+      } else {
+        assertTrue(summary.isEmpty(), summary.toString());
+      }
+    }
+  }
+
+  @Test
   void aOneColumnMedianKeepsItsWidthAcrossAMirroredDriveBoundary() {
     var mixed =
         type(strip("left", 1, 2), remainder("run", 0), strip("median", 1, 1), strip("right", 0, 2));

@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.lowering.Part;
 import org.assemblyengine.extension.api.space.BlockState;
@@ -34,6 +35,7 @@ final class WalkWidthTest {
   void bothBendsHaveSingleCellCutsEvenWithASecondEdgeRow() {
     for (long edge : List.of(1L, 2L)) {
       var deck = bend(edge);
+      assertTrue(deck.columns().stream().anyMatch(column -> column.step().isPresent()));
       var parts = rails(RoadMeetings.join(deck, List.of(), 4));
       var warnings = report(deck, parts, fullRun(deck));
       assertEquals(2, warnings.size());
@@ -42,7 +44,7 @@ final class WalkWidthTest {
         var warning = warnings.get(side < 0 ? 0 : 1);
         assertTrue(warning.contains("requests 2 blocks on walk strip " + name));
         assertTrue(warning.contains("leaves 1 block clear. The walk narrows at ("));
-        var open = new HashSet<Position>();
+        var open = new HashMap<Position, Long>();
         int covered = 0;
         for (var column : deck.columns()) {
           if (column.strip().use() != Use.WALK || column.offset() * side < 0) {
@@ -51,15 +53,25 @@ final class WalkWidthTest {
           if (parts.containsKey(RoadRailings.above(column))) {
             covered++;
           } else {
-            open.add(GroundWire.column(column.at()));
+            open.put(GroundWire.column(column.at()), column.top());
           }
         }
         assertEquals(edge == 2 ? 0 : side < 0 ? 11 : 4, covered);
-        assertTrue(reachesEnd(open));
-        assertTrue(open.remove(side < 0 ? new Position(45, 0, 19) : new Position(43, 0, 30)));
-        assertFalse(reachesEnd(open));
+        assertTrue(reachesEnd(open.keySet()));
+        var at = reportedPlace(warning);
+        assertEquals(Long.valueOf(at.y()), open.remove(GroundWire.column(at)));
+        assertFalse(reachesEnd(open.keySet()), warning);
       }
     }
+  }
+
+  private static Position reportedPlace(String warning) {
+    var match = Pattern.compile("\\((-?\\d+), (-?\\d+), (-?\\d+)\\)\\.$").matcher(warning);
+    assertTrue(match.find(), warning);
+    return new Position(
+        Long.parseLong(match.group(1)),
+        Long.parseLong(match.group(2)),
+        Long.parseLong(match.group(3)));
   }
 
   @Test
@@ -154,7 +166,7 @@ final class WalkWidthTest {
 
   private static RoadDeck bend(long edge) {
     var line =
-        List.of(new Position(12, 75, 24), new Position(56, 75, 24), new Position(56, 75, 76));
+        List.of(new Position(12, 75, 24), new Position(56, 78, 24), new Position(56, 81, 76));
     return RoadDeck.lay(road(13 + 2 * edge, line, 16L), section(edge));
   }
 

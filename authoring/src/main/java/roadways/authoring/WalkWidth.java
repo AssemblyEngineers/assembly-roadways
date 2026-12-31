@@ -43,7 +43,7 @@ final class WalkWidth {
       return;
     }
     width.followEdges();
-    width.closedGaps(deck.strips());
+    width.closedGaps(deck);
     width.boundaries(deck);
     width.measure(true);
     width.measure(false);
@@ -55,10 +55,12 @@ final class WalkWidth {
     }
   }
 
-  /// A slant can squeeze out a walk entirely. The two bordering strips then touch diagonally or by
-  /// a face. A disappearing taper strip has no intervening offset and is not a blockage.
-  private void closedGaps(List<Strip> strips) {
+  /// A slant or a sideways step in a taper can bring the two borders into contact. Their offsets
+  /// can differ by just one when the walk shifts. Check both sections for a surviving walk.
+  private void closedGaps(RoadDeck deck) {
+    var strips = deck.strips();
     var order = new HashMap<Name, Integer>();
+    var tapered = new HashMap<Integer, Set<Name>>();
     for (int i = 0; i < strips.size(); i++) {
       order.put(strips.get(i).name(), i);
     }
@@ -69,18 +71,38 @@ final class WalkWidth {
       int index = Objects.requireNonNull(order.get(column.strip().name()));
       for (var next : around(column.at())) {
         var neighbor = columns.get(next);
-        if (neighbor == null || Math.abs(neighbor.offset() - column.offset()) < 2) {
+        if (neighbor == null) {
           continue;
         }
         int other = Objects.requireNonNull(order.get(neighbor.strip().name()));
         if (Math.abs(index - other) == 2) {
           var between = strips.get((index + other) / 2);
-          if (between.use() == Use.WALK) {
+          if (between.use() == Use.WALK
+              && survives(deck, tapered, column.station(), between.name())
+              && survives(deck, tapered, neighbor.station(), between.name())) {
             cuts.putIfAbsent(between.name(), new Cut(0, column.at()));
           }
         }
       }
     }
+  }
+
+  /// Only a tapered section can end a strip. Index each such section once, even if several
+  /// bordering cells touch it.
+  private static boolean survives(
+      RoadDeck deck, Map<Integer, Set<Name>> tapered, int station, Name walk) {
+    if (deck.taperedEnd(station).isEmpty()) {
+      return true;
+    }
+    var names = tapered.get(station);
+    if (names == null) {
+      names = new HashSet<>();
+      for (var strip : deck.stripsAt(station)) {
+        names.add(strip.name());
+      }
+      tapered.put(station, names);
+    }
+    return names.contains(walk);
   }
 
   /// A lost column, a drive opening or a standing gap breaks the measured run.
