@@ -115,25 +115,26 @@ class Marked(Junctions):
                 self.assertFalse(any((at[0], h, at[2]) in answer.cells
                                      for h in range(col.top + 1, at[1])))
 
-    def arms(self, answer, shape, side):
+    def arms(self, answer, shape, side, names=("west", "lane")):
         """Identify each approach from the saved station walk, independent of junction paint."""
         result = []
-        for name in ("west", "lane"):
+        cx, _, cz = answer.center
+        for name in names:
             stations, bands = station_bands(self.site, name)
-            middle = stations.index(BASE)
+            middle = stations.index(answer.center)
             directions = (-1,) if shape == SHAPES[1] and name == "lane" else (-1, 1)
             for direction in directions:
                 edge = middle
                 while True:
                     x, _, z = stations[edge + direction]
-                    if (x - 48) ** 2 + (z - 48) ** 2 > answer.radius ** 2:
+                    if (x - cx) ** 2 + (z - cz) ** 2 > answer.radius ** 2:
                         break
                     edge += direction
                 near = "right" if (direction < 0) == (side == "right") else "left"
                 result.append((stations, bands, edge, direction, near))
         return result
 
-    def check_arms(self, answer, shape, side, signals):
+    def check_arms(self, answer, shape, side, signals, names=("west", "lane")):
         """Check each transverse band, stop line, lowered walk and near-side support."""
         expected = set()
         origins = set()
@@ -148,7 +149,8 @@ class Marked(Junctions):
                 for (x, y, z), (action, _, _) in cells.items():
                     if action == 0:
                         heights[x, z] = max(heights.get((x, z), y), y)
-        for stations, bands, edge, direction, near in self.arms(answer, shape, side):
+        cx, _, cz = answer.center
+        for stations, bands, edge, direction, near in self.arms(answer, shape, side, names):
             def station(back):
                 return edge + direction * back
 
@@ -170,7 +172,7 @@ class Marked(Junctions):
                     expected.update(lanes.difference(stations))
                 else:
                     self.assertEqual(len(lanes), 7)
-                    expected.update(p for p in lanes if ((p[0] - 48) * dz - (p[2] - 48) * dx) % 2)
+                    expected.update(p for p in lanes if ((p[0] - cx) * dz - (p[2] - cz) * dx) % 2)
                 self.assertGreater(len(expected), before, (stations[station(back)], back))
 
             if shape == SHAPES[2]:

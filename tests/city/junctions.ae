@@ -1,0 +1,10 @@
+road plaza_east { line = [[48, 65, 216], [128, 65, 216]] width = 13 type = std_street }
+road plaza_north { line = [[88, 65, 256], [88, 65, 176]] width = 13 type = std_street }
+junction signals { roads = [plaza_east, plaza_north] at = [88, 65, 216] type = std_signals }
+
+road circle_east { line = [[48, 65, 312], [128, 65, 312]] width = 13 type = std_street }
+road circle_north { line = [[88, 65, 352], [88, 65, 272]] width = 13 type = std_street }
+junction circle { roads = [circle_east, circle_north] at = [88, 65, 312] type = std_roundabout }
+
+road school { line = [[48, 65, 144], [128, 65, 144]] width = 7 type = std_lane }
+junction crossing { roads = [school] at = [88, 65, 144] type = std_crosswalk }

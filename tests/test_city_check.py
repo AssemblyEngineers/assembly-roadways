@@ -9,6 +9,30 @@ import city_check as city
 
 
 class CityCheckTest(unittest.TestCase):
+    def test_junctions_require_each_road_before_its_junction(self):
+        order = sorted(city.MAINS | city.STREETS) + [name for phase in city.PHASES for name in sorted(phase)]
+        order += list(city.JUNCTIONS)
+        with patch("city_check.solve_stale") as stale, patch("city_check.accept_review") as accept:
+            for invalid in (order[:-1], list(reversed(order))):
+                stale.return_value = dict.fromkeys(invalid)
+                with self.assertRaisesRegex(AssertionError, "Wrong solve order|before its streets"):
+                    city.solve("ae", "site", (), fresh=True, diamond=True, junctions=True)
+                accept.assert_not_called()
+            stale.return_value = dict.fromkeys(order)
+            city.solve("ae", "site", (), fresh=True, diamond=True, junctions=True)
+            accept.assert_called_once_with("site", stale.return_value)
+
+    def test_junction_rejects_a_changed_plan_state(self):
+        at = (88, 66, 216)
+        before = ("minecraft:air", {})
+        target = ("minecraft:observer", {"facing": "east"})
+        answer = unittest.mock.Mock(cells={at: (0, before, target)}, claims={at: (0, before)})
+        cell = {"kind": "write", "owner": {"element": "signals"}, "from": city.AIR,
+                "to": {"block": "minecraft:observer", "properties": {"facing": "west"}}}
+        with patch("city_check.junction", return_value=answer), patch("city_check.check_arms"):
+            with self.assertRaisesRegex(ValueError, "Wrong or missing owner for signals"):
+                city.verify_junctions("site", {at: cell})
+
     def test_diamond_rejects_one_displaced_drive_column(self):
         with patch("city_check.solved_payload"), patch("city_check.columns") as columns:
             columns.return_value = [((320, 160), ("north", 65, 0, "north")),

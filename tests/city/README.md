@@ -55,3 +55,23 @@ four ramps in one review. The check compares both fresh plans and all saved
 files. It checks every drive column on the six roads for a level surface
 and four clear blocks above it, then verifies an empty repeat and the
 same river crossing removal as the smaller case.
+
+## Junctions on the same site
+
+```sh
+AE_PLAN_MAX_HEAP=2g ROAD_JAVA_HOST=warm python3 -E -B tests/city_check.py "$AE_RUNTIME" build/fixture --junctions
+```
+
+The full capture needs more than the warm host's default 256 MiB heap.
+This includes the four-turn interchange. The first review adds five roads
+and three junctions on the flat ground south of the township. The
+crossing at x 88, z 216 has four signals and stop lines. The roundabout at
+x 88, z 312 has a trimmed island, four divided mouths and four sign posts.
+The school lane at x 88, z 144 has three bars across three stations.
+
+The check reads the saved formations and matches the paint, fittings and
+street handovers to the plan. Both sites must produce the same plan and
+solved files. The first replay checks the built cells and lane clearance,
+then verifies the receipt, ownership and empty repeat. After the river
+withdrawal, it withdraws all three junctions and checks the restored
+streets, original ground and another empty repeat.

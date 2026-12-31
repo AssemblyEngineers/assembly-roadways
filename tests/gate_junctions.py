@@ -53,53 +53,55 @@ def check_index(session, record, after, names):
                   "owners": dict(Counter(owners.values())), "retired": index["records"] - len(owners)})
 
 
-def check_crosswalk(site, answer):
-    """Pin three complete bars to the three walked stations before the bend."""
+def check_crosswalk(site, answer, center=(28, 65, 40), name="lane"):
+    """Pin three complete bars to the three walked stations."""
     from marked import paint, station_bands
 
-    stripes = {(x, 65, z) for x in (27, 28, 29) for z in (38, 40, 42)}
-    if answer.center != (28, 65, 40) or paint(answer) != stripes or answer.fittings:
+    cx, y, cz = center
+    stripes = {(cx + dx, y, cz + dz) for dx in (-1, 0, 1) for dz in (-2, 0, 2)}
+    if answer.center != center or paint(answer) != stripes or answer.fittings:
         raise ValueError("Unexpected mid-block crossing")
-    stations, bands = station_bands(site, "lane")
+    stations, bands = station_bands(site, name)
     middle = stations.index(answer.center)
     indices = {index for index, band in bands.items() if stripes.intersection(band)}
     if indices != {middle - 1, middle, middle + 1}:
         raise ValueError("The stripes missed the crossing")
-    if any(answer.columns[at].top != 65 for at in stripes):
+    if any(answer.columns[at].top != y for at in stripes):
         raise ValueError("Raised stripe at the crossing")
     return {"stations": [stations[index] for index in sorted(indices)], "stripes": sorted(stripes)}
 
 
-def check_arms(site, answer, kind):
+def check_arms(site, answer, kind, center=(48, 65, 48), names=("west", "lane")):
     """Use the marked and roundabout fixture checks on the published solution, without setup."""
-    from marked import BASE, SHAPES, SIGN, VECTORS, paint
+    from marked import SHAPES, SIGN, VECTORS, paint
     from roundabouts import Ring, Roundabouts
 
     checks = Roundabouts()
     checks.site = site
-    if answer.center != BASE or answer.drive_on != 0:
+    if answer.center != center or answer.drive_on != 0:
         raise ValueError("Unexpected junction center or traffic side")
     evidence = {}
     if kind == "signals":
         if answer.radius != 10:
             raise ValueError("Unexpected crossing radius")
-        arms = checks.check_arms(answer, SHAPES[0], "right", True)
+        arms = checks.check_arms(answer, SHAPES[0], "right", True, names)
         if len(arms) != 4:
             raise ValueError("Expected four arriving sides")
         evidence["stop_lines"] = 4
     else:
         if answer.radius != 18:
             raise ValueError("Unexpected roundabout radius")
-        ring = Ring(8, 5, 2, "lane", splitter=1, rim=2)
+        ring = Ring(8, 5, 2, min(names), splitter=1, rim=2)
         lanes = checks.check_bands(answer, ring)
-        if checks.check_mouths(answer, ("lane", "west"), ring, lanes) != 4:
+        if checks.check_mouths(answer, names, ring, lanes) != 4:
             raise ValueError("Expected four roundabout mouths")
         stripes, origins = set(), set()
+        cx, y, cz = center
         for turn, (dx, dz) in enumerate(VECTORS):
             for distance in range(19, 22):
                 for offset in (-3, -1, 1, 3):
-                    stripes.add((48 + distance * dx + offset * dz, 65, 48 + distance * dz - offset * dx))
-            origin = (48 + 23 * dx + 4 * dz, 66, 48 + 23 * dz - 4 * dx)
+                    stripes.add((cx + distance * dx + offset * dz, y, cz + distance * dz - offset * dx))
+            origin = (cx + 23 * dx + 4 * dz, y + 1, cz + 23 * dz - 4 * dx)
             checks.check_part(answer, origin, turn, "sign_post", SIGN)
             origins.add(origin)
         if paint(answer) != stripes or {f.origin for f in answer.fittings.values()} != origins:
