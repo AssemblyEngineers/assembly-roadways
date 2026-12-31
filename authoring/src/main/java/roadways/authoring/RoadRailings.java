@@ -19,6 +19,7 @@ import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.Part;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.RoadForms;
 import roadways.authoring.RoadDeck.Column;
 import roadways.authoring.RoadDeck.Refusal;
@@ -98,12 +99,30 @@ final class RoadRailings {
         return false;
       }
 
-      int left = distance(station, -1, count, limit, support, banks);
-      return left > 0 && distance(station, 1, count, limit - left + 1, support, banks) > 0;
+      var left = boundary(station, -1, count, limit, support, banks);
+      if (left.distance < 0) {
+        return false;
+      }
+      var right = boundary(station, 1, count, limit - left.distance + 1, support, banks);
+      if (right.distance < 0) {
+        return false;
+      }
+
+      // Only an unresolved boundary that can still close the run needs more evidence.
+      if (left.missing != null) {
+        throw left.missing;
+      }
+      if (right.missing != null) {
+        throw right.missing;
+      }
+      return true;
     }
 
+    /// A missing survey gives the nearest possible rail. A negative distance rules out a rail.
+    private record Boundary(int distance, @Nullable Refusal missing) {}
+
     /// Stop at the first rail, an open tunnel, the end of the road or the remaining limit.
-    private int distance(
+    private Boundary boundary(
         int station,
         int direction,
         int count,
@@ -115,15 +134,20 @@ final class RoadRailings {
         if (distance > budget) {
           break;
         }
-        int code = support.applyAsInt(i);
+        int code;
+        try {
+          code = support.applyAsInt(i);
+        } catch (Refusal missing) {
+          return new Boundary(distance, missing);
+        }
         if (requiresRail(code, banks.get(i))) {
-          return distance;
+          return new Boundary(distance, null);
         }
         if (code != 0) {
           break;
         }
       }
-      return -1;
+      return new Boundary(-1, null);
     }
   }
 

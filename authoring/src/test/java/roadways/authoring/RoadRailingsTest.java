@@ -9,6 +9,8 @@ import static roadways.authoring.RoadMembers.type;
 import java.util.BitSet;
 import java.util.List;
 import java.util.Map;
+import java.util.function.IntUnaryOperator;
+import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Position;
 import org.junit.jupiter.api.Test;
@@ -53,6 +55,26 @@ final class RoadRailingsTest {
     assertTrue(rule.railedAt(2, 20, support::get, banks));
     assertFalse(rule.railedAt(3, 20, List.of(0, 0, 0, 0)::get, banks));
     assertFalse(rule.railedAt(0, 20, List.of(0)::get, banks));
+  }
+
+  @Test
+  void anOpenEndRulesOutTheRailInEitherDirectionDespiteMissingStations() {
+    var rule = RoadRailings.rule(type(Map.of("standing_rail_limit", 3L)), start);
+    var banks = new BitSet();
+    assertFalse(rule.railedAt(16, 20, capturedFrom(16, -1), banks));
+    assertFalse(rule.railedAt(16, 20, capturedFrom(14, 18), banks));
+    assertThrows(RoadDeck.Refusal.class, () -> rule.railedAt(16, 20, capturedFrom(16, 18), banks));
+  }
+
+  /// Only stations from the given index onward are captured.
+  private IntUnaryOperator capturedFrom(int first, int hanging) {
+    return i -> {
+      if (i < first) {
+        throw new RoadDeck.Refusal(
+            new StopSubject(new Name("lane"), new Name("line")), start, "Missing survey.");
+      }
+      return i == hanging ? 1 : 0;
+    };
   }
 
   @Test

@@ -1767,6 +1767,13 @@ road_type overlay {
         cells, _ = handover(self.payloads("lane")[0])
         self.assertNotIn((20, 66, 35), cells)
 
+    def test_partial_capture_of_a_reversed_successor_with_an_open_end(self):
+        self.partial_sidewalk_successor(37, "std_ramp")
+        self.road([[48, 65, 37], [12, 65, 37]], kind="std_ramp", name="west")
+        self.solve()
+        cells, _ = handover(self.payloads("lane")[0])
+        self.assertNotIn((20, 66, 34), cells)
+
     def test_partial_capture_of_a_successor_rim_only_needs_relevant_stations(self):
         self.standing_rail_terrain(lambda x, z: x == 22 and z == 37)
         self.partial_sidewalk_successor(37, "std_ramp")
