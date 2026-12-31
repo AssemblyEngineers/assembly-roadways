@@ -41,7 +41,7 @@ allprojects {
         } else {
             if (stageInfrastructure && !infrastructureRepository.isPresent()) {
                 throw new GradleException(
-                    'Set urbanInfrastructureRepository to the staged Maven repository. See README.md.')
+                    'Set urbanInfrastructureRepository to the staged Maven repository. See docs/reference.md.')
             }
             if (stageInfrastructure) {
                 exclusiveContent {

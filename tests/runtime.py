@@ -200,5 +200,5 @@ if __name__ == "__main__":
         validate_pin(PIN, sys.argv[2:])
         validate_runtime(Path(sys.argv[1]))
     except (OSError, ValueError, KeyError) as error:
-        raise SystemExit(f"{error}. See Provision the Engine runtime in README.md.") from error
+        raise SystemExit(f"{error}. See Provision the Engine runtime in docs/reference.md.") from error
     print("Validated Engine", PIN["revision"])

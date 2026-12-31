@@ -171,7 +171,7 @@ ordinary road reader and compare all pairs of road and ramp decks. The
 drawing script uses those measured walks and the actual corner stations.
 
 To reproduce the seven plan images and measurements in the
-[README](../README.md#interchanges), run
+[reference](reference.md#interchanges), run
 `python3 tests/interchanges/draw.py --pictures docs/interchanges` with
 `pdftoppm` installed. The drawings include the seven library types, the
 three-turn example and the six cases below. For each library pattern

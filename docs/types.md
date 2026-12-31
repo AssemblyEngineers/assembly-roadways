@@ -228,7 +228,7 @@ a bridge written as `bridge arch { carries = river_road type = lined_river }`
 becomes `bridge arch { carries = river_road type = lined_river remove = yes }`.
 Solve and review the removal, apply it, capture the result and verify the bridge
 is out before deleting its design. If the plan reports AE4173, follow the
-[bridge removal procedure](../README.md#removing-a-bridge-before-a-road-edit)
+[bridge removal procedure](reference.md#removing-a-bridge-before-a-road-edit)
 to check the station ranges before applying any removal. Use `structures = none` on the road to leave
 the stretch for a handwritten replacement.
 
@@ -299,7 +299,7 @@ A rename creates a new element. Add the road under its new name and set `remove 
 on the old one. Keep both names while solving and applying the handover. Verify the
 new road's claim before deleting the old element and archiving its three files.
 If the new name has only confirmed the old paving, it can still lack an ownership
-record. See [Take out a built road or junction](../README.md#take-out-a-built-road-or-junction).
+record. See [Take out a built road or junction](reference.md#take-out-a-built-road-or-junction).
 
 ## Road type
 

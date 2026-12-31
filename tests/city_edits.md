@@ -1,7 +1,7 @@
 # Offline edits to the shared city
 
 Use the pinned runtime and staged Maven repository described in the
-[README](../README.md#test-a-staged-commit). From the repository root run
+[reference](../docs/reference.md#test-a-staged-commit). From the repository root run
 
 ```sh
 ./gradlew --max-workers=4 -PurbanInfrastructureRepository="$urbanRepository" fixtureSite

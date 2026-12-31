@@ -198,7 +198,7 @@ def draw(target, label, lines, room):
 
 
 def pictures(figures, rooms, destination):
-    """Crop the checked plans for the README and print their measured table rows."""
+    """Crop the checked plans for the reference and print their measured table rows."""
     destination.mkdir(parents=True, exist_ok=True)
     for label, lines in figures.items():
         if not label.startswith("std_"):
