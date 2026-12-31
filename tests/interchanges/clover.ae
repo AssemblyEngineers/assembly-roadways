@@ -1,0 +1,205 @@
+settings roadways { max_fill = 1 }
+
+road east_west {
+  line = [[12, 65, 384], [140, 73, 384],
+          [628, 73, 384], [756, 65, 384]]
+  radius = [0, 0]
+  width = 19
+  type = std_freeway
+}
+
+road north_south {
+  line = [[384, 65, 140],
+          [384, 65, 628]]
+  width = 19
+  type = std_freeway
+}
+
+road loop_0 {
+  line = [[398, 73, 392],
+          [418, 73, 392],
+          [442, 73, 414],
+          [490, 71, 414],
+          [490, 69, 490],
+          [414, 67, 490],
+          [414, 65, 442],
+          [392, 65, 418],
+          [392, 65, 398]]
+  radius = [16, 16, 38, 38, 38, 16, 16]
+  width = 7
+  type = std_ramp
+}
+
+road direct_0 {
+  line = [[148, 73, 392],
+          [172, 73, 392],
+          [202, 73, 420],
+          [348, 65, 566],
+          [376, 65, 596],
+          [376, 65, 620]]
+  radius = [16, 38, 38, 16]
+  width = 7
+  type = std_ramp
+}
+
+road loop_1 {
+  line = [[376, 65, 398],
+          [376, 65, 418],
+          [354, 65, 442],
+          [354, 67, 490],
+          [278, 69, 490],
+          [278, 71, 414],
+          [326, 73, 414],
+          [350, 73, 392],
+          [370, 73, 392]]
+  radius = [16, 16, 38, 38, 38, 16, 16]
+  width = 7
+  type = std_ramp
+}
+
+road direct_1 {
+  line = [[376, 65, 148],
+          [376, 65, 172],
+          [348, 65, 202],
+          [202, 73, 348],
+          [172, 73, 376],
+          [148, 73, 376]]
+  radius = [16, 38, 38, 16]
+  width = 7
+  type = std_ramp
+}
+
+road loop_2 {
+  line = [[370, 73, 376],
+          [350, 73, 376],
+          [326, 73, 354],
+          [278, 71, 354],
+          [278, 69, 278],
+          [354, 67, 278],
+          [354, 65, 326],
+          [376, 65, 350],
+          [376, 65, 370]]
+  radius = [16, 16, 38, 38, 38, 16, 16]
+  width = 7
+  type = std_ramp
+}
+
+road direct_2 {
+  line = [[620, 73, 376],
+          [596, 73, 376],
+          [566, 73, 348],
+          [420, 65, 202],
+          [392, 65, 172],
+          [392, 65, 148]]
+  radius = [16, 38, 38, 16]
+  width = 7
+  type = std_ramp
+}
+
+road loop_3 {
+  line = [[392, 65, 370],
+          [392, 65, 350],
+          [414, 65, 326],
+          [414, 67, 278],
+          [490, 69, 278],
+          [490, 71, 354],
+          [442, 73, 354],
+          [418, 73, 376],
+          [398, 73, 376]]
+  radius = [16, 16, 38, 38, 38, 16, 16]
+  width = 7
+  type = std_ramp
+}
+
+road direct_3 {
+  line = [[392, 65, 620],
+          [392, 65, 596],
+          [420, 65, 566],
+          [566, 73, 420],
+          [596, 73, 392],
+          [620, 73, 392]]
+  radius = [16, 38, 38, 16]
+  width = 7
+  type = std_ramp
+}
+
+bridge east_west_span {
+  carries = east_west
+  type = lined_piers
+  from = 8
+  to = 736
+  crosses = [north_south]
+}
+
+bridge_type ramp_piers {
+  abutments = none
+  underside = beam
+  underside_deep = 1
+  guides = [{ name = edge side = both }]
+  supports = [{ part = pier every = 8 footing = footing }]
+  slots = [{ name = parapet follows = edge up = 1 }]
+}
+
+bridge loop_0_span {
+  carries = loop_0
+  type = ramp_piers
+  from = 0
+  to = 302
+  beside = [east_west_span]
+}
+
+bridge loop_1_span {
+  carries = loop_1
+  type = ramp_piers
+  from = 78
+  to = 380
+  beside = [east_west_span]
+}
+
+bridge loop_2_span {
+  carries = loop_2
+  type = ramp_piers
+  from = 0
+  to = 302
+  beside = [east_west_span]
+}
+
+bridge loop_3_span {
+  carries = loop_3
+  type = ramp_piers
+  from = 78
+  to = 380
+  beside = [east_west_span]
+}
+
+bridge direct_0_span {
+  carries = direct_0
+  type = ramp_piers
+  from = 0
+  to = 355
+  beside = [east_west_span]
+}
+
+bridge direct_1_span {
+  carries = direct_1
+  type = ramp_piers
+  from = 101
+  to = 456
+  beside = [east_west_span]
+}
+
+bridge direct_2_span {
+  carries = direct_2
+  type = ramp_piers
+  from = 0
+  to = 355
+  beside = [east_west_span]
+}
+
+bridge direct_3_span {
+  carries = direct_3
+  type = ramp_piers
+  from = 101
+  to = 456
+  beside = [east_west_span]
+}

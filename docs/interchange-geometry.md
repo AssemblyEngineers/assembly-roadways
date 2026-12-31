@@ -161,6 +161,48 @@ since a one-block difference makes an ordinary meeting. A higher
 `level` passes above a lower one. Two ramps at the same level need disjoint
 decks. A second circuit would bring the road back over itself.
 
+## Write a clover by hand
+
+Use [this example](../tests/interchanges/clover.ae) on flat ground at
+y 64. The east-west freeway passes over the north-south freeway at
+x 384, z 384. Each has a 17-block drive between two one-block edges.
+Set width to 19 along the whole road when you want that space through
+the crossing and on the approaches. This avoids two width changes on
+each freeway.
+
+Write each ramp as an ordinary road in travel order. For example,
+`loop_0` leaves the eastbound drive 8 blocks south of its center.
+It runs parallel for 20 blocks before bending away, takes three
+quarter turns of radius 38 and returns alongside the northbound drive.
+The first and last bends ease the change of offset. The height changes
+on the turn, clear of both shared leads. `direct_0` leaves eastbound
+before the crossing and takes the outside route to southbound. Rotate
+the two lines a quarter turn at a time, exchanging the high and low ends
+on alternate turns.
+
+Use this layout when all four loops need the same radius and long
+parallel leads at both ends. `std_clover` fits each turn to its own
+approaches and can use tighter loops with shorter leads. For a street
+with separate junctions, see the diamond above.
+
+Copy the example and the [bridge types](../tests/city/bridges.ae) into
+the site. The upper freeway climbs eight blocks in 128 stations at
+each end. With `max_fill = 1`, the spans cover the pavement at y 66
+and above. Use `lined_piers` on that bridge and `ramp_piers` on the raised
+stretch of each ramp. The freeway bridge crosses the lower freeway.
+Each ramp bridge names the upper bridge in `beside` so its supports can
+fit alongside it. At the elevated end the ramp meets the freeway deck.
+At the low end its lining rests on ground or a footing. Here the ramps
+need no end walls, so `ramp_piers` uses `abutments = none` and keeps the
+piers and underside. Check what bears each end before using this type.
+
+Run `./gradlew --max-workers=4 fixtureSite` and
+`python3 -B tests/interchanges/clover.py "$AE_RUNTIME" build/fixture`
+from the repository root. The checker uses a private 768 by 768 site,
+accepts the guarded solves and replays the plan. It checks the receipt,
+the ownership index, the bridge lining, the edges and the drive
+columns, then confirms that a repeat plan has no writes or clears.
+
 ## Reproduce the drawings
 
 Run `./gradlew --max-workers=4 :authoring:test --tests '*InterchangeGeometryTest'`
