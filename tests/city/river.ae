@@ -36,5 +36,5 @@ bridge street_span {
   from = 24
   to = 55
   in_water = yes
-  kit = "kits/bents.aekit"
+  kit = "urban_infrastructure:kits/plain_stone.aekit"
 }

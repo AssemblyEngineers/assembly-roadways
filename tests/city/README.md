@@ -18,8 +18,9 @@ The task starts two private copies of the installed fixture. Both use the first 
   `std_bridge_street` named `bank_street` across the same river.
 * `ground.ae` fits the approaches, the tunnel cover and the fill under Orchard Lane.
 * `bridges.ae` supplies site copies of the bridge types. The city uses
-  `lined_river` with a smooth stone underside and a one-block cap to keep
-  the supports above the water except for the legs and footings.
+  `lined_river` with a one-block cap to keep the supports above the water
+  except for the legs and footings. The artery uses a smooth stone underside.
+  The street bridge uses polished andesite from the installed plain stone kit.
 
 Each fresh site must solve in one `ae solve --stale` run. The five roads must come
 before the bridges, tunnel and lamps, followed by the earthwork. The check approves
@@ -29,7 +30,7 @@ all solved files byte for byte between the two sites.
 
 The check replays the first plan on the snapshot. It reads all 704 deck
 columns from the finished cells, including both edges and the supports.
-Each paved block at y 65 must have smooth stone immediately below it at y 64.
+Each paved block at y 65 must have its bridge's lining immediately below it at y 64.
 Both sidewalks on `bank_street` have two clear blocks beside the railings.
 The check records the receipt and ownership with the Engine. The receipt
 must report `landed` and the index must agree with the built snapshot. One

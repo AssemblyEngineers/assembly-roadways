@@ -388,10 +388,10 @@ def verify_built(site, built, diamond=False, junctions=False):
 
 def verify_bridge_street(snapshot):
     """Read the full street, both walks and the rail ends on the built capture."""
-    # The street's sidewalk and the bridge lining both use smooth stone.
+    # The street's curb and the bridge lining both use polished andesite.
     for x in range(36, 68):
         for z in range(57, 72):
-            if snapshot.at((x, 64, z))["block"] != "minecraft:smooth_stone":
+            if snapshot.at((x, 64, z))["block"] != "minecraft:polished_andesite":
                 raise AssertionError(f"Missing underside at {x, 64, z}")
             if snapshot.at((x, 65, z))["block"] not in (
                     LANES | {"minecraft:light_gray_concrete", "minecraft:polished_andesite", "minecraft:smooth_stone"}):
