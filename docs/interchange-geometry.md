@@ -172,8 +172,10 @@ each freeway.
 
 Write each ramp as an ordinary road in travel order. For example,
 `loop_0` leaves the eastbound drive 8 blocks south of its center.
-It runs parallel for 20 blocks before bending away, takes three
-quarter turns of radius 38 and returns alongside the northbound drive.
+Place the first written corner 20 blocks along the parallel lead.
+The radius-16 bend starts about 14 blocks from the ramp's start.
+The loop takes three quarter turns of radius 38 and returns alongside
+the northbound drive.
 The first and last bends ease the change of offset. The height changes
 on the turn, clear of both shared leads. `direct_0` leaves eastbound
 before the crossing and takes the outside route to southbound. Rotate
@@ -200,7 +202,7 @@ Run `./gradlew --max-workers=4 fixtureSite` and
 `python3 -B tests/interchanges/clover.py "$AE_RUNTIME" build/fixture`
 from the repository root. The checker uses a private 768 by 768 site,
 accepts the guarded solves and replays the plan. It checks the receipt,
-the ownership index, the bridge lining, the edges and the drive
+the ownership index, the bridge lining, the railings, the edges and the drive
 columns, then confirms that a repeat plan has no writes or clears.
 
 ## Reproduce the drawings

@@ -90,6 +90,13 @@ class Clover(Roads):
         capture = Capture.read(self.snapshot, data, data["box"])
         cells, blocks = checked_plan(plan)
         deck = paving(capture, cells)
+        # The Engine connects adjacent walls when lowering the plan.
+        walls = {tuple(cell["at"]): cell for cell in cells
+                 if cell["kind"] != "clear" and (cell.get("owner") or {}).get("role") == "roadways:body"}
+        self.assertEqual(set(walls), self.rails_on(names))
+        for at, cell in walls.items():
+            expected = cell["from"] if cell["kind"] == "confirm" else cell["to"]
+            self.assertEqual(capture.at(at), expected, at)
         gaps = list(open_edges(capture, deck, blocks))
         self.assertFalse(gaps[:1])
         self.check_traffic(capture, names)
@@ -101,7 +108,8 @@ class Clover(Roads):
         count = check_underside(capture, raised,
                                 cover={"minecraft:polished_andesite"},
                                 surface=LANES | {"minecraft:light_gray_concrete"})
-        print(f"{count} covered columns, {len(deck)} paving blocks, no open edges", flush=True)
+        print(f"{count} covered columns, {len(deck)} paving blocks, {len(walls)} walls, no open edges",
+              flush=True)
         diff = run(self.ae, self.site, "index", "diff", "--snapshot", self.snapshot)[-1]
         self.assertEqual(diff["verdict"], "agrees")
         review = solve_stale(self.ae, self.site, self.inputs)
