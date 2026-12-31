@@ -14,26 +14,28 @@ The task starts two private copies of the installed fixture. Both use the first 
   sidewalk, leaving the crossing open.
 * `river.ae` carries the artery from west to east. The bridge spans x 36 through 67
   and the covered tunnel spans x 123 through 164. The tunnel gives the earthwork an
-  opening to keep clear through the ridge.
+  opening to keep clear through the ridge. A second bridge carries the 15-block
+  `std_bridge_street` named `bank_street` across the same river.
 * `ground.ae` fits the approaches, the tunnel cover and the fill under Orchard Lane.
 * `bridges.ae` supplies site copies of the bridge types. The city uses
   `lined_river` with a smooth stone underside and a one-block cap to keep
   the supports above the water except for the legs and footings.
 
-Each fresh site must solve in one `ae solve --stale` run. The four roads must come
-before the bridge, tunnel and lamps, followed by the earthwork. The check approves
+Each fresh site must solve in one `ae solve --stale` run. The five roads must come
+before the bridges, tunnel and lamps, followed by the earthwork. The check approves
 the complete review before accepting any offer. Each plan must have no blocking
 findings and every element must own at least one planned write. The check compares
 all solved files byte for byte between the two sites.
 
-The check replays the first plan on the snapshot. It reads all 224 deck
+The check replays the first plan on the snapshot. It reads all 704 deck
 columns from the finished cells, including both edges and the supports.
 Each paved block at y 65 must have smooth stone immediately below it at y 64.
+Both sidewalks on `bank_street` have two clear blocks beside the railings.
 The check records the receipt and ownership with the Engine. The receipt
 must report `landed` and the index must agree with the built snapshot. One
 stale run on that snapshot must leave a plan with no writes or clears.
 
-The check then sets `remove = yes` on the artery, bridge and tunnel, keeps the
+The check then sets `remove = yes` on both roads, their bridges and the tunnel, keeps the
 earthwork fit and applies the removal. It compares the river crossing, including
 the footings and approaches, with the original capture and checks that another
 solve leaves no writes or clears.

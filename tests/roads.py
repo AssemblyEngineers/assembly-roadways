@@ -3427,12 +3427,25 @@ road_type overlay {
         self.cross_river(7, "std_lane", 66)
 
     def test_handwritten_street_bridge(self):
-        self.cross_river(13, "std_street", 67)
+        self.cross_river(15, "std_bridge_street", 67)
+
+    def test_bridge_street_opens_both_rails_at_a_crossing(self):
+        self.road([[12, 75, 40], [80, 75, 40]], 15, "std_bridge_street", name="street")
+        self.road([[46, 75, 12], [46, 75, 76]], 15, "std_bridge_street", name="cross")
+        for name in ("street", "cross"):
+            self.assertNotIn("The railing leaves", self.solve(name))
+        walls = self.rails_on(("street", "cross"))
+        for z in (33, 47):
+            self.assertTrue({(x, 77, z) for x in (30, 62)} <= walls)
+            self.assertFalse(any((x, 77, z) in walls for x in range(39, 54)))
+        for x in (39, 53):
+            self.assertTrue({(x, 77, z) for z in (24, 56)} <= walls)
+            self.assertFalse(any((x, 77, z) in walls for z in range(33, 48)))
 
     def test_climbing_carried_street(self):
         """The street owns its raised curbs and steps. The bridge carries the entire deck."""
         self.bents_kit()
-        self.road([[12, 72, 40], [44, 76, 40]], 13, "std_street", name="street")
+        self.road([[12, 72, 40], [44, 76, 40]], 15, "std_bridge_street", name="street")
         (self.site / "arch.ae").write_text(
             'bridge arch { carries = street type = std_bents kit = "kits/bents.aekit" }\n')
         names = ["street", "arch"]
@@ -4046,6 +4059,7 @@ section deck_5 {
         self.assertIn("over water at stations 24 to 55", summary)
         self.assertIn("Needs a bridge", summary)
         self.assertIn("No earthwork needed", summary)
+        self.assertNotIn("The railing leaves", summary)
         self.check_unclaimed("stations 24 to 55", 32 * width, "road")
 
         body = self.payloads("road")[0]

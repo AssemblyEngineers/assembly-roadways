@@ -448,6 +448,17 @@ one. A dry dip within the fill limit stands. Consecutive stations with the same
 support and carrier form one span. A standing station between runs keeps its pin.
 Two adjacent runs with different reasons can use the same bridge.
 
+The road width includes the columns occupied by railings. A railing on a walk
+strip takes one block of its usable width. The solve report warns when a railing
+narrows a walk and gives the requested and remaining widths. On a 13-block
+`std_street`, each two-block sidewalk has one clear block beside the railing.
+For two clear blocks on each side of a straight span, use `std_bridge_street`
+with `width = 15`.
+It adds an outer edge on each side for the railings and keeps the seven-block
+drive and both curbs. See the [river crossing](../tests/city/river.ae). On a
+bend, the walked outer edge can share a cell with the sidewalk. Check the
+solve report for a width warning at these turns.
+
 Only the winning road supplies a span at a shared column. The railing goes one
 block above the highest layer of each outer offset, including a raised strip or
 step. A road with drive strips needs room outside them for both rails. For a
@@ -709,7 +720,7 @@ are -4, -3, 1, 3, 5.
 
 ## Type examples
 
-The widths below are examples for roads using these types. The first six give the
+The widths below are examples for roads using these types. The first seven give the
 library's starting sizes. The freeway's radius and grade and the ramp's grade come
 from the Fabricator criteria. Other sizes can be tuned. Use new names when copying
 types into a site that already has the library.
@@ -719,6 +730,7 @@ types into a site that already has the library.
 | `std_path` | 3 | 0 | 1/3 |
 | `std_lane` | 7 | 4 | 1/6 |
 | `std_street` | 13 | 6 | 1/8 |
+| `std_bridge_street` | 15 | 6 | 1/8 |
 | `std_avenue` | 21 | 12 | 1/10 |
 | `std_freeway` | 13 | 48 | 1/16 |
 | `std_ramp` | 7 | 16 | 2/25 |
@@ -753,6 +765,24 @@ road_type std_street {
     { name = lanes use = drive paint = asphalt },
     { name = curb_right use = edge width = 1 paint = curb },
     { name = walk_right use = walk width = 2 up = 1 paint = sidewalk }
+  ]
+  lines = [
+    { on_strip = lanes at = 1/2 paint = line on = 3 off = 3 }
+  ]
+}
+
+road_type std_bridge_street {
+  rank = 2
+  min_radius = 6
+  max_grade = 1/8
+  strips = [
+    { name = edge_left use = edge width = 1 up = 1 paint = edge },
+    { name = walk_left use = walk width = 2 up = 1 paint = sidewalk },
+    { name = curb_left use = edge width = 1 paint = curb },
+    { name = lanes use = drive paint = asphalt },
+    { name = curb_right use = edge width = 1 paint = curb },
+    { name = walk_right use = walk width = 2 up = 1 paint = sidewalk },
+    { name = edge_right use = edge width = 1 up = 1 paint = edge }
   ]
   lines = [
     { on_strip = lanes at = 1/2 paint = line on = 3 off = 3 }

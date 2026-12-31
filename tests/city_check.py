@@ -24,9 +24,10 @@ from roads import columns, handover
 
 
 DESIGN = Path(__file__).with_name("city")
-ROADS = {"market", "cross", "orchard", "artery"}
-CARRIERS = {"span", "ridge_bore", "streetlights"}
+ROADS = {"market", "cross", "orchard", "artery", "bank_street"}
+CARRIERS = {"span", "ridge_bore", "streetlights", "street_span"}
 PHASES = (ROADS, CARRIERS, {"works"})
+RIVER_CROSSINGS = {"artery", "span", "ridge_bore", "bank_street", "street_span"}
 
 
 CENTERS = range(14, 115, 20)
@@ -223,6 +224,12 @@ def verify_cells(site, path, diamond=False, junctions=False):
     if set(counts) != set().union(*PHASES, extra, JUNCTIONS if junctions else ()):
         raise AssertionError(counts)
 
+    for x in range(36, 68):
+        for z in range(57, 72):
+            for y, owner in ((64, "street_span"), (65, "bank_street")):
+                if cells[x, y, z]["owner"]["element"] != owner:
+                    raise AssertionError(f"Wrong owner at {x, y, z}")
+
     history = {name: handover(solved_payload(site, name, "detail")) for name in sorted(ROADS | extra)}
     for name, (placements, claims) in history.items():
         for at, (action, before, after) in placements.items():
@@ -365,6 +372,7 @@ def verify_built(site, built, diamond=False, junctions=False):
                     or rail["properties"]["east"] != ("low" if x < 67 else "none")
                     or rail["properties"]["west"] != ("low" if x > 36 else "none")):
                 raise AssertionError(f"Broken rail at {x, 66, z}: {rail}")
+    verify_bridge_street(snapshot)
     for x in range(123, 165):
         for z in range(38, 43):
             for y in range(66, 73):
@@ -376,6 +384,38 @@ def verify_built(site, built, diamond=False, junctions=False):
     for z in range(96, 115):
         if snapshot.at((158, 66, z))["block"] == "minecraft:air":
             raise AssertionError(f"Missing fill at {158, 66, z}")
+
+
+def verify_bridge_street(snapshot):
+    """Read the full street, both walks and the rail ends on the built capture."""
+    # The street's sidewalk and the bridge lining both use smooth stone.
+    for x in range(36, 68):
+        for z in range(57, 72):
+            if snapshot.at((x, 64, z))["block"] != "minecraft:smooth_stone":
+                raise AssertionError(f"Missing underside at {x, 64, z}")
+            if snapshot.at((x, 65, z))["block"] not in (
+                    LANES | {"minecraft:light_gray_concrete", "minecraft:polished_andesite", "minecraft:smooth_stone"}):
+                raise AssertionError(f"Missing deck at {x, 65, z}")
+    for x in range(35, 69):
+        for z in range(61, 68):
+            if snapshot.at((x, 65, z))["block"] not in LANES or snapshot.at((x, 66, z)) != AIR:
+                raise AssertionError(f"Blocked drive at {x, 65, z}")
+        for z in (60, 68):
+            if snapshot.at((x, 65, z))["block"] != "minecraft:polished_andesite":
+                raise AssertionError(f"Missing curb at {x, 65, z}")
+        for z in (58, 59, 69, 70):
+            if snapshot.at((x, 66, z))["block"] != "minecraft:smooth_stone" or snapshot.at((x, 67, z)) != AIR:
+                raise AssertionError(f"Blocked sidewalk at {x, 66, z}")
+        for z in (57, 71):
+            rail = snapshot.at((x, 67, z))
+            if x in (35, 68):
+                if rail != AIR:
+                    raise AssertionError(f"Railing on standing ground at {x, 67, z}")
+                continue
+            if (rail["block"] != "minecraft:stone_brick_wall"
+                    or rail["properties"]["east"] != ("low" if x < 67 else "none")
+                    or rail["properties"]["west"] != ("low" if x > 36 else "none")):
+                raise AssertionError(f"Broken rail at {x, 67, z}: {rail}")
 
 
 def start(runtime, fixture, site, capture, diamond=False, junctions=False, route=False, grid=False):
@@ -442,10 +482,11 @@ def replay(runtime, site, inputs, path, diamond=False, junctions=False):
 
 
 def take_out(runtime, site, inputs, built, diamond=False, junctions=False):
-    """Remove the artery and both carriers, keeping the earthwork's fit through removal."""
+    """Remove both river crossings, keeping the earthwork's fit through removal."""
     design = site / "river.ae"
     design.write_text(design.read_text().replace("{\n  carries", "{\n  remove = yes\n  carries")
-                      .replace("road artery {", "road artery {\n  remove = yes"))
+                      .replace("road artery {", "road artery {\n  remove = yes")
+                      .replace("road bank_street {", "road bank_street {\n  remove = yes"))
     ae = runtime / "ae"
     current = (*inputs[:-1], built)
     solve(ae, site, current, fresh=False, diamond=diamond, junctions=junctions)
@@ -453,16 +494,16 @@ def take_out(runtime, site, inputs, built, diamond=False, junctions=False):
     check = run(ae, site, "check", receipt, "--snapshot", removed)[-1]
     if check["verdict"] != "landed":
         raise AssertionError(check)
-    settle(ae, site, (*inputs[:-1], removed), {"artery", "span", "ridge_bore"}, diamond, junctions)
+    settle(ae, site, (*inputs[:-1], removed), RIVER_CROSSINGS, diamond, junctions)
 
     before, after = [json.loads((site / ".ae/snapshots" / (name + ".json")).read_bytes())
                      for name in (inputs[-1], removed)]
     original = Capture.read(inputs[-1], before, before["box"])
     restored = Capture.read(removed, after, before["box"])
     # Include the approaches and the footings below the bed and outside the deck.
-    for x in range(12, 89):
-        for z in range(36, 45):
-            for y in range(50, 67):
+    for x in range(12, 90):
+        for z in (*range(36, 45), *range(56, 73)):
+            for y in range(50, 68):
                 at = (x, y, z)
                 if restored.at(at) != original.at(at):
                     raise AssertionError(f"River crossing changed at {at}: {restored.at(at)}")
@@ -478,7 +519,7 @@ def withdraw_junctions(runtime, site, inputs, built):
     ae = runtime / "ae"
     current = (*inputs[:-1], built)
     solve(ae, site, current, fresh=False, diamond=True, junctions=True)
-    empty = {"artery", "span", "ridge_bore"} | JUNCTIONS.keys()
+    empty = RIVER_CROSSINGS | JUNCTIONS.keys()
     removed, receipt = build_snapshot(runtime, site, built, plan(ae, site, current, empty))
     check = run(ae, site, "check", receipt, "--snapshot", removed)[-1]
     if check["verdict"] != "landed":

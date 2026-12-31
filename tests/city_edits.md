@@ -73,8 +73,9 @@ python3 -E -B tests/histories.py "$AE_RUNTIME" build/fixture --workers 4
 ```
 
 The carried street has a bridge, lamps and a marked crossing. The checker
-makes five copies of the same built street. Moving it sideways or widening
-it meets a post. Changing to an avenue at width 13 needs a wider road.
+makes five copies of the same built street. Moving it sideways meets a post.
+Widening it would leave a lamp unsupported. Changing to an avenue at width 13
+needs a wider road.
 Changing the kit repaints exactly 706 drive cells and 57 marking cells.
 
 Raising or lowering the street alone stops at the junction's `at` member.

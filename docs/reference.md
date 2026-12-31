@@ -2,7 +2,7 @@
 
 Roadways is an Assembly Engine component for roads, streets, paths and the places where they meet.
 The Engine reads roads, junctions, interchanges, their types and the `roadways` settings.
-The library supplies six road types, four junction types, seven interchange types
+The library supplies seven road types, four junction types, seven interchange types
 and the default plain kit.
 The road solver lays roads, including crossings, T intersections and ramps. It marks
 hanging stretches for bridges and tunnels and stops at meetings with insufficient
@@ -614,7 +614,10 @@ a two-block cap or `lined_piers` for a single row of piers.
 
 Solve the road before the bridge. A plan with a missing carrier reports AE4173 for
 each uncovered stretch and names its stations. A bridge can carry up to 33 blocks
-of width. Leave room for the railing on both outer edges above the strip and step.
+of width. The width includes both railings. For two clear sidewalk blocks on
+each side of a straight seven-block drive, use `std_bridge_street` with `width = 15`.
+Its raised edges carry the railings. On a bend, check the solve report for a width
+warning. See the [river crossing](../tests/city/river.ae).
 The road rails the entire written or proposed bridge span, including both ends and
 stations within the fill limit. The railing opens at a joining road and along a
 shared edge. A tunnel uses railings only when its road type sets
@@ -904,6 +907,7 @@ to z = 27. The direct move would put the south post at z = 29 over a lane.
 | `std_path` | `path` |
 | `std_lane` | `left`, `right` |
 | `std_street` | `curb_left`, `curb_right`, `walk_left`, `walk_right` |
+| `std_bridge_street` | `edge_left`, `edge_right`, `curb_left`, `curb_right`, `walk_left`, `walk_right` |
 | `std_avenue` | `median`, `walk_left`, `walk_right` |
 | `std_freeway` | `shoulder_left`, `shoulder_right` |
 | `std_ramp` | `left`, `right` |
@@ -1595,7 +1599,7 @@ python3 tests/types/check.py --ae "$AE_RUNTIME/ae" --site "$SITE" \
 
 ## Copy a road type
 
-Installing Roadways locks its version 1 library. A road can name any of the six types
+Installing Roadways locks its version 1 library. A road can name any of the seven types
 in [roads.ae](../library/roads.ae). Leave `kit` out to use
 [`roadways:kits/plain.aekit`](../library/data/kits/plain.aekit). A kit must supply every
 role the type uses, including its step and railing, even on a level road.

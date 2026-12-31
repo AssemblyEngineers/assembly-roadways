@@ -23,3 +23,18 @@ tunnel ridge_bore {
   to = 152
   kit = "kits/bore.aekit"
 }
+
+road bank_street {
+  line = [[12, 65, 64], [89, 65, 64]]
+  width = 15
+  type = std_bridge_street
+}
+
+bridge street_span {
+  carries = bank_street
+  type = lined_river
+  from = 24
+  to = 55
+  in_water = yes
+  kit = "kits/bents.aekit"
+}

@@ -253,7 +253,8 @@ def fresh_inputs(fixture, site, name, ground):
     shutil.copytree(fixture, site)
     for file in ("first.ae", "second.ae"):
         (site / file).unlink()
-    shutil.copytree(city.DESIGN, site, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.md"))
+    optional = shutil.ignore_patterns("*.md", "junctions.ae", "east.ae")
+    shutil.copytree(city.DESIGN, site, dirs_exist_ok=True, ignore=optional)
     edit(site, name)
     registry, identifier = save_capture(site, terrain.registry(), ground)
     return ("--registry", registry, "--snapshot", identifier)
