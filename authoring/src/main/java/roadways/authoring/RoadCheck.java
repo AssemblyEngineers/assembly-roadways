@@ -354,7 +354,7 @@ final class RoadCheck {
     }
   }
 
-  /// Check every proposed body on a hanging deck, including the outer strips of a drive road. Only
+  /// Check every proposed body on a railed deck, including the outer strips of a drive road. Only
   /// verified rail positions can participate in an upper-layer handover.
   private @Nullable Stop rails(MeetingCheck election, BooleanSupplier cancelled) {
     for (var entry : cells.entrySet()) {
@@ -368,7 +368,9 @@ final class RoadCheck {
       }
       if (!election.acceptRail(at, bases)
           || !railPaint(part.tag(), hanging.getOrDefault(election.railBase(at), 0))) {
-        return election.stop(at, "A railing must stand directly above an exposed hanging edge.");
+        var edge = bases.standingRails().isEmpty() ? "hanging" : "railed";
+        return election.stop(
+            at, "A railing must stand directly above an exposed " + edge + " edge.");
       }
     }
     return null;
@@ -1011,7 +1013,7 @@ final class RoadCheck {
     return handover != null && (handover.retiring(at, state) || handover.standingPlant(at, state));
   }
 
-  /// Only the declared railing above a hanging walk rim can occupy the first clear block. Continue
+  /// Only the declared railing above a railed walk rim can occupy the first clear block. Continue
   /// checking every other elevation even in a column with a railing.
   private boolean railing(
       RoadLanes lanes, Position plan, Position top, Position at, @Nullable LoweredCell cell) {

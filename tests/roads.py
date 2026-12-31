@@ -4889,6 +4889,87 @@ section deck_5 {
         self.assertEqual(sum(len(f["cells"]) + f.get("cells_omitted", 0) for f in spans),
                          53 * (7 + 13) - 7 * 13)
 
+    def standing_rail_terrain(self, low):
+        capture = self.capture()
+        for i, chunk in enumerate(capture["chunks"]):
+            cx, cz = chunk["chunk"]
+            if 0 <= cx <= 3 and 1 <= cz <= 4:
+                capture["chunks"][i] = terrain.chunk(
+                    cx, cz, lambda x, z: (58 if low(x, z) else 64, None))
+        self.save(capture)
+
+    def test_standing_rail_limit_on_both_edges_keeps_the_ground_pins(self):
+        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 4 }\n")
+        low = {16, 20, 25, 31}
+        self.standing_rail_terrain(lambda x, z: x in low)
+        self.tunnel_type("no")
+        path = self.site / "type.ae"
+        path.write_text(path.read_text().replace("tunnel_railings = no", "standing_rail_limit = 4"))
+        self.road([[12, 65, 40], [48, 65, 40]], kind="bore")
+        self.solve()
+        self.assertEqual(self.rails_on(("lane",)),
+                         {(x, 66, z) for x in range(12, 49)
+                          if 16 <= x <= 25 or x == 31 for z in (37, 43)})
+        rows = pins(solved_payload(self.site, "lane", "formation"))
+        self.assertEqual({(x, z) for x, z, _, _, _ in rows},
+                         {(x, z) for x in range(12, 49) if x not in low for z in range(37, 44)})
+        for x, z, top, clear, _ in rows:
+            self.assertEqual(top, 64)
+            self.assertEqual(clear, 6 if 16 < x < 25 and z in (37, 43) else 5)
+
+    def test_standing_rails_follow_the_changed_span_on_repeat(self):
+        self.standing_rail_terrain(lambda x, z: x == 20 or x == (35 if z == 40 else 36))
+        for center, end in ((40, 35), (41, 36)):
+            self.road([[12, 65, center], [48, 65, center]], kind="std_ramp")
+            expected = {(x, 66, z) for x in (range(20, 36) if end == 35 else (20, 36))
+                        for z in (center - 3, center + 3)}
+            for _ in range(2):
+                self.solve()
+                self.assertEqual(self.rails_on(("lane",)), expected)
+
+    def standing_rail_in_soil(self, height):
+        self.standing_rail_terrain(lambda x, z: x in (24, 36))
+        capture = self.capture()
+        for y in range(65, height + 1):
+            put(capture, (30, y, 37), "dirt")
+        self.save(capture)
+        self.road([[12, 65, 40], [48, 65, 40]], kind="std_ramp")
+
+    def test_standing_rail_replaces_soil_through_its_top(self):
+        self.standing_rail_in_soil(66)
+        summary = self.solve()
+        self.assertIn("Cut 2 blocks, all replaced by the deck. No earthwork needed.", summary)
+        self.assertIn((30, 66, 37), self.rails_on(("lane",)))
+
+    def test_soil_above_a_standing_rail_needs_a_fitted_cut(self):
+        self.standing_rail_in_soil(67)
+        self.assertIn("covers the road at (30, 67, 37)", self.solve(stop=True))
+        (self.site / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [20,48,32] max = [40,84,48] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
+        summary = self.solve()
+        self.assertIn("Cut 3 blocks, including 2 replaced by the deck. Needs an earthwork.", summary)
+        self.assertIn("ground above the deck at (30, 67, 37)", summary)
+
+    def test_standing_rails_follow_both_offsets_around_a_bend(self):
+        self.standing_rail_terrain(lambda x, z: x < 24 or z >= 51)
+        self.tunnel_type("no")
+        path = self.site / "type.ae"
+        path.write_text(path.read_text().replace("tunnel_railings = no", "standing_rail_limit = 80"))
+        self.road([[12, 65, 24], [52, 65, 24], [52, 65, 64]], kind="bore", radius=[12])
+        self.solve()
+        self.check_lane_rails(154)
+
+    def test_a_joining_road_opens_the_standing_rail(self):
+        self.standing_rail_terrain(lambda x, z: x in (24, 36))
+        self.road([[12, 65, 40], [48, 65, 40]], kind="std_ramp")
+        self.road([[30, 65, 12], [30, 65, 36]], name="turn")
+        self.solve("turn")
+        self.solve()
+        self.assertEqual(self.rails_on(("lane",)),
+                         {(x, 66, z) for x in range(24, 37) for z in (37, 43)
+                          if z == 43 or not 27 <= x <= 33})
+
     def test_hanging_runs_keep_the_standing_dip_and_original_bearings(self):
         capture = self.capture()
         for index, chunk in enumerate(capture["chunks"]):

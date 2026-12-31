@@ -1,0 +1,58 @@
+package roadways.authoring;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static roadways.authoring.RoadMembers.type;
+
+import java.util.BitSet;
+import java.util.List;
+import java.util.Map;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.space.Position;
+import org.junit.jupiter.api.Test;
+
+/// Check the station rule independently of offset walks and meeting openings.
+final class RoadRailingsTest {
+  private final Position start = new Position(0, 65, 0);
+
+  @Test
+  void aNegativeLimitStopsAtTheTypeMember() {
+    var invalid = type(Map.of("standing_rail_limit", -1L));
+    var refusal = assertThrows(RoadDeck.Refusal.class, () -> RoadRailings.rule(invalid, start));
+    assertEquals(new Name("standing_rail_limit"), refusal.stop().subject().orElseThrow().member());
+  }
+
+  @Test
+  void onlyBoundedRunsWithinTheLimitKeepTheRail() {
+    var rule = RoadRailings.rule(type(Map.of("standing_rail_limit", 2L)), start);
+    var support = List.of(0, 1, 0, 2, 0, 0, 1, 0, 0, 0, 2, 0);
+    assertEquals(
+        List.of(1, 2, 3, 4, 5, 6, 10),
+        rule.stations(support.size(), support::get).stream().boxed().toList());
+  }
+
+  @Test
+  void writtenBanksBoundTheRunAndLeaveAnOpenTunnelClear() {
+    var banks = new BitSet();
+    banks.set(1);
+    banks.set(4, 6);
+    var support = List.of(0, 0, 0, 0, 0, 3, 0, 1);
+    var rule = RoadRailings.rule(type(Map.of("standing_rail_limit", 2L)), start);
+    assertEquals(
+        List.of(1, 2, 3, 4, 7),
+        rule.stations(support.size(), support::get, banks).stream().boxed().toList());
+  }
+
+  @Test
+  void anUnrailedTunnelBreaksTheRun() {
+    var support = List.of(1, 0, 3, 0, 2);
+    var open = RoadRailings.rule(type(Map.of("standing_rail_limit", 1L)), start);
+    var closed =
+        RoadRailings.rule(type(Map.of("standing_rail_limit", 1L, "tunnel_railings", 1)), start);
+    assertEquals(
+        List.of(0, 4), open.stations(support.size(), support::get).stream().boxed().toList());
+    assertEquals(
+        List.of(0, 1, 2, 3, 4),
+        closed.stations(support.size(), support::get).stream().boxed().toList());
+  }
+}

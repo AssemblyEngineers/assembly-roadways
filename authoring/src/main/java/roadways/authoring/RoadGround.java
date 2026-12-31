@@ -97,13 +97,9 @@ final class RoadGround {
       }
       job.progress(i + 1L, points.size());
     }
-    railed = BridgeCover.railStations(problem, captured, problem.element());
-    railed.or(offered);
-    for (int i = railed.nextSetBit(0); i >= 0; i = railed.nextSetBit(i + 1)) {
-      if (support(i) == 3) {
-        railed.clear(i);
-      }
-    }
+    var banks = BridgeCover.railStations(problem, captured, problem.element());
+    banks.or(offered);
+    railed = deck.railRule().stations(supports.size(), this::support, banks);
   }
 
   BitSet railed() {

@@ -311,7 +311,8 @@ allow junctions by default.
 | `strips` | Strips | Surface | Records | - | Required | One or more strips, from left to right. |
 | `lines` | Painted lines | Markings | Records | - | Empty | Zero or more markings along named strips. |
 | `step` | Step role | Surface | Name | - | `step` | One kit role for the low side of a step. Omission uses the role named `step`. |
-| `railing` | Railing role | Surface | Name | - | `railing` | One kit role along both outer edges of a hanging deck. |
+| `railing` | Railing role | Surface | Name | - | `railing` | One kit role along both outer edges of a railed deck. |
+| `standing_rail_limit` | Standing railing limit | Surface | Integer | blocks | `0` | Maximum number of consecutive standing stations to rail between railed runs. Zero leaves standing ground open. |
 | `tunnel_railings` | Railings in tunnels | Surface | Choice | - | `no` | `yes` applies the railing rule inside tunnels. `no` leaves tunnel edges open. |
 | `rank` | Meeting rank | Meetings | Integer | - | 0 | Any signed integer. Higher wins between equal uses. |
 | `merge_only` | Merges only | Meetings | Choice | - | `no` | `yes` warns when a move uses a junction on this road. |
@@ -418,7 +419,11 @@ The step role sits on the low side of a rise or fall, across the full step inclu
 the edges. The plain kit uses a slab. The railing role stands along both outer edges
 where the deck hangs. Leave an opening where another road joins and leave out the
 shared inner edge of two hanging roads. In a tunnel, apply this rule only with
-`tunnel_railings = yes`. The solver resolves every named role against the road's kit,
+`tunnel_railings = yes`. Count the standing stations between two runs that require
+railings. If the count is at most `standing_rail_limit`, continue both rails across
+the whole stretch, including around bends. A longer stretch or one with an open
+end stays unrailed. The standing stations keep their pins, and joining roads
+still open the edges. The solver resolves every named role against the road's kit,
 including roles unused on this particular line. A missing role stops the solve and
 names the role and kit. Check that raised strips, markings, steps and railings fit
 the site and leave the lanes clear.
@@ -782,6 +787,7 @@ road_type std_freeway {
 
 road_type std_ramp {
   rank = 3
+  standing_rail_limit = 14
   min_radius = 16
   max_grade = 2/25
   strips = [

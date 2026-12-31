@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.IntUnaryOperator;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
@@ -26,9 +27,59 @@ import urban_infrastructure.Solved;
 /// Paint the two outside offset walks, leaving shared edges and approaches open.
 final class RoadRailings {
   private static final Name RAILING = new Name("railing");
+  private static final Name LIMIT = new Name("standing_rail_limit");
   private static final Name TUNNEL = new Name("tunnel_railings");
 
   private RoadRailings() {}
+
+  /// Read the type once for the bare deck and its tapered and elected copies.
+  static Rule rule(Element type, Position start) {
+    long limit = type.has(LIMIT) ? type.integer(LIMIT) : 0;
+    if (limit < 0) {
+      throw new Refusal(
+          new StopSubject(type.name(), LIMIT),
+          start,
+          "The standing railing limit cannot be negative.");
+    }
+    return new Rule(limit, type.has(TUNNEL) && type.choice(TUNNEL) == 1);
+  }
+
+  /// Count the entire standing run before deciding to rail it. A tunnel without railings breaks the
+  /// run. Apply openings and ownership to the resulting stations separately.
+  record Rule(long limit, boolean tunnels) {
+    BitSet stations(int count, IntUnaryOperator support) {
+      return stations(count, support, new BitSet());
+    }
+
+    /// A written or offered bridge can rail a standing bank.
+    BitSet stations(int count, IntUnaryOperator support, BitSet banks) {
+      var railed = new BitSet(count);
+      int previous = -1;
+      for (int i = 0; i < count; i++) {
+        int code = support.applyAsInt(i);
+        if (code == 0 && !banks.get(i)) {
+          continue;
+        }
+        if (code == 3 && !tunnels) {
+          previous = -1;
+          continue;
+        }
+        if (previous >= 0 && i - previous - 1 <= limit) {
+          railed.set(previous + 1, i);
+        }
+        railed.set(i);
+        previous = i;
+      }
+      return railed;
+    }
+
+    /// Read the peer's first survey in station order, including stations outside the contact.
+    BitSet peerStations(RoadDeck peer, RoadGround ground) {
+      var points = peer.stations();
+      return stations(
+          points.size(), i -> ground.peerSupport(points.get(i)), ground.peerBanks(peer));
+    }
+  }
 
   /// The railing occupies a distinct body layer above the painted surface, including its step.
   static Map<Position, Part> paint(
@@ -40,17 +91,13 @@ final class RoadRailings {
     }
     var name = type.has(RAILING) ? type.name(RAILING) : RAILING;
     var kit = problem.element().kitOrDefault(RoadSurface.KIT);
-    boolean tunnels = type.has(TUNNEL) && type.choice(TUNNEL) == 1;
-    if (deck.ownedColumns().stream()
-        .noneMatch(c ->
-            ground.railed().get(c.station()) || needsRail(ground.support(c.station()), tunnels))) {
+    var railed = ground.railed();
+    if (railed.isEmpty()) {
       return result;
     }
     var geometry = new Rim(deck, meetings.winningFaces());
     for (var column : deck.ownedColumns()) {
-      if (!ground.railed().get(column.station())
-              && !needsRail(ground.support(column.station()), tunnels)
-          || !geometry.rails(column)) {
+      if (!railed.get(column.station()) || !geometry.rails(column)) {
         continue;
       }
       requireRoom(deck, column);
@@ -72,19 +119,16 @@ final class RoadRailings {
   /// Check a proposed deck before a following road and its kit exist. Use the ordinary exposed
   /// rims, room and walk checks. Only verified named surfaces can open an edge.
   static Set<Position> exposedRails(
-      RoadDeck deck,
-      Element type,
-      List<Integer> support,
-      Map<Position, List<RoadMeetings.Face>> faces) {
-    boolean tunnels = type.has(TUNNEL) && type.choice(TUNNEL) == 1;
+      RoadDeck deck, List<Integer> support, Map<Position, List<RoadMeetings.Face>> faces) {
+    var railed = deck.railRule().stations(support.size(), support::get);
     if (support.stream().allMatch(code -> code == 0)) {
       return Set.of();
     }
     var rails = new HashSet<Position>();
-    if (support.stream().anyMatch(code -> needsRail(code, tunnels))) {
+    if (!railed.isEmpty()) {
       var geometry = new Rim(deck, faces);
       for (var column : deck.ownedColumns()) {
-        if (needsRail(support.get(column.station()), tunnels) && geometry.rails(column)) {
+        if (railed.get(column.station()) && geometry.rails(column)) {
           requireRoom(deck, column);
           rails.add(above(column));
         }
@@ -127,14 +171,11 @@ final class RoadRailings {
     Map<Position, List<RoadMeetings.Face>> winners = null;
     RoadGround ground = null;
     for (var peer : meetings.others()) {
-      var type = types.get(peer.name());
-      if (type == null) {
+      if (!types.containsKey(peer.name())) {
         continue;
       }
-      boolean tunnels = type.has(TUNNEL) && type.choice(TUNNEL) == 1;
       Rim geometry = null;
-      var support = new HashMap<Position, Integer>();
-      BitSet banks = null;
+      BitSet railed = null;
       for (var column : peer.columns()) {
         var at = above(column);
         if (!relevant.contains(at)
@@ -148,29 +189,16 @@ final class RoadRailings {
         }
         if (geometry == null) {
           geometry = new Rim(peer, winners);
-          banks = Objects.requireNonNull(ground).peerBanks(peer);
+          railed = peer.railRule().peerStations(peer, Objects.requireNonNull(ground));
         }
-        if (geometry.rails(column)) {
-          var center = peer.stations().get(column.station());
-          int code = support.computeIfAbsent(center, Objects.requireNonNull(ground)::peerSupport);
-          if (needsRail(code, tunnels, Objects.requireNonNull(banks).get(column.station()))) {
-            requireRoom(peer, column);
-            coverage.put(at, peer.name());
-            rails.add(at);
-          }
+        if (Objects.requireNonNull(railed).get(column.station()) && geometry.rails(column)) {
+          requireRoom(peer, column);
+          coverage.put(at, peer.name());
+          rails.add(at);
         }
       }
     }
     return rails;
-  }
-
-  /// A written bridge can rail a standing bank. A tunnel still follows its own type rule.
-  static boolean needsRail(int support, boolean tunnels, boolean bank) {
-    return support == 0 ? bank : needsRail(support, tunnels);
-  }
-
-  private static boolean needsRail(int support, boolean tunnels) {
-    return support != 0 && (support != 3 || tunnels);
   }
 
   private static Position above(Column column) {

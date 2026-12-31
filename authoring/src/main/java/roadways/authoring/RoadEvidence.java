@@ -429,8 +429,7 @@ final class RoadEvidence {
     var clearDecks = clearEvidence(columns, clears.keySet(), history, types, decks);
     var rims = new LinkedHashMap<Name, Set<Position>>();
     var openings = new LinkedHashMap<Position, RoadMeeting.Witness>();
-    var hanging =
-        hangingContacts(meetings, history, decks.surfaces(), rims, types, handover, openings);
+    var hanging = hangingContacts(meetings, history, decks.surfaces(), rims, handover, openings);
     return new RoadMeeting(
         columns,
         decks,
@@ -494,7 +493,6 @@ final class RoadEvidence {
       RoadHistory history,
       Map<Name, Map<Position, BlockState>> surfaces,
       Map<Name, Set<Position>> rims,
-      List<Element> types,
       RoadHandover handover,
       Map<Position, RoadMeeting.Witness> openings) {
     var result = new LinkedHashMap<Name, Set<Position>>();
@@ -508,13 +506,6 @@ final class RoadEvidence {
       contacts.addAll(RoadLanes.neighbors(at));
     }
     var ground = history.peerGround();
-    var tunnels = new HashSet<Name>();
-    var tunnel = new Name("tunnel_railings");
-    for (var type : types) {
-      if (type.has(tunnel) && type.choice(tunnel) == 1) {
-        tunnels.add(type.name());
-      }
-    }
     for (var peer : meetings.others()) {
       var states = surfaces.get(peer.name());
       if (states == null) {
@@ -529,12 +520,11 @@ final class RoadEvidence {
       if (shared.isEmpty()) {
         continue;
       }
-      var banks = ground.peerBanks(peer);
-      if (!banks.isEmpty()
+      var railed = peer.railRule().peerStations(peer, ground);
+      if (!railed.isEmpty()
           || peer.stations().stream().anyMatch(at -> ground.peerSupport(at) != 0)) {
         result.put(peer.name(), shared);
-        rims.put(
-            peer.name(), rimLayers(peer, ground, states, tunnels.contains(peer.typeName()), banks));
+        rims.put(peer.name(), rimLayers(peer, railed, states));
         observeRails(peer, shared, handover, openings);
       }
     }
@@ -559,25 +549,18 @@ final class RoadEvidence {
     }
   }
 
-  /// A current peer can have a rail on a hanging base or a standing bridge bank. The checker
-  /// independently tests the outer offset and exposure before excluding that cell.
+  /// Only a current peer's upper layer on a railed base can be a rail. The checker independently
+  /// tests the outer offset and exposure before excluding that cell.
   private static Set<Position> rimLayers(
-      RoadDeck peer,
-      RoadGround ground,
-      Map<Position, BlockState> states,
-      boolean tunnels,
-      BitSet banks) {
+      RoadDeck peer, BitSet railed, Map<Position, BlockState> states) {
     var result = new HashSet<Position>();
-    var supports = new LinkedHashMap<Position, Integer>();
     for (var column : peer.columns()) {
       var at = column.at();
       var upper = new Position(at.x(), column.top() + 1, at.z());
       if (column.strip().use() == RoadDeck.Use.DRIVE || !states.containsKey(upper)) {
         continue;
       }
-      int support =
-          supports.computeIfAbsent(peer.stations().get(column.station()), ground::peerSupport);
-      if (RoadRailings.needsRail(support, tunnels, banks.get(column.station()))) {
+      if (railed.get(column.station())) {
         result.add(at);
       }
     }

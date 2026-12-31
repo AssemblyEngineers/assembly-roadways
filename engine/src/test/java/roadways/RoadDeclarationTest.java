@@ -163,6 +163,7 @@ class RoadDeclarationTest {
         Member.optional(Member.choice(new Name("merge_only"), "no", "yes")),
         member(type.presentation(), "merge_only").member());
     assertEquals(new ChoiceValue("no"), defaultOf(type.presentation(), "merge_only"));
+    assertEquals(new IntegerValue(0), defaultOf(type.presentation(), "standing_rail_limit"));
     assertEquals(new IntegerValue(1), lines.fields().get(3).facts().defaultValue().orElseThrow());
     assertEquals(new IntegerValue(0), lines.fields().get(4).facts().defaultValue().orElseThrow());
   }

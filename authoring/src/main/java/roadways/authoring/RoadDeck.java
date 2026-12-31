@@ -103,6 +103,7 @@ public final class RoadDeck {
   private final long rank;
   private final boolean mergeOnly;
   private final long taper;
+  private final RoadRailings.Rule railRule;
   private final RoadTapers.Profiles profiles;
   private final MergeLead.Ends merges;
   private final RoadLine line;
@@ -126,6 +127,7 @@ public final class RoadDeck {
     name = line.road();
     this.type = type;
     typeName = type.name();
+    railRule = RoadRailings.rule(type, line.corners().getFirst());
     this.width = width;
     this.line = line;
     profiles = RoadTapers.Profiles.NONE;
@@ -179,6 +181,7 @@ public final class RoadDeck {
     this.walkSteps = walkSteps;
     line = bare.line;
     taper = bare.taper;
+    railRule = bare.railRule;
     name = bare.name;
     type = bare.type;
     typeName = bare.typeName;
@@ -327,6 +330,10 @@ public final class RoadDeck {
 
   boolean mergeOnly() {
     return mergeOnly;
+  }
+
+  RoadRailings.Rule railRule() {
+    return railRule;
   }
 
   long taper() {

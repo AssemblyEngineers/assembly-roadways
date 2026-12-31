@@ -31,7 +31,7 @@ final class RoadType {
             role(
                 "railing",
                 "Railing role",
-                "Role for the outer edges of a hanging deck. Leave out for railing."),
+                "Role for the outer edges of a railed deck. Leave out for railing."),
             Member.optional(Member.choice(new Name("tunnel_railings"), "no", "yes"))
                 .withPresentation(
                     Declarations.facts(
@@ -39,6 +39,16 @@ final class RoadType {
                             "Railings in tunnels",
                             "Apply the railing rule inside tunnels.")
                         .defaultValue("no")
+                        .build()),
+            Member.optional(new Name("standing_rail_limit"), Member.Type.INTEGER)
+                .withPresentation(
+                    Declarations.facts(
+                            Declarations.SURFACE,
+                            "Standing railing limit",
+                            "Keep railings across this many standing stations between railed runs. Zero leaves standing ground open.")
+                        .unit("blocks")
+                        .minimum(0)
+                        .defaultValue(0)
                         .build()),
             Member.optional(new Name("rank"), Member.Type.INTEGER)
                 .withPresentation(
