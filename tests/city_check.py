@@ -344,11 +344,11 @@ def withdraw_junctions(runtime, site, inputs, built):
     ae = runtime / "ae"
     current = (*inputs[:-1], built)
     solve(ae, site, current, fresh=False, diamond=True, junctions=True)
-    removed, receipt = build_snapshot(runtime, site, built, plan(ae, site, current))
+    empty = {"artery", "span", "ridge_bore"} | JUNCTIONS.keys()
+    removed, receipt = build_snapshot(runtime, site, built, plan(ae, site, current, empty))
     check = run(ae, site, "check", receipt, "--snapshot", removed)[-1]
     if check["verdict"] != "landed":
         raise AssertionError(check)
-    empty = {"artery", "span", "ridge_bore"} | JUNCTIONS.keys()
     settle(ae, site, (*inputs[:-1], removed), empty, diamond=True, junctions=True)
 
     before, after = [json.loads((site / ".ae/snapshots" / (name + ".json")).read_bytes())
