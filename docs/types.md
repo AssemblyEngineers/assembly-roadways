@@ -135,7 +135,11 @@ grade override. A bridge can carry at most 33 blocks of width.
 
 The structure settings belong to the road. To choose the types for automatic proposals,
 write `bridge_type` and `tunnel_type` beside `structures = auto`. For example, these
-members ask for bents over a river and a covered tunnel under a ridge.
+members ask for a bridge over a river and a covered tunnel under a ridge.
+Copy the [sample bridge types](../tests/city/bridges.ae) into the site first.
+The `lined_river` type covers the deck with `underside = beam` and uses a
+one-block cap. Allow room for the underside and the cap below the deck
+as well as the site's clearance over the water.
 
 ```ae
 road river_road {
@@ -143,7 +147,7 @@ road river_road {
   width = 13
   type = market
   structures = auto
-  bridge_type = std_bents
+  bridge_type = lined_river
   tunnel_type = std_covered
 }
 ```
@@ -220,8 +224,8 @@ The road includes railings on the proposed banks in the same review as the deck.
 Deleting a bridge makes its stretch available for another proposal on the next solve.
 
 To remove a built bridge, keep its members and add `remove = yes`. For example,
-a bridge written as `bridge arch { carries = river_road type = std_bents }`
-becomes `bridge arch { carries = river_road type = std_bents remove = yes }`.
+a bridge written as `bridge arch { carries = river_road type = lined_river }`
+becomes `bridge arch { carries = river_road type = lined_river remove = yes }`.
 Solve and review the removal, apply it, capture the result and verify the bridge
 is out before deleting its design. If the plan reports AE4173, follow the
 [bridge removal procedure](../README.md#removing-a-bridge-before-a-road-edit)
