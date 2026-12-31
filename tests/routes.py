@@ -182,7 +182,9 @@ class Routes(unittest.TestCase):
         self.check_cane_warning()
 
     def test_a_bridge_warns_about_cane_below_the_deck(self):
-        (self.site / "settings.ae").write_text("settings roadways { max_fill = 1 }\n")
+        (self.site / "settings.ae").write_text(
+            "settings roadways { max_fill = 1 }\n"
+            "settings urban_infrastructure { clear_over_water = 1 }\n")
         self.check_cane_warning(bridge=32)
 
     def test_a_path_warns_about_cane_above_zero_clearance(self):
@@ -210,17 +212,25 @@ class Routes(unittest.TestCase):
         report = self.solve(line=line, road_type=road_type, width=width)
         rows = report["summary"].splitlines()
         self.assertIn(f"{bridge} blocks on bridges", report["summary"])
-        rows = rows[:next(i for i, row in enumerate(rows) if row.startswith("Warning.")) + 1]
-        self.assertEqual(rows[-3:-1], [f"line = {line}", "radius = []"])
+        members = [row for row in rows if row.startswith(("line = ", "radius = "))]
+        self.assertEqual(members, [f"line = {line}", "radius = []"])
         affected = 65 if y == 66 else 66
-        self.assertEqual(rows[-1], f"Warning. Cannot give back the plant minecraft:sugar_cane at (32, {affected}, 96). "
-                         "Move the line to leave the plant and its support intact.")
+        plant = (f"Warning. Cannot give back the plant minecraft:sugar_cane at (32, {affected}, 96). "
+                 "Move the line to leave the plant and its support intact.")
+        warnings = [row for row in rows if row.startswith("Warning.")]
+        expected = [plant]
+        if width == 7 and not bridge:
+            expected.insert(0, "Warning. Standing fill reaches water in 1 deck column. "
+                            "Check the shoreline and earthwork before building.")
+        self.assertEqual(warnings, expected)
+        if bridge:
+            self.assertIn("over water is 1 block", report["summary"])
         self.solution.unlink()
-        members = "\n".join(rows[-3:-1])
-        self.design.write_text(f"road valley {{\n{members}\ntype = {road_type} width = {width}\n}}\n")
+        copied = "\n".join(members)
+        self.design.write_text(f"road valley {{\n{copied}\ntype = {road_type} width = {width}\n}}\n")
         stopped = self.solve_road("valley", stopped=True)
         if y == 66:
-            self.assertEqual(stopped["report"]["summary"], rows[-1].removeprefix("Warning. "))
+            self.assertEqual(stopped["report"]["summary"], plant.removeprefix("Warning. "))
         else:
             self.assertEqual(stopped["report"]["summary"],
                              "The road cannot give back minecraft:sugar_cane at (32, 66, 96). "
@@ -338,6 +348,36 @@ class Routes(unittest.TestCase):
                          [("valley_road", "nothing_written")])
         self.assertFalse([cell for cell in planned_cells(self.site / final["path"])
                           if cell["kind"] != "confirm"])
+
+    def test_water_clearance_is_a_guarded_input_to_the_route(self):
+        self.narrow_site()
+        self.capture["chunks"] = [
+            terrain.chunk(*chunk["chunk"], lambda x, z: (58, 62))
+            for chunk in self.capture["chunks"]
+        ]
+        self.save()
+        stopped = self.solve(line="[[16, 66, 96], [48, 66, 96]]", road_type="std_lane", width=7, stopped=True)
+        self.assertIn("at Y69 or higher", stopped["summary"])
+        line = "[[16, 69, 96], [48, 69, 96]]"
+        report = self.solve(line=line, road_type="std_lane", width=7)
+        self.assertIn("over water is 6 blocks", report["summary"])
+        first = self.solution.read_bytes()
+        self.stale([])
+        self.solve(line=line, road_type="std_lane", width=7)
+        self.assertEqual(self.solution.read_bytes(), first)
+
+        settings = self.site / "settings.ae"
+        settings.write_text("settings urban_infrastructure { clear_over_water = 7 }\n")
+        event = run(self.ae, self.site, "plan", *self.inputs, expect=1)[-1]
+        self.assertEqual([(f["name"], f["cause"]) for f in event["findings"]],
+                         [("valley", "stale")])
+        stopped = self.solve(line=line, road_type="std_lane", width=7, stopped=True)
+        self.assertIn("at Y70 or higher", stopped["summary"])
+        self.assertEqual(self.solution.read_bytes(), first)
+        settings.write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        low = "[[16, 64, 96], [48, 64, 96]]"
+        report = self.solve(line=low, road_type="std_lane", width=7)
+        self.assertIn("over water is 1 block", report["summary"])
 
     def test_a_saved_plan_needs_an_engine_currency_check_before_following(self):
         self.solve("choice = follow_ground")

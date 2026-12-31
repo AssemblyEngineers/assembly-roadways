@@ -21,6 +21,9 @@ record RouteMeasure(
     long cut,
     long fill,
     int edgeFlags,
+    int wetStanding,
+    long minimumWaterGap,
+    long minimumBridgeGap,
     int turns,
     long travel,
     int starts,
@@ -145,6 +148,9 @@ record RouteMeasure(
     private int tunnel;
     private int starts;
     private int edgeFlags;
+    private int wetStanding;
+    private long minimumWaterGap = Long.MAX_VALUE;
+    private long minimumBridgeGap = Long.MAX_VALUE;
     private long cut;
     private long fill;
 
@@ -207,8 +213,9 @@ record RouteMeasure(
 
     private Column column(Position at) {
       var ground = survey(at, support.size());
-      if (ground.submerged(at.y())) {
-        throw reject(at, support.size(), "the deck needs at least two blocks above the water");
+      if (ground.water() != RouteSurface.NONE
+          && at.y() < ground.bridgeFloor(request.clearOverWater, true)) {
+        throw reject(at, support.size(), ground.waterRefusal(request.clearOverWater, true));
       }
       return ground;
     }
@@ -262,10 +269,10 @@ record RouteMeasure(
         }
         var at = column.at();
         var ground = survey(at, column.station());
-        if (ground.water() != RouteSurface.NONE && at.y() <= ground.water()) {
-          throw reject(at, column.station(), "the outer deck would be submerged in water");
-        }
         int kind = support.get(column.station());
+        if (ground.water() != RouteSurface.NONE) {
+          checkWater(column, ground, kind);
+        }
         long low = at.y();
         long top = column.top();
         if (!rails.isEmpty() && rails.contains(new Position(at.x(), top + 1, at.z()))) {
@@ -290,6 +297,23 @@ record RouteMeasure(
         check(column, top, low, high);
       }
       endpoints.connections(deck, support, rails);
+    }
+
+    /// Standing edges still need a dry pin. Their fill may depend on a separate shoreline change.
+    private void checkWater(RoadDeck.Column column, Column ground, int kind) {
+      var at = column.at();
+      long gap = at.y() - ground.water() - 1;
+      minimumWaterGap = Math.min(minimumWaterGap, gap);
+      if (kind == 1) {
+        if (at.y() < ground.bridgeFloor(request.clearOverWater, false)) {
+          throw reject(at, column.station(), ground.waterRefusal(request.clearOverWater, false));
+        }
+        minimumBridgeGap = Math.min(minimumBridgeGap, gap);
+      } else if (at.y() <= ground.water()) {
+        throw reject(at, column.station(), "the outer deck would be submerged in water");
+      } else if (kind == 0) {
+        wetStanding++;
+      }
     }
 
     private void check(RoadDeck.Column column, long top, long low, long high) {
@@ -349,6 +373,9 @@ record RouteMeasure(
           cut,
           fill,
           edgeFlags,
+          wetStanding,
+          minimumWaterGap,
+          minimumBridgeGap,
           turns,
           travel,
           starts,

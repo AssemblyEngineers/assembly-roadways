@@ -43,6 +43,7 @@ final class RouteFixture implements Job {
   Position missing;
   int cancelAfter = Integer.MAX_VALUE;
   int reads;
+  long clearOverWater;
 
   RouteFixture() {
     members.put("through", List.of(new Position(0, 65, 0), new Position(224, 65, 0)));
@@ -136,7 +137,7 @@ final class RouteFixture implements Job {
     };
   }
 
-  private static Setting setting(Name name) {
+  private Setting setting(Name name) {
     return proxy(
         Setting.class,
         (method, args) ->
@@ -148,6 +149,7 @@ final class RouteFixture implements Job {
                     case "max_fill" -> 6L;
                     case "max_cut" -> 8L;
                     case "clear_over_road" -> 4L;
+                    case "clear_over_water" -> clearOverWater;
                     default -> throw new AssertionError(name);
                   };
               default -> throw new AssertionError(method);

@@ -360,10 +360,14 @@ final class RouteGrid {
         }
         var columns = new Column[count];
         for (int j = 0; j < count; j++) {
-          int offset = count == 1 ? 0 : (j - count / 2) * (count == 3 ? half : 1);
+          int offset = offset(count, j);
           columns[j] = terrain.column(xs[i] + (alongX ? 0 : offset), zs[i] + (alongX ? offset : 0));
         }
         return columns;
+      }
+
+      private int offset(int count, int index) {
+        return (index - count / 2) * (count == 3 ? request.width / 2 : 1);
       }
 
       private long price(int y, int rise) {
@@ -405,17 +409,27 @@ final class RouteGrid {
 
       private int support(int i, int height) {
         var section = Objects.requireNonNull(Objects.requireNonNull(samples)[i]);
-        var center = section[section.length / 2];
-        if (center.submerged(height)) {
-          obstructed = true;
-          reason = "the deck would be too low over water";
-          blocked = new Position(xs[i], height, zs[i]);
-          return -1;
+        int kind = section[section.length / 2].support(height, request.settings);
+        if (kind == 1) {
+          for (int j = 0; j < section.length; j++) {
+            var side = section[j];
+            boolean center = j == section.length / 2;
+            if (side.water() != RouteSurface.NONE
+                && height < side.bridgeFloor(request.clearOverWater, center)) {
+              obstructed = true;
+              reason = side.waterRefusal(request.clearOverWater, center);
+              int offset = offset(section.length, j);
+              blocked =
+                  new Position(
+                      xs[i] + (alongX ? 0 : offset), height, zs[i] + (alongX ? offset : 0));
+              return -1;
+            }
+          }
         }
         if (excluded(i, height)) {
           return -1;
         }
-        return center.support(height, request.settings);
+        return kind;
       }
 
       private boolean excluded(int i, int height) {

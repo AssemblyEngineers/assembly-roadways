@@ -206,7 +206,8 @@ course with the grid when the lateral displacement exceeds its reach.
 Keep heading and previous rise in the state. Price changes of heading and
 grade, vertical travel, standing cut and fill, and hanging spans. Use the
 type's grade to restrict rises. Check every transition against the limits
-and sample across the width. The grid estimates the cost of a bend.
+and sample across the width. Apply the bridge water clearance to every
+sampled column. The grid estimates the cost of a bend.
 Use longer steps for gentler grades. For routes over 256 blocks, sample
 the center at each advance and the sides at the end of each step.
 Beyond 512 blocks, sample the center just before the end of each step
@@ -233,7 +234,16 @@ type minimum. Include the minimum itself, even when it exceeds 24.
 Lay the complete [walk and deck](types.md#corners-and-heights) for each fit.
 Check the actual station heights, grades, steps, width, corner radii,
 clearance, water, boundaries and exclusions. Keep the center at least
-two blocks above water and the outer columns above water.
+two blocks above water and the outer columns above water. On a bridge,
+leave at least `clear_over_water` clear blocks between the water surface
+and the lowest deck layer in each column. The default in
+`settings urban_infrastructure` is six clear blocks. Over water at Y62,
+the deck must start at Y69 or higher. A setting of zero keeps the road's
+minimum heights at the center and edges. Report the smallest gap
+across all wet columns and the smallest under the bridge deck.
+The bridge solve checks the room for its carrier and supports.
+Count standing columns with water below the pin separately. Their fill
+can reach water, so check the earthwork and shoreline before building.
 Leave room for a layer below every deck base inside the site, including a
 hanging deck. Check the actual deck, pin and clearance for water and waterlogging
 even when a rock layer hides a wet cell below the surface. For a standing

@@ -51,6 +51,7 @@ final class RouteRequest {
   final long radius;
   final Rational grade;
   final RoadSettings settings;
+  final int clearOverWater;
   final Box bounds;
   final List<Box> avoid = new ArrayList<>();
   final List<Box> protections;
@@ -81,6 +82,14 @@ final class RouteRequest {
     }
     width = Math.toIntExact(requested);
     settings = RoadSettings.read(problem);
+    long water =
+        problem
+            .setting(new Name("urban_infrastructure"), new Name("clear_over_water"))
+            .integerOrDefault();
+    if (water < 0 || water > 64) {
+      throw fail(0, start, "set clear_over_water from 0 to 64 blocks");
+    }
+    clearOverWater = (int) water;
     protections = problem.protections();
     if (route.has(AVOID)) {
       if (route.count(AVOID) > 64) {

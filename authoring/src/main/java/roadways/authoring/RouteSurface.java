@@ -14,9 +14,19 @@ interface RouteSurface {
       return ground - height > settings.cut() ? 2 : 0;
     }
 
-    /// A wet column needs room for the road above the water.
-    boolean submerged(long height) {
-      return water != NONE && height < (long) water + 2;
+    /// Keep the road's minimum gap and the site's clear blocks below the lowest deck layer.
+    long bridgeFloor(int clearOverWater, boolean center) {
+      return (long) water + Math.max(center ? 2 : 1, clearOverWater + 1);
+    }
+
+    /// The deck alone must clear the water. A bridge may need additional room below it.
+    String waterRefusal(int clearOverWater, boolean center) {
+      return "water at Y"
+          + water
+          + " needs the bridge deck at Y"
+          + bridgeFloor(clearOverWater, center)
+          + " or higher with clear_over_water = "
+          + clearOverWater;
     }
   }
 

@@ -149,7 +149,36 @@ record RouteComparison(Option straight, Option ground, Option shorter) {
         + RoadLine.cornerText(line.deck().corners())
         + "\nradius = "
         + line.deck().innerRadii()
+        + waterNotes(line)
         + (line.plantWarning().isEmpty() ? "" : "\nWarning. " + line.plantWarning());
+  }
+
+  /// Only the deck height is known. A carrier can extend lower, and standing fill can reach water.
+  private static String waterNotes(RouteMeasure line) {
+    String notes = "";
+    if (line.minimumWaterGap() != Long.MAX_VALUE) {
+      notes =
+          "\nThe smallest gap between water and the deck is "
+              + line.minimumWaterGap()
+              + (line.minimumWaterGap() == 1 ? " block" : " blocks")
+              + " across the full width.";
+    }
+    if (line.minimumBridgeGap() != Long.MAX_VALUE) {
+      notes =
+          notes
+              + "\nThe smallest gap under the bridge deck over water is "
+              + line.minimumBridgeGap()
+              + (line.minimumBridgeGap() == 1 ? " block." : " blocks.")
+              + " Check the carrier and its supports separately.";
+    }
+    if (line.wetStanding() > 0) {
+      notes +=
+          "\nWarning. Standing fill reaches water in "
+              + line.wetStanding()
+              + (line.wetStanding() == 1 ? " deck column." : " deck columns.")
+              + " Check the shoreline and earthwork before building.";
+    }
+    return notes;
   }
 
   /// Compare each option with the same direct attempt, priced with that option's weights.

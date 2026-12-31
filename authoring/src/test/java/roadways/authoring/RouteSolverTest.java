@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -28,6 +29,59 @@ import roadways.RoadPlan;
 /// Exercise the actual solver entry point, including previews, checks and repeated solves.
 class RouteSolverTest {
   private final RouteFixture site = new RouteFixture();
+
+  @Test
+  void bridgeClearanceUsesTheHighestWaterAcrossTheDeck() throws Exception {
+    bridge();
+    site.clearOverWater = 6;
+    site.water = (x, z) -> z == 2 ? 62 : 58;
+    site.height = (x, z) -> 56;
+    var problem = site.problem();
+    var request = new RouteRequest(problem, site);
+    var terrain = new RouteTerrain(request, problem);
+    var grid = new RouteGrid(request, terrain, RouteWeights.GROUND);
+    var failure = assertThrows(RouteRequest.Failure.class, grid::search);
+    assertEquals(2, failure.stop.box().min().z());
+    var fit = new RouteFit(request, terrain, new RouteEndpoints(request, problem));
+    assertNull(fit.direct());
+    assertEquals(2, fit.failure().stop.box().min().z());
+
+    var stopped = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(stopped.summary().contains("water at Y62"), stopped.summary());
+    assertTrue(stopped.summary().contains("at Y69 or higher"), stopped.summary());
+    assertEquals(2, stopped.stops().getFirst().box().min().z());
+
+    site.members.put("through", List.of(new Position(0, 69, 0), new Position(16, 69, 0)));
+    var accepted = assertInstanceOf(Solution.class, site.solve());
+    assertTrue(accepted.summary().contains("over water is 6 blocks"), accepted.summary());
+    assertTrue(accepted.summary().contains("Check the carrier"), accepted.summary());
+    assertEquals(accepted.summary(), assertInstanceOf(Solution.class, site.solve()).summary());
+  }
+
+  @Test
+  void zeroClearanceKeepsTheRoadMinimumAtTheCenterAndEdges() {
+    bridge();
+    site.water = (x, z) -> z == 3 ? 64 : 63;
+    var accepted = assertInstanceOf(Solution.class, site.solve());
+    assertTrue(accepted.summary().contains("over water is 0 blocks"), accepted.summary());
+
+    site.water = (x, z) -> 64;
+    var stopped = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(stopped.summary().contains("at Y66 or higher"), stopped.summary());
+  }
+
+  @Test
+  void wetStandingEdgesKeepTheirPinsAndReportTheFill() {
+    wetEdge();
+    site.clearOverWater = 6;
+    var accepted = assertInstanceOf(Solution.class, site.solve());
+    assertTrue(
+        accepted.summary().contains("Standing fill reaches water in 1 deck column"),
+        accepted.summary());
+    assertTrue(accepted.summary().contains("0 blocks on bridges"), accepted.summary());
+    assertTrue(
+        accepted.summary().contains("between water and the deck is 2 blocks"), accepted.summary());
+  }
 
   @Test
   void aWetStandingEdgeChecksOwnershipFromBearingThroughPin() {
