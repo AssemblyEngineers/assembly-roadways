@@ -49,7 +49,7 @@ bytes. The writer reads back its answer before proposing it.
 ## Road detail, AERD 1 to 6
 
 Read the fields below in order. The first four bytes are ASCII `AERD`, followed by version
-byte 1 to 6 and solver revision integer 1 through 15. New solves write revision 15.
+byte 1 to 6 and solver revision integer 1 through 16. New solves write revision 16.
 Use version 6 for a road with a nonempty captured `bridges` list. Otherwise use
 version 5 for a road naming `tunnel_type`, version 4 for a road naming
 `bridge_type` and version 3 for the remaining roads.
@@ -66,23 +66,23 @@ formation. The grade list still describes only changes between stations.
 Revision 10 distinguishes held clears from placements in the Earthworks formation.
 Revision 11 adds a list of connected sidewalk columns.
 Revision 12 includes the written decks of followers and detached roads with
-a remaining turn in the election. Version 3 carries revisions 11 through 15.
+a remaining turn in the election. Version 3 carries revisions 11 through 16.
 Revision 13 includes bridge proposals and railings at their banks.
-Version 4 requires revision 13 through 15. After the version 3 connected walk indices and
+Version 4 requires revision 13 through 16. After the version 3 connected walk indices and
 before the checksum, write the digest of the named bridge type followed by
 the digest of the bridge kit, including the installed default kit.
 Compare both digests and the presence of the bridge type with the current road.
 This includes refusals, covered stretches and disabled proposals. The host
 still binds only its own inputs. See the [version 4 fixture](fixtures/v6/road/bridge.md).
 Revision 14 checks tunnel proposals and existing tunnel ranges.
-Version 5 requires revision 14 or 15. Immediately after the formation digest, write a
+Version 5 requires revision 14 through 16. Immediately after the formation digest, write a
 one-byte flag for the presence of `bridge_type`. After the connected walk indices,
 write the bridge pair if the flag is set. Then write the digest of the named tunnel
 type and the digest of `tunnel_kit`, including the installed default when omitted.
 Compare both pairs and the presence of the types with the current road before planning.
 See the [version 5 fixture](fixtures/v7/road/README.md).
 
-Version 6 requires revision 15. Immediately after the formation digest write the
+Version 6 requires revision 15 or 16. Immediately after the formation digest write the
 bridge and tunnel type flags in that order, then a positive count and one digest
 per captured `bridges` entry in written order. Use `Element.digestOf(bridges, index)`,
 including the solved files. After the connected walk indices write each flagged
@@ -91,8 +91,10 @@ answer stale. An edit to `bridges` binds the edited road digest but records only
 the original bridge inputs. The accepted road is pending once so a fresh solve
 can read the new supports. See the [version 6 fixture](fixtures/v8/road/README.md). The [viaduct tests](../tests/roads.py) check both
 passes and the plan after a second solve with the bridges in place.
+Revision 16 moves the place on an even walk to the middle column nearer the centerline.
+It retains the layouts of versions 3 through 6.
 Versions 1 and 2 retain revisions 1 through 10.
-Read earlier revisions for history and drawings. A plan requires revision 15 and
+Read earlier revisions for history and drawings. A plan requires revision 16 and
 treats older revisions as stale. Advance the revision when a solver changes its answer
 for identical inputs. A different wire layout needs a new format version and a fixture.
 
@@ -351,14 +353,16 @@ sweep. A slot survives a lost section, a lost strip and even a loss of the entir
 deck. The review identifies empty slots and lost strips. A fixture can find an
 empty slot by name and stops for lack of places.
 
-For revision 15 and the historical revision 10 slot fixture, keep each walk slot empty when the road has no winning drive
+For revisions 15 and 16 and the historical revision 10 slot fixture, keep each walk slot empty when the road has no winning drive
 column after tapering and meetings. The walks supply the travel surface on a
 path. Keep them free even with a zero clearance setting. An edge can still
 offer places. With at least one winning drive column, a walk can offer places
 where the strip survives, including beside a lost section of the drive.
 
-Take the middle offset of each non-driving strip in the actual
-cross section, rounding a half toward the right. At a station where a taper reduces
+Take the middle offset of each non-driving strip in the actual cross section.
+Before revision 16, choose the right middle offset for every even strip.
+In revision 16, choose the middle offset closer to zero for an even walk.
+An even edge still uses the right middle offset. At a station where a taper reduces
 the strip below its full width, leave out the place. Among the columns assigned to
 that station and offset, choose the one closest in plan to the station, breaking
 ties by z then x. If there is none, leave a gap. Make the choice before checking

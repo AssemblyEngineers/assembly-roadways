@@ -102,7 +102,7 @@ record RoadDetail(List<Station> stations, List<Integer> cornerStations) {
     int revision = data.getInt();
     if ((version < 1 || version > 6)
         || (revision < 1
-            || revision > 15
+            || revision > 16
             || (version >= 3) != (revision >= 11)
             || version == 4 && revision < 13
             || version == 5 && revision < 14

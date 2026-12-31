@@ -28,9 +28,9 @@ DIRECT = {MOVED, "east_0_1", "south_0_0", "meeting_0_0"}
 # Each pair hashes the current 240 payloads by name and the complete ordered plan.
 # The plan hashes also match the public grid at 9cd9997f.
 EXPECTED = {
-    "first": ("4cfa7729c0267dec149778fa0e3cc8f12dde0cc3b2d8e7de662d05937d1184ca",
+    "first": ("47d9be5ee0822f42f3e60d4ae6ee72235f98baad8aabcc42ffc904c5777445de",
               "b87dada12c1e45cb3d06bbdd4b9602929849faa68c93898a50e52cba447a2280"),
-    "move": ("425d2306d00c1586c8d20e9546d86e4f4da1817ccb4c03f808943bfe49400f1a",
+    "move": ("84bf99ff495a5eb3c4934cf0f0f3bf70a2717e804db60c4c6e4344a649e138b3",
              "f78dc0ba33ae6ce929a6ddc8281285bdd35d065929da67f79ebe7c8a15b0fe86"),
 }
 
@@ -128,8 +128,8 @@ def solve(launcher, site, inputs, phase):
         name, member = path.name.split(".")
         payload = solved_payload(site, name, member)
         if member == "detail":
-            assert REVISION == 15
-            assert payload[:9] == b"AERD\x03\x00\x00\x00\x0f"
+            assert REVISION == 16
+            assert payload[:9] == b"AERD\x03\x00\x00\x00\x10"
             assert crc32(payload[:-4]) == int.from_bytes(payload[-4:], "big")
         payloads[path.name] = sha256(payload).hexdigest()
     assert len(payloads) == 240

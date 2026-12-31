@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 import roadways.RoadDetail;
 import roadways.RoadForms;
 import roadways.authoring.RoadDeck.Column;
+import roadways.authoring.RoadDeck.Strip;
 import roadways.authoring.RoadDeck.Use;
 import roadways.authoring.RoadWriter.Write;
 import urban_infrastructure.Solved;
@@ -97,7 +98,7 @@ final class RoadSlots {
       if (strip.use() == Use.DRIVE
           || strip.use() == Use.WALK && !hasLanes
           || strip.width() < Objects.requireNonNull(widths.get(strip.name()))
-          || column.offset() != strip.offset() + strip.width() / 2) {
+          || column.offset() != placeOffset(strip)) {
         continue;
       }
       Position center = deck.stations().get(column.station());
@@ -110,6 +111,15 @@ final class RoadSlots {
     }
 
     return candidates;
+  }
+
+  /// On an even walk, use the middle column nearer offset zero. Edges keep the right middle.
+  static long placeOffset(Strip strip) {
+    long middle = strip.offset() + strip.width() / 2;
+    if (strip.use() == Use.WALK && strip.width() % 2 == 0 && middle > 0) {
+      return middle - 1;
+    }
+    return middle;
   }
 
   /// The band's z then x order gives the tie break for equal distances.

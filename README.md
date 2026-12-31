@@ -281,20 +281,20 @@ pinned runtime. It builds a flat six by five grid with 60 roads and 30
 junctions in a temporary site, then extends the northwest eastbound road
 four blocks west on the same capture. It checks the saved questions and
 answers separately. The script reports SHA-256 digests of all 240 payloads by
-member name and every planned cell in order. It checks the revision 15
+member name and every planned cell in order. It checks the revision 16
 header and checksum and compares the plan against the earlier public run.
-Revision 15 adds places to the road details and hosts, which also changes
-the digests recorded by the junctions. The table gives the revision 15
-payload hashes and the unchanged plan hashes.
+Revision 16 moves the places on even walks closer to the centerline. The
+road details, hosts and junction input digests change. Both plans still
+match the earlier public run.
 
 | Pass | Payloads | Planned cells |
 | --- | --- | --- |
-| First | `4cfa7729c0267dec149778fa0e3cc8f12dde0cc3b2d8e7de662d05937d1184ca` | `b87dada12c1e45cb3d06bbdd4b9602929849faa68c93898a50e52cba447a2280` |
-| Extension | `425d2306d00c1586c8d20e9546d86e4f4da1817ccb4c03f808943bfe49400f1a` | `f78dc0ba33ae6ce929a6ddc8281285bdd35d065929da67f79ebe7c8a15b0fe86` |
+| First | `47d9be5ee0822f42f3e60d4ae6ee72235f98baad8aabcc42ffc904c5777445de` | `b87dada12c1e45cb3d06bbdd4b9602929849faa68c93898a50e52cba447a2280` |
+| Extension | `84bf99ff495a5eb3c4934cf0f0f3bf70a2717e804db60c4c6e4344a649e138b3` | `f78dc0ba33ae6ce929a6ddc8281285bdd35d065929da67f79ebe7c8a15b0fe86` |
 
-On studio-duo the revision 15 run took 790.300 seconds for the first 90
-solves and 13.375 seconds to plan 41,373 cells. The extension started 20
-solves in 310.405 seconds. Planning took 13.393 seconds for 41,441 cells. The full comparison
+On studio-duo the revision 16 run took 807.028 seconds for the first 90
+solves and 14.463 seconds to plan 41,373 cells. The extension started 20
+solves in 321.505 seconds. Planning took 14.781 seconds for 41,441 cells. The full comparison
 found 82 changed cells. The next stale run started zero solves.
 
 The edited road and seven elements with direct box answers account for eight
@@ -845,7 +845,7 @@ If the new lane would run under an old post, the road stops at that post.
 On the current Engine, move the road and lamps clear of both footprints first.
 Solve stale, build and recapture that move, then repeat for the desired line.
 For example, a 13-wide street centered at z = 24 can move to z = 56 and then
-to z = 27. The direct move would put the south post at z = 30 over a lane.
+to z = 27. The direct move would put the south post at z = 29 over a lane.
 
 | Road type | Slots |
 | --- | --- |
@@ -858,10 +858,14 @@ to z = 27. The direct move would put the south post at z = 30 over a lane.
 
 The [AEUI 5 host](docs/formats.md#slots-and-lanes) lists every edge and walk
 strip under its own name. The place is one block above the finished middle
-column, including raised paint, steps and rails. A crossing lane, a junction,
-a narrowed strip, a lost column or a guarded clear or restoration can leave a
-gap. Keep the place above a connected sidewalk clear for travel. A road with no winning drive column keeps its walk slots empty to leave
-the walking route open. For example, `std_path` declares `path` but offers no
+column, including raised paint, steps and rails. For an even walk, use the
+middle column closer to the centerline. An even edge uses the right middle
+column. On a 13-wide street running east at z = 24, the posts stand at z = 19
+and z = 29. Their lanterns face the road at z = 20 and z = 28.
+A crossing lane, a junction, a narrowed strip, a lost column or a guarded
+clear or restoration can leave a gap. Keep the place above a connected
+sidewalk clear for travel. A road with no winning drive column keeps its walk
+slots empty to leave the walking route open. For example, `std_path` declares `path` but offers no
 places there. An edge can still offer places. The review names empty slots
 and lost strips. Remove any fixture row that relies on a slot before its last
 place goes away.
@@ -964,7 +968,9 @@ capture. An unchanged junction should need only confirmations.
 Keep the solved members, both private ground files, the builder index and receipts
 with the capture of the built site. Install the pinned Engine, Urban Infrastructure
 and Roadways together. Use the Studio 2.3.0 API with the pinned installer.
-Road solutions through revision 14 need a new solve for slot places.
+Road solutions through revision 15 need a new solve before planning. Revision 16
+places fixtures on the inner middle column of even walks. Review the new positions
+of any fixtures bound to these slots before applying the plan.
 The old AEUI 4 host is stale for planning and slot reads. Use Solve stale on the
 built capture, review the new offers and plan again. The solver checks the old
 host's binding and recovers the original ground from the saved road and stores.

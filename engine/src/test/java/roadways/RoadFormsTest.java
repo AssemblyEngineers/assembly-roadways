@@ -61,6 +61,8 @@ final class RoadFormsTest {
     bytes.putInt(5, 14);
     assertFalse(read(bytes).currentRevision());
     bytes.putInt(5, 15);
+    assertFalse(read(bytes).currentRevision());
+    bytes.putInt(5, 16);
     var current = read(bytes);
     assertTrue(current.currentRevision());
     assertEquals(
@@ -72,7 +74,7 @@ final class RoadFormsTest {
             .filter(RoadDetail.Column::connectedWalk)
             .map(RoadDetail.Column::at)
             .toList());
-    for (int revision : List.of(10, 16)) {
+    for (int revision : List.of(10, 17)) {
       bytes.putInt(5, revision);
       assertThrows(LoweringRefusal.class, () -> read(bytes));
     }
@@ -93,7 +95,7 @@ final class RoadFormsTest {
     assertFalse(read(bytes).currentRevision());
     bytes.putInt(5, 14);
     assertFalse(read(bytes).currentRevision());
-    bytes.putInt(5, 15);
+    bytes.putInt(5, 16);
     checkInputs(bytes, List.of("bridge_type", "bridge_kit"));
   }
 
@@ -102,7 +104,7 @@ final class RoadFormsTest {
     var hex = Files.readString(Path.of("../docs/fixtures/v7/road/detail.hex"));
     var bytes = ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s+", "")));
     assertFalse(read(bytes).currentRevision());
-    bytes.putInt(5, 15);
+    bytes.putInt(5, 16);
     checkInputs(bytes, List.of("bridge_type", "bridge_kit", "tunnel_type", "tunnel_kit"));
     bytes.put(237, (byte) 2);
     assertThrows(LoweringRefusal.class, () -> read(bytes));
@@ -114,6 +116,8 @@ final class RoadFormsTest {
   void checksTheCapturedAdjoiningBridgesInOrder() throws IOException, LoweringRefusal {
     var hex = Files.readString(Path.of("../docs/fixtures/v8/road/detail.hex"));
     var bytes = ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s+", "")));
+    assertFalse(read(bytes).currentRevision());
+    bytes.putInt(5, 16);
     var detail = read(bytes);
     var digests = new HashMap<String, ByteBuffer>();
     digests.put("bridges", bytes.slice(243, 64));

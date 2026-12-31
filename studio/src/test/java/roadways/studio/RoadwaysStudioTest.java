@@ -1054,12 +1054,12 @@ class RoadwaysStudioTest {
   void readsVersionThreeCornerStations() throws Exception {
     var bytes = fixtureDetail("v3/road");
     var data = ByteBuffer.wrap(bytes);
-    for (int revision : List.of(10, 11, 12, 13, 14, 15, 16)) {
+    for (int revision : List.of(10, 11, 12, 13, 14, 15, 16, 17)) {
       data.putInt(5, revision);
       var checksum = new CRC32();
       checksum.update(bytes, 0, bytes.length - 4);
       data.putInt(bytes.length - 4, (int) checksum.getValue());
-      if (revision >= 11 && revision <= 15) {
+      if (revision >= 11 && revision <= 16) {
         assertEquals(List.of(0, 1), RoadDetail.read(data.duplicate(), "lane").cornerStations());
       } else {
         org.junit.jupiter.api.Assertions.assertThrows(

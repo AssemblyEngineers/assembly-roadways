@@ -14,7 +14,7 @@ import urban_infrastructure.Solved;
 /// The checked AERD 1 through 6 payload, shared by the lowerer and authoring worker.
 public final class RoadDetail {
   /// The current solver revision. Earlier details remain readable for ground history.
-  public static final int REVISION = 15;
+  public static final int REVISION = 16;
 
   /// The three implicit solution members.
   public static final Name DETAIL = new Name("detail");

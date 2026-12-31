@@ -9,7 +9,7 @@ zero-based indices 0 and 3. Recompute the CRC-32.
 
 For revision 12 or 13 replace the word at byte 5 with the corresponding revision and recompute the checksum.
 The layout stays the same. Revision 11 remains readable for ground history
-and drawings. Planning requires revision 15.
+and drawings. Planning requires revision 16.
 
 Only those two columns need sidewalk headroom. Check the indices in the
 reader and the exact positions in the finished rule. Reject duplicates,

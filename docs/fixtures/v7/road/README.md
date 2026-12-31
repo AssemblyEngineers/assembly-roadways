@@ -7,4 +7,4 @@ and bridge inputs. Append bytes 64 through 95 for the tunnel type and 96 through
 127 for the tunnel kit before recomputing the checksum. For a tunnel alone set
 the flag to 0 and omit the two bridge digests.
 
-Revision 15 retains this layout and supplies the places described in [Slots and lanes](../../../formats.md#slots-and-lanes).
+Revisions 15 and 16 retain this layout. See [Slots and lanes](../../../formats.md#slots-and-lanes) for the change to even walks in revision 16.

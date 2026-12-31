@@ -1335,6 +1335,36 @@ class Roads(unittest.TestCase):
         self.assertEqual(found, expected)
         return expected
 
+    def test_slots_mirror_lamps_when_the_street_runs_west(self):
+        self.road([[64, 65, 24], [16, 65, 24]], 13, "std_street")
+        self.lights("walk_right", "north")
+        self.lights("walk_left", "south")
+        self.stale(["lane", "north", "south"])
+        offered = slots(self.payloads("lane")[0])
+        plan = self.plan()
+        for name, strip, z, arm in (("north", "walk_right", 19, 1), ("south", "walk_left", 29, -1)):
+            self.assertEqual([point for point, _ in offered[strip].values()],
+                             [(x, 67, z) for x in range(64, 15, -1)])
+            self.assert_lamps(plan, name, [(x, 67, z) for x in range(64, 15, -8)], [arm])
+
+    def test_slots_use_the_actual_strip_width_and_offset(self):
+        (self.site / "types.ae").write_text("""
+road_type custom {
+  strips = [
+    { name = narrow use = walk width = 3 up = 1 paint = sidewalk },
+    { name = lane use = drive paint = asphalt },
+    { name = border use = edge width = 2 paint = curb },
+    { name = broad use = walk width = 4 up = 1 paint = sidewalk }
+  ]
+}
+""")
+        self.road([[16, 65, 40], [64, 65, 40]], 17, "custom")
+        self.solve()
+        offered = slots(self.payloads("lane")[0])
+        for strip, y, z in (("narrow", 67, 33), ("border", 66, 44), ("broad", 67, 46)):
+            self.assertEqual(offered[strip], {i: ((16 + i, y, z), 1) for i in range(49)})
+        self.plan()
+
     def test_slots_move_both_rows_in_one_stale_run(self):
         def street(z):
             self.road([[16, 65, z], [64, 65, z]], 13, "std_street")
@@ -1346,19 +1376,19 @@ class Roads(unittest.TestCase):
         self.stale(names)
         plan = self.plan()
         old = {}
-        for name, z, arm in (("north", 19, 1), ("south", 30, -1)):
+        for name, z, arm in (("north", 19, 1), ("south", 29, -1)):
             old.update(self.assert_lamps(plan, name, [(x, 67, z) for x in range(16, 65, 8)], [arm]))
         self.build(plan)
         self.stale(names)
         self.settled(names)
         offered = slots(self.payloads("lane")[0])
-        for strip in ("walk_left", "walk_right"):
-            self.assertEqual(set(offered[strip]), set(range(49)))
+        for strip, z in (("walk_left", 19), ("walk_right", 29)):
+            self.assertEqual(offered[strip], {i: ((16 + i, 67, z), 1) for i in range(49)})
         cells, claims = handover(self.payloads("lane")[0])
         self.assertFalse(old.keys() & (cells.keys() | claims.keys()))
         street(27)
         message = self.solve(stop=True)
-        self.assertIn("The new lane needs clear space at (16, 67, 30)", message)
+        self.assertIn("The new lane needs clear space at (16, 67, 29)", message)
         self.assertIn("build that move", message)
 
         street(56)
@@ -1368,7 +1398,7 @@ class Roads(unittest.TestCase):
         plan = self.plan()
         cleared = {tuple(cell["at"]) for cell in planned_cells(plan) if cell["kind"] == "clear"}
         self.assertLessEqual(old.keys(), cleared)
-        for name, z, arm in (("north", 51, 1), ("south", 62, -1)):
+        for name, z, arm in (("north", 51, 1), ("south", 61, -1)):
             self.assert_lamps(plan, name, [(x, 67, z) for x in range(16, 65, 8)], [arm])
         self.build(plan)
         capture = self.capture()
@@ -1380,10 +1410,10 @@ class Roads(unittest.TestCase):
         street(27)
         self.stale(names)
         plan = self.plan()
-        for name, z, arm in (("north", 22, 1), ("south", 33, -1)):
+        for name, z, arm in (("north", 22, 1), ("south", 32, -1)):
             self.assert_lamps(plan, name, [(x, 67, z) for x in range(16, 65, 8)], [arm])
         self.build(plan)
-        self.assertEqual(read(self.capture(), (16, 67, 30))["block"], "minecraft:air")
+        self.assertEqual(read(self.capture(), (16, 67, 29))["block"], "minecraft:air")
         self.stale(names)
         self.settled(names)
 
@@ -1393,7 +1423,7 @@ class Roads(unittest.TestCase):
         self.stale(["lane", "lamps"])
         self.build(self.plan())
         capture = self.capture()
-        put(capture, (16, 67, 30), "bricks")
+        put(capture, (16, 67, 29), "bricks")
         self.save(capture)
         self.road([[16, 65, 27], [64, 65, 27]], 13, "std_street")
         self.assertIn("Move the minecraft:bricks", self.solve(stop=True))
@@ -1497,6 +1527,7 @@ road_type overlay {
         self.assertEqual(set(points["walk_left"]), set(range(18)) | {20})
         self.assertEqual(set(points["walk_right"]), set(range(18)) | {20})
         self.assertEqual(points["walk_left"][17], ((33, 67, 35), 1))
+        self.assertEqual(points["walk_right"][17], ((33, 67, 45), 1))
         self.road([[16, 65, 40], [78, 65, 40]], 13, "std_street")
         self.road([[40, 65, 12], [40, 65, 78]], name="west")
         (self.site / "corners.ae").write_text("junction_type rounded { corner = 4 }\n")
@@ -1524,7 +1555,7 @@ road_type overlay {
         self.stale(["lane", "arch", "lamps"])
         points = slots(self.payloads("lane")[0])["walk_right"]
         # The written bridge covers both banks as well as the 32 hanging stations.
-        self.assertEqual(points, {i: ((12 + i, 68, 46), 1) for i in range(78)})
+        self.assertEqual(points, {i: ((12 + i, 67, 45), 1) for i in range(78)})
         cells, _ = handover(self.payloads("lane")[0])
         self.assertTrue(all(cells[12 + i, 67, 46][2][0] == "minecraft:stone_brick_wall"
                             for i in range(78)))
@@ -1937,7 +1968,7 @@ road_type overlay {
         self.stale(names)
         self.settled(names)
         self.assertEqual((self.site / "lane.ae").read_text(), design)
-        self.assertEqual(read(self.capture(), (12, 67, 46))["block"], "minecraft:dark_oak_fence")
+        self.assertEqual(read(self.capture(), (12, 67, 45))["block"], "minecraft:dark_oak_fence")
 
     def test_bridge_on_a_path_writes_the_actual_grade(self):
         self.road([[12, 75, 40], [42, 85, 40]], 3, "std_path", extra="bridge_type = std_piers")
@@ -2019,7 +2050,7 @@ road_type overlay {
         kit.write_bytes(default.read_bytes())
         self.stale(["lane"], ("lane_bridge_0",))
         detail = self.payloads("lane")[0]
-        self.assertEqual(detail[:9], b"AERD\x04\x00\x00\x00\x0f")
+        self.assertEqual(detail[:9], b"AERD\x04\x00\x00\x00\x10")
         self.assertEqual(detail[-36:-4].hex(), sha(default))
         self.stale(["lane_bridge_0"])
         self.plan()
@@ -2845,7 +2876,7 @@ section deck_5 {
         design = self.accept_bridge(self.bridge_offer())
         self.assertIn("bridge lane_bridge_9", design)
         self.assertIn("tunnel lane_tunnel_46", design)
-        self.assertEqual(self.payloads("lane")[0][:9], b"AERD\x05\x00\x00\x00\x0f")
+        self.assertEqual(self.payloads("lane")[0][:9], b"AERD\x05\x00\x00\x00\x10")
         self.stale(["lane_bridge_9", "lane_tunnel_46"])
         self.build(self.plan())
         self.stale(["lane", "lane_bridge_9", "lane_tunnel_46"])
@@ -2882,7 +2913,7 @@ section deck_5 {
         design = self.accept_bridge(self.bridge_offer())
         self.assertIn('kit = "kits/bore.aekit"', design.split("tunnel lane_tunnel_0")[1])
         detail = self.payloads("lane")[0]
-        self.assertEqual(detail[:9], b"AERD\x05\x00\x00\x00\x0f")
+        self.assertEqual(detail[:9], b"AERD\x05\x00\x00\x00\x10")
         self.assertEqual(detail[-36:-4].hex(), sha(self.site / "data/kits/bore.aekit"))
         self.stale(["lane_tunnel_0"])
         bridge = self.site / "data/kits/bents.aekit"
@@ -4769,7 +4800,7 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         self.road([[14, 64, 50], [50, 66, 50], [80, 66, 71]], radius=[20])
         self.assertIn("Steepest climb 2/37", self.solve())
         detail = solved_payload(self.site, "lane", "detail")
-        self.assertEqual(detail[:9], b"AERD\x03\x00\x00\x00\x0f")
+        self.assertEqual(detail[:9], b"AERD\x03\x00\x00\x00\x10")
         # The lane header has no followed plan. Its 88 stations each take 18 bytes.
         self.assertEqual(detail[237:241], (88).to_bytes(4))
         start = 241 + 88 * 18
