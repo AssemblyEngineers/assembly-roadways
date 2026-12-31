@@ -3,6 +3,7 @@ package roadways.authoring;
 import java.util.BitSet;
 import java.util.List;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 
 /// Order adjoining carriers by design. The road that continues through a shared lead takes
 /// precedence over the road that departs from it. A tie needs the builder's decision.
@@ -16,28 +17,39 @@ final class BridgeOrder {
     if (here.get(start) || here.get(end)) {
       return false;
     }
-    int i = throughLeg(first, here);
-    int j = throughLeg(second, there);
-    if (i < 0 || j < 0) {
+    var a = throughRun(first, here);
+    var b = throughRun(second, there);
+    if (a == null || b == null) {
       return false;
     }
-    var a = first.corners().get(i - 1);
-    var b = first.corners().get(i);
-    var c = second.corners().get(j - 1);
-    var d = second.corners().get(j);
-    return (b.x() - a.x()) * (d.x() - c.x()) + (b.z() - a.z()) * (d.z() - c.z()) == 0;
+    return (a.end().x() - a.start().x()) * (b.end().x() - b.start().x())
+            + (a.end().z() - a.start().z()) * (b.end().z() - b.start().z())
+        == 0;
   }
 
-  private static int throughLeg(RoadDeck road, BitSet contact) {
+  /// Match the entire contact against one straight run, including any intermediate waypoints.
+  private static @Nullable Lead throughRun(RoadDeck road, BitSet contact) {
     int first = contact.nextSetBit(0);
     int last = contact.length() - 1;
     var stations = road.cornerStations();
-    for (int i = 1; i < stations.size(); i++) {
-      if (stations.get(i - 1) < first && last < stations.get(i)) {
-        return i;
+    var corners = road.corners();
+    int start = 0;
+    while (start < corners.size() - 1) {
+      int end = straightEnd(corners, start);
+      if (stations.get(start) < first && last < stations.get(end)) {
+        return Lead.of(corners, stations, start, end);
       }
+      start = end;
     }
-    return -1;
+    return null;
+  }
+
+  private static int straightEnd(List<Position> corners, int start) {
+    int end = start + 1;
+    while (end < corners.size() - 1 && !RoadLine.turn(corners, end)) {
+      end++;
+    }
+    return end;
   }
 
   /// A positive result puts the first road ahead of the second.
@@ -75,14 +87,14 @@ final class BridgeOrder {
     static Lead of(RoadDeck road, boolean reverse) {
       var corners = reverse ? road.corners().reversed() : road.corners();
       var stations = reverse ? road.cornerStations().reversed() : road.cornerStations();
-      int i = 1;
-      while (i < corners.size() - 1 && !RoadLine.turn(corners, i)) {
-        i++;
-      }
-      int from = stations.getFirst();
+      return of(corners, stations, 0, straightEnd(corners, 0));
+    }
+
+    private static Lead of(List<Position> corners, List<Integer> stations, int start, int i) {
+      int from = stations.get(start);
       int to = stations.get(i);
       return new Lead(
-          corners.getFirst(),
+          corners.get(start),
           corners.get(i),
           corners.get(Math.min(i + 1, corners.size() - 1)),
           Math.min(from, to),

@@ -5044,6 +5044,26 @@ section deck_5 {
         self.stale(["lane_bridge_0"])
         self.check_unclaimed("stations 0 to 52", 53 * 13 - 38, "east")
 
+    def test_hanging_crossing_accepts_a_straight_waypoint_on_either_road(self):
+        crossing = [40, 72, 40]
+        for name in ("lane", "east"):
+            with self.subTest(waypoint=name):
+                lane = [[12, 72, 40], [64, 72, 40]]
+                east = [[40, 72, 12], [40, 72, 64]]
+                (lane if name == "lane" else east).insert(1, crossing)
+                self.road(lane, extra="bridge_type = std_piers")
+                self.road(east, 13, "std_street", name="east")
+                summary = self.bridge_offer()["report"]["summary"]
+                self.assertIn("Proposes bridge lane_bridge_0 at stations 0 to 52", summary)
+
+    def test_hanging_bend_at_the_crossing_waits_for_the_through_street(self):
+        self.road([[12, 72, 40], [40, 72, 40], [40, 72, 64]], radius=[4],
+                  extra="bridge_type = std_piers")
+        self.road([[40, 72, 12], [40, 72, 64]], 13, "std_street", name="east")
+        summary = self.solve()
+        self.assertIn("Write the adjoining bridge on east first", summary)
+        self.assertNotIn("Proposes bridge", summary)
+
     def test_hanging_tee_waits_for_the_through_street(self):
         self.road([[12, 72, 40], [40, 72, 40]], extra="bridge_type = std_piers")
         self.road([[40, 72, 12], [40, 72, 64]], 13, "std_street", name="east")
