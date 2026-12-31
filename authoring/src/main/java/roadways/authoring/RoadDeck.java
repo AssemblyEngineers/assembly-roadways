@@ -351,7 +351,17 @@ public final class RoadDeck implements RoadMeetings.Surface {
             && strips.getLast().width() == 1
             && strips.get(1).use() == Use.DRIVE
             && strips.stream().allMatch(s -> s.up() == 0);
-    return new MergeLead.Shape(corners, line.line(), width, rank, taper, shoulders);
+    return new MergeLead.Shape(
+        corners, line.line(), width, rank, taper, shoulders, this::mergeBases);
+  }
+
+  /// A graded neighbor needs the actual stepped elevation at each column of a possible lead.
+  private Map<Position, Long> mergeBases() {
+    var bases = new LinkedHashMap<Position, Long>();
+    for (var column : fullColumns) {
+      bases.put(GroundWire.column(column.at()), column.at().y());
+    }
+    return bases;
   }
 
   /// Clip just the projecting side. The ordinary width, station count and surveyed heights stay as

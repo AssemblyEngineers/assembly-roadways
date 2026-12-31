@@ -6,6 +6,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
 
@@ -30,9 +31,31 @@ record MergeLead(
       long rank,
       long taper,
       boolean shoulders,
+      Supplier<Map<Position, Long>> bases,
+      Map<Position, Long> heights,
       Map<Position, Long> band) {
-    Shape(List<Position> corners, Line line, long width, long rank, long taper, boolean shoulders) {
-      this(corners, line, width, rank, taper, shoulders, new HashMap<>());
+    Shape(
+        List<Position> corners,
+        Line line,
+        long width,
+        long rank,
+        long taper,
+        boolean shoulders,
+        Supplier<Map<Position, Long>> bases) {
+      this(corners, line, width, rank, taper, shoulders, bases, new HashMap<>(), new HashMap<>());
+    }
+
+    /// Check the local stepped deck, including changes of grade within the shared stretch.
+    boolean reaches(Position at, long height) {
+      if (heights.isEmpty()) {
+        long level = corners.getFirst().y();
+        if (corners.stream().allMatch(point -> point.y() == level)) {
+          return Math.abs(level - height) <= 1;
+        }
+        heights.putAll(bases.get());
+      }
+      var base = heights.get(at);
+      return base != null && Math.abs(base - height) <= 1;
     }
 
     /// Index the walked offsets only when a plausible parallel lead needs the band.
@@ -84,12 +107,13 @@ record MergeLead(
   }
 
   /// Find the continuing road by geometry. A coincident pair of ends has no exposed longitudinal
-  /// step. A sloping leg, crossing or side contact isn't a parallel merge.
+  /// step. A sloping ramp leg, crossing or side contact isn't a parallel merge.
   private static @Nullable MergeLead find(Shape road, List<Shape> neighbors, boolean first) {
     var corners = first ? road.corners() : road.corners().reversed();
     var at = corners.getFirst();
     int leg = 1;
-    while (continues(road, first ? leg : corners.size() - 1 - leg)) {
+    while (continues(road, first ? leg : corners.size() - 1 - leg)
+        && level(corners.get(leg), corners.get(leg + 1), at)) {
       leg++;
     }
     var next = corners.get(leg);
@@ -130,7 +154,7 @@ record MergeLead(
       int leg) {
     long x = b.x() - a.x();
     long z = b.z() - a.z();
-    if (!aligned(x, z, dx, dz) || !joinsHeight(a, b, at, dx, dz)) {
+    if (!aligned(x, z, dx, dz) || !canJoin(a, b, at, dx, dz)) {
       return null;
     }
     long start = (a.x() - at.x()) * dx + (a.z() - at.z()) * dz;
@@ -152,23 +176,27 @@ record MergeLead(
     int outward = Long.signum(cross) * Long.signum(x * dx + z * dz);
     int side = outward * (first ? 1 : -1);
     var lead = new MergeLead(at, dx, dz, side, outward, half, depth, road.taper(), Map.of());
-    long length = lead.available(road, other, first);
-    var fitted = new MergeLead(at, dx, dz, side, outward, half, depth, length, Map.of());
-    var guards = fitted.guards(road);
-    return new MergeLead(at, dx, dz, side, outward, half, depth, length, guards);
+    return lead.fit(road, other, first);
   }
 
-  /// A straight lead can enter the last step of a continuing grade. When one end meets the lead and
-  /// the other is just one block away, every station of that leg is within reach. Keep the exact
-  /// height rule for slants, whose offset walks can reach into another leg.
-  private static boolean joinsHeight(Position a, Position b, Position at, long dx, long dz) {
-    if (a.y() == at.y() && b.y() == at.y()) {
-      return true;
+  /// Reject a separated deck rather than treating its height mismatch as a short shoulder.
+  private @Nullable MergeLead fit(Shape road, Shape other, boolean first) {
+    long length = available(road, other, first);
+    if (length < 0) {
+      return null;
     }
-    return (dx == 0 || dz == 0)
-        && (a.x() == b.x() || a.z() == b.z())
-        && (a.y() == at.y() || b.y() == at.y())
-        && Math.abs(a.y() - b.y()) == 1;
+    var fitted = new MergeLead(end, dx, dz, side, outward, half, depth, length, Map.of());
+    var guards = fitted.guards(road);
+    return new MergeLead(end, dx, dz, side, outward, half, depth, length, guards);
+  }
+
+  /// Only axial leads can follow a grade. Slant offsets can reach an adjacent leg.
+  private static boolean canJoin(Position a, Position b, Position at, long dx, long dz) {
+    return level(a, b, at) || dx == 0 && a.x() == b.x() || dz == 0 && a.z() == b.z();
+  }
+
+  private static boolean level(Position a, Position b, Position at) {
+    return a.y() == at.y() && b.y() == at.y();
   }
 
   /// A turn rounds the end of its lead to a grid cell. Measure the deviation at that end against
@@ -194,7 +222,7 @@ record MergeLead(
     long z = b.z() - a.z();
     long nextX = c.x() - b.x();
     long nextZ = c.z() - b.z();
-    return a.y() == b.y() && b.y() == c.y() && x * nextZ == z * nextX && x * nextX + z * nextZ > 0;
+    return x * nextZ == z * nextX && x * nextX + z * nextZ > 0;
   }
 
   /// Follow the actual straight portion of the lead. The continuing shoulder must still be under
@@ -211,6 +239,9 @@ record MergeLead(
       }
       if (!other.covers(at) || !straight(at) || !onRim(other, at)) {
         break;
+      }
+      if ((dx == 0 || dz == 0) && !other.reaches(at, end.y())) {
+        return -1;
       }
       count = station + 1;
     }

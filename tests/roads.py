@@ -2390,9 +2390,9 @@ road_type overlay {
                     self.assertEqual({z for a, y, z in rails if a == x and y == 81},
                                      {42, 54 + (x - 24) // 4})
 
-    def build_parallel_ramp(self, direction, grade_end):
+    def build_parallel_ramp(self, direction, grade_end, tip):
         self.road([[32, 85, 4], [32, 84, grade_end], [32, 84, 91]], 19, "std_freeway", name="main")
-        line = [[32 + x, 84, 15 + z] for x, z in ((8, 0), (8, 32), (28, 64))][::direction]
+        line = [[32 + x, 84, tip + z] for x, z in ((8, 0), (8, 32), (28, 64))][::direction]
         self.road(line, 7, "std_ramp", radius=[16], name="ramp")
         names = ["main", "main_bridge_0", "ramp", "ramp_bridge_0"]
         for name, beside in (("main", ""), ("ramp", "beside = [main_bridge_0]")):
@@ -2402,15 +2402,15 @@ road_type overlay {
         self.stale([])
         plan = self.plan()
         self.build(plan)
-        self.check_parallel_edges([plan], ("main", "ramp"))
+        self.check_parallel_edges([plan], ("main", "ramp"), tip)
         return line, names, plan
 
     def test_wide_parallel_ramp(self):
         for direction in (1, -1):
             with self.subTest(direction=direction):
                 self.setUp()
-                # The freeway grade crosses the tip and ends seven stations later.
-                line, names, plan = self.build_parallel_ramp(direction, 22)
+                # The ramp starts at the freeway grade waypoint.
+                line, names, plan = self.build_parallel_ramp(direction, 22, 22)
                 self.stale(names)
                 self.stale([])
                 self.settled(names)
@@ -2421,15 +2421,15 @@ road_type overlay {
                 self.stale([])
                 withdrawal = self.plan(["main_bridge_0"])
                 self.build(withdrawal)
-                self.check_parallel_edges([plan, withdrawal], ("main",))
+                self.check_parallel_edges([plan, withdrawal], ("main",), 22)
 
     def test_grade_steps_inside_a_parallel_ramp(self):
         for direction in (1, -1):
             with self.subTest(direction=direction):
                 self.setUp()
-                self.build_parallel_ramp(direction, 50)
+                self.build_parallel_ramp(direction, 50, 15)
 
-    def check_parallel_edges(self, plans, roads):
+    def check_parallel_edges(self, plans, roads, tip):
         """Compare the applied paving and walls to all solved road writes, including the last split."""
         from gate_edges import open_edges, paving
 
@@ -2458,21 +2458,21 @@ road_type overlay {
         # Only the unconnected sample ends remain open. The ramp ends on a slant.
         self.assertFalse([gap for gap in gaps if not (
             gap["road"] == "main" and gap["at"][2] in (4, 91)
-            or gap["road"] == "ramp" and gap["at"][2] >= 76)], gaps)
+            or gap["road"] == "ramp" and gap["at"][2] >= tip + 61)], gaps)
         tops = {(x, z): y for x, y, z in sorted(deck)}
         if "ramp" in roads:
             for station in range(8):
                 edge = 41 + station // 4
-                z = 15 + station
+                z = tip + station
                 self.assertIn((edge, tops[edge, z] + 1, z), walls)
-                self.assertEqual(capture.at((edge + 1, 84, 15 + station))["block"], "minecraft:air")
-            self.assertEqual(capture.at((42, 85, 57))["block"], "minecraft:stone_brick_wall")
-            for z in range(23, 57):
+                self.assertEqual(capture.at((edge + 1, 84, tip + station))["block"], "minecraft:air")
+            self.assertEqual(capture.at((42, 85, tip + 42))["block"], "minecraft:stone_brick_wall")
+            for z in range(tip + 8, tip + 42):
                 for x in range(38, 43):
                     self.assertIn((x, z), tops)
                     self.assertNotIn((x, tops[x, z] + 1, z), walls)
         else:
-            for z in range(15, 58):
+            for z in range(tip, tip + 43):
                 self.assertIn((41, tops[41, z] + 1, z), walls)
                 self.assertEqual(capture.at((42, 84, z))["block"], "minecraft:air")
 

@@ -74,6 +74,7 @@ final class RoadBand {
   private final CheckedStrips strips;
   private final Set<WalkRules.End> walkEnds;
   private final Line line;
+  private @Nullable Map<Position, Long> bases;
   private final Map<Position, Name> taperPartners = new LinkedHashMap<>();
   private final List<EndWindow> approachZones = new ArrayList<>();
   private final End first;
@@ -124,7 +125,9 @@ final class RoadBand {
     if (!junction && !removed(target)) {
       var type = problem.named(target.element(TYPE));
       types.put(target.element(TYPE), type);
-      roads.put(target.name(), new RoadBand(target, type));
+      var current = new RoadBand(target, type);
+      current.checkGrades(problem);
+      roads.put(target.name(), current);
     }
     for (var peer : peers) {
       var candidate = readablePeer(peer, types, problem);
@@ -150,7 +153,10 @@ final class RoadBand {
       }
     }
     for (var road : roads.values()) {
-      if (!road.name.equals(target.name()) && road.tapered() && !road.readable(problem)) {
+      road.bases = null;
+      if (!road.name.equals(target.name())
+          && road.tapered()
+          && road.checkedBases(problem) == null) {
         road.invalid = road.start == null ? road.last.at() : road.first.at();
       }
     }
@@ -159,7 +165,13 @@ final class RoadBand {
 
   private MergeLead.Shape mergeShape() {
     return new MergeLead.Shape(
-        road.positions(LINE), line, width, rank, requested, strips.plainShoulders());
+        road.positions(LINE),
+        line,
+        width,
+        rank,
+        requested,
+        strips.plainShoulders(),
+        () -> Objects.requireNonNullElse(bases, Map.of()));
   }
 
   /// Only readable members can supply a continuation. Check the full walk before narrowing,
@@ -184,7 +196,15 @@ final class RoadBand {
       if (!fitsWalk(candidate.width, candidate.line.stations().size())) {
         return null;
       }
-      return candidate.readable(problem) ? candidate : null;
+      var bases = candidate.checkedBases(problem);
+      if (bases == null) {
+        return null;
+      }
+      if (candidate.road.positions(LINE).stream()
+          .anyMatch(at -> at.y() != candidate.first.at().y())) {
+        candidate.bases = bases;
+      }
+      return candidate;
     } catch (RoadDeck.Refusal | IllegalArgumentException | IllegalStateException unreadable) {
       return null;
     }
@@ -222,8 +242,15 @@ final class RoadBand {
     return stations <= MAX_HOST_LAYERS / width;
   }
 
-  private boolean readable(Problem problem) {
-    return RoadLanes.readable(road, type, problem.bounds(), line, full(), footprint());
+  /// The target is checked separately. Only a graded deck needs a height index for a merge.
+  private void checkGrades(Problem problem) {
+    if (road.positions(LINE).stream().anyMatch(at -> at.y() != first.at().y())) {
+      bases = checkedBases(problem);
+    }
+  }
+
+  private @Nullable Map<Position, Long> checkedBases(Problem problem) {
+    return RoadLanes.checkedBases(road, type, problem.bounds(), line, full(), footprint());
   }
 
   private static boolean removed(Element road) {

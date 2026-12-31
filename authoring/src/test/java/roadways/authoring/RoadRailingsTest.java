@@ -100,9 +100,14 @@ final class RoadRailingsTest {
             RoadMembers.remainder("lane", 0),
             RoadMembers.strip("right", 1, 1));
     var line = List.of(new Position(8, 84, 0), new Position(8, 84, 32), new Position(28, 84, 64));
-    for (int rise : List.of(-1, 0, 1, 4)) {
-      var highway =
-          List.of(new Position(0, 84 + rise, -18), new Position(0, 84, 7), new Position(0, 84, 80));
+    var highways =
+        List.of(
+            List.of(new Position(0, 83, -18), new Position(0, 84, 7), new Position(0, 84, 80)),
+            List.of(new Position(0, 84, -18), new Position(0, 84, 7), new Position(0, 84, 80)),
+            List.of(new Position(0, 85, -18), new Position(0, 84, 0), new Position(0, 84, 80)),
+            List.of(new Position(0, 86, -39), new Position(0, 84, 1), new Position(0, 84, 80)),
+            List.of(new Position(0, 90, -18), new Position(0, 90, 80)));
+    for (var highway : highways) {
       for (var mainLine : List.of(highway, highway.reversed())) {
         var main =
             RoadDeck.lay(
@@ -114,7 +119,7 @@ final class RoadRailingsTest {
                       "ramp", Map.of("width", 7L, "line", written, "radius", List.of(16L))),
                   type(Map.of("rank", 3L, "strips", strips)));
           var lead = MergeLead.find(ramp.mergeShape(), List.of(main.mergeShape()));
-          assertEquals(Math.abs(rise) <= 1, lead.present());
+          assertEquals(highway.getLast().y() == 84, lead.present());
           if (lead.present()) {
             var meetings = RoadMeetings.join(ramp, List.of(main), 4);
             var deck = meetings.deck();

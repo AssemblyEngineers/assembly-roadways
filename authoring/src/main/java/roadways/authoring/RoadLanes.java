@@ -122,7 +122,7 @@ final class RoadLanes {
 
   /// Check a peer's members independently of whether it supplied geometric evidence. A malformed
   /// strip layout or a path the Engine cannot walk belongs to the peer's own solve.
-  static boolean readable(
+  static @Nullable Map<Position, Long> checkedBases(
       Element road,
       Element type,
       Box bounds,
@@ -134,7 +134,7 @@ final class RoadLanes {
           || column.x() > bounds.max().x()
           || column.z() < bounds.min().z()
           || column.z() > bounds.max().z()) {
-        return false;
+        return null;
       }
     }
     return withinLimits(road, type, road.positions(new Name("line")), line, cells, band, bounds);
@@ -142,7 +142,7 @@ final class RoadLanes {
 
   /// Apply the published turn and grade limits to actual walked stations. A peer whose walk cannot
   /// be stepped belongs to its own solve, even if every individual leg would fit.
-  private static boolean withinLimits(
+  private static @Nullable Map<Position, Long> withinLimits(
       Element road,
       Element type,
       List<Position> corners,
@@ -151,7 +151,7 @@ final class RoadLanes {
       Map<Position, Strip> band,
       Box bounds) {
     if (!validLimits(type) || !validLimits(road)) {
-      return false;
+      return null;
     }
     long smallest = minimumRadius(road, type);
     var steepest = maximumGrade(road, type);
@@ -164,7 +164,7 @@ final class RoadLanes {
       var at = corners.get(i);
       if (i + 1 < corners.size() && turns(before, at, corners.get(i + 1))) {
         if (radii.get(i) < smallest) {
-          return false;
+          return null;
         }
         bends.add(i);
       }
@@ -174,26 +174,26 @@ final class RoadLanes {
               : SteppedHeights.cornerStation(walk, corners, radii, i, stations[i - 1]);
       int run = stations[i] - stations[i - 1];
       if (run <= 0 || tooSteep(before.y(), at.y(), run, steepest)) {
-        return false;
+        return null;
       }
     }
     // A level road already satisfies every height constraint. Avoid building the nearest-station
     // search and step graph for the common case of many level streets.
     long level = corners.getFirst().y();
     if (corners.stream().allMatch(at -> at.y() == level)) {
-      return raisedLanesFit(band, bounds, new long[] {level}, null);
+      return fittingBases(band, bounds, new long[] {level}, null);
     }
     var deck = SteppedHeights.Deck.nearest(walk, cells);
     var heights = SteppedHeights.place(walk, corners, stations, List.of(deck), 1);
     if (heights == null || !consistentReturns(walk, heights)) {
-      return false;
+      return null;
     }
     long width = road.integer(new Name("width"));
     if (!CheckedReturns.agree(line.path(), width, bends, walk, stations, heights)) {
-      return false;
+      return null;
     }
     var nearest = SteppedHeights.stationsOf(walk, new ArrayList<>(band.keySet()));
-    return raisedLanesFit(band, bounds, heights, nearest);
+    return fittingBases(band, bounds, heights, nearest);
   }
 
   /// A road may cross itself in plan, including a return to the first cell. Repeated stations must
@@ -212,6 +212,11 @@ final class RoadLanes {
   /// Count the walk and all raised layers before checking the one extra step a low column needs.
   static boolean raisedLanesFit(
       Map<Position, Strip> band, Box bounds, long[] heights, int @Nullable [] nearest) {
+    return fittingBases(band, bounds, heights, nearest) != null;
+  }
+
+  static @Nullable Map<Position, Long> fittingBases(
+      Map<Position, Strip> band, Box bounds, long[] heights, int @Nullable [] nearest) {
     var bases = new LinkedHashMap<Position, Long>();
     long remaining = RoadBand.MAX_HOST_LAYERS;
     int index = 0;
@@ -223,7 +228,7 @@ final class RoadLanes {
           || base <= bounds.min().y()
           || base > bounds.max().y()
           || strip.raise() > bounds.max().y() - base) {
-        return false;
+        return null;
       }
       remaining -= strip.raise() + 1;
       bases.put(entry.getKey(), base);
@@ -236,11 +241,11 @@ final class RoadLanes {
           || step > remaining
           || entry.getValue() + Objects.requireNonNull(band.get(column)).raise() + step
               > bounds.max().y()) {
-        return false;
+        return null;
       }
       remaining -= step;
     }
-    return true;
+    return bases;
   }
 
   /// A rise on any face takes one extra layer on the low side. Only a pair of drives compares
