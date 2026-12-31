@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Box;
@@ -195,13 +196,21 @@ final class JunctionOutline {
       int clearance,
       JunctionStyle style,
       BooleanSupplier cancelled) {
+    var spec = new JunctionSpec(junction, at, roads, corner, style);
     var outline =
         design(
-            new JunctionSpec(junction, at, roads, corner, style),
+            spec,
             active,
             failures,
             site,
-            cancelled);
+            cancelled,
+            trial ->
+                trial.checkNeighbors(
+                    active,
+                    roads,
+                    clearance,
+                    new JunctionLimit(junction, trial.center(), cancelled),
+                    null));
     outline.checkNeighbors(
         active, roads, clearance, new JunctionLimit(junction, at, cancelled), null);
     return outline;
@@ -210,6 +219,46 @@ final class JunctionOutline {
   /// The outline depends on named arms alone. A fetched outline can supply a winning face without
   /// bringing every conflict along its other edges into the current solve.
   static JunctionOutline design(
+      JunctionSpec spec,
+      List<RoadDeck> active,
+      Map<Name, Refusal> failures,
+      Box site,
+      BooleanSupplier cancelled) {
+    return design(
+        spec,
+        active,
+        failures,
+        site,
+        cancelled,
+        trial ->
+            trial.checkNeighbors(
+                active,
+                spec.roads(),
+                0,
+                new JunctionLimit(spec.name(), trial.center(), cancelled),
+                null));
+  }
+
+  static JunctionOutline design(
+      JunctionSpec spec,
+      List<RoadDeck> active,
+      Map<Name, Refusal> failures,
+      Box site,
+      BooleanSupplier cancelled,
+      Consumer<JunctionOutline> check) {
+    try {
+      return fit(spec, active, failures, site, cancelled);
+    } catch (JunctionMarks.Unreadable blocked) {
+      throw JunctionMarkPlaces.refusal(spec, blocked, active, site, cancelled, check);
+    }
+  }
+
+  static JunctionOutline fit(
+      JunctionSpec spec, List<RoadDeck> active, Box site, BooleanSupplier cancelled) {
+    return fit(spec, active, Map.of(), site, cancelled);
+  }
+
+  private static JunctionOutline fit(
       JunctionSpec spec,
       List<RoadDeck> active,
       Map<Name, Refusal> failures,
@@ -253,6 +302,11 @@ final class JunctionOutline {
         && at.y() <= site.max().y()
         && at.z() >= site.min().z()
         && at.z() <= site.max().z();
+  }
+
+  static List<JunctionOutlineRoad> members(
+      Name junction, Position at, List<Name> roads, List<RoadDeck> active) {
+    return members(junction, at, roads, active, Map.of());
   }
 
   private static List<JunctionOutlineRoad> members(
@@ -437,7 +491,7 @@ final class JunctionOutline {
 
   /// A side contact can join a road to the meeting. At a shared column a passing road also needs
   /// space above the winning lower surface, including its raised strip or step.
-  private void checkNeighbors(
+  void checkNeighbors(
       List<RoadDeck> active,
       List<Name> roads,
       int clearance,

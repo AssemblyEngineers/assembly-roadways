@@ -341,7 +341,8 @@ class Marked(Junctions):
                     self.setUp()
                     (self.site / "settings.ae").write_text(f"settings roadways {{ drive_on = {side} }}\n")
                     if shape == SHAPES[2]:
-                        crossing(self, [[57, 65, 84], [39, 65, 12]], 9, (12, 84))
+                        # This slant supports whole bars on both arms for all three types.
+                        crossing(self, [[51, 65, 84], [45, 65, 12]], 9, (12, 84))
                     else:
                         end = 48 if shape == SHAPES[1] else 16
                         crossing(self, [[48, 65, 80], [48, 65, end]], ends=(16, 80))
@@ -628,29 +629,74 @@ road_type promenade {
         self.stale([*names, "meeting"])
         self.settled([*names, "meeting"])
 
-    def test_marked_slant_and_bend(self):
-        """Pin the walked stripes, including the shortened band at the outside of a curve."""
-        examples = [
-            ([[16, 65, 16], [64, 65, 64]], None, (40, 65, 40),
-             {(38, 41), (39, 40), (39, 42), (40, 40), (40, 41), (42, 39)}),
-            ([[16, 65, 40], [40, 65, 40], [40, 65, 76]], [8], (38, 65, 42),
-             {(36, 44), (37, 42), (38, 42), (38, 43), (39, 41), (40, 41)}),
-        ]
-        for line, radii, center, expected in examples:
-            with self.subTest(center=center):
-                self.setUp()
-                self.road(line, radius=radii)
-                self.design("std_crosswalk", ["lane"], center)
-                self.stale(["lane", "meeting"])
-                answer = self.answer()
-                self.assertEqual(answer.center, center)
-                self.assertEqual(paint(answer), {(x, 65, z) for x, z in expected})
-                stations, bands = station_bands(self.site, "lane")
-                middle = stations.index(center)
-                self.assertEqual({i for i, band in bands.items() if set(band) & paint(answer)},
-                                 {middle - 1, middle, middle + 1})
-                if radii:
-                    self.land(["lane"])
+    def test_marked_tight_bend(self):
+        """The walk bend left a single block and two uneven pieces. Build the proposed crossing."""
+        self.road([[16, 65, 40], [40, 65, 40], [40, 65, 76]], radius=[8])
+        self.design("std_crosswalk", ["lane"], (38, 65, 42))
+        message = self.solve_junction(stop=True)
+        self.assertIn("whole, parallel bars", message)
+        self.assertIn("nearest usable place on this road is (32, 65, 40)", message)
+        self.assertFalse((self.site / "data/solved/meeting.solved").exists())
+        self.design("std_crosswalk", ["lane"], (32, 65, 40))
+        self.stale(["lane", "meeting"])
+        answer = self.answer()
+        self.assertEqual(answer.center, (32, 65, 40))
+        self.assertEqual(paint(answer), {(x, 65, z) for x in (31, 32, 33) for z in (38, 40, 42)})
+        self.land(["lane"])
+
+    def test_marked_slant_without_a_whole_crossing(self):
+        self.road([[16, 65, 16], [64, 65, 64]])
+        self.design("std_crosswalk", ["lane"], (40, 65, 40))
+        self.assertIn("No usable place on this road", self.solve_junction(stop=True))
+
+    def test_marked_bend_skips_a_crossing_over_unsupported_ground(self):
+        self.road([[16, 65, 40], [40, 65, 40], [40, 65, 76]], radius=[8])
+        capture = self.capture()
+        roads.put(capture, (32, 64, 42), "water", level="0")
+        self.save(capture)
+        self.design("std_crosswalk", ["lane"], (32, 65, 40))
+        self.assertIn("would hang over water", self.solve_junction(stop=True))
+        self.design("std_crosswalk", ["lane"], (38, 65, 42))
+        for first, second in ((self.solve, self.solve_junction), (self.solve_junction, self.solve)):
+            for solve in (first, second):
+                message = solve(stop=True)
+                self.assertIn("nearest usable place on this road is (40, 65, 48)", message)
+                self.assertNotIn("(32, 65, 40)", message)
+        self.design("std_crosswalk", ["lane"], (40, 65, 48))
+        self.solve_junction()
+        self.assertEqual(self.answer().center, (40, 65, 48))
+        self.assertEqual(len(paint(self.answer())), 9)
+
+    def test_marked_bend_needs_captured_ground_for_both_solvers(self):
+        self.road([[16, 65, 40], [40, 65, 40], [40, 65, 76]], radius=[8])
+        capture = self.capture()
+        capture["box"].update(cz=3, count_z=capture["box"]["count_z"] - 4)
+        capture["chunks"] = [chunk for chunk in capture["chunks"] if chunk["chunk"][1] >= 3]
+        self.save(capture)
+        self.design("std_crosswalk", ["lane"], (38, 65, 42))
+        for solve in (self.solve, self.solve_junction):
+            self.assertIn("nearest usable place on this road is (40, 65, 51)", solve(stop=True))
+
+    def test_marked_slant_with_a_shortened_arm(self):
+        crossing(self, [[57, 65, 84], [39, 65, 12]], 9, (12, 84))
+        self.design("std_crosswalk")
+        self.assertIn("whole, parallel bars", self.solve_junction(stop=True))
+
+    def test_marked_gentle_bend(self):
+        self.road([[8, 65, 16], [66, 65, 16], [66, 65, 88]], radius=[40])
+        self.design("std_crosswalk", ["lane"], (28, 65, 16))
+        self.stale(["lane", "meeting"])
+        self.assertEqual(paint(self.answer()), {(x, 65, z) for x in (27, 28, 29) for z in (14, 16, 18)})
+
+    def test_marked_custom_bend_checks_the_actual_pattern(self):
+        self.road([[16, 65, 40], [40, 65, 40], [40, 65, 76]], radius=[8])
+        self.junction(["lane"], (38, 65, 42), corner=0, design=(
+            "marks = [{ name = school back = 1 deep = 3 on = 2 off = 1 paint = amber }]"))
+        self.assertIn("Mark school on road lane", self.solve_junction(stop=True))
+        self.junction(["lane"], (38, 65, 42), corner=0, design=(
+            "marks = [{ name = school back = 1 deep = 3 paint = amber }]"))
+        self.stale(["lane", "meeting"])
+        self.assertTrue(any(role == "amber" for role in self.answer().roles.values()))
 
     def test_marked_custom_type_and_posts(self):
         self.road([[16, 65, 48], [80, 65, 48]], 13, "std_street")

@@ -53,20 +53,20 @@ def check_index(session, record, after, names):
                   "owners": dict(Counter(owners.values())), "retired": index["records"] - len(owners)})
 
 
-def check_bend(site, answer):
-    """Pin all six stripes to the three walked stations, including the shortened outer band."""
+def check_crosswalk(site, answer):
+    """Pin three complete bars to the three walked stations before the bend."""
     from marked import paint, station_bands
 
-    stripes = {(x, 65, z) for x, z in ((36, 44), (37, 42), (38, 42), (38, 43), (39, 41), (40, 41))}
-    if answer.center != (38, 65, 42) or paint(answer) != stripes or answer.fittings:
+    stripes = {(x, 65, z) for x in (27, 28, 29) for z in (38, 40, 42)}
+    if answer.center != (28, 65, 40) or paint(answer) != stripes or answer.fittings:
         raise ValueError("Unexpected mid-block crossing")
     stations, bands = station_bands(site, "lane")
     middle = stations.index(answer.center)
     indices = {index for index, band in bands.items() if stripes.intersection(band)}
     if indices != {middle - 1, middle, middle + 1}:
-        raise ValueError("The stripes missed the bend")
+        raise ValueError("The stripes missed the crossing")
     if any(answer.columns[at].top != 65 for at in stripes):
-        raise ValueError("Raised stripe at the bend")
+        raise ValueError("Raised stripe at the crossing")
     return {"stations": [stations[index] for index in sorted(indices)], "stripes": sorted(stripes)}
 
 
@@ -183,7 +183,7 @@ class Junction:
                     if answer.center or junction or answer.fittings:
                         raise ValueError("The withdrawn junction is still standing")
                 else:
-                    evidence = check_bend(site, answer) if self.kind == "crosswalk" else check_arms(
+                    evidence = check_crosswalk(site, answer) if self.kind == "crosswalk" else check_arms(
                         site, answer, self.kind)
                 for at, column in junction.items():
                     deck[at] = (name, column.use, column.top)

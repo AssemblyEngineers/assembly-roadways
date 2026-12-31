@@ -26,6 +26,10 @@ record JunctionStyle(
     int extent() {
       return back + deep - 1 + up;
     }
+
+    boolean paints(long index) {
+      return index % (on + off) < on;
+    }
   }
 
   /// A kit part on the near side, far side or both sides of an approach.

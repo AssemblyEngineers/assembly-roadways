@@ -1,1 +1,1 @@
-junction meeting { roads = [lane] at = [38, 65, 42] type = std_crosswalk }
+junction meeting { roads = [lane] at = [28, 65, 40] type = std_crosswalk }

@@ -31,6 +31,18 @@ record JunctionOutlineMeeting(
         roads.size() == 1
             ? single(junction, at, roads.getFirst())
             : select(junction, at, roads, limit);
+    return resolve(junction, at, roads, corner, limit, ring, contact);
+  }
+
+  /// Resolve a previously elected component using the same station bounds as a fresh meeting.
+  static JunctionOutlineMeeting resolve(
+      Name junction,
+      Position at,
+      List<JunctionOutlineRoad> roads,
+      long corner,
+      JunctionLimit limit,
+      @Nullable JunctionRing ring,
+      Set<Position> contact) {
     limit.columns(contact.size());
     Position center = nearest(at, contact);
     long widest = roads.stream().mapToLong(road -> road.deck().width()).max().orElseThrow();
@@ -105,30 +117,9 @@ record JunctionOutlineMeeting(
 
   private static Set<Position> select(
       Name junction, Position at, List<JunctionOutlineRoad> roads, JunctionLimit limit) {
-    var decks = new HashMap<Position, List<Name>>();
-    for (var road : roads) {
-      for (var cell : road.columns().keySet()) {
-        limit.poll();
-        if (cell.y() == at.y()) {
-          decks.computeIfAbsent(cell, _ -> new ArrayList<>()).add(road.deck().name());
-        }
-      }
-    }
-
-    var pending = new LinkedHashSet<Position>();
-    for (var cell : decks.keySet().stream().sorted(JunctionOutline.PLAN).toList()) {
-      limit.poll();
-      List<Name> names = Objects.requireNonNull(decks.get(cell));
-      if (names.size() > 1 || touchesOther(cell, names.getFirst(), decks)) {
-        pending.add(cell);
-      }
-    }
-
     Set<Position> best = Set.of();
-    while (!pending.isEmpty()) {
-      var group = group(pending, decks, roads.size(), limit);
-      if (!group.isEmpty()
-          && (best.isEmpty() || closer(at, nearest(at, group), nearest(at, best)))) {
+    for (var group : contacts(roads, at.y(), limit)) {
+      if (best.isEmpty() || closer(at, nearest(at, group), nearest(at, best))) {
         best = group;
       }
     }
@@ -146,6 +137,39 @@ record JunctionOutlineMeeting(
               + ".");
     }
     return best;
+  }
+
+  /// Search across all levels only for relocation. The side walk keeps levels separate and accepts
+  /// a component only if it touches every named road.
+  static List<Set<Position>> contacts(
+      List<JunctionOutlineRoad> roads, @Nullable Long height, JunctionLimit limit) {
+    var decks = new HashMap<Position, List<Name>>();
+    for (var road : roads) {
+      for (var cell : road.columns().keySet()) {
+        limit.poll();
+        if (height == null || cell.y() == height) {
+          decks.computeIfAbsent(cell, _ -> new ArrayList<>()).add(road.deck().name());
+        }
+      }
+    }
+
+    var pending = new LinkedHashSet<Position>();
+    for (var cell : decks.keySet().stream().sorted(JunctionOutline.PLAN).toList()) {
+      limit.poll();
+      List<Name> names = Objects.requireNonNull(decks.get(cell));
+      if (names.size() > 1 || touchesOther(cell, names.getFirst(), decks)) {
+        pending.add(cell);
+      }
+    }
+
+    var groups = new ArrayList<Set<Position>>();
+    while (!pending.isEmpty()) {
+      var group = group(pending, decks, roads.size(), limit);
+      if (!group.isEmpty()) {
+        groups.add(group);
+      }
+    }
+    return groups;
   }
 
   private static boolean touchesOther(Position at, Name name, Map<Position, List<Name>> decks) {
@@ -187,7 +211,7 @@ record JunctionOutlineMeeting(
     return Objects.requireNonNull(nearest);
   }
 
-  private static boolean closer(Position at, Position a, Position b) {
+  static boolean closer(Position at, Position a, Position b) {
     long first = JunctionOutline.distance(at, a);
     long second = JunctionOutline.distance(at, b);
     return first < second || first == second && JunctionOutline.PLAN.compare(a, b) < 0;

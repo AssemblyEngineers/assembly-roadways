@@ -97,7 +97,7 @@ CASES = {
     "crosswalk": meeting_case((
         Step("crosswalk", {"lane.ae": FILES / "bend.ae", "meeting.ae": FILES / "crosswalk.ae"},
              junction=Junction("crosswalk")),
-    ), ["Above 38 76 42, facing south and down over the bend",
+    ), ["Above 28 76 40, facing south and down over the crossing",
         "Walk east from 24 66 40 through the stripes and turn south toward 40 66 62"]),
     "crossing": crossing("crossing", [
         "Above 40 78 40, facing south and down toward both mouths",

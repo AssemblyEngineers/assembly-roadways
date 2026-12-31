@@ -124,6 +124,10 @@ final class JunctionRingTest {
   }
 
   private static Element standard(long radius) {
+    return standard(radius, 1);
+  }
+
+  private static Element standard(long radius, long gap) {
     var island =
         List.of(
             strip(Map.of("width", 2L, "paint", new Name("sidewalk"), "up", 1L)),
@@ -140,7 +144,7 @@ final class JunctionRingTest {
                 "on",
                 1L,
                 "off",
-                1L,
+                gap,
                 "paint",
                 new Name("line")));
     var post = strip(Map.of("part", new Name("sign_post"), "back", 5L));
@@ -488,7 +492,9 @@ final class JunctionRingTest {
             street("east", CENTER, at(80, 0)),
             street("south", CENTER, at(-35, 80)),
             street("north", CENTER, at(-40, -80)));
-    var outline = lay(standard(), roads);
+    var broken = assertThrows(Refusal.class, () -> lay(standard(), roads));
+    assertTrue(broken.getMessage().contains("whole, parallel bars"));
+    var outline = lay(standard(8, 0), roads);
     assertEquals(3, outline.arms().size());
     assertTrue(
         outline.columns().stream()
@@ -694,10 +700,44 @@ final class JunctionRingTest {
   }
 
   @Test
+  void skipsAnUnreadableStripedTrialBeforeRecommendingTheFirstUsableRadius() {
+    var north = street("north", CENTER, at(5, -60));
+    var west =
+        road(
+            "west",
+            at(-80, 0),
+            at(80, 0),
+            33,
+            2,
+            List.of(
+                raised("left", 2, 2),
+                strip("bank", 1, 1),
+                remainder("lanes", 0),
+                strip("curb", 1, 1),
+                raised("right", 2, 2)));
+    var roads = List.of(north, west);
+    var failure = assertThrows(Refusal.class, () -> lay(standard(6), roads));
+    assertTrue(
+        failure.getMessage().contains("least fitting ring radius is 10 blocks"),
+        failure.getMessage());
+    for (int radius : List.of(8, 9)) {
+      var blocked = assertThrows(Refusal.class, () -> lay(standard(radius), roads));
+      assertTrue(blocked.getMessage().contains("whole, parallel bars"));
+    }
+    var answer = lay(standard(10), roads);
+    verify(answer);
+    assertEquals(3, place(answer, 0).fittings().size());
+    assertEquals(
+        12,
+        answer.columns().stream().filter(c -> c.road() == north && c.paint().isPresent()).count());
+  }
+
+  @Test
   void recommendedRadiusIncludesTheFixedSignFootingOnASlant() {
     var north = street("north", CENTER, at(7, -38));
     // The wider approach makes the trimmed mouths touch at radius 8. At radius 9 they part,
-    // but the sign on the slant still has no footing.
+    // but the sign on the slant still has no footing. Use a solid mark so the sign's
+    // position alone determines the recommendation after the mouths separate.
     var west =
         road(
             "west",
@@ -712,13 +752,13 @@ final class JunctionRingTest {
                 strip("curb", 1, 1),
                 raised("right", 2, 2)));
     var roads = List.of(north, west);
-    var failure = assertThrows(Refusal.class, () -> lay(standard(), roads));
+    var failure = assertThrows(Refusal.class, () -> lay(standard(8, 0), roads));
     assertTrue(
         failure.getMessage().contains("least fitting ring radius is 14 blocks"),
         failure.getMessage());
 
     for (int radius = 9; radius < 14; radius++) {
-      var trial = lay(standard(radius), roads);
+      var trial = lay(standard(radius, 0), roads);
       verify(trial);
       var unsupported = assertThrows(Refusal.class, () -> place(trial, 0));
       assertTrue(
@@ -728,7 +768,7 @@ final class JunctionRingTest {
       assertEquals(at(5, radius <= 10 ? -24 : -26), unsupported.stop().box().min());
     }
 
-    var outline = lay(standard(14), roads);
+    var outline = lay(standard(14, 0), roads);
     verify(outline);
     assertEquals(26, outline.radius());
     var arm = outline.arms().stream().filter(a -> a.road() == north).findFirst().orElseThrow();

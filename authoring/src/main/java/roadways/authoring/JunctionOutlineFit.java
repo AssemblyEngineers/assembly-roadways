@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
@@ -28,9 +29,10 @@ final class JunctionOutlineFit {
   private final Position center;
   private final Box site;
   private final JunctionLimit limit;
-  private final Map<Position, List<Column>> decks = new LinkedHashMap<>();
+  private final Map<Position, List<Column>> decks;
   private final long corner;
-  private final Map<Position, Column> winners = new HashMap<>();
+  private final Map<Position, Column> winners;
+  private final @Nullable Index index;
   private @Nullable JunctionRingLayout layout;
 
   JunctionOutlineFit(
@@ -40,6 +42,17 @@ final class JunctionOutlineFit {
       Box site,
       JunctionLimit limit,
       JunctionStyle style) {
+    this(junction, meeting, radius, site, limit, style, null);
+  }
+
+  JunctionOutlineFit(
+      Name junction,
+      JunctionOutlineMeeting meeting,
+      long radius,
+      Box site,
+      JunctionLimit limit,
+      JunctionStyle style,
+      @Nullable Index index) {
     this.style = style;
     this.limit = limit;
     this.junction = junction;
@@ -47,22 +60,80 @@ final class JunctionOutlineFit {
     center = meeting.center();
     this.site = site;
     corner = radius;
+    this.index = index;
+    decks = index == null ? new LinkedHashMap<>() : index.decks;
+    winners = index == null ? new HashMap<>() : index.winners;
+    if (index == null) {
+      collect(meeting, limit, decks, winners);
+    }
+  }
+
+  /// Keep the common plan index and ordinary winners for trials at one deck height.
+  static final class Index {
+    private final long height;
+    private final Map<Position, List<Column>> decks = new LinkedHashMap<>();
+    private final Map<Position, Column> winners = new HashMap<>();
+    private final Map<RoadDeck, Map<Integer, List<Integer>>> stations = new HashMap<>();
+    private final List<Position> positions = new ArrayList<>();
+    private final List<List<Column>> shared = new ArrayList<>();
+
+    Index(JunctionOutlineMeeting meeting, JunctionLimit limit) {
+      height = meeting.center().y();
+      collect(meeting, limit, decks, winners);
+      for (var entry : decks.entrySet()) {
+        limit.poll();
+        int order = positions.size();
+        positions.add(entry.getKey());
+        if (entry.getValue().size() > 1) {
+          shared.add(entry.getValue());
+        }
+        for (var column : entry.getValue()) {
+          stations
+              .computeIfAbsent(column.road(), _ -> new HashMap<>())
+              .computeIfAbsent(column.station(), _ -> new ArrayList<>())
+              .add(order);
+        }
+      }
+    }
+
+    boolean atHeight(Position at) {
+      return at.y() == height;
+    }
+
+    /// Keep the original election order, including positions first reached by another arm.
+    private Iterable<Position> included(Map<RoadDeck, Interval> intervals, JunctionLimit limit) {
+      var selected = new TreeMap<Integer, Position>();
+      for (var interval : intervals.values()) {
+        var bands = Objects.requireNonNull(stations.get(interval.road()));
+        for (int station = interval.first(); station <= interval.last(); station++) {
+          limit.poll();
+          for (int order : bands.getOrDefault(station, List.of())) {
+            selected.put(order, positions.get(order));
+          }
+        }
+      }
+      return selected.values();
+    }
+  }
+
+  private static void collect(
+      JunctionOutlineMeeting meeting,
+      JunctionLimit limit,
+      Map<Position, List<Column>> decks,
+      Map<Position, Column> winners) {
+    var center = meeting.center();
     for (var approach : meeting.approaches()) {
       RoadDeck road = approach.road().deck();
       for (var source : road.columns()) {
         limit.poll();
         var column = Column.from(road, source);
-        Position at = plan(source.at());
+        Position at = new Position(source.at().x(), center.y(), source.at().z());
         decks.computeIfAbsent(at, _ -> new ArrayList<>()).add(column);
         if (source.at().y() == center.y()) {
           winners.merge(at, column, (a, b) -> WINNER.compare(a, b) <= 0 ? a : b);
         }
       }
     }
-  }
-
-  private Position plan(Position at) {
-    return new Position(at.x(), center.y(), at.z());
   }
 
   /// The station edge and the gap directions must be recalculated whenever the core grows.
@@ -179,7 +250,8 @@ final class JunctionOutlineFit {
       long trial = radius;
       var changes =
           joinsFit(intervals) ? rounding.changes(arms, at -> fits(at, trial, intervals)) : null;
-      if (changes != null && coversRing(intervals) && extensions.extend(arms, intervals, decks)) {
+      var shared = index == null ? decks.values() : index.shared;
+      if (changes != null && coversRing(intervals) && extensions.extend(arms, intervals, shared)) {
         boolean recommending = style.ring() != null && outerRadius > style.ring().outerRadius();
         var surface = surface(intervals, changes, arms, recommending);
         if (surface == null) {
@@ -391,9 +463,10 @@ final class JunctionOutlineFit {
     }
     surface.putAll(changes);
     limit.columns(surface.size());
-    for (var entry : decks.entrySet()) {
+    var positions = index == null ? decks.keySet() : index.included(intervals, limit);
+    for (var at : positions) {
       limit.poll();
-      var candidates = entry.getValue();
+      var candidates = Objects.requireNonNull(decks.get(at));
       if (candidates.stream()
           .noneMatch(c -> Objects.requireNonNull(intervals.get(c.road())).contains(c.station()))) {
         continue;
@@ -406,9 +479,9 @@ final class JunctionOutlineFit {
           throw fail(column.road(), column.at(), "crosses the outline again beyond an arm");
         }
       }
-      if (!surface.containsKey(entry.getKey())) {
+      if (!surface.containsKey(at)) {
         limit.columns(surface.size() + 1);
-        surface.put(entry.getKey(), candidates.stream().min(WINNER).orElseThrow());
+        surface.put(at, candidates.stream().min(WINNER).orElseThrow());
       }
     }
     if (!new JunctionMarks(style, meeting, limit, recommending).paint(arms, surface)) {

@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import org.assemblyengine.extension.api.space.Position;
 import roadways.authoring.JunctionOutline.Arm;
 import roadways.authoring.JunctionOutline.Column;
 import roadways.authoring.JunctionOutlineFit.Interval;
@@ -105,8 +104,7 @@ final class JunctionExtensions {
 
   /// Once the core fits, add only complete station bands. A shared position outside the core
   /// requires another trial, even if one of its roads has no mark on that arm.
-  boolean extend(
-      List<Arm> arms, Map<RoadDeck, Interval> intervals, Map<Position, List<Column>> decks) {
+  boolean extend(List<Arm> arms, Map<RoadDeck, Interval> intervals, Iterable<List<Column>> decks) {
     for (var arm : arms) {
       var prior = Objects.requireNonNull(intervals.get(arm.road()));
       intervals.put(
@@ -114,7 +112,7 @@ final class JunctionExtensions {
           new Interval(
               arm.road(), Math.min(prior.first(), arm.last()), Math.max(prior.last(), arm.last())));
     }
-    for (var columns : decks.values()) {
+    for (var columns : decks) {
       limit.poll();
       if (columns.size() > 1) {
         for (var column : columns) {

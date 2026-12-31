@@ -370,6 +370,9 @@ a square with five streets and a fountain.
 
 With just one road, `std_crosswalk` puts one shared band across the middle
 of the block. The solver counts stations along the walked line, including bends.
+If the painted bars would break apart or lose their alignment, the solve stops.
+The review gives the nearest place on the same road where the junction fits,
+or says when none fits. Set `at` to the suggested position and solve again.
 For example, try this on the street `west` alone before adding `lane` and `market`.
 
 ```ae

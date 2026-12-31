@@ -21,6 +21,31 @@ import roadways.authoring.RoadDeck.Use;
 /// Paint transverse patterns on the resolved station bands, after rounding and before steps. Only
 /// the original band carries a walked offset for a mark.
 final class JunctionMarks {
+  /// A failed band can be retried away from this station. Keep it distinct from other fit failures
+  /// so a trial never launches a second search.
+  static final class Unreadable extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+    final transient RoadDeck road;
+    final transient Mark mark;
+    final transient Position at;
+
+    Unreadable(RoadDeck road, Mark mark, Position at) {
+      this.road = road;
+      this.mark = mark;
+      this.at = at;
+    }
+
+    String reason() {
+      return "Mark "
+          + mark.name().text()
+          + " on road "
+          + road.name().text()
+          + " cannot form whole, parallel bars at "
+          + RoadDeck.Refusal.coordinates(at)
+          + ".";
+    }
+  }
+
   private final Set<Boundary> boundaries = new LinkedHashSet<>();
   private final JunctionStyle style;
   private final JunctionOutlineMeeting meeting;
@@ -130,7 +155,7 @@ final class JunctionMarks {
   /// mark. A later flat crossing can replace the entire earlier band.
   private record Boundary(RoadDeck road, Use travel, int inside, int outside) {}
 
-  private static boolean drive(RoadDeck road) {
+  static boolean drive(RoadDeck road) {
     return road.strips().stream().anyMatch(strip -> strip.use() == Use.DRIVE);
   }
 
@@ -144,6 +169,7 @@ final class JunctionMarks {
       boolean fromRight) {
     Use travel = drive(road) ? Use.DRIVE : Use.WALK;
     boolean selected = false;
+    var shape = new JunctionMarkShape(mark, limit);
     for (int i = 0; i < mark.deep(); i++) {
       limit.poll();
       int station = first + i * direction;
@@ -152,11 +178,15 @@ final class JunctionMarks {
         boundaries.add(new Boundary(road, travel, station, station + direction));
       }
       var section = new Section(road.stripsAt(station), travel, fromRight);
+      shape.include(section);
       for (var source : band(road, station)) {
         limit.poll();
         var column = Objects.requireNonNull(surface.get(source.at()));
-        long index = section.selected(column, mark);
+        long index = section.selected(column.strip(), column.offset(), mark);
         selected |= index >= 0;
+        if (index >= 0 && mark.paints(index)) {
+          shape.add(column.at(), index);
+        }
         var result = section.paint(column, mark, index);
         surface.put(result.at(), result);
       }
@@ -187,6 +217,13 @@ final class JunctionMarks {
               + ", "
               + at.z()
               + "). Change the setback (back) to reach the lanes.");
+    }
+    if (!shape.readable()) {
+      var failure = new Unreadable(road, mark, road.stations().get(first));
+      if (recommending) {
+        throw new JunctionRingLayout.NoFit(failure.reason());
+      }
+      throw failure;
     }
   }
 
@@ -220,7 +257,7 @@ final class JunctionMarks {
   }
 
   /// Count just travel offsets. A median does not move the stripe phase or the dividing line.
-  private record Section(List<Strip> strips, Use travel, boolean fromRight, long width) {
+  record Section(List<Strip> strips, Use travel, boolean fromRight, long width) {
     Section(List<Strip> strips, Use travel, boolean fromRight) {
       this(
           strips,
@@ -230,12 +267,16 @@ final class JunctionMarks {
     }
 
     /// Count selected offsets before the pattern or later marks can hide their paint.
-    long selected(Column column, Mark mark) {
-      if (column.strip().use() != travel) {
+    long selectedWidth(Mark mark) {
+      return mark.entering() && width > 1 ? width / 2 : width;
+    }
+
+    long selected(Strip strip, long offset, Mark mark) {
+      if (strip.use() != travel) {
         return -1;
       }
-      long index = index(column.offset());
-      return mark.entering() && width > 1 && index >= width / 2 ? -1 : index;
+      long index = index(offset);
+      return index >= selectedWidth(mark) ? -1 : index;
     }
 
     Column paint(Column column, Mark mark, long index) {
@@ -247,8 +288,7 @@ final class JunctionMarks {
       if (index < 0) {
         return column;
       }
-      var paint =
-          index % (mark.on() + mark.off()) < mark.on() ? Optional.of(mark.paint()) : column.paint();
+      var paint = mark.paints(index) ? Optional.of(mark.paint()) : column.paint();
       if (mark.entering()) {
         return column.marked(column.rise(), paint);
       }

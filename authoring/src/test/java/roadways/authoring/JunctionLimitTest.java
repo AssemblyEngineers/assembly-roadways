@@ -9,6 +9,7 @@ import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.assemblyengine.authoring.api.Job;
 import org.assemblyengine.authoring.api.Problem;
@@ -95,6 +96,63 @@ final class JunctionLimitTest {
             MEETING, CENTER, roads.stream().map(RoadDeck::name).toList(), 4, roads, SITE, 4);
     assertTrue(outline.owns(new Position(1, 64, 1)));
     assertTrue(outline.owns(CENTER));
+  }
+
+  @Test
+  void aRoadSolveCanCancelWhileCheckingAnAlternativeJunction() {
+    var site = new FollowerSite();
+    var road =
+        site.road(
+            "lane",
+            List.of(new Position(16, 65, 40), new Position(40, 65, 40), new Position(40, 65, 60)),
+            null);
+    road.follows = false;
+    road.width = 7;
+    road.radii = List.of(8L);
+    var mark =
+        RoadMembers.strip(
+            Map.of(
+                "name",
+                new Name("school"),
+                "back",
+                1L,
+                "deep",
+                3L,
+                "on",
+                1L,
+                "off",
+                1L,
+                "paint",
+                new Name("white")));
+    var type = RoadMembers.element("marked", Map.of("marks", List.of(mark)));
+    var junction =
+        RoadMembers.element(
+            "meeting",
+            Map.of("roads", List.of(road.name), "at", List.of(38L, 65L, 42L), "type", type.name()));
+    var trial = new AtomicBoolean();
+    var queries = new AtomicInteger();
+    var problem =
+        CapturedView.forward(
+            Problem.class,
+            site.problem(road),
+            (method, args) -> {
+              if (method.equals("peersNear") && args[0].equals(new Name("junction"))) {
+                if (queries.incrementAndGet() > 1) {
+                  trial.set(true);
+                }
+                return List.of(junction);
+              }
+              if (method.equals("peers") && args[0].equals(new Name("junction_type"))) {
+                return List.of(type);
+              }
+              return null;
+            });
+    var job =
+        CapturedView.forward(
+            Job.class, site.job, (method, args) -> method.equals("cancelled") ? trial.get() : null);
+    var result = assertInstanceOf(Stopped.class, new RoadSolver().solve(problem, job));
+    assertTrue(trial.get(), result.summary());
+    assertTrue(result.summary().contains("canceled"), result.summary());
   }
 
   @Test

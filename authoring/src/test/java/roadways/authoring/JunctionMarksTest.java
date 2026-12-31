@@ -10,6 +10,7 @@ import static roadways.authoring.RoadMembers.type;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
@@ -61,6 +62,132 @@ final class JunctionMarksTest {
         .filter(c -> c.at().x() == x && c.at().z() == z)
         .findFirst()
         .orElseThrow();
+  }
+
+  @Test
+  void longRoadsOnlyTryStationsNearTheirSharedContact() {
+    var first = new Position(-3000, 64, -3000);
+    var last = new Position(3000, 64, 3000);
+    var slant =
+        RoadDeck.lay(
+            RoadMembers.road(7, List.of(first, last)),
+            type(strip("left", 1, 1), remainder("lanes", 0), strip("right", 1, 1)));
+    var west =
+        RoadDeck.lay(
+            RoadMembers.element(
+                "west",
+                Map.of(
+                    "line",
+                    List.of(new Position(-50, 64, 7), new Position(64, 64, 7)),
+                    "width",
+                    7L)),
+            type(strip("left", 1, 1), remainder("lanes", 0), strip("right", 1, 1)));
+    var roads = List.of(west, slant);
+    var style = new JunctionStyle(List.of(CROSSING), List.of(), 0);
+    var polls = new AtomicInteger();
+    var bounds = new Box(new Position(-3100, 0, -3100), new Position(3100, 100, 3100));
+    var failure =
+        assertThrows(
+            Refusal.class,
+            () ->
+                JunctionOutline.lay(
+                    MEETING,
+                    CENTER,
+                    roads.stream().map(RoadDeck::name).toList(),
+                    0,
+                    roads,
+                    bounds,
+                    4,
+                    style,
+                    () -> polls.incrementAndGet() > 10_000_000));
+    assertTrue(failure.getMessage().contains("No usable place on this road"), failure.getMessage());
+    assertTrue(polls.get() < 10_000_000, "The search revisited distant stations.");
+  }
+
+  @Test
+  void medianSeparatesSolidPaintAndSplitsOneRepeatWithoutRestartingThePhase() {
+    var road =
+        RoadDeck.lay(
+            RoadMembers.road(17, List.of(new Position(-28, 64, 7), new Position(42, 64, 7))),
+            type(strip("west", 0, 7), strip("median", 1, 3), remainder("east", 0)));
+    for (var mark :
+        List.of(
+            new Mark(new Name("solid"), 1, 3, false, 1, 0, new Name("white"), 0),
+            new Mark(new Name("pattern"), 1, 3, false, 4, 2, new Name("white"), 0))) {
+      var answer = outline(new JunctionStyle(List.of(mark), List.of(), 0), 0, road);
+      for (int offset = -8; offset <= 8; offset++) {
+        int index = offset < -1 ? offset + 8 : offset + 5;
+        boolean painted = Math.abs(offset) > 1 && mark.paints(index);
+        assertEquals(painted, column(answer, 7, 7 + offset).paint().isPresent());
+      }
+    }
+  }
+
+  @Test
+  void aTightBendNeedsWholeBarsAndARealAlternative() {
+    var road =
+        RoadDeck.lay(
+            RoadMembers.road(
+                7,
+                List.of(
+                    new Position(16, 65, 40), new Position(40, 65, 40), new Position(40, 65, 76)),
+                8L),
+            type(strip("left", 1, 1), remainder("lanes", 0), strip("right", 1, 1)));
+    var style = new JunctionStyle(List.of(CROSSING), List.of(), 0);
+    var bend = new Position(38, 65, 42);
+    var failure =
+        assertThrows(
+            Refusal.class,
+            () ->
+                JunctionOutline.lay(
+                    MEETING,
+                    bend,
+                    List.of(road.name()),
+                    0,
+                    List.of(road),
+                    SITE,
+                    4,
+                    style,
+                    () -> false));
+    assertTrue(
+        failure.getMessage().contains("nearest usable place on this road is (32, 65, 40)"),
+        failure.getMessage());
+    var later = new Position(40, 65, 48);
+    var other =
+        JunctionOutline.lay(
+            MEETING, later, List.of(road.name()), 0, List.of(road), SITE, 4, style, () -> false);
+    assertEquals(9, other.columns().stream().filter(c -> c.paint().isPresent()).count());
+    assertEquals(
+        JunctionOutline.distance(bend, later),
+        JunctionOutline.distance(bend, new Position(32, 65, 40)));
+
+    var obstacle =
+        RoadDeck.lay(
+            RoadMembers.element(
+                "side",
+                Map.of(
+                    "width",
+                    1L,
+                    "line",
+                    List.of(new Position(31, 65, 20), new Position(31, 65, 36)))),
+            type(remainder("lanes", 0)));
+    var blocked =
+        assertThrows(
+            Refusal.class,
+            () ->
+                JunctionOutline.lay(
+                    MEETING,
+                    bend,
+                    List.of(road.name()),
+                    0,
+                    List.of(road, obstacle),
+                    SITE,
+                    4,
+                    style,
+                    () -> false));
+    assertTrue(
+        blocked.getMessage().contains("nearest usable place on this road is (40, 65, 48)"),
+        blocked.getMessage());
   }
 
   @Test
