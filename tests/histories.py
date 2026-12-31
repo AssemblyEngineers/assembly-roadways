@@ -93,7 +93,7 @@ def rotate(steps, size, turns):
     return steps
 
 
-def strip(road, distance):
+def strip(road, distance, station):
     """Return the strip priority, allowed paint and whether it has a second layer."""
     # Lane drives interrupt street markings. The street keeps shared edges.
     if road.kind == "std_street":
@@ -101,7 +101,8 @@ def strip(road, distance):
             return 4, ("smooth_stone",), True
         if distance == 4:
             return 2, ("polished_andesite",), False
-        return 1, ("gray_concrete", "white_concrete"), False
+        paint = "white_concrete" if distance == 0 and station % 6 < 3 else "gray_concrete"
+        return 1, (paint,), False
     if road.kind == "std_path":
         paint = "bricks" if road.kit == "plain" else "oak_planks"
         return 4, (paint,), False
@@ -122,12 +123,13 @@ def surface(roads):
         if y != end_y or (x == end_x) == (z == end_z):
             raise ValueError(f"Expected a flat, axis-aligned road {road}")
         along_x = x != end_x
-        first, last = sorted((x, end_x) if along_x else (z, end_z))
+        start, end = (x, end_x) if along_x else (z, end_z)
+        first, last = sorted((start, end))
         half = road.width // 2
         for station in range(first, last + 1):
             for offset in range(-half, half + 1):
                 place = (station, y, z + offset) if along_x else (x + offset, y, station)
-                candidate = strip(road, abs(offset))
+                candidate = strip(road, abs(offset), abs(station - start))
                 if place not in columns or candidate[0] < columns[place][0]:
                     columns[place] = candidate
 

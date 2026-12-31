@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from gate_diff import Capture
-from histories import MARKER, Road, Site, check_design, check_diff, compare, exercise, history, surface
+from histories import MARKER, Road, Site, check_design, check_diff, compare, exercise, history, rotate, surface
 from proof import terrain
 
 
@@ -121,8 +121,30 @@ class Histories(unittest.TestCase):
         self.assertNotIn((9, 66, 12), deck)
         self.assertNotIn((12, 66, 13), deck)
         self.assertEqual(deck[12, 65, 18], {"minecraft:gray_concrete"})
-        self.assertEqual(deck[9, 65, 18], {"minecraft:gray_concrete", "minecraft:white_concrete"})
+        self.assertEqual(deck[9, 65, 18], {"minecraft:white_concrete"})
         self.assertEqual(deck[9, 65, 14], {"minecraft:polished_andesite"})
+
+    def test_street_stripes_follow_the_written_start_across_a_mouth(self):
+        street = Road("west", (27, 65, 18), (4, 65, 18), 13, "std_street")
+        lane = Road("lane", (12, 65, 3), (12, 65, 18), 7)
+        deck = surface([street, lane])
+        white = "minecraft:white_concrete"
+        self.assertEqual({x for x in range(4, 28) if white in deck[x, 65, 18]},
+                         {27, 26, 25, 21, 20, 19, 15, 9, 8, 7})
+        self.assertEqual(deck[27, 65, 17], {"minecraft:gray_concrete"})
+        self.assertEqual(deck[12, 65, 18], {"minecraft:gray_concrete"})
+        for turns in range(4):
+            rotated = surface(rotate([street, lane], 32, turns))
+            self.assertEqual(sum(white in blocks for blocks in rotated.values()), 10)
+
+        def misplaced(at):
+            return {"block": "minecraft:gray_concrete" if at == (27, 65, 18) else next(iter(deck[at])),
+                    "properties": {}}
+
+        with patch("histories.Capture.at", side_effect=misplaced):
+            after = Capture("built", 1, {})
+            with self.assertRaisesRegex(AssertionError, "Wrong deck at"):
+                check_design(None, after, {}, {}, deck)
 
     def test_fixture_refuses_saved_data_but_allows_empty_directories(self):
         with tempfile.TemporaryDirectory() as tmp:

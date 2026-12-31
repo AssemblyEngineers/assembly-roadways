@@ -72,8 +72,19 @@ python3 -E -B tests/interrupted_apply.py "$AE_RUNTIME" build/fixture
 python3 -E -B tests/histories.py "$AE_RUNTIME" build/fixture --workers 4
 ```
 
-The carried street has a bridge, lamps and a marked crossing. The second
-case adds an approach with a real earthwork fill. Withdraw the lamps first.
+The carried street has a bridge, lamps and a marked crossing. The checker
+makes five copies of the same built street. Moving it sideways or widening
+it meets a post. Changing to an avenue at width 13 needs a wider road.
+Changing the kit repaints exactly 706 drive cells and 57 marking cells.
+
+Raising or lowering the street alone stops at the junction's `at` member.
+The message gives the meeting height but leaves the repair implicit. Restore
+the street's original height of 65 to meet the cross street again. The
+checker restores the declaration after the descent and requires an empty
+stale run and a plan with no writes.
+
+The withdrawal cases use a flat approach and one with a real earthwork fill.
+Withdraw the lamps first.
 Solve, check and build their removal, then check an empty repeat. Mark both
 roads, the bridge and the junction for removal together, keeping the fit
 through that build. Check the ground and repeat plan before dropping the

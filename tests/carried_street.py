@@ -2,7 +2,9 @@
 
 import json
 from pathlib import Path
+import shutil
 import sys
+import tempfile
 import unittest
 
 from ae import run, solve_stale
@@ -13,7 +15,9 @@ from gate_diff import Capture, expected_writes
 from gate_engine import accept_review
 from gate_index import live_index
 from gate_stop import outputs
+from histories import check_diff
 from proof import terrain
+from runtime import ROOT
 from junctions import Junctions
 
 
@@ -179,7 +183,7 @@ class CarriedStreet(Junctions):
         self.assertEqual(len(targets), 48)
         return targets
 
-    def stop(self, name, element, member, at, reason):
+    def stop(self, name, element, member, at, reason, *, fixture=False):
         """Require the exact refusal and an unchanged published site."""
         before = outputs(self.site)
         event = run(self.ae, self.site, "solve", "--stale", *self.inputs, expect=1)[-1]
@@ -191,6 +195,13 @@ class CarriedStreet(Junctions):
         self.assertIsNone(result["edit"])
         self.assertIsNone(result["refused"])
         self.assertEqual(result["files"], [])
+        if fixture:
+            summary = result["report"]["summary"]
+            self.assertTrue(summary.startswith(reason), summary)
+            self.assertTrue(summary.endswith(
+                "If lights is a fixtures element, try a keep box over the fixtures. "
+                "Solve and build, then remove the box and move the road in the same edit."), summary)
+            reason = summary
         self.assertEqual(result["report"]["summary"], reason)
         self.assertEqual(result["report"]["stops"], [
             {"box": {"min": at, "max": at}, "subject": {"element": element, "member": member},
@@ -198,10 +209,89 @@ class CarriedStreet(Junctions):
         self.assertEqual(outputs(self.site), before)
         print("Stopped", at, reason, flush=True)
 
+    def check_restored(self):
+        """The saved solution should still match when the edited declaration is restored."""
+        self.assertFalse(solve_stale(self.ae, self.site, self.inputs))
+        event = run(self.ae, self.site, "plan", *self.inputs)[-1]
+        self.assertEqual(event["event"], "finished")
+        path = self.site / event["path"]
+        self.assertFalse(json.loads((path / "manifest.json").read_bytes())["blocking"])
+        self.assertFalse([cell for cell in planned_cells(path) if cell["kind"] != "confirm"])
+
     def withdraw(self, *names):
         for name in names:
             path = self.site / (name + ".ae")
             path.write_text(path.read_text().replace("{", "{ remove = yes", 1))
+
+    def test_edit_carried_street(self):
+        """Isolate the five edits on copies of the same settled, lit crossing."""
+        self.build_baseline(low=False)
+        baseline = self.site
+        built = self.snapshot
+        with tempfile.TemporaryDirectory(prefix="roadways-carried-") as folder:
+            for name, z, y, width, kind in (
+                    ("side", 44, 65, 13, "std_street"),
+                    ("raise", 40, 66, 13, "std_street"),
+                    ("width", 40, 65, 17, "std_street"),
+                    ("type", 40, 65, 13, "std_avenue"),
+                    ("kit", 40, 65, 13, "std_street")):
+                with self.subTest(name=name):
+                    self.site = Path(folder).resolve() / name
+                    self.snapshot = built
+                    shutil.copytree(baseline, self.site)
+                    extra = ""
+                    if name == "kit":
+                        plain = (ROOT / "library/data/kits/plain.aekit").read_text()
+                        blue = plain.replace("kit plain", "kit blue")
+                        blue = blue.replace("light_gray_concrete", "yellow_concrete")
+                        blue = blue.replace("gray_concrete", "red_concrete")
+                        blue = blue.replace("white_concrete", "yellow_concrete")
+                        (self.site / "data/kits/blue.aekit").write_text(blue)
+                        extra = 'kit = "kits/blue.aekit"'
+                    self.road([[12, y, z], [147, y, z]], width, kind, name="main", extra=extra)
+                    self.stale_plan("main")
+                    self.check_edit(name)
+
+    def check_edit(self, name):
+        before = self.world()
+        if name in ("side", "width"):
+            at = (12, 67, 45 if name == "side" else 35)
+            self.assertEqual(before.at(at)["block"], "minecraft:dark_oak_fence")
+            self.stop("main", "main", "line", list(at),
+                      f"Road main needs clear space at {at}. Move lights or the road. "
+                      "The indexed builder lights carries main. Check its declaration.", fixture=True)
+        elif name == "raise":
+            self.stop("cross", "meeting", "at", [100, 65, 40],
+                      "No meeting of roads cross, main at height 65 for junction meeting.")
+        elif name == "type":
+            self.stop("cross", "main", "width", [12, 65, 40],
+                      "Road main has width 13. The fixed strips take 14 blocks and the remaining "
+                      "strip needs at least 1. Set width to an odd number of at least 15 or choose "
+                      "a different type.")
+        else:
+            self.repaint(before)
+            return
+        self.check_world(before)
+
+    def repaint(self, before):
+        """Only the original street's drive and dash cells may change color."""
+        colors = {"minecraft:gray_concrete": "minecraft:red_concrete",
+                  "minecraft:white_concrete": "minecraft:yellow_concrete"}
+        expected = {}
+        for cell in self.initial_cells:
+            at = tuple(cell["at"])
+            state = before.at(at)
+            if cell["owner"]["element"] == "main" and state["block"] in colors:
+                self.assertEqual(cell["to"], state)
+                expected[at] = {"block": colors[state["block"]], "properties": {}}
+        self.assertEqual(len(expected), 763)
+        jobs = self.names[1:]
+        plan = self.solve_plan(jobs, {"cross", "lights", "meeting", "span"}, ["grade"])
+        self.assertFalse(solve_stale(self.ae, self.site, self.inputs))
+        self.assertEqual(expected_writes(before, plan), expected)
+        self.replay(plan, len(expected), 3869)
+        check_diff(before, self.world(), expected)
+        self.settle(["grade"], jobs)
 
     def test_carried_street(self):
         self.exercise(low=False)
@@ -209,7 +299,7 @@ class CarriedStreet(Junctions):
     def test_fitted_carried_street(self):
         self.exercise(low=True)
 
-    def exercise(self, low):
+    def build_baseline(self, low):
         self.design(low)
         self.writers = set()
         fill = 90 if low else 0
@@ -217,11 +307,17 @@ class CarriedStreet(Junctions):
         original = self.world()
         plan = self.solve_plan(self.names)
         self.check_initial(plan, low)
+        self.initial_cells = planned_cells(plan)
         lamp_targets = self.lamp_targets(plan, original)
         self.replay(plan, 3869 + fill, 3869 + fill)
         self.check_railings()
         self.settle(empty)
+        return original, lamp_targets
 
+    def exercise(self, low):
+        original, lamp_targets = self.build_baseline(low)
+        fill = 90 if low else 0
+        empty = [] if low else ["grade"]
         main = self.site / "main.ae"
         line = main.read_bytes()
         self.road([[12, 64, 40], [147, 64, 40]], 13, "std_street", name="main")
@@ -229,6 +325,9 @@ class CarriedStreet(Junctions):
         self.stop("cross", "meeting", "at", [100, 65, 40],
                   "No meeting of roads cross, main at height 65 for junction meeting.")
         main.write_bytes(line)
+        # A height mismatch cannot be repaired by moving the junction alone.
+        # Restore the road's original height and require the already settled plan.
+        self.check_restored()
 
         meeting = self.site / "meeting.ae"
         junction = meeting.read_bytes()
@@ -266,6 +365,7 @@ if __name__ == "__main__":
         CarriedStreet.runtime = runtime
         CarriedStreet.fixture = Path(sys.argv[2]).resolve()
         cases = unittest.TestSuite([
+            CarriedStreet("test_edit_carried_street"),
             CarriedStreet("test_carried_street"),
             CarriedStreet("test_fitted_carried_street"),
         ])
