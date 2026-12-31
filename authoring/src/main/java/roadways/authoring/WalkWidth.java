@@ -17,9 +17,9 @@ import roadways.authoring.RoadDeck.Column;
 import roadways.authoring.RoadDeck.Strip;
 import roadways.authoring.RoadDeck.Use;
 
-/// Measure cuts across an owned walk beside its own guard. A chain of cells touching by faces
-/// or corners separates face-connected travel. Each open cell in the chain costs one block.
-/// The railing itself costs nothing. A shortest chain gives the narrowest crossing of the walk.
+/// Measure cuts across an owned walk beside its own guard. A chain of cells touching by faces or
+/// corners separates face-connected travel. Each open cell in the chain costs one block. The
+/// railing itself costs nothing. A shortest chain gives the narrowest crossing of the walk.
 final class WalkWidth {
   private record Cut(long clear, Position at) {}
 
@@ -55,8 +55,8 @@ final class WalkWidth {
     }
   }
 
-  /// A slant can squeeze out a walk entirely. The two bordering strips then touch diagonally
-  /// or by a face. A disappearing taper strip has no intervening offset and is not a blockage.
+  /// A slant can squeeze out a walk entirely. The two bordering strips then touch diagonally or by
+  /// a face. A disappearing taper strip has no intervening offset and is not a blockage.
   private void closedGaps(List<Strip> strips) {
     var order = new HashMap<Name, Integer>();
     for (int i = 0; i < strips.size(); i++) {
@@ -98,8 +98,8 @@ final class WalkWidth {
     }
   }
 
-  /// A separate outer edge may have more than one row. Reach the walk through the actual
-  /// connected edge, stopping at a drive, a different walk or an open mouth.
+  /// A separate outer edge may have more than one row. Reach the walk through the actual connected
+  /// edge, stopping at a drive, a different walk or an open mouth.
   private void followEdges() {
     var queue = new ArrayDeque<Position>();
     for (var entry : columns.entrySet()) {
@@ -119,8 +119,8 @@ final class WalkWidth {
     }
   }
 
-  /// The outside walks retain their actual sides even at coincident offsets. A walk between
-  /// other strips instead meets its boundaries where those strips touch it in plan.
+  /// The outside walks retain their actual sides even at coincident offsets. A walk between other
+  /// strips instead meets its boundaries where those strips touch it in plan.
   private void boundaries(RoadDeck deck) {
     var left = new HashSet<>(deck.rim(-deck.width() / 2));
     var right = new HashSet<>(deck.rim(deck.width() / 2));
@@ -152,8 +152,8 @@ final class WalkWidth {
     }
   }
 
-  /// Search from each guarded side separately. Every rail on that side is already a source,
-  /// and a rail on the opposite side ends the cut. Only open walk cells add to its length.
+  /// Search from each guarded side separately. Every rail on that side is already a source, and a
+  /// rail on the opposite side ends the cut. Only open walk cells add to its length.
   private void measure(boolean fromLeft) {
     var queue = new ArrayDeque<Position>();
     var open = new ArrayDeque<Position>();

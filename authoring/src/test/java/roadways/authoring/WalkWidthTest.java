@@ -79,7 +79,7 @@ final class WalkWidthTest {
     var parts = rails(RoadMeetings.join(deck, List.of(), 4));
     var warnings = report(deck, parts, fullRun(deck));
     assertEquals(2, warnings.size());
-    assertTrue(warnings.stream().allMatch(line -> line.contains("leaves 1 block clear.")));
+    assertTrue(warnings.stream().allMatch(warning -> warning.contains("leaves 1 block clear.")));
   }
 
   @Test
@@ -177,8 +177,9 @@ final class WalkWidthTest {
 
   private static Map<Position, Part> rails(RoadMeetings meeting) {
     var deck = Objects.requireNonNull(meeting.deck());
-    var walls = RoadRailings.exposedRails(
-        deck, Collections.nCopies(deck.stations().size(), 1), meeting.winningFaces());
+    var walls =
+        RoadRailings.exposedRails(
+            deck, Collections.nCopies(deck.stations().size(), 1), meeting.winningFaces());
     var result = new HashMap<Position, Part>();
     walls.forEach(at -> result.put(at, WALL));
     return result;

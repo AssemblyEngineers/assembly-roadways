@@ -449,15 +449,18 @@ support and carrier form one span. A standing station between runs keeps its pin
 Two adjacent runs with different reasons can use the same bridge.
 
 The road width includes the columns occupied by railings. A railing on a walk
-strip takes one block of its usable width. The solve report warns when a railing
-narrows a walk and gives the requested and remaining widths. On a 13-block
+strip takes one block of its usable width. The solve report gives the requested
+width, the narrowest clear width and its location on each affected walk. A
+passage that only connects at corners is blocked. On a 13-block
 `std_street`, each two-block sidewalk has one clear block beside the railing.
 For two clear blocks on each side of a straight span, use `std_bridge_street`
 with `width = 15`.
 It adds an outer edge on each side for the railings and keeps the seven-block
 drive and both curbs. See the [river crossing](../tests/city/river.ae). On a
-bend, the walked outer edge can share a cell with the sidewalk. Check the
-solve report for a width warning at these turns.
+bend, the walked outer edge can share a cell with the sidewalk. Even a separate
+edge can leave a single clear route around a bend. Check the solve report for
+the limiting place. For two clear rows, keep the bridge on a straight stretch
+like the river crossing and check the approaches separately.
 
 Only the winning road supplies a span at a shared column. The railing goes one
 block above the highest layer of each outer offset, including a raised strip or

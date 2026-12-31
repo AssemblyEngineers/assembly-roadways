@@ -77,7 +77,8 @@ final class RoadTaperTest {
     var joined = street.meet(List.of(continuation), 4);
     var rails = new HashMap<Position, Part>();
     var wall =
-        Part.of(RoadForms.role(3), "railing", new BlockState("minecraft:stone_brick_wall", Map.of()));
+        Part.of(
+            RoadForms.role(3), "railing", new BlockState("minecraft:stone_brick_wall", Map.of()));
     // The written bridge covers the full-width section and the standing taper.
     for (var column : joined.ownedColumns()) {
       var strip = column.strip();
