@@ -411,29 +411,40 @@ final class RoadSolver implements Solver {
   static void requireBuildable(RoadDeck deck, Element type, Box bounds) {
     deck.requireWithin(bounds);
     RoadSurface.validateMarks(type, deck);
+    requireHost(deck, bounds);
+  }
+
+  /// A drawing can check the wire range and size without knowing the site's floor.
+  static void requireHost(RoadDeck deck, @Nullable Box bounds) {
     long cells = 0;
     for (var column : deck.columns()) {
-      Position at = column.at();
-      long top = column.top();
-      if (at.y() <= bounds.min().y()
-          || at.y() < Solved.MIN_HEIGHT
-          || top > Solved.MAX_HEIGHT
-          || Math.abs(at.x()) > Solved.MAX_COORDINATE
-          || Math.abs(at.z()) > Solved.MAX_COORDINATE) {
-        throw new RoadDeck.Refusal(
-            new StopSubject(deck.name(), new Name("line")),
-            at,
-            "The road needs a pin below its deck and a column within the host range at "
-                + RoadDeck.Refusal.coordinates(at)
-                + ".");
-      }
-      cells += top - at.y() + 1;
+      cells += requireHost(deck.name(), column, bounds);
       if (cells > Solved.MAX_BYTES / 20) {
         throw new RoadDeck.Refusal(
             new StopSubject(deck.name(), new Name("width")),
-            at,
+            column.at(),
             "The host file exceeds 16 MiB. Split the road.");
       }
     }
+  }
+
+  /// Check a single occupied column, including a tentative center, and return its cell count.
+  static long requireHost(Name road, RoadDeck.Column column, @Nullable Box bounds) {
+    Position at = column.at();
+    long top =
+        column.step().isPresent() ? column.top() : Math.addExact(at.y(), column.strip().up());
+    if (bounds != null && at.y() <= bounds.min().y()
+        || at.y() < Solved.MIN_HEIGHT
+        || top > Solved.MAX_HEIGHT
+        || Math.abs(at.x()) > Solved.MAX_COORDINATE
+        || Math.abs(at.z()) > Solved.MAX_COORDINATE) {
+      throw new RoadDeck.Refusal(
+          new StopSubject(road, new Name("line")),
+          at,
+          "The road needs a pin below its deck and a column within the host range at "
+              + RoadDeck.Refusal.coordinates(at)
+              + ".");
+    }
+    return top - at.y() + 1;
   }
 }

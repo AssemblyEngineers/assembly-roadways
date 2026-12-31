@@ -61,6 +61,7 @@ tasks.named('compileHostTestJava') { onlyIf { available() } }
 
 def screenshots = layout.buildDirectory.dir('screenshots')
 def gridFixture = layout.buildDirectory.dir('grid-fixture')
+def drawingFixture = layout.buildDirectory.dir('drawing-fixture')
 def cityFixture = layout.buildDirectory.dir('city-fixture')
 def networkFixture = layout.buildDirectory.dir('network-fixture')
 tasks.register('networkFixture', Exec) {
@@ -91,6 +92,14 @@ tasks.register('gridFixture', Exec) {
     inputs.files('src/hostTest/grid.py', rootProject.file('tests/capture.py'),
         rootProject.file('tests/proof/terrain.py'))
     outputs.dir(gridFixture)
+}
+tasks.register('drawingFixture', Exec) {
+    workingDir rootProject.projectDir
+    commandLine 'python3', '-E', '-B', 'studio/src/hostTest/grid.py', 'drawing', drawingFixture.get().asFile
+    inputs.files('src/hostTest/grid.py', rootProject.file('tests/capture.py'),
+        rootProject.file('tests/proof/terrain.py'), rootProject.file('fixture/site.ae'))
+    outputs.dir(drawingFixture)
+    doFirst { project.delete(drawingFixture) }
 }
 def hostCheck = { Test task ->
     task.group = 'verification'
@@ -144,7 +153,8 @@ tasks.register('studioRejectionTest', Test) {
 }
 tasks.register('studioHostTest', Test) {
     hostCheck(it)
-    dependsOn 'gridFixture'
+    dependsOn 'gridFixture', 'drawingFixture'
+    systemProperty 'roadways.drawing', drawingFixture.get().asFile.absolutePath
     filter {
         excludeTestsMatching '*ScreenshotTest'
         excludeTestsMatching '*RejectionTest'

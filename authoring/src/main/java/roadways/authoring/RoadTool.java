@@ -5,14 +5,15 @@ import java.util.Optional;
 import org.assemblyengine.authoring.api.Axis;
 import org.assemblyengine.authoring.api.Handle;
 import org.assemblyengine.authoring.api.SequenceGesture;
-import org.assemblyengine.authoring.api.Session;
-import org.assemblyengine.authoring.api.Tool;
+import org.assemblyengine.authoring.api.SequencePreviewSession;
+import org.assemblyengine.authoring.api.SequencePreviewTool;
 import org.assemblyengine.authoring.api.ToolDeclaration;
+import org.assemblyengine.authoring.api.ToolView;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 
 /// Draws a new road or edits the corners of a road already in the design.
-final class RoadTool implements Tool {
+final class RoadTool implements SequencePreviewTool {
   static final Name LINE = new Name("line");
   static final Name RADIUS = new Name("radius");
   static final int MAX_CORNERS = 1024;
@@ -34,12 +35,22 @@ final class RoadTool implements Tool {
   }
 
   @Override
-  public Session scratch(Name kind, Name element) {
+  public SequencePreviewSession scratch(Name kind, Name element) {
     return new RoadDrawing(RoadPreset.VALUE);
   }
 
   @Override
-  public Session begin(Element element) {
+  public SequencePreviewSession scratch(Name kind, Name element, ToolView view) {
+    return new RoadDrawing(RoadPreset.VALUE, RoadDrawingContacts.open(view, element, null));
+  }
+
+  @Override
+  public SequencePreviewSession begin(Element element) {
     return new RoadDrawing(element);
+  }
+
+  @Override
+  public SequencePreviewSession begin(Element element, ToolView view) {
+    return new RoadDrawing(element, RoadDrawingContacts.open(view, element.name(), element));
   }
 }

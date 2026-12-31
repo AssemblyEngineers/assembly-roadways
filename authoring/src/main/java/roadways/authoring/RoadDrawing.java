@@ -1,40 +1,57 @@
 package roadways.authoring;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import org.assemblyengine.authoring.api.Edit;
 import org.assemblyengine.authoring.api.GestureInput;
 import org.assemblyengine.authoring.api.HandlePoint;
+import org.assemblyengine.authoring.api.OverlayColumn;
 import org.assemblyengine.authoring.api.OverlayLine;
+import org.assemblyengine.authoring.api.OverlayMark;
 import org.assemblyengine.authoring.api.OverlayStyle;
 import org.assemblyengine.authoring.api.Point;
 import org.assemblyengine.authoring.api.Proposal;
 import org.assemblyengine.authoring.api.SequenceInput;
-import org.assemblyengine.authoring.api.Session;
+import org.assemblyengine.authoring.api.SequencePreview;
+import org.assemblyengine.authoring.api.SequencePreviewSession;
 import org.assemblyengine.authoring.api.State;
 import org.assemblyengine.authoring.api.ToolInputRefused;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
+import roadways.authoring.RoadDrawingContacts.Choice;
+import urban_infrastructure.Solved;
 
 /// A draft with one handle per corner. A newly inserted inner corner takes the preset radius on a
 /// new road, or starts sharp on an existing road.
-final class RoadDrawing implements Session {
+final class RoadDrawing implements SequencePreviewSession {
   private final RoadTool.@Nullable Preset preset;
+  private final Optional<RoadDrawingContacts> contacts;
   private final boolean follows;
   private final boolean writtenRadii;
   private final List<Position> corners = new ArrayList<>();
   private final List<Long> radii = new ArrayList<>();
 
   RoadDrawing(RoadTool.Preset preset) {
+    this(preset, Optional.empty());
+  }
+
+  RoadDrawing(RoadTool.Preset preset, Optional<RoadDrawingContacts> contacts) {
     this.preset = preset;
+    this.contacts = contacts;
     follows = false;
     writtenRadii = false;
   }
 
   RoadDrawing(Element road) {
+    this(road, Optional.empty());
+  }
+
+  RoadDrawing(Element road, Optional<RoadDrawingContacts> contacts) {
+    this.contacts = contacts;
     preset = null;
     follows = road.has(new Name("follows"));
     writtenRadii = road.has(RoadTool.RADIUS);
@@ -55,18 +72,32 @@ final class RoadDrawing implements Session {
     if (corners.size() < 2) {
       return new State(points, new Proposal(List.of()));
     }
-    return new State(points, proposal(), List.of(new OverlayLine(corners, OverlayStyle.PROPOSED)));
+    var marks = new ArrayList<OverlayMark>();
+    marks.add(new OverlayLine(corners, OverlayStyle.PROPOSED));
+    contacts.ifPresent(capture -> capture.mark(corners, radii, marks));
+    return new State(points, proposal(), marks);
   }
 
   @Override
   public State gesture(GestureInput input) {
+    if (!(input instanceof SequenceInput sequence)) {
+      throw new ToolInputRefused("Place 2 to 1,024 corners.");
+    }
+    return gesture(sequence, List.of());
+  }
+
+  /// Validate the full submission before resolving a single height or editing a handle.
+  private void checkCorners(List<Position> points, int minimum) {
     if (follows) {
       throw new ToolInputRefused("Remove the followed plan before drawing this road by hand.");
     }
-    if (!(input instanceof SequenceInput(var points))
-        || points.size() < 2
-        || points.size() > RoadTool.MAX_CORNERS) {
-      throw new ToolInputRefused("Place 2 to 1,024 corners.");
+    if (points.size() < minimum || points.size() > RoadTool.MAX_CORNERS) {
+      throw new ToolInputRefused("Place " + minimum + " to 1,024 corners.");
+    }
+    for (var point : points) {
+      if (!inRange(point)) {
+        throw new ToolInputRefused("Keep the corners inside the road's coordinate limits.");
+      }
     }
     for (int index = 1; index < points.size(); index++) {
       var a = points.get(index - 1);
@@ -75,19 +106,90 @@ final class RoadDrawing implements Session {
         throw new ToolInputRefused("Move corner " + (index + 1) + " to a different column.");
       }
     }
-    if (writtenRadii && points.size() != corners.size()) {
+    if (writtenRadii && points.size() > 1 && points.size() != corners.size()) {
       throw new ToolInputRefused(
           "Keep the number of corners or change the corner radii in the Inspector first.");
     }
+  }
+
+  private static boolean inRange(Position point) {
+    return point.x() >= -Solved.MAX_COORDINATE
+        && point.x() <= Solved.MAX_COORDINATE
+        && point.z() >= -Solved.MAX_COORDINATE
+        && point.z() <= Solved.MAX_COORDINATE
+        && point.y() >= Solved.MIN_HEIGHT
+        && point.y() <= Solved.MAX_HEIGHT;
+  }
+
+  /// Resolve each submitted vertex independently. A later sequence supplies its own choices.
+  private List<Choice> choices(SequenceInput input, List<Integer> explicitHeights, int minimum) {
+    var points = input.points();
+    checkCorners(points, minimum);
+    int previous = -1;
+    for (var index : explicitHeights) {
+      if (index == null || index <= previous || index >= points.size()) {
+        throw new ToolInputRefused("Choose heights in corner order, once per corner.");
+      }
+      previous = index;
+    }
+
+    var result = new ArrayList<Choice>(points.size());
+    int next = 0;
+    for (int index = 0; index < points.size(); index++) {
+      var point = points.get(index);
+      boolean explicit = next < explicitHeights.size() && explicitHeights.get(next) == index;
+      if (explicit) {
+        next++;
+      }
+      result.add(
+          contacts.isPresent()
+              ? contacts.orElseThrow().choose(point, explicit)
+              : new Choice(point, explicit, false, false));
+    }
+    return result;
+  }
+
+  private List<Long> radiiFor(int count) {
+    if (preset == null) {
+      return List.copyOf(radii);
+    }
+    return Collections.nCopies(Math.max(0, count - 2), preset.turnRadius());
+  }
+
+  @Override
+  public State gesture(SequenceInput input, List<Integer> explicitHeights) {
+    var choices = choices(input, explicitHeights, 2);
+    var nextRadii = radiiFor(choices.size());
     corners.clear();
-    corners.addAll(points);
-    if (preset != null) {
-      radii.clear();
-      for (int index = 1; index < corners.size() - 1; index++) {
-        radii.add(preset.turnRadius());
+    choices.forEach(choice -> corners.add(choice.at()));
+    radii.clear();
+    radii.addAll(nextRadii);
+    return state();
+  }
+
+  @Override
+  public SequencePreview preview(SequenceInput input, List<Integer> explicitHeights) {
+    var choices = choices(input, explicitHeights, 1);
+    var points = choices.stream().map(Choice::at).toList();
+    var marks = new ArrayList<OverlayMark>();
+    var active = choices.getLast();
+    if (points.size() == 1) {
+      var at = active.at();
+      marks.add(new OverlayColumn(at.x(), at.z(), at.y(), at.y(), OverlayStyle.PROPOSED));
+    } else {
+      marks.add(new OverlayLine(points, OverlayStyle.PROPOSED));
+    }
+
+    String text = active.description() + ".";
+    if (contacts.isEmpty()) {
+      text += " Road heights unavailable.";
+    } else {
+      String meeting = contacts.orElseThrow().mark(points, radiiFor(points.size()), marks);
+      if (!meeting.isEmpty()) {
+        text += " " + meeting;
       }
     }
-    return state();
+    return new SequencePreview(marks, Optional.of(text));
   }
 
   @Override
@@ -154,7 +256,7 @@ final class RoadDrawing implements Session {
 
   @Override
   public Proposal commit() {
-    return state().proposal();
+    return corners.size() < 2 ? new Proposal(List.of()) : proposal();
   }
 
   @Override

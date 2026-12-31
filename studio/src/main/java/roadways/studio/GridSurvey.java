@@ -16,6 +16,7 @@ final class GridSurvey implements Registration {
   private final StudioContext context;
   private final Supplier<RoadTypes> types;
   private final Supplier<Optional<String>> unavailable;
+  private final Runnable refreshActions;
   private Registration question = () -> {};
   private Jobs.@Nullable OwnedJob active;
   private boolean closed;
@@ -35,10 +36,14 @@ final class GridSurvey implements Registration {
           "streets.ae");
 
   GridSurvey(
-      StudioContext context, Supplier<RoadTypes> types, Supplier<Optional<String>> unavailable) {
+      StudioContext context,
+      Supplier<RoadTypes> types,
+      Supplier<Optional<String>> unavailable,
+      Runnable refreshActions) {
     this.context = context;
     this.types = types;
     this.unavailable = unavailable;
+    this.refreshActions = refreshActions;
   }
 
   boolean busy() {
@@ -66,7 +71,7 @@ final class GridSurvey implements Registration {
     active = job;
     job.follow(update -> updated(job, update));
     updated(job, job.current());
-    context.refreshActionAvailability();
+    refreshActions.run();
   }
 
   /// Only the terminal update can offer a preview. Studio retains its own stop and failure notices
@@ -102,7 +107,7 @@ final class GridSurvey implements Registration {
       if (active != job) return;
       active = null;
       job.close();
-      context.refreshActionAvailability();
+      refreshActions.run();
     });
   }
 

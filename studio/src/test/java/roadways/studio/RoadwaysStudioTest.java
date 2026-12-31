@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.event.ActionEvent;
+import java.awt.event.MouseEvent;
 import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
@@ -24,10 +26,12 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.CRC32;
 import javax.swing.AbstractButton;
 import javax.swing.JComboBox;
+import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import org.assemblyengine.studio.api.Contributions;
 import org.assemblyengine.studio.api.ProfileSource;
@@ -201,7 +205,10 @@ class RoadwaysStudioTest {
         assertEquals(
             "Written Y 64.\nwest at Y 64. Gap 0 blocks. Decks join.", inspectorLines().getFirst()));
     finish(65);
-    onUi(() -> assertTrue(inspectorLines().getFirst().endsWith("Gap 1 block. Decks join.")));
+    onUi(() -> {
+      assertTrue(inspectorLines().getFirst().contains("Gap 1 block. Decks join. Level the roads"));
+      assertFalse(hasMeetingAction());
+    });
     finish(68);
     onUi(() ->
         assertTrue(inspectorLines().getFirst().endsWith("Decks clash. Need 4 clear blocks.")));
@@ -289,6 +296,252 @@ class RoadwaysStudioTest {
   private void finish(int height) throws Exception {
     onUi(() -> draw(height));
     settle();
+  }
+
+  private static final String WEST =
+      "road west { line = [[-8, 64, 3], [8, 64, 3]] width = 3 type = market }\n";
+
+  private AbstractButton meetingAction(String label) {
+    return descendants(inspector, AbstractButton.class).stream()
+        .filter(button -> label.equals(button.getText()))
+        .findFirst()
+        .orElseThrow();
+  }
+
+  private boolean hasMeetingAction() {
+    return descendants(inspector, AbstractButton.class).stream()
+        .anyMatch(button ->
+            button.getText().equals("Add junction") || button.getText().equals("Add interchange"));
+  }
+
+  private void finishMeeting(int height) throws Exception {
+    String patterns = Files.readString(Path.of("../library/interchanges.ae"));
+    onUi(() ->
+        context.setDesignBuffer(
+            "local.ae",
+            WEST
+                + "junction_type plaza { corner = 3 parts = [{ part = lantern back = 3 }] }\n"
+                + "road_type path { strips = [{ name = lane use = drive paint = paving }] }\n"
+                + TYPE.replace("market", "std_lane")
+                + TYPE.replace("market", "std_street")
+                + patterns));
+    finish(height);
+  }
+
+  @Test
+  void seedsAnInterchangeAtTheSharedColumnWhenTheCenterlinesMiss() throws Exception {
+    finishMeeting(72);
+    onUi(() -> draw("road lane { line = [[0, 72, 8], [0, 72, 4]] width = 1 type = path }"));
+    settle();
+    onUi(() -> {
+      meetingAction("Add interchange").doClick(0);
+      var question = context.openQuestion().orElseThrow();
+      assertEquals(
+          "0, 64, 4", meetingControl(question, JTextField.class, "Crossing x, y, z").getText());
+      context.cancelQuestion();
+      draw("road lane { line = [[-8, 72, 4], [8, 72, 4]] width = 1 type = path }");
+    });
+    settle();
+    onUi(() -> {
+      assertTrue(inspectorLines().getFirst().contains("passes over"));
+      assertFalse(hasMeetingAction());
+    });
+  }
+
+  @Test
+  void restoresTheMeetingActionAfterCancellingASurveyWithoutEditing() throws Exception {
+    finishMeeting(64);
+    onUi(() -> {
+      assertTrue(meetingAction("Add junction").isEnabled());
+      assertTrue(context.runAction("street-grid").isEmpty());
+      context.confirmQuestion();
+      assertFalse(meetingAction("Add junction").isEnabled());
+      context.useTheme("hc");
+      assertFalse(meetingAction("Add junction").isEnabled());
+      context.startedSurveys().getFirst().end("cancelled", "Cancelled.", Optional.empty());
+    });
+    onUi(() -> {
+      var button = meetingAction("Add junction");
+      assertTrue(button.isEnabled());
+      button.doClick(0);
+      assertEquals("Junction", context.openQuestion().orElseThrow().title());
+      context.cancelQuestion();
+    });
+  }
+
+  @Test
+  void opensTheWrittenJoinByKeyboardAndReviewsOnlyTheChosenType() throws Exception {
+    finishMeeting(64);
+    onUi(() -> {
+      var button = meetingAction("Add junction");
+      assertTrue(button.isEnabled() && button.isFocusable());
+      assertTrue(inspectorLines().contains("Meeting point 0, 64, 3"));
+      for (String key : List.of("pressed SPACE", "released SPACE")) {
+        var binding = button.getInputMap().get(KeyStroke.getKeyStroke(key));
+        button
+            .getActionMap()
+            .get(binding)
+            .actionPerformed(new ActionEvent(button, ActionEvent.ACTION_PERFORMED, key));
+      }
+      var question = context.openQuestion().orElseThrow();
+      assertEquals("Choose a junction type.", question.refusal().get().orElseThrow());
+      descendants(question.content(), AbstractButton.class).stream()
+          .filter(item -> "plaza".equals(item.getText()))
+          .findFirst()
+          .orElseThrow()
+          .doClick(0);
+      assertTrue(question.refusal().get().isEmpty());
+      assertTrue(context.proposedChanges().isEmpty());
+      context.confirmQuestion();
+      assertEquals(
+          List.of(
+              new ProposedEdits.Create(
+                  "junction_1.ae",
+                  """
+                  junction junction_1 {
+                    roads = [lane, west]
+                    at = [0, 64, 3]
+                    type = plaza
+                  }
+                  """)),
+          context.proposedChanges().getFirst().changes());
+    });
+  }
+
+  @Test
+  void opensThePassByPointerAndReviewsTheFirstDocumentAtTheLowerDeck() throws Exception {
+    finishMeeting(72);
+    onUi(() -> {
+      var button = meetingAction("Add interchange");
+      button.setSize(button.getPreferredSize());
+      for (int event : List.of(MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED)) {
+        button.dispatchEvent(
+            new MouseEvent(button, event, 0, 0, 5, 5, 1, false, MouseEvent.BUTTON1));
+      }
+      var question = context.openQuestion().orElseThrow();
+      assertEquals("Choose an interchange type.", question.refusal().get().orElseThrow());
+      var gallery = meetingControl(question, JList.class, "Interchange type");
+      assertEquals(-1, gallery.getSelectedIndex());
+      gallery.setSelectedIndex(0);
+      var ramps = meetingControl(question, JComboBox.class, "Ramp type");
+      assertEquals(-1, ramps.getSelectedIndex());
+      assertTrue(question.refusal().get().isPresent());
+      ramps.setSelectedItem("market");
+      assertEquals(Optional.empty(), question.refusal().get());
+      context.confirmQuestion();
+      var replace =
+          (ProposedEdits.Replace) context.proposedChanges().getFirst().changes().getFirst();
+      assertEquals("roads.ae", replace.file());
+      assertEquals(
+          "road lane { line = [[0, 72, -8], [0, 72, 8]] width = 3 type = market }",
+          replace.expectedText());
+      assertTrue(replace.text().contains("roads = [lane, west]\n  at = [0, 64, 3]"));
+      assertTrue(replace.text().contains("type = std_diamond\n  ramp = market"));
+    });
+  }
+
+  @Test
+  void keepsTheMeetingQuestionDuringARefreshOfTheSameWrittenRoad() throws Exception {
+    finishMeeting(72);
+    onUi(() -> {
+      assertTrue(inspectorLines().contains("Save open files before reviewing the meeting."));
+      meetingAction("Add interchange").doClick(0);
+      var question = context.openQuestion().orElseThrow();
+      meetingControl(question, JList.class, "Interchange type").setSelectedIndex(0);
+      meetingControl(question, JComboBox.class, "Ramp type").setSelectedItem("market");
+      context.select(context.selection().current());
+      assertEquals(Optional.empty(), question.refusal().get());
+    });
+    settle();
+    onUi(() -> {
+      var question = context.openQuestion().orElseThrow();
+      assertEquals(Optional.empty(), question.refusal().get());
+      context.setDesignBuffer("local.ae", WEST.replace("64", "72"));
+      assertTrue(question.refusal().get().orElseThrow().contains("design changed"));
+      context.cancelQuestion();
+      assertTrue(context.proposedChanges().isEmpty());
+    });
+  }
+
+  @Test
+  void retiresMeetingActionsAndOpenQuestionsOnSelectionAndDesignChanges() throws Exception {
+    finishMeeting(64);
+    onUi(() -> {
+      var old = meetingAction("Add junction");
+      old.doClick(0);
+      var question = context.openQuestion().orElseThrow();
+      descendants(question.content(), AbstractButton.class).stream()
+          .filter(item -> "plaza".equals(item.getText()))
+          .findFirst()
+          .orElseThrow()
+          .doClick(0);
+      assertTrue(question.refusal().get().isEmpty());
+      context.setDesignBuffer("local.ae", WEST.replace("64", "68"));
+      assertTrue(question.refusal().get().isPresent());
+      context.cancelQuestion();
+      old.doClick(0);
+      assertTrue(context.openQuestion().isEmpty());
+    });
+    settle();
+    onUi(() -> {
+      assertFalse(hasMeetingAction());
+      assertTrue(context.proposedChanges().isEmpty());
+    });
+    finishMeeting(72);
+    onUi(() -> {
+      var old = meetingAction("Add interchange");
+      old.doClick(0);
+      var question = context.openQuestion().orElseThrow();
+      meetingControl(question, JList.class, "Interchange type").setSelectedIndex(0);
+      meetingControl(question, JComboBox.class, "Ramp type").setSelectedItem("market");
+      assertEquals(Optional.empty(), question.refusal().get());
+      context.select(new Workspace.Selected(List.of()));
+      assertTrue(question.refusal().get().isPresent());
+      context.cancelQuestion();
+      old.doClick(0);
+      assertTrue(context.openQuestion().isEmpty());
+      assertTrue(context.proposedChanges().isEmpty());
+    });
+  }
+
+  @Test
+  void offersNeitherActionForAClashOrAnAmbiguousMeeting() throws Exception {
+    finishMeeting(68);
+    onUi(() -> {
+      assertFalse(hasMeetingAction());
+      context.setDesignBuffer("local.ae", WEST + WEST.replace("west", "east").replace("3]", "4]"));
+    });
+    settle();
+    onUi(() -> {
+      assertFalse(hasMeetingAction());
+      assertTrue(inspectorLines().getFirst().contains("uncertain"));
+    });
+  }
+
+  @Test
+  void requiresOnePlaceAndRetiresTheActionWhenFinishIsUndone() throws Exception {
+    finishMeeting(64);
+    onUi(() -> {
+      var old = meetingAction("Add junction");
+      context.setDesignBuffer("roads.ae", null);
+      old.doClick(0);
+      assertTrue(context.openQuestion().isEmpty());
+      assertFalse(hasMeetingAction());
+      draw(WEST.replace("west", "lane"));
+    });
+    settle();
+    onUi(() -> {
+      assertTrue(inspectorLines().getFirst().contains("Decks join."));
+      assertFalse(hasMeetingAction());
+    });
+  }
+
+  private static <T extends Component> T meetingControl(
+      Contributions.Question question, Class<T> kind, String label) {
+    return descendants(question.content(), kind).stream()
+        .filter(item -> label.equals(item.getAccessibleContext().getAccessibleName()))
+        .findFirst()
+        .orElseThrow();
   }
 
   /// Deliberately differ from the written height so a gesture cannot stand in for the buffer.

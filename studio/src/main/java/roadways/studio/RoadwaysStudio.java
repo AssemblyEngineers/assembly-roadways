@@ -53,9 +53,11 @@ public final class RoadwaysStudio implements StudioModule {
     try {
       solves = new RoadSolves(context.jobs(), context.background(), this::publish);
       registrations.push(solves);
-      grid = new GridSurvey(context, () -> types, this::busyReason);
+      grid = new GridSurvey(context, () -> types, this::busyReason, this::refreshActions);
       registrations.push(grid);
-      inspector = new RoadInspector(context, solves, this::detachRamp);
+      inspector =
+          new RoadInspector(
+              context, solves, this::detachRamp, this::addMeeting, this::meetingReason);
       routeInspector = new RouteInspector(context, solves);
       registrations.push(
           context.inspector(
@@ -326,15 +328,19 @@ public final class RoadwaysStudio implements StudioModule {
   }
 
   private void askInterchange() {
-    if (interchangeReason().isPresent()) return;
+    long opened = revision;
+    askInterchange(null, () -> checkRevision(opened).or(this::interchangeReason));
+  }
+
+  private void askInterchange(
+      RoadContacts.@Nullable Meeting meeting, Supplier<Optional<String>> reason) {
+    if (reason.get().isPresent()) return;
     closeQuestion();
     if (interchangeRoads == null)
       interchangeRoads = context().controls().referenceList("Main roads");
-    var next = new InterchangeQuestion(context(), types, interchangeRoads);
+    var next = new InterchangeQuestion(context(), types, interchangeRoads, meeting);
     draft = next;
-    long opened = revision;
-    Supplier<Optional<String>> refusal =
-        () -> checkRevision(opened).or(this::interchangeReason).or(() -> next.refusal(types));
+    Supplier<Optional<String>> refusal = () -> reason.get().or(() -> next.refusal(types));
     question =
         context()
             .ask(
@@ -344,6 +350,7 @@ public final class RoadwaysStudio implements StudioModule {
                     "Review interchange",
                     refusal,
                     () -> {
+                      if (draft != next) return;
                       if (refusal.get().isEmpty())
                         context().proposedEdits().review(next.proposal());
                       next.close();
@@ -381,13 +388,19 @@ public final class RoadwaysStudio implements StudioModule {
   }
 
   private void askJunction() {
-    if (junctionReason().isPresent()) return;
+    long opened = revision;
+    askJunction(null, () -> checkRevision(opened).or(this::junctionReason));
+  }
+
+  private void askJunction(
+      RoadContacts.@Nullable Meeting meeting, Supplier<Optional<String>> reason) {
+    if (reason.get().isPresent()) return;
     closeQuestion();
     if (junctionRoads == null) junctionRoads = context().controls().referenceList("Roads");
     var next =
-        new JunctionQuestion(context(), types, context().selection().current(), junctionRoads);
+        new JunctionQuestion(
+            context(), types, context().selection().current(), junctionRoads, meeting);
     draft = next;
-    long opened = revision;
     question =
         context()
             .ask(
@@ -395,11 +408,10 @@ public final class RoadwaysStudio implements StudioModule {
                     "Junction",
                     next.content(),
                     "Review junction",
-                    () -> checkRevision(opened).or(this::junctionReason).or(next::refusal),
+                    () -> reason.get().or(next::refusal),
                     () -> {
-                      if (checkRevision(opened).isEmpty()
-                          && junctionReason().isEmpty()
-                          && next.refusal().isEmpty())
+                      if (draft != next) return;
+                      if (reason.get().isEmpty() && next.refusal().isEmpty())
                         context().proposedEdits().review(next.proposal());
                       next.close();
                       draft = null;
@@ -409,6 +421,42 @@ public final class RoadwaysStudio implements StudioModule {
   private Optional<String> checkRevision(long opened) {
     if (revision != opened) return Optional.of("The design changed. Reopen the question.");
     return Optional.empty();
+  }
+
+  /// Both the shortcut and its question depend on the selected written road and the peer scan.
+  private Optional<String> meetingReason(RoadContacts.Meeting meeting) {
+    return roadReason()
+        .or(() ->
+            finish == null
+                    || !finish.name().equals(Objects.requireNonNull(road).name())
+                    || !finish.design().text().equals(Objects.requireNonNull(road).text())
+                ? Optional.of("The written road changed. Check the meeting again.")
+                : Optional.empty())
+        .or(() -> meetingAvailability(meeting));
+  }
+
+  private Optional<String> meetingAvailability(RoadContacts.Meeting meeting) {
+    if (finish == null || !finish.matches(context().selection().current()))
+      return Optional.of("The selection changed. Reopen the question.");
+    if (readFailed) return roadReason();
+    return meeting.interchange() ? interchangeReason() : junctionReason();
+  }
+
+  /// Studio can refresh the same selected road while a question closes. The written Finish and its
+  /// design revision, rather than the reloaded Inspector object, bind the proposed meeting.
+  private void addMeeting(RoadContacts.Meeting meeting) {
+    if (meetingReason(meeting).isPresent()) return;
+    var selected = finish;
+    long opened = revision;
+    Supplier<Optional<String>> reason =
+        () ->
+            checkRevision(opened)
+                .or(() ->
+                    selected != finish
+                        ? Optional.of("The selection changed. Reopen the question.")
+                        : meetingAvailability(meeting));
+    if (meeting.interchange()) askInterchange(meeting, reason);
+    else askJunction(meeting, reason);
   }
 
   private Optional<String> checkTarget(SolveTarget selected, long opened) {
@@ -533,7 +581,8 @@ public final class RoadwaysStudio implements StudioModule {
   /// Selection and solved-member notifications can arrive together, particularly after a batch
   /// review. Scan the site once per design revision and read the latest selection from that scan.
   private void designChanged() {
-    inspector().finished(finish == null ? null : "Checking the written road…");
+    inspector()
+        .finished(finish == null ? null : new RoadContacts.Report("Checking the written road…"));
     revision++;
     if (!loading) scan();
     selectionChanged(context().selection().current());
@@ -566,8 +615,8 @@ public final class RoadwaysStudio implements StudioModule {
                   }
                   types = next;
                   if (finish != null && finish == drawing) {
-                    if (result.message() == null) clearFinish();
-                    else inspector().finished(result.message());
+                    if (result.report() == null) clearFinish();
+                    else inspector().finished(result.report());
                   }
                   read(context().selection().current());
                 },
@@ -578,7 +627,7 @@ public final class RoadwaysStudio implements StudioModule {
   }
 
   /// The drawing and its neighbors must come from the same effective design scan.
-  private record Catalog(RoadTypes types, @Nullable String message) {}
+  private record Catalog(RoadTypes types, RoadContacts.@Nullable Report report) {}
 
   /// A superseded selection cannot publish observations for the next element.
   private void read(Workspace.Selected selection) {
@@ -680,9 +729,14 @@ public final class RoadwaysStudio implements StudioModule {
                     Optional.empty(),
                     Optional.empty()));
     context().publishSolveStatus(status);
+    refreshActions();
+    routeInspector().refreshSearch();
+  }
+
+  /// Survey activity changes the availability of both registered actions and Inspector buttons.
+  private void refreshActions() {
     context().refreshActionAvailability();
     inspector().refresh();
-    routeInspector().refreshSearch();
   }
 
   /// A guarded comparison owns its own before and proposed geometry. Restore only the last

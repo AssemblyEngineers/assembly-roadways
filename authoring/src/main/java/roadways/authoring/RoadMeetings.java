@@ -11,8 +11,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
+import org.assemblyengine.authoring.api.OverlayColumn;
+import org.assemblyengine.authoring.api.OverlayStyle;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
@@ -60,6 +64,112 @@ record RoadMeetings(
 
   record Decision(Name winner, boolean crossed) {}
 
+  /// A tentative point has the same strip ordering and walk rules as a laid deck.
+  interface Surface {
+    Name name();
+
+    long rank();
+
+    List<RoadDeck.Strip> strips();
+
+    Set<WalkRules.End> ends();
+
+    /// A single point has no fitted merge lead.
+    default boolean slantedLead(Position at) {
+      return false;
+    }
+  }
+
+  /// A member-only drawing can show a single gap. Stacked alternatives have no unique reference.
+  record Contact(Surface deck, Column column) {}
+
+  /// Keep the winning road and its deck height alongside the mark, whose lower end can be raised.
+  record Meeting(
+      OverlayColumn mark, Name peer, long base, long height, long separation, boolean joins) {
+    String outcome() {
+      if (mark.style() == OverlayStyle.WARNING) {
+        return "clash";
+      }
+      return joins ? "join" : "pass over";
+    }
+  }
+
+  static Optional<Meeting> contact(
+      Surface draft,
+      Column column,
+      List<Contact> peers,
+      int clearance,
+      Function<Position, List<Contact>> nearby) {
+    if (peers.isEmpty()) {
+      return Optional.empty();
+    }
+    var candidates = new ArrayList<Candidate>();
+    long base = peers.getFirst().column().at().y();
+    for (var peer : peers) {
+      if (peer.column().at().y() != base) {
+        return Optional.empty();
+      }
+      candidates.add(new Candidate(peer.deck(), peer.column()));
+    }
+
+    var other = winner(candidates);
+    var own = new Candidate(draft, column);
+    candidates.add(own);
+    var lower = own.height() <= base ? own : other;
+    var upper = lower == own ? other : own;
+    long first = lower.height();
+    if (upper.height() - lower.height() > 1) {
+      first = contactTop(lower, nearby, clearance);
+      if (first != lower.top()) {
+        var stepped =
+            new Candidate(
+                lower.owner(), lower.deck(), lower.at(), lower.use(), first, lower.priority());
+        candidates.set(candidates.indexOf(lower), stepped);
+        if (lower == own) {
+          own = stepped;
+        }
+      }
+    }
+    var style = OverlayStyle.GUIDE;
+    try {
+      decide(own, candidates, clearance);
+    } catch (Refusal conflict) {
+      style = OverlayStyle.WARNING;
+    }
+
+    long last = upper.height();
+    var mark =
+        new OverlayColumn(
+            own.at().x(), own.at().z(), Math.min(first, last), Math.max(first, last), style);
+    return Optional.of(
+        new Meeting(mark, other.owner(), base, own.height(), last - first, joins(lower, upper)));
+  }
+
+  /// A seam step can only depend on the winning walks at this column and its four faces.
+  private static long contactTop(
+      Candidate lower, Function<Position, List<Contact>> nearby, int clearance) {
+    if (lower.use() != Use.WALK) {
+      return lower.top();
+    }
+    var center = plan(lower.at());
+    var walks = new ArrayList<WalkRules.Walk>();
+    var faces = new ArrayList<>(RoadLanes.neighbors(center));
+    faces.add(center);
+    for (var face : faces) {
+      var contacts = nearby.apply(face);
+      var group = contacts.stream().map(c -> new Candidate(c.deck(), c.column())).toList();
+      for (var contact : contacts) {
+        var column = contact.column();
+        if (column.strip().use() == Use.WALK
+            && wins(new Candidate(contact.deck(), column), group)) {
+          walks.add(walk(contact.deck(), column, group, clearance));
+        }
+      }
+    }
+    var steps = WalkRules.steps(walks).getOrDefault(lower.owner(), Map.of());
+    return steps.containsKey(lower.at()) ? Math.addExact(lower.top(), 1) : lower.top();
+  }
+
   /// A winning drive, or the walking surface of a road without driving lanes.
   record Clearance(Name road, Use use) {
     String surface() {
@@ -69,9 +179,8 @@ record RoadMeetings(
 
   /// A junction uses its source road to distinguish a walk-only arm from a sidewalk. Its name and
   /// final layers come from the outline, including changes that replaced an original strip.
-  private record Candidate(
-      Name owner, RoadDeck deck, Position at, Use use, long top, int priority) {
-    Candidate(RoadDeck deck, Column column) {
+  private record Candidate(Name owner, Surface deck, Position at, Use use, long top, int priority) {
+    Candidate(Surface deck, Column column) {
       this(
           deck.name(),
           deck,
@@ -434,15 +543,7 @@ record RoadMeetings(
                 new Candidate(road, column),
                 Objects.requireNonNull(groups.get(plan(column.at()))))) {
           walks.add(
-              new WalkRules.Walk(
-                  road.name(),
-                  column.at(),
-                  column.top(),
-                  column.strip().adjustable()
-                      && column.step().isEmpty()
-                      && roomForStep(
-                          column, Objects.requireNonNull(groups.get(plan(column.at()))), clearance),
-                  road.ends()));
+              walk(road, column, Objects.requireNonNull(groups.get(plan(column.at()))), clearance));
         }
       }
     }
@@ -453,6 +554,15 @@ record RoadMeetings(
       local.keySet().removeIf(base -> !WalkRules.room(problem, base, 1, clearance));
     }
     return candidates;
+  }
+
+  private static WalkRules.Walk walk(
+      Surface road, Column column, List<Candidate> group, int clearance) {
+    boolean adjustable =
+        column.strip().adjustable()
+            && column.step().isEmpty()
+            && roomForStep(column, group, clearance);
+    return new WalkRules.Walk(road.name(), column.at(), column.top(), adjustable, road.ends());
   }
 
   /// Leave the written surface if an overhead deck needs all the clear space.

@@ -36,7 +36,8 @@ final class JunctionQuestion implements Registration {
       StudioContext context,
       RoadTypes types,
       Workspace.Selected selection,
-      Controls.ReferenceList roads) {
+      Controls.ReferenceList roads,
+      RoadContacts.@Nullable Meeting meeting) {
     this.context = context;
     this.types = types;
     this.roads = roads;
@@ -51,13 +52,15 @@ final class JunctionQuestion implements Registration {
     roads.setEmptyMessage("Add a road for a midblock crossing, or several for a meeting.");
     roads.setCandidates(types.roadNames().stream().map(JunctionQuestion::reference).toList());
     roads.setPickFilter(this::eligible);
-    roads.setReferences(
-        selection.elements().stream()
-            .map(Workspace.Element::id)
-            .filter(id -> types.line(id) != null)
-            .distinct()
-            .map(JunctionQuestion::reference)
-            .toList());
+    var initial =
+        meeting == null
+            ? selection.elements().stream()
+                .map(Workspace.Element::id)
+                .filter(id -> types.line(id) != null)
+                .distinct()
+                .toList()
+            : meeting.roads();
+    roads.setReferences(initial.stream().map(JunctionQuestion::reference).toList());
     roads.onCommit(next -> {
       roads.setReferences(next);
       locate();
@@ -83,7 +86,8 @@ final class JunctionQuestion implements Registration {
     choices = new JunctionChoices(context, types, null);
     content.add(choices.component(), row);
     content.addHierarchyListener(this::mountChanged);
-    locate();
+    if (meeting == null) locate();
+    else located(Optional.of(meeting.at()));
   }
 
   /// Studio confirms after the dialog disappears and gives no callback on Cancel. Release the

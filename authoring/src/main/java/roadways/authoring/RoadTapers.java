@@ -25,6 +25,7 @@ final class RoadTapers {
   private static final Name LINE = new Name("line");
   private static final Name TAPER = new Name("taper");
   private final Map<Position, List<End>> ends = new HashMap<>();
+  private final @Nullable RoadTapers captured;
   private final List<MergeLead.Shape> leads = new ArrayList<>();
 
   /// Only the written ends, strip widths and bare footprint of a continuation affect the taper.
@@ -67,9 +68,12 @@ final class RoadTapers {
     }
   }
 
-  RoadTapers() {}
+  RoadTapers() {
+    captured = null;
+  }
 
   RoadTapers(@Nullable RoadDeck target, List<RoadDeck> peers) {
+    this();
     if (target != null) {
       index(Band.of(target));
       leads.add(target.mergeShape());
@@ -82,18 +86,38 @@ final class RoadTapers {
     }
   }
 
+  /// Add just the two draft ends over the fixed index. A later gesture starts from the original.
+  RoadTapers withDraft(RoadDeck draft) {
+    return new RoadTapers(this, draft);
+  }
+
+  private RoadTapers(RoadTapers captured, RoadDeck draft) {
+    this.captured = captured;
+    leads.add(draft.mergeShape());
+    leads.addAll(captured.leads);
+    index(Band.of(draft));
+  }
+
   void index(Band deck) {
     for (boolean first : List.of(true, false)) {
       End end = new End(deck, first);
-      ends.computeIfAbsent(end.point(), _ -> new ArrayList<>()).add(end);
+      ends.computeIfAbsent(end.point(), point -> new ArrayList<>(at(point))).add(end);
     }
+  }
+
+  private List<End> at(Position point) {
+    var local = ends.get(point);
+    if (local != null) {
+      return local;
+    }
+    return captured == null ? List.of() : captured.at(point);
   }
 
   /// A fork with several continuations needs room for the widest narrower road. Break equal widths
   /// by name so the selected cross section is independent of peer ordering.
   private @Nullable End continuation(End end) {
     End best = null;
-    for (End other : ends.getOrDefault(end.point(), List.of())) {
+    for (End other : at(end.point())) {
       if (other.deck.name().equals(end.deck.name())
           || other.deck.width() >= end.deck.width()
           || !end.continues(other)) {

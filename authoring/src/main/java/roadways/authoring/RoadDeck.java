@@ -21,7 +21,7 @@ import urban_infrastructure.SteppedHeights;
 
 /// One road before terrain and structures. Stations follow travel order. Columns are unique in plan
 /// and follow the walked band's order, z then x, regardless of their height.
-public final class RoadDeck {
+public final class RoadDeck implements RoadMeetings.Surface {
   /// The uses of a strip, in the order declared by road_type.
   public enum Use {
     DRIVE,
@@ -121,27 +121,44 @@ public final class RoadDeck {
   private final Map<Position, RoadMeetings.Decision> meetings;
   private final List<Column> owned;
 
+  /// The section belongs to the captured type and road, independent of the draft's moving line.
+  private record Section(
+      Element type,
+      Name typeName,
+      long taper,
+      long rank,
+      Name step,
+      boolean mergeOnly,
+      RoadRailings.Rule railRule) {
+    static Section read(Element type, Position start) {
+      var railRule = RoadRailings.rule(type, start);
+      long taper = type.has(TAPER) ? type.integer(TAPER) : 8;
+      if (taper < 1) {
+        throw new Refusal(
+            new StopSubject(type.name(), TAPER), start, "The taper must be at least one block.");
+      }
+      long rank = type.has(RANK) ? type.integer(RANK) : 0;
+      Name step = type.has(STEP) ? type.name(STEP) : STEP;
+      boolean mergeOnly = type.has(MERGE_ONLY) && type.choice(MERGE_ONLY) == 1;
+      return new Section(type, type.name(), taper, rank, step, mergeOnly, railRule);
+    }
+  }
+
   private RoadDeck(
-      long width, Element type, RoadLine line, List<Strip> strips, Set<WalkRules.End> ends) {
+      long width, Section section, RoadLine line, List<Strip> strips, Set<WalkRules.End> ends) {
     this.ends = ends;
     name = line.road();
-    this.type = type;
-    typeName = type.name();
-    railRule = RoadRailings.rule(type, line.corners().getFirst());
+    type = section.type();
+    typeName = section.typeName();
+    railRule = section.railRule();
     this.width = width;
     this.line = line;
     profiles = RoadTapers.Profiles.NONE;
     merges = MergeLead.Ends.NONE;
-    taper = type.has(TAPER) ? type.integer(TAPER) : 8;
-    if (taper < 1) {
-      throw new Refusal(
-          new StopSubject(typeName, TAPER),
-          line.corners().getFirst(),
-          "The taper must be at least one block.");
-    }
-    rank = type.has(RANK) ? type.integer(RANK) : 0;
-    mergeOnly = type.has(MERGE_ONLY) && type.choice(MERGE_ONLY) == 1;
-    stepRole = type.has(STEP) ? type.name(STEP) : STEP;
+    taper = section.taper();
+    rank = section.rank();
+    mergeOnly = section.mergeOnly();
+    stepRole = section.step();
     this.strips = strips;
     corners = line.corners();
     radii = line.radii();
@@ -215,7 +232,8 @@ public final class RoadDeck {
     List<Strip> strips =
         RoadStrips.read(
             road.name(), width, type, line.corners().getFirst(), Math.min(span, widthLimit(line)));
-    return new RoadDeck(width, type, line, strips, WalkRules.ends(road));
+    return new RoadDeck(
+        width, Section.read(type, line.corners().getFirst()), line, strips, WalkRules.ends(road));
   }
 
   /// Each explicit host cell needs 20 bytes. Bound the offset walks before asking Path to allocate
@@ -230,12 +248,51 @@ public final class RoadDeck {
     RoadLine line = RoadLine.proposed(name, type, corners, radii);
     List<Strip> strips =
         RoadStrips.read(name, width, type, line.corners().getFirst(), widthLimit(line));
-    return new RoadDeck(width, type, line, strips, Set.of());
+    return new RoadDeck(
+        width, Section.read(type, line.corners().getFirst()), line, strips, Set.of());
+  }
+
+  /// Only the draft's own walk and band need to be laid again as the corners move.
+  record Draft(
+      Name name,
+      long width,
+      Section section,
+      RoadLine.Limits limits,
+      List<Strip> strips,
+      Set<WalkRules.End> ends,
+      boolean writtenRadii)
+      implements RoadMeetings.Surface {
+    static Draft capture(Name name, @Nullable Element road, Element type, long width) {
+      var start = road == null ? new Position(0, 0, 0) : road.positions(LINE).getFirst();
+      var limits = RoadLine.limits(road, type, start);
+      var strips = RoadStrips.read(name, width, type, start);
+      var ends = road == null ? Set.<WalkRules.End>of() : WalkRules.ends(road);
+      RoadSurface.validateMarks(type, strips, start);
+      return new Draft(
+          name,
+          width,
+          Section.read(type, start),
+          limits,
+          strips,
+          ends,
+          road == null || road.has(RoadLine.RADIUS));
+    }
+
+    @Override
+    public long rank() {
+      return section.rank();
+    }
+
+    RoadDeck lay(List<Position> corners, List<Long> radii) {
+      var line = limits.proposed(name, corners, radii, writtenRadii);
+      return new RoadDeck(width, section, line, strips, ends);
+    }
   }
 
   /// Re-lay the entire written deck for a direction check, including asymmetric strips and steps.
   RoadDeck reversed() {
-    return new RoadDeck(width, type, line.reversed(), strips, ends);
+    return new RoadDeck(
+        width, Section.read(type, line.corners().getLast()), line.reversed(), strips, ends);
   }
 
   /// The road's name.
@@ -271,7 +328,8 @@ public final class RoadDeck {
   }
 
   /// A diagonal merge can leave a second face open beside a joined face.
-  boolean slantedLead(Position at) {
+  @Override
+  public boolean slantedLead(Position at) {
     return merges.slantedLead(at);
   }
 
@@ -425,7 +483,8 @@ public final class RoadDeck {
     return graded;
   }
 
-  Set<WalkRules.End> ends() {
+  @Override
+  public Set<WalkRules.End> ends() {
     return ends;
   }
 

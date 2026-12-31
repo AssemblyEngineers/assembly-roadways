@@ -114,9 +114,13 @@ final class RoadWindow implements AutoCloseable {
   }
 
   static void install(Path site, boolean grid) throws Exception {
+    install(site, grid ? Path.of(System.getProperty("roadways.grid")) : null);
+  }
+
+  static void install(Path site, Path ground) throws Exception {
     Path fixture = Path.of(System.getProperty("roadways.site"));
-    copy(fixture, site, grid);
-    if (grid) copy(Path.of(System.getProperty("roadways.grid")), site, false);
+    copy(fixture, site, ground != null);
+    if (ground != null) copy(ground, site, false);
     Files.delete(site.resolve("first.ae"));
     Files.delete(site.resolve("second.ae"));
     Files.writeString(site.resolve("roads.ae"), "# Roads\n");

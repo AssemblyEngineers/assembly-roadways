@@ -23,14 +23,16 @@ record RoadFinish(String name, Viewport.DesignText design) {
 
   /// Discard a result after an undo or another edit to the drawing. Recheck the peer roads against
   /// the current effective design, including unsaved buffers in other files.
-  @Nullable String describe(RoadTypes types) throws InterruptedException {
+  RoadContacts.@Nullable Report describe(RoadTypes types) throws InterruptedException {
     var source = types.writtenRoad(name);
     if (source == null
         || !source.file().equals(design.file())
         || !source.text().equals(design.text())) return null;
     var line = types.line(name);
-    if (line == null) return "Check the written line. Heights and contacts are uncertain.";
-    return heights(line) + "\n" + RoadContacts.describe(line, types);
+    if (line == null)
+      return new RoadContacts.Report("Check the written line. Heights and contacts are uncertain.");
+    var contact = RoadContacts.describe(line, types);
+    return new RoadContacts.Report(heights(line) + "\n" + contact.message(), contact.meeting());
   }
 
   /// Keep a long drawing readable in the Inspector. Preserve corner order for short lines.

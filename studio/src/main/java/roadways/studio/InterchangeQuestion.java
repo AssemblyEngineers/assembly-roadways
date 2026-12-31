@@ -42,7 +42,11 @@ final class InterchangeQuestion implements Registration {
   private final JPanel settings = new JPanel(new BorderLayout());
   private List<Reference> selected = List.of();
 
-  InterchangeQuestion(StudioContext context, RoadTypes types, Controls.ReferenceList roads) {
+  InterchangeQuestion(
+      StudioContext context,
+      RoadTypes types,
+      Controls.ReferenceList roads,
+      RoadContacts.@Nullable Meeting meeting) {
     this.context = context;
     this.roads = roads;
     choices = types.choices();
@@ -91,6 +95,15 @@ final class InterchangeQuestion implements Registration {
     settings.add(fields, BorderLayout.SOUTH);
     settings.setVisible(false);
     content.add(settings, BorderLayout.CENTER);
+    if (meeting != null) {
+      var pair =
+          meeting.roads().stream()
+              .map(id ->
+                  new Reference(
+                      id, "road", Objects.requireNonNull(choices.get(id)).source().file(), false))
+              .toList();
+      picked(pair, meeting.at());
+    }
   }
 
   /// Selecting a picture is always a single choice. Handle its primary press directly so the
@@ -156,6 +169,10 @@ final class InterchangeQuestion implements Registration {
   /// The host can also submit a typed name or a removal. Reject a third or unresolved road without
   /// replacing the accepted pair, and leave the reference list available for repairs.
   private void picked(List<Reference> proposed) {
+    picked(proposed, null);
+  }
+
+  private void picked(List<Reference> proposed, Controls.@Nullable Coordinate seed) {
     if (proposed.size() > 2
         || proposed.stream()
             .anyMatch(ref ->
@@ -173,7 +190,9 @@ final class InterchangeQuestion implements Registration {
     if (search != null) search.close();
     finding = false;
     at.setValue("");
-    if (selected.size() == 2) {
+    if (seed != null) {
+      at.setValue(seed.x() + ", " + seed.y() + ", " + seed.z());
+    } else if (selected.size() == 2) {
       var first = Objects.requireNonNull(choices.get(selected.getFirst().name()));
       var second = Objects.requireNonNull(choices.get(selected.getLast().name()));
       finding = true;

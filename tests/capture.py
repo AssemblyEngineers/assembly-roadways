@@ -25,15 +25,20 @@ def save_capture(site, registry, snapshot):
 
 
 def flat_ground(site):
+    return save_capture(site, terrain.registry(), flat_snapshot())
+
+
+def flat_snapshot(size=1):
+    """Repeat the same synthetic flat column across a square of chunks."""
     blocks = ["minecraft:stone", "minecraft:dirt", "minecraft:air"]
     palette = [{"block": name, "properties": {}} for name in blocks]
-    snapshot = {
+    return {
         "dimension": "minecraft:overworld", "tick": 0, "min_y": -64, "height": 384,
-        "box": {"cx": 0, "cz": 0, "count_x": 1, "count_z": 1},
-        "chunks": [{"chunk": [0, 0], "status": "ok", "palette": palette,
-                    "runs": [0, 256, 1, 3 * 256, 2, 380 * 256]}],
+        "box": {"cx": 0, "cz": 0, "count_x": size, "count_z": size},
+        "chunks": [{"chunk": [x, z], "status": "ok", "palette": palette,
+                    "runs": [0, 256, 1, 3 * 256, 2, 380 * 256]}
+                   for z in range(size) for x in range(size)],
     }
-    return save_capture(site, terrain.registry(), snapshot)
 
 
 def planned_cells(plan):

@@ -17,13 +17,22 @@ final class RoadContacts {
 
   private RoadContacts() {}
 
+  /// A shortcut is tied to this exact pair and the point established by the written design.
+  record Meeting(List<String> roads, Coordinate at, boolean interchange) {}
+
+  record Report(String message, @Nullable Meeting meeting) {
+    Report(String message) {
+      this(message, null);
+    }
+  }
+
   /// Report only a single, proven deck overlap. A bend, slant, grade or another participant can
   /// change which columns meet and which surface wins.
-  static String describe(RoadLine line, RoadTypes types) throws InterruptedException {
-    String uncertain = "Road contact uncertain. Check the design and solve.";
+  static Report describe(RoadLine line, RoadTypes types) throws InterruptedException {
+    var uncertain = new Report("Road contact uncertain. Check the design and solve.");
     if (!types.completeRoads()) return uncertain;
     var peers = types.roadNames().stream().filter(name -> !name.equals(line.name())).toList();
-    if (peers.isEmpty()) return "No other active roads.";
+    if (peers.isEmpty()) return new Report("No other active roads.");
     var own = straight(line);
     if (own == null) return uncertain;
     Deck other = null;
@@ -37,12 +46,12 @@ final class RoadContacts {
       if (other != null) return uncertain;
       other = peer;
     }
-    if (other == null) return "No road contact.";
+    if (other == null) return new Report("No road contact.");
     for (var run : runs) {
       if (own.mayTaperInto(run) || other.mayTaperInto(run)) return uncertain;
     }
     if (own.x.gap(other.x) + own.z.gap(other.z) != 0) {
-      return "Next to " + other.name + ". Join uncertain.";
+      return new Report("Next to " + other.name + ". Join uncertain.");
     }
     return overlap(own, other, types);
   }
@@ -56,7 +65,7 @@ final class RoadContacts {
 
   /// The base gap decides a join or a clearance clash. For a pass, also check the highest written
   /// strip on the lower deck. The solve still checks the finished structures.
-  private static String overlap(Deck own, Deck other, RoadTypes types) {
+  private static Report overlap(Deck own, Deck other, RoadTypes types) throws InterruptedException {
     long gap = own.height.gap(other.height);
     String separation =
         other.name
@@ -68,19 +77,43 @@ final class RoadContacts {
     long ownRise = rise(own.name, types);
     long otherRise = rise(other.name, types);
     if (ownRise < 0 || otherRise < 0) {
-      return separation + "Deck contact uncertain.";
+      return new Report(separation + "Deck contact uncertain.");
     }
-    if (gap <= 1) return separation + "Decks join.";
+    if (gap <= 1) return join(own, other, types, separation);
     int clearance = types.clearance();
-    if (clearance < 0) return separation + "Clearance uncertain.";
-    if (gap <= clearance) return separation + "Decks clash. Need " + clearance + " clear blocks.";
+    if (clearance < 0) return new Report(separation + "Clearance uncertain.");
+    if (gap <= clearance)
+      return new Report(separation + "Decks clash. Need " + clearance + " clear blocks.");
     boolean below = own.height.low < other.height.low;
     long lowerRise = below ? ownRise : otherRise;
-    if (lowerRise >= gap - clearance) return separation + "Strip clearance uncertain.";
-    return separation
-        + (below
-            ? other.name + " passes over this road."
-            : "This road passes over " + other.name + ".");
+    if (lowerRise >= gap - clearance) return new Report(separation + "Strip clearance uncertain.");
+    String message =
+        separation
+            + (below
+                ? other.name + " passes over this road."
+                : "This road passes over " + other.name + ".");
+    if (own.horizontal == other.horizontal
+        || !types.choices().containsKey(own.name)
+        || !types.choices().containsKey(other.name)) return new Report(message);
+
+    // A transverse deck can reach the other road even when its centerline stops short.
+    // Project onto the proven shared columns, taking Y from the lower deck.
+    var lower = below ? own : other;
+    var upper = below ? other : own;
+    var at = lower.contact(upper).project();
+    return new Report(message, new Meeting(List.of(own.name, other.name), at, true));
+  }
+
+  /// A plain road can step by a block. A junction needs both roads at the same height.
+  private static Report join(Deck own, Deck other, RoadTypes types, String separation)
+      throws InterruptedException {
+    String message = separation + "Decks join.";
+    if (!own.height.equals(other.height)) {
+      return new Report(message + " Level the roads here before adding a junction.");
+    }
+    var at = RoadLine.crossing(List.of(types.line(own.name), types.line(other.name)));
+    if (at.isEmpty()) return new Report(message);
+    return new Report(message, new Meeting(List.of(own.name, other.name), at.orElseThrow(), false));
   }
 
   /// Missing, ambiguous or unfit strips cannot establish a surface. A path that follows a plan may

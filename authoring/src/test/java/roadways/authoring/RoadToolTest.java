@@ -16,6 +16,8 @@ import org.assemblyengine.authoring.api.Edit;
 import org.assemblyengine.authoring.api.Point;
 import org.assemblyengine.authoring.api.SequenceGesture;
 import org.assemblyengine.authoring.api.SequenceInput;
+import org.assemblyengine.authoring.api.SequencePreviewSession;
+import org.assemblyengine.authoring.api.SequencePreviewTool;
 import org.assemblyengine.authoring.api.SolverDeclaration;
 import org.assemblyengine.authoring.api.SurveyDeclaration;
 import org.assemblyengine.authoring.api.ToolDeclaration;
@@ -59,12 +61,14 @@ class RoadToolTest implements AuthoringRegistry {
     assertEquals(ROAD, tool.name());
     assertEquals(List.of(ROAD), tool.kinds());
     assertEquals(new SequenceGesture(2, 1024, false), tool.gesture().orElseThrow());
+    assertTrue(tool.tool() instanceof SequencePreviewTool);
     var handle = tool.handles().getFirst();
     assertEquals(LINE, handle.name());
     assertEquals(1000, handle.snap());
     assertEquals(List.of(Axis.X, Axis.Y, Axis.Z), handle.axes());
 
     var draft = tool.tool().scratch(ROAD, new Name("street"));
+    assertTrue(draft instanceof SequencePreviewSession);
     assertTrue(draft.state().handles().isEmpty());
     var drawn = draft.gesture(new SequenceInput(CORNERS));
     assertEquals(List.of(0, 1, 2), drawn.handles().stream().map(p -> p.index()).toList());
@@ -90,6 +94,27 @@ class RoadToolTest implements AuthoringRegistry {
         draft.commit().edits());
     draft.remove(LINE, 0);
     assertEquals(new Edit(RADIUS, "[8]"), draft.commit().edits().getLast());
+  }
+
+  @Test
+  void previewAndGestureKeepTheLiveRadiiAfterEditingBothEnds() {
+    var draft =
+        (SequencePreviewSession)
+            RoadTool.declaration().tool().begin(RoadMembers.road(13, CORNERS, 8L));
+    draft.insert(LINE, 0, new Point(-5000, 3000, 4000));
+    var points = new java.util.ArrayList<>(CORNERS);
+    points.addFirst(new Position(-5, 3, 4));
+    var first = new SequenceInput(points);
+    assertEquals(draft.state().overlay(), draft.preview(first, List.of()).overlay());
+    assertEquals(draft.state(), draft.gesture(first, List.of()));
+    assertEquals(new Edit(RADIUS, "[0, 8]"), draft.commit().edits().getLast());
+
+    draft.remove(LINE, 3);
+    points.removeLast();
+    var second = new SequenceInput(points);
+    assertEquals(draft.state().overlay(), draft.preview(second, List.of()).overlay());
+    assertEquals(draft.state(), draft.gesture(second, List.of()));
+    assertEquals(new Edit(RADIUS, "[0]"), draft.commit().edits().getLast());
   }
 
   @Test

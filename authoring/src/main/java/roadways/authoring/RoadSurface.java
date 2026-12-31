@@ -105,17 +105,27 @@ public final class RoadSurface {
   }
 
   private static Map<Name, List<Mark>> readMarks(Element type, RoadDeck deck) {
+    return readMarks(type, deck.strips(), deck.corners().getFirst());
+  }
+
+  /// The strip widths and marking rules are fixed when a drawing opens.
+  static void validateMarks(Element type, List<Strip> strips, Position start) {
+    readMarks(type, strips, start);
+  }
+
+  private static Map<Name, List<Mark>> readMarks(
+      Element type, List<Strip> section, Position start) {
     var marks = new HashMap<Name, List<Mark>>();
     if (!type.has(LINES)) {
       return marks;
     }
     var strips = new HashMap<Name, Strip>();
-    for (Strip strip : deck.strips()) {
+    for (Strip strip : section) {
       strips.put(strip.name(), strip);
     }
     for (int i = 0; i < type.count(LINES); i++) {
       RecordValue row = type.record(LINES, i);
-      mark(type, i, row, strips.get(row.name(ON_STRIP)), deck.corners().getFirst(), marks);
+      mark(type, i, row, strips.get(row.name(ON_STRIP)), start, marks);
     }
     return marks;
   }

@@ -32,7 +32,7 @@ record RoadLine(
     List<Integer> cornerStations) {
   static final long MAX_RADIUS = 33_554_432;
   private static final Name LINE = new Name("line");
-  private static final Name RADIUS = new Name("radius");
+  static final Name RADIUS = new Name("radius");
   private static final Name WIDTH = new Name("width");
   private static final Name MIN_RADIUS = new Name("min_radius");
   private static final Name MAX_GRADE = new Name("max_grade");
@@ -48,17 +48,29 @@ record RoadLine(
   static RoadLine read(Element road, Element type) {
     List<Position> corners = List.copyOf(road.positions(LINE));
     checkCorners(road.name(), corners);
-    Position start = corners.getFirst();
+    var limits = limits(road, type, corners.getFirst());
+    List<Long> radii = radii(road, limits.minimum(), corners);
+    return draw(road.name(), corners, radii, limits.grade());
+  }
+
+  /// The draft can change its corners without consulting the captured members again.
+  record Limits(long minimum, Rational grade) {
+    RoadLine proposed(Name name, List<Position> corners, List<Long> inner, boolean written) {
+      checkCorners(name, corners);
+      return draw(name, corners, radii(name, corners, inner, written, minimum), grade);
+    }
+  }
+
+  static Limits limits(@Nullable Element road, Element type, Position start) {
     long minimum = minimumRadius(type, start);
     Rational grade = maximumGrade(type, start);
-    if (road.has(MIN_RADIUS)) {
+    if (road != null && road.has(MIN_RADIUS)) {
       minimum = minimumRadius(road, start);
     }
-    if (road.has(MAX_GRADE)) {
+    if (road != null && road.has(MAX_GRADE)) {
       grade = maximumGrade(road, start);
     }
-    List<Long> radii = radii(road, minimum, corners);
-    return draw(road.name(), corners, radii, grade);
+    return new Limits(minimum, grade);
   }
 
   /// Walk proposed corners with the same limits as a road using its type's defaults.

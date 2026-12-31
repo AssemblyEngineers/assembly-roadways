@@ -6,7 +6,9 @@ import java.awt.Graphics2D;
 import java.awt.geom.Path2D;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import javax.swing.JPanel;
 import org.assemblyengine.studio.api.Contributions.Picture;
 import org.assemblyengine.studio.api.Contributions.SolveStanding;
@@ -23,18 +25,27 @@ final class RoadInspector extends InspectorRows {
   private static final int PAGE = 6;
   private final RoadSolves solves;
   private final Consumer<RoadSelection> detach;
+  private final Consumer<RoadContacts.Meeting> addMeeting;
+  private final Function<RoadContacts.Meeting, Optional<String>> meetingReason;
   private @Nullable RoadSelection road;
   private @Nullable JunctionSelection junction;
   private @Nullable InterchangeSelection interchange;
   private @Nullable RoadTypes types;
   private int page;
   private @Nullable String notice;
-  private @Nullable String finished;
+  private RoadContacts.@Nullable Report finished;
 
-  RoadInspector(StudioContext context, RoadSolves solves, Consumer<RoadSelection> detach) {
+  RoadInspector(
+      StudioContext context,
+      RoadSolves solves,
+      Consumer<RoadSelection> detach,
+      Consumer<RoadContacts.Meeting> addMeeting,
+      Function<RoadContacts.Meeting, Optional<String>> meetingReason) {
     super(context);
     this.detach = detach;
     this.solves = solves;
+    this.addMeeting = addMeeting;
+    this.meetingReason = meetingReason;
   }
 
   void showRoad(@Nullable RoadSelection selected, RoadTypes types) {
@@ -72,15 +83,15 @@ final class RoadInspector extends InspectorRows {
     refresh();
   }
 
-  void finished(@Nullable String text) {
-    finished = text;
+  void finished(RoadContacts.@Nullable Report report) {
+    finished = report;
     refresh();
   }
 
   void refresh() {
     removeAll();
     setVisible(road != null || junction != null || interchange != null || finished != null);
-    if (finished != null) line(finished, "text-primary");
+    if (finished != null) writtenRoad();
     if (junction != null) showMeeting(junction, Objects.requireNonNull(types));
     if (interchange != null) showTurns(interchange);
     if (road != null) {
@@ -97,6 +108,34 @@ final class RoadInspector extends InspectorRows {
     }
     revalidate();
     repaint();
+  }
+
+  /// Keep the action next to the single identified meeting. A retained button can outlive a
+  /// refresh, so require the same report and selected road when it fires.
+  private void writtenRoad() {
+    var report = Objects.requireNonNull(finished);
+    line(report.message(), "text-primary");
+    var meeting = report.meeting();
+    if (meeting == null) return;
+    var selected = road;
+    var point = meeting.at();
+    String place = point.x() + ", " + point.y() + ", " + point.z();
+    line("Meeting point " + place, "text-secondary");
+    String title = meeting.interchange() ? "Add interchange" : "Add junction";
+    var control =
+        button(
+            title,
+            () -> {
+              if (report == finished && selected == road && availableForEditing())
+                addMeeting.accept(meeting);
+            });
+    control
+        .getAccessibleContext()
+        .setAccessibleName(
+            title + " for " + String.join(" and ", meeting.roads()) + " at " + place);
+    var reason = meetingReason.apply(meeting);
+    control.setEnabled(reason.isEmpty());
+    line(reason.orElse("Save open files before reviewing the meeting."), "text-secondary");
   }
 
   private void showTurns(InterchangeSelection selected) {

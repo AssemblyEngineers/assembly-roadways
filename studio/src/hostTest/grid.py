@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tests"))
-from capture import save
+from capture import flat_snapshot, save
 from proof import terrain
 from ae import solved_payload
 from roads import columns
@@ -16,6 +16,15 @@ def grid(folder):
         'site town { language = 1 uses = ["earthworks", "urban_infrastructure", "roadways"] '
         'dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] max = [127, 120, 127] } }\n')
     save(folder / ".ae/snapshots", terrain.capture("grid"))
+
+
+def drawing(folder):
+    """Keep the installed registry and extend the flat fixture to four chunks per side."""
+    folder.mkdir(parents=True, exist_ok=True)
+    site = Path("fixture/site.ae").read_text()
+    assert "[15, 8, 15]" in site
+    (folder / "site.ae").write_text(site.replace("[15, 8, 15]", "[63, 8, 63]"))
+    save(folder / ".ae/snapshots", flat_snapshot(4))
 
 
 def verify(site):
@@ -35,5 +44,7 @@ def verify(site):
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "verify":
         verify(Path(sys.argv[2]))
+    elif len(sys.argv) == 3 and sys.argv[1] == "drawing":
+        drawing(Path(sys.argv[2]))
     else:
         grid(Path(sys.argv[1]))
