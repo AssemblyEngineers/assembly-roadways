@@ -17,14 +17,24 @@ record RoadDetail(
     List<Integer> cornerStations,
     String hostDigest,
     ByteBuffer records,
-    int clearance) {
+    int clearance,
+    boolean hasConnectedWalks) {
   RoadDetail(List<Station> stations, List<Integer> cornerStations) {
-    this(stations, cornerStations, "", ByteBuffer.allocate(0), 0);
+    this(stations, cornerStations, "", ByteBuffer.allocate(0), 0, false);
   }
 
   RoadDetail(
       List<Station> stations, List<Integer> cornerStations, String hostDigest, ByteBuffer records) {
-    this(stations, cornerStations, hostDigest, records, 0);
+    this(stations, cornerStations, hostDigest, records, 0, false);
+  }
+
+  RoadDetail(
+      List<Station> stations,
+      List<Integer> cornerStations,
+      String hostDigest,
+      ByteBuffer records,
+      int clearance) {
+    this(stations, cornerStations, hostDigest, records, clearance, false);
   }
 
   static final int MAX_FILE = 64 * 1024 * 1024;
@@ -102,7 +112,8 @@ record RoadDetail(
         corners,
         HexFormat.of().formatHex(host),
         data.slice().asReadOnlyBuffer(),
-        clearance);
+        clearance,
+        version >= 3);
   }
 
   /// Skip the adjoining inputs and exclude the selected type and kit pairs from the station view.

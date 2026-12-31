@@ -280,6 +280,22 @@ class RoadMeetingsTest {
   }
 
   @Test
+  void checksConnectedWalksAfterSlotsOnCurrentRoads() throws Exception {
+    var saved = detail(65, 2);
+    var bytes = saved.records();
+    int end = bytes.limit();
+    bytes.limit(end + 8);
+    bytes.put(8 + 16, (byte) 2);
+    bytes.putInt(end, 1).putInt(end + 4, 0);
+    var road = new RoadDetail(saved.stations(), saved.cornerStations(), "", bytes, 4, true);
+    assertEquals(2, RoadColumns.read("west", road).columns().size());
+    bytes.putInt(end + 4, 1);
+    assertThrows(IllegalArgumentException.class, () -> RoadColumns.read("west", road));
+    bytes.putInt(end + 4, 2);
+    assertThrows(IllegalArgumentException.class, () -> RoadColumns.read("west", road));
+  }
+
+  @Test
   void rejectsDamagedColumnsAndPlacementsEvenWithACheckedStationPrefix() throws Exception {
     var valid = detail(65, 2);
     var records = valid.records();

@@ -16,7 +16,7 @@ public final class ProfileLabels {
             .map(hit -> hit.marker().id() + " " + hit.marker().label())
             .toList();
     for (String text :
-        List.of("support-24 Saved span", "support-111 Saved ridge_bore", "2 clear, 0 asked")) {
+        List.of("support-24 Saved span", "support-111 Saved ridge_bore", "1 clear, 0 asked")) {
       assertTrue(labels.stream().anyMatch(label -> label.contains(text)), text + " in " + labels);
     }
   }

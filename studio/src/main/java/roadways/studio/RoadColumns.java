@@ -2,6 +2,7 @@ package roadways.studio;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -47,6 +48,8 @@ record RoadColumns(String name, int clearance, Map<Long, Column> columns) {
     private final ByteBuffer data;
     private final String name;
     private final Map<Long, Column> columns = new LinkedHashMap<>();
+    private final BitSet walks = new BitSet();
+    private boolean hasLanes;
 
     Reader(ByteBuffer data, String name) {
       this.data = data;
@@ -81,10 +84,13 @@ record RoadColumns(String name, int clearance, Map<Long, Column> columns) {
         int station = data.getInt();
         int base = height();
         require(station >= 0 && station < walk.size() && walk.get(station).y() == base);
-        require(Byte.toUnsignedInt(data.get()) <= 2);
+        int use = Byte.toUnsignedInt(data.get());
+        require(use <= 2);
         RoadDetail.name(data);
         var column = new Column(x, z, station, base, base - 1, RoadDetail.name(data));
         require(previous == null || x > previous.x() || x == previous.x() && z > previous.z());
+        if (use == 0) hasLanes = true;
+        if (use == 2 && column.winner().equals(name)) walks.set(i);
         columns.put(column.key(), column);
         previous = column;
       }
@@ -162,7 +168,20 @@ record RoadColumns(String name, int clearance, Map<Long, Column> columns) {
           require(Byte.toUnsignedInt(data.get()) <= 3);
         }
       }
+      if (detail.hasConnectedWalks()) connectedWalks();
       require(!data.hasRemaining());
+    }
+
+    /// AERD 3 and later append ordered indices of winning sidewalks on mixed roads.
+    private void connectedWalks() throws InterruptedException {
+      int count = count(Integer.BYTES, columns.size());
+      int previous = -1;
+      for (int i = 0; i < count; i++) {
+        checkCancelled();
+        int index = data.getInt();
+        require(hasLanes && index > previous && index < columns.size() && walks.get(index));
+        previous = index;
+      }
     }
 
     private record Position(int x, int z, int y) {

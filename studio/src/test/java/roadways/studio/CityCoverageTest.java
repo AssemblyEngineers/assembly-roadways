@@ -134,7 +134,7 @@ class CityCoverageTest {
                 .putInt(55)
                 .putInt(62)
                 .putInt(0)
-                .putInt(2)
+                .putInt(1)
                 .array());
     changed.putInt(band, 1);
     changed.putInt(band + 12, 58);
@@ -177,7 +177,7 @@ class CityCoverageTest {
       data.put(new byte[] {4, 'l', 'a', 'n', 'e', 3, 'a', 'i', 'r'}).putInt(0);
       data.put(new byte[] {5, 's', 't', 'o', 'n', 'e'}).putInt(0);
     }
-    data.putInt(0).putInt(0).putInt(0);
+    data.putInt(0).putInt(0).putInt(0).putInt(0);
     data.flip();
     checksum(data);
     var bytes = new byte[data.remaining()];
@@ -198,7 +198,7 @@ class CityCoverageTest {
       var mark = profile.markers().get(2);
       assertEquals(62, mark.low());
       assertEquals(62, mark.high());
-      assertEquals("Water Y62 · 2 clear, 0 asked", mark.label());
+      assertEquals("Water Y62 · 1 clear, 0 asked", mark.label());
       var water = profile.bands().stream().filter(b -> b.label().equals("Water")).toList();
       assertEquals(1, water.size());
       assertEquals(List.of(new Point(23.5, 62), new Point(55.5, 62)), water.getFirst().lower());
@@ -208,7 +208,7 @@ class CityCoverageTest {
       assertEquals(6, pick.parts().size());
       var stem = (Viewport.Line) pick.parts().get(3);
       assertEquals(63, stem.from().y());
-      assertEquals(65, stem.to().y());
+      assertEquals(64, stem.to().y());
       SwingUtilities.invokeAndWait(pick.picked());
       assertEquals(
           new Workspace.Point(51.5, 65.5, 40.5),
@@ -336,7 +336,7 @@ class CityCoverageTest {
         new Site(design.replace("clear_over_water = 0", "clear_over_water = 5"), bridge, tunnel)) {
       var mark = site.profile().markers().get(2);
       assertEquals(MarkerState.WARNING, mark.state());
-      assertTrue(mark.label().contains("2 clear, 5 asked · Short 3 · Saved request 0"));
+      assertTrue(mark.label().contains("1 clear, 5 asked · Short 4 · Saved request 0"));
     }
     for (String field : List.of("from = 24", "to = 55", "from = 24\n  to = 55")) {
       try (var site = new Site(design.replace(field, ""), bridge, tunnel)) {
@@ -385,7 +385,7 @@ class CityCoverageTest {
                 .putInt(55)
                 .putInt(62)
                 .putInt(0)
-                .putInt(2)
+                .putInt(1)
                 .array());
     data.putInt(band + 16, 5);
     checksum(data);
@@ -393,7 +393,7 @@ class CityCoverageTest {
       var profile = site.profile();
       var mark = profile.markers().get(2);
       assertEquals(MarkerState.WARNING, mark.state());
-      assertTrue(mark.label().contains("2 clear, 5 asked · Short 3"));
+      assertTrue(mark.label().contains("1 clear, 5 asked · Short 4"));
       assertTrue(profile.bands().stream().anyMatch(b -> b.colorToken().equals("cad-conflict")));
       var pick = (Viewport.Pickable) site.overlay("road-water").primitives().getFirst();
       var line = (Viewport.Line) pick.parts().getFirst();
