@@ -16,11 +16,13 @@ from runtime import (MODULES, PACK, PIN, infrastructure_version, sha, validate_c
 
 RELEASE = {**PIN, "urbanInfrastructure": "0.1.0"}
 STAGED = {**PIN, "urbanInfrastructure": "a33ab70f40b4c2c8a5487b1ba52af910494ab22f"}
-CURRENT = {**PIN, "urbanInfrastructure": "77213ddba158668f3658fadb4893cc91a4b01f43"}
+PREVIOUS = {**PIN, "urbanInfrastructure": "77213ddba158668f3658fadb4893cc91a4b01f43"}
+CURRENT = {**PIN, "urbanInfrastructure": "be5c63bad7e73dcf5521964288f9406cd7e67a46"}
 REVIEWED = {
     RELEASE["urbanInfrastructure"]: ("0.1.0", "0.5.27", "0.2.12", "2.2.1"),
     STAGED["urbanInfrastructure"]: ("0.0.0-a33ab70f", "0.5.27", "0.2.12", "2.2.1"),
-    CURRENT["urbanInfrastructure"]: ("0.0.0-77213ddb", "0.5.28", "0.2.19", "2.2.1"),
+    CURRENT["urbanInfrastructure"]: ("0.0.0-be5c63ba", "0.5.28", "0.2.19", "2.2.1"),
+    PREVIOUS["urbanInfrastructure"]: ("0.0.0-77213ddb", "0.5.28", "0.2.19", "2.2.1"),
 }
 
 
@@ -72,13 +74,13 @@ class Pins(unittest.TestCase):
 
             component(urban, "urban_infrastructure", "0.0.0-77213ddb", "0.5.27", "0.2.12", "2.2.1")
             with self.assertRaisesRegex(ValueError, "Extension API mismatch"):
-                validate_components(earth, urban, library, CURRENT)
+                validate_components(earth, urban, library, PREVIOUS)
 
             # A staged artifact uses eight characters, but its API entry requires the full commit.
-            for pin in (RELEASE, STAGED, CURRENT):
+            for pin in (RELEASE, STAGED, PREVIOUS, CURRENT):
                 component(urban, "urban_infrastructure", *REVIEWED[pin["urbanInfrastructure"]])
                 validate_components(earth, urban, library, pin)
-            for other in ("0.1.1", "a33ab70f" + "0" * 32, "77213ddb" + "0" * 32):
+            for other in ("0.1.1", "a33ab70f" + "0" * 32, "77213ddb" + "0" * 32, "be5c63ba" + "0" * 32):
                 with self.assertRaisesRegex(ValueError, "Unknown API levels for urban_infrastructure"):
                     validate_components(earth, urban, library, {**PIN, "urbanInfrastructure": other})
             with self.assertRaisesRegex(ValueError, "Unknown API levels for earthworks"):
@@ -134,7 +136,7 @@ class Pins(unittest.TestCase):
 
     def test_commit_and_release_pins_select_distinct_version_rules(self):
         self.assertIn(PIN["urbanInfrastructure"], REVIEWED)
-        for pin in (RELEASE, STAGED, CURRENT):
+        for pin in (RELEASE, STAGED, PREVIOUS, CURRENT):
             self.assertEqual(infrastructure_version(pin), REVIEWED[pin["urbanInfrastructure"]][0])
 
     def test_installer_and_upstream_must_match_their_exact_revisions(self):
@@ -215,10 +217,11 @@ class Pins(unittest.TestCase):
                 validate_sources(engine, studio, infrastructure, STAGED)
                 with self.assertRaisesRegex(ValueError, "requires Earthworks 0.1.8"):
                     validate_sources(engine, studio, infrastructure, {**STAGED, "earthworks": "0.1.6"})
-                heads[infrastructure] = CURRENT["urbanInfrastructure"]
                 current = {key: value for key, value in CURRENT.items() if key != "urbanInfrastructure"}
                 upstream.write_text(json.dumps(current))
-                validate_sources(engine, studio, infrastructure, CURRENT)
+                for pin in (PREVIOUS, CURRENT):
+                    heads[infrastructure] = pin["urbanInfrastructure"]
+                    validate_sources(engine, studio, infrastructure, pin)
                 for key in current:
                     with self.subTest(current=key):
                         wrong = source[key] if key != "earthworks" else "0.1.6"

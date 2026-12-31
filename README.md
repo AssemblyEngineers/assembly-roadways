@@ -1106,10 +1106,10 @@ or `build`. The `assemble` task builds the component without a runtime. The buil
 | Assembly Engine | `extension-api:0.5.28`, `authoring-api:0.2.19` |
 | Assembly Studio | `studio-api:2.3.0`, `studio-testkit:2.3.0` (tests only) |
 | Earthworks | `earthworks-authoring:0.1.8`, `earthworks:0.1.8` (offline site) |
-| Urban Infrastructure | `urban-infrastructure:0.0.0-77213ddb`, `urban-infrastructure-authoring:0.0.0-77213ddb` |
+| Urban Infrastructure | `urban-infrastructure:0.0.0-be5c63ba`, `urban-infrastructure-authoring:0.0.0-be5c63ba` |
 
 Earthworks 0.1.8 declares extension API 0.5.26, authoring API 0.2.12 and Studio API 2.0.0.
-Urban Infrastructure 0.0.0-77213ddb declares extension API 0.5.28, authoring API 0.2.19 and
+Urban Infrastructure 0.0.0-be5c63ba declares extension API 0.5.28, authoring API 0.2.19 and
 Studio API 2.2.1. Roadways declares extension API 0.5.28, authoring API 0.2.19 and
 Studio API 2.3.0. The offline fixture checks each dependency against its own
 manifest and loads both with Roadways and the pinned Engine. It also checks the
@@ -1171,8 +1171,8 @@ stage_sources() {
 stage_sources assembly-engine bea7cefe98e1d346822006459ff35d2e0f31daa5
 stage_sources assembly-studio 955228ff4b4622bcd0fbe687acabc3b75975df1e
 stage_sources assembly-earthworks b5261c85d10b668be15f75c50d8b364873f68121
-stage_sources assembly-urban-infrastructure 77213ddba158668f3658fadb4893cc91a4b01f43
-test "$(git -C "$sources/assembly-urban-infrastructure" rev-parse HEAD)" = 77213ddba158668f3658fadb4893cc91a4b01f43
+stage_sources assembly-urban-infrastructure be5c63bad7e73dcf5521964288f9406cd7e67a46
+test "$(git -C "$sources/assembly-urban-infrastructure" rev-parse HEAD)" = be5c63bad7e73dcf5521964288f9406cd7e67a46
 git -C "$sources/assembly-studio" worktree add --detach "$sources/urban-studio" \
   432f16c983e017802e5fe69db145dae57859df51
 git -C "$sources/assembly-engine" worktree add --detach "$sources/earthworks-engine" \
@@ -1194,7 +1194,7 @@ stage_apis assembly-earthworks -PapiRepository="$maven" publishAllPublicationsTo
 stage_apis urban-studio publishAllPublicationsToStagingRepository
 stage_apis assembly-engine/engine publishAllPublicationsToStagingRepository
 stage_apis assembly-studio publishAllPublicationsToStagingRepository
-stage_apis assembly-urban-infrastructure -PapiRepository="$maven" -Pversion=0.0.0-77213ddb \
+stage_apis assembly-urban-infrastructure -PapiRepository="$maven" -Pversion=0.0.0-be5c63ba \
   publishAllPublicationsToStagingRepository
 export ORG_GRADLE_PROJECT_apiRepository="$maven"
 ./gradlew --max-workers=4 spotlessCheck javaQuality build
@@ -1210,9 +1210,9 @@ from `-Pversion`, using the first eight characters of the full commit.
 set -e
 urban=$(mktemp -d)
 git clone https://github.com/AssemblyEngineers/assembly-urban-infrastructure.git "$urban"
-git -C "$urban" checkout --detach 77213ddba158668f3658fadb4893cc91a4b01f43
-test "$(git -C "$urban" rev-parse HEAD)" = 77213ddba158668f3658fadb4893cc91a4b01f43
-(cd "$urban" && ./gradlew --max-workers=4 -Pversion=0.0.0-77213ddb publishAllPublicationsToStagingRepository)
+git -C "$urban" checkout --detach be5c63bad7e73dcf5521964288f9406cd7e67a46
+test "$(git -C "$urban" rev-parse HEAD)" = be5c63bad7e73dcf5521964288f9406cd7e67a46
+(cd "$urban" && ./gradlew --max-workers=4 -Pversion=0.0.0-be5c63ba publishAllPublicationsToStagingRepository)
 urbanRepository="$urban/build/api-repository"
 ```
 
@@ -1266,8 +1266,9 @@ The [runtime pin](gradle/engine-runtime.json) names the Engine and Studio instal
 the vanilla pack digest, the Earthworks release and the Urban Infrastructure commit.
 From the Roadways root, run these commands to get fresh source checkouts and install the
 runtime. Studio installer 955228ff selects Engine bea7cefe for Roadways. Provisioning
-checks those revisions and the installer selection. Urban Infrastructure 77213ddb
-must match the Roadways Engine, runtime path, installer, pack digest and Earthworks 0.1.8.
+checks those revisions and the installer selection. Urban Infrastructure be5c63ba
+and the earlier commit 77213ddb must match the Roadways Engine, runtime path, installer,
+pack digest and Earthworks 0.1.8.
 For Urban Infrastructure 0.1.0,
 both the checkout and the tag `v0.1.0` must resolve to
 `8ea78d4c19ad27d9d5f9a76cbfcbca053c876b83`. Provisioning checks its original Engine

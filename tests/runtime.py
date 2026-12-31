@@ -35,7 +35,9 @@ INFRASTRUCTURE_RELEASES = {
 
 # The earlier staged build used Earthworks 0.1.6. Only this commit permits that pairing.
 STAGED_INFRASTRUCTURE = "a33ab70f40b4c2c8a5487b1ba52af910494ab22f"
-CURRENT_INFRASTRUCTURE = "77213ddba158668f3658fadb4893cc91a4b01f43"
+PREVIOUS_INFRASTRUCTURE = "77213ddba158668f3658fadb4893cc91a4b01f43"
+CURRENT_INFRASTRUCTURE = "be5c63bad7e73dcf5521964288f9406cd7e67a46"
+ROADWAYS_INFRASTRUCTURE = (PREVIOUS_INFRASTRUCTURE, CURRENT_INFRASTRUCTURE)
 
 # These are the APIs declared by each pinned component's own manifest.
 # A new dependency revision needs its own reviewed entry, even if its APIs stay the same.
@@ -43,6 +45,7 @@ COMPONENT_APIS = {
     ("earthworks", "0.1.8"): ("0.5.26", "0.2.12", "2.0.0"),
     ("urban_infrastructure", "0.1.0"): ("0.5.27", "0.2.12", "2.2.1"),
     ("urban_infrastructure", STAGED_INFRASTRUCTURE): ("0.5.27", "0.2.12", "2.2.1"),
+    ("urban_infrastructure", PREVIOUS_INFRASTRUCTURE): ("0.5.28", "0.2.19", "2.2.1"),
     ("urban_infrastructure", CURRENT_INFRASTRUCTURE): ("0.5.28", "0.2.19", "2.2.1"),
 }
 
@@ -119,7 +122,7 @@ def validate_sources(engine, studio, infrastructure, pin=PIN):
     version = pin["urbanInfrastructure"]
     if re.fullmatch("[0-9a-f]{40}", version):
         source = version
-        if source not in (STAGED_INFRASTRUCTURE, CURRENT_INFRASTRUCTURE):
+        if source not in (STAGED_INFRASTRUCTURE, *ROADWAYS_INFRASTRUCTURE):
             raise ValueError(f"Unknown Urban Infrastructure commit {source}")
         earthworks = "0.1.8"
         upstream_earthworks = "0.1.6" if source == STAGED_INFRASTRUCTURE else earthworks
@@ -147,7 +150,7 @@ def validate_sources(engine, studio, infrastructure, pin=PIN):
         raise ValueError("Studio installer points at a different Engine")
     upstream = json.loads((infrastructure / "gradle/engine-runtime.json").read_bytes())
     validate_roadways_runtime(pin)
-    runtime = ROADWAYS_RUNTIME if source == CURRENT_INFRASTRUCTURE else UPSTREAM_RUNTIME
+    runtime = ROADWAYS_RUNTIME if source in ROADWAYS_INFRASTRUCTURE else UPSTREAM_RUNTIME
     expected = {**runtime, "earthworks": upstream_earthworks,
                 "path": str(Path(pin["path"]).with_name(runtime["revision"]))}
     if not isinstance(upstream, dict) or upstream.keys() != expected.keys():
