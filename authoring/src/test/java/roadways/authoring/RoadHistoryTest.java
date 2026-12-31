@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -743,14 +744,20 @@ final class RoadHistoryTest {
     RoadFiles.verifyHistory(revisionNine, files.get("solved"), files.get("formation"));
   }
 
-  @Test
-  void reproducesBothStoresAndReopensThem() throws IOException {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void reproducesBothStoresAndReopensThem(boolean checked) throws IOException, LoweringRefusal {
     var history = open();
     var selected = history.select(CELLS);
     CELLS.forEach(at -> selected.write(at, STONE));
     assertTrue(selected.finish().restorations().isEmpty());
     assertEquals(6, history.claims().size());
-    var saved = history.save(fixture("detail"), Map.of(FIRST, DRY, SECOND, DRY));
+    var bytes = fixture("detail");
+    var stations = Map.of(FIRST, DRY, SECOND, DRY);
+    var saved =
+        checked
+            ? history.save(new RoadWriter.Detail(bytes).withConnections(Set.of()), stations)
+            : history.save(bytes, stations);
     assertEquals(2, saved.size());
     for (StoreFile file : saved) {
       var expected =
@@ -773,6 +780,31 @@ final class RoadHistoryTest {
       assertEquals(Formation.Holding.GIVING_BACK, claim.holding());
       assertEquals(DIRT, claim.original());
     }
+  }
+
+  @Test
+  void reusesOnlyTheDetailCheckedForTheFinishedConnections() throws Exception {
+    var expected = fixture("v3/road", "detail");
+    // Replace the count and two indices with the provisional empty list.
+    var bytes = ByteBuffer.allocate(expected.limit() - 2 * Integer.BYTES);
+    bytes.put(expected.duplicate().limit(expected.limit() - 4 * Integer.BYTES));
+    bytes.putInt(0).rewind();
+    repairChecksum(bytes);
+    var provisional = new RoadWriter.Detail(bytes);
+    assertSame(provisional, provisional.withConnections(Set.of()));
+    assertThrows(LoweringRefusal.class, () -> provisional.withConnections(Set.of(FIRST)));
+
+    var walks = Set.of(CELLS.get(0), CELLS.get(3));
+    var finished = provisional.withConnections(walks);
+    assertEquals(expected, finished.bytes());
+    assertEquals(
+        List.of(CELLS.get(0), CELLS.get(3)),
+        finished.accepted().columns().stream()
+            .filter(RoadDetail.Column::connectedWalk)
+            .map(RoadDetail.Column::at)
+            .toList());
+    var original = provisional.accepted().columns();
+    assertTrue(original.stream().noneMatch(RoadDetail.Column::connectedWalk));
   }
 
   @Test

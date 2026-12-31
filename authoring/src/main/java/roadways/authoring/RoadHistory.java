@@ -1511,9 +1511,19 @@ final class RoadHistory {
     return Formation.decode(ByteBuffer.wrap(bytes.toByteArray())).claims();
   }
 
+  List<StoreFile> save(ByteBuffer detail, Map<Position, Survey> stations) {
+    return save(detail, stations, null);
+  }
+
+  /// Use the checked encoding that passed the road writer, including any connected walks.
+  List<StoreFile> save(RoadWriter.Detail detail, Map<Position, Survey> stations) {
+    return save(detail.bytes(), stations, detail.accepted());
+  }
+
   /// Rebind the same finished selection and merge it into the untouched history. Read back both
   /// files and reopen the exact pair with Earthworks before submitting the upserts.
-  List<StoreFile> save(ByteBuffer detail, Map<Position, Survey> stations) {
+  private List<StoreFile> save(
+      ByteBuffer detail, Map<Position, Survey> stations, @Nullable RoadDetail checkedRoad) {
     if (temporary == null || selected == null || proposal == null) {
       throw new IllegalArgumentException("claim the finished selection first");
     }
@@ -1521,7 +1531,7 @@ final class RoadHistory {
       var accepted =
           junction
               ? SavedParticipant.of(JunctionDetail.read(detail))
-              : SavedParticipant.of(RoadDetail.read(detail));
+              : SavedParticipant.of(checkedRoad == null ? RoadDetail.read(detail) : checkedRoad);
       require(accepted.name().equals(road.name()), "wrong name in new ground anchor");
       var encoded = selected.encode(detail).data();
       var fresh = GroundFile.read(encoded, detail);

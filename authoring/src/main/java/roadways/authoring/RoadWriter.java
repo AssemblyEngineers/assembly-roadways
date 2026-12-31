@@ -69,31 +69,47 @@ final class RoadWriter {
     }
   }
 
-  /// The seam check needs the lowered deck. Replace the provisional empty list and checksum with
-  /// the checked sidewalk indices, in saved column order.
-  static ByteBuffer withConnections(ByteBuffer detail, RoadDetail accepted, Set<Position> connected)
-      throws LoweringRefusal {
-    if (connected.isEmpty()) {
-      return detail;
+  /// Keep each provisional or finished encoding together with the reader's validation of it.
+  static final class Detail {
+    private final ByteBuffer bytes;
+    private final RoadDetail accepted;
+
+    Detail(ByteBuffer bytes) throws LoweringRefusal {
+      this.bytes = bytes;
+      accepted = RoadDetail.read(bytes);
     }
-    var writer = new RoadWriter("Road detail");
-    try {
-      int inputs = detail.limit() - 4 - accepted.proposalBytes();
-      writer.out.write(detail.array(), 0, inputs - 4);
-      writer.out.writeInt(connected.size());
-      int index = 0;
-      for (var column : accepted.columns()) {
-        if (connected.contains(column.at())) {
-          writer.out.writeInt(index);
-        }
-        index++;
+
+    ByteBuffer bytes() {
+      return bytes.asReadOnlyBuffer();
+    }
+
+    RoadDetail accepted() {
+      return accepted;
+    }
+
+    /// The seam check needs the lowered deck. Replace the provisional empty list and checksum with
+    /// the checked sidewalk indices, in saved column order.
+    Detail withConnections(Set<Position> connected) throws LoweringRefusal {
+      if (connected.isEmpty()) {
+        return this;
       }
-      writer.out.write(detail.array(), inputs, accepted.proposalBytes());
-      var result = writer.finish();
-      RoadDetail.read(result);
-      return result;
-    } catch (IOException impossible) {
-      throw new UncheckedIOException(impossible);
+      var writer = new RoadWriter("Road detail");
+      try {
+        int inputs = bytes.limit() - 4 - accepted.proposalBytes();
+        writer.out.write(bytes.array(), 0, inputs - 4);
+        writer.out.writeInt(connected.size());
+        int index = 0;
+        for (var column : accepted.columns()) {
+          if (connected.contains(column.at())) {
+            writer.out.writeInt(index);
+          }
+          index++;
+        }
+        writer.out.write(bytes.array(), inputs, accepted.proposalBytes());
+        return new Detail(writer.finish());
+      } catch (IOException impossible) {
+        throw new UncheckedIOException(impossible);
+      }
     }
   }
 

@@ -202,8 +202,7 @@ final class RoadSolver implements Solver {
       saved = encode(road, deck, settings, host, formation, ground, writes, claims, slots);
       checkedForms(problem, road, saved.accepted(), saved.solved(), formation, saved.verified());
     }
-    var detail =
-        RoadWriter.withConnections(saved.detail(), saved.accepted(), check.connectedWalks());
+    var detail = saved.detail().withConnections(check.connectedWalks());
     var stores = history.save(detail, ground.stations());
     ground.measure(standing, placement.peaks());
     String summary =
@@ -214,7 +213,7 @@ final class RoadSolver implements Solver {
             + tunnels.notice();
     return new Solution(
         RoadDetail.DETAIL,
-        detail,
+        detail.bytes(),
         summary,
         List.of(),
         stores,
@@ -238,8 +237,11 @@ final class RoadSolver implements Solver {
   }
 
   /// The detail and host must agree on the exact ordered strip places and the guarded deck.
-  private record Saved(
-      ByteBuffer solved, ByteBuffer detail, RoadDetail accepted, Formation.Decoded verified) {}
+  private record Saved(ByteBuffer solved, RoadWriter.Detail detail, Formation.Decoded verified) {
+    RoadDetail accepted() {
+      return detail.accepted();
+    }
+  }
 
   private static Saved encode(
       Element road,
@@ -256,8 +258,8 @@ final class RoadSolver implements Solver {
     var detail =
         RoadWriter.write(
             road, deck, settings.bytes(), solved, formation, ground, writes, claims, slots);
-    var accepted = RoadDetail.read(detail);
-    return new Saved(solved, detail, accepted, RoadFiles.verify(accepted, solved, formation));
+    var checked = new RoadWriter.Detail(detail);
+    return new Saved(solved, checked, RoadFiles.verify(checked.accepted(), solved, formation));
   }
 
   /// Check the lowered deck against the same meeting and ground evidence used to place it.
