@@ -360,6 +360,19 @@ record RoadLine(
     }
   }
 
+  /// A terminal remains open along its written leg even when an offset ends behind the center.
+  static boolean endFace(
+      Position at, Position side, Position start, Position finish, List<Position> corners) {
+    return at.equals(start) && pointsOut(at, side, corners.getFirst(), corners.get(1))
+        || at.equals(finish)
+            && pointsOut(at, side, corners.getLast(), corners.get(corners.size() - 2));
+  }
+
+  private static boolean pointsOut(Position at, Position side, Position end, Position next) {
+    return (side.x() - at.x()) * (end.x() - next.x()) + (side.z() - at.z()) * (end.z() - next.z())
+        > 0;
+  }
+
   /// The ends of each offset form the two terminal cross-sections. A slanted offset can begin
   /// nearer an interior station than the written end of the centerline.
   record Terminals(Set<Position> start, Set<Position> finish) {}

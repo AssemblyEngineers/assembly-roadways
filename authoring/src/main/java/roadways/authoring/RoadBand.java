@@ -328,7 +328,8 @@ final class RoadBand {
     if (rim == null) {
       rim = new HashSet<>();
       for (long offset : List.of(-width / 2, width / 2)) {
-        for (var cell : line.path().cells(offset)) {
+        var walk = line.path().cells(offset);
+        for (var cell : walk) {
           var lead = merges.at(cell.at());
           if (lead != null && lead.clipped(cell.at(), offset)) {
             continue;
@@ -345,10 +346,7 @@ final class RoadBand {
                 default -> throw new IllegalStateException("A road rim needs a horizontal face.");
               };
           outside.computeIfAbsent(at, _ -> new LinkedHashSet<>()).add(neighbor);
-          var splits = merges.splitFaces(at, offset);
-          if (!splits.isEmpty()) {
-            splitFaces.computeIfAbsent(at, _ -> new LinkedHashSet<>()).addAll(splits);
-          }
+          addSplitFaces(at, offset, walk, lead);
         }
       }
       if (merges.present()) {
@@ -373,6 +371,19 @@ final class RoadBand {
       }
     }
     return rim.contains(plan);
+  }
+
+  /// Only a merge cap can guard the forward face of an otherwise open terminal.
+  private void addSplitFaces(
+      Position at, long offset, List<Path.Cell> walk, @Nullable MergeLead lead) {
+    boolean capped = lead != null && lead.guards().containsKey(at);
+    for (var face : merges.splitFaces(at, offset)) {
+      if (capped
+          || !RoadLine.endFace(
+              at, face, walk.getFirst().at(), walk.getLast().at(), road.positions(LINE))) {
+        splitFaces.computeIfAbsent(at, _ -> new LinkedHashSet<>()).add(face);
+      }
+    }
   }
 
   /// The side away from the center of the actual offset, excluding the open end of a road.

@@ -440,7 +440,9 @@ final class RoadRailings {
     private void sides(Column column, Position at, List<Position> walk, long offset) {
       var splits = deck.splitFaces(at, offset);
       for (var side : RoadLanes.neighbors(at)) {
-        if (footprint.containsKey(side) || !deck.capped(at) && endFace(at, side, walk)) {
+        if (footprint.containsKey(side)
+            || !deck.capped(at)
+                && RoadLine.endFace(at, side, walk.getFirst(), walk.getLast(), deck.corners())) {
           continue;
         }
         var faces = winners.get(side);
@@ -457,18 +459,6 @@ final class RoadRailings {
           }
         }
       }
-    }
-
-    private boolean endFace(Position at, Position side, List<Position> walk) {
-      var corners = deck.corners();
-      return at.equals(walk.getFirst()) && pointsOut(at, side, corners.getFirst(), corners.get(1))
-          || at.equals(walk.getLast())
-              && pointsOut(at, side, corners.getLast(), corners.get(corners.size() - 2));
-    }
-
-    private static boolean pointsOut(Position at, Position side, Position end, Position next) {
-      return (side.x() - at.x()) * (end.x() - next.x()) + (side.z() - at.z()) * (end.z() - next.z())
-          > 0;
     }
   }
 }

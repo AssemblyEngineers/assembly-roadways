@@ -43,6 +43,8 @@ import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import urban_infrastructure.SteppedHeights;
 
 /// Hand-built roads with one deliberate fault at a time. The fixture only lowers individual cells
@@ -2918,27 +2920,9 @@ class RoadCheckTest {
 
   @Test
   void aSplitTipDoesNotExposeThePrecedingJoinedShoulder() {
-    bounds = new Box(BOUNDS.min(), new Position(95, 319, 95));
-    width = 7;
-    rank = 3;
-    strips = List.of(strip("left", 1, 1), strip("lane", 0, 0), strip("right", 1, 1));
     corners = List.of(new Position(21, 80, 8), new Position(21, 80, 40), new Position(38, 80, 72));
     radii = List.of(16L);
-    var line = List.of(new Position(16, 80, 2), new Position(16, 80, 90));
-    peer("main", 4, line, 13, strips, List.of());
-    var main = RoadDeck.lay(peerRoads.getFirst(), peerTypes.getFirst());
-    peerDecks.put(main.name(), main.columns().stream().map(RoadDeck.Column::at).toList());
-    var ramp = RoadDeck.lay(road(), type()).meet(List.of(main), 4);
-    reported =
-        ramp.columns().stream().map(c -> new RoadMeeting.Column(c.at(), ramp.winner(c))).toList();
-    parts.clear();
-    for (var column : ramp.ownedColumns()) {
-      parts.put(
-          column.at(),
-          column.strip().use() == RoadDeck.Use.DRIVE
-              ? PAVING
-              : part(SpatialClass.EDGE, "paving", WALL));
-    }
+    joinedRamp();
 
     var tip = new Position(23, 80, 51);
     var joined = new Position(23, 80, 50);
@@ -2950,6 +2934,60 @@ class RoadCheckTest {
     var stop = checkHanging(hanging).getFirst();
     assertTrue(stop.reason().contains("exposed hanging edge"), stop.reason());
     assertEquals(new Box(above(joined, 1), above(joined, 1)), stop.box());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void anOpenTerminalBeyondAMergeIsNotASplit(boolean reverse) {
+    var line =
+        List.of(
+            new Position(21, 80, 8),
+            new Position(21, 80, 32),
+            new Position(26, 80, 60),
+            new Position(26, 80, 82));
+    corners = reverse ? line.reversed() : line;
+    radii = List.of(16L, 16L);
+    var meetings = joinedRamp();
+    var deck = meetings.deck();
+    var terminal = new Position(23, 80, 82);
+    var wall = above(terminal, 1);
+    var rails =
+        RoadRailings.exposedRails(
+            deck, Collections.nCopies(deck.stations().size(), 1), meetings.winningFaces());
+    assertFalse(rails.contains(wall));
+
+    var hanging = Map.of(terminal, 1);
+    assertEquals(List.of(), checkHanging(hanging));
+    parts.put(wall, part(SpatialClass.BODY, "railing", WALL));
+    var stop = checkHanging(hanging).getFirst();
+    assertTrue(stop.reason().contains("exposed hanging edge"), stop.reason());
+    assertEquals(new Box(wall, wall), stop.box());
+  }
+
+  /// Build the elected paving for a ramp that meets the freeway on its right.
+  private RoadMeetings joinedRamp() {
+    bounds = new Box(BOUNDS.min(), new Position(95, 319, 95));
+    width = 7;
+    rank = 3;
+    strips = List.of(strip("left", 1, 1), strip("lane", 0, 0), strip("right", 1, 1));
+    var line = List.of(new Position(16, 80, 2), new Position(16, 80, 90));
+    peer("main", 4, line, 13, strips, List.of());
+    var main = RoadDeck.lay(peerRoads.getFirst(), peerTypes.getFirst());
+    peerDecks.put(main.name(), main.columns().stream().map(RoadDeck.Column::at).toList());
+    var meetings = RoadMeetings.join(RoadDeck.lay(road(), type()), List.of(main), 4);
+    var ramp = meetings.deck();
+    reported =
+        ramp.columns().stream().map(c -> new RoadMeeting.Column(c.at(), ramp.winner(c))).toList();
+    parts.clear();
+    for (var column : ramp.ownedColumns()) {
+      parts.put(
+          column.at(),
+          column.strip().use() == RoadDeck.Use.DRIVE
+              ? PAVING
+              : part(SpatialClass.EDGE, "paving", WALL));
+    }
+
+    return meetings;
   }
 
   /// The two roads share the first column of the new road. Only the previous writer's installed
