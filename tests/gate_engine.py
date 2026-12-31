@@ -10,6 +10,7 @@ from urllib.parse import unquote, urlsplit
 from ae import (ROAD_MEMBERS, ROAD_STORE, _reviewed_moves, accept_surveys, publish, publish_review, run,
                 solve_stale, validate_offer)
 from gate_diff import Capture, DIMENSION, compare, expected_writes, source_capture
+from gate_edges import check_plans
 from gate_meetings import prepare_meeting, verify_meeting
 from gate_roads import solve_roads
 from gate_stop import verify_height_stop
@@ -187,6 +188,9 @@ class Session:
         record["comparison"] = compare(before, after, writes)
         if check["verdict"] != "landed" or record["comparison"]["differences"]:
             raise ValueError(f"World differs after {step.name}")
+        if step.solvers or step.meeting or step.junction:
+            plans = (self.site / ".ae/plans" / prior["plan"] for prior in self.result["steps"])
+            check_plans(after, plans, record, self.site)
         if step.meeting:
             record["verified"] = verify_meeting(self, after, step.meeting)
         elif step.junction:

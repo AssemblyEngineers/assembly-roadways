@@ -146,6 +146,10 @@ def down():
                 checks = ("settled", "deleted") if step.junction.kind == "withdraw" else ("settled",)
                 if any(verified.get(key, {}).get("writes") != 0 for key in checks):
                     raise ValueError("The retained junction did not settle")
+            if step.solvers or step.meeting or step.junction:
+                edges = record.get("edges", {})
+                if not edges.get("paving") or edges.get("open") != []:
+                    raise ValueError("The retained gate lacks a passing road edge check")
     session = Session(runtime(), server, case, result, lambda: save(path, result))
     finish(session, path, result, completed)
     print("Restored", result["restored"]["cells"], "cells. Gate", result["status"])

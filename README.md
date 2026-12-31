@@ -1747,6 +1747,19 @@ gate waits for game ticks and compares every cell of the captured chunk, includi
 water and waterlogged blocks. It rolls back the receipts in reverse order and checks the
 whole area against the start.
 
+After every road, meeting or junction apply, the gate checks the final capture for
+open drops. It uses the plan's surface and edge owners, including confirmations, to
+find the paving. The gate verifies the complete cell pages and block registry against
+each plan manifest. The saved junction solution identifies fittings above the deck.
+The gate looks up to three blocks outward in each cardinal direction.
+A wall, paving within one block of the starting height or continuous ground closes
+the edge. A drop of three blocks or more fails the gate. The check uses the actual
+slab tops and the registry's sturdy faces. Water and grass give no support.
+The result records the paving counts by owner and every open direction under
+`edges`. To repeat the check on a saved capture, pass the applied plan directories
+in order from the site with its final solutions to
+`python3 -B tests/gate_edges.py "$snapshot" "$plan"`.
+
 The [roads case](tests/gate_cases/roads.json) starts on flat ground at y = 64. It
 captures 36 chunks, x = 0 through 143 and z = 0 through 63. The first plan builds a
 13-wide `std_street` around a radius 12 bend, a fitting earthwork and five straight
