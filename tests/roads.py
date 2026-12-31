@@ -2203,7 +2203,22 @@ section deck_5 {
             "earthwork portals { areas = [{ box = { min = [6,48,14] max = [89,96,66] } }] "
             "cut_slope = 1 fill_slope = 1 replant = none fits = [lane, lane_tunnel_18] }\n")
         self.stale(["lane_tunnel_18", "portals"])
-        self.build(self.plan())
+        plan = self.plan()
+        cells = {tuple(cell["at"]): cell for cell in planned_cells(plan)}
+        # The fitted cuts reach the last block before each effective mouth.
+        for x in (31, 65):
+            for y in range(66, 70):
+                self.assertEqual(cells[x, y, 40]["kind"], "clear", (x, y))
+        # The invert and roof run from mouth to mouth, including both transitions.
+        for x in range(32, 65):
+            for y in (63, 64, 73, 74):
+                cell = cells[x, y, 40]
+                self.assertEqual(cell["kind"], "write", (x, y))
+                self.assertEqual(cell["owner"]["element"], "lane_tunnel_18", (x, y))
+        for x in (32, 64):
+            for y in (75, 76):
+                self.assertEqual(cells[x, y, 40]["owner"]["element"], "lane_tunnel_18", (x, y))
+        self.build(plan)
         capture = self.capture()
         for x in range(12, 85):
             for y in range(66, 70):
@@ -2292,6 +2307,11 @@ section deck_5 {
             summary = self.solve()
             self.assertIn("Needs a tunnel", summary)
             self.assertNotIn("Proposes tunnel", summary)
+            advice = "Set tunnel_type or write the tunnel by hand"
+            if extra:
+                self.assertNotIn(advice, summary)
+            else:
+                self.assertIn(advice, summary)
 
     def test_thin_tunnel_uses_the_selected_method_and_least_cover(self):
         self.road([[20, 55, 40], [35, 55, 40]], extra="tunnel_type = mine")
@@ -2446,7 +2466,9 @@ section deck_5 {
         self.stale(["lane_tunnel_0"])
         path = self.site / "lane.ae"
         path.write_text(path.read_text().replace("tunnel_type = std_bored", "tunnel_type = std_covered"))
-        self.stale(["lane"])
+        summaries = self.stale(["lane", "lane_tunnel_0"])
+        self.assertIn("Covered by an existing tunnel", summaries["lane"])
+        self.assertIn("type = std_bored", path.read_text().split("tunnel lane_tunnel_0")[1])
         self.stale([])
 
     def dry_trench(self, floor=40):

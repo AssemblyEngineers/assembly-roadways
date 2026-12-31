@@ -98,6 +98,9 @@ final class TunnelReview {
     }
     while (station >= 0 && station < end) {
       if (!occupied.get(station)) {
+        if (!target.has(TYPE) && (!target.has(STRUCTURES) || target.choice(STRUCTURES) == 0)) {
+          return ". Needs a tunnel. Set tunnel_type or write the tunnel by hand.";
+        }
         return ". Needs a tunnel.";
       }
       station = owned.nextSetBit(station + 1);
