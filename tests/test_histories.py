@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from gate_diff import Capture
-from histories import MARKER, Road, Site, check_design, check_diff, compare, exercise, history, rotate, surface
+from histories import MARKER, Road, Site, check_design, check_diff, compare, compare_fresh, exercise, history, rotate, surface
 from proof import terrain
 
 
@@ -110,6 +110,38 @@ class Histories(unittest.TestCase):
         check_diff(original, later, {at: state})
         with self.assertRaisesRegex(AssertionError, "Wrong deck"):
             check_design(original, later, {at: state}, {}, {at: prior[at]})
+
+    def test_covered_grass_is_dirt_only_until_the_raised_deck_leaves(self):
+        data = terrain.capture("level", (16, 16))
+        original = Capture.read("original", data, data["box"])
+        later = Capture.read("later", data, data["box"])
+        soil, deck = (8, 64, 8), (8, 65, 8)
+        prior = {soil: {"minecraft:gray_concrete"}}
+        current = {deck: prior[soil]}
+        dirt = {"block": "minecraft:dirt", "properties": {}}
+        paint = {"block": "minecraft:gray_concrete", "properties": {}}
+        cells = later.chunks[0, 0]
+        offset = 128 * 256 + 8 * 16 + 8
+        cells[offset] = dirt
+        cells[offset + 256] = paint
+        held = check_design(original, later, {soil: dirt, deck: paint}, prior, current)
+        self.assertEqual(held, {soil})
+        fresh = Capture.read("fresh", data, data["box"])
+        fresh.chunks[0, 0][offset + 256] = paint
+        compare_fresh(original, fresh, later, held)
+        with self.assertRaisesRegex(AssertionError, "At "):
+            compare_fresh(original, fresh, later, set())
+        fresh.chunks[0, 0][offset + 256] = original.at(deck)
+        with self.assertRaisesRegex(AssertionError, "Invalid covered original"):
+            compare_fresh(original, fresh, later, held)
+        self.assertEqual(check_design(original, later, {}, current, current, held), held)
+        cells[offset + 256] = original.at(deck)
+        with self.assertRaisesRegex(AssertionError, "Unrestored cell"):
+            check_design(original, later, {}, current, {}, held)
+        cells[offset] = original.at(soil)
+        self.assertFalse(check_design(original, later, {soil: cells[offset]}, current, {}, held))
+        with self.assertRaisesRegex(AssertionError, "outside both footprints"):
+            check_design(original, later, {soil: dirt}, {}, current)
 
     def test_street_keeps_both_sidewalk_layers_except_at_the_lane_mouth(self):
         street = Road("west", (27, 65, 18), (4, 65, 18), 13, "std_street")

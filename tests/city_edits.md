@@ -94,5 +94,9 @@ The ownership sequence splits a lane, joins it again, then transfers its
 originals to a new name. The interrupted apply checks the builders of both
 paths before and after settling the same receipt. The histories compare each
 edit with the previous and current footprints, check the final design against
-a fresh build and verify the original capture after withdrawal. Use
+a fresh build and verify the original capture after withdrawal. At each step
+they check the exact stripe positions. A raised deck can hold an original grass
+block as dirt while a fresh build leaves that grass in place. The script checks
+the saved original and the identical block above it, reports the count of
+those differences and requires the grass back when the deck leaves. Use
 `--seed N --count 1` to repeat one of the 300 histories.

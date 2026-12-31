@@ -18,13 +18,14 @@ import shutil
 import tempfile
 from time import monotonic
 
-from ae import run, solve_stale
+from ae import run, solve_stale, solved_payload
 from capture import planned_cells, save_capture
 from fixture import MARKER, build_snapshot
 from fixture_java import fixture_runtime
 from gate_diff import Capture, expected_writes
 from gate_engine import accept_review
 from proof import terrain
+from roads import handover
 from runtime import ROOT, sha
 
 
@@ -142,18 +143,26 @@ def surface(roads):
     return cells
 
 
-def check_design(original, after, writes, prior, current):
-    """Check every allowed write, the original ground on departure and the complete new deck."""
+def check_design(original, after, writes, prior, current, covered=()):
+    """Track previously paved grass as dirt only while a deck still covers it."""
+    previous = prior.keys() | set(covered)
     for at in writes:
-        if at not in prior and at not in current:
+        if at not in previous and at not in current:
             raise AssertionError(f"Write outside both footprints at {at}")
-    for at in prior.keys() - current.keys():
-        if after.at(at) != original.at(at):
-            raise AssertionError(f"Unrestored cell at {at}: expected {original.at(at)}, got {after.at(at)}")
+    held = set()
+    for at in previous - current.keys():
+        x, y, z = at
+        expected = original.at(at)
+        if (x, y + 1, z) in current and expected["block"] == "minecraft:grass_block":
+            held.add(at)
+            expected = {"block": "minecraft:dirt", "properties": {}}
+        if after.at(at) != expected:
+            raise AssertionError(f"Unrestored cell at {at}: expected {expected}, got {after.at(at)}")
     for at, allowed in current.items():
         state = after.at(at)
         if state["block"] not in allowed or state["properties"]:
             raise AssertionError(f"Wrong deck at {at}: expected {sorted(allowed)}, got {state}")
+    return held
 
 
 def compare(expected, actual):
@@ -171,6 +180,25 @@ def compare(expected, actual):
                 at = (16 * cx + x, y + terrain.MIN_Y, 16 * cz + z)
                 raise AssertionError(f"At {at}, expected {want}, got {got}")
         raise AssertionError(f"Different chunk lengths at {(cx, cz)}")
+
+
+def compare_fresh(original, fresh, built, covered):
+    """Account for each proven covered original, preserving exact equality everywhere else."""
+    dirt = {"block": "minecraft:dirt", "properties": {}}
+    expected = {}
+    for at in sorted(covered):
+        x, y, z = at
+        above = x, y + 1, z
+        grass = original.at(at)
+        if (grass["block"] != "minecraft:grass_block" or fresh.at(at) != grass
+                or built.at(at) != dirt or fresh.at(above) != built.at(above)
+                or built.at(above) == original.at(above)):
+            raise AssertionError(f"Invalid covered original at {at}")
+        expected[at] = dirt
+    check_diff(fresh, built, expected)
+    if expected:
+        print(f"Fresh comparison: {len(expected)} covered grass originals, "
+              f"first {min(expected)}, last {max(expected)}", flush=True)
 
 
 def check_diff(before, after, writes):
@@ -194,6 +222,7 @@ class Site:
         self.removed = set()
         self.active = {}
         self.prior = {}
+        self.covered = set()
         shutil.copytree(fixture, site)
         for name in ("first.ae", "second.ae"):
             (site / name).unlink()
@@ -272,7 +301,13 @@ class Site:
         later = self.read(snapshot)
         check_diff(self.world, later, writes)
         current = surface(self.active.values())
-        check_design(self.original, later, writes, self.prior, current)
+        self.covered = check_design(self.original, later, writes, self.prior, current, self.covered)
+        if self.covered:
+            claims = [handover(solved_payload(self.site, name, "detail"))[1] for name in self.active]
+            for at in self.covered:
+                ground = self.original.at(at)
+                if [held[at] for held in claims if at in held] != [(1, (ground["block"], ground["properties"]))]:
+                    raise AssertionError(f"Missing covered grass original at {at}")
         self.prior = current
         self.world = later
 
@@ -308,7 +343,7 @@ def exercise(runtime, fixture, seed):
             for road in designs.values():
                 fresh.edit(road)
             fresh.build()
-            compare(fresh.world, built.world)
+            compare_fresh(original, fresh.world, built.world, built.covered)
 
             for name in reversed(designs):
                 design = designs[name].design(remove=True)
