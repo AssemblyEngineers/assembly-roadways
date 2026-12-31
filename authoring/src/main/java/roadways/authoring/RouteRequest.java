@@ -214,14 +214,6 @@ final class RouteRequest {
   /// The accepted history survives a new search even when the points and type have changed.
   List<RoadPlan.Proposal> history()
       throws org.assemblyengine.extension.api.lowering.LoweringRefusal {
-    if (!route.has(SOLVED)) {
-      return List.of();
-    }
-    var saved = PlanWriter.read(route.dataFile(SOLVED));
-    if (!saved.route() || !saved.owner().equals(route.name())) {
-      throw new IllegalArgumentException(
-          "Restore the last accepted plan for " + route.name().text() + ".");
-    }
-    return saved.proposals();
+    return PlanOffer.history(route, true);
   }
 }

@@ -21,7 +21,7 @@ from fixture import add, build_snapshot
 from gate_cases import CASES
 from gate_detail import REVISION, Reader
 from gate_diff import Capture, compare, source_capture
-from gate_engine import accept_review
+from gate_engine import accept_offer, accept_review
 from proof import terrain
 from runtime import PIN, ROOT, sha
 
@@ -5749,6 +5749,193 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.stale([])
         cells = planned_cells(self.plan(["ridge", "valley"]))
         self.assertEqual(sum(c["at"] == [40, 65, 40] for c in cells), 1)
+
+    def interchange_design(self, turns=("right",), requests="", z=192, ramp="std_ramp"):
+        """Two straight mains on level ground, with room for the full tangent leads."""
+        moves = {
+            "right": "from = first depart = forward to = second arrive = forward",
+            "left": "from = second depart = backward to = first arrive = forward",
+            "back": "from = first depart = backward to = second arrive = backward",
+            "return": "from = second depart = forward to = first arrive = backward",
+        }
+        rows = ", ".join(f"{{ name = {turn} {moves[turn]} form = direct level = 0 }}" for turn in turns)
+        design = self.site / "valley.ae"
+        additions = ""
+        if design.exists():
+            _, marker, tail = design.read_text().partition("\nroad ")
+            additions = marker + tail
+        design.write_text(
+            f"interchange_type diamond {{ moves = [{rows}] }}\n"
+            f"interchange valley {{ roads = [west, north] at = [192, 65, {z}] "
+            f"type = diamond ramp = {ramp} {requests} }}\n" + additions)
+
+    def mains(self):
+        capture = terrain.capture("freeway")
+        capture["box"].update(count_x=26, count_z=28)
+        capture["chunks"] = [terrain.chunk(x, z, lambda *_: (64, None))
+                             for z in range(-1, 27) for x in range(-1, 25)]
+        self.save(capture)
+        site = self.site / "site.ae"
+        site.write_text(site.read_text().replace("95, 120, 95", "383, 120, 415"))
+        self.road([[8, 65, 192], [375, 65, 192]], 13, "std_freeway", name="west")
+        self.road([[192, 65, 8], [192, 65, 407]], name="north")
+        self.solve("west")
+        self.solve("north")
+
+    def interchange_offer(self, refused=False):
+        event = run(self.ae, self.site, "solve", "valley", "--component", "roadways",
+                    "--solver", "interchange", *self.inputs, expect=int(refused))[-1]
+        result = event["result"]
+        if refused:
+            if result is not None:
+                self.assertIsNone(result["edit"], event)
+            return event
+        self.assertEqual(result["outcome"], "done", event)
+        return result
+
+    def interchange(self):
+        result = self.interchange_offer()
+        accept_offer(self.site, "valley", result, guard=(self.ae, self.inputs))
+        return result["report"]["summary"]
+
+    def test_interchange_offers_one_road_per_turn(self):
+        self.mains()
+        self.interchange_design()
+        summary = self.interchange()
+        self.assertIn("right proposes valley_right", summary)
+        self.assertIn("Tightest curve 16 blocks", summary)
+        self.assertIn("steepest climb 0/1", summary)
+        design = (self.site / "valley.ae").read_text()
+        self.assertIn("follows = valley", design)
+        self.assertIn("move = right", design)
+        self.assertIn("type = std_ramp", design)
+        self.assertIn("radius = [", design)
+        self.assertIn("width = 7", design)
+        self.assertTrue(solved_payload(self.site, "valley", "solved").startswith(b"AERP\x01"))
+        self.assertIn("valley_right present", self.interchange())
+        self.assertEqual((self.site / "valley.ae").read_text(), design)
+        self.stale(["north", "west", "valley", "valley_right"])
+        self.stale([])
+        cells = planned_cells(self.plan())
+        owners = {cell["owner"]["element"] for cell in cells}
+        self.assertEqual(owners, {"west", "north", "valley_right"})
+
+    def test_interchange_guards_names_and_followers(self):
+        self.mains()
+        request = "requests = [{ move = right road = orchard }]"
+        self.interchange_design(requests=request)
+        design = self.site / "valley.ae"
+        before = design.read_bytes()
+        offer = self.interchange_offer()
+        self.road([[40, 65, 32], [60, 65, 32]], name="orchard")
+        with self.assertRaises(ReviewRefused):
+            checked_review(self.ae, self.site, self.inputs, [offer])
+        self.interchange_offer(refused=True)
+        (self.site / "orchard.ae").unlink()
+        self.road([[40, 65, 32], [60, 65, 32]], name="handmade",
+                  extra="follows = valley move = right")
+        with self.assertRaises(ReviewRefused):
+            checked_review(self.ae, self.site, self.inputs, [offer])
+        self.interchange_offer(refused=True)
+        self.assertEqual(design.read_bytes(), before)
+        self.assertFalse((self.site / "data/solved/valley.solved").exists())
+        (self.site / "handmade.ae").unlink()
+        self.assertIn("right proposes orchard", self.interchange())
+        self.assertIn("requests = []", design.read_text())
+        self.assertIn("road orchard", design.read_text())
+        self.interchange_design(requests="requests = [{ move = right road = duplicate }]")
+        before = design.read_bytes()
+        self.interchange_offer(refused=True)
+        self.assertEqual(design.read_bytes(), before)
+        self.interchange_design()
+        self.interchange()
+        self.stale(["north", "west", "valley", "orchard"])
+        self.stale([])
+
+    def test_interchange_remembers_removed_and_renamed_turns(self):
+        self.mains()
+        self.interchange_design()
+        self.interchange()
+        design = self.site / "valley.ae"
+        design.write_text(design.read_text().split("road valley_right")[0])
+        self.interchange_design(("back", "right"))
+        summary = self.interchange()
+        self.assertIn("back proposes valley_back", summary)
+        self.assertIn("valley_right missing", summary)
+        self.assertNotIn("right proposes", summary)
+        self.interchange_design(("back",))
+        self.interchange()
+        self.interchange_design(("right", "back"))
+        self.assertNotIn(" proposes ", self.interchange())
+        self.road([[8, 65, 212], [375, 65, 212]], 13, "std_freeway", name="west")
+        self.solve("west")
+        self.solve("north")
+        self.interchange_design(("right", "back"), z=212)
+        self.assertIn("valley_right missing", self.interchange())
+        self.assertNotIn("road valley_right", design.read_text())
+        self.interchange_design(("right", "back"), "requests = [{ move = right road = orchard }]", z=212)
+        self.assertIn("right proposes orchard", self.interchange())
+        self.assertIn("orchard present", self.interchange())
+        design.write_text(design.read_text().replace("road orchard", "road mill"))
+        self.assertIn("orchard renamed to mill", self.interchange())
+
+    def test_interchange_changed_type_keeps_a_restyled_road_and_names_the_missing_turn(self):
+        self.mains()
+        self.interchange_design(("right", "back"))
+        self.interchange()
+        design = self.site / "valley.ae"
+        design.write_text(design.read_text().replace("type = std_ramp", "type = std_lane"))
+        self.interchange_design(("right",), ramp="std_lane")
+        self.solve("west")
+        self.solve("north")
+        summary = self.interchange()
+        self.assertIn("right last proposed valley_right", summary)
+        self.assertNotIn(" proposes ", summary)
+        self.assertIn("no longer has turn back", self.solve("valley_back", stop=True))
+        self.interchange_design(("back", "right"), ramp="std_lane")
+        self.assertNotIn(" proposes ", self.interchange())
+        self.assertEqual(design.read_text().count("type = std_lane"), 2)
+
+    def test_interchange_moves_the_following_ramp_and_restores_ground(self):
+        self.mains()
+        self.interchange_design(("right", "back"))
+        self.interchange()
+        self.stale(["north", "west", "valley", "valley_back", "valley_right"])
+        self.stale([])
+        original = self.capture()
+        plan = self.plan()
+        cells = planned_cells(plan)
+        old = next(tuple(cell["at"]) for cell in cells
+                   if cell["owner"]["element"] == "valley_right"
+                   and 90 < cell["at"][0] < 155 and 235 < cell["at"][2] < 290)
+        self.build(plan)
+        self.assertNotEqual(read(self.capture(), old), read(original, old))
+
+        design = self.site / "valley.ae"
+        design.write_text(design.read_text().replace("follows = valley", "", 1))
+        self.assertIn("valley_back detached", self.interchange())
+        detached = design.read_text().split("road valley_back")[1].split("road valley_right")[0]
+        self.road([[8, 65, 212], [375, 65, 212]], 13, "std_freeway", name="west")
+        self.interchange_design(("right", "back"), z=212)
+        pending = ("north", "valley", "valley_back", "valley_right", "west")
+        first = solve_stale(self.ae, self.site, self.inputs, pending)
+        self.assertIn("valley", first)
+        summary = first["valley_right"]["report"]["summary"]
+        self.assertIn("Plan valley supplied right", summary)
+        self.assertIn("up to 20 blocks", summary)
+        self.assertNotIn("Moved the road", first["valley_back"]["report"]["summary"])
+        accept_review(self.site, first)
+        followup = solve_stale(self.ae, self.site, self.inputs)
+        self.assertEqual(list(followup), list(first))
+        self.assertNotIn("Moved the road", followup["valley_right"]["report"]["summary"])
+        accept_review(self.site, followup)
+        self.stale([])
+        self.assertIn(detached, design.read_text())
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), old), read(original, old))
+        self.stale(list(first))
+        self.stale([])
+        self.settled(["north", "valley_back", "valley_right", "west"])
 
     def test_a_distant_road_that_follows_a_named_plan_stops_only_itself(self):
         (self.site / "valley.ae").write_text("""
