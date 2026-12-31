@@ -14,20 +14,21 @@ from roads import columns
 
 
 EXAMPLES = Path(__file__).resolve().parents[1] / "docs/examples"
-WALKS = {"towpath", "parade", "skywalk"}
-STREETS = {name + "_street" for name in WALKS}
+WALK_TYPES = {"towpath", "parade", "skywalk"}
+WALK_ROADS = {"canal_walk", "garden_walk", "hall_walk"}
+STREETS = {name + "_street" for name in WALK_TYPES}
 GRID_ORIGIN = (341, 245)
 
 
 def prepare(site):
     """Install the published type and kit bytes beside their translated approaches."""
-    for name in sorted(WALKS):
+    for name in sorted(WALK_TYPES):
         example = EXAMPLES / name
         shutil.copyfile(example / "type.ae", site / (name + "_type.ae"))
         kit = Path("data/kits") / (name + ".aekit")
         shutil.copyfile(example / kit, site / kit)
     (site / "walks.ae").write_text("""road towpath_street { line = [[216, 65, 242], [216, 65, 306]] width = 13 type = std_street }
-road towpath {
+road canal_walk {
   line = [[223, 65, 272], [264, 65, 272]]
   width = 5
   type = towpath
@@ -35,7 +36,7 @@ road towpath {
 }
 
 road parade_street { line = [[216, 65, 310], [216, 65, 374]] width = 13 type = std_street }
-road parade {
+road garden_walk {
   line = [[223, 65, 340], [264, 65, 340]]
   width = 15
   type = parade
@@ -43,14 +44,14 @@ road parade {
 }
 
 road skywalk_street { line = [[208, 65, 28], [208, 65, 92]] width = 13 type = std_street }
-road skywalk {
+road hall_walk {
   line = [[215, 66, 58], [264, 66, 58]]
   width = 5
   type = skywalk
   kit = "kits/skywalk.aekit"
 }
 bridge skywalk_span {
-  carries = skywalk
+  carries = hall_walk
   type = std_bents
   from = 8
   kit = "kits/bents.aekit"
@@ -125,8 +126,12 @@ def verify_owners(cells):
     legs = {at for at, cell in cells.items()
             if cell["kind"] == "write" and cell["owner"]["element"] == "skywalk_span"
             and cell["to"]["block"] == "minecraft:stone_bricks" and at[1] == 60}
-    if not legs or any((x, 60, 116 - z) not in legs or z not in (56, 60) for x, _, z in legs):
-        raise AssertionError(f"Missing paired supports beneath the skywalk: {legs}")
+    # std_bents uses even spacing every 12 stations. The span starts at x=215+8
+    # and ends at 264, so 41 intervals give three bays. Only the two interior
+    # stations (14 and 27) carry legs. The five-wide deck is centered at z=58.
+    expected = {(223 + station, 60, z) for station in (14, 27) for z in (56, 60)}
+    if legs != expected:
+        raise AssertionError(f"Wrong skywalk supports: expected {expected}, found {legs}")
     print("Verified market fixtures and skywalk support owners", flush=True)
 
 
@@ -197,7 +202,7 @@ def check(site, snapshot):
 
 
 def main(runtime, fixture):
-    layout = city.Layout(grid_origin=GRID_ORIGIN, roads=frozenset(WALKS | STREETS),
+    layout = city.Layout(grid_origin=GRID_ORIGIN, roads=frozenset(WALK_ROADS | STREETS),
                          carriers=frozenset({"skywalk_span"}), prepare=prepare, registry=registry,
                          check_plan=verify_owners, check=check)
     city.main(runtime, fixture, route=True, grid=True, layout=layout, capture=capture(), withdraw=False)

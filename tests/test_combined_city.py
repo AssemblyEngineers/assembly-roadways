@@ -1,4 +1,4 @@
-"""Regression checks for the relocated township and the four turns."""
+"""Regression checks for the custom walks, relocated township and four turns."""
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,6 +10,36 @@ import combined_city as combined
 
 
 class CombinedCityTest(unittest.TestCase):
+    def test_walks_and_types_have_distinct_names_in_the_prepared_site(self):
+        with TemporaryDirectory() as folder:
+            site = Path(folder)
+            (site / "data/kits").mkdir(parents=True)
+            combined.prepare(site)
+            declarations = [line.split()[:2] for file in site.glob("*.ae")
+                            for line in file.read_text().splitlines()
+                            if line.startswith(("road ", "road_type ", "bridge "))]
+            names = [name for _, name in declarations]
+            self.assertEqual(len(names), len(set(names)))
+            self.assertEqual({name for kind, name in declarations if kind == "road"},
+                             combined.WALK_ROADS | combined.STREETS)
+            self.assertEqual({name for kind, name in declarations if kind == "road_type"},
+                             {"towpath", "parade", "skywalk"})
+            walks = (site / "walks.ae").read_text()
+            self.assertIn("bridge skywalk_span {\n  carries = hall_walk\n", walks)
+
+    def test_missing_complete_skywalk_bent_fails(self):
+        def write(owner, block):
+            return {"kind": "write", "owner": {"element": owner}, "to": {"block": "minecraft:" + block}}
+
+        cells = {(x, 71, 100): write("streetlights", "lantern") for x in (76, 84, 92, 116, 124, 132)}
+        for x in (237, 250):
+            for z in (56, 60):
+                cells[x, 60, z] = write("skywalk_span", "stone_bricks")
+        combined.verify_owners(cells)
+        del cells[237, 60, 56], cells[237, 60, 60]
+        with self.assertRaisesRegex(AssertionError, "Wrong skywalk supports"):
+            combined.verify_owners(cells)
+
     def test_grid_checks_the_translated_crossings_and_both_ends(self):
         lanes = {}
         for number, center in enumerate(range(14, 115, 20), 1):
