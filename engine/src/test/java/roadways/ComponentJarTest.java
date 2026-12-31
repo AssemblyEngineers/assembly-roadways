@@ -74,6 +74,7 @@ class ComponentJarTest {
               "roadways/RoadDetail$Step.class",
               "roadways/RoadDetail.class",
               "roadways/RoadForms.class",
+              "roadways/RoadPlan$Arm.class",
               "roadways/RoadPlan$Line.class",
               "roadways/RoadPlan$Proposal.class",
               "roadways/RoadPlan.class",
