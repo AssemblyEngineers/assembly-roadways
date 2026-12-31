@@ -385,13 +385,51 @@ class Routes(unittest.TestCase):
         ]
         self.save()
 
+    def test_generated_road_plans_a_bridge_and_tunnel_from_one_route(self):
+        def surface(x, z):
+            if 20 <= x <= 40:
+                return 54, 62
+            return (84 if 56 <= x <= 77 else 64), None
+
+        self.capture["chunks"] = [terrain.chunk(*chunk["chunk"], surface) for chunk in self.capture["chunks"]]
+        self.save()
+        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        self.design.write_text("route valley { through = [[10, 65, 40], [88, 65, 40]] "
+                               "type = std_lane width = 7 choice = favor_shorter }\n")
+        self.accept_route(self.offer())
+        generated = self.design.read_text()
+        self.assertIn("road valley_road {", generated)
+        self.assertIn("follows = valley", generated)
+        self.design.write_text(generated.replace(
+            "follows = valley", "follows = valley bridge_type = std_bents tunnel_type = std_bored"))
+
+        self.settle_route()
+        design = self.design.read_bytes()
+        self.assertIn(b"bridge valley_road_bridge_9", design)
+        self.assertIn(b"tunnel valley_road_tunnel_46", design)
+        first = solved_payload(self.site, "valley", "solved")
+        path = plan(self.ae, self.site, self.inputs)
+        owners = {c["owner"]["element"] for c in planned_cells(path) if c["owner"] is not None}
+        self.assertTrue({"valley_road", "valley_road_bridge_9", "valley_road_tunnel_46"} <= owners, owners)
+        self.stale([])
+        repeated = self.offer()
+        self.assertIn("Last proposed road valley_road", repeated["report"]["summary"])
+        self.accept_route(repeated)
+        self.settle_route()
+        self.stale([])
+        self.assertEqual(design, self.design.read_bytes())
+        self.assertEqual(first, solved_payload(self.site, "valley", "solved"))
+        self.assertEqual(planned_cells(path), planned_cells(plan(self.ae, self.site, self.inputs)))
+
     def test_built_bridge_keeps_the_route_and_requires_live_owned_blocks(self):
         self.narrow_site()
         line = "[[16, 72, 96], [48, 72, 96]]"
-        self.solve("choice = favor_shorter", line=line, road_type="std_lane", width=7)
-        self.design.write_text(self.design.read_text() +
-                               f"road lane {{ follows = valley line = {line} width = 7 "
-                               "type = std_lane bridge_type = std_piers }\n")
+        self.design.write_text(f"route valley {{ through = {line} type = std_lane width = 7 "
+                               "choice = favor_shorter road = lane }\n")
+        self.accept_route(self.offer())
+        self.assertIn("road lane {", self.design.read_text())
+        self.design.write_text(self.design.read_text().replace(
+            "follows = valley", "follows = valley bridge_type = std_piers"))
         self.settle_route()
         first = solved_payload(self.site, "valley", "solved")
         path = self.route_plan()
@@ -431,7 +469,7 @@ class Routes(unittest.TestCase):
                 self.assertEqual(first, solved_payload(self.site, "valley", "solved"))
 
     def settle_route(self):
-        """Accept each complete review, including the road's bridge proposals."""
+        """Accept each complete review, including the road's carrier proposals."""
         for _ in range(5):
             events = run(self.ae, self.site, "solve", "--stale", *self.inputs)
             last = events[-1]

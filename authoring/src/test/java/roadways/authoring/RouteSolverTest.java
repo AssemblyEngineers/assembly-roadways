@@ -313,6 +313,17 @@ class RouteSolverTest {
     assertTrue(result.summary().contains("The straight attempt failed"), result.summary());
     assertTrue(result.summary().contains("min_radius"), result.summary());
     assertTrue(line.radii().stream().allMatch(radius -> radius == 0 || radius >= 6));
+
+    site.members.put("solved", result.data());
+    var diagonal =
+        List.of(new Position(0, 65, 0), new Position(48, 65, 48), new Position(96, 65, 96));
+    site.members.put("through", diagonal);
+    var changed = assertInstanceOf(Solution.class, site.solve());
+    assertEquals(diagonal, PlanWriter.read(changed.data()).lines().getFirst().corners());
+    assertTrue(
+        changed.summary().contains("stretch between points 1 and 3 changed because"),
+        changed.summary());
+    assertTrue(changed.edits().isEmpty());
   }
 
   @Test
