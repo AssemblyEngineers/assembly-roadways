@@ -41,6 +41,28 @@ solve leaves no writes or clears.
 The explicit bridge and tunnel exercise the current structure solvers. The later
 structure gates also check the proposals and the sandbox build and rollback.
 
+## The township grid
+
+Set `AE_RUNTIME` to the pinned runtime and use the same component repository
+as for `cityTest`. Run from the repository root.
+
+```sh
+./gradlew --max-workers=4 fixtureSite
+AE_PLAN_MAX_HEAP=2g ROAD_JAVA_HOST=warm python3 -E -B tests/city_check.py "$AE_RUNTIME" build/fixture --grid
+```
+
+The two fresh sites extend to 192 by 256 blocks. The level survey's twelve
+roads move 128 blocks south onto flat ground. Every third road in each direction
+is a 13-block street. The others are 7-block lanes. Run this case separately
+from `--junctions` and `--route` because the school crossing and plaza overlap
+the grid. Adding `--diamond` also includes the interchange to the east.
+
+The check matches each saved deck owner to the plan and compares both plans
+and all solved files. On the replayed snapshot, it finds all 36 shared centers
+in the two roads' drive columns, follows every center line from end to end and
+checks four blocks of headroom over the connected driving surface. It also
+checks the receipt, ownership, empty repeat and river withdrawal.
+
 ## The four-turn interchange
 
 On a fresh fixture, run the expanded case separately.

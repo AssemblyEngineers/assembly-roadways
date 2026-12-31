@@ -16,7 +16,7 @@ from fixture_java import fixture_runtime
 from gate_diff import AIR, Capture
 from gate_engine import accept_offer, accept_review
 from gate_junctions import check_arms, check_crosswalk, state
-from gate_meetings import check_owner
+from gate_meetings import check_owner, connected
 from gate_roads import ASPHALT, LANES
 from junctions import read_junction
 from proof import terrain
@@ -29,6 +29,8 @@ CARRIERS = {"span", "ridge_bore", "streetlights"}
 PHASES = (ROADS, CARRIERS, {"works"})
 
 
+CENTERS = range(14, 115, 20)
+GRID = {f"township_{axis}_{number}" for axis in ("x", "z") for number in range(1, 7)}
 ROUTE = "east"
 FOLLOWER = "east_road"
 DIAMOND = "interchange_1"
@@ -37,6 +39,19 @@ RAMPS = {f"{DIAMOND}_{leg}_{side}" for leg in ("first", "second") for side in ("
 JUNCTIONS = {"signals": ("plaza_east", "plaza_north"), "circle": ("circle_east", "circle_north"),
              "crossing": ("school",)}
 STREETS = set().union(*JUNCTIONS.values())
+
+
+def add_grid(site):
+    """Place the level survey 128 blocks south of the original site."""
+    roads = []
+    for axis in ("x", "z"):
+        for number, center in enumerate(CENTERS, 1):
+            kind, width = ("std_lane", 7) if number % 3 else ("std_street", 13)
+            ends = [[p, 65, center + 128] if axis == "x" else [center, 65, p + 128]
+                    for p in (11, 123)]
+            roads.append(f"road township_{axis}_{number} {{\n  line = {ends}\n"
+                         f"  type = {kind}\n  width = {width}\n}}\n")
+    (site / "grid.ae").write_text("\n".join(roads))
 
 
 def add_mains(site):
@@ -113,6 +128,9 @@ def solve(ae, site, inputs, fresh, diamond=False, adding=False, junctions=False,
     print("Solved", order, flush=True)
     extra = MAINS | RAMPS | {DIAMOND} if diamond else set()
     initial = set().union(*PHASES)
+    if (Path(site) / "grid.ae").is_file():
+        extra.update(GRID)
+        initial.update(GRID)
     if route:
         extra.update((ROUTE, FOLLOWER))
         initial.add(FOLLOWER)
@@ -194,6 +212,9 @@ def verify_cells(site, path, diamond=False, junctions=False):
             counts[cell["owner"]["element"]] += 1
     print("Writes", counts, flush=True)
     extra = MAINS | RAMPS if diamond else set()
+    if (site / "grid.ae").is_file():
+        extra.update(GRID)
+        verify_grid_owners(site, cells)
     if diamond and (site / "east.ae").is_file():
         extra.add(FOLLOWER)
     if junctions:
@@ -223,6 +244,16 @@ def verify_cells(site, path, diamond=False, junctions=False):
                                      f"saved {before} -> {after}, claim {claims.get(at)}, plan {cell}")
 
 
+def verify_grid_owners(site, cells):
+    """Check the winning road for every saved deck column, including shared strips."""
+    for name in sorted(GRID):
+        for (x, z), (_, y, _, writer) in columns(solved_payload(site, name, "detail")):
+            cell = cells[x, y, z]
+            if (y != 65 or writer not in GRID or cell["kind"] != "write"
+                    or cell["owner"]["element"] != writer or cell.get("co_owners")):
+                raise AssertionError(f"Wrong deck at {x, y, z} for {name}: {writer}, {cell}")
+
+
 def verify_crossing(snapshot):
     """Check every lane through the crossing and one row beyond each mouth."""
     # Both streets are 13 blocks wide, with seven drive columns down the middle.
@@ -245,8 +276,10 @@ def verify_crossing(snapshot):
                     raise AssertionError(f"Blocked crossing at {x, y, z}: {state}")
 
 
-def verify_diamond_lanes(site, built):
-    for name in sorted(MAINS | RAMPS):
+def verify_lanes(site, built, names):
+    """Read each road's drive columns and check the built surface and headroom."""
+    lanes = {}
+    for name in sorted(names):
         detail = solved_payload(site, name, "detail")
         drive = {(x, y, z) for (x, z), (_, y, use, _) in columns(detail) if use == 0}
         if not drive:
@@ -259,7 +292,34 @@ def verify_diamond_lanes(site, built):
             for y in range(66, 70):
                 if built.at((x, y, z)) != AIR:
                     raise AssertionError(f"Blocked {name} lane at {x, y, z}")
+        lanes[name] = {(x, z) for x, _, z in drive}
+    return lanes
+
+
+def verify_diamond_lanes(site, built):
+    verify_lanes(site, built, MAINS | RAMPS)
     print("Verified all four diamond ramps and both mains", flush=True)
+
+
+def verify_grid(site, built):
+    """Require both roads at every crossing and a continuous center line on each road."""
+    lanes = verify_lanes(site, built, GRID)
+    crossings = set()
+    for i, x in enumerate(CENTERS, 1):
+        for j, z in enumerate(CENTERS, 1):
+            east = lanes[f"township_x_{j}"]
+            south = lanes[f"township_z_{i}"]
+            if (x, z + 128) not in east & south:
+                raise AssertionError(f"Missing crossing at {x, 65, z + 128}")
+            crossings.add((x, z + 128))
+    if len(crossings) != 36:
+        raise AssertionError(f"Expected 36 crossings, found {len(crossings)}")
+    for number, center in enumerate(CENTERS, 1):
+        for p in range(11, 124):
+            if ((p, center + 128) not in lanes[f"township_x_{number}"]
+                    or (center, p + 128) not in lanes[f"township_z_{number}"]):
+                raise AssertionError(f"Broken grid center line at station {p} on street {number}")
+    print(f"Verified {len(crossings)} crossings", connected(set().union(*lanes.values()), 1), flush=True)
 
 
 def verify_route_lane(snapshot):
@@ -276,6 +336,8 @@ def verify_built(site, built, diamond=False, junctions=False):
     data = json.loads((site / ".ae/snapshots" / (built + ".json")).read_bytes())
     snapshot = Capture.read(built, data, data["box"])
     verify_crossing(snapshot)
+    if (Path(site) / "grid.ae").is_file():
+        verify_grid(site, snapshot)
     if diamond:
         verify_diamond_lanes(site, snapshot)
         if (site / "east.ae").is_file():
@@ -316,12 +378,17 @@ def verify_built(site, built, diamond=False, junctions=False):
             raise AssertionError(f"Missing fill at {158, 66, z}")
 
 
-def start(runtime, fixture, site, capture, diamond=False, junctions=False, route=False):
+def start(runtime, fixture, site, capture, diamond=False, junctions=False, route=False, grid=False):
     shutil.copytree(fixture, site)
     for name in ("first.ae", "second.ae"):
         (site / name).unlink()
     optional = shutil.ignore_patterns("*.md", "junctions.ae", "east.ae")
     shutil.copytree(DESIGN, site, dirs_exist_ok=True, ignore=optional)
+    if grid:
+        add_grid(site)
+        if not diamond:
+            bounds = site / "site.ae"
+            bounds.write_text(bounds.read_text().replace("[191, 95, 127]", "[191, 95, 255]"))
     registry_id, snapshot = save_capture(site, terrain.registry(), capture)
     inputs = ("--registry", registry_id, "--snapshot", snapshot)
     if diamond:
@@ -437,17 +504,19 @@ def withdraw_junctions(runtime, site, inputs, built):
     print("Restored the plain streets and junction ground", flush=True)
 
 
-def main(runtime, fixture, diamond=False, junctions=False, route=False):
+def main(runtime, fixture, diamond=False, junctions=False, route=False, grid=False):
     begin = monotonic()
     junctions = junctions or route
     diamond = diamond or junctions
-    capture = terrain.capture("city", None if diamond else (192, 128))
+    if grid and junctions:
+        raise ValueError("The township overlaps the school crossing and plaza. Run --grid separately.")
+    capture = terrain.capture("city", None if diamond else (192, 256 if grid else 128))
     with tempfile.TemporaryDirectory(prefix="roadways-city-") as folder:
         root = Path(folder).resolve()
         first, second = root / "first", root / "second"
-        inputs, path = start(runtime, fixture, first, capture, diamond, junctions, route)
-        _, other = start(runtime, fixture, second, capture, diamond, junctions, route)
-        if diamond and (path.name != other.name or planned_cells(path) != planned_cells(other)):
+        inputs, path = start(runtime, fixture, first, capture, diamond, junctions, route, grid)
+        _, other = start(runtime, fixture, second, capture, diamond, junctions, route, grid)
+        if (diamond or grid) and (path.name != other.name or planned_cells(path) != planned_cells(other)):
             raise AssertionError("Different fresh plans")
         a, b = files(first), files(second)
         changed = sorted(name for name in a.keys() | b.keys() if a.get(name) != b.get(name))
@@ -466,8 +535,11 @@ if __name__ == "__main__":
     parser.add_argument("runtime", type=Path)
     parser.add_argument("fixture", type=Path)
     parser.add_argument("--diamond", action="store_true", help="include the four-turn interchange")
+    parser.add_argument("--grid", action="store_true", help="include the 36 township crossings")
     parser.add_argument("--junctions", action="store_true", help="include the diamond and three junctions")
     parser.add_argument("--route", action="store_true", help="include the diamond, junctions and eastern route")
     args = parser.parse_args()
+    if args.grid and (args.route or args.junctions):
+        parser.error("Run --grid separately from --junctions and --route because their streets overlap.")
     with fixture_runtime(args.runtime.resolve()) as private:
-        main(private, args.fixture.resolve(), args.diamond, args.junctions, args.route)
+        main(private, args.fixture.resolve(), args.diamond, args.junctions, args.route, args.grid)

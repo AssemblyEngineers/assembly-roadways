@@ -9,6 +9,40 @@ import city_check as city
 
 
 class CityCheckTest(unittest.TestCase):
+    def test_grid_requires_all_twelve_roads_in_the_shared_review(self):
+        order = sorted(city.GRID) + [name for phase in city.PHASES for name in sorted(phase)]
+        with TemporaryDirectory() as folder, patch("city_check.solve_stale") as stale, \
+                patch("city_check.accept_review") as accept:
+            site = Path(folder)
+            city.add_grid(site)
+            stale.return_value = dict.fromkeys(order[1:])
+            with self.assertRaisesRegex(AssertionError, "Wrong solve order"):
+                city.solve("ae", site, (), fresh=True)
+            accept.assert_not_called()
+            stale.return_value = dict.fromkeys(order)
+            city.solve("ae", site, (), fresh=True)
+            accept.assert_called_once_with(site, stale.return_value)
+
+    def test_grid_rejects_a_missing_shared_center_or_broken_approach(self):
+        lanes = {}
+        for number, center in enumerate(city.CENTERS, 1):
+            lanes[f"township_x_{number}"] = {(p, center + 128) for p in range(11, 124)}
+            lanes[f"township_z_{number}"] = {(center, p + 128) for p in range(11, 124)}
+        with patch("city_check.verify_lanes", return_value=lanes):
+            for at, reason in [((114, 242), "Missing crossing"), ((123, 242), "Broken grid center line")]:
+                lanes["township_x_6"].remove(at)
+                with self.assertRaisesRegex(AssertionError, reason):
+                    city.verify_grid("site", None)
+                lanes["township_x_6"].add(at)
+
+    def test_grid_rejects_a_wrong_deck_owner(self):
+        at = (14, 65, 142)
+        cell = {"kind": "write", "owner": {"element": "township_z_1"}}
+        with patch("city_check.solved_payload"), patch("city_check.columns") as columns:
+            columns.return_value = [((14, 142), ("township_x_1", 65, 0, "township_x_1"))]
+            with self.assertRaisesRegex(AssertionError, "Wrong deck"):
+                city.verify_grid_owners("site", {at: cell})
+
     def test_junctions_require_each_road_before_its_junction(self):
         order = sorted(city.MAINS | city.STREETS) + [name for phase in city.PHASES for name in sorted(phase)]
         order += list(city.JUNCTIONS)
