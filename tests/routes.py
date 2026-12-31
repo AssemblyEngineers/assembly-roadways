@@ -99,7 +99,7 @@ class Routes(unittest.TestCase):
         self.assertIn("first road is selected", ground["summary"])
         first = self.solution.read_bytes()
         payload = solved_payload(self.site, "valley", "solved")
-        self.assertTrue(payload.startswith(b"AERP\x01"))
+        self.assertTrue(payload.startswith(b"AERP\x02"))
         self.assertEqual(payload.count(b"\x04main"), 2)
         self.assertIn("Proposes road valley_road", ground["summary"])
         repeat = self.solve("choice = follow_ground")

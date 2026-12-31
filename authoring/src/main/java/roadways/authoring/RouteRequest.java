@@ -24,6 +24,7 @@ final class RouteRequest {
   static final Name WIDTH = new Name("width");
   private static final Name AVOID = new Name("avoid");
   private static final Name BOX = new Name("box");
+  static final int MAX_POINTS = 64;
   static final int MAX_STATIONS = 8192;
   static final int MAX_COLUMNS = 262144;
 
@@ -102,7 +103,7 @@ final class RouteRequest {
   }
 
   private int checkPoints() {
-    if (points.size() < 2 || points.size() > 64) {
+    if (points.size() < 2 || points.size() > MAX_POINTS) {
       throw new Failure(
           new Stop(
               "Give 2 to 64 points in through.", bounds, new StopSubject(route.name(), THROUGH)));

@@ -582,23 +582,28 @@ class RoadHostTest {
   }
 
   static void draw(RoadWindow window, boolean keyboard, String type) throws Exception {
-    drawLine(window, keyboard);
-    window.await(() -> picker(window) != null, "type pictures");
-    chooseType(window, keyboard, type);
+    drawPath(window, keyboard, "road", type);
   }
 
   static void drawLine(RoadWindow window, boolean keyboard) throws Exception {
+    drawPath(window, keyboard, "road", null);
+  }
+
+  /// Both tools use the same sequence gestures and the host's road type tiles.
+  static void drawPath(RoadWindow window, boolean keyboard, String tool, String type)
+      throws Exception {
     if (!keyboard) {
-      window.choose("Top", "scene.mode-plan");
+      if (tool.equals("route")) window.clickControl("Top");
+      else window.choose("Top", "scene.mode-plan");
       SwingUtilities.invokeAndWait(() -> window.view.view3dPane().sliceView().setLayerY(-61));
     }
-    if (keyboard) window.choose("Road", action("road"));
-    else window.press("road");
+    if (keyboard) window.choose(tool, action(tool));
+    else window.press(tool);
     window.await(
         () ->
             window.view.toolsForTest().session().tool() != null
                 && !window.view.toolsForTest().session().busy(),
-        "Road tool");
+        tool + " tool");
     for (int x : new int[] {2, 13}) {
       if (keyboard) {
         window.choose("Enter drawing coordinates", "tools.draw");
@@ -633,12 +638,11 @@ class RoadHostTest {
     if (keyboard) window.choose("Finish drawing", "tools.commit");
     else window.click(window.button("drawingFinish"));
     window.await(() -> window.view.toolsForTest().session().tool() == null, "finished drawing");
-    window.await(() -> window.view.unavailableReason(action("solve")) == null, "selected road");
-    window.choose("Inspector", "view.inspector");
-  }
-
-  private static void chooseType(RoadWindow window, boolean keyboard, String type)
-      throws Exception {
+    window.await(() -> window.view.unavailableReason(action("solve")) == null, "selected " + tool);
+    if (!keyboard && tool.equals("route")) window.clickControl("view.inspector");
+    else window.choose("Inspector", "view.inspector");
+    if (type == null) return;
+    window.await(() -> picker(window) != null, "type pictures");
     var tile =
         edt(() -> {
           var picker = picker(window);
@@ -691,6 +695,9 @@ class RoadHostTest {
                 && Files.exists(window.site.resolve("data/solved/road_1.formation"))
                 && Files.exists(window.site.resolve("data/solved/road_1.solved")),
         "accepted detail and companions");
+    // The files can appear before acceptance finishes. Wait for the decision before the caller
+    // closes the window and reads the accepted detail.
+    window.await(() -> !window.view.proposals().isOpen(), "the accepted review to close", 30);
     assertTrue(Files.exists(window.site.resolve("data/solved/road_1.formation")));
     assertTrue(Files.exists(window.site.resolve("data/solved/road_1.solved")));
   }

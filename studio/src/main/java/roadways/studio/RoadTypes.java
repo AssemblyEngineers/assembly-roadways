@@ -388,7 +388,8 @@ final class RoadTypes implements Contributions.ElementPictures {
   public boolean pictures(String kind, String member) {
     // Interchange references share an untyped host picker. Only the creation question can filter
     // them.
-    return (kind.equals("road") || kind.equals("junction")) && member.equals("type");
+    return (kind.equals("road") || kind.equals("junction") || kind.equals("route"))
+        && member.equals("type");
   }
 
   @Override

@@ -30,7 +30,7 @@ route orchard {
 | `start_road`, `end_road` | Optional direct references to active roads at the first and last points respectively. |
 | `choice` | Optional choice of `follow_ground` or `favor_shorter`. Leave it out for the first search. |
 | `road` | Optional unused local name for the first road proposal. Defaults to the route name followed by `_road`. |
-| `solved` | Implicit AERP 1 plan. The Engine supplies the file. |
+| `solved` | Implicit AERP 2 plan. The Engine supplies the file. |
 
 Name a road at an end to join it or pass over or under it. The point must
 share a deck column in plan with that road. Check the actual heights and
@@ -133,6 +133,64 @@ change or remove `choice` and solve again. Never substitute the other line
 silently.
 If neither works, identify the first unreachable point and the limiting
 condition. A bounded search can fail even where a different line would fit.
+
+## Drawing a route in Studio
+
+Open a design file and choose Route in the Roadways toolbar or command
+palette. Click points in travel order or use Enter drawing coordinates and
+type x, y and z in blocks. Finish the drawing with 2 to 64 distinct columns.
+A new route starts with the same road type and width as a new road. Choose a
+road type and set the width in the Inspector. For a list limited to road
+types, save the design and choose Type in Roadways. Select a type, choose
+Use type and review the change. Studio's general element tiles also list
+other kinds.
+
+With the route selected, choose Avoid box. Draw opposite corners and check
+the bottom and top before finishing. Repeat to add another box. Use Route
+again to redraw the required points, including any new points in order.
+This changes only `through`. The chosen type, width, preference, endpoint
+roads and boxes stay in the design.
+
+Cancel drawing discards the open draft. Solve starts a separate search.
+The Inspector shows completed work while it runs. Cancel search requests a
+stop without accepting a result. If the search finishes before cancellation,
+use Reject changes to keep the saved line.
+
+## Studio Inspector
+
+Select one route and use Solve. The Inspector shows the written preference,
+required points, exclusions and named endpoint roads. The saved line lists
+its corners and radii in travel order. An exact point can hold a corner in
+place. A rounded control corner at the same coordinates does not hold it.
+
+A stopped search shows its comparison separately from the saved line, even
+when it has no blocked cells. Change Preferred line and solve again to
+request a different fit. A rejection keeps the accepted line. After an edit,
+the previous line stays visible while Studio marks it stale.
+
+The Inspector displays the accepted solve report while its complete saved
+file matches the current result. The report supplies the figures and
+alternatives. After reopening the site or solving elsewhere, solve again
+to review those figures. Accepting a first road proposal requires a Studio
+host that supports guarded reviews.
+
+## Reviewing the walk
+
+In Review, read the length, tunnel and bridge estimates, steepest grade and
+comparison supplied by the solver. Use Before and Proposed to switch sides.
+The map follows the measured stations around each bend. The through shape
+still describes the current design. The labels on the earlier walk number the
+points held by that solve.
+
+Choose Route profile in the palette or open the Profile tab. Distances count
+horizontal blocks from the start. Heights are block coordinates for the deck,
+original bearing and water. Missing ground or water leaves a gap. The chart
+and map switch together. Leaving review closes the comparison. Reject changes
+to keep the earlier saved line.
+
+An older plan may have only written corners and radii. Its Before side has
+no measured walk. Solve again to obtain one. The previous proposal history
+still applies.
 
 ## Ground and exclusions
 
@@ -351,10 +409,10 @@ companion files. On a repeat solve, a changed cell can require an incoming
 references. These checks use written designs without waiting for downstream
 solutions.
 
-Write [AERP 1](formats.md#road-plans-aerp-1) at solver revision 2
+Write [AERP 2](formats.md#route-trace-aerp-2) at solver revision 3
 with the route's design digest,
 settings, type and distinct named road inputs in name order. Save only
-the selected corners, radii, width and type under `main`. Validate the
+the selected corners, radii, width and type under `main`. Record that walk, its observations and held stations for review. Validate the
 previous plan before retaining its proposal history. The checked route
 lowerer supplies no cells. A shared ground read adds a store fingerprint to
 the Engine's review, with no files to replace.

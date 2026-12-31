@@ -39,6 +39,8 @@ class RoadDiscoveryTest {
       var actions =
           List.of(
                   "road",
+                  "route",
+                  "avoid-box",
                   "junction",
                   "interchange",
                   "street-grid",

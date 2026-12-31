@@ -84,7 +84,8 @@ record RouteComparison(Option straight, Option ground, Option shorter) {
                 second, description(second, first, false) + ". It is ", RouteWeights.SHORTER);
     if (selected == null) {
       return summary
-          + "\nSet choice = follow_ground for the first road or choice = favor_shorter for the second, then solve again.";
+          + "\nChoose Follow the ground for the first road or Favor a shorter road for the second."
+          + " In the design, set choice = follow_ground or choice = favor_shorter, respectively, then solve again.";
     }
     return summary
         + (choice == 0 ? "\nThe first road is selected." : "\nThe second road is selected.");
@@ -143,7 +144,9 @@ record RouteComparison(Option straight, Option ground, Option shorter) {
         + line.gradeText()
         + ". Its cost is "
         + line.cost(weights).decimal(2)
-        + (weights == RouteWeights.GROUND ? " with follow_ground. " : " with favor_shorter. ")
+        + (weights == RouteWeights.GROUND
+            ? " when following the ground. "
+            : " when favoring a shorter road. ")
         + baseline(weights)
         + "\nline = "
         + RoadLine.cornerText(line.deck().corners())

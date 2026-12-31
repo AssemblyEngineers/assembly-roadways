@@ -20,6 +20,7 @@ public final class Library implements Authoring {
     registry.solver(
         new SolverDeclaration(interchange, List.of(interchange), new InterchangeSolver()));
     registry.tool(RoadTool.declaration());
+    registry.tool(RouteTool.declaration());
     registry.survey(StreetGrid.declaration());
   }
 }

@@ -26,6 +26,31 @@ class RoadPlanTest {
     return ByteBuffer.wrap(HexFormat.of().parseHex(text.replaceAll("\\s", "")));
   }
 
+  private static ByteBuffer trace() throws IOException {
+    var text = Files.readString(Path.of("../docs/fixtures/v2/route/trace.plan.hex"));
+    return ByteBuffer.wrap(HexFormat.of().parseHex(text.replaceAll("\\s", "")));
+  }
+
+  @Test
+  void validatesTheRouteWalkAndExactHeldPoints() throws Exception {
+    var points = List.of(new Position(0, 65, 0), new Position(1, 65, 0), new Position(2, 65, 0));
+    var lowerer = Route.declaration().lowerer();
+    assertEquals(List.of(), lowerer.lower(route(trace(), points)));
+    assertThrows(
+        LoweringRefusal.class,
+        () -> lowerer.lower(route(trace(), List.of(points.getFirst(), points.getLast()))));
+
+    reject(trace().putInt(245, 8193));
+    reject(trace().putInt(249, -1));
+    reject(trace().putInt(269, 9));
+    reject(trace().putInt(277, 67));
+    reject(trace().putInt(281, 2048));
+    reject(trace().putInt(285, 64));
+    reject(trace().putInt(309, 65));
+    reject(trace().putInt(317, 0));
+    reject(trace().putInt(321, 1));
+  }
+
   @Test
   void readsTheSingleLineAndTheInterchangeHistory() throws Exception {
     var route = RoadPlan.read(fixture("route"));
@@ -143,6 +168,10 @@ class RoadPlanTest {
   }
 
   static Element route(ByteBuffer bytes) {
+    return route(bytes, List.of(new Position(-64, 64, -80), new Position(72, 70, 0)));
+  }
+
+  private static Element route(ByteBuffer bytes, List<Position> points) {
     return (Element)
         Proxy.newProxyInstance(
             Element.class.getClassLoader(),
@@ -157,7 +186,7 @@ class RoadPlanTest {
                   case "element" -> new Name("std_lane");
                   case "setting" -> setting((Name) args[0]);
                   case "integer" -> 7L;
-                  case "positions" -> List.of(new Position(-64, 64, -80), new Position(72, 70, 0));
+                  case "positions" -> points;
                   default -> throw new AssertionError(method);
                 });
   }

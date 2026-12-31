@@ -24,6 +24,29 @@ class PlanWriterTest {
   }
 
   @Test
+  void writesTheSelectedWalkInThePublishedOrder() throws Exception {
+    var hex = Files.readString(Path.of("../docs/fixtures/v2/route/trace.plan.hex"));
+    var bytes = ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s", "")));
+    var plan = PlanWriter.read(bytes);
+    var line = plan.lines().getFirst();
+    var known = new RouteSurface.Column(64, RouteSurface.NONE);
+    var absent = new RouteSurface.Column(RouteSurface.NONE, RouteSurface.NONE);
+    var trace = new RouteTrace(line.corners(), List.of(known, absent, known), List.of(0, 1, 2));
+    var input = new PlanWriter.Input(plan.type(), ByteBuffer.wrap(plan.typeDigest()));
+    var written =
+        new PlanWriter.Plan(
+            plan.owner(),
+            ByteBuffer.wrap(plan.design()),
+            new RoadSettings(0, 6, 8, 4),
+            null,
+            input,
+            List.of(),
+            plan.lines(),
+            plan.proposals());
+    assertEquals(bytes, PlanWriter.write(written, trace));
+  }
+
+  @Test
   void bothOwnersRoundTrip() throws Exception {
     for (String kind : List.of("route-editable", "interchange")) {
       var bytes = fixture(kind);

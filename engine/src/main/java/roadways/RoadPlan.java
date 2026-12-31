@@ -139,6 +139,7 @@ public final class RoadPlan {
   private final List<byte[]> digests = new ArrayList<byte[]>();
   private final List<Line> lines = new ArrayList<Line>();
   private final List<Proposal> proposals = new ArrayList<Proposal>();
+  private @Nullable List<Position> held;
 
   private final List<Arm> arms = new ArrayList<Arm>();
 
@@ -174,14 +175,12 @@ public final class RoadPlan {
     typeDigest = wire.digest();
   }
 
-  /// Routes use the original layout for both revisions. Only interchanges carry arm history.
+  /// Only interchanges carry arm history. Version 2 routes instead carry a measured walk.
   private void checkRevision(RoadWire wire) throws LoweringRefusal {
-    if (version == 0 || route && version != 1) {
-      throw wire.invalid("version");
-    }
-    if (revision != version && !(route && revision == 2)) {
-      throw wire.invalid("solver revision");
-    }
+    if (!route && version != 0 && revision == version) return;
+    if (route && version == 1 && (revision == 1 || revision == 2)) return;
+    if (route && version == 2 && revision == 3) return;
+    throw wire.invalid("solver revision");
   }
 
   /// Check the full payload including the checksum, ordering, counts and geometry limits.
@@ -191,7 +190,9 @@ public final class RoadPlan {
     plan.readInputs(wire);
     plan.readLines(wire);
     plan.readProposals(wire);
-    if (plan.version == 2) {
+    if (plan.revision == 3) {
+      plan.held = RouteTrace.read(wire, plan.lines.get(0));
+    } else if (plan.version == 2) {
       plan.readArms(wire);
     }
     wire.finish();
@@ -202,7 +203,7 @@ public final class RoadPlan {
   /// envelope, including foreign settings, terrain and ownership observations.
   public void requireCurrent(Element source) throws LoweringRefusal {
     Name roadType = new Name(route ? "type" : "ramp");
-    if (route && revision != 2
+    if (route && revision == 1
         || !owner.equals(source.name())
         || !RoadDetail.same(design, source.digest())
         || !type.equals(source.element(roadType))
@@ -214,7 +215,7 @@ public final class RoadPlan {
     }
     if (route) {
       Route.checkInputs(source, this);
-      Route.checkLine(source, lines.get(0));
+      Route.checkLine(source, lines.get(0), held);
     } else {
       checkInterchange(source);
     }

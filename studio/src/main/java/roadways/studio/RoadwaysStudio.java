@@ -1,10 +1,13 @@
 package roadways.studio;
 
+import java.awt.BorderLayout;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
+import javax.swing.JPanel;
 import org.assemblyengine.studio.api.Contributions;
 import org.assemblyengine.studio.api.Controls;
 import org.assemblyengine.studio.api.Registration;
@@ -36,6 +39,8 @@ public final class RoadwaysStudio implements StudioModule {
   private Controls.@Nullable ReferenceList junctionRoads;
   private long revision;
   private boolean loading;
+  private @Nullable RouteInspector routeInspector;
+  private @Nullable RouteSelection route;
   private boolean reading;
   private boolean readFailed;
 
@@ -48,11 +53,14 @@ public final class RoadwaysStudio implements StudioModule {
       grid = new GridSurvey(context, () -> types, this::busyReason);
       registrations.push(grid);
       inspector = new RoadInspector(context, solves, this::detachRamp);
+      routeInspector = new RouteInspector(context, solves);
       registrations.push(
           context.inspector(
-              new Contributions.InspectorSection("road-facts", "Roadways", () -> inspector)));
+              new Contributions.InspectorSection("road-facts", "Roadways", this::facts)));
       registrations.push(context.tokens().listen(inspector::refresh));
+      registrations.push(context.tokens().listen(routeInspector()::refresh));
       registrations.push(context.checkpointStore("data/stores/roadways"));
+      registerTools();
       registerActions();
       registrations.push(context.selection().listen(this::selectionChanged));
       registrations.push(context.siteFiles().listenDesignChanges(this::designChanged));
@@ -76,7 +84,20 @@ public final class RoadwaysStudio implements StudioModule {
     return Objects.requireNonNull(solves);
   }
 
-  private void registerActions() {
+  private RouteInspector routeInspector() {
+    return Objects.requireNonNull(routeInspector);
+  }
+
+  /// Share the Roadways title across the mutually exclusive selections.
+  private JPanel facts() {
+    var panel = new JPanel(new BorderLayout());
+    panel.setOpaque(false);
+    panel.add(inspector(), BorderLayout.NORTH);
+    panel.add(routeInspector(), BorderLayout.SOUTH);
+    return panel;
+  }
+
+  private void registerTools() {
     var tool =
         context()
             .tool(
@@ -91,6 +112,31 @@ public final class RoadwaysStudio implements StudioModule {
                     true));
     registrations.push(tool);
     registrations.push(tool.listenFinished(this::finished));
+    registrations.push(
+        context()
+            .tool(
+                new Viewport.Tool(
+                    "route",
+                    "Route",
+                    "Place or type the points the road must pass through. Choose the road type and width in the Inspector, then solve.",
+                    "go-to",
+                    "route",
+                    "route",
+                    this::busyReason,
+                    true)));
+    registrations.push(
+        context()
+            .shapeTool(
+                new Contributions.ShapeTool(
+                    "avoid-box",
+                    "Avoid box",
+                    "Draw a box that the selected route must keep clear of.",
+                    "area",
+                    Set.of("route"),
+                    "avoid")));
+  }
+
+  private void registerActions() {
     action(
         "junction",
         "Junction",
@@ -130,10 +176,20 @@ public final class RoadwaysStudio implements StudioModule {
     action(
         "solve",
         "Solve",
-        "Solve the selected road, junction or interchange and review the proposed work.",
+        "Solve the selected road, junction, interchange or route and review the proposed work.",
         "solve",
         this::targetReason,
-        () -> solves().start(Objects.requireNonNull(target())));
+        () -> solves().start(Objects.requireNonNull(target()), context()));
+    action(
+        "route-profile",
+        "Route profile",
+        "Show the measured deck, ground and required points on the current side of the route review.",
+        "elevation",
+        () ->
+            solves().profileAvailable()
+                ? Optional.empty()
+                : Optional.of("Open a route review with a measured line first."),
+        context()::showProfile);
     action(
         "solve-stale",
         "Solve stale",
@@ -153,6 +209,8 @@ public final class RoadwaysStudio implements StudioModule {
                     "Roadways",
                     List.of(
                         "road",
+                        "route",
+                        "avoid-box",
                         "junction",
                         "interchange",
                         "street-grid",
@@ -210,13 +268,15 @@ public final class RoadwaysStudio implements StudioModule {
 
   private @Nullable SolveTarget target() {
     if (road != null) return road;
+    if (route != null) return route;
     return junction == null ? interchange : junction;
   }
 
   private Optional<String> targetReason() {
     if (reading) return Optional.of("Wait for the selected element to load.");
     if (readFailed) return Optional.of("Check the selected element and its design files.");
-    if (target() == null) return Optional.of("Select one road, junction or interchange first.");
+    if (target() == null)
+      return Optional.of("Select one road, route, junction or interchange first.");
     return busyReason();
   }
 
@@ -233,7 +293,8 @@ public final class RoadwaysStudio implements StudioModule {
   }
 
   private Optional<String> takeOutReason() {
-    if (interchange != null) return Optional.of("Select a road or junction to take out.");
+    if (interchange != null || route != null)
+      return Optional.of("Select a road or junction to take out.");
     return editableReason()
         .or(() -> RoadEdits.takeOutReason(editableSource(Objects.requireNonNull(target()))));
   }
@@ -366,7 +427,7 @@ public final class RoadwaysStudio implements StudioModule {
 
   private void openType() {
     if (junction == null) {
-      inspector().openType(types);
+      selectedInspector().openType((TypeTarget) Objects.requireNonNull(target()), types);
       return;
     }
     closeQuestion();
@@ -407,15 +468,20 @@ public final class RoadwaysStudio implements StudioModule {
 
   private Optional<String> typeReason() {
     if (junction != null) return editableReason();
-    return roadReason()
+    if (route == null && road == null) return roadReason();
+    return targetReason()
         .or(() ->
-            road == null || road.type() == null
+            !(target() instanceof TypeTarget selected) || selected.type() == null
                 ? Optional.of("Choose a road type in the Inspector first.")
                 : Optional.empty())
         .or(() ->
-            inspector().availableForEditing()
+            selectedInspector().availableForEditing()
                 ? Optional.empty()
-                : Optional.of("Open the Inspector for the selected road first."));
+                : Optional.of("Open the Inspector for the selected road or route first."));
+  }
+
+  private InspectorRows selectedInspector() {
+    return route == null ? inspector() : routeInspector();
   }
 
   private Optional<String> kitReason() {
@@ -514,9 +580,12 @@ public final class RoadwaysStudio implements StudioModule {
       junction = null;
       interchange = null;
       road = null;
+      route = null;
+      routeInspector().showRoute(null, types);
       inspector().showRoad(null, types);
     } else {
       inspector().loadingTypes();
+      routeInspector().loadingTypes();
     }
     publish();
     if (element == null || !reading || loading) return;
@@ -540,6 +609,8 @@ public final class RoadwaysStudio implements StudioModule {
   private void selected(@Nullable SolveTarget selected) {
     reading = false;
     road = selected instanceof RoadSelection current ? current : null;
+    route = selected instanceof RouteSelection current ? current : null;
+    routeInspector().showRoute(route, types);
     junction = selected instanceof JunctionSelection current ? current : null;
     interchange = selected instanceof InterchangeSelection current ? current : null;
     solves().observed(selected);
@@ -566,6 +637,8 @@ public final class RoadwaysStudio implements StudioModule {
     interchange = null;
     reading = false;
     road = null;
+    route = null;
+    routeInspector().showRoute(null, types);
     inspector().showRoad(null, types);
     publish();
   }
@@ -583,6 +656,7 @@ public final class RoadwaysStudio implements StudioModule {
     context().publishSolveStatus(status);
     context().refreshActionAvailability();
     inspector().refresh();
+    routeInspector().refreshSearch();
   }
 
   @Override
@@ -600,6 +674,7 @@ public final class RoadwaysStudio implements StudioModule {
     context = null;
     junction = null;
     interchange = null;
+    route = null;
     road = null;
     types = new RoadTypes();
   }

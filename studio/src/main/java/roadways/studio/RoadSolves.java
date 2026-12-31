@@ -9,13 +9,21 @@ import org.assemblyengine.studio.api.Background;
 import org.assemblyengine.studio.api.Contributions.SolveStanding;
 import org.assemblyengine.studio.api.Jobs;
 import org.assemblyengine.studio.api.Registration;
+import org.assemblyengine.studio.api.StudioContext;
 import org.assemblyengine.studio.api.Workspace.SolveState;
 import org.jspecify.annotations.Nullable;
 
 /// One Roadways solve at a time. The host owns the preview and review. Keep its data handle alive
 /// through the decision. Studio reports whether each retained stop still applies.
 final class RoadSolves implements Registration {
-  private record Summary(String fingerprint, String text) {}
+  /// A design can replace a road with a route of the same name or vice versa.
+  private record Key(String solver, String name) {
+    static Key of(SolveTarget selected) {
+      return new Key(selected.kind(), selected.name());
+    }
+  }
+
+  private record Summary(String fingerprint, @Nullable String source, String text) {}
 
   /// A missing member state means Studio has yet to report it. Only an explicit ABSENT observation
   /// establishes that an incoming file is new.
@@ -29,18 +37,21 @@ final class RoadSolves implements Registration {
     }
   }
 
+  private record Stopped(@Nullable String source, Jobs.@Nullable Report report) {}
+
   private record Failure(String message, SavedVersion previous) {}
 
   private final Jobs jobs;
   private final Background background;
-  private final Map<String, Summary> reports = new LinkedHashMap<>();
+  private final Map<Key, Summary> reports = new LinkedHashMap<>();
   private Registration reading = () -> {};
   private final Runnable changed;
-  private final Map<Jobs.OwnedJob, String> pending = new LinkedHashMap<>();
-  private final Map<String, List<Jobs.Stop>> stops = new LinkedHashMap<>();
+  private final Map<Jobs.OwnedJob, Key> pending = new LinkedHashMap<>();
+  private final Map<Key, Stopped> stops = new LinkedHashMap<>();
+  private final Map<Key, Failure> failures = new LinkedHashMap<>();
   private Jobs.@Nullable OwnedJob active;
-  private @Nullable String target;
-  private final Map<String, Failure> failures = new LinkedHashMap<>();
+  private @Nullable RouteReview review;
+  private @Nullable String source;
   private @Nullable SavedVersion previous;
   private @Nullable InterchangeReview interchangeReview;
 
@@ -54,16 +65,25 @@ final class RoadSolves implements Registration {
     return !pending.isEmpty();
   }
 
-  void start(SolveTarget road) {
+  void start(SolveTarget selected) {
+    start(selected, null);
+  }
+
+  void start(SolveTarget selected, @Nullable StudioContext context) {
     if (busy()) return;
-    String name = road.name();
-    var job = jobs.start(Jobs.Request.forElement(road.kind(), name, true));
-    target = name;
+    var key = Key.of(selected);
+    var job = jobs.start(Jobs.Request.forElement(key.solver(), key.name(), true));
     active = job;
-    previous = SavedVersion.of(road);
+    if (context != null && selected instanceof RouteSelection route) {
+      review = new RouteReview(context, route);
+    }
+    source = selected instanceof RouteSelection route ? route.source() : null;
     interchangeReview =
-        road instanceof InterchangeSelection selected ? new InterchangeReview(selected) : null;
-    pending.put(job, name);
+        selected instanceof InterchangeSelection interchange
+            ? new InterchangeReview(interchange)
+            : null;
+    previous = SavedVersion.of(selected);
+    pending.put(job, key);
     job.follow(update -> updated(job, update));
     updated(job, job.current());
   }
@@ -76,35 +96,55 @@ final class RoadSolves implements Registration {
     }
   }
 
-  /// The result belongs to the original target even if the builder selected another road.
+  boolean profileAvailable() {
+    return review != null && review.available();
+  }
+
+  /// A cancel button belongs to this handle only. A late click cannot cancel a later search.
+  Jobs.@Nullable OwnedJob search(RouteSelection route) {
+    return running(Key.of(route)) ? active : null;
+  }
+
+  /// The result belongs to the original target even if the builder selected another element.
   private void finish(Jobs.OwnedJob job, Jobs.Update update) {
-    String name = Objects.requireNonNull(pending.get(job));
-    active = null;
-    var comparison = interchangeReview;
+    var key = Objects.requireNonNull(pending.get(job));
+    var originalSource = source;
+    var interchange = interchangeReview;
     interchangeReview = null;
     var report = update.report();
     if (update.state().equals("stopped")) {
-      stops.remove(name);
-      report.ifPresent(result -> stops.put(name, result.stops()));
-      if (jobs.latestStop(name).orElse(null) == Jobs.StopAge.CURRENT) failures.remove(name);
+      // Studio tracks just one retained stop per element name.
+      stops.keySet().removeIf(prior -> prior.name().equals(key.name()));
+      stops.put(key, new Stopped(originalSource, report.orElse(null)));
+      if (jobs.latestStop(key.name()).orElse(null) == Jobs.StopAge.CURRENT) failures.remove(key);
     }
     if (update.state().equals("failed") || update.state().equals("legacy-store")) {
-      failures.put(name, new Failure(update.message(), Objects.requireNonNull(previous)));
+      failures.put(key, new Failure(update.message(), Objects.requireNonNull(previous)));
     }
+    active = null;
+    source = null;
+    previous = null;
+
     var data = job.proposedData();
     if (data.isPresent() && data.get().pending()) {
       var proposal = data.get();
-      var pendingReport = new PendingReport(name);
-      if (comparison != null) {
-        String summary = report.map(Jobs.Report::summary).orElse("");
-        proposal.preparePreview(() -> comparison.prepare(proposal, summary));
-      } else {
-        report.ifPresent(result -> readSummary(pendingReport, proposal, result.summary()));
-      }
+      var pendingReport = new PendingReport(key);
+      report.ifPresent(result -> {
+        if (interchange != null) {
+          proposal.preparePreview(() -> interchange.prepare(proposal, result.summary()));
+          return;
+        }
+        readSummary(pendingReport, proposal, originalSource, result.summary());
+        var comparison = review;
+        if (comparison != null) {
+          proposal.preparePreview(() -> comparison.prepare(proposal, result.summary()));
+        }
+      });
       proposal.onDecision(decision -> {
         if (decision.equals("accepted")) {
-          failures.remove(name);
-          stops.remove(name);
+          failures.remove(key);
+          stops.remove(key);
+          reports.remove(key);
           pendingReport.accept();
         }
         release(job);
@@ -116,24 +156,25 @@ final class RoadSolves implements Registration {
   }
 
   /// The proposal is readable only while pending. Its text can be used only if the saved envelope
-  /// matches exactly, even after another command solves the same road.
-  private void readSummary(PendingReport report, Jobs.ProposedData data, String text) {
+  /// matches exactly, even after another command solves the same element.
+  private void readSummary(
+      PendingReport report, Jobs.ProposedData data, @Nullable String source, String text) {
     reading.close();
     reading =
         background.submit(
             () -> RoadSelection.fingerprint(data.read(RoadDetail.MAX_FILE)),
-            fingerprint -> report.loaded(new Summary(fingerprint, text)),
+            fingerprint -> report.loaded(new Summary(fingerprint, source, text)),
             failure -> {});
   }
 
   /// The decision and background read can arrive in either order on the event thread.
   private final class PendingReport {
-    private final String name;
+    private final Key key;
     private @Nullable Summary summary;
     private boolean accepted;
 
-    PendingReport(String name) {
-      this.name = name;
+    PendingReport(Key key) {
+      this.key = key;
     }
 
     void loaded(Summary summary) {
@@ -147,19 +188,33 @@ final class RoadSolves implements Registration {
     }
 
     private void publish() {
-      reports.put(name, Objects.requireNonNull(summary));
+      reports.put(key, Objects.requireNonNull(summary));
       changed.run();
     }
   }
 
-  @Nullable String summary(RoadSelection road) {
-    var report = reports.get(road.name());
-    if (report == null || road.state() != SolveState.CURRENT || road.saved() == null) return null;
-    return report.fingerprint().equals(road.saved().fingerprint()) ? report.text() : null;
+  @Nullable String summary(SolveTarget selected) {
+    var report = reports.get(Key.of(selected));
+    if (report == null || selected.state() != SolveState.CURRENT) return null;
+    if (selected instanceof RouteSelection route && !route.source().equals(report.source()))
+      return null;
+    return report.fingerprint().equals(selected.fingerprint()) ? report.text() : null;
+  }
+
+  /// A stopped comparison can have no individual obstacles. Its report belongs to the source that
+  /// started the job, even when the builder returns to this selection later.
+  @Nullable String comparison(RouteSelection route) {
+    var stopped = stops.get(Key.of(route));
+    if (stopped == null || stopped.report() == null || !route.source().equals(stopped.source()))
+      return null;
+    return standing(route) == SolveStanding.STOPPED
+        ? Objects.requireNonNull(stopped.report()).summary()
+        : null;
   }
 
   /// Leave the handle open while Studio delivers the terminal update or decision to listeners.
   private void release(Jobs.OwnedJob job) {
+    closeReview();
     SwingUtilities.invokeLater(() -> {
       if (pending.remove(job) != null) {
         job.close();
@@ -168,54 +223,79 @@ final class RoadSolves implements Registration {
     });
   }
 
-  List<Jobs.Stop> stops(String name) {
-    if (active != null && name.equals(target)) return List.of();
-    if (jobs.latestStop(name).orElse(null) != Jobs.StopAge.CURRENT) return List.of();
-    return stops.getOrDefault(name, List.of());
+  private void closeReview() {
+    if (review != null) review.close();
+    review = null;
+  }
+
+  List<Jobs.Stop> stops(SolveTarget road) {
+    var key = Key.of(road);
+    var stopped = stops.get(key);
+    if (stopped == null || stopped.report() == null || running(key) || !currentStop(key))
+      return List.of();
+    return Objects.requireNonNull(stopped.report()).stops();
+  }
+
+  /// The host looks up stop age by name only. A retained stop from the other kind cannot apply even
+  /// if Studio has yet to observe the replacement.
+  private boolean currentStop(Key key) {
+    if (jobs.latestStop(key.name()).orElse(null) != Jobs.StopAge.CURRENT) return false;
+    return stops.containsKey(key)
+        || stops.keySet().stream().noneMatch(prior -> prior.name().equals(key.name()));
+  }
+
+  private boolean running(Key key) {
+    return active != null && key.equals(pending.get(active));
   }
 
   /// Batch solves expose no job handle. A different accepted current envelope supersedes the
   /// failure. The old solution can still be current after a failed retry or a cancelled preview.
-  void observed(@Nullable SolveTarget road) {
-    if (road == null) return;
-    var version = SavedVersion.of(road);
+  void observed(@Nullable SolveTarget selected) {
+    if (selected == null) return;
+    var version = SavedVersion.of(selected);
     if (!version.known()) return;
-    if (active != null && road.name().equals(target) && !Objects.requireNonNull(previous).known())
-      previous = version;
-    var failure = failures.get(road.name());
+    var key = Key.of(selected);
+    if (running(key) && !Objects.requireNonNull(previous).known()) previous = version;
+    var failure = failures.get(key);
     if (failure == null) return;
     if (!failure.previous().known()) {
-      failures.put(road.name(), new Failure(failure.message(), version));
-    } else if (road.state() == SolveState.CURRENT
+      failures.put(key, new Failure(failure.message(), version));
+    } else if (selected.state() == SolveState.CURRENT
         && version.fingerprint() != null
         && !version.fingerprint().equals(failure.previous().fingerprint())) {
-      failures.remove(road.name());
+      failures.remove(key);
     }
   }
 
-  @Nullable String failure(String name) {
-    if (active != null && name.equals(target)) return null;
-    var failure = failures.get(name);
+  @Nullable String failure(SolveTarget selected) {
+    var key = Key.of(selected);
+    if (running(key)) return null;
+    var failure = failures.get(key);
     return failure == null ? null : failure.message();
   }
 
-  SolveStanding standing(SolveTarget road) {
-    String name = road.name();
-    if (active != null && name.equals(target)) return SolveStanding.SOLVING;
-    if (failure(name) != null) return SolveStanding.FAILED;
-    if (jobs.latestStop(name).orElse(null) == Jobs.StopAge.CURRENT) return SolveStanding.STOPPED;
-    return road.state() == SolveState.CURRENT ? SolveStanding.SOLVED : SolveStanding.NEEDS_SOLVE;
+  SolveStanding standing(SolveTarget selected) {
+    var key = Key.of(selected);
+    if (running(key)) return SolveStanding.SOLVING;
+    if (failures.containsKey(key)) return SolveStanding.FAILED;
+    if (currentStop(key)) return SolveStanding.STOPPED;
+    return selected.state() == SolveState.CURRENT
+        ? SolveStanding.SOLVED
+        : SolveStanding.NEEDS_SOLVE;
   }
 
   @Override
   public void close() {
     active = null;
     interchangeReview = null;
+    closeReview();
     pending.keySet().forEach(Jobs.OwnedJob::close);
     pending.clear();
     reading.close();
     reports.clear();
     failures.clear();
     stops.clear();
+    source = null;
+    previous = null;
   }
 }

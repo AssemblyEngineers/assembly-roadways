@@ -83,7 +83,9 @@ final class RouteSolver implements Solver {
             endpoints.inputs(),
             List.of(line),
             history);
+    var trace = RouteTrace.selected(request, terrain, selected.line());
+    request.poll();
     return new Solution(
-        RouteRequest.SOLVED, PlanWriter.write(plan), review, List.of(), List.of(), edits);
+        RouteRequest.SOLVED, PlanWriter.write(plan, trace), review, List.of(), List.of(), edits);
   }
 }

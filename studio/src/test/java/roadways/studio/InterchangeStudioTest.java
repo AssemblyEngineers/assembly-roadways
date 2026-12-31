@@ -85,7 +85,7 @@ class InterchangeStudioTest {
                       if (method.getName().equals("inspector")) {
                         var section = (Contributions.InspectorSection) args[0];
                         var panel = section.content().get();
-                        roadInspector = (RoadInspector) panel;
+                        roadInspector = descendants(panel, RoadInspector.class).getFirst();
                         new JPanel().add(panel);
                       }
                       return method.invoke(context, args);

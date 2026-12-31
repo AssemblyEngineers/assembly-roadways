@@ -81,9 +81,21 @@ final class RouteTerrain implements RouteSurface {
     }
   }
 
+  private static long key(int x, int z) {
+    return ((long) x << 32) | (z & 0xffffffffL);
+  }
+
+  /// The fitted walk has already measured this column. A presentation trace must never add
+  /// observations or trigger another survey.
+  Column measured(Position at) {
+    var column = columns.get(key((int) at.x(), (int) at.z()));
+    if (column == null) throw new IllegalStateException("Missing route station observation.");
+    return column;
+  }
+
   @Override
   public Column column(int x, int z) {
-    long key = ((long) x << 32) | (z & 0xffffffffL);
+    long key = key(x, z);
     var known = columns.get(key);
     if (known != null) {
       return known;

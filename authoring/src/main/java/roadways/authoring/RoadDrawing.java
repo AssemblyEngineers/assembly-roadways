@@ -135,7 +135,7 @@ final class RoadDrawing implements Session {
   }
 
   /// The worker has snapped all three axes to whole blocks.
-  private static Position cell(Point point) {
+  static Position cell(Point point) {
     return new Position(point.x() / 1000, point.y() / 1000, point.z() / 1000);
   }
 

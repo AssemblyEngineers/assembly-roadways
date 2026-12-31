@@ -8,6 +8,8 @@ dependencies {
 tasks.test {
     inputs.dir(rootProject.file('docs/fixtures/v5/road/slots')).withPropertyName('roadSlotsV5')
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(rootProject.file('docs/fixtures/v2/route')).withPropertyName('routeTraces')
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(rootProject.componentJar).withPropertyName('componentJar')
         .withPathSensitivity(PathSensitivity.NONE)
     inputs.file(rootProject.reassembledComponentJar).withPropertyName('reassembledComponentJar')

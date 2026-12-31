@@ -82,6 +82,7 @@ class ComponentJarTest {
               "roadways/RoadType.class",
               "roadways/RoadWire.class",
               "roadways/Route.class",
+              "roadways/RouteTrace.class",
               "roadways/TravelClearance.class"),
           classes);
       var authoring = classesIn(jar, "authoring");

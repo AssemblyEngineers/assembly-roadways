@@ -24,7 +24,7 @@ record RoadSelection(
     @Nullable SolveState state,
     @Nullable Saved saved,
     @Nullable RampDetach detach)
-    implements SolveTarget {
+    implements TypeTarget {
   @Override
   public String kind() {
     return "road";
@@ -61,13 +61,17 @@ record RoadSelection(
       Optional<RoadMeasurements> measurements,
       String fingerprint) {}
 
-  /// Only a road block of the selected name in the selected file can supply this section.
-  static @Nullable RoadSelection read(SiteFiles files, Workspace.Element element, RoadTypes types)
+  /// Only a block of the selected name in the selected file can supply this section.
+  static @Nullable TypeTarget read(SiteFiles files, Workspace.Element element, RoadTypes types)
       throws Exception {
     String file = element.file().orElseThrow();
     String text = files.readDesignText(file);
     for (var block : Design.blocks(text)) {
-      if (block.name().equals(element.id()) && block.kind().equals("road")) {
+      if (!block.name().equals(element.id())) continue;
+      if (block.kind().equals("route")) {
+        return RouteSelection.read(files, file, text, block, types, element.solved().get("solved"));
+      }
+      if (block.kind().equals("road")) {
         var fields = block.fields();
         var reference = fields.get("type");
         var type = types.source(scalar(fields, "type", ""));

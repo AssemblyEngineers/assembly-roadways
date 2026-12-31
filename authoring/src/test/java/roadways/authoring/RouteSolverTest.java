@@ -367,6 +367,7 @@ class RouteSolverTest {
     assertTrue(result.summary().contains("The straight attempt failed"), result.summary());
     assertTrue(result.summary().contains("min_radius"), result.summary());
     assertTrue(line.radii().stream().allMatch(radius -> radius == 0 || radius >= 6));
+    checkTrace(result.data(), deck, point);
 
     site.members.put("solved", result.data());
     var diagonal =
@@ -378,6 +379,28 @@ class RouteSolverTest {
         changed.summary().contains("stretch between points 1 and 3 changed because"),
         changed.summary());
     assertTrue(changed.edits().isEmpty());
+  }
+
+  /// Read the published trailing lists independently of the writer. A chord between control corners
+  /// would miss many of these positions, including stations on the rounded approach.
+  private static void checkTrace(ByteBuffer bytes, RoadDeck deck, Position point) {
+    var walk = deck.stations();
+    var data = bytes.duplicate();
+    assertEquals(2, data.get(4));
+    assertEquals(3, data.getInt(5));
+    data.position(data.limit() - 4 - 16 - 4 - 20 * walk.size());
+    assertEquals(walk.size(), data.getInt());
+    for (var at : walk) {
+      assertEquals(at.x(), data.getInt());
+      assertEquals(at.z(), data.getInt());
+      assertEquals(at.y(), data.getInt());
+      assertEquals(64, data.getInt());
+      assertEquals(RouteSurface.NONE, data.getInt());
+    }
+    assertEquals(3, data.getInt());
+    assertEquals(0, data.getInt());
+    assertEquals(walk.indexOf(point), data.getInt());
+    assertEquals(walk.size() - 1, data.getInt());
   }
 
   @Test
@@ -555,6 +578,8 @@ class RouteSolverTest {
   void aRidgeOffersBothLinesWithoutWritingAnythingUntilTheBuilderChooses() throws Exception {
     site.height = (x, z) -> x >= 84 && x <= 140 && Math.abs(z) < 36 ? 90 : 64;
     var preview = assertInstanceOf(Stopped.class, site.solve());
+    assertTrue(preview.summary().contains("Follow the ground for the first road"));
+    assertTrue(preview.summary().contains("Favor a shorter road for the second"));
     assertTrue(preview.summary().contains("choice = follow_ground"), preview.summary());
     assertTrue(preview.summary().contains("choice = favor_shorter"));
     assertEquals(2, preview.summary().split("steepest grade", -1).length - 1);
@@ -573,6 +598,10 @@ class RouteSolverTest {
     assertEquals(expected, offered(ground.summary()));
     assertEquals(expected, offered(shorter.summary()));
     assertTrue(ground.summary().contains("first road is selected"));
+    assertTrue(ground.summary().contains("when following the ground"));
+    assertTrue(ground.summary().contains("when favoring a shorter road"));
+    assertFalse(ground.summary().contains("follow_ground"));
+    assertFalse(ground.summary().contains("favor_shorter"));
     assertTrue(first.corners().size() <= 10, first.corners().toString());
     assertTrue(shorter.summary().contains("second road is selected"));
 
@@ -766,10 +795,12 @@ class RouteSolverTest {
 
   @Test
   void aNewSearchKeepsThePreviousProposalEvenWhenTheTypeChanges() throws Exception {
-    String bytes = Files.readString(Path.of("../docs/fixtures/v1/route.plan.hex"));
+    String bytes = Files.readString(Path.of("../docs/fixtures/v1/route-editable.plan.hex"));
     site.members.put(
         "solved", ByteBuffer.wrap(HexFormat.of().parseHex(bytes.replaceAll("\\s", ""))));
     var result = assertInstanceOf(Solution.class, site.solve());
+    assertEquals(2, result.data().get(4));
+    assertEquals(3, result.data().getInt(5));
     var plan = PlanWriter.read(result.data());
     assertEquals(new Name("ridge_road"), plan.proposals().getFirst().road());
     assertEquals(1, plan.proposals().size());

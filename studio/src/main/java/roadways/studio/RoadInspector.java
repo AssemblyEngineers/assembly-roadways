@@ -1,21 +1,13 @@
 package roadways.studio;
 
-import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.GraphicsEnvironment;
 import java.awt.geom.Path2D;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
-import javax.swing.JButton;
-import javax.swing.JComponent;
 import javax.swing.JPanel;
-import javax.swing.JTextArea;
-import javax.swing.JViewport;
-import javax.swing.SwingUtilities;
-import javax.swing.text.View;
 import org.assemblyengine.studio.api.Contributions.Picture;
 import org.assemblyengine.studio.api.Contributions.SolveStanding;
 import org.assemblyengine.studio.api.Jobs;
@@ -27,29 +19,22 @@ import org.jspecify.annotations.Nullable;
 
 /// A compact cross section, the effective limits, measurements and the reasons for each stretch.
 @SuppressWarnings("serial")
-final class RoadInspector extends JPanel {
+final class RoadInspector extends InspectorRows {
   private static final int PAGE = 6;
-  private final StudioContext context;
-  private final Tokens tokens;
   private final RoadSolves solves;
   private final Consumer<RoadSelection> detach;
   private @Nullable RoadSelection road;
   private @Nullable JunctionSelection junction;
   private @Nullable InterchangeSelection interchange;
   private @Nullable RoadTypes types;
-  private @Nullable TypeEditor editor;
   private int page;
   private @Nullable String notice;
   private @Nullable String finished;
 
   RoadInspector(StudioContext context, RoadSolves solves, Consumer<RoadSelection> detach) {
+    super(context);
     this.detach = detach;
-    this.context = context;
-    this.tokens = context.tokens();
     this.solves = solves;
-    setLayout(null);
-    setOpaque(false);
-    setVisible(false);
   }
 
   void showRoad(@Nullable RoadSelection selected, RoadTypes types) {
@@ -59,7 +44,7 @@ final class RoadInspector extends JPanel {
       page = 0;
       notice = null;
     }
-    if (editor != null && !editor.rebase(selected, types)) editor = null;
+    rebaseType(selected, types);
     road = selected;
     refresh();
   }
@@ -70,7 +55,7 @@ final class RoadInspector extends JPanel {
     junction = selected;
     interchange = null;
     road = null;
-    editor = null;
+    clearType();
     refresh();
   }
 
@@ -78,38 +63,7 @@ final class RoadInspector extends JPanel {
     interchange = selected;
     road = null;
     junction = null;
-    editor = null;
-    refresh();
-  }
-
-  void loadingTypes() {
-    if (editor != null) editor.updateTypes(null);
-  }
-
-  boolean availableForEditing() {
-    return mounted(this, GraphicsEnvironment.isHeadless());
-  }
-
-  /// A closed desktop dock can retain an entirely visible subtree outside any showing window. The
-  /// off-screen host has no window, so use the visibility of its mounted ancestors there.
-  static boolean mounted(Component section, boolean offscreen) {
-    if (!offscreen && !section.isShowing()) return false;
-    if (section.getParent() == null) return false;
-    for (Component part = section; part != null; part = part.getParent()) {
-      if (!part.isVisible()) return false;
-    }
-    return true;
-  }
-
-  void openType(RoadTypes types) {
-    if (editor == null)
-      editor = new TypeEditor(context, Objects.requireNonNull(road), types, this::closeType);
-    refresh();
-    editor.focus();
-  }
-
-  private void closeType() {
-    editor = null;
+    clearType();
     refresh();
   }
 
@@ -137,10 +91,7 @@ final class RoadInspector extends JPanel {
         var selected = road;
         button("Detach ramp", () -> detach.accept(selected));
       }
-      if (editor != null) {
-        editor.refreshTheme();
-        addRow(editor);
-      }
+      addTypeEditor();
       outcome(road);
       if (notice != null) line(notice, "warning-text");
     }
@@ -149,7 +100,7 @@ final class RoadInspector extends JPanel {
   }
 
   private void showTurns(InterchangeSelection selected) {
-    reports(selected.name());
+    reports(selected);
     if (selected.state() == SolveState.INVALID) {
       line(
           "The saved interchange is damaged or unreadable. Solve again or restore the plan.",
@@ -199,7 +150,7 @@ final class RoadInspector extends JPanel {
     for (var finding : context.findings().current(junction.name())) {
       if (!finding.pendingSolve()) line(finding.message(), "warning-text");
     }
-    boolean reported = reports(junction.name());
+    boolean reported = reports(junction);
     if (junction.state() == SolveState.INVALID) {
       line("The saved junction is damaged or unreadable. Solve again.", "warning-text");
     } else if (!reported) {
@@ -241,19 +192,19 @@ final class RoadInspector extends JPanel {
     line(label, "text-secondary");
   }
 
-  private boolean reports(String name) {
-    var stops = solves.stops(name);
+  private boolean reports(SolveTarget selected) {
+    var stops = solves.stops(selected);
     for (var stop : stops) {
       line(stop.reason(), "warning-text");
       button("Show stop", () -> frame(stop.box()));
     }
-    String failure = solves.failure(name);
+    String failure = solves.failure(selected);
     if (failure != null) line(failure, "warning-text");
     return !stops.isEmpty() || failure != null;
   }
 
   private void outcome(RoadSelection road) {
-    boolean reported = reports(road.name());
+    boolean reported = reports(road);
     if (road.state() == SolveState.INVALID) {
       line(
           "The saved road is damaged or unreadable. Solve again or restore its matching solution and ground record.",
@@ -324,83 +275,6 @@ final class RoadInspector extends JPanel {
         Math.max(8, Math.max(high.x() - low.x(), Math.max(high.y() - low.y(), high.z() - low.z())));
     var eye = new Workspace.Point(target.x() + size, target.y() + size, target.z() + size);
     context.camera().requestMove(new Workspace.CameraPlace(eye, target));
-  }
-
-  private void button(String title, Runnable action) {
-    var button = new JButton(title);
-    button.setFont(tokens.type("ui-body"));
-    button.addActionListener(_ -> action.run());
-    addRow(button);
-  }
-
-  private void line(String text, String color) {
-    var area = new JTextArea(text);
-    area.setFont(tokens.type("ui-body"));
-    area.setForeground(tokens.color(color));
-    area.setOpaque(false);
-    area.setEditable(false);
-    area.setFocusable(false);
-    area.setLineWrap(true);
-    area.setWrapStyleWord(true);
-    addRow(area);
-  }
-
-  private void addRow(JComponent row) {
-    row.setAlignmentX(Component.LEFT_ALIGNMENT);
-    add(row);
-  }
-
-  /// The Inspector measures this section before it lays out the scrolling form. Wrap every sentence
-  /// at the available width and keep the diagram and editor at their natural heights.
-  @Override
-  public Dimension getPreferredSize() {
-    int width = availableWidth();
-    return new Dimension(width, heightAt(width, false));
-  }
-
-  @Override
-  public Dimension getMinimumSize() {
-    return new Dimension(0, getPreferredSize().height);
-  }
-
-  @Override
-  public Dimension getMaximumSize() {
-    return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
-  }
-
-  private int availableWidth() {
-    var viewport = (JViewport) SwingUtilities.getAncestorOfClass(JViewport.class, this);
-    if (viewport != null && viewport.getWidth() > 0) {
-      int width = viewport.getWidth();
-      for (var parent = getParent(); parent != viewport; parent = parent.getParent()) {
-        var insets = parent.getInsets();
-        width -= insets.left + insets.right;
-      }
-      return Math.max(1, width);
-    }
-    return getWidth() > 0 ? getWidth() : tokens.size("dock-properties-min-width");
-  }
-
-  @Override
-  public void doLayout() {
-    heightAt(Math.max(1, getWidth()), true);
-  }
-
-  private int heightAt(int width, boolean layout) {
-    int y = 0;
-    for (var row : getComponents()) {
-      if (y > 0) y += tokens.size("space-4");
-      int height = row.getPreferredSize().height;
-      if (row instanceof JTextArea area) {
-        var root = area.getUI().getRootView(area);
-        var insets = area.getInsets();
-        root.setSize(Math.max(1, width - insets.left - insets.right), Float.MAX_VALUE);
-        height = (int) Math.ceil(root.getPreferredSpan(View.Y_AXIS)) + insets.top + insets.bottom;
-      }
-      if (layout) row.setBounds(0, y, width, height);
-      y += height;
-    }
-    return y;
   }
 
   /// A theme-aware rendering of the same artwork Studio uses in the type picker.

@@ -70,6 +70,8 @@ tasks.test {
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootProject.file('docs/fixtures/v3/ground')).withPropertyName('roadHandoverV3')
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(rootProject.file('docs/fixtures/v2/route')).withPropertyName('routeTraces')
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootProject.file('docs/fixtures/v2/road')).withPropertyName('roadDetailsV2')
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }

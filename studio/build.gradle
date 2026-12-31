@@ -21,6 +21,8 @@ tasks.test {
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootProject.file('docs/fixtures/v1')).withPropertyName('roadDetails')
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(rootProject.file('docs/fixtures/v2/route')).withPropertyName('routeTraces')
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir('src/main/java').withPropertyName('studioSources')
         .withPathSensitivity(PathSensitivity.RELATIVE)
 }
@@ -75,6 +77,7 @@ def hostCheck = { Test task ->
     task.systemProperty 'roadways.grid', gridFixture.get().asFile.absolutePath
     task.systemProperty 'roadways.interchangeScript', file('src/hostTest/interchange.py').absolutePath
     task.systemProperty 'roadways.gridScript', file('src/hostTest/grid.py').absolutePath
+    task.systemProperty 'roadways.routeScript', file('src/hostTest/route.py').absolutePath
     task.onlyIf { available() }
     task.outputs.upToDateWhen { false }
 }
@@ -92,11 +95,35 @@ tasks.register('studioHostTest', Test) {
     filter {
         excludeTestsMatching '*ScreenshotTest'
         excludeTestsMatching '*RejectionTest'
+        excludeTestsMatching '*GuardedRouteHostTest'
+        excludeTestsMatching '*RouteReviewHostTest'
+    }
+}
+tasks.register('studioGuardedRouteTest', Test) {
+    hostCheck(it)
+    dependsOn 'gridFixture'
+    filter {
+        includeTestsMatching '*GuardedRouteHostTest'
+        includeTestsMatching '*RouteReviewHostTest'
+    }
+}
+tasks.register('studioGuardedRouteScreenshots', Test) {
+    hostCheck(it)
+    dependsOn 'gridFixture'
+    filter {
+        includeTestsMatching '*RouteInspectorScreenshotTest'
+        includeTestsMatching '*RoutePlacementScreenshotTest'
+        includeTestsMatching '*RouteReviewScreenshotTest'
     }
 }
 tasks.register('studioScreenshots', Test) {
     hostCheck(it)
     dependsOn 'gridFixture'
-    filter { includeTestsMatching '*ScreenshotTest' }
+    filter {
+        includeTestsMatching '*ScreenshotTest'
+        excludeTestsMatching '*RouteInspectorScreenshotTest'
+        excludeTestsMatching '*RoutePlacementScreenshotTest'
+        excludeTestsMatching '*RouteReviewScreenshotTest'
+    }
     doFirst { screenshots.get().asFile.deleteDir() }
 }

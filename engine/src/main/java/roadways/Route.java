@@ -13,6 +13,7 @@ import org.assemblyengine.extension.api.lowering.Lowerer;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.read.Read;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 
 /// A route supplies a single line. Only a following road can use it to build a deck.
 final class Route implements Lowerer {
@@ -157,12 +158,25 @@ final class Route implements Lowerer {
     }
   }
 
+  private static void checkHeld(List<Position> points, List<Position> held) throws LoweringRefusal {
+    if (held.size() != points.size()) {
+      throw new LoweringRefusal("The route trace does not match its required points.");
+    }
+    for (int i = 0; i < points.size(); i++) {
+      if (!held.get(i).equals(points.get(i))) {
+        throw new LoweringRefusal("The route trace does not match its required points.");
+      }
+    }
+  }
+
   /// Each required point is an exact corner of the line. A rounded corner would miss it.
-  static void checkLine(Element route, RoadPlan.Line line) throws LoweringRefusal {
+  static void checkLine(Element route, RoadPlan.Line line, @Nullable List<Position> held)
+      throws LoweringRefusal {
     List<Position> points = route.positions(THROUGH);
     List<Position> corners = line.corners();
     List<Long> radii = line.radii();
     int last = corners.size() - 1;
+    if (held != null) checkHeld(points, held);
     if (points.size() < 2
         || points.size() > 64
         || line.width() != route.integer(WIDTH)

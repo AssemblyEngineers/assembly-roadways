@@ -55,10 +55,15 @@ final class PlanWriter {
 
   /// Bound the whole answer before allocating the output. Read it back before proposing it.
   static ByteBuffer write(Plan plan) throws LoweringRefusal {
-    checkSize(plan);
+    return write(plan, null);
+  }
+
+  /// Only a route can supply a walk. Retain interchange arms in their original layout.
+  static ByteBuffer write(Plan plan, @Nullable RouteTrace trace) throws LoweringRefusal {
+    checkSize(plan, trace);
     var writer = new RoadWriter("Road plan");
     try {
-      header(writer, plan);
+      header(writer, plan, trace != null);
       writer.out.writeInt(plan.inputs().size());
       for (var input : plan.inputs()) {
         input(writer, input);
@@ -82,6 +87,7 @@ final class PlanWriter {
           writer.out.writeByte(arm.target());
         }
       }
+      if (trace != null) trace.write(writer);
       var bytes = writer.finish();
       read(bytes);
       return bytes;
@@ -90,11 +96,11 @@ final class PlanWriter {
     }
   }
 
-  private static void header(RoadWriter writer, Plan plan) throws IOException {
+  private static void header(RoadWriter writer, Plan plan, boolean traced) throws IOException {
     writer.out.writeInt(0x41455250);
-    int version = plan.arms().isEmpty() ? 1 : 2;
+    int version = traced || !plan.arms().isEmpty() ? 2 : 1;
     writer.out.writeByte(version);
-    writer.out.writeInt(plan.pattern() == null ? 2 : version);
+    writer.out.writeInt(traced ? 3 : plan.pattern() == null ? 2 : version);
     writer.token(plan.pattern() == null ? "route" : "interchange");
     writer.token(plan.owner().text());
     writer.digest(plan.design());
@@ -129,7 +135,7 @@ final class PlanWriter {
     }
   }
 
-  private static void checkSize(Plan plan) {
+  private static void checkSize(Plan plan, @Nullable RouteTrace trace) {
     long size =
         9
             + (plan.pattern() == null ? 6 : 12)
@@ -165,6 +171,7 @@ final class PlanWriter {
         size += tokenSize(arm.name()) + 4;
       }
     }
+    if (trace != null) size += trace.size();
     if (size > Solved.MAX_BYTES) {
       throw new IllegalArgumentException("The road plan exceeds 16 MiB. Split the route or site.");
     }

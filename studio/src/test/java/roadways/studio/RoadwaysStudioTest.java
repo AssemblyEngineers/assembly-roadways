@@ -2,6 +2,7 @@ package roadways.studio;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
@@ -18,6 +19,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.CRC32;
 import javax.swing.AbstractButton;
@@ -75,6 +77,7 @@ class RoadwaysStudioTest {
               TYPE));
   private final RoadwaysStudio module = new RoadwaysStudio();
   private RoadInspector inspector;
+  private RouteInspector routeInspector;
 
   @BeforeEach
   void start() throws Exception {
@@ -88,8 +91,10 @@ class RoadwaysStudioTest {
                   (_, method, args) -> {
                     if (method.getName().equals("inspector")) {
                       var section = (Contributions.InspectorSection) args[0];
-                      inspector = (RoadInspector) section.content().get();
-                      new JPanel().add(inspector);
+                      var panel = section.content().get();
+                      inspector = descendants(panel, RoadInspector.class).getFirst();
+                      routeInspector = descendants(panel, RouteInspector.class).getFirst();
+                      new JPanel().add(panel);
                     }
                     return method.invoke(context, args);
                   });
@@ -315,10 +320,18 @@ class RoadwaysStudioTest {
               "take-out",
               "kit",
               "solve",
+              "route-profile",
               "solve-stale"),
           context.actions().stream().map(Contributions.Action::id).toList());
       assertTrue(context.actionUnavailableReason("solve").isPresent());
+      assertTrue(context.actionUnavailableReason("route-profile").isPresent());
       assertTrue(context.pictures("road", "type"));
+      assertTrue(context.pictures("route", "type"));
+      assertFalse(context.pictures("route", "avoid"));
+      var box = context.shapeTools().getFirst();
+      assertEquals("avoid-box", box.id());
+      assertEquals("avoid", box.member());
+      assertEquals(Set.of("route"), box.elementKinds());
       assertEquals(4, context.picture("market").orElseThrow().strokes().size());
       assertTrue(context.runAction("solve-stale").isEmpty());
       assertEquals(1, context.outOfDateSolves());
@@ -643,7 +656,7 @@ class RoadwaysStudioTest {
     });
   }
 
-  private static void click(TypeEditor editor, String label) {
+  static void click(TypeEditor editor, String label) {
     descendants(editor, AbstractButton.class).stream()
         .filter(button -> label.equals(button.getText()))
         .findFirst()
@@ -900,6 +913,164 @@ class RoadwaysStudioTest {
     file.put("AEJOBDAT".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
     file.put((byte) 1).putInt(context.length).put(context).put(detail);
     return file.array();
+  }
+
+  private static final String ROUTE =
+      """
+      route ridge {
+        through = [[-64, 64, -80], [72, 70, 0]]
+        width = 7
+        type = std_lane
+        choice = follow_ground
+        avoid = [{ box = { min = [0, 0, 0] max = [1, 1, 1] } }]
+        start_road = lane
+      }
+      """;
+
+  private void selectRoute(String design, Workspace.SolveState state, byte[] solution)
+      throws Exception {
+    var element = new Workspace.Element("ridge", Optional.of("roads.ae"), Map.of("solved", state));
+    onUi(() -> {
+      context.setDesignBuffer("roads.ae", design);
+      context.setBinaryFile("data/solved/ridge.solved", solution);
+      context.select(new Workspace.Selected(List.of(element)));
+    });
+    settle();
+  }
+
+  private List<String> routeLines() {
+    return descendants(routeInspector, JTextArea.class).stream().map(JTextArea::getText).toList();
+  }
+
+  private static byte[] plan(String name) throws IOException {
+    String hex = Files.readString(Path.of("../docs/fixtures/v1/" + name + ".plan.hex"));
+    return envelope(HexFormat.of().parseHex(hex.replaceAll("\\s+", "")));
+  }
+
+  @Test
+  void offersOnlyRoadTypesAndReassignsTheSelectedRoute() throws Exception {
+    String design = ROUTE.replace("std_lane", "market");
+    selectRoute(design, Workspace.SolveState.ABSENT, new byte[0]);
+    onUi(() -> {
+      assertTrue(context.runAction("type").isEmpty());
+      var editor = descendants(routeInspector, TypeEditor.class).getFirst();
+      var choices = descendants(editor, JComboBox.class).getFirst();
+      assertEquals(2, choices.getItemCount());
+      choices.setSelectedItem("local");
+      click(editor, "Use type");
+      var proposal = context.proposedChanges().getFirst();
+      var change = (ProposedEdits.Replace) proposal.changes().getFirst();
+      assertEquals(design, change.expectedText());
+      assertEquals(design.replace("type = market", "type = local"), change.text());
+    });
+  }
+
+  @Test
+  void cancelsAnActiveRouteSearchWithoutPublishingAStopOrAPlan() throws Exception {
+    selectRoute(ROUTE, Workspace.SolveState.ABSENT, new byte[0]);
+    onUi(() -> {
+      assertTrue(context.runAction("solve").isEmpty());
+      assertTrue(routeLines().contains("Test job started"));
+      var cancel = descendants(routeInspector, AbstractButton.class).getFirst();
+      assertEquals("Cancel search", cancel.getText());
+      cancel.doClick();
+    });
+    settle();
+    onUi(() -> {
+      assertTrue(routeLines().contains("No saved line"));
+      assertFalse(routeLines().stream().anyMatch(text -> text.contains("Search stopped")));
+      assertTrue(descendants(routeInspector, AbstractButton.class).isEmpty());
+      assertTrue(context.actionUnavailableReason("solve").isEmpty());
+      assertTrue(context.proposedChanges().isEmpty());
+    });
+  }
+
+  @Test
+  void showsOnlyExactPointsOnTheAcceptedRouteAndKeepsRoadActionsSeparate() throws Exception {
+    var file = plan("route-editable");
+    selectRoute(ROUTE, Workspace.SolveState.CURRENT, file);
+    onUi(() -> {
+      assertTrue(routeInspector.isVisible());
+      assertFalse(inspector.isVisible());
+      assertTrue(context.actionUnavailableReason("type").isPresent());
+      assertTrue(context.actionUnavailableReason("kit").isPresent());
+      assertTrue(context.actionUnavailableReason("solve").isEmpty());
+      var rows = routeLines();
+      assertTrue(rows.contains("Preferred line · Follow the ground"));
+      assertTrue(rows.contains("2 exact points · Avoid 1 box"));
+      assertTrue(rows.contains("Start road · lane"));
+      assertTrue(rows.contains("Saved line"));
+      assertTrue(rows.contains("Point 1 · (-64, 64, -80)"));
+      assertTrue(rows.contains("Corner 2 · (0, 64, -80) · Radius 16"));
+      assertTrue(rows.contains("Point 2 · (72, 70, 0)"));
+      assertFalse(rows.stream().anyMatch(text -> text.contains("steepest grade")));
+    });
+
+    String edited =
+        ROUTE
+            .replace("[72, 70, 0]", "[0, 64, -80], [72, 70, 0]")
+            .replace("follow_ground", "favor_shorter");
+    selectRoute(edited, Workspace.SolveState.STALE, file);
+    onUi(() -> {
+      var rows = routeLines();
+      assertTrue(rows.contains("Preferred line · Favor a shorter road"));
+      assertTrue(rows.contains("Previous line · Solve again to update it"));
+      assertTrue(rows.contains("Points on the previous line · 1, 3"));
+      assertTrue(rows.contains("Corner 2 · (0, 64, -80) · Radius 16"));
+      assertTrue(rows.contains("Point 3 · (72, 70, 0)"));
+      assertFalse(rows.stream().anyMatch(text -> text.contains("Point 2")));
+    });
+    select(Workspace.SolveState.ABSENT);
+    onUi(() -> assertFalse(routeInspector.isVisible()));
+  }
+
+  @Test
+  void checksTheWalkEvenWithARepairedChecksumAndKeepsEarlierPointsSeparate() throws Exception {
+    var hex = Files.readString(Path.of("../docs/fixtures/v2/route/trace.plan.hex"));
+    var payload = HexFormat.of().parseHex(hex.replaceAll("\\s+", ""));
+    String source =
+        "route ridge { type = std_lane width = 7 through = [[0, 65, 0], [1, 65, 0], [2, 65, 0]] }";
+    var file = envelope(payload);
+    var plan = RoutePlan.fromFile(file, "ridge");
+    assertEquals(List.of(0, 1, 2), plan.trace().held());
+    assertThrows(IllegalArgumentException.class, () -> RoutePlan.fromFile(file, "other"));
+    selectRoute(source, Workspace.SolveState.CURRENT, file);
+    onUi(() -> assertTrue(routeLines().contains("Saved line")));
+    selectRoute(source.replace("[1, 65, 0], ", ""), Workspace.SolveState.CURRENT, file);
+    onUi(() -> assertTrue(routeLines().contains("Previous line · Solve again to update it")));
+
+    for (var entry :
+        Map.of(
+                5, 2, 245, 8193, 249, -1, 269, 9, 277, 67, 281, 2048, 285, 64, 309, 65, 317, 0, 321,
+                1)
+            .entrySet()) {
+      var damaged = ByteBuffer.wrap(payload.clone());
+      damaged.putInt(entry.getKey(), entry.getValue());
+      var checksum = new CRC32();
+      checksum.update(damaged.array(), 0, damaged.capacity() - 4);
+      damaged.putInt(damaged.capacity() - 4, (int) checksum.getValue());
+      var broken = envelope(damaged.array());
+      assertThrows(IllegalArgumentException.class, () -> RoutePlan.fromFile(broken, "ridge"));
+      selectRoute(source, Workspace.SolveState.STALE, broken);
+      onUi(() ->
+          assertTrue(
+              routeLines().stream().anyMatch(text -> text.contains("damaged or unreadable"))));
+    }
+  }
+
+  @Test
+  void hidesUnsupportedAndDamagedPlansAndMarksTheEarlierRevisionAsPrevious() throws Exception {
+    selectRoute(ROUTE, Workspace.SolveState.CURRENT, plan("route"));
+    onUi(() -> assertTrue(routeLines().contains("Previous line · Solve again to update it")));
+    var bytes = plan("route-editable");
+    bytes[bytes.length - 1] ^= 1;
+    selectRoute(ROUTE, Workspace.SolveState.CURRENT, bytes);
+    onUi(() -> {
+      assertTrue(routeLines().stream().anyMatch(text -> text.contains("damaged or unreadable")));
+      assertFalse(routeLines().stream().anyMatch(text -> text.contains("Point 1")));
+    });
+    selectRoute(ROUTE, Workspace.SolveState.ABSENT, plan("route-editable"));
+    onUi(() -> assertTrue(routeLines().contains("No saved line")));
   }
 
   @Test

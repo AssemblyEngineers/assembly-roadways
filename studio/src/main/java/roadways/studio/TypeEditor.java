@@ -17,10 +17,10 @@ import org.assemblyengine.studio.api.Tokens;
 import org.jspecify.annotations.Nullable;
 
 /// Opens the selected type inline. Changes go through Studio's guarded review. A locked source
-/// stays read-only, with a local copy and a change to this road offered in one review.
+/// stays read-only, with a local copy and a change to the selected element offered in one review.
 @SuppressWarnings("serial")
 final class TypeEditor extends JPanel {
-  private RoadSelection road;
+  private TypeTarget target;
   private @Nullable String suggestedName;
   private boolean conflict;
   private final Tokens tokens;
@@ -34,9 +34,9 @@ final class TypeEditor extends JPanel {
   private @Nullable RoadTypes types;
   private List<String> names = List.of();
 
-  TypeEditor(StudioContext context, RoadSelection road, RoadTypes types, Runnable close) {
+  TypeEditor(StudioContext context, TypeTarget target, RoadTypes types, Runnable close) {
     super(new BorderLayout());
-    this.road = road;
+    this.target = target;
     edits = context.proposedEdits();
     var type = type();
     tokens = context.tokens();
@@ -59,13 +59,13 @@ final class TypeEditor extends JPanel {
     message.setWrapStyleWord(true);
     controls.add(message, BorderLayout.NORTH);
     if (type.shipped()) {
-      message.setText("Locked library. Copy this type under a new name for " + road.name() + ".");
+      message.setText("Locked library. Copy this type under a new name for " + target.name() + ".");
       suggestedName = types.copyName(type.block().name());
       name.setText(suggestedName);
       name.getAccessibleContext().setAccessibleName("New road type name");
       controls.add(name, BorderLayout.CENTER);
     } else {
-      message.setText("Changes affect every road that uses this type.");
+      message.setText("Changes affect every road and route that uses this type.");
     }
     var buttons = new JPanel(new FlowLayout(FlowLayout.LEADING, tokens.size("space-4"), 0));
     buttons.setOpaque(false);
@@ -84,7 +84,7 @@ final class TypeEditor extends JPanel {
 
   /// The editor only opens for a known type and rebases only on the same type.
   private RoadTypes.Source type() {
-    return Objects.requireNonNull(road.type());
+    return Objects.requireNonNull(target.type());
   }
 
   /// The editor survives theme switches. Refresh its styling in place to preserve the draft.
@@ -119,7 +119,7 @@ final class TypeEditor extends JPanel {
       String type = (String) choices.getSelectedItem();
       edits.review(
           new ProposedEdits.Proposal(
-              "Use " + type + " for " + road.name(), List.of(reassign(road, type))));
+              "Use " + type + " for " + target.name(), List.of(reassign(target, type))));
     });
     row.add(choices, BorderLayout.CENTER);
     row.add(use, BorderLayout.EAST);
@@ -136,14 +136,14 @@ final class TypeEditor extends JPanel {
   /// Rebase against the latest whole files only when the edited block is still the same. A conflict
   /// keeps the draft available for copying and blocks all proposals until the original target
   /// returns or the builder explicitly closes the editor.
-  boolean rebase(@Nullable RoadSelection selected, RoadTypes catalog) {
+  boolean rebase(@Nullable TypeTarget selected, RoadTypes catalog) {
     if (selected != null && sameTarget(selected)) {
-      road = selected;
+      target = selected;
       if (conflict) {
         message.setText(
             type().shipped()
-                ? "Locked library. Copy this type under a new name for " + road.name() + "."
-                : "Changes affect every road that uses this type.");
+                ? "Locked library. Copy this type under a new name for " + target.name() + "."
+                : "Changes affect every road and route that uses this type.");
       }
       conflict = false;
       updateTypes(catalog);
@@ -153,12 +153,15 @@ final class TypeEditor extends JPanel {
     conflict = true;
     updateTypes(null);
     message.setText(
-        "The road or its type changed. Copy your draft before closing, then reopen Type.");
+        "The selection or its type changed. Copy your draft before closing, then reopen Type.");
     return true;
   }
 
-  private boolean sameTarget(RoadSelection selected) {
-    if (selected.type() == null || !selected.name().equals(road.name())) return false;
+  private boolean sameTarget(TypeTarget selected) {
+    if (selected == null
+        || selected.type() == null
+        || !selected.kind().equals(target.kind())
+        || !selected.name().equals(target.name())) return false;
     var previous = type();
     var current = selected.type();
     return current.shipped() == previous.shipped()
@@ -174,9 +177,11 @@ final class TypeEditor extends JPanel {
   }
 
   /// The host can refresh the design as soon as a proposed edit is applied.
-  private boolean applied(@Nullable RoadSelection selected) {
-    if (selected == null || selected.type() == null || !selected.name().equals(road.name()))
-      return false;
+  private boolean applied(@Nullable TypeTarget selected) {
+    if (selected == null
+        || selected.type() == null
+        || !selected.kind().equals(target.kind())
+        || !selected.name().equals(target.name())) return false;
     var current = selected.type();
     if (current.shipped()) return false;
     if (type().shipped()) {
@@ -227,7 +232,7 @@ final class TypeEditor extends JPanel {
         message.setText(copy + " is already in use. Choose another name.");
         return;
       }
-      edits.review(copy(road, copy));
+      edits.review(copy(target, copy));
       return;
     }
     String text = source.getText();
@@ -254,21 +259,21 @@ final class TypeEditor extends JPanel {
   }
 
   /// Guard the entire road file, including unsaved changes. Keep comments and strings untouched.
-  private static ProposedEdits.Replace reassign(RoadSelection road, String name) {
-    var reference = Objects.requireNonNull(road.reference());
-    String old = road.text();
+  private static ProposedEdits.Replace reassign(TypeTarget target, String name) {
+    var reference = Objects.requireNonNull(target.reference());
+    String old = target.text();
     String next = old.substring(0, reference.start()) + name + old.substring(reference.end());
-    return new ProposedEdits.Replace(road.file(), old, next);
+    return new ProposedEdits.Replace(target.file(), old, next);
   }
 
-  static ProposedEdits.Proposal copy(RoadSelection road, String name) {
-    var replacement = reassign(road, name);
-    var block = Objects.requireNonNull(road.type()).block();
+  static ProposedEdits.Proposal copy(TypeTarget target, String name) {
+    var replacement = reassign(target, name);
+    var block = Objects.requireNonNull(target.type()).block();
     String copy = copyBlock(block, name);
     String text = replacement.text().stripTrailing() + "\n\n" + copy + "\n";
     return new ProposedEdits.Proposal(
-        "Copy " + block.name() + " for " + road.name(),
-        List.of(new ProposedEdits.Replace(road.file(), replacement.expectedText(), text)));
+        "Copy " + block.name() + " for " + target.name(),
+        List.of(new ProposedEdits.Replace(target.file(), replacement.expectedText(), text)));
   }
 
   private static String copyBlock(Design.Block block, String name) {

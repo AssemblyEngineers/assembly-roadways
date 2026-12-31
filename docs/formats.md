@@ -1202,8 +1202,9 @@ the envelope, must fit the Engine's file and buffer limits.
 Read the fields in order. Begin with ASCII `AERP`, version byte 1 and solver
 revision integer 1 for interchanges without near-side history. Routes use
 version byte 1 and solver revision 2 for the first road proposal and editable
-fit. Read revision 1 routes for history and require a fresh solve before
-using their lines. An empty history from the earlier preview-only solver
+fit. Version 2, revision 3 adds the [route trace](#route-trace-aerp-2).
+Read revision 1 routes for history and require a fresh solve before
+using their lines. Revision 2 routes remain valid without a trace. An empty history from the earlier preview-only solver
 still needs its first proposal.
 For an interchange with a near-side turn or a retained near-side identity,
 use version byte 2 and solver revision integer 2. Advance the revision for a change to the solver's answer
@@ -1219,7 +1220,8 @@ on identical inputs. A wire change needs a new version and fixtures.
 | Inputs | List of main road names and digests, in `roads` order for an interchange. For a route, any named road inputs in name order. |
 | Lines | List of line records in ascending line name order |
 | Proposals | List of proposal records in acceptance order, as described below |
-| Arms | Version 2 only. Nonempty list of near-side identities in ascending turn name order |
+| Arms | Version 2 interchanges only. Nonempty list of near-side identities in ascending turn name order |
+| Trace | Version 2 routes only. The walk and held points |
 | End | CRC-32 |
 
 An arm record contains the turn name followed by four unsigned bytes.
@@ -1230,7 +1232,7 @@ zero along the local chord toward increasing x or, for a constant x,
 increasing z, and one in the opposite direction. Each name must occur in
 the proposal history. Keep records for omitted turns, including when all
 active turns are directed. Refuse duplicate or unordered keys, unknown
-codes, missing proposals and version 2 routes. See the
+codes and missing proposals. See the
 [version 2 fixture](fixtures/v2/interchange/README.md).
 
 A pattern, road type or input digest is `Element.digestOf` through the
@@ -1243,6 +1245,37 @@ Check the digest and compare the bytes with the current values. A change
 to traffic side or clearance can change the line even when the design and
 road digests match. Save the settings with the plan so a follower can
 check them directly.
+
+### Route trace, AERP 2
+
+Use version byte 2 and revision integer 3 only for a route. Keep all fields
+through the proposal list in the same order as AERP 1. Before the final
+CRC-32, write the following two lists. Each list starts with its integer count.
+
+| List | Fields in order |
+| --- | --- |
+| Walk | Station position in x, z, y order, then bearing height and water height as signed integers |
+| Held points | Zero-based station index for each required point in travel order |
+
+Write the selected `main` walk only. The walk has 2 to 8,192 stations,
+including both endpoints. Its length in blocks is the station count minus
+one. Each step changes x or z by one block and y by at most one block.
+Use the original bearing and water observations used for measuring the deck.
+Heights are block coordinates. Use the minimum signed 32-bit integer for
+each absent height. A reported water surface must be at least two blocks
+below the deck. Never substitute the site floor for absent bearing.
+
+Write 2 to 64 strictly increasing held indices, beginning at zero and ending
+at the last station. Each held station must coincide with an endpoint or a
+zero-radius corner in order. When checking the current design, require the
+held positions to match `through` exactly. Do not move a required point to
+a nearby rounded corner.
+
+The trace is evidence for review. The search and following road must use
+their own current ground and geometry. No unselected walk, additional
+proposal or independent result is stored. Read earlier versions as written.
+A route saved before the trace has only corners and radii. Re-solve it to
+obtain measured geometry for review.
 
 ### When a follower may use a line
 

@@ -42,7 +42,7 @@ class RoadToolTest implements AuthoringRegistry {
 
   @Override
   public void tool(ToolDeclaration declaration) {
-    tool = declaration;
+    if (declaration.name().equals(ROAD)) tool = declaration;
   }
 
   @Override

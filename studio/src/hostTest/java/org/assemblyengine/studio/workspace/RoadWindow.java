@@ -196,6 +196,21 @@ final class RoadWindow implements AutoCloseable {
     SwingUtilities.invokeAndWait(() -> RoadPalette.choose(view, words, id));
   }
 
+  /// Follow the normal workspace controls in a pointer flow, including the unnamed dock stripe
+  /// buttons and preview tabs.
+  void clickControl(String id) throws Exception {
+    var button =
+        edt(() ->
+            find(
+                view,
+                AbstractButton.class,
+                b ->
+                    id.equals(b.getClientProperty("studio.actionId"))
+                        || id.equals(b.getAccessibleContext().getAccessibleName())));
+    if (button == null) throw new AssertionError("Missing control " + id);
+    click(button);
+  }
+
   void press(String id) throws Exception {
     await(() -> view.unavailableReason(action(id)) == null, id);
     click(button("extension-action-" + action(id)));
