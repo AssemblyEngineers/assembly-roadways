@@ -42,6 +42,7 @@ final class RoadSolves implements Registration {
   private @Nullable String target;
   private final Map<String, Failure> failures = new LinkedHashMap<>();
   private @Nullable SavedVersion previous;
+  private @Nullable InterchangeReview interchangeReview;
 
   RoadSolves(Jobs jobs, Background background, Runnable changed) {
     this.background = background;
@@ -60,6 +61,8 @@ final class RoadSolves implements Registration {
     target = name;
     active = job;
     previous = SavedVersion.of(road);
+    interchangeReview =
+        road instanceof InterchangeSelection selected ? new InterchangeReview(selected) : null;
     pending.put(job, name);
     job.follow(update -> updated(job, update));
     updated(job, job.current());
@@ -77,6 +80,8 @@ final class RoadSolves implements Registration {
   private void finish(Jobs.OwnedJob job, Jobs.Update update) {
     String name = Objects.requireNonNull(pending.get(job));
     active = null;
+    var comparison = interchangeReview;
+    interchangeReview = null;
     var report = update.report();
     if (update.state().equals("stopped")) {
       stops.remove(name);
@@ -90,7 +95,12 @@ final class RoadSolves implements Registration {
     if (data.isPresent() && data.get().pending()) {
       var proposal = data.get();
       var pendingReport = new PendingReport(name);
-      report.ifPresent(result -> readSummary(pendingReport, proposal, result.summary()));
+      if (comparison != null) {
+        String summary = report.map(Jobs.Report::summary).orElse("");
+        proposal.preparePreview(() -> comparison.prepare(proposal, summary));
+      } else {
+        report.ifPresent(result -> readSummary(pendingReport, proposal, result.summary()));
+      }
       proposal.onDecision(decision -> {
         if (decision.equals("accepted")) {
           failures.remove(name);
@@ -200,6 +210,7 @@ final class RoadSolves implements Registration {
   @Override
   public void close() {
     active = null;
+    interchangeReview = null;
     pending.keySet().forEach(Jobs.OwnedJob::close);
     pending.clear();
     reading.close();

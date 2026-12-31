@@ -8,6 +8,7 @@ import java.awt.GraphicsEnvironment;
 import java.awt.geom.Path2D;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
@@ -31,15 +32,18 @@ final class RoadInspector extends JPanel {
   private final StudioContext context;
   private final Tokens tokens;
   private final RoadSolves solves;
+  private final Consumer<RoadSelection> detach;
   private @Nullable RoadSelection road;
   private @Nullable JunctionSelection junction;
+  private @Nullable InterchangeSelection interchange;
   private @Nullable RoadTypes types;
   private @Nullable TypeEditor editor;
   private int page;
   private @Nullable String notice;
   private @Nullable String finished;
 
-  RoadInspector(StudioContext context, RoadSolves solves) {
+  RoadInspector(StudioContext context, RoadSolves solves, Consumer<RoadSelection> detach) {
+    this.detach = detach;
     this.context = context;
     this.tokens = context.tokens();
     this.solves = solves;
@@ -50,6 +54,7 @@ final class RoadInspector extends JPanel {
 
   void showRoad(@Nullable RoadSelection selected, RoadTypes types) {
     junction = null;
+    interchange = null;
     if (road == null || selected == null || !road.name().equals(selected.name())) {
       page = 0;
       notice = null;
@@ -63,7 +68,16 @@ final class RoadInspector extends JPanel {
     if (junction == null || !junction.name().equals(selected.name())) page = 0;
     this.types = types;
     junction = selected;
+    interchange = null;
     road = null;
+    editor = null;
+    refresh();
+  }
+
+  void showInterchange(InterchangeSelection selected) {
+    interchange = selected;
+    road = null;
+    junction = null;
     editor = null;
     refresh();
   }
@@ -111,11 +125,18 @@ final class RoadInspector extends JPanel {
 
   void refresh() {
     removeAll();
-    setVisible(road != null || junction != null || finished != null);
+    setVisible(road != null || junction != null || interchange != null || finished != null);
     if (finished != null) line(finished, "text-primary");
     if (junction != null) showMeeting(junction, Objects.requireNonNull(types));
+    if (interchange != null) showTurns(interchange);
     if (road != null) {
       surface(road);
+      if (road.detach() != null) {
+        line("Ramp · " + road.detach().owner() + " · " + road.detach().turn(), "text-primary");
+        line(RampDetach.CONSEQUENCE, "text-secondary");
+        var selected = road;
+        button("Detach ramp", () -> detach.accept(selected));
+      }
       if (editor != null) {
         editor.refreshTheme();
         addRow(editor);
@@ -125,6 +146,34 @@ final class RoadInspector extends JPanel {
     }
     revalidate();
     repaint();
+  }
+
+  private void showTurns(InterchangeSelection selected) {
+    reports(selected.name());
+    if (selected.state() == SolveState.INVALID) {
+      line(
+          "The saved interchange is damaged or unreadable. Solve again or restore the plan.",
+          "warning-text");
+    } else if (selected.state() == SolveState.STALE) {
+      line("Previous plan · Solve again to update it", "warning-text");
+    } else if (selected.plan() == null) {
+      line("Solve to fit the turns and propose ramps.", "text-secondary");
+    }
+    if (selected.plan() != null) {
+      line(
+          "If a ramp moves, run Solve stale again. Its new line can change meetings on nearby roads.",
+          "text-secondary");
+    }
+    for (var turn : selected.turns()) {
+      line(turn.name() + (turn.active() ? "" : " · Former turn"), "text-primary");
+      if (turn.ramps().isEmpty()) line("No ramp proposed yet", "text-secondary");
+      for (var ramp : turn.ramps()) {
+        line(ramp.name() + " · " + ramp.status(), "text-secondary");
+        if (ramp.grade() != null) line("Saved ramp climb " + ramp.grade(), "text-secondary");
+      }
+      var fitted = turn.line();
+      if (fitted != null) line(fitted.curve() + " · " + fitted.rise(), "text-secondary");
+    }
   }
 
   private void showMeeting(JunctionSelection junction, RoadTypes types) {

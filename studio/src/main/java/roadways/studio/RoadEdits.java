@@ -37,7 +37,11 @@ final class RoadEdits {
   }
 
   static JTextArea explanation(StudioContext context, SolveTarget target) {
-    var note = new JTextArea(instructions(target), 11, 32);
+    return note(context, instructions(target), 11);
+  }
+
+  static JTextArea note(StudioContext context, String message, int rows) {
+    var note = new JTextArea(message, rows, 32);
     note.setEditable(false);
     note.setFocusable(false);
     note.setOpaque(false);

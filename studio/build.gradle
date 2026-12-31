@@ -15,6 +15,10 @@ tasks.test {
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootProject.file('docs/fixtures/v2/junction')).withPropertyName('junctionDetailsV2')
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(rootProject.file('docs/fixtures/v2/interchange')).withPropertyName('interchangePlans')
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(rootProject.file('library/interchanges.ae')).withPropertyName('interchangeTypes')
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootProject.file('docs/fixtures/v1')).withPropertyName('roadDetails')
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir('src/main/java').withPropertyName('studioSources')
@@ -69,6 +73,7 @@ def hostCheck = { Test task ->
     task.systemProperty 'roadways.jar', rootProject.componentJar.get().asFile.absolutePath
     task.systemProperty 'roadways.screenshots', screenshots.get().asFile.absolutePath
     task.systemProperty 'roadways.grid', gridFixture.get().asFile.absolutePath
+    task.systemProperty 'roadways.interchangeScript', file('src/hostTest/interchange.py').absolutePath
     task.systemProperty 'roadways.gridScript', file('src/hostTest/grid.py').absolutePath
     task.onlyIf { available() }
     task.outputs.upToDateWhen { false }

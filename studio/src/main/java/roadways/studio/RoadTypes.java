@@ -24,6 +24,10 @@ final class RoadTypes implements Contributions.ElementPictures {
   private final TreeSet<String> occupied = new TreeSet<>();
   private final Map<String, Source> sources = new LinkedHashMap<>();
   private final Map<String, RoadLine> roads = new LinkedHashMap<>();
+  private final Map<String, Source> elements = new LinkedHashMap<>();
+  private final Map<String, InterchangeType> interchanges = new LinkedHashMap<>();
+  private final Map<String, Crossing> choices = new LinkedHashMap<>();
+  private final Map<String, Long> widths = new LinkedHashMap<>();
   private final Map<String, Source> targets = new LinkedHashMap<>();
   private final TreeSet<String> ambiguous = new TreeSet<>();
   private final Map<String, Source> junctions = new LinkedHashMap<>();
@@ -35,34 +39,84 @@ final class RoadTypes implements Contributions.ElementPictures {
   /// Read only design files. A library's text is read from its locked directory, never from jars.
   static RoadTypes read(SiteFiles files) throws Exception {
     var types = new RoadTypes();
+    types.scanSite(files);
+    types.indexChoices();
+    return types;
+  }
+
+  private void scanSite(SiteFiles files) throws Exception {
     var site = files.list("");
-    types.scan(files, "", site);
+    scan(files, "", site);
     String lock;
     try {
       lock = files.readText("ae.lock");
     } catch (InterruptedException cancelled) {
       throw cancelled;
     } catch (Exception missing) {
-      if (site.contains("ae.lock")) types.complete = false;
-      return types;
+      if (site.contains("ae.lock")) complete = false;
+      return;
     }
     var libraries = LIBRARIES.matcher(lock);
     if (libraries.find()) {
       var hashes = HASH.matcher(libraries.group(1));
       var locked = new TreeSet<String>();
-      if (!hashes.find()) return types;
-      var metadata = types.children(files, site, ".ae");
-      var folders = types.children(files, metadata, ".ae/libraries");
+      if (!hashes.find()) return;
+      var metadata = children(files, site, ".ae");
+      var folders = children(files, metadata, ".ae/libraries");
       do {
         String folder = ".ae/libraries/" + hashes.group(1);
         if (locked.add(folder)) {
-          var entries = types.children(files, folders, folder);
-          if (entries.isEmpty()) types.complete = false;
-          types.scan(files, folder, entries);
+          var entries = children(files, folders, folder);
+          if (entries.isEmpty()) complete = false;
+          scan(files, folder, entries);
         }
       } while (hashes.find());
     }
-    return types;
+  }
+
+  /// Resolve choices after both the effective site and the locked libraries are available.
+  private void indexChoices() {
+    for (var source : roads()) {
+      Crossing.road(source, this).ifPresent(road -> choices.put(source.block().name(), road));
+    }
+    for (var entry : sources.entrySet()) {
+      String name = entry.getKey();
+      if (ambiguous(name) || name.length() > 255 || !name.matches("[a-z][a-z0-9_]*")) continue;
+      var block = entry.getValue().block();
+      CrossSection.of(block, 7)
+          .or(() -> CrossSection.of(block, 0))
+          .ifPresent(section -> widths.put(name, section.width()));
+    }
+  }
+
+  boolean complete() {
+    return complete;
+  }
+
+  @Nullable Source element(String name) {
+    return elements.get(name);
+  }
+
+  List<Source> roads() {
+    return targets.values().stream()
+        .filter(source -> source.block().kind().equals("road"))
+        .toList();
+  }
+
+  Map<String, Crossing> choices() {
+    return choices;
+  }
+
+  Map<String, Long> widths() {
+    return widths;
+  }
+
+  List<InterchangeType> interchanges() {
+    return interchanges.values().stream().filter(type -> !ambiguous(type.name())).toList();
+  }
+
+  @Nullable InterchangeType interchange(String name) {
+    return ambiguous(name) ? null : interchanges.get(name);
   }
 
   /// Follow only a listed child. The testkit returns paths of nested files directly, so those
@@ -168,20 +222,21 @@ final class RoadTypes implements Contributions.ElementPictures {
     for (var block : parsed.blocks()) {
       if (settings(block)) continue;
       if (!occupied.add(block.name())) ambiguous.add(block.name());
+      var element = new Source(file, text, block, shipped);
+      elements.put(block.name(), element);
+      if (block.kind().equals("interchange_type")) {
+        addInterchange(block);
+        continue;
+      }
       if (block.kind().equals("road") || block.kind().equals("junction")) {
-        targets.put(block.name(), new Source(file, text, block, shipped));
+        targets.put(block.name(), element);
       }
       if (block.kind().equals("road")) {
         RoadLine.of(block).ifPresent(line -> roads.put(line.name(), line));
         continue;
       }
       if (block.kind().equals("junction_type")) {
-        var previous = junctions.get(block.name());
-        if (previous == null || shipped && !previous.shipped()) {
-          junctions.put(block.name(), new Source(file, text, block, shipped));
-          pictures.remove(block.name());
-          JunctionPicture.of(block).ifPresent(picture -> pictures.put(block.name(), picture));
-        }
+        addJunction(element);
         continue;
       }
       if (!block.kind().equals("road_type")) continue;
@@ -194,6 +249,24 @@ final class RoadTypes implements Contributions.ElementPictures {
       pictures.remove(block.name());
       CrossSection.of(block, 0).ifPresent(section -> pictures.put(block.name(), section.picture()));
     }
+  }
+
+  private void addJunction(Source source) {
+    var block = source.block();
+    var previous = junctions.get(block.name());
+    if (previous == null || source.shipped() && !previous.shipped()) {
+      junctions.put(block.name(), source);
+      pictures.remove(block.name());
+      JunctionPicture.of(block).ifPresent(picture -> pictures.put(block.name(), picture));
+    }
+  }
+
+  private void addInterchange(Design.Block block) {
+    InterchangeType.read(block)
+        .ifPresent(type -> {
+          interchanges.put(type.name(), type);
+          if (type.picture() != null) pictures.put(type.name(), type.picture());
+        });
   }
 
   boolean hasRoads() {
@@ -313,6 +386,7 @@ final class RoadTypes implements Contributions.ElementPictures {
 
   @Override
   public boolean pictures(String kind, String member) {
+    if (kind.equals("interchange")) return member.equals("type") || member.equals("ramp");
     return (kind.equals("road") || kind.equals("junction")) && member.equals("type");
   }
 

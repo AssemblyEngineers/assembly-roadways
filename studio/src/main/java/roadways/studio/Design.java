@@ -40,6 +40,33 @@ final class Design {
       return text.substring(start(), end());
     }
 
+    /// Remove only this assignment's tokens and its separator. Keep comments and all other member
+    /// spellings, even when a comment separates a field from its value.
+    String withoutAssignment() {
+      int from = first - 2;
+      int to = last;
+      if (word(last + 1).equals(",")) to++;
+      else if (word(first - 3).equals(",")) from--;
+      int start = tokens.get(from).from();
+      int end = tokens.get(to).to();
+      if (!text.substring(start, end).contains("#")) {
+        int line = text.lastIndexOf('\n', start) + 1;
+        int next = text.indexOf('\n', end);
+        if (next >= 0
+            && text.substring(line, start).isBlank()
+            && text.substring(end, next).isBlank()) {
+          return text.substring(0, line) + text.substring(next + 1);
+        }
+        return text.substring(0, start) + text.substring(end);
+      }
+      var result = new StringBuilder(text);
+      for (int i = to; i >= from; i--) {
+        var token = tokens.get(i);
+        result.delete(token.from(), token.to());
+      }
+      return result.toString();
+    }
+
     String scalar() {
       if (first != last) throw new IllegalArgumentException("Expected a scalar.");
       return word(first);

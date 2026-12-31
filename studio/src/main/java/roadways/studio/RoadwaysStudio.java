@@ -28,9 +28,11 @@ public final class RoadwaysStudio implements StudioModule {
   private @Nullable RoadSelection road;
   private @Nullable RoadFinish finish;
   private @Nullable JunctionSelection junction;
+  private @Nullable InterchangeSelection interchange;
   private Registration question = () -> {};
   private Registration findings = () -> {};
-  private @Nullable JunctionQuestion draft;
+  private @Nullable Registration draft;
+  private Controls.@Nullable ReferenceList interchangeRoads;
   private Controls.@Nullable ReferenceList junctionRoads;
   private long revision;
   private boolean loading;
@@ -45,7 +47,7 @@ public final class RoadwaysStudio implements StudioModule {
       registrations.push(solves);
       grid = new GridSurvey(context, () -> types, this::busyReason);
       registrations.push(grid);
-      inspector = new RoadInspector(context, solves);
+      inspector = new RoadInspector(context, solves, this::detachRamp);
       registrations.push(
           context.inspector(
               new Contributions.InspectorSection("road-facts", "Roadways", () -> inspector)));
@@ -96,6 +98,7 @@ public final class RoadwaysStudio implements StudioModule {
         "layers",
         this::junctionReason,
         this::askJunction);
+    registerInterchangeActions();
     action(
         "street-grid",
         "Street grid",
@@ -127,7 +130,7 @@ public final class RoadwaysStudio implements StudioModule {
     action(
         "solve",
         "Solve",
-        "Solve the selected road or junction and review the proposed work.",
+        "Solve the selected road, junction or interchange and review the proposed work.",
         "solve",
         this::targetReason,
         () -> solves().start(Objects.requireNonNull(target())));
@@ -138,6 +141,10 @@ public final class RoadwaysStudio implements StudioModule {
         "stale",
         this::busyReason,
         () -> context().jobs().solveOutOfDate());
+    registerToolbar();
+  }
+
+  private void registerToolbar() {
     registrations.push(
         context()
             .toolbar(
@@ -147,12 +154,30 @@ public final class RoadwaysStudio implements StudioModule {
                     List.of(
                         "road",
                         "junction",
+                        "interchange",
                         "street-grid",
                         "type",
                         "kit",
                         "solve",
                         "solve-stale",
                         "take-out"))));
+  }
+
+  private void registerInterchangeActions() {
+    action(
+        "interchange",
+        "Interchange",
+        "Pick two main roads, choose a pattern and set the type for the ramps.",
+        "layers",
+        this::interchangeReason,
+        this::askInterchange);
+    action(
+        "detach-ramp",
+        "Detach ramp",
+        "Keep the selected ramp's line and radii when its interchange moves.",
+        "close",
+        this::detachReason,
+        () -> detachRamp(Objects.requireNonNull(road)));
   }
 
   private void action(
@@ -184,13 +209,14 @@ public final class RoadwaysStudio implements StudioModule {
   }
 
   private @Nullable SolveTarget target() {
-    return road == null ? junction : road;
+    if (road != null) return road;
+    return junction == null ? interchange : junction;
   }
 
   private Optional<String> targetReason() {
     if (reading) return Optional.of("Wait for the selected element to load.");
     if (readFailed) return Optional.of("Check the selected element and its design files.");
-    if (target() == null) return Optional.of("Select one road or junction first.");
+    if (target() == null) return Optional.of("Select one road, junction or interchange first.");
     return busyReason();
   }
 
@@ -207,6 +233,7 @@ public final class RoadwaysStudio implements StudioModule {
   }
 
   private Optional<String> takeOutReason() {
+    if (interchange != null) return Optional.of("Select a road or junction to take out.");
     return editableReason()
         .or(() -> RoadEdits.takeOutReason(editableSource(Objects.requireNonNull(target()))));
   }
@@ -217,6 +244,66 @@ public final class RoadwaysStudio implements StudioModule {
             types.editable(Objects.requireNonNull(target())) == null
                 ? Optional.of("Choose one local road or junction with a unique name.")
                 : Optional.empty());
+  }
+
+  private Optional<String> interchangeReason() {
+    if (loading) return Optional.of("Wait for Studio to read the roads and interchange types.");
+    return busyReason().or(() -> InterchangeQuestion.unavailable(types));
+  }
+
+  private void askInterchange() {
+    if (interchangeReason().isPresent()) return;
+    closeQuestion();
+    if (interchangeRoads == null)
+      interchangeRoads = context().controls().referenceList("Main roads");
+    var next = new InterchangeQuestion(context(), types, interchangeRoads);
+    draft = next;
+    long opened = revision;
+    Supplier<Optional<String>> refusal =
+        () -> checkRevision(opened).or(this::interchangeReason).or(() -> next.refusal(types));
+    question =
+        context()
+            .ask(
+                new Contributions.Question(
+                    "Interchange",
+                    next.content(),
+                    "Review interchange",
+                    refusal,
+                    () -> {
+                      if (refusal.get().isEmpty())
+                        context().proposedEdits().review(next.proposal());
+                      next.close();
+                      draft = null;
+                    }));
+  }
+
+  private Optional<String> detachReason() {
+    return roadReason()
+        .or(this::busyReason)
+        .or(() ->
+            road == null || road.detach() == null
+                ? Optional.of("Select one local ramp that follows an interchange turn.")
+                : Optional.empty());
+  }
+
+  private void detachRamp(RoadSelection selected) {
+    if (selected != road || detachReason().isPresent()) return;
+    closeQuestion();
+    var detach = Objects.requireNonNull(selected.detach());
+    long opened = revision;
+    Supplier<Optional<String>> refusal = () -> checkTarget(selected, opened).or(this::detachReason);
+    question =
+        context()
+            .ask(
+                new Contributions.Question(
+                    "Detach ramp " + selected.name(),
+                    RoadEdits.note(context(), RampDetach.CONSEQUENCE, 4),
+                    "Review detachment",
+                    refusal,
+                    () -> {
+                      if (refusal.get().isEmpty())
+                        context().proposedEdits().review(detach.proposal());
+                    }));
   }
 
   private void askJunction() {
@@ -425,6 +512,7 @@ public final class RoadwaysStudio implements StudioModule {
     var selected = target();
     if (element == null || !reading || selected != null && !selected.name().equals(element.id())) {
       junction = null;
+      interchange = null;
       road = null;
       inspector().showRoad(null, types);
     } else {
@@ -440,9 +528,10 @@ public final class RoadwaysStudio implements StudioModule {
             .submit(
                 () -> {
                   var current = RoadSelection.read(files, element, snapshot);
-                  return current == null
-                      ? JunctionSelection.read(files, element, snapshot)
-                      : current;
+                  if (current != null) return current;
+                  var meeting = JunctionSelection.read(files, element, snapshot);
+                  if (meeting != null) return meeting;
+                  return InterchangeSelection.read(files, element, snapshot);
                 },
                 this::selected,
                 failure -> unavailable());
@@ -452,8 +541,11 @@ public final class RoadwaysStudio implements StudioModule {
     reading = false;
     road = selected instanceof RoadSelection current ? current : null;
     junction = selected instanceof JunctionSelection current ? current : null;
+    interchange = selected instanceof InterchangeSelection current ? current : null;
     solves().observed(selected);
-    if (junction == null) {
+    if (interchange != null) {
+      inspector().showInterchange(interchange);
+    } else if (junction == null) {
       inspector().showRoad(road, types);
     } else {
       inspector().showJunction(junction, types);
@@ -471,6 +563,7 @@ public final class RoadwaysStudio implements StudioModule {
     loading = false;
     readFailed = reading;
     junction = null;
+    interchange = null;
     reading = false;
     road = null;
     inspector().showRoad(null, types);
@@ -500,11 +593,13 @@ public final class RoadwaysStudio implements StudioModule {
     findings.close();
     closeQuestion();
     junctionRoads = null;
+    interchangeRoads = null;
     pictures.close();
     while (!registrations.isEmpty()) registrations.pop().close();
     if (context != null) context.publishSolveStatus(Optional.empty());
     context = null;
     junction = null;
+    interchange = null;
     road = null;
     types = new RoadTypes();
   }

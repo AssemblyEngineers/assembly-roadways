@@ -40,6 +40,7 @@ class RoadDiscoveryTest {
           List.of(
                   "road",
                   "junction",
+                  "interchange",
                   "street-grid",
                   "type",
                   "kit",

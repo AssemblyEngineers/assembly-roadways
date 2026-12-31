@@ -22,7 +22,8 @@ record RoadSelection(
     RoadTypes.@Nullable Source type,
     Surface surface,
     @Nullable SolveState state,
-    @Nullable Saved saved)
+    @Nullable Saved saved,
+    @Nullable RampDetach detach)
     implements SolveTarget {
   @Override
   public String kind() {
@@ -81,7 +82,9 @@ record RoadSelection(
           // Preflight checks the envelope. The road remains editable if its detail is damaged.
           state = SolveState.INVALID;
         }
-        return new RoadSelection(element.id(), file, text, reference, type, surface, state, saved);
+        var detach = RampDetach.forRoad(files, types, file, text, block, fields);
+        return new RoadSelection(
+            element.id(), file, text, reference, type, surface, state, saved, detach);
       }
     }
     return null;

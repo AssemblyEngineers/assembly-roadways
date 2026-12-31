@@ -306,7 +306,16 @@ class RoadwaysStudioTest {
   void offersTheCommandsAndRunsTheSelectedKitAndSolvers() throws Exception {
     onUi(() -> {
       assertEquals(
-          List.of("junction", "street-grid", "type", "take-out", "kit", "solve", "solve-stale"),
+          List.of(
+              "junction",
+              "interchange",
+              "detach-ramp",
+              "street-grid",
+              "type",
+              "take-out",
+              "kit",
+              "solve",
+              "solve-stale"),
           context.actions().stream().map(Contributions.Action::id).toList());
       assertTrue(context.actionUnavailableReason("solve").isPresent());
       assertTrue(context.pictures("road", "type"));
@@ -371,6 +380,7 @@ class RoadwaysStudioTest {
                 types.source("market"),
                 null,
                 Workspace.SolveState.ABSENT,
+                null,
                 null);
         var editor = new TypeEditor(context, road, types, () -> {});
         var name = descendants(editor, JTextField.class).getFirst();
@@ -835,6 +845,7 @@ class RoadwaysStudioTest {
               new RoadTypes.Source("library", TYPE, Design.blocks(TYPE).getFirst(), true),
               null,
               Workspace.SolveState.ABSENT,
+              null,
               null);
       var editor = new TypeEditor(context, road, new RoadTypes(), () -> {});
       var fields = descendants(editor, JTextArea.class);
@@ -881,7 +892,7 @@ class RoadwaysStudioTest {
     return envelope(fixtureDetail("v1"));
   }
 
-  private static byte[] envelope(byte[] detail) {
+  static byte[] envelope(byte[] detail) {
     byte[] context =
         "{\"bounds\":[[0,0,0],[1,1,1]],\"groups\":[],\"member\":\"detail\",\"protections\":[]}"
             .getBytes(java.nio.charset.StandardCharsets.US_ASCII);
@@ -962,7 +973,7 @@ class RoadwaysStudioTest {
   }
 
   /// Keep the v2 lane header and supply the station prefix the Inspector reads for a right turn.
-  private static byte[] solvedBend(int rise) throws IOException {
+  static byte[] solvedBend(int rise) throws IOException {
     byte[] fixture = fixtureDetail("v2/road");
     var detail = ByteBuffer.allocate(fixture.length);
     // The lane station count starts at byte 237. Each step adds one block east or south.
@@ -1083,7 +1094,7 @@ class RoadwaysStudioTest {
     }
   }
 
-  private static <T> List<T> descendants(Container root, Class<T> kind) {
+  static <T> List<T> descendants(Container root, Class<T> kind) {
     var found = new ArrayList<T>();
     for (Component child : root.getComponents()) {
       if (kind.isInstance(child)) found.add(kind.cast(child));

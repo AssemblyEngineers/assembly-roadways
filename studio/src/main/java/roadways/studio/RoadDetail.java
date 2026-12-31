@@ -58,6 +58,7 @@ record RoadDetail(List<Station> stations, List<Integer> cornerStations) {
     checkChecksum(data);
     int version = version(data, road);
     boolean removed = flag(data);
+    data.position(data.position() + 3 * DIGEST);
     checkSettings(data);
     if (flag(data)) data.position(data.position() + DIGEST);
     data.position(data.position() + 2 * DIGEST);
@@ -144,8 +145,7 @@ record RoadDetail(List<Station> stations, List<Integer> cornerStations) {
   }
 
   /// The settings digest covers the exact 24 bytes that follow it.
-  private static void checkSettings(ByteBuffer data) {
-    data.position(data.position() + 3 * DIGEST);
+  static void checkSettings(ByteBuffer data) {
     var digest = new byte[DIGEST];
     data.get(digest);
     var bytes = new byte[24];
