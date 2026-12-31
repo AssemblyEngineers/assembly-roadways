@@ -2731,9 +2731,26 @@ road_type overlay {
         owners = {tuple(cell["at"]): (cell["owner"] or {}).get("element") for cell in cells}
         self.assertEqual(len(cells), len(owners))
         self.assertEqual(set(owners.values()) - {None}, set(names))
+        capture = self.capture()
+        details = {name: self.payloads(name)[0] for name in (*roads, *below)}
+        paving = {}
+        for name, detail in details.items():
+            for at, (action, prior, target) in handover(detail)[0].items():
+                if action == 0:
+                    self.assertNotIn(at, paving)
+                    paving[at] = (name, prior, target)
         for road in roads:
-            for (x, z), (_, y, _, winner) in columns(self.payloads(road)[0]):
-                self.assertEqual(owners[x, y, z], winner)
+            for (x, z), (_, y, _, winner) in columns(details[road]):
+                at = (x, y, z)
+                writer, prior, target = paving[at]
+                self.assertEqual(writer, winner, at)
+                if at in owners:
+                    self.assertEqual(owners[at], winner, at)
+                else:
+                    # The plan can omit a standing block whose guard already matches the target.
+                    state = read(capture, at)
+                    self.assertEqual(prior, target, at)
+                    self.assertEqual(target, (state["block"], state["properties"]), at)
         for bridge in bridges:
             self.assertTrue(any(owner == bridge and y == 68 for (_, y, _), owner in owners.items()), bridge)
         self.build(plan)
@@ -2744,7 +2761,22 @@ road_type overlay {
         self.settled(names)
         for name, design in designs.items():
             self.assertEqual((self.site / (name + ".ae")).read_text(), design)
-        return self.rails_on(roads, transfers)
+        # A moved rim can replace a built wall without taking the keeper's ground claim.
+        transfers = dict(transfers or {})
+        for cell in cells:
+            if (cell["kind"] == "write" and cell["from"]["block"] != "minecraft:air"
+                    and cell["to"]["block"] == "minecraft:stone_brick_wall"):
+                at = tuple(cell["at"])
+                writer, prior, target = paving[at]
+                state = read(capture, at)
+                self.assertEqual(prior, (state["block"], state["properties"]), at)
+                self.assertEqual(target[0], "minecraft:stone_brick_wall", at)
+                self.assertEqual(owners[at], writer, at)
+                self.assertEqual(transfers.setdefault(at, writer), writer, at)
+        rails = self.rails_on(roads, transfers)
+        for at in transfers:
+            self.assertIn(at, rails)
+        return rails
 
     def test_moving_parallel_ramps_exchanges_a_suspended_rim(self):
         """The old edge loses support before the incoming ramp supplies its own deck."""
