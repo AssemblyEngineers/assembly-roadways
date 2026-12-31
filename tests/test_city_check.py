@@ -13,11 +13,19 @@ class CityCheckTest(unittest.TestCase):
         order = sorted(city.MAINS | city.STREETS) + [name for phase in city.PHASES for name in sorted(phase)]
         order += list(city.JUNCTIONS)
         with patch("city_check.solve_stale") as stale, patch("city_check.accept_review") as accept:
-            for invalid in (order[:-1], list(reversed(order))):
-                stale.return_value = dict.fromkeys(invalid)
-                with self.assertRaisesRegex(AssertionError, "Wrong solve order|before its streets"):
-                    city.solve("ae", "site", (), fresh=True, diamond=True, junctions=True)
-                accept.assert_not_called()
+            stale.return_value = dict.fromkeys(order[:-1])
+            with self.assertRaisesRegex(AssertionError, "Wrong solve order"):
+                city.solve("ae", "site", (), fresh=True, diamond=True, junctions=True)
+            accept.assert_not_called()
+
+            early = order.copy()
+            early.remove("signals")
+            early.insert(early.index("plaza_north"), "signals")
+            stale.return_value = dict.fromkeys(early)
+            with self.assertRaisesRegex(AssertionError, "Junction before its streets"):
+                city.solve("ae", "site", (), fresh=True, diamond=True, junctions=True)
+            accept.assert_not_called()
+
             stale.return_value = dict.fromkeys(order)
             city.solve("ae", "site", (), fresh=True, diamond=True, junctions=True)
             accept.assert_called_once_with("site", stale.return_value)
