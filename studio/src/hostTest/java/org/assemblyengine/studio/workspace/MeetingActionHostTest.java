@@ -112,6 +112,11 @@ class MeetingActionHostTest {
         site.resolve("west.ae"),
         "road west { line = [[7, %d, 1], [7, %d, 13]] width = 3 type = std_lane }\n"
             .formatted(height, height));
+    if (height == -61) {
+      Files.writeString(
+          site.resolve("east.ae"),
+          "road east { line = [[12, -53, 1], [12, -53, 13]] width = 3 type = std_lane }\n");
+    }
     var window = new RoadWindow(temporary, Theme.DARK, true);
     try {
       window.await(() -> window.model.lsp().designCurrent(), "current design", 20);
@@ -289,11 +294,34 @@ class MeetingActionHostTest {
         30);
     String accepted = edt(() -> design(window, file));
     assertEquals(proposed, accepted);
+    if (!file.equals(ROADS)) pickRemainingCrossing(window);
     edt(window.view::undoDesignEdit).get();
     window.await(
         () -> design(window, ROADS).equals(before) && !design(window, file).contains(type),
         "undo of only the meeting",
         20);
+  }
+
+  /// Reopen the road after accepting signals. Only its other crossing can offer a new edit.
+  private static void pickRemainingCrossing(RoadWindow window) throws Exception {
+    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("road_1"));
+    window.await(
+        () -> {
+          var layer = LayerChecks.snapshots(window).get("roadways/road-contact-actions");
+          return layer != null
+              && layer.primitives().size() == 1
+              && window.view.unavailableReason(action("solve")) == null;
+        },
+        "the remaining crossing",
+        20);
+    open(window, "Add interchange", true);
+    SwingUtilities.invokeAndWait(() -> {
+      assertEquals("12, -61, 7", field(window, "Crossing x, y, z"));
+      var references = find(window.question, ReferenceList.class, list -> true);
+      var list = find(references, JList.class, items -> true);
+      assertEquals("east", ((ReferenceList.Reference) list.getModel().getElementAt(1)).name());
+      window.question.dismiss();
+    });
   }
 
   private static String design(RoadWindow window, Path file) throws Exception {

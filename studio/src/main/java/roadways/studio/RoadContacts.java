@@ -21,9 +21,13 @@ final class RoadContacts {
   private RoadContacts() {}
 
   /// A shortcut is tied to this exact pair and the point established by the written design.
-  record Meeting(List<String> roads, Coordinate at, boolean interchange, long upper) {
+  record Meeting(List<String> roads, Coordinate at, RoadMeetings.Kind kind, long upper) {
+    boolean interchange() {
+      return kind != RoadMeetings.Kind.SHARED;
+    }
+
     String title() {
-      return interchange ? "Add interchange" : "Add junction";
+      return interchange() ? "Add interchange" : "Add junction";
     }
 
     String place() {
@@ -53,14 +57,14 @@ final class RoadContacts {
     /// A saved measurement must agree with the written contact, including both deck levels.
     boolean matches(RoadMeetings.Group group) {
       var contact = group.contact();
-      if (!roads.getLast().equals(contact.peer())
-          || interchange != (contact.kind() != RoadMeetings.Kind.SHARED)) return false;
+      if (!roads.getLast().equals(contact.peer()) || kind != contact.kind()) return false;
       return group.cells().stream()
           .anyMatch(cell ->
               cell.column().x() == at.x()
                   && cell.column().z() == at.z()
                   && cell.high() == upper
-                  && (interchange ? cell.low() >= at.y() : cell.low() == at.y()));
+                  && cell.column().base() == (kind == RoadMeetings.Kind.BELOW ? upper : at.y())
+                  && cell.peerBase() == (kind == RoadMeetings.Kind.ABOVE ? upper : at.y()));
     }
   }
 
@@ -161,6 +165,12 @@ final class RoadContacts {
     boolean below = own.height.low < other.height.low;
     long lowerRise = below ? ownRise : otherRise;
     if (lowerRise >= gap - clearance) return new Report(separation + "Strip clearance uncertain.");
+    return pass(own, other, types, separation, below);
+  }
+
+  /// A transverse deck can reach the other road even when its centerline stops short.
+  private static Report pass(
+      Deck own, Deck other, RoadTypes types, String separation, boolean below) {
     String message =
         separation
             + (below
@@ -170,13 +180,17 @@ final class RoadContacts {
         || !types.choices().containsKey(own.name)
         || !types.choices().containsKey(other.name)) return new Report(message);
 
-    // A transverse deck can reach the other road even when its centerline stops short.
     // Project onto the proven shared columns, taking Y from the lower deck.
     var lower = below ? own : other;
     var upper = below ? other : own;
     var at = lower.contact(upper).project();
     return new Report(
-        message, new Meeting(List.of(own.name, other.name), at, true, upper.height.low));
+        message,
+        new Meeting(
+            List.of(own.name, other.name),
+            at,
+            below ? RoadMeetings.Kind.ABOVE : RoadMeetings.Kind.BELOW,
+            upper.height.low));
   }
 
   /// A plain road can step by a block. A junction needs both roads at the same height.
@@ -187,10 +201,14 @@ final class RoadContacts {
       return new Report(message + " Level the roads here before adding a junction.");
     }
     var at = RoadLine.crossing(List.of(types.line(own.name), types.line(other.name)));
-    if (at.isEmpty()) return new Report(message);
+    if (at.isEmpty() || types.served(at.orElseThrow())) return new Report(message);
     return new Report(
         message,
-        new Meeting(List.of(own.name, other.name), at.orElseThrow(), false, own.height.low));
+        new Meeting(
+            List.of(own.name, other.name),
+            at.orElseThrow(),
+            RoadMeetings.Kind.SHARED,
+            own.height.low));
   }
 
   /// Missing, ambiguous or unfit strips cannot establish a surface. A path that follows a plan may

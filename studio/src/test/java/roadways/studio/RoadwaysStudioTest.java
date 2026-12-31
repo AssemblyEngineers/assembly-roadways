@@ -369,6 +369,24 @@ class RoadwaysStudioTest {
   }
 
   @Test
+  void onlyAnActiveJunctionAtTheMeetingRetiresThatChoice() throws Exception {
+    finishMeeting(64);
+    String junction =
+        WEST
+            + "junction_type plaza { corner = 3 parts = [{ part = lantern back = 3 }] }\n"
+            + "junction first { roads = [west, lane] at = [0, 64, 3] type = plaza }";
+    onUi(() -> context.setDesignBuffer("local.ae", junction));
+    settle();
+    onUi(() -> {
+      assertFalse(hasMeetingAction());
+      context.setDesignBuffer(
+          "local.ae", junction.replace("type = plaza", "type = plaza remove = yes"));
+    });
+    settle();
+    onUi(() -> assertTrue(meetingAction("Add junction").isEnabled()));
+  }
+
+  @Test
   void seedsAnInterchangeAtTheSharedColumnWhenTheCenterlinesMiss() throws Exception {
     finishMeeting(72);
     onUi(() -> draw("road lane { line = [[0, 72, 8], [0, 72, 4]] width = 1 type = path }"));

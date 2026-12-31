@@ -55,7 +55,7 @@ record RoadMeetings(@Nullable RoadColumns road, List<Group> groups, String note)
   }
 
   /// The two physical road levels stay separate from the measured minimum beneath a carrier.
-  record Cell(Column column, int deck, int low, int high, int room) {
+  record Cell(Column column, int deck, int peerBase, int low, int high, int room) {
     int clearTo() {
       return low + room + 1;
     }
@@ -188,7 +188,7 @@ record RoadMeetings(@Nullable RoadColumns road, List<Group> groups, String note)
             asked,
             saved,
             crossing);
-    put(groups, contact, new Cell(own, surface.base(), low, high, room));
+    put(groups, contact, new Cell(own, surface.base(), other.base(), low, high, room));
   }
 
   /// Two losses to the same winner describe a single shared surface. Only the winner's own record
@@ -202,11 +202,11 @@ record RoadMeetings(@Nullable RoadColumns road, List<Group> groups, String note)
     }
     if (!own.built() && !other.built()) return;
     var meeting = new Contact(peer.road(), own.winner(), Kind.SHARED, false);
-    put(groups, meeting, new Cell(own, height, height, height, 0));
+    put(groups, meeting, new Cell(own, height, other.base(), height, height, 0));
   }
 
   private static Cell unresolved(Column column) {
-    return new Cell(column, column.base(), column.base(), column.base(), 0);
+    return new Cell(column, column.base(), column.base(), column.base(), column.base(), 0);
   }
 
   private static void put(Map<Contact, Map<Long, Cell>> groups, Contact contact, Cell cell) {

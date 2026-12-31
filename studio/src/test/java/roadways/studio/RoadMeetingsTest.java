@@ -1,6 +1,7 @@
 package roadways.studio;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -314,6 +315,24 @@ class RoadMeetingsTest {
   }
 
   @Test
+  void checksBothSavedBasesAndTheOrderEvenWhenTheLowerStripIsRaised() throws Exception {
+    var lower = RoadColumns.read("west", detail(66, 2));
+    var upper = RoadColumns.read("east", detail(74, 0));
+    var fromBelow = contacts(lower, upper);
+    var fromAbove = contacts(upper, lower);
+    var at = new Coordinate(0, 66, 0);
+    var below = new RoadContacts.Meeting(List.of("west", "east"), at, Kind.ABOVE, 74);
+    var above = new RoadContacts.Meeting(List.of("east", "west"), at, Kind.BELOW, 74);
+    assertTrue(below.matches(fromBelow));
+    assertTrue(above.matches(fromAbove));
+    var edited = new Coordinate(0, 64, 0);
+    assertFalse(new RoadContacts.Meeting(below.roads(), edited, Kind.ABOVE, 74).matches(fromBelow));
+    assertFalse(new RoadContacts.Meeting(above.roads(), edited, Kind.BELOW, 74).matches(fromAbove));
+    assertFalse(new RoadContacts.Meeting(below.roads(), at, Kind.BELOW, 74).matches(fromBelow));
+    assertFalse(new RoadContacts.Meeting(above.roads(), at, Kind.ABOVE, 74).matches(fromAbove));
+  }
+
+  @Test
   void bothMeetingPicksUseTheirOwnVerifiedPeerAndRejectRetiredGroups() throws Exception {
     var detail = detail(65, 2);
     var road = RoadColumns.read("west", detail);
@@ -323,19 +342,20 @@ class RoadMeetingsTest {
         List.of(
             new RoadMeetings.Group(
                 new RoadMeetings.Contact("north", "west", Kind.SHARED, false),
-                List.of(new RoadMeetings.Cell(first, 65, 65, 65, 0)),
-                new RoadMeetings.Cell(first, 65, 65, 65, 0)),
+                List.of(new RoadMeetings.Cell(first, 65, 65, 65, 65, 0)),
+                new RoadMeetings.Cell(first, 65, 65, 65, 65, 0)),
             new RoadMeetings.Group(
                 new RoadMeetings.Contact("east", "west", Kind.ABOVE, false),
-                List.of(new RoadMeetings.Cell(last, 65, 66, 72, 5)),
-                new RoadMeetings.Cell(last, 65, 66, 72, 5)));
+                List.of(new RoadMeetings.Cell(last, 65, 72, 66, 72, 5)),
+                new RoadMeetings.Cell(last, 65, 72, 66, 72, 5)));
     var evidence = new RoadMeetings(road, groups, "");
     var coverage = new RoadCoverage(List.of(), List.of(), List.of(), "");
     var walk = new RoadProfile.Walk("west", detail, false, coverage, evidence);
     var join =
-        new RoadContacts.Meeting(List.of("west", "north"), new Coordinate(0, 65, 0), false, 65);
+        new RoadContacts.Meeting(
+            List.of("west", "north"), new Coordinate(0, 65, 0), Kind.SHARED, 65);
     var pass =
-        new RoadContacts.Meeting(List.of("west", "east"), new Coordinate(1, 65, 0), true, 72);
+        new RoadContacts.Meeting(List.of("west", "east"), new Coordinate(1, 65, 0), Kind.ABOVE, 72);
     var actions = List.of(join, pass);
     SwingUtilities.invokeAndWait(() -> {
       var context = new FakeStudioContext("dark", Map.of());

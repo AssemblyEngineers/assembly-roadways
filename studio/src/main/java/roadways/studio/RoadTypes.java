@@ -5,13 +5,16 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.NotDirectoryException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 import org.assemblyengine.studio.api.Contributions;
+import org.assemblyengine.studio.api.Controls.Coordinate;
 import org.assemblyengine.studio.api.SiteFiles;
 import org.jspecify.annotations.Nullable;
 
@@ -35,6 +38,7 @@ final class RoadTypes implements Contributions.ElementPictures {
   private final Map<String, Long> widths = new LinkedHashMap<>();
   private final Map<String, Source> targets = new LinkedHashMap<>();
   private final TreeSet<String> ambiguous = new TreeSet<>();
+  private final Set<Coordinate> junctionPoints = new HashSet<>();
   private final Map<String, Source> junctions = new LinkedHashMap<>();
   private final Map<String, Contributions.Picture> pictures = new LinkedHashMap<>();
   private int clearance = 4;
@@ -236,10 +240,13 @@ final class RoadTypes implements Contributions.ElementPictures {
         addInterchange(block);
         continue;
       }
-      if (block.kind().equals("road") || block.kind().equals("junction")) {
+      if (block.kind().equals("junction")) {
+        indexJunctionPoint(block);
         targets.put(block.name(), element);
+        continue;
       }
       if (block.kind().equals("road")) {
+        targets.put(block.name(), element);
         RoadLine.of(block).ifPresent(line -> roads.put(line.name(), line));
         continue;
       }
@@ -333,11 +340,29 @@ final class RoadTypes implements Contributions.ElementPictures {
         : null;
   }
 
+  /// Only an active junction at this point can take the place of a new meeting.
+  private void indexJunctionPoint(Design.Block block) {
+    var fields = block.fields();
+    var point = fields.get("at");
+    if (point == null) return;
+    try {
+      if (!Design.scalar(fields, "remove", "no").equals("yes"))
+        junctionPoints.add(RoadLine.point(point));
+    } catch (IllegalArgumentException invalid) {
+      // An unfinished junction cannot establish its location.
+    }
+  }
+
+  boolean served(Coordinate point) {
+    return junctionPoints.contains(point);
+  }
+
   /// A missing or ambiguous peer could change a meeting, including its winning surface.
   boolean completeRoads() {
     if (!complete) return false;
     for (var source : targets.values()) {
       var block = source.block();
+      if (!block.kind().equals("road")) continue;
       if (ambiguous.contains(block.name())) return false;
       if (line(block.name()) != null) continue;
       try {
