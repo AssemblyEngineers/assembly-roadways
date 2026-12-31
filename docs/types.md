@@ -932,7 +932,12 @@ because parts have no block entity data.
 
 Measure from the center to each column center in plan. Use Euclidean distance for
 `round` and the larger absolute coordinate difference for `square`. Include the
-outer boundary of each band. The island ends at `radius`. From there add one block
+outer boundary of each band. For each positive radius of a circle, omit the single
+column at the end of each axis. The next row has at least three columns for a
+radius of two or more. A radius of one leaves the center. Apply the same rule to
+each island strip, curb, lane and walk, keeping the widths along each axis. The
+core still uses its full radius for the approaches. The island ends at `radius`.
+From there add one block
 of inner curb, `lanes * width` blocks of roadway, one block of outer curb and
 `walk` blocks of sidewalk. A right-hand site circulates counterclockwise looking
 down with north at the top. A left-hand site circulates clockwise.
@@ -963,7 +968,10 @@ radius fits, name the obstruction.
 
 Each fixed width subtracts from the previous outer radius. The outer strip takes
 columns farther than the new radius through the previous radius inclusive. Leave
-at least the center column for the last strip. Fill each column with the strip's
+at least the center column for the last strip. For a round island, leave at least
+one block of radius after the fixed widths. A radius of one and a radius of zero
+both cover only the center. If a fixed strip would vanish, report the least fitting
+radius as for a blocked mouth. Fill each column with the strip's
 role from deck height through `up` blocks above it. Place the part with its origin at
 the center, one block above the top, in the kit's unturned orientation. Require
 the entire part to fit on that strip. An island requires a ring and a ring needs

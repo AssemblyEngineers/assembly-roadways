@@ -60,7 +60,12 @@ final class JunctionFilesTest {
                 name.contains("formation") ? name.startsWith("post") ? "v2" : "v1" : "v3",
                 "junction",
                 name + ".hex"));
-    return ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s", "")));
+    var data = ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s", "")));
+    if (!name.contains("formation")) {
+      data.putInt(5, 4);
+      checksum(data);
+    }
+    return data;
   }
 
   private static ByteBuffer digest(int value) {

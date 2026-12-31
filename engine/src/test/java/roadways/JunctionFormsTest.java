@@ -43,7 +43,12 @@ final class JunctionFormsTest {
                 name.contains("formation") ? "v1" : "v3",
                 "junction",
                 name + ".hex"));
-    return ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s", "")));
+    var data = ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s", "")));
+    if (!name.contains("formation")) {
+      data.putInt(5, 4);
+      checksum(data);
+    }
+    return data;
   }
 
   private static ByteBuffer digest(int value) {
@@ -205,6 +210,25 @@ final class JunctionFormsTest {
       assertEquals(12, detail.claims().size());
       assertEquals(-1, detail.columns().getFirst().headroom());
       input.stale();
+    }
+  }
+
+  @Test
+  void revisionThreePreservesHistoryButRequiresANewSolve() throws IOException, LoweringRefusal {
+    var input = new Inputs(false);
+    var bytes = input.files.get("solved");
+    assertEquals(14, input.lower().size());
+    bytes.putInt(5, 3);
+    checksum(bytes);
+    var previous = JunctionDetail.read(bytes);
+    assertEquals(14, previous.cells().size());
+    assertEquals(12, previous.claims().size());
+    input.stale();
+
+    for (int revision : List.of(2, 5)) {
+      bytes.putInt(5, revision);
+      checksum(bytes);
+      assertThrows(LoweringRefusal.class, () -> JunctionDetail.read(bytes));
     }
   }
 

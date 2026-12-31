@@ -16,10 +16,11 @@ record JunctionArms(Coordinate center, long radius) {
     RoadDetail.checkChecksum(data);
     int magic = data.getInt();
     int version = data.get();
+    int revision = data.getInt();
     if (magic != 0x4145524a
         || version < 1
         || version > 3
-        || data.getInt() != version
+        || revision != version && !(version == 3 && revision == 4)
         || !RoadDetail.name(data).equals("junction")
         || !RoadDetail.name(data).equals(name)
         || RoadDetail.flag(data) != removed) {

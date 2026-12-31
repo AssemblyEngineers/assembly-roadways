@@ -178,7 +178,7 @@ final class JunctionPartCheck {
   private void requireIsland(Position at) {
     var ring = Objects.requireNonNull(outline.style().ring());
     if (!JunctionOutline.inside(site, at)
-        || ring.distance(outline.center(), at) > islandRadius * islandRadius) {
+        || ring.bandDistance(outline.center(), at) > islandRadius * islandRadius) {
       throw fail(at, "The center part extends beyond the last island strip.");
     }
   }

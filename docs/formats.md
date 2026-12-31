@@ -454,12 +454,13 @@ the AERJ payload. The other is `formation`, with the Earthworks AEFM payload.
 Use the [encoding above](#encoding) and a maximum of 16 MiB for AERJ, including
 its checksum. Check the Engine's payload limits for both members.
 
-Read ASCII `AERJ`, a version byte from 1 to 3 and the same number as a solver
-revision integer. New solves write version 3. Read versions 1 and 2 for history
-and drawings. A plan with an older version needs a fresh solve because the old
-columns cannot distinguish a marked opening from an untouched curb. Advance the
-revision for a change in the answer on identical inputs. A layout change
-requires a new version and fixtures.
+Read ASCII `AERJ`, a version byte from 1 to 3 and a solver revision integer.
+Versions 1 and 2 use the same number for both fields. Version 3 accepts revisions
+3 and 4. New solves write version 3, revision 4, which trims the four tips of each
+round band. Read earlier revisions for history and drawings. Versions 1 and 2 cannot
+distinguish a marked opening from an untouched curb. Earlier revisions need a fresh
+solve. Advance the revision for a change in the answer on identical inputs. A layout
+change requires a new version and fixtures.
 
 | Field | Encoding and meaning |
 | --- | --- |
@@ -552,8 +553,8 @@ to distinguish a ring band from an identically named road strip.
 For example, take roads `west` and `east` in that order with equal rank,
 a center at [100, 64, 100], the round ring of radius 8 and width 5, and
 two island strips of rise 1 with the first two blocks wide. At [100, 64, 100]
-the source is index 1, `ring_island_1`, use 1, top 65. At [100, 64, 109]
-it is index 1, `ring_inner`, use 1, top 64. At [100, 64, 114] it is
+the source is index 1, `ring_island_1`, use 1, top 65. At [100, 64, 108]
+it is index 1, `ring_inner`, use 1, top 64. At [100, 64, 113] it is
 index 1, `ring_drive`, use 0, top 64. A center part with a block at its
 origin adds a fitting at [100, 66, 100] with that same origin, turn 0 and
 offset [0, 0, 0]. These positions use design order x, y, z.

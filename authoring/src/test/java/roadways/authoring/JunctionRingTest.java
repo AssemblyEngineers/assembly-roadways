@@ -2,6 +2,7 @@ package roadways.authoring;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static roadways.authoring.RoadMembers.element;
@@ -258,12 +259,12 @@ final class JunctionRingTest {
     assertEquals(outline.columns(), lay(standard(), roads.reversed()).columns());
     assertEquals("north", column(outline, 0, 0).road().name().text());
     band(outline, 0, 0, "ring_island_1", 65);
-    band(outline, 6, 0, "ring_island_1", 65);
-    band(outline, 8, 0, "ring_island_0", 65);
-    band(outline, 9, 0, "ring_inner", 64);
-    band(outline, 14, 0, "ring_drive", 64);
-    band(outline, 15, 0, "ring_splitter", 65);
-    band(outline, 17, 0, "ring_splitter", 65);
+    band(outline, 5, 0, "ring_island_1", 65);
+    band(outline, 7, 0, "ring_island_0", 65);
+    band(outline, 8, 0, "ring_inner", 64);
+    band(outline, 13, 0, "ring_drive", 64);
+    band(outline, 14, 0, "ring_splitter", 65);
+    band(outline, 16, 0, "ring_splitter", 65);
     assertEquals(Use.DRIVE, column(outline, 15, 1).strip().use());
     assertEquals(4, place(outline, 0).fittings().size());
     for (var arm : outline.arms()) {
@@ -278,6 +279,29 @@ final class JunctionRingTest {
     assertTrue(
         outline.columns().stream()
             .anyMatch(c -> c.original().isEmpty() && c.strip().name().text().equals("lanes")));
+  }
+
+  @Test
+  void eachCircularBoundaryOmitsOnlyTheSingleCellAtEachCompassPoint() {
+    for (long radius : List.of(1L, 2L, 8L, 20L, 100L)) {
+      var ring = JunctionRing.read(design(ring(radius, 5, 2, 1)), CENTER);
+      assertNotNull(ring);
+      for (var direction : List.of(at(0, 1), at(1, 0), at(0, -1), at(-1, 0))) {
+        long x = direction.x() * radius;
+        long z = direction.z() * radius;
+        assertTrue(ring.bandDistance(CENTER, at(x, z)) > radius * radius);
+        for (int offset = -1; offset <= 1; offset++) {
+          var next =
+              at(
+                  x - direction.x() + offset * direction.z(),
+                  z - direction.z() - offset * direction.x());
+          if (radius > 1 || offset == 0) {
+            assertTrue(ring.bandDistance(CENTER, next) <= radius * radius);
+          }
+        }
+      }
+      assertEquals(0, ring.bandDistance(CENTER, CENTER));
+    }
   }
 
   @Test
@@ -324,18 +348,82 @@ final class JunctionRingTest {
   }
 
   @Test
-  void axialSplitterCannotJoinAcrossADiagonalAtAnyRadiusWithoutAWalk() {
+  void axialSplitterConnectsAcrossTheNewOuterRowEvenWithoutAWalk() {
     var roads = List.of(lane("west", at(-40, 0), at(40, 0)), lane("north", CENTER, at(0, -40)));
     for (int side : List.of(0, 1)) {
-      var failure =
-          assertThrows(
-              Refusal.class, () -> lay(design(ring(3, 3, 0, 2)), roads, side, SITE, () -> false));
-      assertTrue(failure.getMessage().contains("disconnected splitter at every radius"));
-      assertTrue(failure.getMessage().contains("Set splitter to 1 or 0"));
+      var outline = lay(design(ring(3, 3, 0, 2)), roads, side, SITE, () -> false);
+      band(outline, 7, 0, "ring_splitter", 65);
+      band(outline, 7, side == 0 ? -1 : 1, "ring_splitter", 65);
+      verify(outline);
     }
     var narrow = lay(design(ring(3, 3, 0, 1)), roads);
-    band(narrow, 0, -8, "ring_splitter", 65);
+    band(narrow, 0, -7, "ring_splitter", 65);
     assertFalse(narrow.columns().stream().anyMatch(c -> c.strip().use() == Use.WALK));
+  }
+
+  private static List<RoadDeck> narrowCrossing() {
+    var strips = List.of(remainder("lanes", 0));
+    return List.of(
+        road("west", at(-40, 0), at(40, 0), 3, 0, strips),
+        road("north", at(0, -40), at(0, 40), 3, 0, strips));
+  }
+
+  @Test
+  void retriesTheBrokenOneBlockLaneAtTheConnectedRadius() {
+    var roads = narrowCrossing();
+    var failure = assertThrows(Refusal.class, () -> lay(design(ring(2, 1, 0, 0)), roads));
+    assertTrue(failure.getMessage().contains("least fitting ring radius is 3 blocks"));
+    var outline = lay(design(ring(3, 1, 0, 0)), roads);
+    verify(outline);
+    assertEquals(
+        32,
+        outline.columns().stream()
+            .filter(c -> c.strip().name().text().equals("ring_drive"))
+            .count());
+    band(outline, 4, 0, "ring_drive", 64);
+    band(outline, 3, 4, "ring_drive", 64);
+    var mouth = column(outline, 5, 0);
+    assertEquals("lanes", mouth.strip().name().text());
+    assertEquals(64, mouth.top());
+    assertTrue(mouth.original().isPresent());
+  }
+
+  @Test
+  void largerOneBlockLanesCannotBridgeEveryAdjacentRow() {
+    // In the first quadrant, crossing from x = r - j to x - 1 needs a shared
+    // row with (r - 1)^2 - (x - 1)^2 < z^2 <= r^2 - x^2. For j = 1
+    // this forces r = floor(z^2 / 2) + 1. Check the next two crossings
+    // for every candidate outer radius beyond five within the coordinate limit.
+    for (long z = 4; z * z / 2 + 1 <= RoadLine.MAX_RADIUS; z++) {
+      long r = z * z / 2 + 1;
+      assertFalse(overlap(r, 2) && overlap(r, 3), "outer radius " + r);
+    }
+  }
+
+  private static boolean overlap(long radius, long offset) {
+    long inner = 2 * (radius - 1) * offset - offset * offset;
+    long outer = 2 * radius * offset - offset * offset;
+    long row = (long) Math.sqrt(outer);
+    return row * row > inner;
+  }
+
+  @Test
+  void retriesWhenTheFixedSidewalkWouldDisappearIntoTheCenter() {
+    var roads = narrowCrossing();
+    var strips =
+        List.of(
+            strip(Map.of("width", 1L, "paint", new Name("sidewalk"), "up", 1L)),
+            strip(Map.of("paint", new Name("planter"))));
+    var small = type(Map.of("ring", List.of(ring(1, 2, 0, 0)), "island", strips));
+    var failure = assertThrows(Refusal.class, () -> lay(small, roads));
+    assertTrue(failure.getMessage().contains("least fitting ring radius is 2 blocks"));
+
+    var larger = type(Map.of("ring", List.of(ring(2, 2, 0, 0)), "island", strips));
+    var outline = lay(larger, roads);
+    band(outline, 0, 0, "ring_island_1", 64);
+    band(outline, 1, 0, "ring_island_0", 65);
+    band(outline, 2, 0, "ring_inner", 64);
+    verify(outline);
   }
 
   @Test
@@ -385,7 +473,7 @@ final class JunctionRingTest {
                 new Name("curb")));
     var outline = lay(design(row), roads);
     assertEquals(10, outline.style().ring().laneWidth());
-    band(outline, 31, 0, "ring_drive", 64);
+    band(outline, 30, 0, "ring_drive", 64);
     assertEquals("median", column(outline, 32, 0).strip().name().text());
     assertEquals("west", column(outline, 0, 0).road().name().text());
     assertEquals(Use.DRIVE, column(outline, 32, 4).strip().use());
@@ -502,7 +590,7 @@ final class JunctionRingTest {
   void raisedLanesMeetFlushCirculationWithoutAddingAStepToIt() {
     var type = design(ring(8, 5, 0, 0));
     var outline = lay(type, raisedLanes(1));
-    band(outline, 14, 0, "ring_drive", 64);
+    band(outline, 13, 0, "ring_drive", 64);
     assertEquals(65, column(outline, 15, 0).top());
     assertTrue(
         outline.columns().stream()
@@ -520,9 +608,9 @@ final class JunctionRingTest {
         for (boolean reverse : List.of(false, true)) {
           var outline = lay(type, dividedApproach(reverse), side, SITE, () -> false);
           assertEquals(3, outline.arms().size());
-          band(outline, -17, 0, "ring_splitter", 65);
-          assertEquals("west", column(outline, -18, 0).strip().name().text());
-          assertEquals("median", column(outline, -18, reverse ? -1 : 1).strip().name().text());
+          band(outline, -16, 0, "ring_splitter", 65);
+          assertEquals("west", column(outline, -17, 0).strip().name().text());
+          assertEquals("median", column(outline, -17, reverse ? -1 : 1).strip().name().text());
           verify(outline);
         }
       }
@@ -562,7 +650,21 @@ final class JunctionRingTest {
   @Test
   void recommendedRadiusIncludesTheFixedSignFootingOnASlant() {
     var north = street("north", CENTER, at(7, -38));
-    var west = street("west", at(-40, 0), at(40, 0));
+    // The wider approach makes the trimmed mouths touch at radius 8. At radius 9 they part,
+    // but the sign on the slant still has no footing.
+    var west =
+        road(
+            "west",
+            at(-60, 0),
+            at(60, 0),
+            33,
+            2,
+            List.of(
+                raised("left", 2, 2),
+                strip("bank", 1, 1),
+                remainder("lanes", 0),
+                strip("curb", 1, 1),
+                raised("right", 2, 2)));
     var roads = List.of(north, west);
     var failure = assertThrows(Refusal.class, () -> lay(standard(), roads));
     assertTrue(
@@ -577,7 +679,7 @@ final class JunctionRingTest {
           unsupported
               .getMessage()
               .contains("Part sign_post has no supporting column on road north"));
-      assertEquals(at(5, radius == 9 ? -24 : -26), unsupported.stop().box().min());
+      assertEquals(at(5, radius <= 10 ? -24 : -26), unsupported.stop().box().min());
     }
 
     var outline = lay(standard(14), roads);
@@ -611,7 +713,7 @@ final class JunctionRingTest {
     var failure = assertThrows(Refusal.class, () -> lay(design(ring(1, 2, 1, 2)), roads));
     assertTrue(failure.getMessage().contains("least fitting ring radius is 2 blocks"));
     var outline = lay(design(ring(2, 2, 1, 2)), roads);
-    band(outline, 6, 0, "ring_splitter", 65);
+    band(outline, 5, 0, "ring_splitter", 65);
     band(outline, 5, -1, "ring_splitter", 65);
   }
 

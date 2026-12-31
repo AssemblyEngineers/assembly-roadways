@@ -2,6 +2,7 @@ package roadways.authoring;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -180,7 +181,10 @@ final class JunctionRingCheckTest {
   }
 
   private static int distance(boolean square, int x, int z) {
-    return square ? Math.max(x * x, z * z) : x * x + z * z;
+    if (square) {
+      return Math.max(x * x, z * z);
+    }
+    return x * x + z * z + (x * z == 0 && (x != 0 || z != 0) ? 1 : 0);
   }
 
   private JunctionMarkCheck marks(JunctionLimit limit) {
@@ -224,6 +228,38 @@ final class JunctionRingCheckTest {
     assertEquals("grass", surface.get(at(2, 2)).paintAt(65).text());
     assertEquals("curb", surface.get(at(3, 2)).paintAt(64).text());
     assertEquals("paving", surface.get(at(4, 3)).paintAt(64).text());
+  }
+
+  @Test
+  void rejectsAMissingFixedStripEvenWhenTheColumnsMatch() {
+    table(false, 0, false);
+    var ring = style.ring();
+    assertNotNull(ring);
+    var strips = List.of(new JunctionRing.Island(3, new Name("grass"), 1), ring.island().getLast());
+    var collapsed =
+        new JunctionRing(
+            false,
+            3,
+            2,
+            1,
+            0,
+            ring.paint(),
+            ring.curb(),
+            ring.sidewalk(),
+            strips,
+            ring.centerPart());
+    style = new JunctionStyle(style.marks(), List.of(), 0, collapsed);
+    refused("island strips");
+  }
+
+  @Test
+  void rejectsTheOldSingleCellTipButKeepsTheWiderRow() {
+    table(false, 0, false);
+    var surface = check();
+    assertEquals("grass", surface.get(at(2, 0)).paintAt(65).text());
+    assertEquals("curb", surface.get(at(3, 0)).paintAt(64).text());
+    columns.put(at(3, 0), band(at(3, 0), 9));
+    refused("ring_inner");
   }
 
   @Test

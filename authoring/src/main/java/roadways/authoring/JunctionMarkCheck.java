@@ -450,7 +450,7 @@ final class JunctionMarkCheck {
     }
     var ring = outline.style().ring();
     if (ring != null
-        && ring.distance(outline.center(), surface.source.at())
+        && ring.bandDistance(outline.center(), surface.source.at())
             <= ring.laneRadius() * ring.laneRadius()) {
       // A raised approach may meet a flush circulation lane. Never extend its step into the ring.
       return;

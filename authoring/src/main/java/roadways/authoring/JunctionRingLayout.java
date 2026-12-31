@@ -20,7 +20,7 @@ import roadways.authoring.RoadDeck.Use;
 /// A single trial of the declared ring. The radius can change between trials, but expanding the
 /// core to include the rounded corners never changes the ring itself.
 final class JunctionRingLayout {
-  /// Only a failure of the circulation or its mouths calls for a different island radius.
+  /// A band or mouth that needs a different island radius.
   static final class NoFit extends RuntimeException {
     private static final long serialVersionUID = 1L;
 
@@ -70,6 +70,9 @@ final class JunctionRingLayout {
             1,
             ring.sidewalk().orElse(ring.curb()));
     splitter = new Strip(new Name("ring_splitter"), Use.EDGE, 0, ring.splitter(), 1, ring.curb());
+    if (!ring.square() && ring.innerRadius() == 0) {
+      throw new NoFit("The fixed island widths leave no room for the innermost fixed strip.");
+    }
     bounds(site);
     draw();
     connected();
@@ -89,34 +92,40 @@ final class JunctionRingLayout {
     long half = ring.square() ? radius : radius * 7 / 10;
     limit.columns(Math.toIntExact(Math.min(Integer.MAX_VALUE, (2 * half + 1) * (2 * half + 1))));
     int count = 0;
-    for (long z = -radius; z <= radius; z++) {
+    long extent = extent(radius);
+    for (long z = -extent; z <= extent; z++) {
       limit.poll();
       count += Math.toIntExact(2 * side(radius, z) + 1);
       limit.columns(count);
     }
   }
 
+  private long extent(long radius) {
+    return ring.square() ? radius : radius - 1;
+  }
+
   private long side(long radius, long z) {
-    if (ring.square()) {
-      return radius;
+    if (ring.square() || z == 0) {
+      return extent(radius);
     }
     long squared = radius * radius - z * z;
     long end = JunctionOutline.radius(squared);
     return end * end == squared ? end : end - 1;
   }
 
-  /// Fill the rows from outside inward. Each band owns its outer boundary, including the center
-  /// when the last strip has no radius left after the fixed widths.
+  /// Fill the rows from outside inward. Each band owns its trimmed boundary, with the last strip
+  /// owning the center.
   private void draw() {
     var inner = new Strip(new Name("ring_inner"), Use.EDGE, 0, 1, 0, ring.curb());
     var drive = new Strip(new Name("ring_drive"), Use.DRIVE, 0, ring.laneWidth(), 0, ring.paint());
     long radius = ring.outerRadius();
-    for (long z = -radius; z <= radius; z++) {
+    long extent = extent(radius);
+    for (long z = -extent; z <= extent; z++) {
       long end = side(radius, z);
       for (long x = -end; x <= end; x++) {
         limit.poll();
         var at = JunctionOutline.move(center, x, z);
-        long distance = ring.distance(center, at);
+        long distance = ring.bandDistance(center, at);
         Strip strip;
         if (distance <= square(ring.radius())) {
           strip = island(distance);
@@ -165,7 +174,7 @@ final class JunctionRingLayout {
   private void connected() {
     var pending = new ArrayDeque<Position>();
     var unseen = new HashSet<>(lanes);
-    pending.add(JunctionOutline.move(center, ring.laneRadius(), 0));
+    pending.add(JunctionOutline.move(center, extent(ring.laneRadius()), 0));
     while (!pending.isEmpty()) {
       limit.poll();
       Position at = pending.remove();
@@ -226,7 +235,7 @@ final class JunctionRingLayout {
   }
 
   boolean beyondRing(Position at) {
-    return ring.distance(center, at) > square(ring.outerRadius());
+    return ring.bandDistance(center, at) > square(ring.outerRadius());
   }
 
   Position plan(Position at) {
@@ -266,7 +275,7 @@ final class JunctionRingLayout {
   }
 
   boolean insideLanes(Position at) {
-    return ring.distance(center, at) <= square(ring.laneRadius());
+    return ring.bandDistance(center, at) <= square(ring.laneRadius());
   }
 
   boolean protects(Position at) {

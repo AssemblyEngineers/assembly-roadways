@@ -43,7 +43,10 @@ class Ring:
 
     def distance(self, center, at):
         x, z = abs(at[0] - center[0]), abs(at[2] - center[2])
-        return max(x, z) ** 2 if self.square else x * x + z * z
+        if self.square:
+            return max(x, z) ** 2
+        # An axial tip is outside its own circle, except for the center.
+        return x * x + z * z + int(x + z > 0 and x * z == 0)
 
     def bands(self):
         """Each tuple gives the inclusive limit, strip, use, visible role and rise."""
@@ -160,7 +163,8 @@ class Roundabouts(Marked):
                     connected(lanes | travel, 1)
                 if ring.splitter:
                     ux, uz = dx // abs(dx or 1), dz // abs(dz or 1)
-                    for r in range(ring.lane_end + 1, ring.outside + 1):
+                    start = ring.lane_end + int(ring.square)
+                    for r in range(start, start + 1 + ring.walk):
                         self.assertIn((cx + r * ux, y, cz + r * uz), expected_dividers)
         self.assertEqual(expected_dividers,
                          {at for at, c in answer.columns.items() if c.strip == "ring_splitter"})

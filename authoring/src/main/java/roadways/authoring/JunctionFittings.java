@@ -193,7 +193,7 @@ final class JunctionFittings {
               request.name(), origin, turn, entry.getKey(), new Name(paint.tag()));
       var ring = outline.style().ring();
       if (request.island()
-          && Objects.requireNonNull(ring).distance(outline.center(), cell.at())
+          && Objects.requireNonNull(ring).bandDistance(outline.center(), cell.at())
               > ring.innerRadius() * ring.innerRadius()) {
         throw fail(outline, request.name(), cell.at(), "extends beyond the innermost island strip");
       }

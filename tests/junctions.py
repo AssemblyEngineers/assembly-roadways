@@ -38,8 +38,8 @@ def read_junction(payload, formation):
     def state():
         return token(), {token(): token() for _ in range(word())}
 
-    if stream.read(5) != b"AERJ\3" or word() != 3 or token() != "junction":
-        raise AssertionError("Expected an AERJ 3 junction")
+    if stream.read(5) != b"AERJ\3" or word() != 4 or token() != "junction":
+        raise AssertionError("Expected an AERJ 3 revision 4 junction")
     name = token()
     removed = stream.read(1)[0]
     stream.read(4 * 32)

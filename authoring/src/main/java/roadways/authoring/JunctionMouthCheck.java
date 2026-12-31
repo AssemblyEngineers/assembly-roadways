@@ -133,7 +133,7 @@ final class JunctionMouthCheck {
   private void read(Mouth mouth, RoadDeck.Column original) {
     var arm = mouth.arm;
     var at = original.at();
-    long distance = ring.distance(center, at);
+    long distance = ring.bandDistance(center, at);
     boolean outside = (original.station() - arm.last()) * arm.direction() > 0;
     if (outside) {
       if (original.strip().use() == Use.DRIVE) {
@@ -389,7 +389,7 @@ final class JunctionMouthCheck {
             inner |= lanes.contains(side);
             outer |=
                 split
-                    ? ring.distance(center, side) > ring.outerRadius() * ring.outerRadius()
+                    ? ring.bandDistance(center, side) > ring.outerRadius() * ring.outerRadius()
                     : exits.contains(side);
             if (cells.contains(side)) {
               queue.add(side);

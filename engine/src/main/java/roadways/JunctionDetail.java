@@ -18,7 +18,8 @@ import urban_infrastructure.Solved;
 /// The checked AERJ payload. The outline owns its columns directly, without a host line.
 public final class JunctionDetail {
   public static final Name SOLVED = new Name("solved");
-  public static final int REVISION = 3;
+  public static final int VERSION = 3;
+  public static final int REVISION = 4;
   public static final Name FORMATION = new Name("formation");
   private static final Name ROADS = new Name("roads");
   private static final Name TYPE = new Name("type");
@@ -152,6 +153,7 @@ public final class JunctionDetail {
   }
 
   final int version;
+  private final int revision;
   private final Name name;
   final String label;
   private final boolean removed;
@@ -179,8 +181,9 @@ public final class JunctionDetail {
     if (wire.word() != 0x4145524a) {
       throw wire.invalid("AERJ magic");
     }
-    version = wire.choice(REVISION);
-    if (version == 0 || wire.word() != version) {
+    version = wire.choice(VERSION);
+    revision = wire.word();
+    if (version == 0 || revision != version && !(version == VERSION && revision == REVISION)) {
       throw wire.invalid("AERJ version or solver revision");
     }
     if (!wire.name().text().equals("junction")) {
@@ -237,7 +240,7 @@ public final class JunctionDetail {
 
   /// Check the current inputs and the companion before any forms are made.
   public void requireCurrent(Element junction) throws LoweringRefusal {
-    if (version != REVISION) {
+    if (revision != REVISION) {
       throw new LoweringRefusal("stale_solution");
     }
     requireInputs(junction);

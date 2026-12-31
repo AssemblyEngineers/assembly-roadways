@@ -75,7 +75,7 @@ final class JunctionRingCheck {
       var column = surface.source;
       if (column.strip().use() == Use.DRIVE
           && column.original().isEmpty()
-          && ring.distance(center, column.at()) > ring.laneRadius() * ring.laneRadius()) {
+          && ring.bandDistance(center, column.at()) > ring.laneRadius() * ring.laneRadius()) {
         added.add(column.at());
       }
     }
@@ -115,7 +115,7 @@ final class JunctionRingCheck {
         || Math.abs(at.z()) > Solved.MAX_COORDINATE) {
       throw fail(at, "The ring must be level and within the saved coordinates.");
     }
-    long distance = ring.distance(center, at);
+    long distance = ring.bandDistance(center, at);
     if (distance <= outer * outer) {
       band(surface.source, distance, mouths);
     } else if (!mouths.roadColumn(surface.source)) {
@@ -134,6 +134,7 @@ final class JunctionRingCheck {
       if (strip.up() < 0
           || strip.width() < 0
           || strip.width() > radius
+          || (!ring.square() && strip.width() == radius)
           || (strip.width() == 0) != (index == ring.island().size() - 1)) {
         throw fail(center, "The island strips must leave the center to the last strip.");
       }
@@ -258,7 +259,7 @@ final class JunctionRingCheck {
       for (long x = -outer; x <= outer; x++) {
         limit.poll();
         var at = JunctionOutline.move(center, x, z);
-        if (ring.distance(center, at) <= outer * outer && !surfaces.containsKey(at)) {
+        if (ring.bandDistance(center, at) <= outer * outer && !surfaces.containsKey(at)) {
           throw fail(at, "The junction omits a ring column.");
         }
       }

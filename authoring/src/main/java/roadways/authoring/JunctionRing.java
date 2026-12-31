@@ -137,6 +137,7 @@ record JunctionRing(
         square, trial, laneWidth, walk, splitter, paint, curb, sidewalk, island, centerPart);
   }
 
+  /// A round island needs a positive remainder radius because disks zero and one coincide.
   long innerRadius() {
     return radius - island.stream().mapToLong(Island::width).sum();
   }
@@ -149,11 +150,23 @@ record JunctionRing(
     return laneRadius() + 1 + walk;
   }
 
+  /// The core uses its full nominal radius, including the station at each compass point.
   long distance(Position center, Position at) {
     if (!square) {
       return JunctionOutline.distance(center, at);
     }
     long span = Math.max(Math.abs(at.x() - center.x()), Math.abs(at.z() - center.z()));
     return span * span;
+  }
+
+  /// A positive integer circle ends in a single cell on each axis. Exclude that cell from its disk,
+  /// but keep the next row. Its squared distance is then past this boundary and inside the next
+  /// one. This shifts every band together without changing its width.
+  long bandDistance(Position center, Position at) {
+    long squared = distance(center, at);
+    if (!square && squared > 0 && (at.x() == center.x() || at.z() == center.z())) {
+      return squared + 1;
+    }
+    return squared;
   }
 }

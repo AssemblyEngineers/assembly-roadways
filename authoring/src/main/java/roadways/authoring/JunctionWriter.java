@@ -91,7 +91,7 @@ final class JunctionWriter {
       throw new IllegalArgumentException("Expected 24 bytes of junction settings.");
     }
     wire.out.writeInt(0x4145524a);
-    wire.out.writeByte(JunctionDetail.REVISION);
+    wire.out.writeByte(JunctionDetail.VERSION);
     wire.out.writeInt(JunctionDetail.REVISION);
     wire.token("junction");
     wire.token(junction.name().text());

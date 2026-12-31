@@ -71,15 +71,18 @@ final class JunctionOutlineFit {
     if (ring == null) {
       return fit(0);
     }
-    if (!ring.square() && ring.laneWidth() == 1) {
-      // Each axial tip has no lane neighbor when the circular band is one block wide.
-      throw JunctionOutline.stop(
-          junction, center, "A one-block round lane cannot connect by faces at any radius.");
-    }
     checkSplitter(ring);
     String failure = null;
     for (long trial = ring.radius(); ; trial++) {
       limit.poll();
+      // Beyond outer lane radius five, a one-block annulus always has a gap between
+      // adjacent rows. Stop the search there even if a smaller trial failed at a mouth.
+      if (!ring.square() && ring.laneWidth() == 1 && trial > 3) {
+        throw JunctionOutline.stop(
+            junction,
+            center,
+            "A one-block round lane cannot connect by faces at this radius. Increase its width.");
+      }
       try {
         var candidate = ring.withRadius(trial);
         layout = new JunctionRingLayout(candidate, meeting, style.driveOn(), site, limit);
@@ -132,15 +135,6 @@ final class JunctionOutlineFit {
     }
     for (var approach : meeting.approaches()) {
       var road = approach.road().deck();
-      if (!ring.square() && ring.walk() == 0 && ring.splitter() > 1 && axial(road)) {
-        // At the axial tip the center offset has a lane inward and open ground outward.
-        // Its two lateral neighbors are outside the circle at every integer radius.
-        throw fail(
-            road,
-            center,
-            "has a disconnected splitter at every radius. Set splitter to 1 or 0, "
-                + "add a sidewalk with walk and sidewalk, or use a square ring");
-      }
       long first = 0;
       long last = 0;
       for (var column : road.columns()) {
@@ -157,11 +151,6 @@ final class JunctionOutlineFit {
         throw fail(road, center, "has no room for lanes beside the splitter");
       }
     }
-  }
-
-  private boolean axial(RoadDeck road) {
-    return road.corners().stream().allMatch(at -> at.x() == center.x())
-        || road.corners().stream().allMatch(at -> at.z() == center.z());
   }
 
   private JunctionOutline fit(long outerRadius) {

@@ -983,10 +983,10 @@ A road saved in AERD 1 or 2 needs a new solve before planning. Keep its three
 solved files and shared stores. The solver reads the old history and writes
 AERD 3 with the winning sidewalks that connect to other walks.
 
-A junction saved in AERJ 1 or 2 needs a new solve before planning. Keep its original
+A junction saved in AERJ revisions 1 through 3 needs a new solve before planning. Keep its original
 formation, solved file and shared stores. The solver reads the old history and writes
-AERJ 3 with each column's travel or opening status. Review the plan on the built
-capture. An unchanged junction should need only confirmations.
+AERJ 3, revision 4, with each column's travel or opening status. Review the plan on the
+built capture. A roundabout can change at the four compass points of each band.
 
 Keep the solved members, both private ground files, the builder index and receipts
 with the capture of the built site. Install the pinned Engine, Urban Infrastructure

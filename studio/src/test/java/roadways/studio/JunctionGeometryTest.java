@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.zip.CRC32;
 import org.assemblyengine.studio.api.Controls.Coordinate;
 import org.junit.jupiter.api.Test;
 
@@ -262,7 +263,22 @@ class JunctionGeometryTest {
   }
 
   @Test
-  void readsBothAcceptedCoreVersionsAndChecksTheRoadsAndWithdrawal() throws Exception {
+  void readsBothRevisionsOfTheVersionThreeCore() throws Exception {
+    var bytes = file(3, "solved");
+    var payload = ByteBuffer.wrap(bytes, 13, bytes.length - 13).slice();
+    for (int revision : List.of(3, 4)) {
+      payload.putInt(5, revision);
+      var checksum = new CRC32();
+      checksum.update(bytes, 13, payload.limit() - 4);
+      payload.putInt(payload.limit() - 4, (int) checksum.getValue());
+      assertEquals(
+          new JunctionArms(new Coordinate(0, 0, 0), 1),
+          JunctionArms.core(bytes, "meeting", List.of("west"), false));
+    }
+  }
+
+  @Test
+  void readsAcceptedCoreVersionsAndChecksTheRoadsAndWithdrawal() throws Exception {
     for (int version : List.of(1, 2, 3)) {
       var bytes = file(version, "solved");
       var roads = List.of("west");
