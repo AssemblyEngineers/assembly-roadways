@@ -141,6 +141,7 @@ final class RoadHistory {
   private final @Nullable GroundFile ground;
   private final GroundHistory full;
   private final Map<Position, BlockState> acceptedClears;
+  private final Set<Position> previousPlaces = new TreeSet<>(GroundWire.ORDER);
   private final RoadEvidence.PlantHistory plants;
   private final Map<Position, RoadEvidence.Restoration> restorations;
   private final Map<Position, RoadMeeting.Witness> releasedSoil = new TreeMap<>(GroundWire.ORDER);
@@ -701,7 +702,17 @@ final class RoadHistory {
     if (ByteBuffer.wrap(detail.typeDigest()).equals(road.digestOf(TYPE))) {
       RoadStrips.requireSlots(detail, type);
     }
+    for (var slot : detail.slots()) {
+      for (var point : slot.points()) {
+        previousPlaces.add(point.at());
+      }
+    }
     return SavedParticipant.of(detail);
+  }
+
+  /// The prior host and ground bindings have been checked before any slot can serve as evidence.
+  boolean previousPlace(Position at) {
+    return previousPlaces.contains(at);
   }
 
   /// An active member cannot simply disappear from the design. A retired member is safe to drop

@@ -26,6 +26,7 @@ final class RoadRecords {
   private final TreeMap<Position, Cell> cells = new TreeMap<Position, Cell>();
   private final TreeMap<String, Name> strips = new TreeMap<String, Name>();
   private final TreeMap<String, Name> drives = new TreeMap<String, Name>();
+  private boolean hasLanes;
 
   RoadRecords(RoadWire wire, RoadDetail road) {
     this.wire = wire;
@@ -195,6 +196,9 @@ final class RoadRecords {
       columns.put(plan, column);
       if (use == 0) {
         drives.put(strip.text(), strip);
+        if (winner.equals(road.name())) {
+          hasLanes = true;
+        }
       } else {
         strips.put(strip.text(), strip);
       }
@@ -356,12 +360,23 @@ final class RoadRecords {
           || column == null
           || !column.strip().equals(name)
           || !column.winner().equals(road.name())
-          || at.y() <= column.at().y()) {
+          || at.y() <= column.at().y()
+          || road.revision >= 9 && !finished(column, station, at)) {
         throw RoadWire.broken("slot point");
       }
       points.add(new Point(station, at, facing));
       previous = station;
     }
     return points;
+  }
+
+  /// A current place is directly above the last placement of the same winning column.
+  private boolean finished(Column column, int station, Position at) {
+    var below = cells.get(new Position(at.x(), at.y() - 1, at.z()));
+    return (column.use() == 1 || column.use() == 2 && hasLanes)
+        && column.station() == station
+        && below != null
+        && below.action() == 0
+        && cells.get(at) == null;
   }
 }

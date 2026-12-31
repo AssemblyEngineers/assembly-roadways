@@ -13,6 +13,8 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import org.assemblyengine.authoring.api.Builder;
+import org.assemblyengine.authoring.api.DesignLink;
+import org.assemblyengine.authoring.api.DesignRow;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Name;
@@ -24,6 +26,8 @@ import roadways.CoveredGround;
 import roadways.RoadDetail;
 import roadways.authoring.RoadDeck.Refusal;
 import roadways.authoring.RoadWriter.Write;
+import urban_infrastructure.Fixtures;
+import urban_infrastructure.StructureMembers;
 
 /// The road's full edit, including clears and returns. A clear beyond the deck that belongs to a
 /// felled tree has no original to restore. A plant taken by the deck needs both halves recorded.
@@ -44,6 +48,9 @@ final class RoadChanges {
   private final Set<Position> clears = new TreeSet<>(RoadSolver.ORDER);
   private final Set<Position> room = new TreeSet<>(RoadSolver.ORDER);
   private final Map<Position, Builder> decorations = new TreeMap<>(RoadSolver.ORDER);
+  private final Set<Position> independent = new TreeSet<>(RoadSolver.ORDER);
+  private @Nullable List<DesignRow> fixtures;
+  private @Nullable List<Name> attachedParts;
   private final Set<Position> previous = new TreeSet<>(RoadSolver.ORDER);
   private final Set<Position> built;
   private final Set<Position> byPeer = new TreeSet<>(RoadSolver.ORDER);
@@ -256,6 +263,10 @@ final class RoadChanges {
             .filter(at -> !fitted(Objects.requireNonNull(builders.get(at))))
             .toList();
     if (!candidates.isEmpty()) {
+      for (var at : candidates) {
+        checkBinding(at, Objects.requireNonNull(builders.get(at)));
+      }
+
       problem
           .firstBlocks(candidates)
           .forEach((at, first) -> {
@@ -273,6 +284,50 @@ final class RoadChanges {
     return builders;
   }
 
+  /// The builder's stale order can run through another host. Only the direct binding answers
+  /// whether a part still belongs at a saved point, even with no clearance above the strip.
+  private void checkBinding(Position at, Builder builder) {
+    var owner = builder.element();
+    if (attachedParts == null) {
+      attachedParts = problem.namedBy(new Name("on"));
+    }
+    if (attachedParts.contains(owner) || builder.followsTarget() && fixture(owner)) {
+      return;
+    }
+    if (history.previousPlace(at)) {
+      throw stop(
+          at,
+          "The saved slot at "
+              + Refusal.coordinates(at)
+              + " needs clear space. Move the "
+              + history.captured(at).block()
+              + " placed by "
+              + owner.text()
+              + " off this place and build that move before solving the road again.");
+    }
+    independent.add(at);
+  }
+
+  /// A new slot cannot offer an occupied point to a second builder.
+  boolean occupiedPlace(Position at) {
+    return independent.contains(at) && decorations.containsKey(at);
+  }
+
+  /// Check the direct fixture link independently of the indexed dependency chain.
+  private boolean fixture(Name owner) {
+    if (fixtures == null) {
+      fixtures =
+          problem.incoming(
+              new DesignLink(
+                  problem.element(),
+                  "urban_infrastructure",
+                  Fixtures.KIND,
+                  StructureMembers.CARRIES.name(),
+                  List.of(Fixtures.SLOT.name())));
+    }
+    return fixtures.stream().anyMatch(row -> row.name().equals(owner));
+  }
+
   /// A built obstruction cannot be cut away by an earthwork. The road's own old layer can retire.
   private void findRoom(@Nullable RoadDeck deck, int clearance) {
     var builders = findBuilders(collectRoom(deck, clearance));
@@ -284,19 +339,7 @@ final class RoadChanges {
       }
       var builder = builders.get(at);
       if (obstructsRoom(at, current, builder)) {
-        var obstacle = builder == null ? "the " + current.block() : builder.element().text();
-        throw stop(
-            at,
-            (kind.equals("road") ? "Road " : "Junction ")
-                + name.text()
-                + " needs clear space at "
-                + Refusal.coordinates(at)
-                + ". Move "
-                + obstacle
-                + " or the "
-                + kind
-                + "."
-                + RoadFollowers.clearanceAdvice(problem, at, builder));
+        throw blockedRoom(at, current, builder);
       }
       var witness = handover.witnesses().get(at);
       if (retainsUpperClear(at, witness) || keepsPlantAboveReturnedSoil(at, witness, current)) {
@@ -309,6 +352,34 @@ final class RoadChanges {
         targets.put(at, AIR);
       }
     }
+  }
+
+  /// A built fixture at an old slot must vacate a new driving column before it can move.
+  private Refusal blockedRoom(Position at, BlockState current, @Nullable Builder builder) {
+        if (history.previousPlace(at)
+            && builder != null
+            && builder.followsTarget()
+            && fixture(builder.element())) {
+          return stop(
+              at,
+              "The new lane needs clear space at "
+                  + Refusal.coordinates(at)
+                  + ". A built fixture still stands there. Move the road and fixtures clear of the "
+                  + "destination first, build that move, then solve the final line.");
+        }
+        var obstacle = builder == null ? "the " + current.block() : builder.element().text();
+        return stop(
+            at,
+            (kind.equals("road") ? "Road " : "Junction ")
+                + name.text()
+                + " needs clear space at "
+                + Refusal.coordinates(at)
+                + ". Move "
+                + obstacle
+                + " or the "
+                + kind
+                + "."
+                + RoadFollowers.clearanceAdvice(problem, at, builder));
   }
 
   /// A foreign log or leaf must stop here, before a tree search can mistake it for vegetation. The

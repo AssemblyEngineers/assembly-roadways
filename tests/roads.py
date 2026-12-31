@@ -58,7 +58,7 @@ def read_columns(stream, allow_removed=False, revision=REVISION):
     header = stream.read(5)
     if (header != b"AERD" + bytes([version])
             and not (header == b"AERD\x04" and revision >= 13)
-            and not (header == b"AERD\x05" and revision == 14)) or word() != revision or token() != "road":
+            and not (header == b"AERD\x05" and revision >= 14)) or word() != revision or token() != "road":
         raise AssertionError("Expected a meeting detail")
     name = token()
     removed = stream.read(1)
@@ -123,8 +123,11 @@ def formation_codes(payload):
 
 
 def handover(payload, allow_removed=False, revision=REVISION):
+    return read_history(BytesIO(payload), allow_removed, revision)
+
+
+def read_history(stream, allow_removed, revision=REVISION):
     """Read the proposed cells and claims by elevation, using the wire order x, z, y."""
-    stream = BytesIO(payload)
     list(read_columns(stream, allow_removed, revision))
 
     def word():
@@ -152,6 +155,28 @@ def handover(payload, allow_removed=False, revision=REVISION):
         at = position()
         claims[at] = stream.read(1)[0], state()
     return cells, claims
+
+
+def slots(payload):
+    """Read the saved strip places and check their bases against the guarded writes."""
+    stream = BytesIO(payload)
+    cells, _ = read_history(stream, False)
+    result = {}
+    for _ in range(struct.unpack(">i", stream.read(4))[0]):
+        name = stream.read(stream.read(1)[0]).decode("ascii")
+        points = {}
+        for _ in range(struct.unpack(">i", stream.read(4))[0]):
+            station, x, z, y, facing = struct.unpack(">iiiiB", stream.read(17))
+            if station in points or cells[x, y - 1, z][0] != 0 or (x, y, z) in cells:
+                raise AssertionError(f"Unexpected slot point at {x, y, z}")
+            points[station] = (x, y, z), facing
+        result[name] = points
+    walk_count = struct.unpack(">i", stream.read(4))[0]
+    stream.read(walk_count * 4)
+    expected = {3: 4, 4: 68, 5: 132 if payload[237] else 68}
+    if len(stream.read()) != expected[payload[4]]:
+        raise AssertionError("Unexpected slot tail")
+    return result
 
 
 def ground_writes(data, context=None):
@@ -851,7 +876,11 @@ class Roads(unittest.TestCase):
 
     def build_posts(self, z=141, block=None, ground=None):
         self.guide_ground()
-        at = (44, 67, z)
+        self.add_posts(z, block, ground)
+        self.guide_street()
+
+    def add_posts(self, z=141, block=None, ground=None, warnings=(), height=66):
+        at = (44, height + 1, z)
         if ground:
             capture = self.capture()
             put(capture, at, ground)
@@ -864,11 +893,10 @@ class Roads(unittest.TestCase):
             target.write_text(source.read_text().replace("minecraft:dark_oak_fence", block))
             kit = 'kit = "kits/posts.aekit"'
         (self.site / "posts.ae").write_text(
-            f"fixtures posts {{ path = [[44, 66, {z}], [86, 66, {z}]] part = bollard every = 12 {kit} }}\n")
+            f"fixtures posts {{ path = [[44, {height}, {z}], [86, {height}, {z}]] part = bollard every = 12 {kit} }}\n")
         self.stale(["posts"])
-        self.build(self.plan())
+        self.build(self.plan(warnings))
         self.assertEqual((block or "minecraft:dark_oak_fence").split("[")[0], read(self.capture(), at)["block"])
-        self.guide_street()
 
     def test_street_under_a_built_part(self):
         self.build_posts()
@@ -880,6 +908,48 @@ class Roads(unittest.TestCase):
         writes = ground_writes(self.payloads("high_street")[-1], ground)
         self.assertNotIn((44, 67, 141), writes)
         self.assertEqual({"block": "minecraft:air", "properties": {}}, ground[(44, 67, 141)])
+
+    def test_slots_return_places_when_independent_posts_leave(self):
+        self.build_posts()
+        self.stale(["high_street", "posts"])
+        self.build(self.plan(["posts"]))
+        self.stale(["high_street", "posts"])
+        offered = slots(self.payloads("high_street")[0])
+        self.assertEqual(set(offered["curb_left"]), set(range(43)) - {0, 12, 24, 36})
+        for strip in ("walk_left", "walk_right", "curb_right"):
+            self.assertEqual(set(offered[strip]), set(range(43)))
+
+        posts = self.site / "posts.ae"
+        posts.write_text(posts.read_text().replace("66, 141", "66, 132"))
+        self.stale(["posts"])
+        self.build(self.plan(["high_street"]))
+        self.stale(["high_street", "posts"])
+        self.settled(["high_street", "posts"])
+        restored = slots(self.payloads("high_street")[0])
+        self.assertEqual(set(restored["curb_left"]), set(range(43)))
+        for strip in ("walk_left", "walk_right", "curb_right"):
+            self.assertEqual(restored[strip], offered[strip])
+
+    def test_slots_refuse_an_independent_post_on_a_previous_offer(self):
+        self.check_saved_slot_obstruction()
+
+    def test_slots_refuse_an_independent_post_without_headroom(self):
+        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 0 }\n")
+        self.check_saved_slot_obstruction()
+
+    def test_slots_refuse_a_stone_post_on_the_walk(self):
+        self.check_saved_slot_obstruction(z=140, height=67, block="minecraft:stone")
+
+    def check_saved_slot_obstruction(self, z=141, height=66, block=None):
+        self.guide_ground()
+        self.guide_street()
+        self.solve("high_street")
+        self.build(self.plan())
+        self.stale(["high_street"])
+        self.add_posts(z=z, height=height, block=block, warnings=["high_street"])
+        message = self.solve("high_street", stop=True)
+        self.assertIn(f"The saved slot at (44, {height + 1}, {z})", message)
+        self.assertIn("placed by posts off this place and build that move", message)
 
     def test_post_hides_stone_above_curb(self):
         self.build_posts(ground="stone")
@@ -1241,6 +1311,340 @@ class Roads(unittest.TestCase):
         self.road([[12, 65, 2], [25, 65, 2]])
         self.assertEqual("The deck at width 7 leaves the site at (12, 65, -1).", self.solve(stop=True))
 
+    def lights(self, slot, name="lamps", part="lamp_single", every=8):
+        """Use the installed kit and its real fixture solver with the road as its host."""
+        (self.site / (name + ".ae")).write_text(
+            f"fixtures {name} {{ carries = lane slot = {slot} part = {part} faces = road every = {every} }}\n")
+
+    def assert_lamps(self, plan, name, bases, arms):
+        """Match every post, arm and head, including the side of each arm."""
+        expected = {}
+        for x, y, z in bases:
+            for rise in range(4):
+                expected[x, y + rise, z] = "minecraft:dark_oak_fence"
+            for side in arms:
+                expected[x, y + 3, z + side] = "minecraft:dark_oak_fence"
+                expected[x, y + 4, z + side] = "minecraft:lantern"
+        found = {tuple(cell["at"]): cell["to"]["block"] for cell in planned_cells(plan)
+                 if cell["kind"] == "write" and cell["owner"]["element"] == name}
+        self.assertEqual(found, expected)
+        return expected
+
+    def test_slots_move_both_rows_in_one_stale_run(self):
+        def street(z):
+            self.road([[16, 65, z], [64, 65, z]], 13, "std_street")
+
+        street(24)
+        self.lights("walk_left", "north")
+        self.lights("walk_right", "south")
+        names = ["lane", "north", "south"]
+        self.stale(names)
+        plan = self.plan()
+        old = {}
+        for name, z, arm in (("north", 19, 1), ("south", 30, -1)):
+            old.update(self.assert_lamps(plan, name, [(x, 67, z) for x in range(16, 65, 8)], [arm]))
+        self.build(plan)
+        self.stale(names)
+        self.settled(names)
+        offered = slots(self.payloads("lane")[0])
+        for strip in ("walk_left", "walk_right"):
+            self.assertEqual(set(offered[strip]), set(range(49)))
+        cells, claims = handover(self.payloads("lane")[0])
+        self.assertFalse(old.keys() & (cells.keys() | claims.keys()))
+        street(27)
+        message = self.solve(stop=True)
+        self.assertIn("The new lane needs clear space at (16, 67, 30)", message)
+        self.assertIn("build that move", message)
+
+        street(56)
+        self.stale(names)
+        cells, claims = handover(self.payloads("lane")[0])
+        self.assertFalse(old.keys() & (cells.keys() | claims.keys()))
+        plan = self.plan()
+        cleared = {tuple(cell["at"]) for cell in planned_cells(plan) if cell["kind"] == "clear"}
+        self.assertLessEqual(old.keys(), cleared)
+        for name, z, arm in (("north", 51, 1), ("south", 62, -1)):
+            self.assert_lamps(plan, name, [(x, 67, z) for x in range(16, 65, 8)], [arm])
+        self.build(plan)
+        capture = self.capture()
+        for at in old:
+            self.assertEqual(read(capture, at)["block"], "minecraft:air", at)
+        self.stale(names)
+        self.settled(names)
+
+        street(27)
+        self.stale(names)
+        plan = self.plan()
+        for name, z, arm in (("north", 22, 1), ("south", 33, -1)):
+            self.assert_lamps(plan, name, [(x, 67, z) for x in range(16, 65, 8)], [arm])
+        self.build(plan)
+        self.assertEqual(read(self.capture(), (16, 67, 30))["block"], "minecraft:air")
+        self.stale(names)
+        self.settled(names)
+
+    def test_slots_reject_an_altered_indexed_lamp(self):
+        self.road([[16, 65, 24], [64, 65, 24]], 13, "std_street")
+        self.lights("walk_right")
+        self.stale(["lane", "lamps"])
+        self.build(self.plan())
+        capture = self.capture()
+        put(capture, (16, 67, 30), "bricks")
+        self.save(capture)
+        self.road([[16, 65, 27], [64, 65, 27]], 13, "std_street")
+        self.assertIn("Move the minecraft:bricks", self.solve(stop=True))
+
+    def test_slots_reject_an_unindexed_post(self):
+        self.road([[16, 65, 24], [64, 65, 24]], 13, "std_street")
+        self.lights("walk_left")
+        capture = self.capture()
+        put(capture, (16, 67, 19), "dark_oak_fence", north="false", east="false", south="false",
+            west="false", waterlogged="false")
+        self.save(capture)
+        self.assertIn("needs clear space at (16, 67, 19). Move the minecraft:dark_oak_fence or the road.", self.solve(stop=True))
+
+    def test_slots_path_keeps_walk_clear_for_every_setting(self):
+        for width, clear in ((1, 4), (3, 0), (5, 64)):
+            with self.subTest(width=width, clear=clear):
+                self.setUp()
+                (self.site / "settings.ae").write_text(
+                    f"settings urban_infrastructure {{ clear_over_road = {clear} }}\n")
+                self.road([[16, 65, 40], [64, 65, 40]], width, "std_path")
+                self.assertIn("Empty fixture slots on lane include path", self.solve())
+                self.assertEqual(slots(self.payloads("lane")[0]), {"path": {}})
+                self.build(self.plan())
+                self.stale(["lane"])
+                self.settled(["lane"])
+                site = self.site / "site.ae"
+                site.write_text(site.read_text().replace('"roadways"]', '"roadways", "roadways_fixture"]'))
+                (self.site / "flags.ae").write_text("pennant flags { on = lane slot = path }\n")
+                event = run(self.ae, self.site, "plan", *self.inputs)[-1]
+                self.assertTrue(json.loads((self.site / event["path"] / "manifest.json").read_bytes())
+                                ["blocking"])
+                self.assertIn(("flags", "unknown_slot"), [(f["name"], f["cause"]) for f in event["findings"]])
+
+    def test_slots_walks_without_drives_keep_their_edges(self):
+        (self.site / "types.ae").write_text("""
+road_type canal {
+  strips = [
+    { name = bank use = edge width = 1 paint = edge },
+    { name = tow use = walk width = 1 paint = sidewalk },
+    { name = track use = walk paint = surface }
+  ]
+}
+""")
+        self.road([[16, 65, 40], [40, 65, 40]], 7, "canal")
+        self.road([[40, 65, 40], [64, 65, 40]], 3, "canal", name="west")
+        self.stale(["lane", "west"])
+        for name in ("lane", "west"):
+            detail = self.payloads(name)[0]
+            places = slots(detail)
+            self.assertEqual(set(places), {"bank", "tow", "track"})
+            self.assertEqual(places["tow"], {})
+            self.assertEqual(places["track"], {})
+            self.assertTrue(places["bank"])
+            self.assertFalse(any(row[2] == 0 for _, row in columns(detail)))
+        self.plan()
+
+    def test_slots_when_every_drive_column_is_lost(self):
+        (self.site / "types.ae").write_text("""
+road_type overlay {
+  rank = 10
+  strips = [{ name = roadbed use = drive paint = asphalt }]
+}
+""")
+        line = [[16, 65, 40], [64, 65, 40]]
+        self.road(line, 13, "std_street")
+        self.road(line, 7, "overlay", name="west")
+        self.stale(["lane", "west"])
+        detail = self.payloads("lane")[0]
+        self.assertTrue(all(row[3] == "west" for _, row in columns(detail) if row[2] == 0))
+        places = slots(detail)
+        self.assertEqual(places["walk_left"], {})
+        self.assertEqual(places["walk_right"], {})
+        self.assertTrue(places["curb_left"])
+        self.assertTrue(places["curb_right"])
+        self.plan()
+
+    def test_slots_median_faces_both_lanes(self):
+        self.road([[16, 65, 40], [64, 65, 40]], 21, "std_avenue")
+        self.lights("median", part="lamp_double")
+        self.stale(["lane", "lamps"])
+        self.assert_lamps(self.plan(), "lamps", [(x, 67, 40) for x in range(16, 65, 8)], [-1, 1])
+
+    def test_slots_crossing_and_peer_move(self):
+        self.road([[16, 65, 40], [64, 65, 40]], 13, "std_street")
+        self.road([[40, 65, 16], [40, 65, 64]], name="west")
+        self.lights("walk_left", every=4)
+        self.stale(["lane", "lamps", "west"])
+        for name, points in slots(self.payloads("lane")[0]).items():
+            mouth = range(22, 27) if name.startswith("curb_") else range(21, 28)
+            self.assertEqual(set(points), set(range(49)) - set(mouth), name)
+        self.assert_lamps(self.plan(), "lamps", [(x, 67, 35) for x in range(16, 65, 4) if x != 40], [1])
+        self.road([[52, 65, 16], [52, 65, 64]], name="west")
+        self.stale(["lane", "lamps", "west"])
+        self.assert_lamps(self.plan(), "lamps", [(x, 67, 35) for x in range(16, 65, 4) if x != 52], [1])
+
+    def test_slots_taper_and_junction(self):
+        self.road([[16, 65, 40], [40, 65, 40]], 13, "std_street")
+        self.road([[40, 65, 40], [64, 65, 40]], name="west")
+        self.stale(["lane", "west"])
+        points = slots(self.payloads("lane")[0])
+        self.assertEqual(set(points["walk_left"]), set(range(18)) | {20})
+        self.assertEqual(set(points["walk_right"]), set(range(18)) | {20})
+        self.assertEqual(points["walk_left"][17], ((33, 67, 35), 1))
+        self.road([[16, 65, 40], [78, 65, 40]], 13, "std_street")
+        self.road([[40, 65, 12], [40, 65, 78]], name="west")
+        (self.site / "corners.ae").write_text("junction_type rounded { corner = 4 }\n")
+        (self.site / "meeting.ae").write_text(
+            "junction meeting { roads = [lane, west] at = [40, 65, 40] type = rounded }\n")
+        self.stale(["lane", "west", "meeting"])
+        for name in ("lane", "west"):
+            body = self.payloads(name)[0]
+            winners = {(x, z) for (x, z), (_, _, use, winner) in columns(body)
+                       if winner == name and use != 0}
+            for places in slots(body).values():
+                self.assertTrue(places)
+                self.assertTrue(all((x, z) in winners for (x, _, z), _ in places.values()))
+                self.assertNotIn(24 if name == "lane" else 28, places)
+        self.plan()
+
+    def test_slots_continue_over_a_handwritten_bridge(self):
+        self.save(terrain.capture("river"))
+        self.bents_kit()
+        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        self.road([[12, 65, 40], [89, 65, 40]], 13, "std_street")
+        (self.site / "arch.ae").write_text(
+            'bridge arch { carries = lane type = std_bents in_water = yes kit = "kits/bents.aekit" }\n')
+        self.lights("walk_right")
+        self.stale(["lane", "arch", "lamps"])
+        points = slots(self.payloads("lane")[0])["walk_right"]
+        self.assertEqual(points, {i: ((12 + i, 68 if 24 <= i <= 55 else 67, 46), 1)
+                                  for i in range(78)})
+        plan = self.plan()
+        self.assert_lamps(plan, "lamps", [points[i][0] for i in range(0, 78, 8)], [-1])
+        self.build(plan)
+        self.stale(["lane", "arch", "lamps"])
+        self.settled(["lane", "arch", "lamps"])
+
+    def pennants(self):
+        site = self.site / "site.ae"
+        site.write_text(site.read_text().replace('"roadways"]', '"roadways", "roadways_fixture"]'))
+        self.road([[16, 65, 40], [64, 65, 40]], 13, "std_street")
+        (self.site / "flags.ae").write_text("pennant flags { on = lane slot = walk_left }\n")
+        self.solve()
+        plan = self.plan()
+        self.assertEqual({tuple(c["at"]) for c in planned_cells(plan) if c["owner"]["element"] == "flags"},
+                         {(x, 67, 35) for x in range(16, 65)})
+        return plan
+
+    def test_slots_generic_part_repeats_only_with_its_direct_binding(self):
+        self.build(self.pennants())
+        self.stale(["lane"])
+        self.assertEqual(set(slots(self.payloads("lane")[0])["walk_left"]), set(range(49)))
+        self.settled(["lane", "flags"])
+
+        capture = self.capture()
+        put(capture, (16, 67, 35), "bricks")
+        self.save(capture)
+        self.assertIn("Move the minecraft:bricks", self.solve(stop=True))
+
+    def test_slots_wrong_pennant_host_is_an_obstruction(self):
+        self.check_wrong_pennant_host()
+
+    def check_wrong_pennant_host(self):
+        self.build(self.pennants())
+        self.road([[16, 65, 70], [64, 65, 70]], 13, "std_street", name="other")
+        (self.site / "flags.ae").write_text("pennant flags { on = other slot = walk_left }\n")
+        self.assertIn("Move the minecraft:polished_andesite", self.solve(stop=True))
+
+    def test_slots_wrong_host_through_a_carrier(self):
+        self.build(self.pennants())
+        self.add_slot_carrier("lane")
+        self.solve()
+        (self.site / "flags.ae").write_text("pennant flags { on = arch slot = parapet }\n")
+        self.check_stale_slot_binding()
+        self.assertIn("Move the minecraft:polished_andesite", self.solve(stop=True))
+
+    def test_slots_wrong_host_without_headroom(self):
+        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 0 }\n")
+        self.check_wrong_pennant_host()
+
+    def test_slots_wrong_fixture_host_through_a_carrier(self):
+        self.road([[16, 65, 40], [64, 65, 40]], 13, "std_street")
+        self.lights("walk_left")
+        self.stale(["lane", "lamps"])
+        self.build(self.plan())
+        self.add_slot_carrier("lane")
+        self.solve()
+        self.bind_to_carrier("lamps")
+        self.check_stale_slot_binding()
+        self.assertIn("placed by lamps", self.solve(stop=True))
+
+    def test_slots_withhold_new_points_from_an_indirect_carrier(self):
+        self.build_posts()
+        self.add_slot_carrier("high_street")
+        self.bind_to_carrier("posts")
+        self.solve("high_street")
+        places = slots(self.payloads("high_street")[0])
+        self.assertEqual(set(places["curb_left"]), set(range(43)) - {0, 12, 24, 36})
+
+    def check_stale_slot_binding(self):
+        event = run(self.ae, self.site, "plan", *self.inputs, expect=1)[-1]
+        self.assertIn(("lane", "stale"), [(f["name"], f["cause"]) for f in event["findings"]])
+
+    def add_slot_carrier(self, road):
+        self.bents_kit()
+        (self.site / "arch.ae").write_text(
+            f'bridge arch {{ carries = {road} type = std_bents kit = "kits/bents.aekit" }}\n')
+
+    def bind_to_carrier(self, fixture):
+        (self.site / (fixture + ".ae")).write_text(
+            f"fixtures {fixture} {{ carries = arch slot = parapet part = lamp_single every = 8 }}\n")
+
+    def test_slots_wrong_host_over_original_ground(self):
+        site = self.site / "site.ae"
+        site.write_text(site.read_text().replace('"roadways"]', '"roadways", "roadways_fixture"]'))
+        self.road([[16, 64, 40], [64, 64, 40]], 13, "std_street")
+        flags = self.site / "flags.ae"
+        flags.write_text("pennant flags { on = lane slot = curb_left }\n")
+        self.solve()
+        self.build(self.plan())
+        self.assertEqual((16, 65, 36), slots(self.payloads("lane")[0])["curb_left"][0][0])
+        footing = ground_writes(self.payloads("lane")[-1])[16, 64, 36][0]
+        self.assertEqual("minecraft:grass_block", footing["block"])
+        self.road([[16, 64, 70], [64, 64, 70]], 13, "std_street", name="other")
+        flags.write_text("pennant flags { on = other slot = curb_left }\n")
+        self.assertIn("Move the minecraft:polished_andesite", self.solve(stop=True))
+
+    def test_slots_generic_part_and_opening(self):
+        self.pennants()
+        self.road([[40, 65, 16], [40, 65, 64]], name="west")
+        solved = self.site / "data/solved"
+        ground = self.site / "data/stores" / ROAD_STORE[0]
+        files = [solved / f"lane.{member}" for member in ROAD_MEMBERS]
+        files.extend(ground / name for name in ROAD_STORE[1])
+        before = {path: path.read_bytes() for path in files}
+        events = run(self.ae, self.site, "solve", "--stale", *self.inputs, expect=1)
+        event = events[-1]
+        self.assertEqual(event["event"], "refused")
+        self.assertEqual([(f["code"], f["name"], f["cause"]) for f in event["findings"]],
+                         [("AE8026", "west", "solver_failed")], event)
+        result = event["result"]
+        self.assertEqual(result["outcome"], "failed")
+        self.assertEqual(result["report"], {"stops": [], "summary": "flags cannot be lowered: unknown_slot."})
+        self.assertIsNone(result["edit"])
+        self.assertEqual(result["files"], [])
+        self.assertFalse(any(e.get("review") for e in events))
+        for path, contents in before.items():
+            self.assertEqual(path.read_bytes(), contents, path.name)
+        self.assertEqual(list(solved.glob("west.*")), [])
+
+        (self.site / "flags.ae").unlink()
+        self.stale(["lane", "west"])
+        points = slots(self.payloads("lane")[0])["walk_left"]
+        self.assertEqual(set(points), set(range(49)) - set(range(21, 28)))
+        self.plan()
+
     def test_partial_capture(self):
         capture = self.capture()
         capture["box"].update(cx=0, count_x=1)
@@ -1589,7 +1993,7 @@ class Roads(unittest.TestCase):
         kit.write_bytes(default.read_bytes())
         self.stale(["lane"], ("lane_bridge_0",))
         detail = self.payloads("lane")[0]
-        self.assertEqual(detail[:9], b"AERD\x04\x00\x00\x00\x0e")
+        self.assertEqual(detail[:9], b"AERD\x04\x00\x00\x00\x0f")
         self.assertEqual(detail[-36:-4].hex(), sha(default))
         self.stale(["lane_bridge_0"])
         self.plan()
@@ -2242,7 +2646,7 @@ section deck_5 {
         design = self.accept_bridge(self.bridge_offer())
         self.assertIn("bridge lane_bridge_9", design)
         self.assertIn("tunnel lane_tunnel_46", design)
-        self.assertEqual(self.payloads("lane")[0][:9], b"AERD\x05\x00\x00\x00\x0e")
+        self.assertEqual(self.payloads("lane")[0][:9], b"AERD\x05\x00\x00\x00\x0f")
         self.stale(["lane_bridge_9", "lane_tunnel_46"])
         self.build(self.plan())
         self.stale(["lane", "lane_bridge_9", "lane_tunnel_46"])
@@ -2279,7 +2683,7 @@ section deck_5 {
         design = self.accept_bridge(self.bridge_offer())
         self.assertIn('kit = "kits/bore.aekit"', design.split("tunnel lane_tunnel_0")[1])
         detail = self.payloads("lane")[0]
-        self.assertEqual(detail[:9], b"AERD\x05\x00\x00\x00\x0e")
+        self.assertEqual(detail[:9], b"AERD\x05\x00\x00\x00\x0f")
         self.assertEqual(detail[-36:-4].hex(), sha(self.site / "data/kits/bore.aekit"))
         self.stale(["lane_tunnel_0"])
         bridge = self.site / "data/kits/bents.aekit"
@@ -4166,7 +4570,7 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         self.road([[14, 64, 50], [50, 66, 50], [80, 66, 71]], radius=[20])
         self.assertIn("Steepest climb 2/37", self.solve())
         detail = solved_payload(self.site, "lane", "detail")
-        self.assertEqual(detail[:9], b"AERD\x03\x00\x00\x00\x0e")
+        self.assertEqual(detail[:9], b"AERD\x03\x00\x00\x00\x0f")
         # The lane header has no followed plan. Its 88 stations each take 18 bytes.
         self.assertEqual(detail[237:241], (88).to_bytes(4))
         start = 241 + 88 * 18
@@ -4758,7 +5162,7 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
         self.road(line, name="west")
         self.road(line, name="east")
         notice = ("Empty fixture slots on west include left (no strip remains), right (no strip remains). "
-                  "Fixtures can't use these slots yet. Give the fixtures their own path.")
+                  "Give fixtures another slot or their own path.")
         self.assertIn(notice, self.solve("west"))
         self.solve("east")
         self.assertIn(notice, self.solve("west"))
@@ -8505,8 +8909,8 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertIn("Length 89 blocks. Tightest curve 16 blocks. Steepest climb 3/49.", first["lane"])
         self.assertIn("Fill 740 blocks. Cut 520 blocks, including 439 replaced by the deck. Needs an earthwork.",
                       first["lane"])
-        self.assertIn("Empty fixture slots on lane include curb_left, curb_right, walk_left, walk_right. "
-                      "Fixtures can't use these slots yet. Give the fixtures their own path.", first["lane"])
+        self.assertEqual(set(slots(self.payloads("lane")[0])),
+                         {"curb_left", "curb_right", "walk_left", "walk_right"})
         path = self.plan()
         cells = planned_cells(path)
         steps = [cell for cell in cells if cell.get("to", {}).get("block") == "minecraft:polished_andesite_slab"]

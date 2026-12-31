@@ -314,7 +314,9 @@ the offsets are -3 through 3, with 0 on the line and positive offsets to the rig
 Give each deck column the strip covering its offset in the walked band. A strip keeps
 its name through a turn. `edge` and `walk` strips offer slots under their own names,
 including an `edge` in the middle. A lane crossing, junction or narrow taper can leave
-a slot without a place at a station.
+a slot without a place at a station. Walk slots have no places when the road
+has no winning drive columns. A clear or restoration at a place also leaves
+a gap, even when the road writes air there.
 
 ### Painted lines
 

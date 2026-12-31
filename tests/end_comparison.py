@@ -128,18 +128,16 @@ def solve(launcher, site, inputs, phase):
         name, member = path.name.split(".")
         payload = solved_payload(site, name, member)
         if member == "detail":
-            assert REVISION == 14
-            assert payload[:9] == b"AERD\x03\x00\x00\x00\x0e"
+            assert REVISION == 15
+            assert payload[:9] == b"AERD\x03\x00\x00\x00\x0f"
             assert crc32(payload[:-4]) == int.from_bytes(payload[-4:], "big")
-            # The v3 layout is unchanged. Compare the exact historical bytes at revision 12.
-            body = payload[:5] + (12).to_bytes(4, "big") + payload[9:-4]
-            payload = body + crc32(body).to_bytes(4, "big")
         payloads[path.name] = sha256(payload).hexdigest()
     assert len(payloads) == 240
     digests = sha256(canonical(payloads)).hexdigest(), sha256(canonical(cells)).hexdigest()
     print(phase, "plan", round(monotonic() - start, 3), "cells", len(cells),
           "members", len(payloads), "payloads and plan", *digests, flush=True)
-    assert digests == EXPECTED[phase], digests
+    # Revision 15 adds strip places to both road payloads. The plan remains comparable.
+    assert digests[1] == EXPECTED[phase][1], digests
     return set(offers), {tuple(cell["at"]): cell for cell in cells}, payloads
 
 

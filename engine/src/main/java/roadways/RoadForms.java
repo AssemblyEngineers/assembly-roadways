@@ -12,6 +12,7 @@ import org.assemblyengine.extension.api.RoleName;
 import org.assemblyengine.extension.api.Scope;
 import org.assemblyengine.extension.api.SpatialClass;
 import org.assemblyengine.extension.api.TakeOutDeclaration;
+import org.assemblyengine.extension.api.lowering.Anchor;
 import org.assemblyengine.extension.api.lowering.Firmness;
 import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
@@ -19,7 +20,9 @@ import org.assemblyengine.extension.api.lowering.Part;
 import org.assemblyengine.extension.api.lowering.Place;
 import org.assemblyengine.extension.api.lowering.Slot;
 import org.assemblyengine.extension.api.space.Box;
+import org.assemblyengine.extension.api.space.Path;
 import org.assemblyengine.extension.api.space.Position;
+import org.assemblyengine.extension.api.space.Side;
 import org.jspecify.annotations.Nullable;
 import roadways.RoadDetail.Cell;
 import roadways.RoadDetail.Column;
@@ -146,7 +149,7 @@ public final class RoadForms {
     }
   }
 
-  /// The line lays no sections. Every declared slot belongs to the host alone.
+  /// The line lays no sections. The host lists the slot places separately.
   private static void requireLine(RoadDetail detail, SolvedLine line) throws LoweringRefusal {
     var sweep = line.sweep();
     if (line.stations() != detail.stations().size()
@@ -161,12 +164,25 @@ public final class RoadForms {
         || line.slots().size() != detail.slots().size()) {
       throw RoadWire.broken("host line");
     }
+    requireSlots(detail, line);
+  }
+
+  /// Match the saved names and every station, position and facing in order.
+  private static void requireSlots(RoadDetail detail, SolvedLine line) throws LoweringRefusal {
     for (int i = 0; i < detail.slots().size(); i++) {
       var slot = detail.slots().get(i);
       if (!line.slots().get(i).equals(new Slot(slot.name(), 0, 1, 1))
-          || slot.points().size() != 0
-          || line.points(i).size() != 0) {
+          || slot.points().size() != line.points(i).size()) {
         throw RoadWire.broken("host slot");
+      }
+      for (int j = 0; j < slot.points().size(); j++) {
+        var point = slot.points().get(j);
+        var saved = line.points(i).get(j);
+        if (point.station() != saved.station()
+            || !point.at().equals(saved.at())
+            || facing(point.facing()) != saved.facing()) {
+          throw RoadWire.broken("host slot point");
+        }
       }
     }
   }
@@ -228,7 +244,57 @@ public final class RoadForms {
       forms.add(form(cell, use));
     }
     addSpans(detail, forms);
+    if (detail.revision >= 9) {
+      for (var slot : detail.slots()) {
+        addSlot(slot, forms);
+      }
+    }
     return forms;
+  }
+
+  /// Convert a checked road point facing into the API side.
+  public static Side facing(int code) {
+    if (code == 0) {
+      return Side.NORTH;
+    }
+    if (code == 1) {
+      return Side.EAST;
+    }
+    return code == 2 ? Side.SOUTH : Side.WEST;
+  }
+
+  /// An empty sweep can publish a complete straight row without writing any part of the deck. A
+  /// gap, change of height or turn would introduce spurious points or the wrong facing.
+  private static void addSlot(RoadDetail.Slot slot, List<Form> forms) {
+    var points = slot.points();
+    if (points.size() < 2) {
+      return;
+    }
+
+    var first = points.get(0);
+    int facing = first.facing();
+    int dx = facing == 1 ? 1 : facing == 3 ? -1 : 0;
+    int dz = facing == 2 ? 1 : facing == 0 ? -1 : 0;
+    var start = first.at();
+    for (int i = 1; i < points.size(); i++) {
+      var point = points.get(i);
+      var at = point.at();
+      if (point.station() != first.station() + i
+          || point.facing() != facing
+          || at.x() != start.x() + i * dx
+          || at.z() != start.z() + i * dz
+          || at.y() != start.y()) {
+        return;
+      }
+    }
+
+    forms.add(
+        new Form.Sweep(
+            List.of(new Anchor.At(start), new Anchor.At(points.get(points.size() - 1).at())),
+            List.of(0L, 0L),
+            Path.Laying.WALKED,
+            List.of(),
+            List.of(new Slot(slot.name(), 0, 0, 1))));
   }
 
   /// Each box covers just the winning base. The label follows the entire run, including any

@@ -49,7 +49,7 @@ bytes. The writer reads back its answer before proposing it.
 ## Road detail, AERD 1 to 5
 
 Read the fields below in order. The first four bytes are ASCII `AERD`, followed by version
-byte 1 to 5 and solver revision integer 1 through 14. New solves write revision 14.
+byte 1 to 5 and solver revision integer 1 through 15. New solves write revision 15.
 Use version 5 for a road naming `tunnel_type`. Otherwise use version 4 for a road
 naming `bridge_type` and version 3 for the remaining roads.
 Version 2 adds the corner station list and its checksum coverage. Revision 2 settles
@@ -65,23 +65,23 @@ formation. The grade list still describes only changes between stations.
 Revision 10 distinguishes held clears from placements in the Earthworks formation.
 Revision 11 adds a list of connected sidewalk columns.
 Revision 12 includes the written decks of followers and detached roads with
-a remaining turn in the election. Version 3 carries revisions 11 through 14.
+a remaining turn in the election. Version 3 carries revisions 11 through 15.
 Revision 13 includes bridge proposals and railings at their banks.
-Version 4 requires revision 13 or 14. After the version 3 connected walk indices and
+Version 4 requires revision 13 through 15. After the version 3 connected walk indices and
 before the checksum, write the digest of the named bridge type followed by
 the digest of the bridge kit, including the installed default kit.
 Compare both digests and the presence of the bridge type with the current road.
 This includes refusals, covered stretches and disabled proposals. The host
 still binds only its own inputs. See the [version 4 fixture](fixtures/v6/road/bridge.md).
 Revision 14 checks tunnel proposals and existing tunnel ranges.
-Version 5 requires revision 14. Immediately after the formation digest, write a
+Version 5 requires revision 14 or 15. Immediately after the formation digest, write a
 one-byte flag for the presence of `bridge_type`. After the connected walk indices,
 write the bridge pair if the flag is set. Then write the digest of the named tunnel
 type and the digest of `tunnel_kit`, including the installed default when omitted.
 Compare both pairs and the presence of the types with the current road before planning.
 See the [version 5 fixture](fixtures/v7/road/README.md).
 Versions 1 and 2 retain revisions 1 through 10.
-Read earlier revisions for history and drawings. A plan requires revision 14 and
+Read earlier revisions for history and drawings. A plan requires revision 15 and
 treats older revisions as stale. Advance the revision when a solver changes its answer
 for identical inputs. A different wire layout needs a new format version and a fixture.
 
@@ -334,11 +334,58 @@ Carried boxes, supports, braces and the AEUI drawing are empty.
 
 Use the `SolvedLine` constructor with separate lists for slots and their points.
 Copy every AERD slot in name order, including the edge and walk strips of a median.
-Use across 0, up 1, spacing 1 and no followed section. The point lists are empty
-until ASS-455 supplies places. A slot survives a lost section, a lost strip and
-even a loss of the entire deck. The review identifies empty slots and lost strips.
-Keep these declarations outside the sweep so the Engine creates neither blocks nor
-points for them. A fixture can find the name but stops for lack of places.
+Use across 0, up 1, spacing 1 and no followed section. Keep these declarations outside the host
+sweep. A slot survives a lost section, a lost strip and even a loss of the entire
+deck. The review identifies empty slots and lost strips. A fixture can find an
+empty slot by name and stops for lack of places.
+
+For revision 15 and the historical revision 10 slot fixture, keep each walk slot empty when the road has no winning drive
+column after tapering and meetings. The walks supply the travel surface on a
+path. Keep them free even with a zero clearance setting. An edge can still
+offer places. With at least one winning drive column, a walk can offer places
+where the strip survives, including beside a lost section of the drive.
+
+Take the middle offset of each non-driving strip in the actual
+cross section, rounding a half toward the right. At a station where a taper reduces
+the strip below its full width, leave out the place. Among the columns assigned to
+that station and offset, choose the one closest in plan to the station, breaking
+ties by z then x. If there is none, leave a gap. Make the choice before checking
+ownership. Omit it when the road loses that column, a peer's drive crosses it or
+a junction owns it at that height. An independent deck above or below can still
+offer its own places. Use the facing of the walk at that station. The position is
+the first cell above the highest guarded placement in that column, including any
+raise, step or railing. Leave a gap outside the site or at any guarded write,
+including a clear or restoration targeting air. The road still owns that edit.
+Standing and hanging stations use the same rule.
+
+A built fixture can stand over the finished non-driving strip and can move when
+its support retires. Require an indexed builder with `followsTarget` and a direct
+`carries` reference to the road. Leave its cells to that follower. Never use
+this evidence to replace the block, claim it, clear it or excuse a lane obstruction.
+A missing builder or a matching block without a receipt does not qualify. Check a direct slot row through the fixture link. A post with an independent
+builder occupies its point. Keep the slot name and omit that point. If the point
+was already offered, stop and require the post to move before solving again.
+
+A generic part can stand at a verified prior place when the indexed builder
+names this road directly in `on` and the road still places a non-driving strip
+immediately below. The Engine stamps that part during planning, independently
+of the stale solver order. No ownership is transferred. The builder query
+gives a name and a dependency flag, with no role, class or future writes.
+An indexed post still counts as an obstruction in the clearance of a new lane.
+The road cannot require a follower to clear a cell in the composed plan.
+
+The AERD reader checks the strip, station, winning column and height against its
+own cells. It refuses a point over a walk without winning drives or at any
+guarded cell. Compare every point in order with AEUI, including the facing. The
+writer also checks the saved points against the settled deck and the walk.
+The [revision 10 fixture](fixtures/v5/road/slots/README.md) gives the exact bytes.
+
+The Engine binds generic parts through sweeps. For a straight, level run of at
+least two consecutive places, all facing along the run, lower a separate walked
+sweep between the first and last points with no sections, keys or braces. Give
+it one slot at across 0, up 0 and spacing 1. It adds only those points and no
+blocks. For other runs the saved points remain available to fixtures. A generic
+binding to such a slot gets the Engine's unknown slot finding.
 
 Pass the final winning drive columns to `SolvedWriter.withLanes`. Use the x and z of
 each column and the height of its highest finished drive block, including a raise,

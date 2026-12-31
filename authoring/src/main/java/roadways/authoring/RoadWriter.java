@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 import roadways.RoadDetail;
 import roadways.RoadForms;
 import urban_infrastructure.Solved;
+import urban_infrastructure.SolvedSlotPoint;
 
 /// The one ordered encoding of a road's accepted answer. The writer uses the reader before
 /// proposing anything, including after a removal.
@@ -45,7 +46,7 @@ final class RoadWriter {
       RoadGround survey,
       Map<Position, Write> cells,
       List<Formation.Claim> claims,
-      List<Name> slots) {
+      Map<Name, List<SolvedSlotPoint>> slots) {
     var writer = new RoadWriter("Road detail");
     try {
       writer.header(road, deck == null, settings, solved, formation);
@@ -224,12 +225,26 @@ final class RoadWriter {
     }
   }
 
-  /// Keep every declared strip in the same order as the host. ASS-455 supplies fixture places.
-  private void slots(List<Name> slots) throws IOException {
+  /// Keep every declared strip in the same order as the host, including those with no places.
+  private void slots(Map<Name, List<SolvedSlotPoint>> slots) throws IOException {
     out.writeInt(slots.size());
-    for (Name name : slots) {
-      token(name.text());
-      out.writeInt(0);
+    for (var entry : slots.entrySet()) {
+      token(entry.getKey().text());
+      out.writeInt(entry.getValue().size());
+      for (var point : entry.getValue()) {
+        out.writeInt(point.station());
+        position(point.at());
+        out.writeByte(
+            switch (point.facing()) {
+              case NORTH -> 0;
+              case EAST -> 1;
+              case SOUTH -> 2;
+              case WEST -> 3;
+              default ->
+                  throw new IllegalArgumentException("A road slot must face along the line.");
+            });
+        checkSize();
+      }
     }
   }
 

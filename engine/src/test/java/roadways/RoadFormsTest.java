@@ -58,6 +58,8 @@ final class RoadFormsTest {
     bytes.putInt(5, 13);
     assertFalse(read(bytes).currentRevision());
     bytes.putInt(5, 14);
+    assertFalse(read(bytes).currentRevision());
+    bytes.putInt(5, 15);
     var current = read(bytes);
     assertTrue(current.currentRevision());
     assertEquals(
@@ -69,7 +71,7 @@ final class RoadFormsTest {
             .filter(RoadDetail.Column::connectedWalk)
             .map(RoadDetail.Column::at)
             .toList());
-    for (int revision : List.of(10, 15)) {
+    for (int revision : List.of(10, 16)) {
       bytes.putInt(5, revision);
       assertThrows(LoweringRefusal.class, () -> read(bytes));
     }
@@ -89,6 +91,8 @@ final class RoadFormsTest {
     var bytes = ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s+", "")));
     assertFalse(read(bytes).currentRevision());
     bytes.putInt(5, 14);
+    assertFalse(read(bytes).currentRevision());
+    bytes.putInt(5, 15);
     checkInputs(bytes, List.of("bridge_type", "bridge_kit"));
   }
 
@@ -271,5 +275,61 @@ final class RoadFormsTest {
     bytes.put(257, (byte) 1);
     bytes.putInt(5, 7);
     assertThrows(LoweringRefusal.class, () -> read(bytes));
+  }
+
+  private static ByteBuffer withPlaces() throws IOException {
+    String hex = Files.readString(Path.of("../docs/fixtures/v5/road/slots/detail.hex"));
+    return ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s+", "")));
+  }
+
+  @Test
+  void refusesWalkPlacesWithoutWinningDriveColumns() throws IOException, LoweringRefusal {
+    var source = withPlaces();
+    for (int offset : List.of(313, 340, 368, 396, 423, 451)) {
+      source.put(offset, (byte) 2);
+    }
+    var bytes = ByteBuffer.allocate(source.limit() + 10);
+    bytes.put(source.limit(source.limit() - 4));
+    bytes.putInt(1013, 2);
+    bytes.put((byte) 5).put("lanes".getBytes(StandardCharsets.US_ASCII)).putInt(0);
+    bytes.putInt(0).flip();
+    var failure = assertThrows(LoweringRefusal.class, () -> read(bytes));
+    assertEquals(RoadWire.broken("slot point").getMessage(), failure.getMessage());
+
+    // Keep both names and make just the first point list empty.
+    bytes.position(1026);
+    bytes.putInt(1022, 0);
+    bytes.put((byte) 5).put("lanes".getBytes(StandardCharsets.US_ASCII)).putInt(0);
+    bytes.putInt(0).flip();
+    assertEquals(2, read(bytes).slots().size());
+  }
+
+  @Test
+  void refusesAPointAtAGuardedClearOrRestorationOfAir() throws IOException {
+    for (int action : List.of(1, 2)) {
+      var source = withPlaces();
+      var bytes = ByteBuffer.allocate(source.limit() + 128);
+      bytes.put(source.limit(524));
+      bytes.putInt(463, 7);
+      bytes.putInt(0).putInt(-1).putInt(1).put((byte) action);
+      for (String token :
+          List.of(action == 1 ? "clear" : "restore", "minecraft:grass", "minecraft:air")) {
+        bytes.put((byte) token.length()).put(token.getBytes(StandardCharsets.US_ASCII));
+        if (token.startsWith("minecraft:")) {
+          bytes.putInt(0);
+        }
+      }
+      if (action == 2) {
+        // The restoration requires a giving-back claim for the original air.
+        int claims = bytes.position() + 817 - 524;
+        bytes.put(source.limit(853));
+        bytes.putInt(claims, 7);
+        bytes.putInt(0).putInt(-1).putInt(1).put((byte) 1);
+        bytes.put((byte) 13).put("minecraft:air".getBytes(StandardCharsets.US_ASCII)).putInt(0);
+      }
+      bytes.put(source.limit(source.capacity())).flip();
+      var failure = assertThrows(LoweringRefusal.class, () -> read(bytes));
+      assertEquals(RoadWire.broken("slot point").getMessage(), failure.getMessage());
+    }
   }
 }

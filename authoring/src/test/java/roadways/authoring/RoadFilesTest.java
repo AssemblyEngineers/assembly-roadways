@@ -20,6 +20,7 @@ import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.lowering.Slot;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import org.assemblyengine.extension.api.space.Side;
 import org.junit.jupiter.api.Test;
 import roadways.RoadDetail;
 import roadways.RoadForms;
@@ -115,6 +116,60 @@ final class RoadFilesTest {
             new Position(1, 0, 1));
     var line = SolvedWriter.withLanes(host.line(), lanes);
     assertEquals(solved, SolvedWriter.write(1, inputs, formation, line, host.cells()));
+  }
+
+  @Test
+  void readsTheFinishedCurbPlacesWithoutAddingBlocks() throws IOException, LoweringRefusal {
+    var detail = RoadDetail.read(current("slots/detail"));
+    var solved = current("slots/solved");
+    var formation = fixture("formation");
+    RoadFiles.verify(detail, solved, formation);
+    var host = HostSlots.read(solved);
+    assertEquals(2, host.points(0).size());
+    for (int i = 0; i < 2; i++) {
+      var point = host.points(0).get(i);
+      assertEquals(i, point.station());
+      assertEquals(new Position(i, 1, -1), point.at());
+      assertEquals(Side.EAST, point.facing());
+    }
+    var inputs =
+        new SolvedInputs(new Name("road"), ByteBuffer.wrap(detail.roadDigest()))
+            .with(new Name("type"), ByteBuffer.wrap(detail.typeDigest()))
+            .with(new Name("kit"), ByteBuffer.wrap(detail.kitDigest()));
+    assertEquals(solved, SolvedWriter.write(1, inputs, formation, host.line(), host.cells()));
+    assertEquals(6, host.cells().size());
+    assertEquals(List.of(), host.line().sweep().slots());
+    var forms = RoadForms.forms(detail);
+    assertEquals(7, forms.size());
+    var sweep = (Form.Sweep) forms.getLast();
+    assertEquals(List.of(new Slot(new Name("curb"), 0, 0, 1)), sweep.slots());
+    assertEquals(List.of(), sweep.profile());
+    assertEquals(List.of(), sweep.keys());
+  }
+
+  @Test
+  void refusesAChangedHostPointWithRepairedBindings() throws IOException, LoweringRefusal {
+    for (int offset : List.of(291, 295, 299, 300)) {
+      var detail = current("slots/detail");
+      var solved = current("slots/solved");
+      solved.put(offset, (byte) (solved.get(offset) ^ 1));
+      checksum(solved);
+      detail.put(173, RoadFiles.digest(solved));
+      checksum(detail);
+      var road = RoadDetail.read(detail);
+      assertThrows(
+          LoweringRefusal.class, () -> RoadFiles.verify(road, solved, fixture("formation")));
+    }
+  }
+
+  @Test
+  void rejectsPointsAboveTheWrongSurfaceOrAtTheWrongStation() throws IOException {
+    for (int offset : List.of(1029, 1033, 1037, 1041)) {
+      var detail = current("slots/detail");
+      detail.put(offset, (byte) (detail.get(offset) ^ 1));
+      checksum(detail);
+      assertThrows(LoweringRefusal.class, () -> RoadDetail.read(detail));
+    }
   }
 
   @Test

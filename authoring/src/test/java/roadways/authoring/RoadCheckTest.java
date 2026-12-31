@@ -7902,6 +7902,9 @@ class RoadCheckTest {
                 if (args[0].equals(new Name("carries"))) {
                   yield carriers;
                 }
+                if (args[0].equals(new Name("on"))) {
+                  yield List.of();
+                }
                 assertEquals(new Name("fits"), args[0]);
                 yield fitted;
               }

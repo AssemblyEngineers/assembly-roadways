@@ -114,6 +114,8 @@ final class RoadSpanCheck {
             || !solid.part().content().equals(cell.target())) {
           throw new LoweringRefusal("The road has an unexpected or duplicate block at " + at + ".");
         }
+      } else if (form instanceof Form.Sweep sweep) {
+        requireEmpty(sweep);
       } else if (!(form instanceof Form.Span || form instanceof Form.Removal)) {
         throw new LoweringRefusal("The road has an unexpected form.");
       }
@@ -121,6 +123,12 @@ final class RoadSpanCheck {
     if (!blocks.isEmpty()) {
       throw new LoweringRefusal(
           "The road is missing a block at " + blocks.firstEntry().getKey() + ".");
+    }
+  }
+
+  private static void requireEmpty(Form.Sweep sweep) throws LoweringRefusal {
+    if (!sweep.profile().isEmpty() || !sweep.keys().isEmpty() || !sweep.braces().isEmpty()) {
+      throw new LoweringRefusal("A road slot sweep must not place blocks.");
     }
   }
 

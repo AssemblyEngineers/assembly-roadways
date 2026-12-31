@@ -277,12 +277,12 @@ public Engine bea7cefe on studio-duo. After building `fixtureSite`, run
 pinned runtime. It builds a flat six by five grid with 60 roads and 30
 junctions in a temporary site, then extends the northwest eastbound road
 four blocks west on the same capture. It checks the saved questions and
-answers separately. The SHA-256 checks cover all 240 current payloads by
-member name and every planned cell in order. After checking the revision 14
-header and checksum, compare the road details at revision 12 by replacing
-the revision word and recomputing the checksum. Both revisions include
-the connected sidewalk list. The junctions record the current
-digests of their named roads. The plan hashes match the run at 9cd9997f.
+answers separately. The script reports SHA-256 digests of all 240 payloads by
+member name and every planned cell in order. It checks the revision 15
+header and checksum and compares the plan against the earlier public run.
+Revision 15 adds places to the road details and hosts, which also changes
+the digests recorded by the junctions. The table gives the historical
+payload hashes with the road details normalized to revision 12.
 
 | Pass | Payloads | Planned cells |
 | --- | --- | --- |
@@ -771,11 +771,64 @@ to the road detail and its footprint. The withdrawn host stays empty and the cle
 create no claim. Solve again after the last build so the history can release the
 footprint and any settled restorations before deleting the road.
 
-A road's [AEUI 5 host](docs/formats.md#the-host-file-aeui-5) lists every edge and
-walk slot, including a median or a strip that lost every column. The review names
-the empty slots and the lost strips. Road fixture places await ASS-455. Give fixtures
-their own `path` for now. Remove any fixture rows that rely on a slot before its
-last place goes away.
+### Lamps and other parts
+
+Name a strip in an Urban Infrastructure `fixtures` element. For a street named
+`market`, this row stands every eight stations along its left sidewalk.
+
+```ae
+fixtures lamps {
+  carries = market
+  slot = walk_left
+  part = lamp_single
+  faces = road
+  every = 8
+}
+```
+
+On an avenue, use `slot = median` and `part = lamp_double` to reach toward both
+lanes. Solve stale after moving a road. Its fixtures follow the new places in
+the same run. A bridge carrying the road lets the row continue across the gap.
+Check the bridge proposal or supply a bridge by hand.
+
+If the new lane would run under an old post, the road stops at that post.
+On the current Engine, move the road and lamps clear of both footprints first.
+Solve stale, build and recapture that move, then repeat for the desired line.
+For example, a 13-wide street centered at z = 24 can move to z = 56 and then
+to z = 27. The direct move would put the south post at z = 30 over a lane.
+
+| Road type | Slots |
+| --- | --- |
+| `std_path` | `path` |
+| `std_lane` | `left`, `right` |
+| `std_street` | `curb_left`, `curb_right`, `walk_left`, `walk_right` |
+| `std_avenue` | `median`, `walk_left`, `walk_right` |
+| `std_freeway` | `shoulder_left`, `shoulder_right` |
+| `std_ramp` | `left`, `right` |
+
+The [AEUI 5 host](docs/formats.md#slots-and-lanes) lists every edge and walk
+strip under its own name. The place is one block above the finished middle
+column, including raised paint, steps and rails. A crossing lane, a junction,
+a narrowed strip, a lost column or a guarded clear or restoration can leave a
+gap. A road with no winning drive column keeps its walk slots empty to leave
+the walking route open. For example, `std_path` declares `path` but offers no
+places there. An edge can still offer places. The review names empty slots
+and lost strips. Remove any fixture row that relies on a slot before its last
+place goes away.
+
+An Engine part from another component can use `on` and `slot` for a straight,
+level row of at least two consecutive places facing along the row. Its origin
+is the same first free cell. Put the part's foot at offset `[0, 0, 0]`. A part
+designed to start one block above an occupied parapet would float here.
+With the current Engine, a split row or a change of height or direction can
+give an unknown slot finding for a generic part.
+Urban Infrastructure fixtures read the full saved list.
+
+A new road leaves out a slot point where an independent post already stands.
+The strip keeps its name and other available points. Move the post and build
+that change, then solve the road again to offer the freed point. If the road
+already offered that point, a post there needs its direct binding to this road.
+Move an independent post away and build before solving the road again.
 
 Fixtures can follow a road by `offset` today. A lamp on a sidewalk or verge can
 stay through another solve when the ownership index and receipts show which
@@ -861,6 +914,7 @@ capture. An unchanged junction should need only confirmations.
 Keep the solved members, both private ground files, the builder index and receipts
 with the capture of the built site. Install the pinned Engine, Urban Infrastructure
 and Roadways together. Use the Studio 2.3.0 API with the pinned installer.
+Road solutions through revision 14 need a new solve for slot places.
 The old AEUI 4 host is stale for planning and slot reads. Use Solve stale on the
 built capture, review the new offers and plan again. The solver checks the old
 host's binding and recovers the original ground from the saved road and stores.

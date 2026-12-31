@@ -76,7 +76,7 @@ final class RoadHost {
 
   /// Keep declarations apart from the sweep. An unfollowed sweep slot would give the Engine a point
   /// at every station, including a lost strip.
-  private @Nullable SolvedLine line(List<Name> names) {
+  private @Nullable SolvedLine line(Map<Name, List<SolvedSlotPoint>> places) {
     if (deck == null) {
       return null;
     }
@@ -97,9 +97,9 @@ final class RoadHost {
     int count = deck.stations().size();
     var slots = new ArrayList<Slot>();
     var points = new ArrayList<List<SolvedSlotPoint>>();
-    for (Name name : names) {
-      slots.add(new Slot(name, 0, 1, 1));
-      points.add(List.of());
+    for (var entry : places.entrySet()) {
+      slots.add(new Slot(entry.getKey(), 0, 1, 1));
+      points.add(entry.getValue());
     }
     var line =
         new SolvedLine(count, 0, count - 1, sweep, slots, points, List.of(), Optional.empty());
@@ -119,7 +119,8 @@ final class RoadHost {
   }
 
   /// Read the published file as a fixture would and compare its full projection.
-  ByteBuffer encode(ByteBuffer formation, Map<Position, Write> writes, List<Name> slots)
+  ByteBuffer encode(
+      ByteBuffer formation, Map<Position, Write> writes, Map<Name, List<SolvedSlotPoint>> slots)
       throws LoweringRefusal {
     var cells = new ArrayList<SolvedCell>();
     var clears = new ArrayList<Position>();
@@ -195,10 +196,25 @@ final class RoadHost {
         || !host.lanes().equals(expected.lanes())) {
       throw new IllegalArgumentException("The host line differs from the road.");
     }
+    verifyPoints(host, expected);
+  }
+
+  /// SolvedSlotPoint has identity equality. Compare all three fields in wire order.
+  private static void verifyPoints(HostSlots host, SolvedLine expected) {
     for (int i = 0; i < host.slots().size(); i++) {
-      if (!host.points(i).isEmpty()) {
-        throw new IllegalArgumentException(
-            "The host added a point to " + host.slots().get(i).name());
+      var actual = host.points(i);
+      var points = expected.points(i);
+      if (actual.size() != points.size()) {
+        throw new IllegalArgumentException("The host changed the number of places.");
+      }
+      for (int j = 0; j < points.size(); j++) {
+        var point = points.get(j);
+        var saved = actual.get(j);
+        if (point.station() != saved.station()
+            || !point.at().equals(saved.at())
+            || point.facing() != saved.facing()) {
+          throw new IllegalArgumentException("The host changed the place at " + point.at() + ".");
+        }
       }
     }
   }

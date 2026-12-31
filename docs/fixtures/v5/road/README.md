@@ -26,3 +26,5 @@ with only walks also declares zero runs. Withdrawal removes the line entirely
 and leaves no lane declaration. The [version 4 host](../../v1/solved.hex) is
 stale for lowering and slot reads. Use its bound detail and formation for
 history only.
+
+The [revision 10 pair](slots/README.md) shows the same lane with curb places.

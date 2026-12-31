@@ -2,10 +2,12 @@ package roadways.authoring;
 
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.StringJoiner;
 import org.assemblyengine.extension.api.Name;
 import org.jspecify.annotations.Nullable;
+import urban_infrastructure.SolvedSlotPoint;
 
 /// Measurements of the declared runs and the original ground beneath the standing deck.
 final class RoadSummary {
@@ -36,7 +38,7 @@ final class RoadSummary {
       Name name,
       @Nullable RoadDeck deck,
       RoadGround ground,
-      List<Name> slots,
+      Map<Name, List<SolvedSlotPoint>> slots,
       RoadCheck.Result check,
       BridgeReview bridges,
       TunnelReview tunnels) {
@@ -72,17 +74,20 @@ final class RoadSummary {
     for (var column : deck.ownedColumns()) {
       surviving.add(column.strip().name());
     }
-    if (!slots.isEmpty()) {
-      var names = new StringJoiner(", ");
-      for (var slot : slots) {
-        names.add(surviving.contains(slot) ? slot.text() : slot.text() + " (no strip remains)");
+    var empty = new StringJoiner(", ");
+    for (var entry : slots.entrySet()) {
+      var slot = entry.getKey();
+      if (entry.getValue().isEmpty()) {
+        empty.add(surviving.contains(slot) ? slot.text() : slot.text() + " (no strip remains)");
       }
+    }
+    if (empty.length() > 0) {
       summary
           .append(" Empty fixture slots on ")
           .append(name.text())
           .append(" include ")
-          .append(names)
-          .append(". Fixtures can't use these slots yet. Give the fixtures their own path.");
+          .append(empty)
+          .append(". Give fixtures another slot or their own path.");
     }
     return summary.toString();
   }

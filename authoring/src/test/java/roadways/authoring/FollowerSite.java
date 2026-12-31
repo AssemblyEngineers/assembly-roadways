@@ -21,8 +21,10 @@ import org.assemblyengine.authoring.api.Edit;
 import org.assemblyengine.authoring.api.Job;
 import org.assemblyengine.authoring.api.Lowered;
 import org.assemblyengine.authoring.api.LoweredCell;
+import org.assemblyengine.authoring.api.LoweredSlot;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.ProposedView;
+import org.assemblyengine.authoring.api.SlotPoint;
 import org.assemblyengine.authoring.api.SnapshotWorld;
 import org.assemblyengine.authoring.api.Solution;
 import org.assemblyengine.authoring.api.StoreName;
@@ -30,10 +32,12 @@ import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.Setting;
 import org.assemblyengine.extension.api.kit.Kit;
+import org.assemblyengine.extension.api.lowering.Anchor;
 import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
+import org.assemblyengine.extension.api.space.Path;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.RoadDetail;
 import roadways.RoadPlan;
@@ -402,11 +406,18 @@ final class FollowerSite {
 
   private static Lowered lower(List<?> forms) {
     var cells = new LinkedHashMap<Position, LoweredCell>();
+    var slots = new LinkedHashMap<Name, LoweredSlot>();
     for (var form : forms) {
       switch (form) {
         case Form.Sweep sweep -> {
           assertTrue(sweep.profile().isEmpty());
-          assertTrue(sweep.slots().isEmpty());
+          if (!sweep.slots().isEmpty()) {
+            var corners = sweep.path().stream().map(a -> ((Anchor.At) a).position()).toList();
+            var path = new Path(corners, sweep.radii(), sweep.laying());
+            var points =
+                path.cells(0).stream().map(c -> new SlotPoint(c.at(), c.facing())).toList();
+            slots.put(sweep.slots().getFirst().name(), new LoweredSlot(false, points));
+          }
         }
         case Form.Cells placed ->
             placed
@@ -422,7 +433,7 @@ final class FollowerSite {
         default -> throw new AssertionError(form);
       }
     }
-    return new Lowered(cells, Map.of());
+    return new Lowered(cells, slots);
   }
 
   RoadSolver solver() {

@@ -1,6 +1,5 @@
 """Solve tapers through the installed Engine worker and inspect their planned blocks."""
 
-import struct
 import sys
 
 from ae import run
@@ -140,18 +139,22 @@ road_type narrow { strips = [{ name = drive use = drive paint = asphalt }] }
                 self.solve("middle")
                 detail, _, host, _, _ = self.payloads("middle")
                 band = dict(roads.columns(detail))
-                # The slant leaves only one of the two edge strips in the band.
+                # Both tapers reach full width at station 1. Only the right edge survives.
                 self.assertEqual({at for at, row in band.items() if row[2] == 1}, {(39, 41), (40, 42)})
+                self.assertEqual({at for at, row in band.items() if row[3] != "middle"}, {(41, 41)})
+                self.assertEqual(band[41, 41][3], "east")
                 expected = {(39, y, 41), (40, y, 42), (40, y, 40), (40, y, 41)}
-                self.assertEqual(set(roads.handover(detail)[0]), expected)
-                slots = struct.pack(">i", 2) + b"\x04left" + bytes(4) + b"\x05right" + bytes(4)
-                # The slot list precedes the empty connected sidewalk list and checksum.
-                self.assertEqual(detail[-31:-8], slots)
-                self.assertEqual(detail[-8:-4], bytes(4))
-                # The host has the two names and two sectionless declarations with zero points.
+                cells, claims = roads.handover(detail)
+                self.assertEqual(set(cells), expected)
+                self.assertEqual(set(claims), expected)
+
+                # Both right columns are one step from (40, 41). The smaller z wins.
+                slots = roads.slots(detail)
+                self.assertEqual(list(slots), ["left", "right"])
+                self.assertEqual(slots, {"left": {}, "right": {1: ((39, y + 1, 41), 1)}})
+
+                # Planning checks both AEUI declarations and every point against the detail.
                 self.assertEqual(host[:5], b"AEUI\x05")
-                self.assertIn(struct.pack(">i", 2) + b"\x04left\x05right", host)
-                self.assertIn(struct.pack(">13i", 2, 0, 0, 1, 1, -1, 0, 1, 0, 1, 1, -1, 0), host)
                 plan = planned_cells(self.plan())
                 self.assertEqual({tuple(cell["at"]) for cell in plan if cell["owner"]["element"] == "middle"},
                                  expected)

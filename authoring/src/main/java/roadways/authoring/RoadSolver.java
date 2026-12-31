@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.TreeSet;
 import org.assemblyengine.authoring.api.DesignEdit;
 import org.assemblyengine.authoring.api.Job;
 import org.assemblyengine.authoring.api.Outcome;
@@ -32,7 +31,6 @@ import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
 import roadways.RoadDetail;
 import roadways.RoadForms;
-import roadways.authoring.RoadDeck.Use;
 import urban_infrastructure.Solved;
 import urban_infrastructure.StructureRoles;
 import urban_infrastructure.authoring.SolvedWriter;
@@ -165,14 +163,13 @@ final class RoadSolver implements Solver {
     var placement = host.placement(meetings, ground);
     var handover =
         history.meetings(meetings, types, clearance, placement.parts().keySet(), job::cancelled);
-    var writes =
-        new RoadChanges(problem, history, placement, handover, new Name("line"))
-            .finish(meetings, clearance);
+    var changes = new RoadChanges(problem, history, placement, handover, new Name("line"));
+    var writes = changes.finish(meetings, clearance);
     var claims = history.claims();
     var standing = ground.standing(deck);
     var pinned = new RoadPlacement(standing, Map.of(), Map.of(), placement.peaks(), List.of());
     ByteBuffer formation = RoadFormation.write(pinned, claims, clearance);
-    List<Name> slots = slots(deck);
+    var slots = RoadSlots.places(problem, deck, writes, changes);
     ByteBuffer solved = host.encode(formation, writes, slots);
     ByteBuffer detail =
         RoadWriter.write(
@@ -241,7 +238,7 @@ final class RoadSolver implements Solver {
     var deck = meetings.deck();
     return RoadCheck.check(
         problem,
-        unguarded(checkedForms(road, accepted, solved, formation, verified)),
+        unguarded(checkedForms(problem, road, accepted, solved, formation, verified)),
         Map.of(),
         verified,
         RoadEvidence.meeting(
@@ -291,6 +288,7 @@ final class RoadSolver implements Solver {
 
   /// Check spans against the exact formation before checking the placement forms.
   private static List<Form> checkedForms(
+      Problem problem,
       Element road,
       RoadDetail accepted,
       ByteBuffer solved,
@@ -302,6 +300,7 @@ final class RoadSolver implements Solver {
             solved.duplicate(), StructureRoles.ALL, RoadForms.inputs(road), formation.duplicate());
     var forms = RoadForms.forms(accepted, projection);
     RoadSpanCheck.verify(accepted, forms, verified);
+    RoadSlots.verify(problem, accepted, forms);
     return forms;
   }
 
@@ -331,7 +330,7 @@ final class RoadSolver implements Solver {
   /// Spans were checked separately. Keep the order of the forms that place or clear blocks.
   private static List<Form> unguarded(List<Form> forms) {
     return forms.stream()
-        .filter(form -> !(form instanceof Form.Span))
+        .filter(form -> !(form instanceof Form.Span || form instanceof Form.Sweep))
         .map(RoadSolver::unguarded)
         .toList();
   }
@@ -391,17 +390,5 @@ final class RoadSolver implements Solver {
             "The host file exceeds 16 MiB. Split the road.");
       }
     }
-  }
-
-  private List<Name> slots(@Nullable RoadDeck deck) {
-    var names = new TreeSet<Name>(Comparator.comparing(Name::text));
-    if (deck != null) {
-      for (var strip : deck.strips()) {
-        if (strip.use() != Use.DRIVE) {
-          names.add(strip.name());
-        }
-      }
-    }
-    return List.copyOf(names);
   }
 }

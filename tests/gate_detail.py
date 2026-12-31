@@ -6,7 +6,7 @@ import struct
 from zlib import crc32
 
 # Do not accept a saved road from before the span solve.
-REVISION = 14
+REVISION = 15
 
 
 @dataclass(frozen=True)
@@ -94,10 +94,11 @@ class Reader:
             raise ValueError("Expected a level, two-point road")
 
         columns = {}
+        strips = {}
         for _ in self.count(21):
             place = self.word(), self.word()
             index, height, use = self.word(), self.word(), self.choice(2)
-            self.token()
+            strips[place] = index, self.token()
             if (not 0 <= index < len(stations) or stations[index][1] != height
                     or columns and place <= next(reversed(columns))):
                 raise ValueError("Invalid AERD column")
@@ -108,11 +109,23 @@ class Reader:
         claims = self.records(19, lambda: (self.choice(3), self.state()))
         if any(holding == 2 for holding, _ in claims.values()):
             raise ValueError("Invalid AERD claim")
+        has_lanes = any(use == 0 and winner == name for _, use, winner in columns.values())
         slots = []
         for _ in self.count(6):
             slots.append(self.token())
-            if self.word() != 0:
-                raise ValueError("Unexpected fixture points in a level meeting")
+            previous = -1
+            for _ in self.count(17):
+                station = self.word()
+                x, y, z = self.position()
+                self.choice(3)
+                if (not previous < station < len(stations)
+                        or strips.get((x, z)) != (station, slots[-1])
+                        or columns[x, z][1] == 0 or columns[x, z][2] != name
+                        or cells.get((x, y - 1, z), (None,))[0] != 0
+                        or columns[x, z][1] == 2 and not has_lanes
+                        or (x, y, z) in cells):
+                    raise ValueError("Invalid AERD slot point")
+                previous = station
         if slots != sorted(set(slots)):
             raise ValueError("Invalid AERD slot order")
         previous = -1

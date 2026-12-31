@@ -906,7 +906,7 @@ final class RoadHistoryTest {
             null,
             writes,
             claims,
-            List.of());
+            Map.of());
     files.put("detail", detail);
     files.put("formation", pins);
     files.put("solved", host);
@@ -1114,7 +1114,7 @@ final class RoadHistoryTest {
         ground,
         writes,
         claims,
-        List.of(new Name("curb")));
+        Map.of(new Name("curb"), List.of()));
   }
 
   @Test
@@ -1228,7 +1228,7 @@ final class RoadHistoryTest {
                 ground,
                 writes,
                 List.of(),
-                List.of(strip)));
+                Map.of(strip, List.of())));
     RoadFiles.verify(detail, solved, formation);
     var host = Solved.read(solved, StructureRoles.ALL, inputs, formation);
     var fixtureForms = RoadForms.forms(detail);
