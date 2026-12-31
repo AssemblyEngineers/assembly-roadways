@@ -385,7 +385,7 @@ final class RoadRailings {
     private final Set<Position> rim = new HashSet<>();
     private final Set<Position> shared = new HashSet<>();
     private final Set<Position> openings = new HashSet<>();
-    private final Set<Position> slantedLeads = new HashSet<>();
+    private final Set<Position> guarded = new HashSet<>();
     private final Set<Position> exposed = new HashSet<>();
 
     Rim(RoadDeck deck, Map<Position, List<RoadMeetings.Face>> winners) {
@@ -402,7 +402,7 @@ final class RoadRailings {
           }
           var column = footprint.get(at);
           if (column != null) {
-            sides(column, at, walk);
+            sides(column, at, walk, offset);
           }
         }
       }
@@ -418,7 +418,7 @@ final class RoadRailings {
       // On a one-column deck both rims coincide. An opening on one face cannot
       // remove the need to guard its opposite face.
       if (exposed.contains(at)
-          && (deck.width() == 1 || !openings.contains(at) || slantedLeads.contains(at))) {
+          && (deck.width() == 1 || !openings.contains(at) || guarded.contains(at))) {
         return true;
       }
       if (openings.contains(at)) {
@@ -437,7 +437,8 @@ final class RoadRailings {
       return outside;
     }
 
-    private void sides(Column column, Position at, List<Position> walk) {
+    private void sides(Column column, Position at, List<Position> walk, long offset) {
+      var splits = deck.splitFaces(at, offset);
       for (var side : RoadLanes.neighbors(at)) {
         if (footprint.containsKey(side) || !deck.capped(at) && endFace(at, side, walk)) {
           continue;
@@ -447,10 +448,13 @@ final class RoadRailings {
           openings.add(at);
           if (deck.slantedLead(at)
               || faces.stream().anyMatch(face -> face.slantedLead() && face.meets(column))) {
-            slantedLeads.add(at);
+            guarded.add(at);
           }
         } else {
           exposed.add(at);
+          if (splits.contains(side)) {
+            guarded.add(at);
+          }
         }
       }
     }

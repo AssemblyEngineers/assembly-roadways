@@ -86,6 +86,7 @@ final class RoadBand {
   private @Nullable List<Path.BandCell> full;
   private @Nullable Set<Position> rim;
   private final Map<Position, Set<Position>> outside = new LinkedHashMap<>();
+  private final Map<Position, Set<Position>> splitFaces = new LinkedHashMap<>();
 
   /// Read a band's members before enumerating its columns or selecting continuations.
   RoadBand(Element road, Element type) {
@@ -344,6 +345,10 @@ final class RoadBand {
                 default -> throw new IllegalStateException("A road rim needs a horizontal face.");
               };
           outside.computeIfAbsent(at, _ -> new LinkedHashSet<>()).add(neighbor);
+          var splits = merges.splitFaces(at, offset);
+          if (!splits.isEmpty()) {
+            splitFaces.computeIfAbsent(at, _ -> new LinkedHashSet<>()).addAll(splits);
+          }
         }
       }
       if (merges.present()) {
@@ -385,6 +390,8 @@ final class RoadBand {
         exposed.add(face);
       }
     }
+    // A split guards only this column. A preceding rim cell must not inherit its open face.
+    exposed.addAll(splitFaces.getOrDefault(plan, Set.of()));
     return exposed;
   }
 

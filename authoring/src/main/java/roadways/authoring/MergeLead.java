@@ -54,6 +54,16 @@ record MergeLead(
       return first != null && first.slantedLead(at) || last != null && last.slantedLead(at);
     }
 
+    /// A ramp can leave and rejoin the same side. Each end can expose a different face.
+    List<Position> splitFaces(Position at, long offset) {
+      var fromFirst = first == null ? null : first.splitFace(at, offset);
+      var fromLast = last == null ? null : last.splitFace(at, offset);
+      if (fromFirst == null) {
+        return fromLast == null ? List.of() : List.of(fromLast);
+      }
+      return fromLast == null ? List.of(fromFirst) : List.of(fromFirst, fromLast);
+    }
+
     boolean present() {
       return first != null || last != null;
     }
@@ -223,6 +233,15 @@ record MergeLead(
     }
     long station = distance(at);
     return station >= -1 && station <= Math.max(1, length) && withinWidth(at);
+  }
+
+  /// An axial lead can turn away from the continuing road. At the last joined inner shoulder the
+  /// face along the lead can look into the gap even though the lateral face still joins.
+  private @Nullable Position splitFace(Position at, long offset) {
+    if (offset * side != -half || dx != 0 && dz != 0 || distance(at) < length) {
+      return null;
+    }
+    return new Position(at.x() + Long.signum(dx), 0, at.z() + Long.signum(dz));
   }
 
   private boolean includes(Position at) {

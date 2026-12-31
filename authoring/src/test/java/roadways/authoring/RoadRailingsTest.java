@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static roadways.authoring.RoadMembers.type;
 
 import java.util.BitSet;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.function.IntUnaryOperator;
@@ -89,5 +90,80 @@ final class RoadRailingsTest {
     assertEquals(
         List.of(0, 1, 2, 3, 4),
         closed.stations(support.size(), support::get).stream().boxed().toList());
+  }
+
+  @Test
+  void aSplitGuardsTheLastShoulderBeforeTheDecksPart() {
+    var strips =
+        List.of(
+            RoadMembers.strip("left", 1, 1),
+            RoadMembers.remainder("lane", 0),
+            RoadMembers.strip("right", 1, 1));
+    var main =
+        RoadDeck.lay(
+            RoadMembers.road(13, List.of(new Position(0, 80, -100), new Position(0, 80, 100))),
+            type(Map.of("rank", 4L, "strips", strips)));
+    for (int side : List.of(-1, 1)) {
+      for (int end : List.of(-1, 1)) {
+        var line =
+            List.of(
+                new Position(side * 5, 80, 0),
+                new Position(side * 5, 80, end * 32),
+                new Position(side * 22, 80, end * 64));
+        for (var written : List.of(line, line.reversed())) {
+          var ramp =
+              RoadDeck.lay(
+                  RoadMembers.element(
+                      "ramp", Map.of("width", 7L, "line", written, "radius", List.of(16L))),
+                  type(Map.of("rank", 3L, "strips", strips)));
+          var meetings = RoadMeetings.join(ramp, List.of(main), 4);
+          var deck = meetings.deck();
+          var rails =
+              RoadRailings.exposedRails(
+                  deck, Collections.nCopies(deck.stations().size(), 1), meetings.winningFaces());
+          assertTrue(rails.contains(new Position(side * 7, 81, end * 43)));
+          assertFalse(rails.contains(new Position(side * 7, 81, end * 42)));
+          assertTrue(rails.contains(new Position(side * 8, 81, end * 44)));
+        }
+      }
+    }
+  }
+
+  @Test
+  void bothTipsAreGuardedWhenTheRampRejoinsTheSameSide() {
+    var strips =
+        List.of(
+            RoadMembers.strip("left", 1, 1),
+            RoadMembers.remainder("lane", 0),
+            RoadMembers.strip("right", 1, 1));
+    var main =
+        RoadDeck.lay(
+            RoadMembers.road(13, List.of(new Position(0, 80, -100), new Position(0, 80, 100))),
+            type(Map.of("rank", 4L, "strips", strips)));
+    var line =
+        List.of(
+            new Position(5, 80, -80),
+            new Position(5, 80, -48),
+            new Position(22, 80, -16),
+            new Position(22, 80, 16),
+            new Position(5, 80, 48),
+            new Position(5, 80, 80));
+    for (var written : List.of(line, line.reversed())) {
+      var ramp =
+          RoadDeck.lay(
+              RoadMembers.element(
+                  "ramp",
+                  Map.of("width", 7L, "line", written, "radius", List.of(16L, 16L, 16L, 16L))),
+              type(Map.of("rank", 3L, "strips", strips)));
+      var meetings = RoadMeetings.join(ramp, List.of(main), 4);
+      var deck = meetings.deck();
+      var rails =
+          RoadRailings.exposedRails(
+              deck, Collections.nCopies(deck.stations().size(), 1), meetings.winningFaces());
+      for (int end : List.of(-1, 1)) {
+        assertTrue(rails.contains(new Position(7, 81, end * 37)));
+        assertFalse(rails.contains(new Position(7, 81, end * 38)));
+      }
+    }
   }
 }

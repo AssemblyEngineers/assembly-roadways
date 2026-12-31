@@ -275,6 +275,10 @@ public final class RoadDeck {
     return merges.slantedLead(at);
   }
 
+  List<Position> splitFaces(Position at, long offset) {
+    return merges.splitFaces(at, offset);
+  }
+
   boolean capped(Position at) {
     var lead = merges.at(at);
     return lead != null && lead.guards().containsKey(at);

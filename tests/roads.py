@@ -2390,6 +2390,58 @@ road_type overlay {
                     self.assertEqual({z for a, y, z in rails if a == x and y == 81},
                                      {42, 54 + (x - 24) // 4})
 
+    def test_split_tip_closes_in_both_directions(self):
+        for side, direction in product((-1, 1), repeat=2):
+            with self.subTest(side=side, direction=direction):
+                self.setUp()
+                main = [[48, 80, 2], [48, 80, 93]]
+                ramp = [[48 + side * x, 80, 48 + direction * (z - 43)]
+                        for x, z in ((5, 0), (5, 32), (22, 64))]
+                self.road(main, 13, "std_freeway", name="main")
+                self.road(ramp[::direction], 7, "std_ramp", radius=[16], name="ramp")
+                names = ["main", "main_bridge_0", "ramp", "ramp_bridge_0"]
+                for name, beside in (("main", ""), ("ramp", "beside = [main_bridge_0]")):
+                    (self.site / (name + "_bridge_0.ae")).write_text(
+                        f"bridge {name}_bridge_0 {{ carries = {name} type = std_piers {beside} }}\n")
+                self.stale(names)
+                self.stale([])
+                plan = self.plan()
+                actual = {tuple(cell["at"]): cell for cell in planned_cells(plan)}
+                tip = (48 + side * 7, 81, 48)
+                self.assertEqual(actual[tip]["to"]["block"], "minecraft:stone_brick_wall")
+                self.assertEqual(actual[tip]["owner"]["element"], "ramp")
+                gap = (tip[0], 80, 48 + direction)
+                joined = (tip[0], 81, 48 - direction)
+                self.assertNotIn(gap, actual)
+                self.assertNotIn(joined, actual)
+                walls = [tip]
+                for x in (6, 8):
+                    wall = (48 + x * side, 81, 48 + direction)
+                    walls.append(wall)
+                    self.assertEqual(actual[wall]["to"]["block"], "minecraft:stone_brick_wall")
+                self.build(plan)
+                self.stale(names)
+                self.stale([])
+                self.settled(names)
+                capture = self.capture()
+                for wall in walls:
+                    self.assertEqual(read(capture, wall)["block"], "minecraft:stone_brick_wall")
+                for opening in (gap, joined):
+                    self.assertEqual(read(capture, opening)["block"], "minecraft:air")
+                self.road(ramp[::direction], 7, "std_ramp", radius=[16], name="ramp", extra="remove = yes")
+                bridge = self.site / "ramp_bridge_0.ae"
+                bridge.write_text(bridge.read_text().replace("type = std_piers", "type = std_piers remove = yes"))
+                self.stale(names)
+                self.stale([])
+                self.build(self.plan(["main_bridge_0"]))
+                capture = self.capture()
+                for x in (7, 8):
+                    for z in (48, 48 + direction):
+                        for y in (80, 81):
+                            self.assertEqual(read(capture, (48 + x * side, y, z))["block"], "minecraft:air")
+                self.assertEqual(read(capture, (48 + 6 * side, 81, 48))["block"],
+                                 "minecraft:stone_brick_wall")
+
     def test_merged_lead_plan_and_withdrawal(self):
         main = [[8, 80, 48], [88, 80, 48]]
         ramp = [[24, 80, 53], [48, 80, 53], [80, 80, 80]]

@@ -73,6 +73,7 @@ class RoadCheckTest {
   private Set<Position> own = Set.of();
   private List<RecordValue> strips = List.of(strip("lane", 0, 0));
   private List<Position> corners = List.of(START, END);
+  private List<Long> radii = List.of();
   private Box bounds = BOUNDS;
   private Name targetName = new Name("road");
   private int width = 1;
@@ -2913,6 +2914,42 @@ class RoadCheckTest {
     parts.put(above(MIDDLE, 1), part(SpatialClass.EDGE, "step", WALL));
     parts.put(above(MIDDLE, 2), part(SpatialClass.EDGE, "step", WALL));
     assertTrue(checkHanging(hanging).getFirst().reason().contains("Widen the path"));
+  }
+
+  @Test
+  void aSplitTipDoesNotExposeThePrecedingJoinedShoulder() {
+    bounds = new Box(BOUNDS.min(), new Position(95, 319, 95));
+    width = 7;
+    rank = 3;
+    strips = List.of(strip("left", 1, 1), strip("lane", 0, 0), strip("right", 1, 1));
+    corners = List.of(new Position(21, 80, 8), new Position(21, 80, 40), new Position(38, 80, 72));
+    radii = List.of(16L);
+    var line = List.of(new Position(16, 80, 2), new Position(16, 80, 90));
+    peer("main", 4, line, 13, strips, List.of());
+    var main = RoadDeck.lay(peerRoads.getFirst(), peerTypes.getFirst());
+    peerDecks.put(main.name(), main.columns().stream().map(RoadDeck.Column::at).toList());
+    var ramp = RoadDeck.lay(road(), type()).meet(List.of(main), 4);
+    reported =
+        ramp.columns().stream().map(c -> new RoadMeeting.Column(c.at(), ramp.winner(c))).toList();
+    parts.clear();
+    for (var column : ramp.ownedColumns()) {
+      parts.put(
+          column.at(),
+          column.strip().use() == RoadDeck.Use.DRIVE
+              ? PAVING
+              : part(SpatialClass.EDGE, "paving", WALL));
+    }
+
+    var tip = new Position(23, 80, 51);
+    var joined = new Position(23, 80, 50);
+    var hanging = Map.of(tip, 1, joined, 1);
+    var rail = part(SpatialClass.BODY, "railing", WALL);
+    parts.put(above(tip, 1), rail);
+    assertEquals(List.of(), checkHanging(hanging));
+    parts.put(above(joined, 1), rail);
+    var stop = checkHanging(hanging).getFirst();
+    assertTrue(stop.reason().contains("exposed hanging edge"), stop.reason());
+    assertEquals(new Box(above(joined, 1), above(joined, 1)), stop.box());
   }
 
   /// The two roads share the first column of the new road. Only the previous writer's installed
@@ -8018,8 +8055,10 @@ class RoadCheckTest {
               case "element" -> new Name("custom");
               case "positions" -> args[0].equals(new Name("walk_ends")) ? walkEnds : corners;
               case "integer" -> (long) width;
+              case "integers" -> radii;
               case "has" ->
                   args[0].equals(new Name("remove")) && remove
+                      || args[0].equals(new Name("radius")) && !radii.isEmpty()
                       || args[0].equals(new Name("walk_ends")) && !walkEnds.isEmpty();
               case "choice" -> remove ? 1 : 0;
               default -> throw new AssertionError(method);
