@@ -152,7 +152,7 @@ class EditTest(unittest.TestCase):
         placement = (0, state, state)
         claim = (0, ("minecraft:air", {}))
         history = {"cross": ({at: placement}, {}), "market": ({}, {at: claim}),
-                   "orchard": ({}, {}), "artery": ({}, {})}
+                   "orchard": ({}, {}), "artery": ({}, {}), "bank_street": ({}, {})}
         with patch("city_edits.planned_cells", return_value=[cell]), \
                 patch("city_edits.solved_payload", side_effect=lambda site, road, member: road), \
                 patch("city_edits.handover", side_effect=history.get):
@@ -171,7 +171,7 @@ class EditTest(unittest.TestCase):
                             {"from": paint}, {"to": AIR}):
                 with patch.dict(intended, changes):
                     self.assertFalse(transfer())
-            for owner in ("cross", "span", "artery"):
+            for owner in ("cross", "span", "artery", "bank_street", "street_span"):
                 with patch.dict(first, {"owner": {"element": owner}}):
                     self.assertFalse(transfer())
             self.assertFalse(ownership_transfers("site", "plan", before, {at: first}, {}))

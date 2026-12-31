@@ -148,10 +148,12 @@ class CityCheckTest(unittest.TestCase):
             accept.assert_not_called()
 
     def test_fresh_review_must_cover_every_phase_in_one_pass(self):
-        roads = ["market", "cross", "orchard", "artery"]
-        carriers = ["span", "ridge_bore", "streetlights"]
+        roads = ["market", "cross", "orchard", "artery", "bank_street"]
+        carriers = ["span", "ridge_bore", "streetlights", "street_span"]
         order = roads + carriers + ["works"]
-        invalid_orders = (roads + carriers, carriers + roads + ["works"], roads + ["works"] + carriers)
+        invalid_orders = (roads + carriers, carriers + roads + ["works"], roads + ["works"] + carriers,
+                          [name for name in order if name != "bank_street"],
+                          [name for name in order if name != "street_span"])
         with patch("city_check.solve_stale") as stale, patch("city_check.accept_review") as accept:
             for invalid in invalid_orders:
                 stale.return_value = dict.fromkeys(invalid)
