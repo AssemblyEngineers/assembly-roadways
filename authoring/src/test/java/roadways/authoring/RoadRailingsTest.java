@@ -61,7 +61,8 @@ final class RoadRailingsTest {
   void anOpenEndRulesOutTheRailInEitherDirectionDespiteMissingStations() {
     var rule = RoadRailings.rule(type(Map.of("standing_rail_limit", 3L)), start);
     var banks = new BitSet();
-    assertFalse(rule.railedAt(16, 20, capturedFrom(16, -1), banks));
+    var standing = List.of(0, 0, 0, 0);
+    assertFalse(rule.railedAt(16, 20, i -> standing.get(19 - i), banks));
     assertFalse(rule.railedAt(16, 20, capturedFrom(14, 18), banks));
     assertThrows(RoadDeck.Refusal.class, () -> rule.railedAt(16, 20, capturedFrom(16, 18), banks));
   }

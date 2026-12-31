@@ -99,21 +99,23 @@ final class RoadRailings {
         return false;
       }
 
-      var left = boundary(station, -1, count, limit, support, banks);
-      if (left.distance < 0) {
+      // The nearer end can rule out a rail before we need any survey on the far side.
+      int direction = station <= count - 1 - station ? -1 : 1;
+      var near = boundary(station, direction, count, limit, support, banks);
+      if (near.distance < 0) {
         return false;
       }
-      var right = boundary(station, 1, count, limit - left.distance + 1, support, banks);
-      if (right.distance < 0) {
+      var far = boundary(station, -direction, count, limit - near.distance + 1, support, banks);
+      if (far.distance < 0) {
         return false;
       }
 
       // Only an unresolved boundary that can still close the run needs more evidence.
-      if (left.missing != null) {
-        throw left.missing;
+      if (near.missing != null) {
+        throw near.missing;
       }
-      if (right.missing != null) {
-        throw right.missing;
+      if (far.missing != null) {
+        throw far.missing;
       }
       return true;
     }
