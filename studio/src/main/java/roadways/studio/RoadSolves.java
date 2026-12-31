@@ -129,17 +129,16 @@ final class RoadSolves implements Registration {
     if (data.isPresent() && data.get().pending()) {
       var proposal = data.get();
       var pendingReport = new PendingReport(key);
-      report.ifPresent(result -> {
-        if (interchange != null) {
-          proposal.preparePreview(() -> interchange.prepare(proposal, result.summary()));
-          return;
-        }
-        readSummary(pendingReport, proposal, originalSource, result.summary());
-        var comparison = review;
+      var summary = report.map(Jobs.Report::summary).orElse("");
+      var comparison = review;
+      if (interchange != null) {
+        proposal.preparePreview(() -> interchange.prepare(proposal, summary));
+      } else {
+        if (report.isPresent()) readSummary(pendingReport, proposal, originalSource, summary);
         if (comparison != null) {
-          proposal.preparePreview(() -> comparison.prepare(proposal, result.summary()));
+          proposal.preparePreview(() -> comparison.prepare(proposal, summary));
         }
-      });
+      }
       proposal.onDecision(decision -> {
         if (decision.equals("accepted")) {
           failures.remove(key);

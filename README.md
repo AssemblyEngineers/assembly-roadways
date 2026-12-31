@@ -1858,8 +1858,14 @@ installed host, build `:installDist` in the Studio 2.3.0 checkout at
 Engine installer. With that runtime and the dependencies above, run these checks from Roadways.
 
 ```sh
-./gradlew --max-workers=4 -PstudioCheckout=../assembly-studio :studio:studioDiscoveryTest :studio:studioHostTest :studio:studioScreenshots
+./gradlew --max-workers=4 -PstudioCheckout=../assembly-studio :studio:studioDiscoveryTest :studio:studioHostTest :studio:studioGuardedRouteTest :studio:studioScreenshots :studio:studioGuardedRouteScreenshots
 ```
+
+Run `:studio:studioGuardedRouteTest` to exercise guarded acceptance and rejection,
+including adding a required point with the pointer and keyboard. Run
+`:studio:studioGuardedRouteScreenshots` after `:studio:studioScreenshots` to capture
+placement, the Inspector and both sides of the route review on the map and profile.
+The general screenshot task clears the shared output folder before it starts.
 
 The tests use the installed Studio API and open private copies of `fixtureSite` off
 screen. Inspect the three themes in `studio/build/screenshots`. The host tasks report

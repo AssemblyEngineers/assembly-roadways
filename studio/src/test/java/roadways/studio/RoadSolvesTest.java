@@ -168,26 +168,76 @@ class RoadSolvesTest {
   }
 
   @Test
+  void preparesTheInterchangePreviewWithoutAReport() throws Exception {
+    var selected =
+        new InterchangeSelection(
+            "valley", "roads.ae", "", SolveState.ABSENT, null, null, List.of(), true);
+    SwingUtilities.invokeAndWait(() -> {
+      solves.start(selected);
+      job.bytes = InterchangeStudioTest.plan(2);
+      job.update(new Jobs.Update("done", "", 1));
+    });
+    var preview = job.preview.call();
+    assertEquals(10, preview.proposed().primitives().size());
+    assertTrue(preview.summary().contains("After accepting, run Solve stale"));
+    SwingUtilities.invokeAndWait(() -> job.decision.accept("rejected"));
+    SwingUtilities.invokeAndWait(() -> {});
+  }
+
+  @Test
+  void preparesTheRoutePreviewWithoutCachingAFallbackReport() throws Exception {
+    var context = new FakeStudioContext("dark", Map.of());
+    var file = measuredRoute();
+    var selected = measuredSelection(file);
+    var owned = new RoadSolves(request -> job = new Job(), new ImmediateBackground(), () -> {});
+    SwingUtilities.invokeAndWait(() -> {
+      owned.start(selected, context);
+      job.bytes = file;
+      job.update(new Jobs.Update("done", "", 1));
+    });
+    var preview = job.preview.call();
+    assertEquals(5, preview.proposed().primitives().size());
+    assertEquals("", preview.summary());
+    SwingUtilities.invokeAndWait(() -> {
+      preview.shown().accept(Jobs.PreviewSide.PROPOSED);
+      assertTrue(owned.profileAvailable());
+      job.decision.accept("accepted");
+      assertNull(
+          owned.summary(route(SolveState.CURRENT, "edited", RoadSelection.fingerprint(file))));
+      assertTrue(context.profileIds().isEmpty());
+      context.close();
+    });
+    SwingUtilities.invokeAndWait(() -> {});
+  }
+
+  private static byte[] measuredRoute() throws Exception {
+    var hex = Files.readString(Path.of("../docs/fixtures/v2/route/trace.plan.hex"));
+    return RoadwaysStudioTest.envelope(HexFormat.of().parseHex(hex.replaceAll("\\s+", "")));
+  }
+
+  private static RouteSelection measuredSelection(byte[] file) {
+    var plan = RoutePlan.fromFile(file, "ridge");
+    return new RouteSelection(
+        "ridge",
+        "roads.ae",
+        "",
+        null,
+        null,
+        "edited",
+        SolveState.STALE,
+        plan,
+        "saved",
+        "",
+        plan.trace().points(),
+        0,
+        List.of("", ""));
+  }
+
+  @Test
   void switchesTheMeasuredWalkAndReleasesTheProfileOnRejection() throws Exception {
     var context = new FakeStudioContext("dark", Map.of());
-    var hex = Files.readString(Path.of("../docs/fixtures/v2/route/trace.plan.hex"));
-    var file = RoadwaysStudioTest.envelope(HexFormat.of().parseHex(hex.replaceAll("\\s+", "")));
-    var plan = RoutePlan.fromFile(file, "ridge");
-    var selected =
-        new RouteSelection(
-            "ridge",
-            "roads.ae",
-            "",
-            null,
-            null,
-            "edited",
-            SolveState.STALE,
-            plan,
-            "saved",
-            "",
-            plan.trace().points(),
-            0,
-            List.of("", ""));
+    var file = measuredRoute();
+    var selected = measuredSelection(file);
     SwingUtilities.invokeAndWait(() -> {
       var owned = new RoadSolves(request -> job = new Job(), context.background(), () -> {});
       owned.start(selected, context);
