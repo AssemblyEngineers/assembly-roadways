@@ -23,6 +23,7 @@ final class RoadNetwork {
   private final Map<String, RoadDetail> carried = new HashMap<>();
   private final Map<String, RoadColumns> members = new HashMap<>();
   private final Set<String> listed = new HashSet<>();
+  private final Set<String> observed = new HashSet<>();
   private boolean dataDirectory;
   private boolean scanned;
   private boolean incomplete;
@@ -78,7 +79,7 @@ final class RoadNetwork {
     for (var source : types.roads()) {
       if (Thread.interrupted()) throw new InterruptedException();
       String name = source.block().name();
-      if (name.equals(selected) || members.containsKey(name)) continue;
+      if (name.equals(selected) || observed.contains(name) || members.containsKey(name)) continue;
       String path = "data/solved/" + name + ".detail";
       if (!listed.contains(path)
           || types.ambiguous(name)
@@ -131,6 +132,7 @@ final class RoadNetwork {
   }
 
   synchronized void remove(String name) {
+    observed.add(name);
     carried.remove(name);
     var prior = members.remove(name);
     if (prior == null) return;

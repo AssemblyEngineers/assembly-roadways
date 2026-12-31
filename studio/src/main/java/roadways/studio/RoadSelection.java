@@ -107,6 +107,8 @@ record RoadSelection(
       @Nullable SolveState state,
       RoadTypes types)
       throws Exception {
+    // A failed, absent or withdrawn member cannot keep supplying another road's measurements.
+    types.network().remove(name);
     if (state != SolveState.CURRENT && state != SolveState.STALE) return null;
     var bytes = files.readBytes("data/solved/" + name + ".detail", RoadDetail.MAX_FILE);
     var detail = RoadDetail.fromFile(bytes, name);

@@ -115,6 +115,57 @@ class CityCoverageTest {
     }
   }
 
+  @Test
+  void evictsAnUnavailablePeerBeforeReturningToTheFirstRoad() throws Exception {
+    String text =
+        design + "\nroad ground { line = [[40, 58, 40], [41, 58, 40]] width = 1 type = std_lane }";
+    String path = "data/solved/ground.detail";
+    var failures = new java.util.HashMap<String, Exception>();
+    var files = new StrictSite(Map.of("", List.of("river.ae")), failures);
+    try (var site = new Site(text, bridge, tunnel, files)) {
+      var current = Workspace.SolveState.CURRENT;
+      var ground = road("ground", 58, "ground");
+      int attempt = 0;
+      for (var state :
+          List.of(
+              Workspace.SolveState.ABSENT,
+              Workspace.SolveState.INVALID,
+              current,
+              current,
+              current)) {
+        failures.clear();
+        site.context.setBinaryFile(path, ground);
+        site.select("ground", current);
+        site.select(current);
+        assertTrue(
+            site.profile().markers().stream().anyMatch(m -> m.label().contains("ground below")));
+        if (state == current) {
+          switch (attempt++) {
+            case 0 -> failures.put(path, new java.io.IOException("Unreadable detail"));
+            case 1 -> site.context.setBinaryFile(path, new byte[] {1});
+            default -> site.context.setBinaryFile(path, withdrawn(ground));
+          }
+        }
+        site.select("ground", state);
+        assertTrue(site.context.profileIds().isEmpty());
+        site.select(current);
+        assertFalse(
+            site.profile().markers().stream().anyMatch(m -> m.label().contains("ground below")));
+      }
+    }
+  }
+
+  private static byte[] withdrawn(byte[] ground) {
+    var saved = RoadDetail.payload(ground);
+    int header = 9 + 5 + 7;
+    int end = header + 1 + 96 + 32 + 24;
+    end += saved.get(end) == 0 ? 65 : 97;
+    var empty = ByteBuffer.allocate(end + 8 * Integer.BYTES);
+    empty.put(saved.slice(0, end)).put(header, (byte) 1);
+    checksum(empty);
+    return RoadwaysStudioTest.envelope(empty.array());
+  }
+
   /// Give the city bridge a named road band in place of its water band. Keep the original deck and
   /// host line and update the drawing length and checksum after changing the kind token.
   private byte[] beam() {
@@ -205,7 +256,12 @@ class CityCoverageTest {
       var overlay = site.overlay("road-water");
       assertEquals(1, overlay.primitives().size());
       var pick = (Viewport.Pickable) overlay.primitives().getFirst();
-      assertEquals(6, pick.parts().size());
+      assertEquals(4, pick.parts().size());
+      var clearance = (Viewport.Label) pick.parts().get(2);
+      assertEquals(mark.label(), clearance.text());
+      var carrier = (Viewport.Label) hanging.primitives().get(2);
+      assertTrue(carrier.text().contains("Saved span"));
+      assertTrue(carrier.at().y() > clearance.at().y());
       var stem = (Viewport.Line) pick.parts().get(3);
       assertEquals(63, stem.from().y());
       assertEquals(64, stem.to().y());
@@ -331,6 +387,30 @@ class CityCoverageTest {
   }
 
   @Test
+  void comparesStationAndPlaceEndsAgainstTheSameSavedWalk() throws Exception {
+    String from = "from_at = [36, 65, 40]";
+    String to = "to_at = [67, 65, 40]";
+    for (String text :
+        List.of(
+            design.replace("from = 24", from),
+            design.replace("to = 55", to),
+            design.replace("from = 24", from).replace("to = 55", to))) {
+      try (var site = new Site(text, bridge, tunnel)) {
+        assertEquals("Saved span · S24 to 55", site.profile().markers().getFirst().label());
+        assertFalse(site.overlay("road-water").caption().contains("Range changed"));
+      }
+    }
+    for (String end :
+        List.of("from_at = [37, 65, 40]", "from_at = [36, 66, 40]", from + " from = 24")) {
+      try (var site = new Site(design.replace("from = 24", end), bridge, tunnel)) {
+        String note = end.contains("37") ? "Range changed" : "Range unchecked";
+        assertTrue(site.profile().markers().getFirst().label().contains(note));
+        assertTrue(site.overlay("road-water").caption().contains(note));
+      }
+    }
+  }
+
+  @Test
   void comparesCurrentClearanceAndTreatsMissingEndpointsAsDefaults() throws Exception {
     try (var site =
         new Site(design.replace("clear_over_water = 0", "clear_over_water = 5"), bridge, tunnel)) {
@@ -439,6 +519,10 @@ class CityCoverageTest {
     private final RoadwaysStudio module = new RoadwaysStudio();
 
     Site(String text, byte[] span, byte[] bore) throws Exception {
+      this(text, span, bore, null);
+    }
+
+    Site(String text, byte[] span, byte[] bore, StrictSite files) throws Exception {
       context = new FakeStudioContext("dark", Map.of("river.ae", text));
       context.setBinaryFile(
           "data/solved/artery.detail",
@@ -446,7 +530,8 @@ class CityCoverageTest {
       context.setBinaryFile("data/solved/artery.solved", solved("artery"));
       if (span != null) context.setBinaryFile("data/solved/span.solved", span);
       context.setBinaryFile("data/solved/ridge_bore.solved", bore);
-      SwingUtilities.invokeAndWait(() -> module.start(context));
+      SwingUtilities.invokeAndWait(
+          () -> module.start(files == null ? context : files.wrap(context)));
       context.runBackgroundTasks();
       select(Workspace.SolveState.CURRENT);
     }
@@ -460,7 +545,11 @@ class CityCoverageTest {
     }
 
     void select(Workspace.SolveState state) throws Exception {
-      var road = new Workspace.Element("artery", Optional.of("river.ae"), Map.of("detail", state));
+      select("artery", state);
+    }
+
+    void select(String name, Workspace.SolveState state) throws Exception {
+      var road = new Workspace.Element(name, Optional.of("river.ae"), Map.of("detail", state));
       SwingUtilities.invokeAndWait(() -> context.select(new Workspace.Selected(List.of(road))));
       context.runBackgroundTasks();
     }

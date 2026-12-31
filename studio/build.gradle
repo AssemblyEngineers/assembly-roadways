@@ -150,6 +150,7 @@ tasks.register('studioHostTest', Test) {
         excludeTestsMatching '*RejectionTest'
         excludeTestsMatching '*GuardedRouteHostTest'
         excludeTestsMatching '*RouteReviewHostTest'
+        excludeTestsMatching '*RoadNetworkHostTest'
     }
 }
 tasks.register('roadNetworkTest', Test) {

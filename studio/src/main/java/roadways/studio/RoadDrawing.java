@@ -58,7 +58,7 @@ record RoadDrawing(
     } else {
       builder.section(0, walk.size() - 1);
     }
-    builder.supports(coverage.runs());
+    builder.supports(coverage.runs(), coverage.water());
     builder.water(coverage.water(), pick);
     builder.unknownGround();
     builder.stations(detail.cornerStations());
@@ -230,7 +230,7 @@ record RoadDrawing(
 
     /// Keep short spans even between deck samples. Only group spans when the support layer itself
     /// is crowded. Its geometry budget counts changes of direction, not distance.
-    private void supports(List<RoadCoverage.Run> stretches) {
+    private void supports(List<RoadCoverage.Run> stretches, List<RoadCoverage.Measurement> water) {
       int count = stretches.size();
       int changes = 0;
       for (var stretch : stretches) {
@@ -245,7 +245,13 @@ record RoadDrawing(
         int kind = walk.get(stretch.first()).support();
         int group = group(stretch.first());
         if (count > SAMPLES && group == (kind == 3 ? tunnelGroup : bridgeGroup)) continue;
-        support(stretch, budget);
+        boolean wet =
+            supportLabels < LABELS
+                && water.stream()
+                    .anyMatch(measurement ->
+                        measurement.band().first() <= stretch.last()
+                            && measurement.band().last() >= stretch.first());
+        support(stretch, budget, wet);
         if (kind == 3) tunnelGroup = group;
         else bridgeGroup = group;
       }
@@ -326,12 +332,7 @@ record RoadDrawing(
                   "stroke-selection",
                   Viewport.LineStyle.DASHED));
         }
-        if (number++ < LABELS) {
-          // Give the clearance chip its own row in Side, away from the carrier at deck height.
-          var anchor = waterPoint(middle, Math.max(-2048, surface - 10));
-          parts.add(new Viewport.Line(at, anchor, color, "stroke-hairline"));
-          parts.add(new Viewport.Label(anchor, figure, color, "ui-caption"));
-        }
+        number++;
         water.add(new Viewport.Pickable(parts, label, () -> pick.accept(middle)));
       }
     }
@@ -395,7 +396,7 @@ record RoadDrawing(
     }
 
     /// Keep each distinct saved or uncovered run separate, including a single exposed cell.
-    private void support(RoadCoverage.Run run, int budget) {
+    private void support(RoadCoverage.Run run, int budget, boolean wet) {
       int first = run.first();
       int last = run.last();
       var at = walk.get(first);
@@ -415,7 +416,7 @@ record RoadDrawing(
       }
       if (first == last) outline(at, color);
       if (supportLabels < LABELS) {
-        supportLabel(middle, prefix + text, color, run.named());
+        supportLabel(middle, prefix + text, color, run.named(), wet);
         supportLabels++;
       }
       String marker = text + " · " + range(first, last);
@@ -460,7 +461,7 @@ record RoadDrawing(
       return index == walk.size() - 1 ? index - offset : index + offset;
     }
 
-    private void supportLabel(int index, String text, String color, boolean named) {
+    private void supportLabel(int index, String text, String color, boolean named, boolean wet) {
       var at = walk.get(index).center();
       int position = Collections.binarySearch(corners, index);
       double side = position >= 0 ? -cornerSide(position) : 1;
@@ -477,7 +478,9 @@ record RoadDrawing(
           }
         }
       }
-      var anchor = new Workspace.Point(at.x() + offset, at.y(), at.z());
+      // Lift a wet span's carrier above its deck-level clearance label in the perspective view.
+      double height = wet ? Math.min(2047.5, at.y() + 18) : at.y();
+      var anchor = new Workspace.Point(at.x() + offset, height, at.z());
       hanging.add(new Viewport.Line(at, anchor, color, "stroke-hairline"));
       hanging.add(new Viewport.Label(anchor, text, color, "ui-caption"));
     }

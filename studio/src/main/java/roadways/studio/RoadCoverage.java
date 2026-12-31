@@ -36,7 +36,7 @@ record RoadCoverage(List<Run> runs, List<Measurement> water, List<Crossing> road
 
   record Crossing(String carrier, String below, Band band) {}
 
-  private record Candidate(String name, boolean tunnel, Span span, boolean changed) {}
+  private record Candidate(String name, boolean tunnel, Span span, String rangeNote) {}
 
   private static final class Evidence {
     private final List<Candidate> candidates = new ArrayList<>();
@@ -86,9 +86,9 @@ record RoadCoverage(List<Run> runs, List<Measurement> water, List<Crossing> road
         }
         try {
           var span = CarrierFile.read(file(files, name), block.kind(), detail, host);
-          boolean changed = changedRange(block, span, detail.stations().size() - 1);
-          if (changed) problems.add(name + " · Range changed");
-          candidates.add(new Candidate(name, block.kind().equals("tunnel"), span, changed));
+          String note = rangeNote(block, span, detail.stations());
+          if (!note.isEmpty()) problems.add(name + note);
+          candidates.add(new Candidate(name, block.kind().equals("tunnel"), span, note));
         } catch (InterruptedException cancelled) {
           throw cancelled;
         } catch (Exception failure) {
@@ -107,18 +107,38 @@ record RoadCoverage(List<Run> runs, List<Measurement> water, List<Crossing> road
       return DAMAGED;
     }
 
-    /// An explicit station edit can make last saved evidence visibly stale. Never use a written
-    /// endpoint to extend a saved range or resolve a coordinate to a station.
-    private static boolean changedRange(Design.Block block, Span span, int last) {
+    /// Compare the written ends against the saved walk. A place takes its first occurrence.
+    /// Unresolved edits cannot establish a different range or move the saved geometry.
+    private static String rangeNote(Design.Block block, Span span, List<RoadDetail.Station> walk)
+        throws InterruptedException {
       try {
         var fields = block.fields();
-        return fields.containsKey("from_at")
-            || fields.containsKey("to_at")
-            || Long.parseLong(Design.scalar(fields, "from", "0")) != span.first()
-            || Long.parseLong(Design.scalar(fields, "to", Integer.toString(last))) != span.last();
+        int first = endpoint(fields, "from", 0, walk);
+        int last = endpoint(fields, "to", walk.size() - 1, walk);
+        if (first > last) return " · Range unchecked";
+        return first == span.first() && last == span.last() ? "" : " · Range changed";
       } catch (IllegalArgumentException malformed) {
-        return true;
+        return " · Range unchecked";
       }
+    }
+
+    private static int endpoint(
+        Map<String, Design.Value> fields, String key, int fallback, List<RoadDetail.Station> walk)
+        throws InterruptedException {
+      var place = fields.get(key + "_at");
+      if (place == null) {
+        int index = Integer.parseInt(Design.scalar(fields, key, Integer.toString(fallback)));
+        if (index < 0 || index >= walk.size()) throw new IllegalArgumentException();
+        return index;
+      }
+      if (fields.containsKey(key)) throw new IllegalArgumentException();
+      var point = RoadLine.point(place);
+      for (int index = 0; index < walk.size(); index++) {
+        if (Thread.interrupted()) throw new InterruptedException();
+        var at = walk.get(index);
+        if (at.x() == point.x() && at.y() == point.y() && at.z() == point.z()) return index;
+      }
+      throw new IllegalArgumentException();
     }
 
     /// A mixture of host digests cannot describe a single saved road. Withhold all measurements in
@@ -131,7 +151,7 @@ record RoadCoverage(List<Run> runs, List<Measurement> water, List<Crossing> road
       }
       candidates.sort(Comparator.comparingInt(c -> c.span().first()));
       for (var candidate : candidates) {
-        String name = candidate.name() + (candidate.changed() ? " · Range changed" : "");
+        String name = candidate.name() + candidate.rangeNote();
         for (var crossing : candidate.span().roads()) {
           if (roads.size() == MAX_BANDS) {
             problems.add("Road bands limited");
@@ -248,8 +268,7 @@ record RoadCoverage(List<Run> runs, List<Measurement> water, List<Crossing> road
       match = candidate;
     }
     if (match != null && match.tunnel() == tunnel) {
-      String label =
-          type + " · Saved " + match.name() + (match.changed() ? " · Range changed" : "");
+      String label = type + " · Saved " + match.name() + match.rangeNote();
       return new Run(first, last, label, true, false);
     }
     String reason = evidence.problems.isEmpty() ? "Uncarried" : evidence.problems.getFirst();

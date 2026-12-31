@@ -72,6 +72,17 @@ class CityMeetingTest {
       assertEquals(1, files.reads().stream().filter(cross::equals).count());
       assertEquals(2, files.reads().stream().filter(market::equals).count());
       assertEquals(List.of("", "data/solved"), files.listed());
+
+      // Losing columns can still name their saved winner, but its absent details can no
+      // longer establish a measured shared patch.
+      select(context, "cross", SolveState.ABSENT);
+      select(context, "market", SolveState.CURRENT);
+      SwingUtilities.invokeAndWait(() -> {
+        var profile = context.readProfile("road-section");
+        assertTrue(
+            profile.markers().stream()
+                .noneMatch(mark -> mark.label().startsWith("cross · Saved owner")));
+      });
     } finally {
       SwingUtilities.invokeAndWait(() -> {
         module.close();
