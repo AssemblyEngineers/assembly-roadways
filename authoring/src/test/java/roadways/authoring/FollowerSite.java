@@ -328,7 +328,8 @@ final class FollowerSite {
               case "peersAtEnds" -> RoadMembers.atEnds(peers, road.name, args);
               case "incoming" -> {
                 var link = (DesignLink) args[0];
-                if (link.kind().equals(urban_infrastructure.Bridge.KIND)
+                if ((link.kind().equals(urban_infrastructure.Bridge.KIND)
+                        || link.kind().equals(urban_infrastructure.Tunnel.KIND))
                     && peers.stream().anyMatch(peer -> peer == link.subject())) {
                   yield List.of();
                 }

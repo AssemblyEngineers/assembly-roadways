@@ -191,35 +191,33 @@ final class RoadSolver implements Solver {
       return new Stopped(check.stops().getFirst().reason(), check.stops());
     }
 
+    var crossings = RoadCrossings.read(captured, road, meetings);
     var bridges =
         trial == null
-            ? BridgeReview.read(
-                captured,
-                road,
-                meetings,
-                RoadCrossings.read(captured, road, meetings),
-                ground,
-                claims)
+            ? BridgeReview.read(captured, road, meetings, crossings, ground, claims)
             : trial.verifyOffer(claims);
     if (trial == null && bridges.addsRails()) {
       return propose(captured, following, job, bridges);
     }
 
+    var tunnels =
+        TunnelReview.read(captured, road, deck, placement, crossings, ground, history, clearance);
     detail = RoadWriter.withConnections(detail, accepted, check.connectedWalks());
     var stores = history.save(detail, ground.stations());
     ground.measure(standing, placement.peaks());
     String summary =
-        RoadSummary.of(road.name(), deck, ground, slots, check, bridges)
+        RoadSummary.of(road.name(), deck, ground, slots, check, bridges, tunnels)
             + handover.notice()
             + following.notice(type, deck)
-            + bridges.notice();
+            + bridges.notice()
+            + tunnels.notice();
     return new Solution(
         RoadDetail.DETAIL,
         detail,
         summary,
         List.of(),
         stores,
-        edits(captured, following.edits(), bridges),
+        edits(captured, following.edits(), bridges, tunnels),
         List.of(
             new SolvedMember(RoadDetail.SOLVED, solved),
             new SolvedMember(RoadDetail.FORMATION, formation)));
@@ -263,21 +261,29 @@ final class RoadSolver implements Solver {
         history.neighbors());
   }
 
-  /// Predict the new matches for every bridge link observed by Roadways and the support trial.
+  /// Both trials can ask about both kinds. Predict the full set of matches once for each
+  /// Infrastructure question and each more detailed Roadways question.
   private static List<DesignEdit> edits(
-      Problem problem, List<DesignEdit> following, BridgeReview bridges) {
-    if (bridges.edits().isEmpty()) {
-      return following;
-    }
+      Problem problem, List<DesignEdit> following, BridgeReview bridges, TunnelReview tunnels) {
+    var additions = new ArrayList<>(bridges.edits());
+    additions.addAll(tunnels.edits());
     var all = new ArrayList<>(following);
-    all.addAll(bridges.edits());
-    var names = bridges.edits().stream().map(DesignEdit.NewElement::name).toList();
-    var links = new ArrayList<>(TypeTunnel.neighbors(problem.element()));
-    links.add(BridgeCover.link(problem.element()));
-    for (var link : links) {
-      if (link.kind().equals(urban_infrastructure.Bridge.KIND)) {
-        problem.incoming(link);
-        problem.predictLinks(link, names);
+    all.addAll(additions);
+    if (!additions.isEmpty()) {
+      var subject = problem.element();
+      var links = new ArrayList<>(TypeTunnel.neighbors(subject));
+      links.add(BridgeCover.link(subject));
+      links.add(CarrierLine.tunnelLink(subject));
+      for (var link : links) {
+        var names =
+            additions.stream()
+                .filter(edit -> edit.kind().equals(link.kind()))
+                .map(DesignEdit.NewElement::name)
+                .toList();
+        if (!names.isEmpty()) {
+          problem.incoming(link);
+          problem.predictLinks(link, names);
+        }
       }
     }
     return all;

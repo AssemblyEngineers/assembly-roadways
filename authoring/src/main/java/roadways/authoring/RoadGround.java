@@ -238,7 +238,7 @@ final class RoadGround {
   }
 
   /// Report every maximal run even if another road wins all of its columns.
-  String spans(BridgeReview bridges) {
+  String spans(BridgeReview bridges, TunnelReview tunnels) {
     var summary = new StringBuilder();
     int first = 0;
     while (first < supports.size()) {
@@ -255,7 +255,7 @@ final class RoadGround {
             .append(reason(support))
             .append(" at ")
             .append(label)
-            .append(support == 3 ? ". Needs a tunnel." : bridges.need(first, end));
+            .append(support == 3 ? tunnels.need(first, end) : bridges.need(first, end));
       }
       first = end;
     }

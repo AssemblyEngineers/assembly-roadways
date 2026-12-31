@@ -278,7 +278,7 @@ pinned runtime. It builds a flat six by five grid with 60 roads and 30
 junctions in a temporary site, then extends the northwest eastbound road
 four blocks west on the same capture. It checks the saved questions and
 answers separately. The SHA-256 checks cover all 240 current payloads by
-member name and every planned cell in order. After checking the revision 13
+member name and every planned cell in order. After checking the revision 14
 header and checksum, compare the road details at revision 12 by replacing
 the revision word and recomputing the checksum. Both revisions include
 the connected sidewalk list. The junctions record the current
@@ -510,7 +510,8 @@ A station between two stretches keeps its pin if it stands.
 
 For low ground or water, set the road's bridge type to review a proposed bridge
 with the deck. See [bridge proposals](docs/types.md#structures-following-and-removal).
-Write a bridge by hand to choose its own span, or a tunnel for high ground. For example, a
+Set `tunnel_type` to review a tunnel where the ground exceeds `max_cut`.
+Write a bridge or tunnel by hand to choose its own span. For example, a
 bridge below a road named `river_road` can use this design.
 
 ```ae

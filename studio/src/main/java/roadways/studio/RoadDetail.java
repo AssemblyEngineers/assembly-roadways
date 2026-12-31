@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.zip.CRC32;
 import org.assemblyengine.studio.api.Workspace;
 
-/// The saved station observations in AERD 1 through 4. The Engine validates the complete solution
+/// The saved station observations in AERD 1 through 5. The Engine validates the complete solution
 /// and reports its currency. The Inspector reads the checked station prefix, never a fresh walk.
 record RoadDetail(List<Station> stations, List<Integer> cornerStations) {
   static final int MAX_FILE = 64 * 1024 * 1024;
@@ -57,14 +57,17 @@ record RoadDetail(List<Station> stations, List<Integer> cornerStations) {
   static RoadDetail read(ByteBuffer data, String road) {
     checkChecksum(data);
     int version = version(data, road);
-    if (version == 4) {
-      if (data.remaining() < 2 * DIGEST) throw damaged();
-      data.limit(data.limit() - 2 * DIGEST);
-    }
     boolean removed = flag(data);
     checkSettings(data);
     if (flag(data)) data.position(data.position() + DIGEST);
     data.position(data.position() + 2 * DIGEST);
+    if (version >= 4) {
+      boolean bridge = version == 4 || flag(data);
+      int pairs = (bridge ? 1 : 0) + (version == 5 ? 1 : 0);
+      int length = pairs * 2 * DIGEST;
+      if (data.remaining() < length) throw damaged();
+      data.limit(data.limit() - length);
+    }
     int count = data.getInt();
     if (count > MAX_STATIONS
         || count > data.remaining() / 18
@@ -86,11 +89,12 @@ record RoadDetail(List<Station> stations, List<Integer> cornerStations) {
     if (data.getInt() != 0x41455244) throw damaged();
     int version = data.get();
     int revision = data.getInt();
-    if ((version < 1 || version > 4)
+    if ((version < 1 || version > 5)
         || (revision < 1
-            || revision > 13
+            || revision > 14
             || (version >= 3) != (revision >= 11)
-            || version == 4 && revision < 13)
+            || version == 4 && revision < 13
+            || version == 5 && revision < 14)
         || !name(data).equals("road")
         || !name(data).equals(road)) throw damaged();
     return version;

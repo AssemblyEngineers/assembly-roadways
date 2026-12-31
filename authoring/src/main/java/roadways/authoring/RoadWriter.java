@@ -58,6 +58,10 @@ final class RoadWriter {
         writer.digest(road.digestOf(RoadDetail.BRIDGE_TYPE));
         writer.digest(road.dataFileDigest(RoadDetail.BRIDGE_KIT));
       }
+      if (road.has(RoadDetail.TUNNEL_TYPE)) {
+        writer.digest(road.digestOf(RoadDetail.TUNNEL_TYPE));
+        writer.digest(road.dataFileDigest(RoadDetail.TUNNEL_KIT));
+      }
       return writer.finish();
     } catch (IOException impossible) {
       throw new UncheckedIOException(impossible);
@@ -96,7 +100,8 @@ final class RoadWriter {
       Element road, boolean removed, ByteBuffer settings, ByteBuffer solved, ByteBuffer formation)
       throws IOException {
     out.writeInt(0x41455244);
-    out.writeByte(road.has(RoadDetail.BRIDGE_TYPE) ? 4 : 3);
+    int version = road.has(RoadDetail.BRIDGE_TYPE) ? 4 : 3;
+    out.writeByte(road.has(RoadDetail.TUNNEL_TYPE) ? 5 : version);
     out.writeInt(RoadDetail.REVISION);
     token("road");
     token(road.name().text());
@@ -114,6 +119,9 @@ final class RoadWriter {
     }
     out.write(RoadFiles.digest(solved));
     out.write(RoadFiles.digest(formation));
+    if (road.has(RoadDetail.TUNNEL_TYPE)) {
+      out.writeBoolean(road.has(RoadDetail.BRIDGE_TYPE));
+    }
   }
 
   void digest(ByteBuffer source) throws IOException {

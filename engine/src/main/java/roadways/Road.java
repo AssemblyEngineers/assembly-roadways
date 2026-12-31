@@ -108,8 +108,9 @@ final class Road implements Lowerer {
                     .defaultValue("auto")
                     .build()),
         proposal(BRIDGE_TYPE, "Bridge type", "Type to propose over low ground or water."),
-        bridgeKit(),
+        structureKit(RoadDetail.BRIDGE_KIT, "Bridge kit", "Blocks for proposed bridge supports."),
         proposal(TUNNEL_TYPE, "Tunnel type", "Type and method to propose through high ground."),
+        structureKit(RoadDetail.TUNNEL_KIT, "Tunnel kit", "Blocks for the proposed tunnel."),
         Member.optional(FOLLOWS, Member.Type.ELEMENT)
             .withPresentation(
                 Declarations.facts(
@@ -131,11 +132,11 @@ final class Road implements Lowerer {
         solution("detail", "Road solution", "The road's decisions and ground record binding."));
   }
 
-  /// A bridge trial uses the same default kit as a written bridge.
-  private static Declaration bridgeKit() {
-    return Member.optional(Member.kitFile(new Name("bridge_kit")))
+  /// Each proposed carrier uses its own kit or the installed Infrastructure default.
+  private static Declaration structureKit(Name member, String label, String description) {
+    return Member.optional(Member.kitFile(member))
         .withPresentation(
-            Declarations.facts(STRUCTURES, "Bridge kit", "Blocks for proposed bridge supports.")
+            Declarations.facts(STRUCTURES, label, description)
                 .appliesWhen(STRUCTURES, "auto")
                 .defaultDataFile(StructureMembers.DEFAULT_KIT)
                 .build());

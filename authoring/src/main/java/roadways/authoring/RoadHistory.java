@@ -838,6 +838,11 @@ final class RoadHistory {
     return bytes;
   }
 
+  /// The top of the captured site bounds the possible cover above a lining.
+  long top() {
+    return problem.bounds().max().y();
+  }
+
   /// SnapshotWorld reports a missing cell by throwing on this read alone.
   BlockState captured(Position at) {
     try {

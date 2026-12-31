@@ -77,6 +77,7 @@ class RoadDeclarationTest {
             "bridge_type",
             "bridge_kit",
             "tunnel_type",
+            "tunnel_kit",
             "follows",
             "move",
             "remove",
@@ -108,6 +109,14 @@ class RoadDeclarationTest {
         member(road.presentation(), "kit").member());
     assertEquals(
         new DataFileValue("roadways:kits/plain.aekit"), defaultOf(road.presentation(), "kit"));
+    for (String kit : List.of("bridge_kit", "tunnel_kit")) {
+      assertEquals(
+          Member.optional(Member.kitFile(new Name(kit))),
+          member(road.presentation(), kit).member());
+      assertEquals(
+          new DataFileValue("urban_infrastructure:kits/plain_stone.aekit"),
+          defaultOf(road.presentation(), kit));
+    }
     assertTrue(member(road.presentation(), "min_radius").facts().defaultValue().isEmpty());
     assertTrue(member(road.presentation(), "max_grade").facts().defaultValue().isEmpty());
   }

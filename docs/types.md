@@ -79,6 +79,7 @@ member and the offending corner, run, strip, marking or cell where applicable.
 | `bridge_type` | Bridge type | Structures | Element | - | Absent | One `bridge_type` for a proposed bridge. Required to propose one. |
 | `bridge_kit` | Bridge kit | Structures | Kit | - | `urban_infrastructure:kits/plain_stone.aekit` | Support blocks for the proposed bridge. |
 | `tunnel_type` | Tunnel type | Structures | Element | - | Absent | One `tunnel_type` for a proposed tunnel. Required to propose one. Its method controls how the tunnel is built. |
+| `tunnel_kit` | Tunnel kit | Structures | Kit | - | `urban_infrastructure:kits/plain_stone.aekit` | Lining and portal blocks for the proposed tunnel. |
 | `follows` | Follow plan | Plan | Element | - | Absent | One `route` or `interchange` whose plan supplies the line. |
 | `move` | Turn | Plan | Name | - | Absent | One turn from the named interchange. Required with an interchange, omitted with a route and ignored without `follows`. |
 | `remove` | Take out | Build | Choice | - | `no` | `yes` takes the road out of the world. `no` keeps it in the design. |
@@ -146,10 +147,10 @@ road river_road {
 }
 ```
 
-To accept a bridge proposal, include Urban Infrastructure in the site's declaration.
+To accept a bridge or tunnel proposal, include Urban Infrastructure in the site's declaration.
 For a site using Earthworks and Roadways, write
 `uses = ["earthworks", "urban_infrastructure", "roadways"]` in the site block.
-The Engine refuses a new bridge edit if `urban_infrastructure` is absent. This
+The Engine refuses a new bridge or tunnel edit if `urban_infrastructure` is absent. This
 stops the whole solve. Add it and solve again, or use `structures = none` to
 solve the road alone. Plain roads can use the shorter declaration.
 
@@ -208,6 +209,25 @@ is out before deleting its design. If the plan reports AE4173, follow the
 [bridge removal procedure](../README.md#removing-a-bridge-before-a-road-edit)
 to check the station ranges before applying any removal. Use `structures = none` on the road to leave
 the stretch for a handwritten replacement.
+
+When ground exceeds `max_cut`, the road checks the uncovered stretch against the
+selected tunnel type. A written tunnel reserves its inclusive range. The trial
+checks the full road width and measures `clear_over_road` above the finished
+strips, steps and railings. It tests the lining with `tunnel_kit` independently
+of `bridge_kit`. Omit the kit to use the installed default. An explicit kit
+reference goes into the proposed tunnel. The road records the selected type and
+kit even when a written tunnel already carries the road or proposals are disabled.
+
+Accept both carriers together when a road crosses a river and a ridge. The
+tunnel uses place ends and the steepest grade of that stretch. Solve both
+carriers after acceptance. The tunnel selects the effective mouths and cuts
+the bore. Fit earthwork to the road and tunnel to cut the approaches. If the
+hill lacks enough cover, allow a deeper cut or choose another line. Add
+`guard = bore` on the tunnel to request protection that allows the carried road.
+
+A road under another road needs the upper formation to check the crossing.
+Write the tunnel by hand with the upper road in `crosses`, then solve the
+tunnel before building. Both roads report a missing crossing on a written tunnel.
 
 The tunnel type's `method` selects `bored`, `covered` or `either`. For another method,
 name a type that uses it. The Engine declares reads through top-level element members.

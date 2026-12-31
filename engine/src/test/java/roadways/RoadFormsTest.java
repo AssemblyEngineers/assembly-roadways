@@ -56,6 +56,8 @@ final class RoadFormsTest {
     assertFalse(detail.currentRevision());
     assertTrue(detail.recordsHeldClears());
     bytes.putInt(5, 13);
+    assertFalse(read(bytes).currentRevision());
+    bytes.putInt(5, 14);
     var current = read(bytes);
     assertTrue(current.currentRevision());
     assertEquals(
@@ -67,7 +69,7 @@ final class RoadFormsTest {
             .filter(RoadDetail.Column::connectedWalk)
             .map(RoadDetail.Column::at)
             .toList());
-    for (int revision : List.of(10, 14)) {
+    for (int revision : List.of(10, 15)) {
       bytes.putInt(5, revision);
       assertThrows(LoweringRefusal.class, () -> read(bytes));
     }
@@ -85,18 +87,37 @@ final class RoadFormsTest {
   void rejectsChangedBridgeInputs() throws IOException, LoweringRefusal {
     var hex = Files.readString(Path.of("../docs/fixtures/v6/road/bridge.hex"));
     var bytes = ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s+", "")));
+    assertFalse(read(bytes).currentRevision());
+    bytes.putInt(5, 14);
+    checkInputs(bytes, List.of("bridge_type", "bridge_kit"));
+  }
+
+  @Test
+  void rejectsChangedTunnelAndBridgeInputs() throws IOException, LoweringRefusal {
+    var hex = Files.readString(Path.of("../docs/fixtures/v7/road/detail.hex"));
+    var bytes = ByteBuffer.wrap(HexFormat.of().parseHex(hex.replaceAll("\\s+", "")));
+    checkInputs(bytes, List.of("bridge_type", "bridge_kit", "tunnel_type", "tunnel_kit"));
+    bytes.put(237, (byte) 2);
+    assertThrows(LoweringRefusal.class, () -> read(bytes));
+    bytes.put(237, (byte) 1).putInt(5, 13);
+    assertThrows(LoweringRefusal.class, () -> read(bytes));
+  }
+
+  /// Each selected type and kit must match the digest used by the solver.
+  private static void checkInputs(ByteBuffer bytes, List<String> names) throws LoweringRefusal {
     var detail = read(bytes);
-    int offset = bytes.limit() - 68;
-    var digests =
-        Map.of(
-            "bridge_type", bytes.slice(offset, 32),
-            "bridge_kit", bytes.slice(offset + 32, 32));
+    int offset = bytes.limit() - 4 - names.size() * 32;
+    var digests = new HashMap<String, ByteBuffer>();
+    for (var name : names) {
+      digests.put(name, bytes.slice(offset, 32));
+      offset += 32;
+    }
     detail.requireCurrent(road(detail, digests));
     assertThrows(LoweringRefusal.class, () -> detail.requireCurrent(road(detail, Map.of())));
     var truncated = bytes.duplicate().limit(bytes.limit() - 1);
     assertThrows(LoweringRefusal.class, () -> read(truncated));
 
-    for (String kit : List.of("bridge_kit", "bridge_type")) {
+    for (String kit : names) {
       var changed = new HashMap<>(digests);
       var replacement = ByteBuffer.allocate(32).put(digests.get(kit).duplicate()).flip();
       replacement.put(0, (byte) (replacement.get(0) ^ 1));
@@ -121,7 +142,7 @@ final class RoadFormsTest {
                   case "digestOf" ->
                       switch (((Name) args[0]).text()) {
                         case "type" -> ByteBuffer.wrap(detail.typeDigest());
-                        case "bridge_type" -> digests.get(((Name) args[0]).text());
+                        case "bridge_type", "tunnel_type" -> digests.get(((Name) args[0]).text());
                         default -> throw new AssertionError(args[0]);
                       };
                   case "dataFileDigest" ->
@@ -129,7 +150,7 @@ final class RoadFormsTest {
                         case "kit" -> ByteBuffer.wrap(detail.kitDigest());
                         case "solved" -> ByteBuffer.wrap(detail.solvedDigest());
                         case "formation" -> ByteBuffer.wrap(detail.formationDigest());
-                        case "bridge_kit" -> digests.get(((Name) args[0]).text());
+                        case "bridge_kit", "tunnel_kit" -> digests.get(((Name) args[0]).text());
                         default -> throw new AssertionError(args[0]);
                       };
                   case "positions" ->

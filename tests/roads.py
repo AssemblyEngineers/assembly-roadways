@@ -57,7 +57,8 @@ def read_columns(stream, allow_removed=False, revision=REVISION):
     version = 3 if revision >= 11 else 2
     header = stream.read(5)
     if (header != b"AERD" + bytes([version])
-            and not (header == b"AERD\x04" and revision == 13)) or word() != revision or token() != "road":
+            and not (header == b"AERD\x04" and revision >= 13)
+            and not (header == b"AERD\x05" and revision == 14)) or word() != revision or token() != "road":
         raise AssertionError("Expected a meeting detail")
     name = token()
     removed = stream.read(1)
@@ -67,6 +68,8 @@ def read_columns(stream, allow_removed=False, revision=REVISION):
     if stream.read(1) == b"\x01":
         stream.read(32)
     stream.read(2 * 32)
+    if header == b"AERD\x05":
+        stream.read(1)
     for _ in range(word()):
         stream.read(17)
         if stream.read(1) == b"\x01":
@@ -1586,7 +1589,7 @@ class Roads(unittest.TestCase):
         kit.write_bytes(default.read_bytes())
         self.stale(["lane"], ("lane_bridge_0",))
         detail = self.payloads("lane")[0]
-        self.assertEqual(detail[:9], b"AERD\x04\x00\x00\x00\x0d")
+        self.assertEqual(detail[:9], b"AERD\x04\x00\x00\x00\x0e")
         self.assertEqual(detail[-36:-4].hex(), sha(default))
         self.stale(["lane_bridge_0"])
         self.plan()
@@ -2118,6 +2121,333 @@ section deck_5 {
         capture = self.capture()
         for at in edges:
             self.assertEqual(read(capture, at), read(original, at))
+
+    def test_street_and_bore_keep_their_cells_after_a_build(self):
+        self.road([[20, 52, 40], [35, 52, 40]], 13, "std_street", extra="tunnel_type = std_bored")
+        design = self.accept_bridge(self.bridge_offer())
+        self.assertIn("max_grade = 0", design)
+        self.assertNotIn("kit =", design.split("tunnel lane_tunnel_0")[1])
+        default = next(self.site.glob(".ae/libraries/*/data/kits/plain_stone.aekit"))
+        self.assertEqual(self.payloads("lane")[0][-36:-4].hex(), sha(default))
+        self.assertNotIn("guard =", design)
+        self.stale(["lane_tunnel_0"])
+        plan = self.plan()
+        cells = {tuple(cell["at"]): cell["owner"]["element"] for cell in planned_cells(plan)
+                 if cell["owner"]}
+        self.assertEqual(cells[25, 53, 34], "lane")
+        self.assertEqual(cells[25, 52, 40], "lane")
+        self.assertEqual(cells[25, 60, 40], "lane_tunnel_0")
+        self.build(plan)
+        self.assertIn("Covered by an existing tunnel", self.solve())
+        self.stale(["lane_tunnel_0"])
+        self.stale([])
+        self.settled(["lane", "lane_tunnel_0"])
+
+    def test_accepted_tunnel_guard_allows_the_road_deck(self):
+        self.road([[20, 52, 40], [35, 52, 40]], 13, "std_street", extra="tunnel_type = std_bored")
+        design = self.accept_bridge(self.bridge_offer())
+        self.stale(["lane_tunnel_0"])
+        path = self.site / "lane.ae"
+        path.write_text(design.replace("tunnel lane_tunnel_0 {", "tunnel lane_tunnel_0 {\n  guard = bore"))
+        review = solve_stale(self.ae, self.site, self.inputs, ("lane", "lane_tunnel_0"))
+        changes = review["lane_tunnel_0"]["edit"]["documentChanges"]
+        change, = [item for item in changes if item["kind"] == "designFile"]
+        edit, = change["edits"]
+        protected = edit["newText"]
+        self.assertIn("protection lane_tunnel_0_guard", protected)
+        self.assertIn("allows = [lane_tunnel_0, lane]", protected)
+        # The tunnel offers an ordinary design edit. Write the proposed protection by hand,
+        # then solve the new design with the road's guarded review.
+        path.write_text(path.read_text() + "\n" + protected)
+        self.stale(["lane", "lane_tunnel_0"])
+        self.plan()
+
+    def test_tunnel_proposal_keeps_the_written_grade(self):
+        self.road([[20, 46, 40], [50, 52, 40]], 3, "std_path", extra="tunnel_type = std_bored")
+        design = self.accept_bridge(self.bridge_offer())
+        self.assertIn("max_grade = 1/5", design)
+        self.stale(["lane_tunnel_0"])
+        self.plan()
+        self.stale([])
+
+    def test_overhead_crossing_requires_the_upper_formation(self):
+        self.road([[20, 46, 40], [50, 52, 40]], 3, "std_path", extra="tunnel_type = std_bored")
+        self.road([[35, 65, 20], [35, 65, 60]], name="upper")
+        self.solve("upper")
+        reason = self.solve(stop=True)
+        self.assertIn("needs the formation of upper", reason)
+        self.assertIn("Add the tunnel by hand with crosses", reason)
+        (self.site / "tube.ae").write_text(
+            "tunnel tube { carries = lane type = std_bored from_at = [20,46,40] to_at = [50,52,40] "
+            "max_grade = 1/5 crosses = [upper] }\n")
+        self.assertIn("Covered by an existing tunnel", self.solve())
+        self.stale(["upper", "tube"])
+        self.plan()
+        self.stale([])
+
+    def test_fitted_portals_meet_the_bore_without_a_gap(self):
+        capture = terrain.capture("level")
+
+        def surface(x, z):
+            return 64 + min(20, max(0, x - 20), max(0, 76 - x)), None
+
+        capture["chunks"] = [terrain.chunk(*chunk["chunk"], surface) for chunk in capture["chunks"]]
+        self.save(capture)
+        self.road([[12, 65, 40], [84, 65, 40]], extra="tunnel_type = std_bored")
+        (self.site / "portals.ae").write_text(
+            "earthwork portals { areas = [{ box = { min = [6,48,14] max = [89,96,66] } }] "
+            "cut_slope = 1 fill_slope = 1 replant = none fits = [lane] }\n")
+        design = self.accept_bridge(self.bridge_offer())
+        self.assertIn("tunnel lane_tunnel_18", design)
+        (self.site / "portals.ae").write_text(
+            "earthwork portals { areas = [{ box = { min = [6,48,14] max = [89,96,66] } }] "
+            "cut_slope = 1 fill_slope = 1 replant = none fits = [lane, lane_tunnel_18] }\n")
+        self.stale(["lane_tunnel_18", "portals"])
+        self.build(self.plan())
+        capture = self.capture()
+        for x in range(12, 85):
+            for y in range(66, 70):
+                self.assertEqual(read(capture, (x, y, 40))["block"], "minecraft:air", (x, y))
+        self.stale(["lane", "lane_tunnel_18", "portals"])
+        self.stale([])
+        self.settled(["lane", "lane_tunnel_18", "portals"])
+
+    def test_both_carriers_follow_one_review(self):
+        capture = terrain.capture("level")
+
+        def surface(x, z):
+            if 20 <= x <= 40:
+                return 54, 62
+            return (84 if 56 <= x <= 77 else 64), None
+
+        capture["chunks"] = [terrain.chunk(*chunk["chunk"], surface) for chunk in capture["chunks"]]
+        self.save(capture)
+        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        self.road([[10, 65, 40], [88, 65, 40]], extra="bridge_type = std_bents tunnel_type = std_bored")
+        design = self.accept_bridge(self.bridge_offer())
+        self.assertIn("bridge lane_bridge_9", design)
+        self.assertIn("tunnel lane_tunnel_46", design)
+        self.assertEqual(self.payloads("lane")[0][:9], b"AERD\x05\x00\x00\x00\x0e")
+        self.stale(["lane_bridge_9", "lane_tunnel_46"])
+        self.build(self.plan())
+        self.stale(["lane", "lane_bridge_9", "lane_tunnel_46"])
+        self.stale([])
+        self.settled(["lane", "lane_bridge_9", "lane_tunnel_46"])
+
+    def test_default_kit_changes_only_the_named_carrier_inputs(self):
+        plain = [[20, 65, 20], [35, 65, 20]]
+        self.road(plain)
+        self.road([[20, 65, 40], [35, 65, 40]], name="second", extra="bridge_type = std_bents")
+        self.road([[20, 65, 60], [35, 65, 60]], name="third", extra="tunnel_type = std_bored")
+        self.stale(["lane", "second", "third"])
+        self.stale([])
+        original = self.site
+        self.install_changed_bridge_kit(lambda kit: kit + b"\n")
+        for name in ("lane", "second", "third"):
+            shutil.copyfile(original / (name + ".ae"), self.site / (name + ".ae"))
+        shutil.copytree(original / "data", self.site / "data")
+        self.stale(["second", "third"])
+        self.stale([])
+
+    def test_bad_tunnel_kit_names_the_missing_role(self):
+        self.bents_kit()
+        self.road([[20, 52, 40], [35, 52, 40]], extra='tunnel_type = std_bored tunnel_kit = "kits/bents.aekit"')
+        reason = self.solve(stop=True)
+        self.assertIn("tunnel_kit", reason)
+        self.assertIn("lining", reason)
+
+    def test_tunnel_kit_is_independent_of_the_bridge_kit(self):
+        self.bents_kit()
+        self.bore_kit()
+        kits = 'bridge_kit = "kits/bents.aekit" tunnel_kit = "kits/bore.aekit"'
+        self.road([[20, 52, 40], [35, 52, 40]], extra="tunnel_type = std_bored " + kits)
+        design = self.accept_bridge(self.bridge_offer())
+        self.assertIn('kit = "kits/bore.aekit"', design.split("tunnel lane_tunnel_0")[1])
+        detail = self.payloads("lane")[0]
+        self.assertEqual(detail[:9], b"AERD\x05\x00\x00\x00\x0e")
+        self.assertEqual(detail[-36:-4].hex(), sha(self.site / "data/kits/bore.aekit"))
+        self.stale(["lane_tunnel_0"])
+        bridge = self.site / "data/kits/bents.aekit"
+        bridge.write_text(bridge.read_text() + "\n")
+        self.stale(["lane_tunnel_0"])
+        self.road([[20, 65, 20], [35, 65, 20]], name="other", extra="bridge_type = std_bents " + kits)
+        self.solve("other")
+        tunnel = self.site / "data/kits/bore.aekit"
+        tunnel.write_text(tunnel.read_text() + "\n")
+        self.stale(["lane", "lane_tunnel_0"])
+
+    def test_tunnel_proposal_checks_protections_and_respects_disabled_structures(self):
+        line = [[20, 52, 40], [35, 52, 40]]
+        self.road(line, extra="tunnel_type = std_bored")
+        offer = self.bridge_offer()
+        self.assertIn("Proposes tunnel lane_tunnel_0", offer["report"]["summary"])
+        guard = self.site / "roof.ae"
+        guard.write_text("protection roof { box = { min = [25,53,43] max = [25,54,43] } allows = [lane] }\n")
+        with self.assertRaises(ReviewRefused):
+            checked_review(self.ae, self.site, self.inputs, [offer])
+        self.assertIn("protect", self.solve(stop=True).lower())
+        guard.unlink()
+        for extra in ("structures = none tunnel_type = std_bored", ""):
+            self.road(line, extra=extra)
+            summary = self.solve()
+            self.assertIn("Needs a tunnel", summary)
+            self.assertNotIn("Proposes tunnel", summary)
+
+    def test_thin_tunnel_uses_the_selected_method_and_least_cover(self):
+        self.road([[20, 55, 40], [35, 55, 40]], extra="tunnel_type = mine")
+        kind = self.site / "mine.ae"
+        for method in ("bored", "covered", "either"):
+            with self.subTest(method=method):
+                kind.write_text(f"tunnel_type mine {{ method = {method} min_cover = 3 clear_height = 6 "
+                                "lining = [{ part = lining }] }\n")
+                summary = self.solve(stop=True) if method == "bored" else self.bridge_offer()["report"]["summary"]
+                if method == "bored":
+                    self.assertIn("2 blocks of ground over its lining", summary)
+                    self.assertIn("Allow a deeper cut or choose another line", summary)
+                else:
+                    self.assertIn("Proposes tunnel", summary)
+
+    def test_a_single_high_station_still_needs_cover_for_a_bored_tunnel(self):
+        capture = self.capture()
+        for index, chunk in enumerate(capture["chunks"]):
+            if chunk["chunk"] == [1, 2]:
+                capture["chunks"][index] = terrain.chunk(
+                    1, 2, lambda x, z: (64 if x == 25 else 55, None))
+        self.save(capture)
+        self.road([[20, 55, 40], [30, 55, 40]], extra="tunnel_type = std_bored")
+        summary = self.solve(stop=True)
+        self.assertIn("needs min_cover 2 but at most 1", summary)
+        self.assertIn("Allow a deeper cut or choose another line", summary)
+        self.road([[20, 55, 40], [30, 55, 40]], extra="tunnel_type = std_covered")
+        self.assertIn("A tunnel at station 5 needs at least two stations", self.solve())
+
+    def test_an_existing_tunnel_uses_the_named_type_and_its_width_override(self):
+        self.road([[20, 52, 40], [35, 52, 40]], 13, extra="structures = none tunnel_type = mine")
+        kind = self.site / "mine.ae"
+        kind.write_text("tunnel_type mine { clear_width = 11 clear_height = 3 lining = [{ part = lining }] }\n")
+        self.bore_kit()
+        tube = self.site / "tube.ae"
+        text = 'tunnel tube { carries = lane type = mine kit = "kits/bore.aekit" }\n'
+        tube.write_text(text)
+        self.assertIn("clear_width 11 but the road is 13 blocks wide", self.solve(stop=True))
+        tube.write_text(text.replace("type = mine", "type = mine clear_width = 13"))
+        self.assertIn("clear_height 3 but the road needs 4 blocks", self.solve(stop=True))
+        kind.write_text(kind.read_text().replace("height = 3", "height = 4"))
+        self.assertIn("Covered by an existing tunnel", self.solve())
+        tube.write_text(text.replace("type = mine", "type = std_bored"))
+        self.assertIn("Covered by an existing tunnel", self.solve())
+
+    def test_tunnel_room_includes_the_full_street_and_its_raised_walks(self):
+        self.road([[20, 52, 40], [35, 52, 40]], 13, "std_street", extra="tunnel_type = mine")
+        kind = self.site / "mine.ae"
+        kind.write_text("tunnel_type mine { clear_width = 11 clear_height = 4 lining = [{ part = lining }] }\n")
+        self.assertIn("clear_width 11 but the road is 13 blocks wide", self.solve(stop=True))
+        kind.write_text(kind.read_text().replace("11", "13"))
+        self.assertIn("clear_height 4 but the road needs 5 blocks", self.solve(stop=True))
+        kind.write_text(kind.read_text().replace("height = 4", "height = 7"))
+        self.assertIn("Proposes tunnel", self.bridge_offer()["report"]["summary"])
+        self.bore_kit()
+        (self.site / "tube.ae").write_text('tunnel tube { carries = lane type = mine kit = "kits/bore.aekit" }\n')
+        self.assertIn("Covered by an existing tunnel", self.solve())
+
+    def test_tunnel_cover_is_guarded_across_files_and_splits_the_request(self):
+        self.road([[20, 52, 40], [40, 52, 40]], extra="tunnel_type = std_bored")
+        offer = run(self.ae, self.site, "solve", "lane", "--component", "roadways",
+                    "--solver", "road", *self.inputs)[-1]["result"]
+        tube = self.site / "tube.ae"
+        self.bore_kit()
+        tube.write_text('tunnel tube { carries = lane from_at = [25,52,40] to_at = [35,52,40] '
+                        'kit = "kits/bore.aekit" }\n')
+        with self.assertRaises(ReviewRefused):
+            checked_review(self.ae, self.site, self.inputs, [offer])
+        offer = self.bridge_offer()
+        summary = offer["report"]["summary"]
+        self.assertEqual(summary.count("Proposes tunnel"), 2)
+        design = self.accept_bridge(offer)
+        self.assertIn("to_at = [24, 52, 40]", design)
+        self.assertIn("from_at = [36, 52, 40]", design)
+        self.assertIn("Covered by an existing tunnel", self.solve())
+        self.road([[20, 52, 40], [40, 52, 40]], extra="tunnel_type = std_bored")
+        tube.write_text('tunnel tube { carries = lane kit = "kits/bore.aekit" }\n')
+        summary = self.stale(["lane", "tube"])["lane"]
+        self.assertIn("Covered by an existing tunnel", summary)
+        self.assertNotIn("Proposes tunnel", summary)
+        tube.unlink()
+        for file in ("tube.formation", "tube.solved"):
+            (self.site / "data/solved" / file).unlink()
+        self.assertIn("Proposes tunnel", self.stale(["lane"], ("lane_tunnel_0",))["lane"])
+
+    def test_tunnel_crossing_advice_in_both_directions(self):
+        self.road([[20, 52, 40], [58, 52, 40]], name="lower")
+        self.road([[40, 65, 20], [40, 65, 60]], name="upper")
+        tube = self.site / "tube.ae"
+        self.bore_kit()
+        text = 'tunnel tube { carries = lower from = 5 to = 30 kit = "kits/bore.aekit" }\n'
+        tube.write_text(text)
+        for name in ("upper", "lower"):
+            self.assertIn("Add upper to crosses of tunnel tube.", self.solve(name))
+        self.assertEqual(tube.read_text(), text)
+        tube.write_text(text.replace("to = 30", "to = 30 crosses = [upper]"))
+        for name in ("upper", "lower"):
+            self.assertNotIn("Add upper", self.solve(name))
+
+    def test_a_join_one_block_higher_is_not_a_tunnel_crossing(self):
+        self.road([[20, 52, 40], [58, 52, 40]], name="lower")
+        self.road([[40, 53, 20], [40, 53, 60]], name="upper")
+        self.bore_kit()
+        (self.site / "tube.ae").write_text('tunnel tube { carries = lower kit = "kits/bore.aekit" }\n')
+        for name in ("upper", "lower"):
+            self.assertNotIn("Add upper", self.solve(name))
+
+    def test_tunnel_review_requires_infrastructure_in_uses(self):
+        site = self.site / "site.ae"
+        full = site.read_text()
+        reduced = full.replace('"urban_infrastructure", ', '')
+        self.road([[20, 52, 40], [35, 52, 40]], extra="tunnel_type = std_bored")
+        path = self.site / "lane.ae"
+        before = path.read_bytes()
+        site.write_text(reduced)
+        event = run(self.ae, self.site, "solve", "lane", "--component", "roadways",
+                    "--solver", "road", *self.inputs, expect=1)[-1]
+        self.assertIn("AE8026", [finding["code"] for finding in event["findings"]])
+        self.assertIn("uses does not list urban_infrastructure", event["result"]["report"]["summary"])
+        self.assertEqual(path.read_bytes(), before)
+        self.assertFalse((self.site / "data/solved/lane.detail").exists())
+        site.write_text(full)
+        offer = self.bridge_offer()
+        self.assertIn("Proposes tunnel lane_tunnel_0", offer["report"]["summary"])
+        site.write_text(reduced)
+        with self.assertRaises(ReviewRefused):
+            self.accept_bridge(offer)
+        self.assertEqual(path.read_bytes(), before)
+        self.assertFalse((self.site / "data/solved/lane.detail").exists())
+        site.write_text(full)
+        self.accept_bridge(self.bridge_offer())
+        self.stale(["lane_tunnel_0"])
+        self.plan()
+        self.stale([])
+
+    def test_tunnel_kit_reference_and_type_are_guarded(self):
+        self.bore_kit()
+        line = [[20, 52, 40], [35, 52, 40]]
+        self.road(line, extra='tunnel_type = std_bored tunnel_kit = "kits/bore.aekit"')
+        offer = self.bridge_offer()
+        kit = self.site / "data/kits/bore.aekit"
+        copy = kit.with_name("copy.aekit")
+        shutil.copyfile(kit, copy)
+        self.road(line, extra='tunnel_type = std_bored tunnel_kit = "kits/copy.aekit"')
+        with self.assertRaises(ReviewRefused):
+            self.accept_bridge(offer)
+        offer = self.bridge_offer()
+        copy.write_text(copy.read_text() + "\n")
+        with self.assertRaises(ReviewRefused):
+            self.accept_bridge(offer)
+        self.accept_bridge(self.bridge_offer())
+        self.stale(["lane_tunnel_0"])
+        path = self.site / "lane.ae"
+        path.write_text(path.read_text().replace("tunnel_type = std_bored", "tunnel_type = std_covered"))
+        self.stale(["lane"])
+        self.stale([])
 
     def dry_trench(self, floor=40):
         capture = terrain.capture("level")
@@ -3814,7 +4144,7 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         self.road([[14, 64, 50], [50, 66, 50], [80, 66, 71]], radius=[20])
         self.assertIn("Steepest climb 2/37", self.solve())
         detail = solved_payload(self.site, "lane", "detail")
-        self.assertEqual(detail[:9], b"AERD\x03\x00\x00\x00\x0d")
+        self.assertEqual(detail[:9], b"AERD\x03\x00\x00\x00\x0e")
         # The lane header has no followed plan. Its 88 stations each take 18 bytes.
         self.assertEqual(detail[237:241], (88).to_bytes(4))
         start = 241 + 88 * 18

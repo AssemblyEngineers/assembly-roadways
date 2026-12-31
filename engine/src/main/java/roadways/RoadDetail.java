@@ -10,10 +10,10 @@ import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
 
-/// The checked AERD 1 through 4 payload, shared by the lowerer and authoring worker.
+/// The checked AERD 1 through 5 payload, shared by the lowerer and authoring worker.
 public final class RoadDetail {
   /// The current solver revision. Earlier details remain readable for ground history.
-  public static final int REVISION = 13;
+  public static final int REVISION = 14;
 
   /// The three implicit solution members.
   public static final Name DETAIL = new Name("detail");
@@ -24,6 +24,8 @@ public final class RoadDetail {
   private static final Name KIT = new Name("kit");
   public static final Name BRIDGE_TYPE = new Name("bridge_type");
   public static final Name BRIDGE_KIT = new Name("bridge_kit");
+  public static final Name TUNNEL_TYPE = new Name("tunnel_type");
+  public static final Name TUNNEL_KIT = new Name("tunnel_kit");
   private static final Name FOLLOWS = new Name("follows");
   private static final Name REMOVE = new Name("remove");
 
@@ -269,6 +271,9 @@ public final class RoadDetail {
   private final byte @Nullable [] followsDigest;
   private final byte[] solvedDigest;
   private final byte[] formationDigest;
+  private final boolean hasBridge;
+  private byte @Nullable [] tunnelTypeDigest;
+  private byte @Nullable [] tunnelKitDigest;
   private byte @Nullable [] bridgeTypeDigest;
   private byte @Nullable [] bridgeKitDigest;
   private final int driveOn;
@@ -288,17 +293,12 @@ public final class RoadDetail {
     if (wire.word() != 0x41455244) {
       throw RoadWire.broken("AERD magic");
     }
-    version = wire.choice(4);
+    version = wire.choice(5);
     if (version == 0) {
       throw RoadWire.broken("AERD version");
     }
     revision = wire.word();
-    if (revision < 1
-        || revision > REVISION
-        || (version >= 3) != (revision >= 11)
-        || version == 4 && revision < 13) {
-      throw RoadWire.broken("solver revision");
-    }
+    checkRevision();
     if (!wire.name().text().equals("road")) {
       throw RoadWire.broken("kind");
     }
@@ -319,6 +319,18 @@ public final class RoadDetail {
     followsDigest = wire.choice(1) == 0 ? null : wire.digest();
     solvedDigest = wire.digest();
     formationDigest = wire.digest();
+    hasBridge = version == 4 || version == 5 && wire.choice(1) == 1;
+  }
+
+  /// Each version starts at the revision that first wrote its fields.
+  private void checkRevision() throws LoweringRefusal {
+    if (revision < 1
+        || revision > REVISION
+        || (version >= 3) != (revision >= 11)
+        || version == 4 && revision < 13
+        || version == 5 && revision < 14) {
+      throw RoadWire.broken("solver revision");
+    }
   }
 
   /// Read and validate the complete saved answer independently of today's design.
@@ -326,9 +338,13 @@ public final class RoadDetail {
     RoadWire wire = new RoadWire(bytes);
     RoadDetail detail = new RoadDetail(wire);
     new RoadRecords(wire, detail).read();
-    if (detail.version == 4) {
+    if (detail.hasBridge) {
       detail.bridgeTypeDigest = wire.digest();
       detail.bridgeKitDigest = wire.digest();
+    }
+    if (detail.version == 5) {
+      detail.tunnelTypeDigest = wire.digest();
+      detail.tunnelKitDigest = wire.digest();
     }
     wire.finish();
     return detail;
@@ -336,7 +352,7 @@ public final class RoadDetail {
 
   /// Number of proposal input bytes after the connected walks.
   public int proposalBytes() {
-    return version == 4 ? 64 : 0;
+    return (hasBridge ? 64 : 0) + (version == 5 ? 64 : 0);
   }
 
   /// Revision 10 introduced a distinct holding code for cleared cells.
@@ -364,13 +380,8 @@ public final class RoadDetail {
         || !same(formationDigest, road.dataFileDigest(FORMATION))) {
       throw new LoweringRefusal("stale_solution");
     }
-    if (road.has(BRIDGE_TYPE) != (bridgeTypeDigest != null)
-        || bridgeTypeDigest != null
-            && (!same(bridgeTypeDigest, road.digestOf(BRIDGE_TYPE))
-                || bridgeKitDigest == null
-                || !same(bridgeKitDigest, road.dataFileDigest(BRIDGE_KIT)))) {
-      throw new LoweringRefusal("stale_solution");
-    }
+    requireCarrier(road, BRIDGE_TYPE, bridgeTypeDigest, BRIDGE_KIT, bridgeKitDigest);
+    requireCarrier(road, TUNNEL_TYPE, tunnelTypeDigest, TUNNEL_KIT, tunnelKitDigest);
     requireCornerCount(road);
     requireSettings(road);
   }
@@ -392,6 +403,19 @@ public final class RoadDetail {
         && !removed
         && road.positions(new Name("line")).size() != cornerStations.length) {
       throw RoadWire.broken("corner count");
+    }
+  }
+
+  /// Check the selected type and the exact kit used in its trial, even for a refused proposal.
+  private static void requireCarrier(
+      Element road, Name type, byte @Nullable [] typeDigest, Name kit, byte @Nullable [] kitDigest)
+      throws LoweringRefusal {
+    if (road.has(type) != (typeDigest != null)
+        || typeDigest != null
+            && (!same(typeDigest, road.digestOf(type))
+                || kitDigest == null
+                || !same(kitDigest, road.dataFileDigest(kit)))) {
+      throw new LoweringRefusal("stale_solution");
     }
   }
 

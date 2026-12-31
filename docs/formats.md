@@ -8,7 +8,7 @@ protections, queries and declared reads separately.
 
 | Location | Format | Reader |
 | --- | --- | --- |
-| `detail` | AERD 1 to 4 | Roadways lowerer, solver and Studio |
+| `detail` | AERD 1 to 5 | Roadways lowerer, solver and Studio |
 | Road's `solved` | AEUI 5 | Urban Infrastructure's `HostSlots` and Roadways |
 | Junction's `solved` | [AERJ 1 to 3](#junction-solution-aerj-1-to-3) | Roadways lowerer and solver |
 | `formation` | AEFM 1, 2, 3 or 4 | Earthworks |
@@ -46,11 +46,12 @@ counts against the remaining bytes and field limits before allocating. Refuse un
 duplicate keys, out-of-order entries, invalid references, arithmetic overflow and trailing
 bytes. The writer reads back its answer before proposing it.
 
-## Road detail, AERD 1 to 4
+## Road detail, AERD 1 to 5
 
 Read the fields below in order. The first four bytes are ASCII `AERD`, followed by version
-byte 1 to 4 and solver revision integer 1 through 13. New solves write revision 13.
-Use version 4 for a road naming `bridge_type` and version 3 otherwise.
+byte 1 to 5 and solver revision integer 1 through 14. New solves write revision 14.
+Use version 5 for a road naming `tunnel_type`. Otherwise use version 4 for a road
+naming `bridge_type` and version 3 for the remaining roads.
 Version 2 adds the corner station list and its checksum coverage. Revision 2 settles
 meetings. Revision 3 requires room above the walks of roads with no drive strip.
 Revision 4 preserves the first keeper when roads exchange blocks.
@@ -64,16 +65,23 @@ formation. The grade list still describes only changes between stations.
 Revision 10 distinguishes held clears from placements in the Earthworks formation.
 Revision 11 adds a list of connected sidewalk columns.
 Revision 12 includes the written decks of followers and detached roads with
-a remaining turn in the election. Version 3 carries revisions 11 through 13.
+a remaining turn in the election. Version 3 carries revisions 11 through 14.
 Revision 13 includes bridge proposals and railings at their banks.
-Version 4 requires revision 13. After the version 3 connected walk indices and
+Version 4 requires revision 13 or 14. After the version 3 connected walk indices and
 before the checksum, write the digest of the named bridge type followed by
 the digest of the bridge kit, including the installed default kit.
 Compare both digests and the presence of the bridge type with the current road.
 This includes refusals, covered stretches and disabled proposals. The host
 still binds only its own inputs. See the [version 4 fixture](fixtures/v6/road/bridge.md).
+Revision 14 checks tunnel proposals and existing tunnel ranges.
+Version 5 requires revision 14. Immediately after the formation digest, write a
+one-byte flag for the presence of `bridge_type`. After the connected walk indices,
+write the bridge pair if the flag is set. Then write the digest of the named tunnel
+type and the digest of `tunnel_kit`, including the installed default when omitted.
+Compare both pairs and the presence of the types with the current road before planning.
+See the [version 5 fixture](fixtures/v7/road/README.md).
 Versions 1 and 2 retain revisions 1 through 10.
-Read earlier revisions for history and drawings. A plan requires revision 13 and
+Read earlier revisions for history and drawings. A plan requires revision 14 and
 treats older revisions as stale. Advance the revision when a solver changes its answer
 for identical inputs. A different wire layout needs a new format version and a fixture.
 
@@ -86,14 +94,16 @@ for identical inputs. A different wire layout needs a new format version and a f
 | Settings | Digest of the setting bytes below, then those bytes |
 | Follows | Flag, then `Element.digestOf(follows)` when present, including the plan files |
 | Host and formation | `solved` digest followed by `formation` digest |
+| Bridge flag | Version 5 only. Flag for the bridge pair |
 | Stations | List of station records |
-| Corner stations | Versions 2 and 3. List of station indices, one integer per written corner |
+| Corner stations | Versions 2 through 5. List of station indices, one integer per written corner |
 | Steps | List of step records |
 | Columns | List of column records |
 | Cells | List of cell records |
 | Claims | List of claim records |
 | Slots | List of slot records |
-| Connected walks | Version 3 only. List of winning sidewalk column indices |
+| Connected walks | Versions 3 through 5. List of winning sidewalk column indices |
+| Carrier inputs | Version 4 bridge pair or version 5 optional bridge pair and tunnel pair |
 | End | CRC-32 |
 
 The settings bytes are 24 bytes in order. Use a four-byte integer, 0 for right-hand

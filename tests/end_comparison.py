@@ -128,8 +128,8 @@ def solve(launcher, site, inputs, phase):
         name, member = path.name.split(".")
         payload = solved_payload(site, name, member)
         if member == "detail":
-            assert REVISION == 13
-            assert payload[:9] == b"AERD\x03\x00\x00\x00\x0d"
+            assert REVISION == 14
+            assert payload[:9] == b"AERD\x03\x00\x00\x00\x0e"
             assert crc32(payload[:-4]) == int.from_bytes(payload[-4:], "big")
             # The v3 layout is unchanged. Compare the exact historical bytes at revision 12.
             body = payload[:5] + (12).to_bytes(4, "big") + payload[9:-4]
