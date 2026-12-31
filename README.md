@@ -281,17 +281,17 @@ answers separately. The script reports SHA-256 digests of all 240 payloads by
 member name and every planned cell in order. It checks the revision 15
 header and checksum and compares the plan against the earlier public run.
 Revision 15 adds places to the road details and hosts, which also changes
-the digests recorded by the junctions. The table gives the historical
-payload hashes with the road details normalized to revision 12.
+the digests recorded by the junctions. The table gives the revision 15
+payload hashes and the unchanged plan hashes.
 
 | Pass | Payloads | Planned cells |
 | --- | --- | --- |
-| First | `13dc3e37b5dd2efa5c7e3aafefca3ad13eb7c4527b1bc245dc23b0e1295427ac` | `b87dada12c1e45cb3d06bbdd4b9602929849faa68c93898a50e52cba447a2280` |
-| Extension | `22deaf8e8f27308533e0524e3dced3649dcc3c5e6ebe07f037b035d00865c143` | `f78dc0ba33ae6ce929a6ddc8281285bdd35d065929da67f79ebe7c8a15b0fe86` |
+| First | `a84c447939fffc30c3311b6516e43355510412c5746486d7e02f8740b0c5a22d` | `b87dada12c1e45cb3d06bbdd4b9602929849faa68c93898a50e52cba447a2280` |
+| Extension | `95d1c934904f70e442a626e301ed0581308696adee06dd01497ec611c4ee2f9f` | `f78dc0ba33ae6ce929a6ddc8281285bdd35d065929da67f79ebe7c8a15b0fe86` |
 
-At 9cd9997f the first solve took 162.818 seconds and planning took 12.751
-seconds for 41,373 cells. The extension started 20 solves in 63.631 seconds.
-Planning took 13.255 seconds for 41,441 cells. The full comparison
+On studio-duo the revision 15 run took 763.087 seconds for the first 90
+solves and 13.190 seconds to plan 41,373 cells. The extension started 20
+solves in 303.566 seconds. Planning took 13.009 seconds for 41,441 cells. The full comparison
 found 82 changed cells. The next stale run started zero solves.
 
 The edited road and seven elements with direct box answers account for eight

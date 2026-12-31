@@ -28,9 +28,9 @@ DIRECT = {MOVED, "east_0_1", "south_0_0", "meeting_0_0"}
 # Each pair hashes the current 240 payloads by name and the complete ordered plan.
 # The plan hashes also match the public grid at 9cd9997f.
 EXPECTED = {
-    "first": ("13dc3e37b5dd2efa5c7e3aafefca3ad13eb7c4527b1bc245dc23b0e1295427ac",
+    "first": ("a84c447939fffc30c3311b6516e43355510412c5746486d7e02f8740b0c5a22d",
               "b87dada12c1e45cb3d06bbdd4b9602929849faa68c93898a50e52cba447a2280"),
-    "move": ("22deaf8e8f27308533e0524e3dced3649dcc3c5e6ebe07f037b035d00865c143",
+    "move": ("95d1c934904f70e442a626e301ed0581308696adee06dd01497ec611c4ee2f9f",
              "f78dc0ba33ae6ce929a6ddc8281285bdd35d065929da67f79ebe7c8a15b0fe86"),
 }
 
@@ -136,8 +136,7 @@ def solve(launcher, site, inputs, phase):
     digests = sha256(canonical(payloads)).hexdigest(), sha256(canonical(cells)).hexdigest()
     print(phase, "plan", round(monotonic() - start, 3), "cells", len(cells),
           "members", len(payloads), "payloads and plan", *digests, flush=True)
-    # Revision 15 adds strip places to both road payloads. The plan remains comparable.
-    assert digests[1] == EXPECTED[phase][1], digests
+    assert digests == EXPECTED[phase], digests
     return set(offers), {tuple(cell["at"]): cell for cell in cells}, payloads
 
 
