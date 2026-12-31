@@ -1027,9 +1027,29 @@ final class RoadHistory {
       int clearance,
       Set<Position> placed,
       BooleanSupplier cancelled) {
+    return meetings(meetings, types, clearance, placed, cancelled, null);
+  }
+
+  /// Only a checked interchange follower can take over a pending restoration.
+  RoadHandover meetings(
+      RoadMeetings meetings,
+      List<Element> types,
+      int clearance,
+      Set<Position> placed,
+      BooleanSupplier cancelled,
+      @Nullable RoadFollower following) {
     handover =
         new RoadHandover(
-            participants, catalog, ground, this, meetings, types, clearance, placed, cancelled);
+            participants,
+            catalog,
+            ground,
+            this,
+            meetings,
+            types,
+            clearance,
+            placed,
+            cancelled,
+            following);
     return handover;
   }
 

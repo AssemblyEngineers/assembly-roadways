@@ -355,6 +355,11 @@ final class GroundCatalog {
     return member != null && Collections.binarySearch(member.footprint, at, GroundWire.ORDER) >= 0;
   }
 
+  /// An outstanding member decision can still name a different writer at this elevation.
+  boolean hasPending(Position at) {
+    return pending.values().stream().anyMatch(rows -> rows.containsKey(at));
+  }
+
   /// A withdrawal can leave this participant named only in an earlier claim or builder record.
   boolean involves(Name name, Position at, Entry entry) {
     var transfer = entry.transfer();

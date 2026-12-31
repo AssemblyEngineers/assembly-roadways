@@ -1064,8 +1064,17 @@ The order of the first solve matters for custody, never for which road wins. Bef
 planning, require the accepted footprints, writer and keeper to agree for every affected
 cell. Each solver checks its proposed claims and writes against the resulting catalog.
 An earlier accepted claim or restoration can be superseded by another road's solve.
-A road cannot
-inspect another road's solution through peers. Where the winner has yet to supply
+An interchange turn may win a cell after a main or a different turn of the same
+checked interchange has proposed to restore original air there. Require the active
+keeper's current design and type, the exact standing dry paving in AEGS and a live
+builder answer naming that keeper. Refuse an outstanding supersession, an owed
+cell, an applied state, an observed builder or a transfer on the pending return.
+The winning turn supplies its own target with the standing block as predecessor.
+The original and keeper stay in the ground record. Keep the old return as the
+keeper's superseded claim until its next solve. Before planning, solve the keeper
+again and check that it holds the original and has dropped the restoration.
+
+A road cannot inspect another road's solution through peers. Where the winner has yet to supply
 its target, or the new keeper has yet to publish its claim,
 solve the named roads again in that order and inspect their resulting members before
 planning. The catalog is private to the solver. A plan does not establish this agreement

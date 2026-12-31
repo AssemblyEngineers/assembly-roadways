@@ -65,7 +65,8 @@ final class RoadHandover {
       List<Element> types,
       int clearance,
       Set<Position> placed,
-      BooleanSupplier cancelled) {
+      BooleanSupplier cancelled,
+      @Nullable RoadFollower following) {
     this.cancelled = cancelled;
     this.catalog = catalog;
     this.ground = ground;
@@ -93,7 +94,7 @@ final class RoadHandover {
     participants.junctions().forEach(peer -> junctions.add(peer.name()));
     index(participants.roads(), types);
     index(participants.junctions(), participants.junctionTypes());
-    retainUpperLayers(meetings, relevant, placed);
+    retainUpperLayers(meetings, relevant, placed, following);
     RoadRailings.reservePeers(meetings, peerTypes, history, relevant, coverage);
     // The next pass adds retained vegetation clears to coverage. Only the elected layers
     // above are placements, even when their previous writer left air.
@@ -157,29 +158,24 @@ final class RoadHandover {
   /// Only the junction itself knows its new model. A road can see the current support and retain an
   /// earlier guarded fitting attached to that same request. A raised walk is not a fitting.
   private void retainUpperLayers(
-      RoadMeetings meetings, Set<Position> relevant, Set<Position> placed) {
+      RoadMeetings meetings,
+      Set<Position> relevant,
+      Set<Position> placed,
+      @Nullable RoadFollower following) {
+    var returns = new TreeSet<Position>(GroundWire.ORDER);
     for (var at : relevant) {
       if (placed.contains(at)) {
         var prior = Objects.requireNonNull(catalog.entries.get(at));
         if (!road.equals(prior.keeper())
             && (prior.holding() == 1 || prior.holding() == 3)
             && !prior.target().equals(savedGround().requiredWrite(at).witness())) {
-          throw stop(
-              at,
-              prior.keeper().text()
-                  + " already proposes a restoration here. Restore the matching files from before "
-                  + "that proposal, solve "
-                  + kind
-                  + " "
-                  + road.text()
-                  + " first, then solve "
-                  + prior.keeper().text()
-                  + " again.");
+          returns.add(at);
         }
         coverage.put(at, road);
         clearances.remove(at);
       }
     }
+    checkReturns(returns, following);
     if (relevant.isEmpty()) {
       return;
     }
@@ -199,6 +195,74 @@ final class RoadHandover {
         }
       }
     }
+  }
+
+  /// A followed turn cannot run before its mains. A sibling can likewise have moved first.
+  /// Supersede only an unambiguous return of air over the keeper's own still-standing deck.
+  private void checkReturns(Set<Position> returns, @Nullable RoadFollower following) {
+    if (returns.isEmpty()) {
+      return;
+    }
+    if (following == null || following.interchange() == null) {
+      throw pendingReturn(returns.iterator().next());
+    }
+    var positions = List.copyOf(returns);
+    var problem = following.problem();
+    var own = problem.ownBlocks(positions);
+    var builders = problem.builders(positions);
+    for (var at : positions) {
+      var entry = Objects.requireNonNull(catalog.entries.get(at));
+      var keeper = entry.keeper();
+      var builder = builders.get(at);
+      var before = savedGround().requiredWrite(at).witness();
+      if (own.contains(at)
+          || builder == null
+          || !keeper.equals(builder.element())
+          || !before.equals(
+              problem
+                  .world()
+                  .blockState(
+                      Math.toIntExact(at.x()), Math.toIntExact(at.y()), Math.toIntExact(at.z())))
+          || entry.holding() != 1
+          || !witness(at, entry, false).returnedAirBy(keeper, before)
+          || catalog.hasPending(at)
+          || !currentInput(keeper, following)) {
+        throw pendingReturn(at);
+      }
+      followUp.add(keeper.text());
+    }
+  }
+
+  /// The keeper's accepted design and type must still match its current, active road.
+  private boolean currentInput(Name keeper, RoadFollower following) {
+    var peer = peers.get(keeper);
+    var type = peerTypes.get(keeper);
+    var member = catalog.members.get(keeper.text());
+    return peer != null
+        && type != null
+        && member != null
+        && !member.junction()
+        && !member.removed()
+        && !removed.contains(keeper)
+        && active.contains(keeper)
+        && ByteBuffer.wrap(member.road()).equals(peer.digest())
+        && ByteBuffer.wrap(member.type()).equals(type.digest())
+        && following.sharesInterchange(peer);
+  }
+
+  private Refusal pendingReturn(Position at) {
+    var keeper = Objects.requireNonNull(catalog.entries.get(at)).keeper();
+    return stop(
+        at,
+        keeper.text()
+            + " already proposes a restoration here. Restore the matching files from before "
+            + "that proposal, solve "
+            + kind
+            + " "
+            + road.text()
+            + " first, then solve "
+            + keeper.text()
+            + " again.");
   }
 
   /// An origin is guaranteed to be occupied even when it replaces a former raised strip. Any other

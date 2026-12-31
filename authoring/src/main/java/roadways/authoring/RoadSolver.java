@@ -163,7 +163,8 @@ final class RoadSolver implements Solver {
     var host = new RoadHost(problem, deck);
     var placement = host.placement(meetings, ground);
     var handover =
-        history.meetings(meetings, types, clearance, placement.parts().keySet(), job::cancelled);
+        history.meetings(
+            meetings, types, clearance, placement.parts().keySet(), job::cancelled, following);
     var changes = new RoadChanges(problem, history, placement, handover, new Name("line"));
     var writes = changes.finish(meetings, clearance);
     var claims = history.claims();

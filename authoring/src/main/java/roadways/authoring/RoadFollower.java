@@ -14,7 +14,11 @@ import org.jspecify.annotations.Nullable;
 import roadways.RoadPlan;
 
 /// The design seen by the entire solve, including the independent walk and the ground history.
-record RoadFollower(Problem problem, List<DesignEdit> edits, @Nullable Element original) {
+record RoadFollower(
+    Problem problem,
+    List<DesignEdit> edits,
+    @Nullable Element original,
+    @Nullable RoadPlan interchange) {
   private static final Name FOLLOWS = new Name("follows");
   private static final Name MOVE = new Name("move");
   private static final Name SOLVED = new Name("solved");
@@ -24,7 +28,7 @@ record RoadFollower(Problem problem, List<DesignEdit> edits, @Nullable Element o
   static RoadFollower read(Problem problem) throws LoweringRefusal {
     var road = problem.element();
     if (!road.has(FOLLOWS) || road.has(REMOVE) && road.choice(REMOVE) == 1) {
-      return unchanged(problem);
+      return new RoadFollower(problem, List.of(), null, null);
     }
 
     var name = road.element(FOLLOWS);
@@ -57,7 +61,7 @@ record RoadFollower(Problem problem, List<DesignEdit> edits, @Nullable Element o
               + name.text()
               + ".");
     }
-    return copy(problem, line, name);
+    return copy(problem, line, name, plan.route() ? null : plan);
   }
 
   private static Element source(Problem problem, Name name) {
@@ -112,23 +116,45 @@ record RoadFollower(Problem problem, List<DesignEdit> edits, @Nullable Element o
             + ".");
   }
 
-  private static RoadFollower unchanged(Problem problem) {
-    return new RoadFollower(problem, List.of(), null);
+  /// A main must be an input of the checked interchange. A sibling must already follow a distinct
+  /// turn of that same plan with the exact line, width and radii.
+  boolean sharesInterchange(Element peer) {
+    if (interchange == null) {
+      return false;
+    }
+    if (interchange.inputs().contains(peer.name())) {
+      return true;
+    }
+    if (!peer.has(FOLLOWS)
+        || !peer.element(FOLLOWS).equals(interchange.owner())
+        || !peer.has(MOVE)
+        || peer.name(MOVE).equals(problem.element().name(MOVE))) {
+      return false;
+    }
+    return interchange.lines().stream()
+        .anyMatch(line ->
+            line.name().equals(peer.name(MOVE))
+                && line.width() == peer.integer(new Name("width"))
+                && matches(peer, line));
+  }
+
+  private static boolean matches(Element road, RoadPlan.Line line) {
+    return road.positions(RoadTool.LINE).equals(line.corners())
+        && (road.has(RoadTool.RADIUS)
+            ? road.integers(RoadTool.RADIUS).equals(line.radii())
+            : line.radii().stream().allMatch(radius -> radius == 0));
   }
 
   /// Omitted radii are equivalent to explicit zeros. A change writes both members together,
   /// including an empty radius list when a formerly curved road becomes straight.
-  private static RoadFollower copy(Problem problem, RoadPlan.Line line, Name owner) {
+  private static RoadFollower copy(
+      Problem problem, RoadPlan.Line line, Name owner, @Nullable RoadPlan interchange) {
     var road = problem.element();
     var before = road.positions(RoadTool.LINE);
     var corners = line.corners();
     var radii = line.radii();
-    boolean matches =
-        road.has(RoadTool.RADIUS)
-            ? road.integers(RoadTool.RADIUS).equals(radii)
-            : radii.stream().allMatch(radius -> radius == 0);
-    if (before.equals(corners) && matches) {
-      return unchanged(problem);
+    if (matches(road, line)) {
+      return new RoadFollower(problem, List.of(), null, interchange);
     }
 
     var edit =
@@ -148,7 +174,7 @@ record RoadFollower(Problem problem, List<DesignEdit> edits, @Nullable Element o
     var view =
         CapturedView.forward(
             Problem.class, problem, (method, args) -> method.equals("element") ? target : null);
-    return new RoadFollower(view, List.of(edit), road);
+    return new RoadFollower(view, List.of(edit), road, interchange);
   }
 
   /// Keep all named references, settings, files and queries on the captured worker. Only the

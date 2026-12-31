@@ -97,6 +97,7 @@ final class FollowerSite {
     boolean follows = true;
     long width = 1;
     long minimum;
+    BlockState paving = PAVING;
     List<ByteBuffer> observed;
     ByteBuffer observedTarget;
     List<Edit> predicted = List.of();
@@ -116,6 +117,7 @@ final class FollowerSite {
               corners,
               Optional.ofNullable(radii),
               width,
+              paving,
               follows,
               Optional.ofNullable(turn)));
     }
@@ -126,6 +128,7 @@ final class FollowerSite {
       var target = new Road(name.text(), corners, turn);
       target.follows = follows;
       target.width = width;
+      target.paving = paving;
       target.apply(predicted);
       return target.digest();
     }
@@ -253,7 +256,7 @@ final class FollowerSite {
               case "dataFile" -> road.files.get(args[0]).duplicate();
               case "dataFileDigest" ->
                   args[0].equals(new Name("kit"))
-                      ? digest("kit")
+                      ? digest(road.paving)
                       : ByteBuffer.wrap(RoadFiles.digest(road.files.get(args[0])));
               case "setting" -> setting((Name) args[0]);
               case "kitOrDefault" ->
@@ -263,7 +266,7 @@ final class FollowerSite {
                       (key, values) ->
                           switch (key) {
                             case "hasRole" -> true;
-                            case "role" -> PAVING;
+                            case "role" -> road.paving;
                             default -> throw new AssertionError(key);
                           });
               default -> throw new AssertionError(method);
@@ -355,6 +358,7 @@ final class FollowerSite {
     assertEquals(road.predicted, edit.edits());
     var edited = new Road(road.name.text(), road.corners, road.turn);
     edited.width = road.width;
+    edited.paving = road.paving;
     edited.follows = road.follows;
     edited.apply(edit.edits());
     return CapturedView.forward(
@@ -389,6 +393,28 @@ final class FollowerSite {
 
   BlockState at(Position at) {
     return built.getOrDefault(at, at.y() <= 64 ? SOIL : AIR);
+  }
+
+  Name owner(Position at) {
+    return owners.get(at);
+  }
+
+  /// Change the live index independently of the captured block.
+  void owner(Position at, Name builder) {
+    if (builder == null) {
+      owners.remove(at);
+    } else {
+      owners.put(at, builder);
+    }
+  }
+
+  /// Simulate a change after the accepted restoration.
+  void replaceBlock(Position at, BlockState state) {
+    built.put(at, state);
+  }
+
+  GroundCatalog catalog() throws LoweringRefusal {
+    return GroundCatalog.read(stores.get("ground.aer"), stores.get("ground.aeground"));
   }
 
   private SnapshotWorld world() {
@@ -501,6 +527,9 @@ final class FollowerSite {
   void build(Road road) throws LoweringRefusal {
     for (var cell : RoadDetail.read(road.files.get(RoadDetail.DETAIL)).cells()) {
       assertEquals(cell.predecessor(), at(cell.at()), cell.at().toString());
+      if (cell.predecessor().equals(cell.target())) {
+        continue;
+      }
       built.put(cell.at(), cell.target());
       if (cell.action() == 2) {
         owners.remove(cell.at());
