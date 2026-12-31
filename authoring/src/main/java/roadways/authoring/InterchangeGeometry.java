@@ -11,6 +11,7 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.RoadDeck.Refusal;
 
 /// Fit interchange moves against the main roads' written decks. The input order is the order of
@@ -18,8 +19,8 @@ import roadways.authoring.RoadDeck.Refusal;
 public final class InterchangeGeometry {
   private InterchangeGeometry() {}
 
-  /// Keep the road at each warned junction alongside the fit for the solve summary.
-  record Plan(List<Turn> turns, Map<Name, Name> junctionWarnings) {}
+  /// Keep the road at each warned junction and the fitted loop radii for the solve summary.
+  record Plan(List<Turn> turns, Map<Name, Name> junctionWarnings, Map<Name, Long> loopRadii) {}
 
   /// An ordinary road's written corners and inner radii. The two summary values come from the
   /// fitted turns and station runs. A straight line has no tightest radius.
@@ -143,7 +144,21 @@ public final class InterchangeGeometry {
       int clearance,
       Box site,
       SavedTurns saved) {
-    var rows = TurnMove.read(pattern, at);
+    return plan(roads, at, pattern, ramp, width, driveOnRight, clearance, site, saved, null);
+  }
+
+  static Plan plan(
+      List<RoadDeck> roads,
+      Position at,
+      Element pattern,
+      Element ramp,
+      long width,
+      boolean driveOnRight,
+      int clearance,
+      Box site,
+      SavedTurns saved,
+      @Nullable Long loopRadius) {
+    var rows = TurnMove.read(pattern, at, loopRadius);
     var first = rows.getFirst();
     TurnLimits limits;
     try {
@@ -154,10 +169,12 @@ public final class InterchangeGeometry {
     try {
       return fit(roads, rows, limits, driveOnRight, clearance, saved);
     } catch (Stop failure) {
+      var explained =
+          LoopAdvice.explain(roads, rows, limits, driveOnRight, clearance, saved, failure);
       if (roads.size() == 2 && rows.stream().noneMatch(TurnMove::near)) {
-        TurnAdvice.check(roads, rows, limits, driveOnRight, clearance, site, saved, failure);
+        TurnAdvice.check(roads, rows, limits, driveOnRight, clearance, site, saved, explained);
       }
-      throw failure;
+      throw explained;
     }
   }
 
@@ -210,8 +227,13 @@ public final class InterchangeGeometry {
     }
     fitted.sort(Comparator.comparingInt(fit -> fit.move().index()));
     var warnings = new LinkedHashMap<Name, Name>();
+    var loopRadii = new LinkedHashMap<Name, Long>();
     for (var fit : fitted) {
       var move = fit.move();
+      if (move.form() == TurnMove.Form.LOOP) {
+        // The first inner corner is the lead. All central tangent bends share the next radius.
+        loopRadii.put(move.name(), fit.deck().radii().get(2));
+      }
       var approaches = crossing.approaches(move);
       if (move.junction() || approaches.getFirst().crossesTraffic(approaches.getLast())) {
         int second = move.from() == 0 ? fit.target() : fit.source();
@@ -221,6 +243,6 @@ public final class InterchangeGeometry {
         }
       }
     }
-    return new Plan(fitted.stream().map(fit -> Turn.of(fit.deck())).toList(), warnings);
+    return new Plan(fitted.stream().map(fit -> Turn.of(fit.deck())).toList(), warnings, loopRadii);
   }
 }

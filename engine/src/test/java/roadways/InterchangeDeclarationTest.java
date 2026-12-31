@@ -22,7 +22,7 @@ class InterchangeDeclarationTest {
     assertFalse(interchange.dataOnly());
     assertTrue(interchange.requiresEmptyForms());
     assertEquals(
-        List.of("roads", "at", "type", "ramp", "width", "requests", "solved"),
+        List.of("roads", "at", "type", "ramp", "width", "loop_radius", "requests", "solved"),
         interchange.members().stream().map(member -> member.name().text()).toList());
     assertEquals(Member.elements(new Name("roads")), interchange.members().getFirst());
     assertEquals(Member.integers(new Name("at")), interchange.members().get(1));
@@ -39,13 +39,16 @@ class InterchangeDeclarationTest {
     assertEquals(
         new IntegerValue(7),
         interchange.presentation().members().get(4).facts().defaultValue().orElseThrow());
+    assertEquals(
+        Member.optional(new Name("loop_radius"), Member.Type.INTEGER),
+        interchange.members().get(5));
     assertEquals(Member.solvedDataFile(new Name("solved")), interchange.members().getLast());
     assertTrue(interchange.features().isEmpty());
   }
 
   @Test
   void aRequestedRoadNeedNotExistAndDoesNotCreateAReverseDependency() {
-    var requests = Interchange.declaration().members().get(5);
+    var requests = Interchange.declaration().members().get(6);
 
     assertEquals(
         Member.optional(
@@ -71,6 +74,7 @@ class InterchangeDeclarationTest {
                 Member.choice(new Name("to"), "first", "second"),
                 Member.choice(new Name("arrive"), "forward", "backward", "near"),
                 Member.choice(new Name("form"), "direct", "loop", "over"),
+                Member.optional(new Name("loop_radius"), Member.Type.INTEGER),
                 Member.optional(Member.choice(new Name("meeting"), "auto", "junction")),
                 new Member(new Name("level"), Member.Type.INTEGER))),
         type.members());

@@ -30,6 +30,17 @@ final class Declarations {
     return members;
   }
 
+  /// The loop's tangent bends share a radius. Its leads use the ramp's own limits.
+  static Declaration loopRadius(Name group, String description) {
+    return Member.optional(new Name("loop_radius"), Member.Type.INTEGER)
+        .withPresentation(
+            facts(group, "Loop radius", description)
+                .unit("blocks")
+                .minimum(1)
+                .maximum(MAX_RADIUS)
+                .build());
+  }
+
   /// A road inherits an omitted limit from the type it names, so only the type has a fixed default.
   static Declaration minimumRadius(boolean type) {
     var facts =

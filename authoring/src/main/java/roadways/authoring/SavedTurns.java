@@ -54,6 +54,18 @@ final class SavedTurns {
     return List.copyOf(arms.values());
   }
 
+  /// An advisory fit must not record identities in the plan being reviewed.
+  SavedTurns copy() {
+    return new SavedTurns(this);
+  }
+
+  private SavedTurns(SavedTurns history) {
+    originalFrame = history.originalFrame;
+    lines = history.lines;
+    proposals = history.proposals;
+    arms.putAll(history.arms);
+  }
+
   /// A retained name must refer to the same declaration, including after an omission.
   RoadPlan.@Nullable Arm arm(TurnMove row) {
     var arm = arms.get(row.name().text());

@@ -34,6 +34,10 @@ final class TurnShape {
                         && other.from() != move.from());
     radius = Math.max(limits.radius(), limits.width() / 2 + 1);
     run = Math.max(24, radius * 2);
+    var requested = move.loopRadius();
+    if (requested != null) {
+      checkRadius(requested.blocks());
+    }
     if (Math.abs(from.heading().cross(to.heading())) < 1e-6) {
       throw move.stop("needs distinct approaches at the crossing.");
     }
@@ -43,17 +47,37 @@ final class TurnShape {
     return move;
   }
 
+  private void checkRadius(long requested) {
+    if (requested < 1 || requested > RoadLine.MAX_RADIUS) {
+      throw move.stop(
+          "needs loop_radius between 1 and "
+              + RoadLine.MAX_RADIUS
+              + " blocks, got "
+              + requested
+              + ".");
+    }
+    if (requested < limits.radius()) {
+      throw move.stop(
+          "has loop_radius " + requested + " below the ramp's min_radius " + limits.radius() + ".");
+    }
+    if (requested < radius) {
+      throw move.stop(
+          "has loop_radius " + requested + " too small for ramp width " + limits.width() + ".");
+    }
+  }
+
   /// Try the first layout at the chosen approaches. A grade shortfall can be met by moving the
   /// mouths farther out or enlarging a single circuit.
   TurnFit fit(InterchangeRoads crossing, List<TurnFit> previous) {
+    if (move.loopRadius() != null) {
+      return fixedLoop(crossing, previous);
+    }
     double extra = 0;
     boolean compact = move.form() == Form.LOOP;
     InterchangeGeometry.Stop shortfall = null;
     for (int attempt = 0; attempt < 8; attempt++) {
       try {
-        var fit = candidate(previous, extra, compact);
-        TurnFit.check(fit, crossing, previous, limits);
-        return fit;
+        return checked(crossing, previous, extra, compact);
       } catch (InterchangeGeometry.Stop failure) {
         if (move.form() == Form.LOOP && compact && failure.stations() == 0) {
           compact = false;
@@ -79,6 +103,25 @@ final class TurnShape {
       }
     }
     throw shortfall;
+  }
+
+  /// A fixed circuit can try both leads. A grade shortfall requires a different radius.
+  private TurnFit fixedLoop(InterchangeRoads crossing, List<TurnFit> previous) {
+    try {
+      return checked(crossing, previous, 0, true);
+    } catch (InterchangeGeometry.Stop failure) {
+      if (failure.stations() > 0) {
+        throw failure;
+      }
+      return checked(crossing, previous, 0, false);
+    }
+  }
+
+  private TurnFit checked(
+      InterchangeRoads crossing, List<TurnFit> previous, double extra, boolean compact) {
+    var fit = candidate(previous, extra, compact);
+    TurnFit.check(fit, crossing, previous, limits);
+    return fit;
   }
 
   private TurnFit candidate(List<TurnFit> previous, double extra, boolean compact) {
@@ -197,15 +240,11 @@ final class TurnShape {
     double sweep = 2 * Math.PI + angle;
     double tangent = StrictMath.tan(-angle / 2);
     double lead = compact ? Math.max(radius * 1.5, limits.width() * 2) : run;
-    double reserve = Math.max(margin(from), margin(to)) / Math.abs(u.cross(v));
-    double base =
-        compact
-            ? (lead + reserve) / tangent - Math.min(margin(from), margin(to))
-            : (run + 32) / tangent;
-    double size = Math.max(radius + 12, base) + extra;
-    if (move.from() == 1) {
-      size += limits.width() * 2 / tangent;
-    }
+    var requested = move.loopRadius();
+    double size =
+        requested == null
+            ? automaticSize(u, v, tangent, lead, compact, extra)
+            : requested.blocks() + 10;
     var n = u.right(drive);
     var m = v.right(drive);
     var first = from.origin().plus(n, margin(from) + size);
@@ -242,11 +281,27 @@ final class TurnShape {
     var path = TurnPath.from(corners, 1, join, radius);
     var radii = new ArrayList<>(path.radii());
     // Leave room for the entrance and exit bends and for rounding the tangent intersections.
-    long arcRadius = Math.max(radius, (long) Math.floor(size) - 10);
+    long arcRadius =
+        requested == null ? Math.max(radius, (long) Math.floor(size) - 10) : requested.blocks();
     for (int i = 1; i < join - 1; i++) {
       radii.set(i, arcRadius);
     }
     return new TurnPath(path.corners(), List.copyOf(radii), 1, join);
+  }
+
+  /// The automatic layout reserves space on the second road for the opposing departure.
+  private double automaticSize(
+      TurnPoint u, TurnPoint v, double tangent, double lead, boolean compact, double extra) {
+    double reserve = Math.max(margin(from), margin(to)) / Math.abs(u.cross(v));
+    double base =
+        compact
+            ? (lead + reserve) / tangent - Math.min(margin(from), margin(to))
+            : (run + 32) / tangent;
+    double size = Math.max(radius + 12, base) + extra;
+    if (move.from() == 1) {
+      size += limits.width() * 2 / tangent;
+    }
+    return size;
   }
 
   private boolean stem() {

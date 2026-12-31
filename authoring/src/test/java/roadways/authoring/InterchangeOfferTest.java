@@ -10,6 +10,7 @@ import static roadways.authoring.InterchangeFixture.CLEARANCE;
 import static roadways.authoring.InterchangeFixture.DIRECT;
 import static roadways.authoring.InterchangeFixture.FIRST;
 import static roadways.authoring.InterchangeFixture.FORWARD;
+import static roadways.authoring.InterchangeFixture.LOOP;
 import static roadways.authoring.InterchangeFixture.SECOND;
 import static roadways.authoring.InterchangeFixture.SITE;
 import static roadways.authoring.InterchangeFixture.WIDTH;
@@ -29,9 +30,56 @@ import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.RecordValue;
 import org.assemblyengine.extension.api.space.Position;
 import org.junit.jupiter.api.Test;
+import roadways.RoadPlan;
 
 /// Check the requests against the fitted keys, independent of their order in the pattern.
 class InterchangeOfferTest {
+  @Test
+  void reviewReportsEachActualLoopRadiusAlongsideTheTightestBend() throws Exception {
+    var roads = InterchangeFixture.crossing(false, false);
+    var result = offer(roads, InterchangeFixture.clover());
+    var lines = PlanWriter.read(result.data()).lines();
+    for (var line : lines) {
+      if (line.radii().get(1) > InterchangeFixture.MIN_RADIUS) {
+        assertTrue(
+            result
+                .summary()
+                .contains(
+                    line.name().text()
+                        + " proposes valley_"
+                        + line.name().text()
+                        + ". Loop radius "
+                        + line.radii().get(1)
+                        + " blocks. Tightest curve 16 blocks"));
+      }
+    }
+    assertEquals(4, result.summary().lines().filter(line -> line.contains("Loop radius")).count());
+  }
+
+  @Test
+  void aRequestedLoopRadiusIsWrittenToThePlanAndReviewed() throws Exception {
+    var moves = pattern(List.of(move("bend", FIRST, FORWARD, BACKWARD, LOOP, 0)));
+    var result = offer(InterchangeFixture.crossing(false, false), moves, 64L);
+    var line = PlanWriter.read(result.data()).lines().getFirst();
+    assertEquals(List.of(16L, 64L, 64L, 64L, 16L), line.radii());
+    assertTrue(result.summary().contains("Loop radius 64 blocks. Tightest curve 16 blocks"));
+  }
+
+  @Test
+  void changingTheRadiusRetainsTheSavedNameAndUpdatesOnlyThePlan() throws Exception {
+    var roads = InterchangeFixture.crossing(false, false);
+    var moves = pattern(List.of(move("bend", FIRST, FORWARD, BACKWARD, LOOP, 0)));
+    var before = PlanWriter.read(offer(roads, moves, 64L).data());
+    var result = offer(roads, moves, 80L, before.proposals());
+    var after = PlanWriter.read(result.data());
+    assertTrue(result.edits().isEmpty());
+    assertEquals(1, after.proposals().size());
+    assertEquals(before.proposals().getFirst().line(), after.proposals().getFirst().line());
+    assertEquals(before.proposals().getFirst().road(), after.proposals().getFirst().road());
+    assertEquals(List.of(16L, 80L, 80L, 80L, 16L), after.lines().getFirst().radii());
+    assertTrue(result.summary().contains("bend last proposed valley_bend. Loop radius 80 blocks"));
+  }
+
   @Test
   void warnsAtBothEndsOfTheDiamondOnlyOnTheRoadWithTheRestriction() throws Exception {
     var roads = InterchangeFixture.libraryRoads(true, false, 64);
@@ -129,6 +177,17 @@ class InterchangeOfferTest {
 
   /// Exercise the normal offer and writer with fresh ramp names and a fixed design digest.
   private static Solution offer(List<RoadDeck> roads, Element pattern) throws Exception {
+    return offer(roads, pattern, null);
+  }
+
+  private static Solution offer(List<RoadDeck> roads, Element pattern, Long loopRadius)
+      throws Exception {
+    return offer(roads, pattern, loopRadius, List.of());
+  }
+
+  private static Solution offer(
+      List<RoadDeck> roads, Element pattern, Long loopRadius, List<RoadPlan.Proposal> proposals)
+      throws Exception {
     var owner =
         CapturedView.forward(
             Element.class,
@@ -142,13 +201,14 @@ class InterchangeOfferTest {
                 (_, method, _) ->
                     switch (method.getName()) {
                       case "element" -> owner;
-                      case "requireUnused", "requireUnlinked" -> null;
+                      case "requireUnused", "requireUnlinked", "reportPrevious" -> null;
                       default -> throw new AssertionError(method);
                     });
     var ramp = InterchangeFixture.ramp();
     var history = new SavedTurns();
     var fit =
-        InterchangeGeometry.plan(roads, AT, pattern, ramp, WIDTH, true, CLEARANCE, SITE, history);
+        InterchangeGeometry.plan(
+            roads, AT, pattern, ramp, WIDTH, true, CLEARANCE, SITE, history, loopRadius);
     var inputs = roads.stream().map(road -> input(road.name())).toList();
     var offer =
         new InterchangeOffer(
@@ -156,7 +216,7 @@ class InterchangeOfferTest {
             input(pattern.name()),
             input(ramp.name()),
             inputs,
-            List.of(),
+            proposals,
             history.arms());
     return offer.propose(problem, WIDTH, fit);
   }

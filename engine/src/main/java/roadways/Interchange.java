@@ -71,6 +71,8 @@ final class Interchange implements Lowerer {
                     .minimum(1)
                     .defaultValue(7)
                     .build()),
+        Declarations.loopRadius(
+            RAMPS, "Radius of the central bends of each loop unless set on the turn."),
         requests(),
         Member.solvedDataFile(new Name("solved"))
             .withPresentation(

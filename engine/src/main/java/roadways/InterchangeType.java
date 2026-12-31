@@ -39,6 +39,8 @@ final class InterchangeType {
                 .withPresentation(
                     Declarations.facts(MOVES, "Form", "Direct connection, loop or flyover.")
                         .build()),
+            Declarations.loopRadius(
+                MOVES, "Radius of the central bends of this loop, overriding the interchange."),
             Member.optional(Member.choice(new Name("meeting"), "auto", "junction"))
                 .withPresentation(
                     Declarations.facts(

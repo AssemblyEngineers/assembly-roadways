@@ -6,6 +6,7 @@ import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.RecordValue;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.InterchangeGeometry.Stop;
 
 /// One directed turn. The rank follows the physical direction, independent of the name or order.
@@ -18,7 +19,11 @@ record TurnMove(
     Form form,
     boolean junction,
     long level,
+    @Nullable LoopRadius loopRadius,
     Position at) {
+  /// A shared request must be changed for all inheriting loops together when testing advice.
+  record LoopRadius(long blocks, boolean shared) {}
+
   enum Form {
     LOOP,
     OVER,
@@ -27,8 +32,13 @@ record TurnMove(
 
   static final int NEAR = 2;
   private static final Name MOVES = new Name("moves");
+  static final Name LOOP_RADIUS = new Name("loop_radius");
 
   static List<TurnMove> read(Element pattern, Position at) {
+    return read(pattern, at, null);
+  }
+
+  static List<TurnMove> read(Element pattern, Position at, @Nullable Long defaultRadius) {
     int count = pattern.count(MOVES);
     if (count < 1 || count > 8) {
       throw new Stop(pattern.name(), at, "needs 1 to 8 moves, got " + count + ".");
@@ -54,6 +64,7 @@ record TurnMove(
       if (junction && form != Form.DIRECT) {
         throw new Stop(name, at, "needs form = direct for meeting = junction.");
       }
+      var radius = radius(row, form, defaultRadius, name, at);
       var move =
           new TurnMove(
               name,
@@ -64,6 +75,7 @@ record TurnMove(
               form,
               junction,
               row.integer(new Name("level")),
+              radius,
               at);
       if (move.near() && form != Form.DIRECT) {
         throw move.stop(
@@ -82,12 +94,28 @@ record TurnMove(
     return List.copyOf(result);
   }
 
+  private static @Nullable LoopRadius radius(
+      RecordValue row, Form form, @Nullable Long defaultRadius, Name name, Position at) {
+    if (row.has(LOOP_RADIUS)) {
+      if (form != Form.LOOP) {
+        throw new Stop(name, at, "needs form = loop for loop_radius.");
+      }
+      return new LoopRadius(row.integer(LOOP_RADIUS), false);
+    }
+    return form == Form.LOOP && defaultRadius != null ? new LoopRadius(defaultRadius, true) : null;
+  }
+
   boolean near() {
     return arrive == NEAR;
   }
 
   TurnMove directed(int departure, int arrival) {
-    return new TurnMove(name, index, from, departure, arrival, form, junction, level, at);
+    return new TurnMove(
+        name, index, from, departure, arrival, form, junction, level, loopRadius, at);
+  }
+
+  TurnMove withRadius(@Nullable LoopRadius radius) {
+    return new TurnMove(name, index, from, depart, arrive, form, junction, level, radius, at);
   }
 
   int direction() {

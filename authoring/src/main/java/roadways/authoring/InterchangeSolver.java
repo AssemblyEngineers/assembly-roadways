@@ -60,6 +60,7 @@ final class InterchangeSolver implements Solver {
     var inputs = new ArrayList<PlanWriter.Input>();
     var roads = mains(problem, settings, inputs);
     long width = owner.has(WIDTH) ? owner.integer(WIDTH) : 7;
+    Long loopRadius = owner.has(TurnMove.LOOP_RADIUS) ? owner.integer(TurnMove.LOOP_RADIUS) : null;
     var history = new SavedTurns(saved, inputs, settings.side());
     var fit =
         InterchangeGeometry.plan(
@@ -71,7 +72,8 @@ final class InterchangeSolver implements Solver {
             settings.side() == 0,
             settings.clearance(),
             problem.bounds(),
-            history);
+            history,
+            loopRadius);
     checkJob(job);
 
     var plan =

@@ -13,6 +13,7 @@ import org.assemblyengine.authoring.api.Solution;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
+import org.jspecify.annotations.Nullable;
 import roadways.RoadPlan;
 
 /// Keep the entire history, including absent turns. Only a request can reopen a proposed turn.
@@ -54,7 +55,7 @@ record InterchangeOffer(
       var name = requests.get(turn.name());
       if (prior != null && name == null) {
         PlanOffer.report(problem, prior);
-        describe(summary, turn, prior.road(), false);
+        describe(summary, turn, prior.road(), false, fit.loopRadii().get(turn.name()));
       } else {
         if (name == null) {
           String text = owner.name().text() + "_" + turn.name().text();
@@ -70,7 +71,7 @@ record InterchangeOffer(
         }
         edits.add(PlanOffer.ramp(problem, name, line));
         history.add(new RoadPlan.Proposal(turn.name(), name));
-        describe(summary, turn, name, true);
+        describe(summary, turn, name, true, fit.loopRadii().get(turn.name()));
       }
       var junction = fit.junctionWarnings().get(turn.name());
       if (junction != null) {
@@ -117,13 +118,20 @@ record InterchangeOffer(
   }
 
   private static void describe(
-      StringBuilder summary, InterchangeGeometry.Turn turn, Name road, boolean added) {
+      StringBuilder summary,
+      InterchangeGeometry.Turn turn,
+      Name road,
+      boolean added,
+      @Nullable Long loopRadius) {
     summary
         .append("\n")
         .append(turn.name().text())
         .append(added ? " proposes " : " last proposed ")
         .append(road.text())
         .append(". ");
+    if (loopRadius != null) {
+      summary.append("Loop radius ").append(loopRadius).append(" blocks. ");
+    }
     if (turn.tightest() == Long.MAX_VALUE) {
       summary.append("Straight");
     } else {
