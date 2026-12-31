@@ -27,10 +27,12 @@ WIDTH, DEPTH = 336, 288
 DIRECT = {MOVED, "east_0_1", "south_0_0", "meeting_0_0"}
 # Each pair hashes the current 240 payloads by name and the complete ordered plan.
 # The plan hashes also match the public grid at 9cd9997f.
+# Since 36afeb58, AERJ revision 4 and the named road file digests changed the
+# junction payloads. The flat crossings still produce the same ordered cells.
 EXPECTED = {
-    "first": ("47d9be5ee0822f42f3e60d4ae6ee72235f98baad8aabcc42ffc904c5777445de",
+    "first": ("97b4a0b49250ba4fe1322ce199538ce2462da4ecfcbf62f87d5c2e698e2e4e81",
               "b87dada12c1e45cb3d06bbdd4b9602929849faa68c93898a50e52cba447a2280"),
-    "move": ("84bf99ff495a5eb3c4934cf0f0f3bf70a2717e804db60c4c6e4344a649e138b3",
+    "move": ("478ef9c7696f629be9adf6f40fd657b6b01380f32e2b9fb618405fd58438c85f",
              "f78dc0ba33ae6ce929a6ddc8281285bdd35d065929da67f79ebe7c8a15b0fe86"),
 }
 
@@ -127,9 +129,14 @@ def solve(launcher, site, inputs, phase):
     for path in (site / "data/solved").glob("*.*"):
         name, member = path.name.split(".")
         payload = solved_payload(site, name, member)
+        header = None
         if member == "detail":
             assert REVISION == 16
-            assert payload[:9] == b"AERD\x03\x00\x00\x00\x10"
+            header = b"AERD\x03\x00\x00\x00\x10"
+        elif name.startswith("meeting_") and member == "solved":
+            header = b"AERJ\x03\x00\x00\x00\x04"
+        if header is not None:
+            assert payload[:9] == header
             assert crc32(payload[:-4]) == int.from_bytes(payload[-4:], "big")
         payloads[path.name] = sha256(payload).hexdigest()
     assert len(payloads) == 240
