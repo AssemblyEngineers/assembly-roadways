@@ -1,10 +1,10 @@
 """Build the shared city on two fresh offline sites and check that it settles."""
 
+import argparse
 from collections import Counter
 import json
 from pathlib import Path
 import shutil
-import sys
 import tempfile
 from time import monotonic
 
@@ -14,10 +14,10 @@ from capture import planned_cells, save_capture
 from fixture import build_snapshot
 from fixture_java import fixture_runtime
 from gate_diff import AIR, Capture
-from gate_engine import accept_review
+from gate_engine import accept_offer, accept_review
 from gate_roads import ASPHALT, LANES
 from proof import terrain
-from roads import handover
+from roads import columns, handover
 
 
 DESIGN = Path(__file__).with_name("city")
@@ -26,12 +26,59 @@ CARRIERS = {"span", "ridge_bore", "streetlights"}
 PHASES = (ROADS, CARRIERS, {"works"})
 
 
-def solve(ae, site, inputs, fresh):
+DIAMOND = "interchange_1"
+MAINS = {"west", "north"}
+RAMPS = {f"{DIAMOND}_{leg}_{side}" for leg in ("first", "second") for side in ("left", "right")}
+
+
+def add_mains(site):
+    """Reserve the flat ground east of the township for the standard diamond."""
+    bounds = site / "site.ae"
+    bounds.write_text(bounds.read_text().replace("[191, 95, 127]", "[479, 95, 383]"))
+    (site / "diamond.ae").write_text(
+        "road west { line = [[168, 65, 160], [471, 65, 160]] width = 13 type = std_freeway }\n"
+        "road north { line = [[320, 65, 8], [320, 65, 367]] width = 21 type = std_avenue }\n")
+
+
+def add_diamond(ae, site, inputs):
+    """The interchange needs current mains before it can offer the four turns."""
+    design = site / "diamond.ae"
+    with design.open("a") as stream:
+        stream.write("interchange interchange_1 { roads = [west, north] at = [320, 65, 160] "
+                     "type = std_diamond ramp = std_lane width = 7 }\n")
+    offer = run(ae, site, "solve", DIAMOND, "--component", "roadways", "--solver",
+                "interchange", *inputs)[-1]["result"]
+    if [c["kind"] for c in offer["edit"]["documentChanges"]][-1] != "solveGuard":
+        raise AssertionError("Missing guarded interchange proposal")
+    accept_offer(site, DIAMOND, offer, guard=(ae, inputs))
+    verify_diamond(site)
+    solve(ae, site, inputs, fresh=False, diamond=True, adding=True)
+
+
+def verify_diamond(site):
+    design = (site / "diamond.ae").read_text()
+    for ramp in sorted(RAMPS):
+        head = f"road {ramp} {{"
+        if design.count(head) != 1:
+            raise AssertionError(f"Expected one ramp {ramp}")
+        body = design.split(head)[1].split("}")[0]
+        if "follows = interchange_1" not in body or f"move = {ramp.removeprefix(DIAMOND + '_')}" not in body:
+            raise AssertionError(f"Wrong turn for {ramp}: {body}")
+
+
+def solve(ae, site, inputs, fresh, diamond=False, adding=False):
     offers = solve_stale(ae, site, inputs)
     order = list(offers)
     print("Solved", order, flush=True)
-    expected = [name for phase in PHASES for name in order if name in phase]
-    if order != expected or (fresh and set(order) != set().union(*PHASES)):
+    extra = MAINS | RAMPS | {DIAMOND} if diamond else set()
+    city = [name for name in order if name not in extra]
+    expected = [name for phase in PHASES for name in city if name in phase]
+    initial = set().union(*PHASES)
+    if diamond:
+        initial.update(MAINS)
+        if adding and not RAMPS <= set(order):
+            raise AssertionError(f"Missing ramp solves: {order}")
+    if city != expected or (fresh and set(order) != initial):
         raise AssertionError(f"Wrong solve order: {order}")
     if offers:
         accept_review(site, offers)
@@ -50,7 +97,7 @@ def plan(ae, site, inputs, removed=()):
     return path
 
 
-def verify_cells(site, path):
+def verify_cells(site, path, diamond=False):
     """Check each road's held originals and match its placements to the plan."""
     cells = {}
     counts = Counter()
@@ -62,17 +109,24 @@ def verify_cells(site, path):
         if cell["kind"] == "write":
             counts[cell["owner"]["element"]] += 1
     print("Writes", counts, flush=True)
-    if set(counts) != set().union(*PHASES):
+    extra = MAINS | RAMPS if diamond else set()
+    if set(counts) != set().union(*PHASES, extra):
         raise AssertionError(counts)
 
-    for name in sorted(ROADS):
-        placements, claims = handover(solved_payload(site, name, "detail"))
+    history = {name: handover(solved_payload(site, name, "detail")) for name in sorted(ROADS | extra)}
+    for name, (placements, claims) in history.items():
         for at, (action, before, after) in placements.items():
             if action != 0:
                 continue
             cell = cells[at]
             # The Engine resolves wall connections after the road saves its detail.
-            if (claims.get(at) != (0, before) or cell["kind"] != "write"
+            claim = claims.get(at)
+            if claim is None and name in extra:
+                keepers = [saved[at] for road, (_, saved) in history.items()
+                           if road in extra and at in saved]
+                if len(keepers) == 1:
+                    claim = keepers[0]
+            if (claim != (0, before) or cell["kind"] != "write"
                     or cell["owner"]["element"] != name or cell.get("co_owners")
                     or cell["from"] != {"block": before[0], "properties": before[1]}
                     or cell["to"]["block"] != after[0]):
@@ -102,11 +156,30 @@ def verify_crossing(snapshot):
                     raise AssertionError(f"Blocked crossing at {x, y, z}: {state}")
 
 
-def verify_built(site, built):
+def verify_diamond_lanes(site, built):
+    for name in sorted(MAINS | RAMPS):
+        detail = solved_payload(site, name, "detail")
+        drive = {(x, y, z) for (x, z), (_, y, use, _) in columns(detail) if use == 0}
+        if not drive:
+            raise AssertionError(f"Missing lane for {name}")
+        for x, height, z in sorted(drive):
+            if height != 65:
+                raise AssertionError(f"Wrong {name} lane height at {x, height, z}, expected 65")
+            if built.at((x, 65, z))["block"] not in LANES:
+                raise AssertionError(f"Broken {name} lane at {x, 65, z}")
+            for y in range(66, 70):
+                if built.at((x, y, z)) != AIR:
+                    raise AssertionError(f"Blocked {name} lane at {x, y, z}")
+    print("Verified all four diamond ramps and both mains", flush=True)
+
+
+def verify_built(site, built, diamond=False):
     """Inspect the actual replay at the meeting, the river, the bore and the raised lane."""
     data = json.loads((site / ".ae/snapshots" / (built + ".json")).read_bytes())
     snapshot = Capture.read(built, data, data["box"])
     verify_crossing(snapshot)
+    if diamond:
+        verify_diamond_lanes(site, snapshot)
     deck = ((x, 65, z) for x in range(36, 68) for z in range(37, 44))
     count = check_underside(snapshot, deck, cover={"minecraft:smooth_stone"},
                             surface=LANES | {"minecraft:light_gray_concrete"})
@@ -131,16 +204,21 @@ def verify_built(site, built):
             raise AssertionError(f"Missing fill at {158, 66, z}")
 
 
-def start(runtime, fixture, site, capture):
+def start(runtime, fixture, site, capture, diamond=False):
     shutil.copytree(fixture, site)
     for name in ("first.ae", "second.ae"):
         (site / name).unlink()
     shutil.copytree(DESIGN, site, dirs_exist_ok=True, ignore=shutil.ignore_patterns("*.md"))
     registry_id, snapshot = save_capture(site, terrain.registry(), capture)
     inputs = ("--registry", registry_id, "--snapshot", snapshot)
-    solve(runtime / "ae", site, inputs, fresh=True)
+    if diamond:
+        add_mains(site)
+        solve(runtime / "ae", site, inputs, fresh=True, diamond=True)
+        add_diamond(runtime / "ae", site, inputs)
+    else:
+        solve(runtime / "ae", site, inputs, fresh=True)
     path = plan(runtime / "ae", site, inputs)
-    verify_cells(site, path)
+    verify_cells(site, path, diamond)
     return inputs, path
 
 
@@ -149,41 +227,45 @@ def files(site):
     return {file.relative_to(solved): file.read_bytes() for file in sorted(solved.rglob("*")) if file.is_file()}
 
 
-def settle(ae, site, inputs, removed=()):
-    solve(ae, site, inputs, fresh=False)
+def settle(ae, site, inputs, removed=(), diamond=False):
+    if diamond:
+        solve(ae, site, inputs, fresh=False, diamond=True)
+        verify_diamond(site)
+    else:
+        solve(ae, site, inputs, fresh=False)
     settled = plan(ae, site, inputs, removed)
     writes = [cell for cell in planned_cells(settled) if cell["kind"] != "confirm"]
     if writes:
         raise AssertionError(f"{len(writes)} remaining writes, first {writes[0]}")
 
 
-def replay(runtime, site, inputs, path):
+def replay(runtime, site, inputs, path, diamond=False):
     ae = runtime / "ae"
     built, receipt = build_snapshot(runtime, site, inputs[-1], path)
-    verify_built(site, built)
+    verify_built(site, built, diamond)
     check = run(ae, site, "check", receipt, "--snapshot", built)[-1]
     if check["verdict"] != "landed":
         raise AssertionError(check)
     drift = run(ae, site, "index", "diff", "--snapshot", built)[-1]
     if drift["verdict"] != "agrees":
         raise AssertionError(drift)
-    settle(ae, site, (*inputs[:-1], built))
+    settle(ae, site, (*inputs[:-1], built), diamond=diamond)
     return built
 
 
-def take_out(runtime, site, inputs, built):
+def take_out(runtime, site, inputs, built, diamond=False):
     """Remove the artery and both carriers, keeping the earthwork's fit through removal."""
     design = site / "river.ae"
     design.write_text(design.read_text().replace("{\n  carries", "{\n  remove = yes\n  carries")
                       .replace("road artery {", "road artery {\n  remove = yes"))
     ae = runtime / "ae"
     current = (*inputs[:-1], built)
-    solve(ae, site, current, fresh=False)
+    solve(ae, site, current, fresh=False, diamond=diamond)
     removed, receipt = build_snapshot(runtime, site, built, plan(ae, site, current))
     check = run(ae, site, "check", receipt, "--snapshot", removed)[-1]
     if check["verdict"] != "landed":
         raise AssertionError(check)
-    settle(ae, site, (*inputs[:-1], removed), {"artery", "span", "ridge_bore"})
+    settle(ae, site, (*inputs[:-1], removed), {"artery", "span", "ridge_bore"}, diamond)
 
     before, after = [json.loads((site / ".ae/snapshots" / (name + ".json")).read_bytes())
                      for name in (inputs[-1], removed)]
@@ -199,25 +281,31 @@ def take_out(runtime, site, inputs, built):
     print("Restored the river crossing", flush=True)
 
 
-def main(runtime, fixture):
+def main(runtime, fixture, diamond=False):
     begin = monotonic()
-    capture = terrain.capture("city", (192, 128))
+    capture = terrain.capture("city", None if diamond else (192, 128))
     with tempfile.TemporaryDirectory(prefix="roadways-city-") as folder:
         root = Path(folder).resolve()
         first, second = root / "first", root / "second"
-        inputs, path = start(runtime, fixture, first, capture)
-        start(runtime, fixture, second, capture)
+        inputs, path = start(runtime, fixture, first, capture, diamond)
+        _, other = start(runtime, fixture, second, capture, diamond)
+        if diamond and (path.name != other.name or planned_cells(path) != planned_cells(other)):
+            raise AssertionError("Different fresh plans")
         a, b = files(first), files(second)
         changed = sorted(name for name in a.keys() | b.keys() if a.get(name) != b.get(name))
         if changed:
             raise AssertionError(f"Different solved files: {changed}")
         print(f"Matched {len(a)} solved files", flush=True)
-        built = replay(runtime, first, inputs, path)
-        take_out(runtime, first, inputs, built)
+        built = replay(runtime, first, inputs, path, diamond)
+        take_out(runtime, first, inputs, built, diamond)
     print(f"City settled with no writes in {monotonic() - begin:.1f}s", flush=True)
 
 
 if __name__ == "__main__":
-    runtime, fixture = (Path(arg).resolve() for arg in sys.argv[1:])
-    with fixture_runtime(runtime) as private:
-        main(private, fixture)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("runtime", type=Path)
+    parser.add_argument("fixture", type=Path)
+    parser.add_argument("--diamond", action="store_true", help="include the four-turn interchange")
+    args = parser.parse_args()
+    with fixture_runtime(args.runtime.resolve()) as private:
+        main(private, args.fixture.resolve(), args.diamond)

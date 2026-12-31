@@ -40,3 +40,18 @@ solve leaves no writes or clears.
 
 The explicit bridge and tunnel exercise the current structure solvers. The later
 structure gates also check the proposals and the sandbox build and rollback.
+
+## The four-turn interchange
+
+On a fresh fixture, run the expanded case separately.
+
+```sh
+python3 -E -B tests/city_check.py "$AE_RUNTIME" build/fixture --diamond
+```
+
+This uses the full 480 by 384 capture. The freeway and avenue solve on
+the flat ground east of the city before the standard diamond offers its
+four ramps in one review. The check compares both fresh plans and all saved
+files. It checks every drive column on the six roads for a level surface
+and four clear blocks above it, then verifies an empty repeat and the
+same river crossing removal as the smaller case.

@@ -1,6 +1,7 @@
 """Exercise the shared city's acceptance checks without an Engine installation."""
 
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -8,6 +9,36 @@ import city_check as city
 
 
 class CityCheckTest(unittest.TestCase):
+    def test_diamond_rejects_one_displaced_drive_column(self):
+        with patch("city_check.solved_payload"), patch("city_check.columns") as columns:
+            columns.return_value = [((320, 160), ("north", 65, 0, "north")),
+                                    ((320, 161), ("north", 66, 0, "north"))]
+            with self.assertRaisesRegex(AssertionError, r"lane height at \(320, 66, 161\)"):
+                city.verify_diamond_lanes("site", unittest.mock.Mock(
+                    at=lambda p: city.AIR if p[1] > 65 else {"block": city.ASPHALT}))
+
+    def test_diamond_requires_one_follower_for_each_turn(self):
+        with TemporaryDirectory() as folder:
+            site = Path(folder)
+            design = site / "diamond.ae"
+            turns = [f"road {name} {{ follows = interchange_1 move = {name.removeprefix('interchange_1_')} }}"
+                     for name in sorted(city.RAMPS)]
+            self.assertEqual(len(turns), 4)
+            design.write_text("\n".join(turns))
+            city.verify_diamond(site)
+            other = [turn.replace("follows = interchange_1", "follows = other") for turn in turns]
+            for changed in (turns[:-1], turns + turns[:1], other):
+                design.write_text("\n".join(changed))
+                with self.assertRaises(AssertionError):
+                    city.verify_diamond(site)
+
+    def test_diamond_requires_all_ramps_before_accepting_a_review(self):
+        with patch("city_check.solve_stale") as stale, patch("city_check.accept_review") as accept:
+            stale.return_value = dict.fromkeys(sorted(city.RAMPS)[1:])
+            with self.assertRaisesRegex(AssertionError, "Missing ramp solves"):
+                city.solve("ae", "site", (), fresh=False, diamond=True, adding=True)
+            accept.assert_not_called()
+
     def test_fresh_review_must_cover_every_phase_in_one_pass(self):
         roads = ["market", "cross", "orchard", "artery"]
         carriers = ["span", "ridge_bore", "streetlights"]
