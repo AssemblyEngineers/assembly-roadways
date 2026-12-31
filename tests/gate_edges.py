@@ -97,33 +97,32 @@ def open_edges(capture, deck, blocks):
             raise ValueError(f"Uncaptured road edge at {(x, y, z)}")
         return height(capture.at((x, y, z)), blocks)
 
-    def open_drop(x, y, z, surface):
-        """Measure from the actual deck top to the first bearing surface."""
-        for depth in range(1, 4):
-            landing = top(x, y - depth, z)
-            if landing:
-                return 2 * depth + surface - landing >= 6
-        return True
+    def landing(x, z, surface):
+        """Find the first bearing surface within three blocks of the current top."""
+        base = (surface - 1) // 2
+        for y in range(base + 2, base - 4, -1):
+            bearing = top(x, y, z)
+            if bearing:
+                return 2 * y + bearing, bearing == 3
+        return surface - 6, False
 
     for (x, y, z), road in sorted(deck.items()):
         if top(x, y + 1, z):
             continue
-        surface = top(x, y, z)
-        if not surface:
+        paving_height = top(x, y, z)
+        if not paving_height:
             raise ValueError(f"Unsupported paving at {(x, y, z)}")
         for dx, dz in DIRECTIONS:
+            surface = 2 * y + paving_height
             for distance in range(1, 4):
                 u, v = x + dx * distance, z + dz * distance
                 if any((u, h, v) in deck for h in (y - 1, y, y + 1)):
                     break
-                if top(u, y + 1, v) or top(u, y + 2, v):
-                    break
-                # Only continue along a level shoulder. A lower bank can step down
-                # again beyond the first column without a three-block fall at the deck.
-                shoulder = top(u, y, v)
-                if shoulder >= surface:
+                shoulder, barrier = landing(u, v, surface)
+                if not barrier and abs(shoulder - surface) <= 1:
+                    surface = shoulder
                     continue
-                if not shoulder and open_drop(u, y, v, surface):
+                if surface - shoulder >= 6:
                     yield {"road": road, "at": (x, y, z), "direction": (dx, dz),
                            "drop": (u, y, v)}
                 break

@@ -1754,9 +1754,10 @@ open drops. It uses the plan's surface and edge owners, including confirmations,
 find the paving. The gate verifies the complete cell pages and block registry against
 each plan manifest. The saved junction solution identifies fittings above the deck.
 The gate looks up to three blocks outward in each cardinal direction.
-A wall, paving within one block of the starting height or continuous ground closes
-the edge. A drop of three blocks or more fails the gate. The check uses the actual
-slab tops and the registry's sturdy faces. Water and grass give no support.
+A wall or paving within one block of the starting height closes the edge.
+The check follows level shoulders and half steps. A drop of three blocks or more
+from the last walkable surface fails the gate. The check uses the actual slab
+tops and the registry's sturdy faces. Water and grass give no support.
 The result records the paving counts by owner and every open direction under
 `edges`. To repeat the check on a saved capture, pass the applied plan directories
 in order from the site with its final solutions to

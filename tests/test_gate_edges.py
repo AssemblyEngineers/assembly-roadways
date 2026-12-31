@@ -80,6 +80,29 @@ class EdgeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Open road edges: 1"):
             self.check({})
 
+    def test_rising_half_step_exposes_drop_beyond_shoulder(self):
+        self.put((7, 65, 6), "stone")
+        self.put((7, 66, 6), {"block": "minecraft:stone_brick_slab", "properties": {"type": "bottom"}})
+        self.put((8, 63, 6), "dirt")
+        self.check({})
+        self.put((8, 63, 6), "air")
+        self.put((8, 62, 6), "dirt")
+        record = {}
+        with self.assertRaisesRegex(ValueError, "Open road edges: 1"):
+            self.check(record)
+        self.assertEqual(record["edges"]["open"][0]["drop"], (8, 65, 6))
+
+    def test_falling_half_step_measures_drop_from_lower_shoulder(self):
+        slab = {"block": "minecraft:stone_brick_slab", "properties": {"type": "bottom"}}
+        self.put((7, 65, 6), slab)
+        self.put((8, 62, 6), "dirt")
+        self.check({})
+        self.put((8, 62, 6), slab)
+        record = {}
+        with self.assertRaisesRegex(ValueError, "Open road edges: 1"):
+            self.check(record)
+        self.assertEqual(record["edges"]["open"][0]["drop"], (8, 65, 6))
+
     def test_missing_first_plan_cannot_hide_its_road(self):
         with tempfile.TemporaryDirectory() as root:
             first, second = Path(root) / "first", Path(root) / "second"
