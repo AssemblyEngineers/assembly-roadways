@@ -34,13 +34,9 @@ final class Interchange implements Lowerer {
     List<Read> reads =
         List.of(new Read.OfDigest(ROADS), new Read.OfDigest(TYPE), new Read.OfDigest(RAMP));
 
-    return new ElementKind(
-        new Name("interchange"),
-        Declarations.members(members),
-        List.of(),
-        reads,
-        new Interchange(),
-        new Kind(members, groups));
+    return ElementKind.noCells(
+            new Name("interchange"), Declarations.members(members), reads, new Interchange())
+        .withPresentation(new Kind(members, groups));
   }
 
   private static List<Declaration> members() {
@@ -111,7 +107,18 @@ final class Interchange implements Lowerer {
 
   @Override
   public List<Form> lower(Element interchange) throws LoweringRefusal {
-    throw new LoweringRefusal(
-        "Interchanges need a solution before planning. The interchange solver is not available yet.");
+    var solved = new Name("solved");
+    if (interchange == null) {
+      throw new LoweringRefusal("Interchanges need a solution before planning.");
+    }
+    if (!interchange.has(solved)) {
+      throw new LoweringRefusal("missing_solution");
+    }
+    var plan = RoadPlan.read(interchange.dataFile(solved));
+    if (plan.route() || interchange.has(REQUESTS) && interchange.count(REQUESTS) != 0) {
+      throw new LoweringRefusal("stale_solution");
+    }
+    plan.requireCurrent(interchange);
+    return List.of();
   }
 }

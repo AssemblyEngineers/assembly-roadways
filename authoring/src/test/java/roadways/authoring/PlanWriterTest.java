@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.zip.CRC32;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
@@ -51,6 +52,15 @@ class PlanWriterTest {
 
       assertEquals(bytes, PlanWriter.write(written));
     }
+  }
+
+  @Test
+  void historyRequiresTheOriginalOwnerAndKindEvenWhenTheOldInputsHaveChanged() throws Exception {
+    var same = RoadMembers.element("valley", Map.of("solved", fixture("interchange")));
+    var renamed = RoadMembers.element("hill", Map.of("solved", fixture("interchange")));
+    assertEquals(4, PlanOffer.history(same, false).size());
+    assertThrows(IllegalArgumentException.class, () -> PlanOffer.history(renamed, false));
+    assertThrows(IllegalArgumentException.class, () -> PlanOffer.history(same, true));
   }
 
   @Test

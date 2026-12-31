@@ -81,6 +81,49 @@ class RoadPlanTest {
         assertThrows(LoweringRefusal.class, () -> lowerer.lower(route(prior))).getMessage());
   }
 
+  @Test
+  void theInterchangeChecksTheAcceptedDesignAndNamedInputsAndOwnsNoBlocks() throws Exception {
+    var lowerer = Interchange.declaration().lowerer();
+    var bytes = fixture("interchange");
+    assertEquals(List.of(), lowerer.lower(interchange(bytes, 5)));
+    assertEquals(
+        "stale_solution",
+        assertThrows(LoweringRefusal.class, () -> lowerer.lower(interchange(bytes, 4)))
+            .getMessage());
+    assertThrows(LoweringRefusal.class, () -> lowerer.lower(interchange(fixture("route"), 5)));
+    assertThrows(
+        LoweringRefusal.class, () -> lowerer.lower(interchange(bytes.put(22, (byte) 9), 5)));
+  }
+
+  private static Element interchange(ByteBuffer bytes, int secondDigest) {
+    return (Element)
+        Proxy.newProxyInstance(
+            Element.class.getClassLoader(),
+            new Class<?>[] {Element.class},
+            (_, method, args) ->
+                switch (method.getName()) {
+                  case "name" -> new Name("valley");
+                  case "has" -> args[0].equals(new Name("solved"));
+                  case "dataFile" -> bytes;
+                  case "digest" -> digest(1);
+                  case "digestOf" ->
+                      switch (((Name) args[0]).text()) {
+                        case "type" -> digest(2);
+                        case "ramp" -> digest(3);
+                        default -> digest((int) args[1] == 0 ? 4 : secondDigest);
+                      };
+                  case "element" ->
+                      switch (((Name) args[0]).text()) {
+                        case "type" -> new Name("std_half_diamond");
+                        case "ramp" -> new Name("std_ramp");
+                        default -> new Name((int) args[1] == 0 ? "route_3" : "mill_road");
+                      };
+                  case "count" -> 2;
+                  case "setting" -> setting((Name) args[0]);
+                  default -> throw new AssertionError(method);
+                });
+  }
+
   static Element route(ByteBuffer bytes) {
     return (Element)
         Proxy.newProxyInstance(

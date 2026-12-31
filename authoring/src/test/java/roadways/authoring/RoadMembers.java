@@ -129,7 +129,7 @@ final class RoadMembers {
                 case "record" -> ((List<?>) value).get((int) args[1]);
                 case "element" -> args.length == 1 ? value : ((List<?>) value).get((int) args[1]);
                 case "positions" -> value == null ? List.of() : value;
-                case "integers", "integer", "choice", "number", "name" -> value;
+                case "integers", "integer", "choice", "number", "name", "dataFile" -> value;
                 default -> throw new AssertionError("Unexpected member read " + method);
               };
             }));

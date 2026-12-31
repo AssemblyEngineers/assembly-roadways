@@ -20,6 +20,7 @@ class InterchangeDeclarationTest {
     var interchange = Interchange.declaration();
 
     assertFalse(interchange.dataOnly());
+    assertTrue(interchange.requiresEmptyForms());
     assertEquals(
         List.of("roads", "at", "type", "ramp", "width", "requests", "solved"),
         interchange.members().stream().map(member -> member.name().text()).toList());

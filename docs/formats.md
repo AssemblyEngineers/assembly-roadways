@@ -1334,9 +1334,10 @@ history.
    Require an actual new road for every history entry appended. Offer the
    plan, consumed requests and all roads together as one `Solution`. Accept
    or refuse them together. A rejected proposal cannot suppress a later one.
-   For each line show the name, proposed or known follower, tightest curve and
-   steepest climb. Show a deleted or detached ramp when the review has that
-   evidence.
+   For each turn show the road proposed now or the last proposal, the tightest
+   curve and the steepest climb. For retained turns, ask the Engine to report
+   on the last proposal by `follows` and `move`. The report and the keyed
+   creation condition leave no continuing read of the followers.
 4. Solve the follower after its plan. Read the plan at the start, before
    checking neighbors. Apply the [freshness check](#when-a-follower-may-use-a-line)
    before selecting a line. Stop with the missing turn's name only if a

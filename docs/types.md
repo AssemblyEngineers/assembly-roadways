@@ -1548,38 +1548,33 @@ turn merely because the road moved, was renamed, detached or deleted.
 
 ### Before accepting a proposal
 
-Compare the proposed names against the entire captured site, including library
-elements and other additions in the same review. Check the actual design diff.
-Every requested or first-time turn must add exactly one road. If a turn already
-has a follower, refuse the duplicate. Clear a repeated request. For a handwritten
-follower before the first solve, detach it, ask for a free name and transfer the
-line to the handwritten road after the proposal through the handover procedure.
-A name used for another purpose needs a different name, even for another road.
+Solve the main roads first. Then run `ae solve valley --component roadways
+--solver interchange` with the same registry and snapshot. Review the added roads
+and the plan together. The interchange checks each current road's saved detail,
+formation and host solution before laying its full written deck. It supplies no
+cells. After acceptance, run `ae solve --stale` and review the roads. Repeat
+until all are current. A new ramp can change the meetings on a main road and
+make its plan stale again.
 
-For example, `valley_first_right` might already be a service road. Refuse the
-change and add the `valley_1_right` request above if that name is free. Solve
-again and check that the diff adds `road valley_1_right` with the right
-`follows` and `move`. Repeating the same solve with the same collision gives
-the same proposal. Never accept a proposal that only records a name and skips
-the road. The Engine rejects a different kind at that name. For an existing
-road it silently skips the addition, even when the members differ.
+The Engine checks that each proposed name is unused across the site, including
+library elements. For each addition it also checks that no road already has
+both `follows = valley` and that turn's `move`. It requires exactly one new
+road with that pair after the edits. These conditions apply to the captured
+design and again at acceptance of the whole review. A refused offer leaves
+the plan and requests in place.
 
-A solver cannot inspect every road to make this check. `Problem.peers(road)`
-would prevent road proposals. Even `Problem.namedBy(follows)` prevents adding
-a road that follows this plan in the same solve. On a solve without additions
-it can give names only, with no turn or identity information. The review needs
-the captured design to match followers by `follows` and `move`. It must check
-requested names, duplicate followers and skipped additions before accepting
-any changes. Require a strict fresh-name check for automatic acceptance when
-available. Until then, review each proposal by hand. The CLI alone cannot
-guarantee this preflight.
+If `valley_first_right` is already a service road, ask for `valley_1_right`
+as above. For a handwritten follower, detach it before requesting a new road.
+Transfer the line to the handwritten road through the handover procedure.
+Clear a repeated request for a turn that already has a follower.
 
-The review can identify a deletion or detachment from the change that removed
-the road or its `follows` member. With only the current site, an absent follower
-could have been deleted, renamed and detached, or replaced. A reused name
-proves nothing about the earlier road. Report an untraced turn as having no
-follower when the edit history is unavailable. Never infer deletion, attachment
-or a need for another proposal from a name alone.
+The summary lists the last proposed name for each current turn and the Engine's
+report on its present links. A matching road can be present, missing, renamed
+or detached. A road that still has the turn's `move` but has lost `follows`
+can be reported as detached. Name reuse or ambiguous matches can leave a
+report unverified. These reports describe the current design. Use the edit
+history to confirm a deletion or handover. A missing name alone never triggers
+a new proposal.
 
 ## Checking the examples
 

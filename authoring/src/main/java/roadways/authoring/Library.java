@@ -16,6 +16,9 @@ public final class Library implements Authoring {
     registry.solver(new SolverDeclaration(junction, List.of(junction), new JunctionSolver()));
     var route = new Name("route");
     registry.solver(new SolverDeclaration(route, List.of(route), new RouteSolver()));
+    var interchange = new Name("interchange");
+    registry.solver(
+        new SolverDeclaration(interchange, List.of(interchange), new InterchangeSolver()));
     registry.tool(RoadTool.declaration());
     registry.survey(StreetGrid.declaration());
   }
