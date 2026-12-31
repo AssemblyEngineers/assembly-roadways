@@ -1556,6 +1556,11 @@ cells. After acceptance, run `ae solve --stale` and review the roads. Repeat
 until all are current. A new ramp can change the meetings on a main road and
 make its plan stale again.
 
+For a ramp that hangs over low ground, add a compatible `bridge_type` to the
+proposed road after accepting the interchange. With `structures = auto`, the
+ramp can propose a bridge over the hanging stations. Accept the road review
+and run `ae solve --stale` again for the new bridge.
+
 The Engine checks that each proposed name is unused across the site, including
 library elements. For each addition it also checks that no road already has
 both `follows = valley` and that turn's `move`. It requires exactly one new

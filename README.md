@@ -6,7 +6,9 @@ The library supplies six road types, four junction types and the default plain k
 The road solver lays roads, including crossings, T intersections and ramps. It marks
 hanging stretches for bridges and tunnels and stops at meetings with insufficient
 clearance. The junction solver lays roundabouts and meetings with rounded curbs,
-crosswalks, stop lines and roadside parts. Interchange planning is still to come.
+crosswalks, stop lines and roadside parts. The interchange solver fits turns to solved
+main roads and proposes one following ramp per turn. For a ramp over low ground, set
+its `bridge_type` before solving the roads so the ramp can propose a bridge.
 
 ## Roads and road types
 

@@ -5769,10 +5769,10 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
             f"interchange valley {{ roads = [west, north] at = [192, 65, {z}] "
             f"type = diamond ramp = {ramp} {requests} }}\n" + additions)
 
-    def mains(self):
+    def mains(self, surface=lambda *_: (64, None)):
         capture = terrain.capture("freeway")
         capture["box"].update(count_x=26, count_z=28)
-        capture["chunks"] = [terrain.chunk(x, z, lambda *_: (64, None))
+        capture["chunks"] = [terrain.chunk(x, z, surface)
                              for z in range(-1, 27) for x in range(-1, 25)]
         self.save(capture)
         site = self.site / "site.ae"
@@ -5885,16 +5885,49 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.interchange()
         design = self.site / "valley.ae"
         design.write_text(design.read_text().replace("type = std_ramp", "type = std_lane"))
-        self.interchange_design(("right",), ramp="std_lane")
+        self.interchange_design(("right",))
         self.solve("west")
         self.solve("north")
         summary = self.interchange()
         self.assertIn("right last proposed valley_right", summary)
         self.assertNotIn(" proposes ", summary)
         self.assertIn("no longer has turn back", self.solve("valley_back", stop=True))
-        self.interchange_design(("back", "right"), ramp="std_lane")
+        self.interchange_design(("back", "right"))
         self.assertNotIn(" proposes ", self.interchange())
         self.assertEqual(design.read_text().count("type = std_lane"), 2)
+
+    def test_interchange_ramp_crosses_low_ground_on_a_bridge(self):
+        def surface(x, z):
+            return (54 if 120 <= x < 144 and 228 <= z < 277 else 64, None)
+
+        self.mains(surface)
+        self.interchange_design()
+        self.interchange()
+        path = self.site / "valley.ae"
+        path.write_text(path.read_text().replace("type = std_ramp", "type = std_ramp bridge_type = std_piers"))
+        bridge = "valley_right_bridge_134"
+        first = self.stale(["north", "west", "valley", "valley_right"], pending=(bridge,))
+        report = first["valley_right"]
+        self.assertIn("Hangs over low ground at stations 135 to 180", report)
+        self.assertIn(f"Proposes bridge {bridge} at stations 134 to 181", report)
+        design = path.read_text().split("bridge " + bridge)[1]
+        for member in ("carries = valley_right", "from = 134", "to = 181", "type = std_piers"):
+            self.assertIn(member, design)
+        self.stale([bridge])
+        self.stale([])
+        ramp = dict(columns(self.payloads("valley_right")[0]))
+        for main in ("west", "north"):
+            deck = dict(columns(self.payloads(main)[0]))
+            shared = ramp.keys() & deck.keys()
+            self.assertTrue(shared, main)
+            for at in shared:
+                self.assertEqual(ramp[at][1], deck[at][1])
+                self.assertEqual(ramp[at][3], deck[at][3])
+        cells = planned_cells(self.plan())
+        owners = {cell["owner"]["element"] for cell in cells}
+        self.assertEqual(owners, {"north", "west", "valley_right", bridge})
+        self.assertTrue(any(cell["owner"]["element"] == bridge and cell["at"][1] < 65
+                            and 120 <= cell["at"][0] < 144 for cell in cells))
 
     def test_interchange_moves_the_following_ramp_and_restores_ground(self):
         self.mains()
