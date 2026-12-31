@@ -15,8 +15,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.lowering.Part;
+import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
 import org.junit.jupiter.api.Test;
+import roadways.RoadForms;
 import roadways.authoring.RoadDeck.Column;
 import roadways.authoring.RoadDeck.Refusal;
 import roadways.authoring.RoadDeck.Use;
@@ -62,6 +65,32 @@ final class RoadTaperTest {
         checkSurface(joined, other);
       }
     }
+  }
+
+  @Test
+  void aRailedTaperReportsOneRequestedWidthAndTheNarrowestClearSection() {
+    var wide = type(strip("left", 2, 3), remainder("lanes", 0), strip("right", 2, 3));
+    var narrow = type(strip("left", 2, 2), remainder("lanes", 0), strip("right", 2, 2));
+    var street = deck("west", wide, 13, point(-20), JOINT, false);
+    var continuation = deck("east", narrow, 11, JOINT, point(20), false);
+    var joined = street.meet(List.of(continuation), 4);
+    var rails = new HashMap<Position, Part>();
+    var wall =
+        Part.of(RoadForms.role(3), "railing", new BlockState("minecraft:stone_brick_wall", Map.of()));
+    // The written bridge covers the full-width section and the standing taper.
+    for (var column : joined.ownedColumns()) {
+      var strip = column.strip();
+      if (strip.use() == Use.WALK && Math.abs(column.offset()) == strip.width() + 3) {
+        var at = column.at();
+        rails.put(new Position(at.x(), column.top() + 1, at.z()), wall);
+      }
+    }
+    var summary = new StringBuilder();
+    RoadRailings.warnAboutWidth(summary, joined, rails);
+    assertEquals(
+        "\nWarning. Road west requests 3 blocks on walk strip left. The railing leaves 1 block clear."
+            + "\nWarning. Road west requests 3 blocks on walk strip right. The railing leaves 1 block clear.",
+        summary.toString());
   }
 
   @Test

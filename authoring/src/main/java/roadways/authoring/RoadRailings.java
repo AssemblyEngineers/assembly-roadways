@@ -23,7 +23,6 @@ import org.jspecify.annotations.Nullable;
 import roadways.RoadForms;
 import roadways.authoring.RoadDeck.Column;
 import roadways.authoring.RoadDeck.Refusal;
-import roadways.authoring.RoadDeck.Strip;
 import roadways.authoring.RoadDeck.Use;
 import urban_infrastructure.Solved;
 
@@ -189,10 +188,17 @@ final class RoadRailings {
     return result;
   }
 
+  /// A taper can change the available width at each station without changing the requested strip.
+  private record RailedSection(long width, Set<Long> offsets) {
+    long clear() {
+      return width - offsets.size();
+    }
+  }
+
   /// Report the narrowest railed section of each walk. A bend can give several cells the same
   /// offset. Count that offset only once, and only where the final placement actually has a rail.
   static void warnAboutWidth(StringBuilder summary, RoadDeck deck, Map<Position, Part> parts) {
-    var occupied = new LinkedHashMap<Strip, Map<Integer, Set<Long>>>();
+    var occupied = new LinkedHashMap<Name, Map<Integer, RailedSection>>();
     for (var column : deck.ownedColumns()) {
       var strip = column.strip();
       if (strip.use() != Use.WALK) {
@@ -201,16 +207,20 @@ final class RoadRailings {
       var part = parts.get(above(column));
       if (part != null && part.role().equals(RoadForms.role(3))) {
         occupied
-            .computeIfAbsent(strip, ignored -> new LinkedHashMap<>())
-            .computeIfAbsent(column.station(), ignored -> new HashSet<>())
+            .computeIfAbsent(strip.name(), ignored -> new LinkedHashMap<>())
+            .computeIfAbsent(
+                column.station(), ignored -> new RailedSection(strip.width(), new HashSet<>()))
+            .offsets()
             .add(column.offset());
       }
     }
 
-    for (var entry : occupied.entrySet()) {
-      var strip = entry.getKey();
-      int blocked = entry.getValue().values().stream().mapToInt(Set::size).max().orElseThrow();
-      long clear = strip.width() - blocked;
+    for (var strip : deck.strips()) {
+      var sections = occupied.get(strip.name());
+      if (sections == null) {
+        continue;
+      }
+      long clear = sections.values().stream().mapToLong(RailedSection::clear).min().orElseThrow();
       summary
           .append("\nWarning. Road ")
           .append(deck.name().text())
