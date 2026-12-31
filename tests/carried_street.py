@@ -11,7 +11,7 @@ from ae import run, solve_stale
 from capture import planned_cells
 from fixture import build_snapshot
 from fixture_java import fixture_runtime
-from gate_diff import Capture, expected_writes
+from gate_diff import AIR, Capture, expected_writes
 from gate_engine import accept_review
 from gate_index import live_index
 from gate_stop import outputs
@@ -28,6 +28,24 @@ def surface(x, z, low):
     if 125 <= x <= 133 and 38 <= z <= 42:
         return (63 if low else 65), None
     return 64, None
+
+
+def repaint_targets(before):
+    """The marked junction owns x 87 through 113. The stripe keeps its phase through it."""
+    targets = {}
+    for x in range(12, 148):
+        if 87 <= x <= 113:
+            continue
+        for z in range(37, 44):
+            at = (x, 65, z)
+            stripe = z == 40 and (x - 12) % 6 < 3
+            old = "white_concrete" if stripe else "gray_concrete"
+            new = "yellow_concrete" if stripe else "red_concrete"
+            expected = {"block": "minecraft:" + old, "properties": {}}
+            if before.at(at) != expected:
+                raise AssertionError(f"Wrong baseline paint at {at}: {before.at(at)}")
+            targets[at] = {"block": "minecraft:" + new, "properties": {}}
+    return targets
 
 
 class CarriedStreet(Junctions):
@@ -225,7 +243,8 @@ class CarriedStreet(Junctions):
 
     def test_edit_carried_street(self):
         """Isolate the five edits on copies of the same settled, lit crossing."""
-        self.build_baseline(low=False)
+        original, _ = self.build_baseline(low=False)
+        self.check_posts(original)
         baseline = self.site
         built = self.snapshot
         with tempfile.TemporaryDirectory(prefix="roadways-carried-") as folder:
@@ -252,6 +271,22 @@ class CarriedStreet(Junctions):
                     self.stale_plan("main")
                     self.check_edit(name)
 
+    def check_posts(self, original):
+        """Both stops must meet a post written and still held by the lamps."""
+        verified = run(self.ae, self.site, "index", "verify")[-1]
+        owners = live_index(self.site, verified, self.writers, max_chunk_x=9)
+        built = self.world()
+        for z in (35, 45):
+            at = (12, 67, z)
+            cell = self.initial_cells[at]
+            self.assertEqual(cell["kind"], "write")
+            self.assertEqual(cell["owner"]["element"], "lights")
+            self.assertEqual(owners[at], "lights")
+            self.assertEqual(original.at(at), AIR)
+            self.assertEqual(cell["from"], original.at(at))
+            self.assertEqual(cell["to"]["block"], "minecraft:dark_oak_fence")
+            self.assertEqual(built.at(at), cell["to"])
+
     def check_edit(self, name):
         before = self.world()
         if name in ("side", "width"):
@@ -275,16 +310,14 @@ class CarriedStreet(Junctions):
 
     def repaint(self, before):
         """Only the original street's drive and dash cells may change color."""
-        colors = {"minecraft:gray_concrete": "minecraft:red_concrete",
-                  "minecraft:white_concrete": "minecraft:yellow_concrete"}
-        expected = {}
-        for cell in self.initial_cells:
-            at = tuple(cell["at"])
-            state = before.at(at)
-            if cell["owner"]["element"] == "main" and state["block"] in colors:
-                self.assertEqual(cell["to"], state)
-                expected[at] = {"block": colors[state["block"]], "properties": {}}
-        self.assertEqual(len(expected), 763)
+        expected = repaint_targets(before)
+        for at in expected:
+            cell = self.initial_cells[at]
+            self.assertEqual(cell["kind"], "write")
+            self.assertEqual(cell["owner"]["element"], "main")
+            self.assertEqual(cell["to"], before.at(at))
+        self.assertEqual(sum(state["block"] == "minecraft:red_concrete" for state in expected.values()), 706)
+        self.assertEqual(sum(state["block"] == "minecraft:yellow_concrete" for state in expected.values()), 57)
         jobs = self.names[1:]
         plan = self.solve_plan(jobs, {"cross", "lights", "meeting", "span"}, ["grade"])
         self.assertFalse(solve_stale(self.ae, self.site, self.inputs))
@@ -307,7 +340,7 @@ class CarriedStreet(Junctions):
         original = self.world()
         plan = self.solve_plan(self.names)
         self.check_initial(plan, low)
-        self.initial_cells = planned_cells(plan)
+        self.initial_cells = {tuple(cell["at"]): cell for cell in planned_cells(plan)}
         lamp_targets = self.lamp_targets(plan, original)
         self.replay(plan, 3869 + fill, 3869 + fill)
         self.check_railings()
