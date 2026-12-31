@@ -5138,10 +5138,23 @@ section deck_5 {
         line = [[12, 65, 20], [25, 65, 20]]
         self.road(line, extra="bridge_type = std_piers structures = none")
         self.solve()
+        hanging_walls = {(x, 66, z) for x in (16, 18) for z in (17, 23)}
+        self.assertEqual(self.rails_on(("lane",)), hanging_walls)
         event = run(self.ae, self.site, "plan", *self.inputs)[-1]
         spans = [f for f in event["findings"] if f["code"] == "AE4173"]
         self.assertEqual({f["message"] for f in spans},
                          {"No element carries this span of lane: station " + n for n in ("4", "6")})
+        (self.site / "fixed.ae").write_text(
+            "bridge_type fixed { supports = [{ part = leg at = 1/4 within = 0 }] }\n")
+        guard = self.site / "pier.ae"
+        guard.write_text("protection pier { box = { min = [16,59,20] max = [16,63,20] } allows = [lane] }\n")
+        self.road(line, extra="bridge_type = fixed")
+        refused = self.solve()
+        self.assertIn("protected box", refused)
+        self.assertNotIn("Proposes bridge", refused)
+        self.assertEqual(self.rails_on(("lane",)), hanging_walls)
+
+        guard.unlink()
         self.road(line, extra="bridge_type = std_piers")
         offer = self.bridge_offer()
         summary = offer["report"]["summary"]
