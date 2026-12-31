@@ -81,9 +81,7 @@ final class RoadNetwork {
       String name = source.block().name();
       if (name.equals(selected) || observed.contains(name) || members.containsKey(name)) continue;
       String path = "data/solved/" + name + ".detail";
-      if (!listed.contains(path)
-          || types.ambiguous(name)
-          || !name.matches("[a-z][a-z0-9_]{0,254}")) {
+      if (!readablePeer(types, name, path)) {
         incomplete = true;
         continue;
       }
@@ -110,6 +108,11 @@ final class RoadNetwork {
       }
     }
     scanned = true;
+  }
+
+  /// Read only listed details with an unambiguous, valid road name.
+  private boolean readablePeer(RoadTypes types, String name, String path) {
+    return listed.contains(path) && !types.ambiguous(name) && name.matches("[a-z][a-z0-9_]{0,254}");
   }
 
   private void list(SiteFiles files) throws InterruptedException {
