@@ -71,7 +71,7 @@ final class RoadSummary {
       summary.append("\nWarning. ").append(warning.reason());
     }
 
-    RoadRailings.warnAboutWidth(summary, deck, placement.parts());
+    RoadRailings.warnAboutWidth(summary, deck, placement.parts(), ground.railed());
 
     var surviving = new HashSet<Name>();
     for (var column : deck.ownedColumns()) {

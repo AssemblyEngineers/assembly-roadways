@@ -10,6 +10,7 @@ import static roadways.authoring.RoadMembers.strip;
 import static roadways.authoring.RoadMembers.type;
 
 import java.util.ArrayDeque;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -86,11 +87,24 @@ final class RoadTaperTest {
       }
     }
     var summary = new StringBuilder();
-    RoadRailings.warnAboutWidth(summary, joined, rails);
+    var railed = new BitSet();
+    railed.set(0, joined.stations().size());
+    RoadRailings.warnAboutWidth(summary, joined, rails, railed);
+    var warnings = summary.toString().lines().filter(line -> !line.isEmpty()).toList();
+    assertEquals(2, warnings.size());
+    for (int i = 0; i < 2; i++) {
+      var side = i == 0 ? "left" : "right";
+      var expected =
+          "Warning. Road west requests 3 blocks on walk strip "
+              + side
+              + ". The railing leaves 1 block clear. The walk narrows at (";
+      assertTrue(warnings.get(i).startsWith(expected));
+    }
+    railed.clear(13, joined.stations().size());
+    var early = new StringBuilder();
+    RoadRailings.warnAboutWidth(early, joined, rails, railed);
     assertEquals(
-        "\nWarning. Road west requests 3 blocks on walk strip left. The railing leaves 1 block clear."
-            + "\nWarning. Road west requests 3 blocks on walk strip right. The railing leaves 1 block clear.",
-        summary.toString());
+        2, early.toString().lines().filter(line -> line.contains("2 blocks clear.")).count());
   }
 
   @Test

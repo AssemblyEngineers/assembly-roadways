@@ -188,50 +188,10 @@ final class RoadRailings {
     return result;
   }
 
-  /// A taper can change the available width at each station without changing the requested strip.
-  private record RailedSection(long width, Set<Long> offsets) {
-    long clear() {
-      return width - offsets.size();
-    }
-  }
-
-  /// Report the narrowest railed section of each walk. A bend can give several cells the same
-  /// offset. Count that offset only once, and only where the final placement actually has a rail.
-  static void warnAboutWidth(StringBuilder summary, RoadDeck deck, Map<Position, Part> parts) {
-    var occupied = new LinkedHashMap<Name, Map<Integer, RailedSection>>();
-    for (var column : deck.ownedColumns()) {
-      var strip = column.strip();
-      if (strip.use() != Use.WALK) {
-        continue;
-      }
-      var part = parts.get(above(column));
-      if (part != null && part.role().equals(RoadForms.role(3))) {
-        occupied
-            .computeIfAbsent(strip.name(), ignored -> new LinkedHashMap<>())
-            .computeIfAbsent(
-                column.station(), ignored -> new RailedSection(strip.width(), new HashSet<>()))
-            .offsets()
-            .add(column.offset());
-      }
-    }
-
-    for (var strip : deck.strips()) {
-      var sections = occupied.get(strip.name());
-      if (sections == null) {
-        continue;
-      }
-      long clear = sections.values().stream().mapToLong(RailedSection::clear).min().orElseThrow();
-      summary
-          .append("\nWarning. Road ")
-          .append(deck.name().text())
-          .append(" requests ")
-          .append(RoadSummary.blocks(strip.width()))
-          .append(" on walk strip ")
-          .append(strip.name().text())
-          .append(". The railing leaves ")
-          .append(RoadSummary.blocks(clear))
-          .append(" clear.");
-    }
+  /// Use the placed bodies and the surveyed runs, including the open ends of each run.
+  static void warnAboutWidth(
+      StringBuilder summary, RoadDeck deck, Map<Position, Part> parts, BitSet railed) {
+    WalkWidth.report(summary, deck, parts, railed);
   }
 
   /// Check a proposed deck before a following road and its kit exist. Use the ordinary exposed
@@ -324,7 +284,7 @@ final class RoadRailings {
     return rails;
   }
 
-  private static Position above(Column column) {
+  static Position above(Column column) {
     return new Position(column.at().x(), column.top() + 1, column.at().z());
   }
 
