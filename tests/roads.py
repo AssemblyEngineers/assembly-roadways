@@ -9903,8 +9903,8 @@ road_type narrow {
         # bottom would divert the water into the opening, which no element writes.
         for y in range(59, 62):
             put(capture, (42, y, 39), "water", level="8")
-        for y in (60, 61):
-            put(capture, (41, y, 39), "air")
+        put(capture, (41, 60, 39), "air")
+        self.assertEqual(read(capture, (41, 61, 39))["block"], "minecraft:grass_block")
         self.save(capture)
         # Changing a saved footing is still a refusal. Start the wet case from
         # the original design, with no previously accepted supports.
