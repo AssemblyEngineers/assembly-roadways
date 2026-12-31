@@ -96,12 +96,9 @@ class CarriedStreet(Junctions):
         """Check each guard and every captured block, including the margins."""
         before = self.world()
         writes = expected_writes(before, plan)
-        if lamp_targets is not None:
-            self.assertEqual(writes, lamp_targets,
-                             {at: (before.at(at), writes.get(at), lamp_targets.get(at))
-                              for at in writes.keys() | lamp_targets.keys()
-                              if writes.get(at) != lamp_targets.get(at)})
         self.assertEqual(len(writes), count)
+        if lamp_targets is not None:
+            self.assertEqual(writes, lamp_targets)
         if original is None:
             self.writers.update(c["owner"]["element"] for c in planned_cells(plan) if c["kind"] == "write")
         if original is not None:
@@ -165,17 +162,21 @@ class CarriedStreet(Junctions):
         self.assertEqual(cells[125, 65, 40]["from"],
                          {"block": "minecraft:grass_block", "properties": {"snowy": "false"}})
 
+    def check_railings(self):
+        """The two walls beside the posts already have no connection to either post."""
+        built = self.world()
+        for z in (34, 46):
+            self.assertEqual(built.at((47, 67, z)), {
+                "block": "minecraft:stone_brick_wall",
+                "properties": {"east": "low", "west": "low", "north": "none", "south": "none",
+                               "up": "false", "waterlogged": "false"}})
+
     def lamp_targets(self, plan, original):
-        """Restore the lamp footprint and disconnect both bridge railings."""
+        """Restore only the lamp footprint, leaving both adjacent railings intact."""
         targets = {tuple(cell["at"]): original.at(tuple(cell["at"]))
                    for cell in planned_cells(plan)
                    if cell["kind"] == "write" and cell["owner"]["element"] == "lights"}
         self.assertEqual(len(targets), 48)
-        for z in (34, 46):
-            targets[47, 67, z] = {
-                "block": "minecraft:stone_brick_wall",
-                "properties": {"east": "low", "west": "low", "north": "none", "south": "none",
-                               "up": "false", "waterlogged": "false"}}
         return targets
 
     def stop(self, name, element, member, at, reason):
@@ -218,6 +219,7 @@ class CarriedStreet(Junctions):
         self.check_initial(plan, low)
         lamp_targets = self.lamp_targets(plan, original)
         self.replay(plan, 3869 + fill, 3869 + fill)
+        self.check_railings()
         self.settle(empty)
 
         main = self.site / "main.ae"
@@ -239,7 +241,8 @@ class CarriedStreet(Junctions):
         self.withdraw("lights")
         self.stale_plan("lights")
         plan = self.solve_plan(["lights"], set(self.names) - {"lights"} - set(empty), empty)
-        self.replay(plan, 50, 3821 + fill, lamp_targets=lamp_targets)
+        self.replay(plan, 48, 3821 + fill, lamp_targets=lamp_targets)
+        self.check_railings()
         self.settle([*empty, "lights"], self.names[1:])
 
         # Keep the fit through the removal of the last roads and their bridge.
