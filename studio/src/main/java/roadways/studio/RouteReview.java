@@ -18,7 +18,6 @@ import roadways.studio.RouteTrace.Station;
 final class RouteReview implements ProfileSource, Registration {
   private static final String GROUND = "cad-role-3";
   private static final String WATER = "cad-role-5";
-  private static final String POINT = "cad-snap";
 
   private record Side(Viewport.Overlay overlay, List<Line> lines, List<Marker> markers) {}
 
@@ -76,11 +75,12 @@ final class RouteReview implements ProfileSource, Registration {
       deck.add(new Point(deck.size(), station.at().y()));
     }
 
+    var labels = new RouteLabels(trace);
     var markers = new ArrayList<Marker>();
     for (int index : trace.held()) {
       var at = trace.walk().get(index).at();
       String name = (before ? "Saved point " : "Point ") + (markers.size() + 1);
-      strokes.add(new Viewport.Label(center(at), name, POINT, "ui-caption"));
+      labels.add(strokes, at, name);
       var cell = new Jobs.Cell(at.x(), at.y(), at.z());
       markers.add(
           new Marker(
@@ -95,7 +95,8 @@ final class RouteReview implements ProfileSource, Registration {
     var legend =
         List.of(
             new Viewport.LegendEntry(label + " line", color),
-            new Viewport.LegendEntry(before ? "Saved points" : "Required points", POINT));
+            new Viewport.LegendEntry(
+                before ? "Saved points" : "Required points", RouteLabels.POINT));
     var overlay =
         new Viewport.Overlay(strokes, legend, label + " · " + (deck.size() - 1) + " blocks");
     var lines = new ArrayList<Line>();

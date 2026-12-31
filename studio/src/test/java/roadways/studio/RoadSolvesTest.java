@@ -26,6 +26,7 @@ import org.assemblyengine.studio.api.Controls.Coordinate;
 import org.assemblyengine.studio.api.Jobs;
 import org.assemblyengine.studio.api.Registration;
 import org.assemblyengine.studio.api.Viewport;
+import org.assemblyengine.studio.api.Workspace;
 import org.assemblyengine.studio.api.Workspace.SolveState;
 import org.assemblyengine.studio.testkit.FakeStudioContext;
 import org.junit.jupiter.api.Test;
@@ -196,7 +197,7 @@ class RoadSolvesTest {
       job.update(new Jobs.Update("done", "", 1));
     });
     var preview = job.preview.call();
-    assertEquals(5, preview.proposed().primitives().size());
+    assertEquals(8, preview.proposed().primitives().size());
     assertEquals("", preview.summary());
     SwingUtilities.invokeAndWait(() -> {
       preview.shown().accept(Jobs.PreviewSide.PROPOSED);
@@ -248,7 +249,9 @@ class RoadSolvesTest {
     });
     var review = job.preview.call();
     assertEquals("Measured route figures", review.summary());
-    assertEquals(5, review.proposed().primitives().size());
+    assertEquals(8, review.proposed().primitives().size());
+    checkPointLabels(review.proposed(), "Point ");
+    checkPointLabels(review.before(), "Saved point ");
     var stroke = (Viewport.Line) review.proposed().primitives().getFirst();
     assertEquals(0.5, stroke.from().x());
     assertEquals(1.5, stroke.to().x());
@@ -294,6 +297,24 @@ class RoadSolvesTest {
     SwingUtilities.invokeAndWait(() -> {});
   }
 
+  /// Three adjacent held cells still have separate labels and each leader starts on its own cell.
+  private static void checkPointLabels(Viewport.Overlay overlay, String prefix) {
+    var parts = overlay.primitives();
+    for (int i = 0; i < 3; i++) {
+      var leader = (Viewport.Line) parts.get(2 + 2 * i);
+      var label = (Viewport.Label) parts.get(3 + 2 * i);
+      assertEquals(new Workspace.Point(i + 0.5, 65.5, 0.5), leader.from());
+      assertEquals(leader.to(), label.at());
+      assertEquals(prefix + (i + 1), label.text());
+      assertEquals(leader.from().y(), label.at().y());
+      assertTrue(Math.abs(label.at().z() - leader.from().z()) >= 5);
+      for (int j = 0; j < i; j++) {
+        var previous = (Viewport.Label) parts.get(3 + 2 * j);
+        assertTrue(Math.abs(label.at().z() - previous.at().z()) >= 7);
+      }
+    }
+  }
+
   @Test
   void leavesTheEarlierWalkEmptyWhenOnlyCornersWereSaved() throws Exception {
     var context = new FakeStudioContext("dark", Map.of());
@@ -326,7 +347,7 @@ class RoadSolvesTest {
     var preview = review.prepare(pending, "New figures");
     assertTrue(preview.summary().contains("The earlier plan has no measured walk"));
     assertTrue(preview.before().primitives().isEmpty());
-    assertEquals(5, preview.proposed().primitives().size());
+    assertEquals(8, preview.proposed().primitives().size());
     SwingUtilities.invokeAndWait(() -> {
       preview.shown().accept(Jobs.PreviewSide.BEFORE);
       assertTrue(review.lines().isEmpty());

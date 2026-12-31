@@ -31,19 +31,18 @@ record AcceptedPlan(@Nullable SolveTarget target, Viewport.@Nullable Overlay dra
     if (trace == null) return notice(label + " · Legacy plan without a measured walk");
     var parts = new ArrayList<Viewport.Primitive>();
     RouteReview.drawWalk(trace, COLOR, parts);
+    var labels = new RouteLabels(trace);
     int number = 0;
     for (int index : trace.held()) {
       var at = trace.walk().get(index).at();
       number++;
-      parts.add(
-          new Viewport.Label(
-              RouteReview.center(at), "Saved point " + number, "cad-snap", "ui-caption"));
+      labels.add(parts, at, "Saved point " + number);
     }
     return new Viewport.Overlay(
         parts,
         List.of(
             new Viewport.LegendEntry(label, COLOR),
-            new Viewport.LegendEntry("Saved points", "cad-snap")),
+            new Viewport.LegendEntry("Saved points", RouteLabels.POINT)),
         label + " · " + (trace.walk().size() - 1) + " blocks");
   }
 

@@ -1396,7 +1396,7 @@ class RoadwaysStudioTest {
       assertTrue(routeLines().contains("Saved line"));
       var drawing = context.readOverlay("saved-plan");
       assertEquals("Saved route · 2 blocks", drawing.caption());
-      assertEquals(5, drawing.primitives().size());
+      assertEquals(8, drawing.primitives().size());
     });
     selectRoute(source.replace("[1, 65, 0], ", ""), Workspace.SolveState.CURRENT, file);
     onUi(() -> {
