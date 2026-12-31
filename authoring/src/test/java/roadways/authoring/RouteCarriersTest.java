@@ -1,0 +1,132 @@
+package roadways.authoring;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.ByteBuffer;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.assemblyengine.authoring.api.Builder;
+import org.assemblyengine.authoring.api.DesignLink;
+import org.assemblyengine.authoring.api.DesignRow;
+import org.assemblyengine.authoring.api.DesignValue;
+import org.assemblyengine.authoring.api.Problem;
+import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.space.BlockState;
+import org.assemblyengine.extension.api.space.Position;
+import org.junit.jupiter.api.Test;
+
+/// Isolate the ownership answers that a successful real receipt normally supplies together.
+class RouteCarriersTest {
+  private final RouteFixture site = new RouteFixture();
+  private final GroundCatalog catalog = new GroundCatalog();
+  private final Name bridge = new Name("span");
+  private final Position deck = new Position(12, 65, 0);
+  private final Position body = new Position(12, 64, 0);
+  private final BlockState prior = new BlockState("minecraft:water", Map.of("level", "0"));
+  private final Builder owner = new Builder(bridge, true);
+  private Map<Position, BlockState> first = Map.of(body, prior);
+
+  @Test
+  void aReceiptMustConfirmTheExactSavedState() {
+    var carriers = carriers();
+    assertTrue(carriers.restores(body, prior, owner));
+    first = Map.of();
+    assertFalse(carriers.restores(body, prior, owner));
+    first = Map.of(body, new BlockState("minecraft:water", Map.of("level", "1")));
+    assertFalse(carriers.restores(body, prior, owner));
+  }
+
+  @Test
+  void aDifferentOwnerOrAnUnreservedColumnCannotBorrowTheOriginal() {
+    var carriers = carriers();
+    assertFalse(carriers.restores(body, prior, new Builder(new Name("other"), true)));
+    assertFalse(carriers.restores(body, prior, new Builder(bridge, false)));
+    first = Map.of(deck, prior);
+    assertFalse(carriers.restores(deck, prior, owner));
+    var outside = new Position(4, 64, 0);
+    first = Map.of(outside, prior);
+    assertFalse(carriers.restores(outside, prior, owner));
+    first = Map.of(body, prior);
+    var fresh = carriers();
+    catalog.entries.remove(deck);
+    assertFalse(fresh.restores(body, prior, owner));
+  }
+
+  @Test
+  void aChangedRoadOrTypeCannotReserveItsOldDeck() {
+    for (boolean type : List.of(false, true)) {
+      var carriers = carriers();
+      var member = catalog.members.get("street");
+      (type ? member.type() : member.road())[0] = 1;
+      assertFalse(carriers.restores(body, prior, owner));
+    }
+  }
+
+  /// Use a real deck and the infrastructure range reader. The road extends beyond its bridge.
+  private RouteCarriers carriers() {
+    site.members.put("solved", ByteBuffer.allocate(0));
+    site.type = withDigest(site.type);
+    var line = List.of(new Position(0, 65, 0), new Position(24, 65, 0));
+    var road =
+        withDigest(
+            RoadMembers.road(
+                Map.of("line", line, "radius", List.of(), "width", 13L, "type", site.type.name())));
+    var problem =
+        CapturedView.forward(
+            Problem.class,
+            site.problem(),
+            (method, args) ->
+                switch (method) {
+                  case "incoming" -> incoming((DesignLink) args[0], road);
+                  case "peer" -> Optional.of(road);
+                  case "firstBlocks" -> first;
+                  default -> null;
+                });
+    var request = new RouteRequest(problem, site);
+    var member =
+        new GroundCatalog.Member(
+            new byte[32],
+            road.digest().array(),
+            site.type.digest().array(),
+            false,
+            List.of(deck),
+            List.of());
+    catalog.members.put(road.name().text(), member);
+    var paving = new BlockState("minecraft:gray_concrete", Map.of());
+    var entry = new GroundCatalog.Entry(road.name(), road.name(), paving, 0);
+    catalog.entries.put(deck, entry);
+    catalog.entries.put(new Position(4, 65, 0), entry);
+    return new RouteCarriers(request, problem, catalog);
+  }
+
+  private static Element withDigest(Element element) {
+    return CapturedView.forward(
+        Element.class,
+        element,
+        (method, args) -> method.equals("digest") ? ByteBuffer.allocate(32) : null);
+  }
+
+  private List<DesignRow> incoming(DesignLink link, Element road) {
+    boolean follows = link.kind().text().equals("road");
+    assertEquals(follows ? new Name("ridge") : road.name(), link.subject().name());
+    Map<Name, DesignValue> written =
+        follows
+            ? Map.of()
+            : Map.of(
+                new Name("from"), new DesignValue.IntegerValue(8),
+                new Name("to"), new DesignValue.IntegerValue(16));
+    return List.of(
+        new DesignRow(
+            link.component(),
+            link.kind(),
+            follows ? road.name() : bridge,
+            link.reference(),
+            List.of(link.subject().name()),
+            false,
+            written));
+  }
+}

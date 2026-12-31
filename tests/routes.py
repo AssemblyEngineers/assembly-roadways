@@ -1,15 +1,18 @@
 """Exercise route review and planning in an offline site with the pinned Engine."""
 
+import json
 from pathlib import Path
 import shutil
 import sys
 import tempfile
 import unittest
 
-from ae import ROAD_MEMBERS, ROAD_STORE, accept, run, solved_payload
+from ae import ROAD_MEMBERS, ROAD_STORE, Review, accept, run, solved_payload
 from capture import planned_cells, save_capture
+from fixture import build_snapshot
+from gate_engine import accept_review
 from proof import terrain
-from roads import columns, handover, put
+from roads import columns, ground_writes, handover, put
 
 
 class Routes(unittest.TestCase):
@@ -223,6 +226,91 @@ class Routes(unittest.TestCase):
             for chunk in self.capture["chunks"]
         ]
         self.save()
+
+    def test_built_bridge_keeps_the_route_and_requires_live_owned_blocks(self):
+        self.narrow_site()
+        line = "[[16, 72, 96], [48, 72, 96]]"
+        self.solve("choice = favor_shorter", line=line, road_type="std_lane", width=7)
+        self.design.write_text(self.design.read_text() +
+                               f"road lane {{ follows = valley line = {line} width = 7 "
+                               "type = std_lane bridge_type = std_piers }\n")
+        self.settle_route()
+        first = solved_payload(self.site, "valley", "solved")
+        path = self.route_plan()
+        cells = planned_cells(path)
+        body = next(c for c in cells if c["owner"]["element"] == "lane_bridge_0" and c["at"] == [16, 71, 96])
+        wall = next(c for c in cells if c["to"]["block"] == "minecraft:stone_brick_wall")
+        at = tuple(body["at"])
+        self.assertEqual(body["from"]["block"], "minecraft:air")
+        self.assertEqual(self.saved_ground(at), body["from"])
+        built = self.build_route(path)
+        self.settle_route()
+        self.assertEqual(first, solved_payload(self.site, "valley", "solved"))
+        self.assertEqual(self.saved_ground(at), body["from"])
+        self.assertFalse([c for c in planned_cells(self.route_plan()) if c["kind"] != "confirm"])
+
+        # A bridge's stone can also be natural. Its old abutment still needs the written stretch.
+        (self.site / "settings.ae").write_text(
+            'settings earthworks { extra_natural = [{ block = "minecraft:stone_bricks" }] }\n')
+        design = self.design.read_text()
+        self.assertIn("from = 0", design)
+        self.design.write_text(design.replace("from = 0", "from = 1"))
+        self.assert_route_stop(at)
+        crossing = design.replace("carries = lane", "carries = upper crosses = [lane]")
+        self.design.write_text(crossing + "road upper { line = [[32, 84, 92], [32, 84, 100]] "
+                               "type = std_lane width = 7 }\n")
+        self.assert_route_stop(at)
+        self.design.write_text(design)
+        for cell, block, properties in (
+                ((32, 75, 96), "stone_bricks", {}),
+                (at, "bricks", {}),
+                (tuple(wall["at"]), "stone_brick_wall", {**wall["to"]["properties"], "waterlogged": "true"})):
+            with self.subTest(at=cell):
+                self.capture = json.loads(json.dumps(built))
+                put(self.capture, cell, block, **properties)
+                self.save()
+                self.assert_route_stop(cell)
+                self.assertEqual(first, solved_payload(self.site, "valley", "solved"))
+
+    def settle_route(self):
+        """Accept each complete review, including the road's bridge proposals."""
+        for _ in range(5):
+            events = run(self.ae, self.site, "solve", "--stale", *self.inputs)
+            last = events[-1]
+            self.assertEqual(last["event"], "finished", last)
+            names = [e["element"] for e in events if e["event"] == "job"]
+            if not names and not last.get("pending"):
+                return
+            if names:
+                accept_review(self.site, Review(self.ae, self.site, self.inputs, names, last["review"]))
+        self.fail("Route and carriers did not settle")
+
+    def route_plan(self):
+        event = run(self.ae, self.site, "plan", *self.inputs)[-1]
+        self.assertEqual(event["event"], "finished", event)
+        path = self.site / event["path"]
+        self.assertFalse(json.loads((path / "manifest.json").read_bytes())["blocking"], event)
+        return path
+
+    def build_route(self, path):
+        snapshot, receipt = build_snapshot(self.runtime, self.site, self.inputs[-1], path)
+        check = run(self.ae, self.site, "check", receipt, "--snapshot", snapshot)[-1]
+        self.assertEqual(check["verdict"], "landed")
+        self.inputs = (*self.inputs[:-1], snapshot)
+        return json.loads((self.site / ".ae/snapshots" / (snapshot + ".json")).read_bytes())
+
+    def saved_ground(self, at):
+        ground = self.site / "data/stores/roadways/ground.aeground"
+        originals = {at: None}
+        ground_writes(ground.read_bytes(), originals)
+        return originals[at]
+
+    def assert_route_stop(self, at):
+        event = run(self.ae, self.site, "solve", "valley", "--component", "roadways",
+                    "--solver", "route", *self.inputs, expect=1)[-1]
+        result = event["result"]
+        self.assertIsNone(result["edit"])
+        self.assertIn("Cannot verify the original ground at " + str(at), result["report"]["summary"])
 
     def continuation(self, taper=8, other_type=False, clipped=False):
         (self.site / "types.ae").write_text(

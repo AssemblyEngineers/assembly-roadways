@@ -11,8 +11,15 @@ import java.nio.file.Path;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import org.assemblyengine.authoring.api.Builder;
+import org.assemblyengine.authoring.api.DesignLink;
+import org.assemblyengine.authoring.api.DesignRow;
+import org.assemblyengine.authoring.api.DesignValue;
+import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.StopSubject;
+import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
@@ -21,7 +28,9 @@ import org.junit.jupiter.api.Test;
 
 /// Open the real ground records without opening a writable history or asking for peers.
 class RouteTerrainTest {
+  private static final BlockState AIR = new BlockState("minecraft:air", Map.of());
   private final RouteFixture site = new RouteFixture();
+  private Box workArea;
 
   @Test
   void buriedWaterAndWaterloggingBothBlockTheFittedDeck() {
@@ -66,17 +75,11 @@ class RouteTerrainTest {
 
   @Test
   void aBuiltDeckAndLaterFillUseTheOriginalColumn() throws Exception {
-    site.bounds = new Box(new Position(0, -1, -1), new Position(1, 1, 1));
-    site.members.put("through", List.of(new Position(0, 0, 0), new Position(1, 0, 0)));
-    site.members.put("width", 3L);
-    site.height = (x, z) -> 0;
-    site.stores.put("ground.aer", fixture("ground.aer"));
-    site.stores.put("ground.aeground", fixture("ground.aeground"));
+    var problem = following(recorded(), Map.of());
     var fill = new Position(0, 1, 0);
     site.changed.put(fill, new BlockState("minecraft:dirt", Map.of()));
     site.builders.put(fill, new Builder(new Name("grade"), true));
 
-    var problem = site.problem();
     var request = new RouteRequest(problem, site);
     var terrain = new RouteTerrain(request, problem);
 
@@ -92,13 +95,209 @@ class RouteTerrainTest {
   }
 
   @Test
-  void aLaterSnowAndGrassPairCannotReplaceTheOriginalGround() throws Exception {
-    site.bounds = new Box(new Position(0, -1, -1), new Position(1, 1, 1));
+  void aNaturalPierNeedsAReceiptEvenOnTheFollowingRoad() throws Exception {
+    var problem = recorded();
+    var pier = new Position(0, -1, 0);
+    site.changed.put(pier, new BlockState("minecraft:stone", Map.of()));
+    site.builders.put(pier, new Builder(new Name("span"), true));
+    var prior = new BlockState("minecraft:dirt", Map.of());
+
+    var built = terrain(following(problem, Map.of(pier, prior)));
+    var column =
+        RoadDeck.proposed(
+                new Name("lane"),
+                3,
+                site.type,
+                List.of(new Position(0, 0, 0), new Position(1, 0, 0)),
+                List.of())
+            .columns()
+            .stream()
+            .filter(c -> c.at().equals(new Position(0, 0, 0)))
+            .findFirst()
+            .orElseThrow();
+    assertEquals("", built.checkDeck(column, 1, -1, 0, 1));
+    for (var receipt :
+        List.of(
+            Map.<Position, BlockState>of(),
+            Map.of(pier, new BlockState("minecraft:air", Map.of())))) {
+      var terrain = terrain(following(problem, receipt));
+      var stopped =
+          assertThrows(RouteRequest.Failure.class, () -> terrain.checkDeck(column, 1, -1, 0, 1));
+      assertTrue(stopped.getMessage().contains("(0, -1, 0)"));
+    }
+  }
+
+  @Test
+  void aFitMustIncludeTheChangedCellInItsWrittenArea() throws Exception {
+    var problem = following(recorded(), Map.of());
+    var at = new Position(0, 1, 0);
+    site.changed.put(at, new BlockState("minecraft:dirt", Map.of()));
+    site.builders.put(at, new Builder(new Name("grade"), true));
+    workArea = new Box(new Position(0, -1, -1), new Position(1, 0, 1));
+    var terrain = terrain(problem);
+    var stopped = assertThrows(RouteRequest.Failure.class, () -> terrain.column(0, 0));
+    assertTrue(stopped.getMessage().contains("(0, 1, 0)"));
+  }
+
+  private RouteTerrain terrain(Problem problem) throws Exception {
+    return new RouteTerrain(new RouteRequest(problem, site), problem);
+  }
+
+  /// The accepted lane has a bridge over both stations and an earthwork fitting the lane.
+  private Problem following(Problem problem, Map<Position, BlockState> first) {
+    var lane = new Name("lane");
+    var type = new Name("custom");
+    var road =
+        RoadMembers.element(
+            "lane",
+            Map.of(
+                "line",
+                site.members.get("through"),
+                "radius",
+                List.of(),
+                "width",
+                3L,
+                "type",
+                type));
+    var catalog =
+        GroundCatalog.read(site.stores.get("ground.aer"), site.stores.get("ground.aeground"));
+    var member = catalog.members.get(lane.text());
+    var peer =
+        CapturedView.forward(
+            Element.class,
+            road,
+            (method, args) -> method.equals("digest") ? ByteBuffer.wrap(member.road()) : null);
+    var named =
+        CapturedView.forward(
+            Element.class,
+            site.type,
+            (method, args) -> method.equals("digest") ? ByteBuffer.wrap(member.type()) : null);
+    return CapturedView.forward(
+        Problem.class,
+        problem,
+        (method, args) ->
+            switch (method) {
+              case "named" -> named;
+              case "peer" -> Optional.of(peer);
+              case "incoming" -> incoming((DesignLink) args[0]);
+              case "firstBlocks" -> first;
+              default -> null;
+            });
+  }
+
+  private List<DesignRow> incoming(DesignLink link) {
+    var name =
+        new Name(
+            switch (link.kind().text()) {
+              case "road" -> "lane";
+              case "bridge" -> "span";
+              case "earthwork" -> "grade";
+              default -> throw new AssertionError(link.kind());
+            });
+    Map<Name, DesignValue> written =
+        link.kind().text().equals("earthwork")
+            ? Map.of(
+                new Name("areas"),
+                new DesignValue.Records(
+                    List.of(Map.of(new Name("box"), new DesignValue.BoxValue(workArea)))))
+            : Map.of();
+    return List.of(
+        new DesignRow(
+            link.component(),
+            link.kind(),
+            name,
+            link.reference(),
+            List.of(link.subject().name()),
+            false,
+            written));
+  }
+
+  @Test
+  void aSettledWallReadsOnlyItsCellEvenWithAPendingReturnOutsideTheCapture() throws Exception {
+    var problem = recorded();
+    var wall = new Position(2, 0, 0);
+    var pending = new Position(3, 0, 0);
+    var target = new BlockState("minecraft:stone_brick_wall", Map.of("north", "none"));
+    var road = new Name("west");
+    var bytes = site.stores.get("ground.aeground");
+    var catalog = GroundCatalog.read(site.stores.get("ground.aer"), bytes);
+    var ground = GroundFile.read(bytes, catalog.anchor);
+    var extra = wallAndReturn(catalog.anchor, wall, pending, target);
+    var merged = ground.merge(Set.of(wall, pending), extra).encode(catalog.anchor);
+    catalog.members.put(
+        road.text(),
+        new GroundCatalog.Member(
+            new byte[32], new byte[32], new byte[32], false, List.of(wall), null));
+    catalog.entries.put(wall, new GroundCatalog.Entry(road, road, target, 0));
+    var other = new Name("east");
+    catalog.members.put(
+        other.text(),
+        new GroundCatalog.Member(
+            new byte[32], new byte[32], new byte[32], true, List.of(), List.of()));
+    catalog.entries.put(pending, new GroundCatalog.Entry(other, null, AIR, 1));
+    site.stores.put("ground.aeground", merged);
+    site.stores.put("ground.aer", catalog.encode(merged));
+    site.height = (x, z) -> -1;
+    site.changed.put(wall, new BlockState(target.block(), Map.of("north", "low")));
+    site.builders.put(wall, new Builder(road, true));
+    site.missing = pending;
+
+    var request = new RouteRequest(problem, site);
+    var terrain = new RouteTerrain(request, problem, 3);
+    assertEquals(-1, terrain.column(2, 0).ground());
+    assertEquals(3, site.reads);
+
+    site.missing = wall;
+    var missing = new RouteTerrain(request, problem);
+    var stopped = assertThrows(RouteRequest.Failure.class, () -> missing.column(2, 0));
+    assertTrue(stopped.getMessage().contains("snapshot misses (2, 0, 0)"));
+    assertEquals(new Box(new Position(2, -1, 0), new Position(2, 1, 0)), stopped.stop.box());
+  }
+
+  /// Add a second road's exact wall write and an unrelated pending return to the accepted fixture.
+  private static GroundFile wallAndReturn(
+      ByteBuffer anchor, Position wall, Position pending, BlockState target) {
+    var out = new GroundWire.Writer(0x41454753, 5);
+    out.bytes(RoadFiles.digest(anchor));
+    out.word(-1);
+    out.word(1);
+    out.word(0);
+    out.word(4);
+    out.state(new BlockState("minecraft:stone", Map.of()));
+    out.state(AIR);
+    out.state(target);
+    out.state(new BlockState("minecraft:bricks", Map.of()));
+    out.word(2);
+    for (var at : List.of(wall, pending)) {
+      out.column(at);
+      out.word(2);
+      out.word(1);
+      out.word(0);
+      out.word(2);
+      out.word(1);
+      out.word(1);
+      out.word(0);
+      out.word(at.equals(wall) ? 2 : 1);
+      out.word(at.equals(wall) ? 1 : 3);
+    }
+    return GroundFile.read(out.finish(), anchor);
+  }
+
+  private Problem recorded() throws Exception {
+    site.bounds = new Box(new Position(0, -1, -1), new Position(3, 1, 1));
+    workArea = site.bounds;
     site.members.put("through", List.of(new Position(0, 0, 0), new Position(1, 0, 0)));
     site.members.put("width", 3L);
+    site.members.put("solved", ByteBuffer.allocate(0));
     site.height = (x, z) -> 0;
     site.stores.put("ground.aer", fixture("ground.aer"));
     site.stores.put("ground.aeground", fixture("ground.aeground"));
+    return site.problem();
+  }
+
+  @Test
+  void aLaterSnowAndGrassPairCannotReplaceTheOriginalGround() throws Exception {
+    var problem = following(recorded(), Map.of());
     site.changed.put(new Position(0, -1, 0), new BlockState("minecraft:dirt", Map.of()));
     var grass = new Position(0, 0, 0);
     var snow = new Position(0, 1, 0);
@@ -107,7 +306,6 @@ class RouteTerrainTest {
     site.builders.put(grass, new Builder(new Name("grade"), true));
     site.builders.put(snow, new Builder(new Name("grade"), true));
 
-    var problem = site.problem();
     var request = new RouteRequest(problem, site);
     var terrain = new RouteTerrain(request, problem);
     var deck =

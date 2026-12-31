@@ -187,6 +187,18 @@ final class GroundFile {
   /// Filter individual writes, retaining the entire original column wherever a write survives.
   GroundFile subset(Set<Position> selection, boolean include) {
     var result = new GroundFile(minY, maxY);
+    if (include && selection.size() == 1) {
+      var at = selection.iterator().next();
+      var key = column(at);
+      var source = columns.get(key);
+      var write = write(at);
+      if (source != null && write != null) {
+        var writes = new TreeMap<Integer, Write>();
+        writes.put(Math.toIntExact(at.y()), write);
+        result.columns.put(key, new Column(source.runs, writes));
+      }
+      return result;
+    }
     columns.forEach((at, column) -> {
       var writes = new TreeMap<Integer, Write>();
       column.writes.forEach((y, write) -> {

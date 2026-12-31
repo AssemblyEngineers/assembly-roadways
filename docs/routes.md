@@ -35,8 +35,9 @@ Name a road at an end to join it or pass over or under it. The point must
 share a deck column in plan with that road. Check the actual heights and
 clearance across the overlap under the [meeting rules](types.md#where-roads-meet).
 Keep the written point exact. Reject a missing, removed, unsolved or mismatched
-road, including a road following this route. A route reads only the roads it
-names. Ordinary road solves check other meetings when the road follows the plan.
+road, including a road following this route. Only named roads contribute
+solved inputs. Ordinary road solves check other meetings when the road
+follows the plan.
 
 At a shared written end with the same height and opposite terminal legs,
 apply the [ordinary taper rules](types.md#where-roads-meet) if the proposed
@@ -142,10 +143,26 @@ above it and each observed non-air state above the bearing. Check every cell in 
 ownership, including air and stone under the bearing. Batch these queries
 and check at most 524,288 distinct positions. A downstream owner without
 a matching original stops the search. On untouched columns
-use the capture. Stop on missing or
-contradictory evidence for changed ground. The pinned Engine has no
-`firstBlocks` query. An owner name alone cannot recover the ground beneath
-an earthwork or a structure outside the recorded columns.
+use the capture. Stop on missing or contradictory evidence for changed ground.
+
+A built bridge can stand below the saved deck, including at a standing
+abutment. Use the original run there only when the Engine identifies the
+live builder and its `firstBlocks` answer matches the saved state with all
+properties. Check that the bridge carries a road following this route, that
+the road and type match the accepted record, and that the bridge's written
+stretch includes the road's winning deck column. The bridge cannot explain
+an unrelated placement, a missing original or a block the builder no longer
+owns. For a railing that has connected after placement, require the saved
+writer's live block and verify the captured predecessor through Earthworks.
+
+A downstream earthwork can explain a fill or a cut only if it lists the
+following road in `fits` and the changed cell lies inside a written area.
+A bridge that only crosses the road cannot use this rule, even if the site
+lists its material as natural ground.
+
+When fitting the approaches, list the road and each bridge whose supports
+reach the areas in `fits`. A held bridge block can take the place of a guarded
+fill. The repeat plan reports AE5008 for those skipped fills.
 
 If a required cell is missing, stop the whole search and give the inclusive
 box to fetch, at least the missing column over the needed height range.
@@ -267,11 +284,12 @@ where it applied. Distinguish a failed fit from a blocked search.
 
 ## Saving and review
 
-Declare digest reads through `type`, `start_road` and `end_road`. Use only
-directly named inputs. Check the named roads' saved decks against their
-members, type digests, settings and companion files. A route never asks
-for road peers or for roads naming it through `follows`. The Engine would
-then refuse a proposal for a new follower.
+Declare digest reads through `type`, `start_road` and `end_road`. Check the
+named roads' saved decks against their members, type digests, settings and
+companion files. On a repeat solve, a changed cell can require an incoming
+`follows` query, the follower's design and its incoming bridge or earthwork
+references. These checks use written designs without waiting for downstream
+solutions.
 
 Write [AERP 1](formats.md#road-plans-aerp-1) with the route's design digest,
 settings, type and distinct named road inputs in name order. Save only

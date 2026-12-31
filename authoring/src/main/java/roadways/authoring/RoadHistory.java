@@ -1497,10 +1497,20 @@ final class RoadHistory {
   /// Supply the anchor only to Earthworks. Forward all other methods to the actual solve, including
   /// default methods whose implementation can be specific to the Engine worker.
   private GroundHistory history(ByteBuffer anchor, Optional<ByteBuffer> bytes) {
+    return boundHistory(problem, primary, anchor, bytes, replaceable);
+  }
+
+  /// Read a verified store through Earthworks without opening a writable road history.
+  static GroundHistory boundHistory(
+      Problem problem,
+      Name primary,
+      ByteBuffer anchor,
+      Optional<ByteBuffer> bytes,
+      Collection<String> replaceable) {
     var element =
         CapturedView.forward(
             Element.class,
-            road,
+            problem.element(),
             (method, args) -> {
               if (args != null && primary.equals(args[0])) {
                 if (method.equals("has")) {

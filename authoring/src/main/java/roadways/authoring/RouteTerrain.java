@@ -1,24 +1,34 @@
 package roadways.authoring;
 
 import earthworks.authoring.NaturalGround;
+import earthworks.authoring.Refusal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import org.assemblyengine.authoring.api.Builder;
+import org.assemblyengine.authoring.api.DesignLink;
+import org.assemblyengine.authoring.api.DesignValue;
 import org.assemblyengine.authoring.api.Problem;
+import org.assemblyengine.authoring.api.SnapshotWorld;
 import org.assemblyengine.authoring.api.Stop;
 import org.assemblyengine.authoring.api.StoreName;
+import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
 
-/// Read only the accepted shared ground records. Opening a road's writable history would also read
-/// the road peers and prepare a handover, neither of which belongs to a route.
+/// Survey the accepted shared ground records. Only a live downstream change needs a carrier check.
+/// The route never selects cells for handover or opens a writable road history.
 final class RouteTerrain implements RouteSurface {
+  private static final Name AREAS = new Name("areas");
+  private static final Name BOX = new Name("box");
   private static final int MAX_COLUMNS = 524288;
   private static final int MAX_READS = 16777216;
   private static final int MAX_OWNERSHIP = 524288;
@@ -29,6 +39,8 @@ final class RouteTerrain implements RouteSurface {
   private final Map<Long, Column> columns = new HashMap<>();
   private final @Nullable GroundCatalog catalog;
   private final @Nullable GroundFile ground;
+  private final @Nullable RouteCarriers carriers;
+  private @Nullable Map<Name, List<Box>> fits;
   private final int floor;
   private final int ceiling;
   private final int readLimit;
@@ -55,11 +67,13 @@ final class RouteTerrain implements RouteSurface {
     if (index.isEmpty()) {
       catalog = null;
       ground = null;
+      carriers = null;
       return;
     }
     catalog = GroundCatalog.read(index.get(), history.orElseThrow());
     ground = GroundFile.read(history.orElseThrow(), catalog.anchor);
     catalog.verify(ground);
+    carriers = new RouteCarriers(request, problem, catalog);
     if (!ground.covers(floor, ceiling)) {
       throw new IllegalArgumentException(
           "The saved ground has different height bounds. Restore the matching capture and ground files.");
@@ -171,10 +185,98 @@ final class RouteTerrain implements RouteSurface {
     var builder = problem.builders(List.of(at)).get(at);
     if (builder != null
         && builder.followsTarget()
-        && (RoadCheck.air(captured) || natural.kindOf(captured) != NaturalGround.Kind.NONE)) {
+        && restores(at, prior, captured, write, builder)) {
       return prior;
     }
     throw missingOriginal(at, "the captured block differs from the saved ground");
+  }
+
+  /// A downstream fit can change natural ground. A carrier needs a separate reservation and
+  /// original, and cannot replace an outstanding road write.
+  private boolean restores(
+      Position at,
+      BlockState prior,
+      BlockState captured,
+      GroundFile.@Nullable Write write,
+      Builder builder) {
+    if (write != null && settled(at, captured, write, builder)) {
+      return true;
+    }
+    if (write == null && Objects.requireNonNull(carriers).restores(at, prior, builder)) {
+      return true;
+    }
+    return (RoadCheck.air(captured) || natural.kindOf(captured) != NaturalGround.Kind.NONE)
+        && fitted(at, builder.element());
+  }
+
+  /// A downstream reference can also be a crossing or a fixture. Only an earthwork fitting the
+  /// recorded road can explain new ground or a cut within its written work areas.
+  private boolean fitted(Position at, Name builder) {
+    if (fits == null) {
+      fits = new HashMap<>();
+      for (var road : Objects.requireNonNull(carriers).followers()) {
+        var link =
+            new DesignLink(
+                road, "earthworks", new Name("earthwork"), new Name("fits"), List.of(AREAS));
+        for (var row : problem.incoming(link)) {
+          if (row.written().get(AREAS) instanceof DesignValue.Records areas) {
+            var boxes = fits.computeIfAbsent(row.name(), _ -> new ArrayList<>());
+            for (var area : areas.values()) {
+              if (area.get(BOX) instanceof DesignValue.BoxValue box) {
+                boxes.add(box.value());
+              }
+            }
+          }
+        }
+      }
+    }
+    return fits.getOrDefault(builder, List.of()).stream()
+        .anyMatch(box -> JunctionOutline.inside(box, at));
+  }
+
+  /// A placed railing can acquire connections. Only the accepted writer's live block can use
+  /// Earthworks' predecessor check for this exact capture, as in a road handover.
+  private boolean settled(
+      Position at, BlockState captured, GroundFile.Write write, Builder builder) {
+    var records = Objects.requireNonNull(catalog);
+    var entry = records.entries.get(at);
+    if (entry == null
+        || !builder.element().equals(entry.writer())
+        || !captured.block().equals(write.target().block())) {
+      return false;
+    }
+    try {
+      var selected = Objects.requireNonNull(ground).subset(Set.of(at), true).encode(records.anchor);
+      var predecessors =
+          RoadHistory.boundHistory(
+              observed(at, captured),
+              RouteRequest.SOLVED,
+              records.anchor,
+              Optional.of(selected),
+              List.of());
+      predecessors.verifyPredecessor(at);
+      return true;
+    } catch (Refusal refused) {
+      throw missingOriginal(at, "the captured block differs from the saved ground");
+    }
+  }
+
+  /// Earthworks needs the exact captured predecessor. Reuse the tracked state already read for this
+  /// cell, and count any additional observations against the same search budget.
+  private Problem observed(Position at, BlockState state) {
+    var world =
+        CapturedView.forward(
+            SnapshotWorld.class,
+            problem.world(),
+            (method, args) -> {
+              if (!method.equals("blockState") || args == null) {
+                return null;
+              }
+              var cell = new Position((int) args[0], (int) args[1], (int) args[2]);
+              return cell.equals(at) ? state : captured(cell);
+            });
+    return CapturedView.forward(
+        Problem.class, problem, (method, args) -> method.equals("world") ? world : null);
   }
 
   /// Check the same interval used to fit the deck. A standing pin must be dry, and a bridge cannot
