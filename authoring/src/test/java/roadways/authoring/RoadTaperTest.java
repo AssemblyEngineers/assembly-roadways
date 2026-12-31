@@ -195,9 +195,11 @@ final class RoadTaperTest {
       RoadRailings.warnAboutWidth(summary, joined, rails, railed);
       if (narrow == mixed) {
         assertTrue(
-            summary.toString().contains(
-                "walk strip walk. The railing leaves 0 blocks clear."
-                    + " The walk is blocked at (37, 65, 42)."));
+            summary
+                .toString()
+                .contains(
+                    "walk strip walk. The railing leaves 0 blocks clear."
+                        + " The walk is blocked at (37, 65, 42)."));
       } else {
         assertTrue(summary.isEmpty(), summary.toString());
       }
