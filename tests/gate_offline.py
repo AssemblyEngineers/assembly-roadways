@@ -19,17 +19,6 @@ from runtime import ROOT
 CASES_TO_RUN = ("signals", "roundabout", "crosswalk", "roads", "handover", "handover-cut")
 
 
-def registry():
-    """Include the access blocks referenced by the default kit even on standing roads."""
-    blocks = terrain.registry()
-    for name, key, values in (("ladder", "facing", ["north", "south", "east", "west"]),
-                              ("spruce_trapdoor", "half", ["bottom", "top"])):
-        blocks["blocks"]["minecraft:" + name] = {
-            "mod": "minecraft", "traits": {"block_entity": False},
-            "states": {"default": {key: values[0]}, "properties": {key: values}}}
-    return blocks
-
-
 def level_ground(box):
     """Use the exact gate extent, including the wider strip of level examples."""
     width, depth = box["count_x"], box["count_z"]
@@ -53,7 +42,7 @@ class OfflineSession(Session):
 
     def exercise(self):
         box = self.case.box
-        registry_id, self.current = save_capture(self.site, registry(), level_ground(box))
+        registry_id, self.current = save_capture(self.site, terrain.registry(), level_ground(box))
         self.result.update(registry=registry_id, start=self.current)
         before = self.snapshot(self.current)
         world = json.loads(self.case.world.read_bytes())
