@@ -5034,22 +5034,79 @@ section deck_5 {
                      if target[0] == "minecraft:stone_brick_wall"}
             self.assertEqual(rails, {(x, 73, z) for x in range(12, 49)})
 
+    def test_hanging_crossing_offers_the_lane_bridge_before_either_road_is_solved(self):
+        self.road([[12, 72, 40], [64, 72, 40]], extra="bridge_type = std_piers")
+        self.road([[40, 72, 12], [40, 72, 64]], 13, "std_street", name="east")
+        offer = self.bridge_offer()
+        self.assertIn("Proposes bridge lane_bridge_0 at stations 0 to 52", offer["report"]["summary"])
+        self.accept_bridge(offer)
+        self.solve("east")
+        self.stale(["lane_bridge_0"])
+        self.check_unclaimed("stations 0 to 52", 53 * 13 - 38, "east")
+
+    def test_hanging_tee_waits_for_the_through_street(self):
+        self.road([[12, 72, 40], [40, 72, 40]], extra="bridge_type = std_piers")
+        self.road([[40, 72, 12], [40, 72, 64]], 13, "std_street", name="east")
+        summary = self.solve()
+        self.assertIn("Write the adjoining bridge on east first", summary)
+        self.assertNotIn("Proposes bridge", summary)
+
     def test_hanging_crossing_skips_lost_columns_and_opens_both_rims(self):
-        self.road([[12, 72, 40], [64, 72, 40]])
+        line = [[12, 72, 40], [64, 72, 40]]
+        self.road(line)
         self.road([[40, 72, 12], [40, 72, 64]], 13, "std_street", name="east")
         self.stale(["east", "lane"])
+
+        # The lane's drive beats the street's curbs, and both lane strips beat walks.
+        # The street wins ties.
+        shared = {(x, z) for x in range(34, 47) for z in range(37, 44)}
+        lane_wins = {(x, z) for x, z in shared
+                     if abs(x - 40) >= 5 or (abs(x - 40) == 4 and abs(z - 40) <= 2)}
+        bases = {}
         for name, expected in (("lane", {(x, 73, z) for x in range(12, 65)
                                           if not 34 <= x <= 46 for z in (37, 43)}),
                                ("east", {(x, 74, z) for z in range(12, 65)
                                           if not 37 <= z <= 43 for x in (34, 46)})):
-            cells, _ = handover(self.payloads(name)[0])
+            detail = self.payloads(name)[0]
+            winners = {at: row[3] for at, row in columns(detail) if at in shared}
+            self.assertEqual(winners, {at: "lane" if at in lane_wins else "east" for at in shared})
+            cells, _ = handover(detail)
+            bases[name] = {at for at, (action, _, _) in cells.items() if action == 0 and at[1] == 72}
+            self.assertEqual({(x, z) for x, _, z in bases[name]} & shared,
+                             lane_wins if name == "lane" else shared - lane_wins)
             self.assertEqual({at for at, (_, _, target) in cells.items()
                               if target[0] == "minecraft:stone_brick_wall"}, expected)
         event = run(self.ae, self.site, "plan", *self.inputs)[-1]
         spans = [f for f in event["findings"] if f["code"] == "AE4173"]
         self.assertEqual({f["name"] for f in spans}, {"lane", "east"})
-        self.assertEqual(sum(len(f["cells"]) + f.get("cells_omitted", 0) for f in spans),
-                         53 * (7 + 13) - 7 * 13)
+        for finding in spans:
+            owned = bases[finding["name"]]
+            self.assertEqual(len(finding["cells"]) + finding.get("cells_omitted", 0), len(owned))
+            self.assertTrue({tuple(at) for at in finding["cells"]} <= owned)
+        self.assertEqual(len(bases["lane"]) + len(bases["east"]), 53 * (7 + 13) - 7 * 13)
+
+        detail_before_offer = self.payloads("lane")[0]
+        self.road(line, extra="bridge_type = std_piers")
+        offer = self.bridge_offer()
+        self.assertIn("Proposes bridge lane_bridge_0 at stations 0 to 52", offer["report"]["summary"])
+        self.assertTrue(checked_review(self.ae, self.site, self.inputs, [offer]))
+        arch = self.site / "arch.ae"
+        arch.write_text("bridge arch { carries = east type = std_piers }\n")
+        with self.assertRaises(ReviewRefused):
+            checked_review(self.ae, self.site, self.inputs, [offer])
+        blocked = self.bridge_offer()["report"]["summary"]
+        self.assertIn("Cannot check supports for bridge std_piers", blocked)
+        self.assertIn("beside = [arch]", blocked)
+        self.assertNotIn("Proposes bridge", blocked)
+        arch.unlink()
+
+        design = self.accept_bridge(offer)
+        self.assertIn("bridge lane_bridge_0", design)
+        self.assertNotIn("beside", design)
+        self.assertNotIn("crosses", design)
+        self.assertEqual(handover(self.payloads("lane")[0])[0], handover(detail_before_offer)[0])
+        self.stale(["east", "lane_bridge_0"])
+        self.check_unclaimed("stations 0 to 52", len(bases["east"]), "east")
 
     def standing_rail_terrain(self, low):
         capture = self.capture()

@@ -9,6 +9,37 @@ import org.assemblyengine.extension.api.space.Position;
 final class BridgeOrder {
   private BridgeOrder() {}
 
+  /// Both roads must pass through the whole contact on straight legs. A contact at an end or a bend
+  /// can be an adjoining approach even if the roads turn at right angles.
+  static boolean perpendicularCrossing(
+      RoadDeck first, BitSet here, RoadDeck second, BitSet there, int start, int end) {
+    if (here.get(start) || here.get(end)) {
+      return false;
+    }
+    int i = throughLeg(first, here);
+    int j = throughLeg(second, there);
+    if (i < 0 || j < 0) {
+      return false;
+    }
+    var a = first.corners().get(i - 1);
+    var b = first.corners().get(i);
+    var c = second.corners().get(j - 1);
+    var d = second.corners().get(j);
+    return (b.x() - a.x()) * (d.x() - c.x()) + (b.z() - a.z()) * (d.z() - c.z()) == 0;
+  }
+
+  private static int throughLeg(RoadDeck road, BitSet contact) {
+    int first = contact.nextSetBit(0);
+    int last = contact.length() - 1;
+    var stations = road.cornerStations();
+    for (int i = 1; i < stations.size(); i++) {
+      if (stations.get(i - 1) < first && last < stations.get(i)) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
   /// A positive result puts the first road ahead of the second.
   static int compare(RoadDeck first, BitSet here, RoadDeck second, BitSet there) {
     int rank = Long.compare(first.rank(), second.rank());

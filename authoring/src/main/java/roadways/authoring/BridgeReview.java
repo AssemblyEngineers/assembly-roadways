@@ -486,7 +486,8 @@ final class BridgeReview {
   /// neighbor as a builder, including a lesser one already on the site.
   private boolean neighbor(
       RoadDeck peer, BitSet here, BitSet there, int first, int last, Neighborhood neighbors) {
-    int order = BridgeOrder.compare(Objects.requireNonNull(deck), here, peer, there);
+    var active = Objects.requireNonNull(deck);
+    int order = BridgeOrder.compare(active, here, peer, there);
     var host = problem.peer(new Name("road"), peer.name()).orElseThrow();
     var covered = new BitSet();
     boolean written = false;
@@ -514,6 +515,11 @@ final class BridgeReview {
     }
 
     if (order > 0) {
+      return true;
+    }
+    // A through crossing has no shared approach to build first. Keep written carriers in the
+    // support check, and still let the trial reject any unknown blocks under the deck.
+    if (!written && BridgeOrder.perpendicularCrossing(active, here, peer, there, first, last)) {
       return true;
     }
     boolean missing = needsBridge(peer, there, covered);
