@@ -411,6 +411,9 @@ for each turn. Each ramp follows one line as an ordinary road. The interchange
 owns no blocks. The plan remembers its proposals so a deleted ramp stays deleted.
 
 The [interchange library](library/interchanges.ae) supplies seven patterns.
+The diamond connects the four near-side turns on two undivided roads.
+Reversing either line keeps the same connections. The half diamond and
+partial clover use the written directions to select specific movements.
 These right-hand examples use the 7-wide `std_ramp` on level ground. The
 first road is a 13-wide freeway running east. The second runs south.
 The diamond, half diamond and partial clover use a 21-wide avenue at the

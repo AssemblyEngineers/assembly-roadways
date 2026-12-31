@@ -27,6 +27,7 @@ record RoadLine(
     List<Position> corners,
     List<Long> radii,
     Line line,
+    Rational grade,
     List<Position> walk,
     List<Integer> cornerStations) {
   static final long MAX_RADIUS = 33_554_432;
@@ -75,9 +76,14 @@ record RoadLine(
     List<Position> walk = walk(road, corners, radii, line);
     List<Integer> stations = locate(road, corners, radii, walk);
 
-    var result = new RoadLine(road, corners, radii, line, walk, stations);
+    var result = new RoadLine(road, corners, radii, line, grade, walk, stations);
     result.checkGrades(grade);
     return result;
+  }
+
+  /// Walk the opposite writing order against the same limits and corner radii.
+  RoadLine reversed() {
+    return draw(road, corners.reversed(), radii.reversed(), grade);
   }
 
   /// Bound the work before asking Earthworks to walk. Once in the walked path's coordinate range,

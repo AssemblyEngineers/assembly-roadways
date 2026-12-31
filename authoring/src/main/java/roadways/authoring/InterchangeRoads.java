@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.RoadPlan;
 import roadways.authoring.RoadDeck.Column;
 
 /// A crossing for each pair of carriageways. Each bidirectional road supplies both directions. A
@@ -224,6 +225,61 @@ final class InterchangeRoads {
                 + "Close the gap by 1 block or separate the roads.");
       }
     }
+  }
+
+  /// Use the same local chord as the approach walk. Resolve the traffic side before checking
+  /// duplicates, since a directed row can select the same connection as a near row.
+  List<TurnMove> resolve(List<TurnMove> moves, List<RoadPlan.Line> saved) {
+    var result = new ArrayList<TurnMove>();
+    for (var row : moves) {
+      var move = row.near() ? near(row, saved) : row;
+      for (var prior : result) {
+        if (prior.direction() == move.direction()) {
+          throw move.stop(
+              "duplicates the directed turn "
+                  + prior.name().text()
+                  + ". Choose a different departure or arrival.");
+        }
+      }
+      result.add(move);
+    }
+    return result;
+  }
+
+  private TurnMove near(TurnMove row, List<RoadPlan.Line> saved) {
+    var pair = crossings.getFirst();
+    var first = TurnApproach.tangent(roads.getFirst(), pair.a.station());
+    var second = TurnApproach.tangent(roads.getLast(), pair.b.station());
+    var source = row.from() == 0 ? first : second;
+    var target = row.from() == 0 ? second : first;
+    int departure = row.depart();
+    if (source.x() < 0 || source.x() == 0 && source.z() < 0) {
+      departure = 1 - departure;
+    }
+    for (var line : saved) {
+      if (line.name().equals(row.name())) {
+        departure = savedDeparture(row, line, source);
+      }
+    }
+
+    int arrival = source.cross(target) * drive > 0 ? departure : 1 - departure;
+    return row.directed(departure, arrival);
+  }
+
+  /// A junction lead goes across the second road. Its first leg points at the destination, so a
+  /// near-side departure follows the perpendicular before that turn.
+  private int savedDeparture(TurnMove row, RoadPlan.Line line, TurnPoint source) {
+    var corners = line.corners();
+    var lead = TurnPoint.of(corners.get(1)).minus(TurnPoint.of(corners.getFirst())).unit();
+    if (row.junction() && row.from() == 1) {
+      lead = lead.right(-drive);
+    }
+    double direction = lead.dot(source);
+    if (Math.abs(direction) <= Math.abs(lead.cross(source))) {
+      throw row.stop(
+          "cannot identify the saved departure. Give explicit directions or a new turn name.");
+    }
+    return direction > 0 ? 0 : 1;
   }
 
   /// Choose the two physical roads before walking either approach.

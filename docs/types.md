@@ -1376,16 +1376,32 @@ direction, so it cannot be an interchange dependency.
 | `from` | From road | Turns | Choice | - | Required | `first` or `second`, the road the ramp leaves. |
 | `depart` | Departure | Turns | Choice | - | Required | `forward` or `backward` on the source road. |
 | `to` | To road | Turns | Choice | - | Required | The other road, `first` or `second`. |
-| `arrive` | Arrival | Turns | Choice | - | Required | `forward` or `backward` on the destination road. |
+| `arrive` | Arrival | Turns | Choice | - | Required | `forward` or `backward` on the destination road, or `near` for a near-side turn. |
 | `form` | Form | Turns | Choice | - | Required | `direct` for a connection, `loop` for a single loop, `over` for a flyover. |
 | `meeting` | Meeting | Turns | Choice | - | `auto` | `junction` gives a direct turn a separate arm on the second road. |
 | `level` | Level | Turns | Integer | - | Required | Any signed 64-bit integer. Higher levels pass over lower ones where ramps cross. |
 
 A turn runs from its departure to its arrival. Use the site's `drive_on` to
-choose the side of each approach in the direction of travel. The line order,
+choose the side of each approach in the direction of travel. For directed rows the line order,
 road slots and direction fields determine travel. Names such as `east` and
 `first_right` are labels. A builder can change a turn name without changing
 its geometry. The new name changes which line a road follows.
+
+In version 2 of the interchange type examples, set `arrive = near` on a
+direct turn to choose the arrival by traffic side. Use two undivided roads.
+The source's local direction at the crossing points toward increasing x,
+or increasing z when x is constant. For a near turn, `depart = forward`
+means traffic traveling in that direction, and `backward` means the other
+direction. The destination follows the right turn for `drive_on = right`
+and the left turn for `drive_on = left`. Reversing a written line leaves
+these physical connections in place. For divided roads, loops and flyovers,
+use directed rows. Check for duplicate connections after resolving directions.
+
+If a directed fit fails, the solver can check a two-way road in reverse.
+It suggests a change only when the entire pattern fits the reversed deck,
+including the radii, grade, strips, bounds and clearance. The message names
+the affected turns and the changed travel direction. Review the other uses
+of the road before making the edit yourself.
 
 Set `meeting = junction` on a direct turn to approach the second road
 across its width, with a separate arm for a junction. With `auto`, a
@@ -1405,7 +1421,10 @@ Reject duplicate directed turns and a turn from a road back to itself.
 
 Here the first road runs east and the second runs south, with traffic on the
 right. The diamond uses four ramps. Each ends at a meeting on the crossroad
-where traffic can turn either way. The half diamond serves eastbound traffic.
+where traffic can turn either way. The half diamond serves eastbound traffic
+in this example and keeps its directed rows. The partial clover also keeps
+its directed rows so that its loops and their companion ramps keep the
+specified connections.
 For the trumpet the second road comes from the north and ends at the first.
 The partial clover adds two loops. The full clover uses four. The stack
 separates crossing flyovers by level. In the turbine the four flyovers sweep
@@ -1417,10 +1436,10 @@ show how much room the fitted ramps use.
 ```ae
 interchange_type std_diamond {
   moves = [
-    { name = first_right from = first depart = forward to = second arrive = forward form = direct meeting = junction level = 0 },
-    { name = first_left from = second depart = backward to = first arrive = forward form = direct meeting = junction level = 0 },
-    { name = second_right from = first depart = backward to = second arrive = backward form = direct meeting = junction level = 0 },
-    { name = second_left from = second depart = forward to = first arrive = backward form = direct meeting = junction level = 0 }
+    { name = first_right from = first depart = forward to = second arrive = near form = direct meeting = junction level = 0 },
+    { name = first_left from = second depart = backward to = first arrive = near form = direct meeting = junction level = 0 },
+    { name = second_right from = first depart = backward to = second arrive = near form = direct meeting = junction level = 0 },
+    { name = second_left from = second depart = forward to = first arrive = near form = direct meeting = junction level = 0 }
   ]
 }
 
@@ -1572,6 +1591,13 @@ following a dropped turn stops with the plan and turn names. Detach it or
 take it out using the road removal procedure. Restoring that turn restores
 the line without proposing another road. A new turn name gets a new proposal.
 Keep the same name for a turn that should keep its follower.
+
+When a named turn changes to `arrive = near`, the previous AERP 1 line
+identifies the physical connection. Check both travel directions and lane
+contacts, including the perpendicular lead at a junction. A translated
+crossing can move both mouths by the same distance. If the old connection
+cannot be confirmed, keep the directed row or choose a new turn name.
+The solver fits the current decks and keeps the full proposal history.
 
 To rename `valley_first_right` to `orchard_exit`, use the road handover above.
 Keep `follows = valley` and `move = first_right` on the replacement. Retire the

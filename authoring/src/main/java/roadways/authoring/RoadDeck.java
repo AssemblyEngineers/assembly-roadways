@@ -96,6 +96,7 @@ public final class RoadDeck {
   private static final Name STRIPS = new Name("strips");
   private static final Name UP = new Name("up");
   private final Name name;
+  private final Element type;
   private final Name typeName;
   private final long width;
   private final long rank;
@@ -120,6 +121,7 @@ public final class RoadDeck {
       long width, Element type, RoadLine line, List<Strip> strips, Set<WalkRules.End> ends) {
     this.ends = ends;
     name = line.road();
+    this.type = type;
     typeName = type.name();
     this.width = width;
     this.line = line;
@@ -171,6 +173,7 @@ public final class RoadDeck {
     line = bare.line;
     taper = bare.taper;
     name = bare.name;
+    type = bare.type;
     typeName = bare.typeName;
     width = bare.width;
     rank = bare.rank;
@@ -217,6 +220,11 @@ public final class RoadDeck {
     List<Strip> strips =
         RoadStrips.read(name, width, type, line.corners().getFirst(), widthLimit(line));
     return new RoadDeck(width, type, line, strips, Set.of());
+  }
+
+  /// Re-lay the entire written deck for a direction check, including asymmetric strips and steps.
+  RoadDeck reversed() {
+    return new RoadDeck(width, type, line.reversed(), strips, ends);
   }
 
   /// The road's name.

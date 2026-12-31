@@ -20,8 +20,8 @@ Diamond                   Trumpet                   Clover
 ```
 
 For the diamond, put the mouths on the outside of the through road and
-stagger the meetings along the crossroad. A left turn at the crossroad
-reaches the mouth from its own traffic lane.
+stagger the meetings along the crossroad. The four ramps serve near-side
+turns. At the crossroad, each arm reaches the traffic lane for its turn.
 
 For a loop, leave the first road after the crossing. A right-hand loop
 turns clockwise through the quadrant and joins the other road before the
@@ -66,6 +66,16 @@ for the second. A backward turn on an undivided road reverses the travel
 direction. A backward turn on a divided road selects the reverse carriageway
 as written. The planner uses the signed drive offset in that direction,
 so changing `drive_on` changes the departure and arrival sides.
+
+With `arrive = near`, use the local chord at the crossing to choose a
+physical departure. Point it toward increasing x, or increasing z when
+x is constant. The signed cross product of the two travel directions
+must be positive for right-hand traffic and negative for left-hand traffic.
+Use the departure and traffic side to choose the arrival. Fit in the
+order of the declared arms so writing a road backwards cannot change
+the order of the staggered mouths. For a saved turn, use the old lead
+to recover its departure and check the two lane contacts. A perpendicular
+lead alone cannot tell a near-side junction from a turn across traffic.
 
 Select the shared column nearest `at` for each pair of carriageways.
 For undivided roads the column must be at the given x and z. For divided
@@ -190,6 +200,12 @@ followers and the signal junction. Before adding the signals, it replays
 the ground plan and checks the surface at height 65 and four clear blocks
 above every drive column on both main roads and all four ramps. The warm
 test host's 256 MB heap is too small for this site.
+
+Run `python3 -B tests/ground_diamond.py "$AE_RUNTIME" build/fixture --history`
+on a separate private site. It accepts a directed diamond, switches to the
+near-side type and checks the old names and lines. It also checks missing
+and renamed ramps, then moves the crossing and verifies the first guarded
+follower update and the remaining pending roads.
 
 The six examples below use width 7, minimum radius 16, grade 2 in 25 and four
 clear blocks. The first road is at 72 and the second at 64. Each station

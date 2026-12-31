@@ -33,7 +33,7 @@ final class InterchangeFixture {
   private static final Pattern MOVE =
       Pattern.compile(
           "\\{ name = (\\w+) from = (first|second) depart = (forward|backward) "
-              + "to = (first|second) arrive = (forward|backward) form = (direct|loop|over) "
+              + "to = (first|second) arrive = (forward|backward|near) form = (direct|loop|over) "
               + "(?:meeting = (junction) )?level = (-?\\d+) },?");
 
   private InterchangeFixture() {}
@@ -66,7 +66,7 @@ final class InterchangeFixture {
   }
 
   private static int direction(String value) {
-    return value.equals("forward") ? FORWARD : BACKWARD;
+    return List.of("forward", "backward", "near").indexOf(value);
   }
 
   /// The library's 13-wide freeway and 21-wide avenue, including the raised median and walks.

@@ -21,6 +21,10 @@ final class InterchangeDrive {
   private InterchangeDrive() {}
 
   static void check(List<RoadDeck> decks, Element pattern) {
+    check(decks, pattern, true);
+  }
+
+  static void check(List<RoadDeck> decks, Element pattern, boolean right) {
     var drive = new HashMap<Position, Long>();
     for (var road : decks) {
       for (var cell : road.ownedColumns()) {
@@ -29,13 +33,14 @@ final class InterchangeDrive {
         }
       }
     }
-    for (var move : TurnMove.read(pattern, InterchangeFixture.AT)) {
+    for (var move : InterchangeGeometryTest.resolved(decks.subList(0, 2), pattern, right)) {
       var ramp = decks.get(2 + move.index());
       var from = decks.get(move.from());
       var to = decks.get(1 - move.from());
       var path = new HashMap<Position, Integer>();
       var start =
-          approach(path, from, ramp.corners().getFirst(), move.depart(), true, -APPROACH - 1);
+          approach(
+              path, from, ramp.corners().getFirst(), move.depart(), true, right, -APPROACH - 1);
       var end =
           approach(
               path,
@@ -43,6 +48,7 @@ final class InterchangeDrive {
               ramp.corners().getLast(),
               move.arrive(),
               false,
+              right,
               ramp.stations().size() + APPROACH);
       for (var cell : ramp.columns()) {
         if (cell.strip().use() == Use.DRIVE) {
@@ -62,20 +68,26 @@ final class InterchangeDrive {
       Position mouth,
       int direction,
       boolean start,
+      boolean right,
       int offset) {
     int travel = direction == InterchangeFixture.FORWARD ? 1 : -1;
     var lane = road.columns().stream().filter(c -> c.at().equals(mouth)).findFirst().orElseThrow();
     int station = lane.station() + (start ? -APPROACH : APPROACH) * travel;
     Position end = null;
+    long closest = Long.MAX_VALUE;
     for (Column cell : road.columns()) {
-      if (cell.strip().use() != Use.DRIVE || cell.offset() * travel <= 0) {
+      if (cell.strip().use() != Use.DRIVE || cell.offset() * travel * (right ? 1 : -1) <= 0) {
         continue;
       }
       int distance = (cell.station() - lane.station()) * travel;
       if (Math.abs(distance) <= APPROACH) {
         path.put(cell.at(), offset + distance);
       }
-      if (cell.station() == station && cell.offset() == lane.offset()) {
+      // A diagonal offset walk can skip a center station. Take the closest lane column
+      // within the last two stations of the approach.
+      long difference = Math.abs(cell.station() - station);
+      if (Math.abs(distance) <= APPROACH && difference < 3 && difference < closest) {
+        closest = difference;
         end = cell.at();
       }
     }

@@ -10,6 +10,7 @@ import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
+import org.jspecify.annotations.Nullable;
 import roadways.RoadPlan;
 
 /// Recover only the accepted proposal history. Changed design inputs invalidate the old lines.
@@ -22,15 +23,21 @@ final class PlanOffer {
   private PlanOffer() {}
 
   static List<RoadPlan.Proposal> history(Element owner, boolean route) throws LoweringRefusal {
+    var saved = saved(owner, route);
+    return saved == null ? List.of() : saved.proposals();
+  }
+
+  /// Read a prior plan without treating its old inputs as current.
+  static @Nullable RoadPlan saved(Element owner, boolean route) throws LoweringRefusal {
     if (!owner.has(SOLVED)) {
-      return List.of();
+      return null;
     }
     var saved = PlanWriter.read(owner.dataFile(SOLVED));
     if (saved.route() != route || !saved.owner().equals(owner.name())) {
       throw new IllegalArgumentException(
           "Restore the last accepted plan for " + owner.name().text() + ".");
     }
-    return saved.proposals();
+    return saved;
   }
 
   /// A keyed creation condition checks the turn without making a later handover stale the plan.

@@ -44,7 +44,7 @@ def check_library(site):
     definitions = (installed / "interchanges.ae").read_text(encoding="utf-8")
     published = example("Interchange type examples")
     shipped = [block for block in published.split("\n\n") if block.startswith("interchange_type std_")]
-    if definitions != "# Roadways interchange types, version 1.\n" + "\n\n".join(shipped) + "\n":
+    if definitions != "# Roadways interchange types, version 2.\n" + "\n\n".join(shipped) + "\n":
         raise AssertionError("The installed interchange types differ from docs/types.md")
 
 

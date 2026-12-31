@@ -63,7 +63,7 @@ final class InterchangeGeometryTest {
     var turns = solve(roads, type, true);
     var decks = verify(name + "-90", roads, type, true, turns);
     InterchangeDrive.check(decks, type);
-    for (var move : TurnMove.read(type, AT)) {
+    for (var move : resolved(roads, type, true)) {
       if (move.junction()) {
         checkSignalArm(decks, move);
       }
@@ -415,11 +415,21 @@ final class InterchangeGeometryTest {
     return turns;
   }
 
-  private static List<RoadDeck> verify(
+  static List<TurnMove> resolved(List<RoadDeck> roads, Element pattern, boolean right) {
+    var rows = TurnMove.read(pattern, AT);
+    if (rows.stream().noneMatch(TurnMove::near)) {
+      return rows;
+    }
+    var crossing = new InterchangeRoads(roads, rows.getFirst(), right ? 1 : -1, CLEARANCE);
+    return crossing.resolve(rows, List.of());
+  }
+
+  static List<RoadDeck> verify(
       String label, List<RoadDeck> roads, Element moves, boolean right, List<Turn> turns) {
     assertEquals(moves.count(new Name("moves")), turns.size());
     var decks = new ArrayList<>(roads);
     var levels = new ArrayList<Long>();
+    var directions = resolved(roads, moves, right);
     for (int i = 0; i < turns.size(); i++) {
       var move = moves.record(new Name("moves"), i);
       var turn = turns.get(i);
@@ -432,8 +442,8 @@ final class InterchangeGeometryTest {
               ramp());
       deck.requireWithin(SITE);
       checkLimits(deck, turn, move);
-      checkMouth(roads, deck, move, right, true);
-      checkMouth(roads, deck, move, right, false);
+      checkMouth(roads, deck, directions.get(i), right, true);
+      checkMouth(roads, deck, directions.get(i), right, false);
       decks.add(deck);
       levels.add(move.integer(new Name("level")));
     }
@@ -506,11 +516,11 @@ final class InterchangeGeometryTest {
 
   /// A divided road's reverse carriageway is already written in travel order.
   private static void checkMouth(
-      List<RoadDeck> roads, RoadDeck ramp, RecordValue move, boolean right, boolean start) {
-    int slot = move.choice(new Name(start ? "from" : "to"));
-    boolean backward = move.choice(new Name(start ? "depart" : "arrive")) == BACKWARD;
+      List<RoadDeck> roads, RoadDeck ramp, TurnMove move, boolean right, boolean start) {
+    int slot = start ? move.from() : 1 - move.from();
+    boolean backward = (start ? move.depart() : move.arrive()) == BACKWARD;
     boolean divided = slot + 2 < roads.size();
-    var parent = roads.get(parentIndex(roads.size(), move, start));
+    var parent = roads.get(backward && divided ? slot + 2 : slot);
     var mouth = start ? ramp.corners().getFirst() : ramp.corners().getLast();
     var column = columns(parent).get(plan(mouth));
     assertEquals(mouth, column.at());

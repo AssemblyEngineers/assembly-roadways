@@ -23,9 +23,18 @@ final class InterchangeType {
                     Declarations.facts(MOVES, "Turn name", "Unique name within this type.")
                         .build()),
             road("from", "From road", "Main road the ramp leaves."),
-            direction("depart", "Departure", "Travel direction on the road the ramp leaves."),
+            direction(
+                "depart",
+                "Departure",
+                "Travel direction on the source road. For near, use the physical departure arm."),
             road("to", "To road", "Main road the ramp joins."),
-            direction("arrive", "Arrival", "Travel direction on the road the ramp joins."),
+            Member.choice(new Name("arrive"), "forward", "backward", "near")
+                .withPresentation(
+                    Declarations.facts(
+                            MOVES,
+                            "Arrival",
+                            "Travel direction or a near-side turn on two undivided roads.")
+                        .build()),
             Member.choice(new Name("form"), "direct", "loop", "over")
                 .withPresentation(
                     Declarations.facts(MOVES, "Form", "Direct connection, loop or flyover.")

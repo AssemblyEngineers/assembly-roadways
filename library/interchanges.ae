@@ -1,10 +1,10 @@
-# Roadways interchange types, version 1.
+# Roadways interchange types, version 2.
 interchange_type std_diamond {
   moves = [
-    { name = first_right from = first depart = forward to = second arrive = forward form = direct meeting = junction level = 0 },
-    { name = first_left from = second depart = backward to = first arrive = forward form = direct meeting = junction level = 0 },
-    { name = second_right from = first depart = backward to = second arrive = backward form = direct meeting = junction level = 0 },
-    { name = second_left from = second depart = forward to = first arrive = backward form = direct meeting = junction level = 0 }
+    { name = first_right from = first depart = forward to = second arrive = near form = direct meeting = junction level = 0 },
+    { name = first_left from = second depart = backward to = first arrive = near form = direct meeting = junction level = 0 },
+    { name = second_right from = first depart = backward to = second arrive = near form = direct meeting = junction level = 0 },
+    { name = second_left from = second depart = forward to = first arrive = near form = direct meeting = junction level = 0 }
   ]
 }
 

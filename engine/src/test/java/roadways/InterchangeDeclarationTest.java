@@ -69,7 +69,7 @@ class InterchangeDeclarationTest {
                 Member.choice(new Name("from"), "first", "second"),
                 Member.choice(new Name("depart"), "forward", "backward"),
                 Member.choice(new Name("to"), "first", "second"),
-                Member.choice(new Name("arrive"), "forward", "backward"),
+                Member.choice(new Name("arrive"), "forward", "backward", "near"),
                 Member.choice(new Name("form"), "direct", "loop", "over"),
                 Member.optional(Member.choice(new Name("meeting"), "auto", "junction")),
                 new Member(new Name("level"), Member.Type.INTEGER))),

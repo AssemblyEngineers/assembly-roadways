@@ -25,6 +25,7 @@ record TurnMove(
     DIRECT
   }
 
+  static final int NEAR = 2;
   private static final Name MOVES = new Name("moves");
 
   static List<TurnMove> read(Element pattern, Position at) {
@@ -64,6 +65,10 @@ record TurnMove(
               junction,
               row.integer(new Name("level")),
               at);
+      if (move.near() && form != Form.DIRECT) {
+        throw move.stop(
+            "needs form = direct for arrive = near. Use forward or backward for a loop or flyover.");
+      }
       for (var previous : result) {
         if (previous.name.equals(name)) {
           throw move.stop("has a duplicate name.");
@@ -77,8 +82,16 @@ record TurnMove(
     return List.copyOf(result);
   }
 
+  boolean near() {
+    return arrive == NEAR;
+  }
+
+  TurnMove directed(int departure, int arrival) {
+    return new TurnMove(name, index, from, departure, arrival, form, junction, level, at);
+  }
+
   int direction() {
-    return from * 4 + depart * 2 + arrive;
+    return from * 6 + depart * 3 + arrive;
   }
 
   Stop stop(String reason) {

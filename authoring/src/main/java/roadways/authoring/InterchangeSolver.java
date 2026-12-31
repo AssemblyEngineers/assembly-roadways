@@ -52,7 +52,7 @@ final class InterchangeSolver implements Solver {
   private Outcome propose(Problem problem, Job job) throws LoweringRefusal {
     checkJob(job);
     var owner = problem.element();
-    var history = PlanOffer.history(owner, false);
+    var saved = PlanOffer.saved(owner, false);
     var settings = RoadSettings.read(problem);
     var at = crossing(owner, problem.bounds());
     var pattern = namedType(problem, TYPE, new Name("interchange_type"));
@@ -69,7 +69,8 @@ final class InterchangeSolver implements Solver {
             width,
             settings.side() == 0,
             settings.clearance(),
-            problem.bounds());
+            problem.bounds(),
+            saved == null ? List.of() : saved.lines());
     checkJob(job);
 
     var plan =
@@ -78,7 +79,7 @@ final class InterchangeSolver implements Solver {
             new PlanWriter.Input(pattern.name(), owner.digestOf(TYPE)),
             new PlanWriter.Input(ramp.name(), owner.digestOf(RAMP)),
             inputs,
-            history);
+            saved == null ? List.of() : saved.proposals());
     return plan.propose(problem, Math.toIntExact(width), turns);
   }
 

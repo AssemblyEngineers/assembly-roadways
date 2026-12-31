@@ -44,13 +44,66 @@ class GroundDiamond(Junctions):
                     self.assertEqual(read(snapshot, (x, y, z))["block"], "minecraft:air",
                                      f"Blocked {name} lane at {x, y, z}")
 
+    def check_history(self, ramps):
+        """Switch an accepted directed diamond to near turns, then move the crossing."""
+        design = self.site / "valley.ae"
+        old = design.read_text()
+        self.assertIn("type = legacy", old)
+        design.write_text(old.replace("type = legacy", "type = std_diamond"))
+        summary = self.interchange()
+        self.assertNotIn(" proposes ", summary)
+        for ramp in ramps:
+            self.assertIn("last proposed " + ramp, summary)
+        self.assertEqual(design.read_text(), old.replace("type = legacy", "type = std_diamond"))
+        proposed = design.read_text()
+        self.assertIn("road valley_second_left", design.read_text())
+        design.write_text(design.read_text().replace("road valley_second_left", "road orchard"))
+        self.assertIn("valley_second_left renamed to orchard", self.interchange())
+        design.write_text(design.read_text().split("road valley_second_right")[0])
+        self.assertIn("valley_second_right missing", self.interchange())
+        self.assertNotIn("road valley_second_right", design.read_text())
+
+        design.write_text(proposed)
+        self.assertNotIn(" proposes ", self.interchange())
+        self.stale(["north", "west", "valley", *ramps])
+        self.stale([])
+        self.assertEqual(design.read_text(), proposed)
+        before = design.read_text()
+        self.road([[503, 65, 260], [8, 65, 260]], 13, "std_freeway", name="west")
+        self.solve("west")
+        self.solve("north")
+        design.write_text(before.replace("at = [256, 65, 256]", "at = [256, 65, 260]"))
+        self.assertNotIn(" proposes ", self.interchange())
+        self.assertEqual(design.read_text(), before.replace("at = [256, 65, 256]", "at = [256, 65, 260]"))
+        # A moved ramp updates the shared ground history. Check the first guarded
+        # handover before the remaining writers are solved in subsequent passes.
+        pending = ("north", "valley", *ramps, "west")
+        first = self.stale([ramps[0]], pending=pending)
+        self.assertIn("Plan valley supplied first_left", first[ramps[0]])
+        self.assertIn("Moved the road by up to 4 blocks", first[ramps[0]])
+        self.assertNotEqual(design.read_text(), before.replace("at = [256, 65, 256]", "at = [256, 65, 260]"))
+
     def runTest(self):
         self.mains()
-        (self.site / "valley.ae").write_text(
-            "interchange valley { roads = [west, north] at = [256, 65, 256] "
-            "type = std_diamond ramp = std_ramp }\n")
+        if self.history:
+            (self.site / "valley.ae").write_text(
+                "interchange_type legacy { moves = [\n"
+                "  { name = first_right from = first depart = forward to = second arrive = forward form = direct meeting = junction level = 0 },\n"
+                "  { name = first_left from = second depart = backward to = first arrive = forward form = direct meeting = junction level = 0 },\n"
+                "  { name = second_right from = first depart = backward to = second arrive = backward form = direct meeting = junction level = 0 },\n"
+                "  { name = second_left from = second depart = forward to = first arrive = backward form = direct meeting = junction level = 0 }\n"
+                "] }\n"
+                "interchange valley { roads = [west, north] at = [256, 65, 256] "
+                "type = legacy ramp = std_ramp }\n")
+        else:
+            (self.site / "valley.ae").write_text(
+                "interchange valley { roads = [west, north] at = [256, 65, 256] "
+                "type = std_diamond ramp = std_ramp }\n")
         self.interchange()
         ramps = ["valley_" + name for name in ("first_left", "first_right", "second_left", "second_right")]
+        if self.history:
+            self.check_history(ramps)
+            return
         self.stale(["north", "west", "valley", *ramps])
         self.stale([])
         self.check_drives(["north", "west", *ramps], self.plan())
@@ -67,6 +120,7 @@ class GroundDiamond(Junctions):
 
 
 if __name__ == "__main__":
-    GroundDiamond.runtime, GroundDiamond.fixture = (Path(arg).resolve() for arg in sys.argv[1:])
+    GroundDiamond.history = "--history" in sys.argv
+    GroundDiamond.runtime, GroundDiamond.fixture = (Path(arg).resolve() for arg in sys.argv[1:3])
     result = unittest.TextTestRunner().run(GroundDiamond())
     sys.exit(0 if result.wasSuccessful() else 1)

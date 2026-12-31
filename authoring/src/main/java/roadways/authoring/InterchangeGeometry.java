@@ -9,6 +9,7 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import roadways.RoadPlan;
 import roadways.authoring.RoadDeck.Refusal;
 
 /// Fit interchange moves against the main roads' written decks. The input order is the order of
@@ -83,6 +84,14 @@ public final class InterchangeGeometry {
       this.at = at;
     }
 
+    Stop(Stop original, String advice) {
+      super(original.getMessage() + advice);
+      turn = original.turn;
+      at = original.at;
+      stations = original.stations;
+      this.advice = original.advice;
+    }
+
     Advice advice() {
       return advice;
     }
@@ -115,16 +124,64 @@ public final class InterchangeGeometry {
       boolean driveOnRight,
       int clearance,
       Box site) {
-    var moves = TurnMove.read(pattern, at);
-    var first = moves.getFirst();
+    return plan(roads, at, pattern, ramp, width, driveOnRight, clearance, site, List.of());
+  }
+
+  /// Refit against current inputs, using prior lines only to identify the physical turns.
+  static List<Turn> plan(
+      List<RoadDeck> roads,
+      Position at,
+      Element pattern,
+      Element ramp,
+      long width,
+      boolean driveOnRight,
+      int clearance,
+      Box site,
+      List<RoadPlan.Line> saved) {
+    var rows = TurnMove.read(pattern, at);
+    var first = rows.getFirst();
+    TurnLimits limits;
+    try {
+      limits = new TurnLimits(ramp, width, clearance, site, first);
+    } catch (Refusal fault) {
+      throw first.stop(Objects.requireNonNull(fault.getMessage()));
+    }
+    try {
+      return fit(roads, rows, limits, driveOnRight, clearance, saved);
+    } catch (Stop failure) {
+      if (roads.size() == 2 && rows.stream().noneMatch(TurnMove::near)) {
+        TurnAdvice.check(roads, rows, limits, driveOnRight, clearance, site, failure);
+      }
+      throw failure;
+    }
+  }
+
+  static List<Turn> fit(
+      List<RoadDeck> roads,
+      List<TurnMove> rows,
+      TurnLimits limits,
+      boolean driveOnRight,
+      int clearance,
+      List<RoadPlan.Line> saved) {
+    var first = rows.getFirst();
+    if (roads.size() > 2) {
+      for (var row : rows) {
+        if (row.near()) {
+          throw row.stop(
+              "needs two undivided roads for arrive = near. Use forward or backward to select the carriageways.");
+        }
+      }
+    }
     try {
       var crossing = new InterchangeRoads(roads, first, driveOnRight ? 1 : -1, clearance);
-      var limits = new TurnLimits(ramp, width, clearance, site, first);
+      var moves = crossing.resolve(rows, saved);
       var shapes = new ArrayList<TurnShape>();
       for (var move : moves) {
         shapes.add(new TurnShape(move, crossing, limits, moves));
       }
-      return fit(shapes, crossing, limits);
+      var turns = fit(shapes, crossing, limits, rows);
+      SavedTurns.check(saved, rows, moves, crossing, turns);
+      return turns;
     } catch (Refusal fault) {
       throw first.stop(Objects.requireNonNull(fault.getMessage()));
     }
@@ -133,12 +190,15 @@ public final class InterchangeGeometry {
   /// Give loops the inside of each quadrant. Fit a lower flyover before a higher one, then restore
   /// the type's order. A turn's name plays no part in its shape or priority.
   private static List<Turn> fit(
-      List<TurnShape> shapes, InterchangeRoads crossing, TurnLimits limits) {
+      List<TurnShape> shapes, InterchangeRoads crossing, TurnLimits limits, List<TurnMove> rows) {
     var fitted = new ArrayList<TurnFit>();
     var order =
         Comparator.comparingInt((TurnShape shape) -> shape.move().form().ordinal())
             .thenComparingLong(shape -> shape.move().level())
-            .thenComparingInt(shape -> shape.move().direction());
+            .thenComparingInt(shape -> {
+              var row = rows.get(shape.move().index());
+              return row.direction();
+            });
     for (var shape : shapes.stream().sorted(order).toList()) {
       fitted.add(shape.fit(crossing, fitted));
     }
