@@ -6901,14 +6901,13 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.interchange()
         self.stale(["north", "west", "valley", "valley_back", "valley_right"])
         self.stale([])
-        original = self.capture()
         plan = self.plan()
-        cells = planned_cells(plan)
-        old = next(tuple(cell["at"]) for cell in cells
+        old = next(tuple(cell["at"]) for cell in planned_cells(plan)
                    if cell["owner"]["element"] == "valley_right"
                    and 90 < cell["at"][0] < 155 and 235 < cell["at"][2] < 290)
+        original = read(self.capture(), old)
         self.build(plan)
-        self.assertNotEqual(read(self.capture(), old), read(original, old))
+        self.assertNotEqual(read(self.capture(), old), original)
 
         design = self.site / "valley.ae"
         design.write_text(design.read_text().replace("follows = valley", "", 1))
@@ -6931,7 +6930,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.stale([])
         self.assertIn(detached, design.read_text())
         self.build(self.plan())
-        self.assertEqual(read(self.capture(), old), read(original, old))
+        self.assertEqual(read(self.capture(), old), original)
         self.stale(list(first))
         self.stale([])
         self.settled(["north", "valley_back", "valley_right", "west"])
