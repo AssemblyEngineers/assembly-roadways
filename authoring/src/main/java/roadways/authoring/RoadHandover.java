@@ -863,8 +863,7 @@ final class RoadHandover {
           && upper.transferredState() == null
           && HandoverCheck.installedRail(upper, wall, writer);
     }
-    return !road.equals(writer)
-        && !catalog.lists(writer, rail)
+    return !catalog.lists(writer, rail)
         && !catalog.lists(writer, below(rail))
         && upper.direct()
         && returningRim(rail, upper, wall);
@@ -879,15 +878,18 @@ final class RoadHandover {
     }
     boolean adopted = adoptedPaving(base, lower, writer, paving);
     boolean built = new Observation(writer, paving).equals(builders.get(base));
+    boolean listed = catalog.lists(writer, base);
+    if (listed != catalog.lists(writer, CoveredGround.above(base))) {
+      return false;
+    }
     if (writer.equals(lower.writer())) {
       return !catalog.hasPending(base)
-          && catalog.lists(writer, base) == catalog.lists(writer, CoveredGround.above(base))
           && paving.equals(lower.target())
           && (built && lower.direct() || adopted);
     }
-    return road.equals(writer)
-        && catalog.hasPending(base)
-        && catalog.lists(writer, base)
+    // Once the wall writer solves, its old footprint and superseded paving row both disappear.
+    // The exact return and live builder still have to account for the block until it is removed.
+    return catalog.hasPending(base) == listed
         && returningRim(base, lower, paving)
         && (built && returnedByWriter(lower, writer) || adopted);
   }

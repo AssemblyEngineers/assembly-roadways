@@ -3234,7 +3234,17 @@ road_type overlay {
                     self.check_missing_rim_builders("outer", pair)
                     if not along:
                         self.check_stranded_block_above_rim(pair[1])
-                self.stale([name for name in names if not reverse or name != "ramp"])
+                        # Revisit the pending paving with the wall still in the writer's footprint.
+                        self.solve("outer")
+                        self.solve("outer")
+                        self.solve("ramp")
+                if along:
+                    self.stale(names)
+                else:
+                    # Both keepers now owe a guarded return, before anything has been built.
+                    self.solve("outer")
+                    review = solve_stale(self.ae, self.site, self.inputs)
+                    accept_review(self.site, review)
                 self.stale([])
                 self.assertEqual(ramp.read_text(), moved)
                 plan = self.plan(["freeway_bridge_0"])
