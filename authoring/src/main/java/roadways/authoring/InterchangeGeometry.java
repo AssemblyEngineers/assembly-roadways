@@ -212,7 +212,8 @@ public final class InterchangeGeometry {
     var warnings = new LinkedHashMap<Name, Name>();
     for (var fit : fitted) {
       var move = fit.move();
-      if (move.junction()) {
+      var approaches = crossing.approaches(move);
+      if (move.junction() || approaches.getFirst().crossesTraffic(approaches.getLast())) {
         int second = move.from() == 0 ? fit.target() : fit.source();
         var road = crossing.roads().get(second);
         if (road.mergeOnly()) {

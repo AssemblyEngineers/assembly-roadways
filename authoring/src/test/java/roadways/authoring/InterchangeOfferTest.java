@@ -5,9 +5,16 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static roadways.authoring.InterchangeFixture.AT;
+import static roadways.authoring.InterchangeFixture.BACKWARD;
 import static roadways.authoring.InterchangeFixture.CLEARANCE;
+import static roadways.authoring.InterchangeFixture.DIRECT;
+import static roadways.authoring.InterchangeFixture.FIRST;
+import static roadways.authoring.InterchangeFixture.FORWARD;
+import static roadways.authoring.InterchangeFixture.SECOND;
 import static roadways.authoring.InterchangeFixture.SITE;
 import static roadways.authoring.InterchangeFixture.WIDTH;
+import static roadways.authoring.InterchangeFixture.move;
+import static roadways.authoring.InterchangeFixture.pattern;
 import static roadways.authoring.InterchangeFixture.road;
 
 import java.lang.reflect.Proxy;
@@ -38,7 +45,7 @@ class InterchangeOfferTest {
     assertEquals(4, result.edits().size());
     for (var turn : List.of("first_right", "first_left", "second_right", "second_left")) {
       assertTrue(
-          result.summary().contains("Warning. Move " + turn + " requests a junction on crossroad"),
+          result.summary().contains("Warning. Move " + turn + " uses a junction on crossroad"),
           result.summary());
     }
   }
@@ -73,16 +80,43 @@ class InterchangeOfferTest {
     var result = offer(roads, pattern);
     assertEquals(
         List.of(
-            "Warning. Move first_left requests a junction on north, whose road type is meant for merges only.",
-            "Warning. Move second_right requests a junction on north, whose road type is meant for merges only."),
+            "Warning. Move first_left uses a junction on north, whose road type is meant for merges only.",
+            "Warning. Move second_right uses a junction on north, whose road type is meant for merges only."),
         result.summary().lines().filter(line -> line.startsWith("Warning.")).toList());
   }
 
   @Test
-  void automaticMovesOnMergeOnlyRoadsKeepTheirExistingFit() throws Exception {
+  void warnsForAutomaticJunctionsAcrossTrafficAtArrivalAndDeparture() throws Exception {
+    var roads = InterchangeFixture.libraryRoads(true, false, 64);
+    var restricted = withType(roads.getLast(), "express", Map.of("merge_only", 1));
+    var turns =
+        List.of(
+            move("entry", FIRST, FORWARD, BACKWARD, DIRECT, 0),
+            move("exit", SECOND, FORWARD, FORWARD, DIRECT, 0));
+    for (var turn : turns) {
+      var pattern = pattern(List.of(turn));
+      var ordinary = offer(roads, pattern);
+      var result = offer(List.of(roads.getFirst(), restricted), pattern);
+      assertFalse(ordinary.summary().contains("Warning."));
+      assertEquals(ordinary.edits(), result.edits());
+      assertTrue(
+          result
+              .summary()
+              .contains(
+                  "Warning. Move "
+                      + turn.name(new Name("name")).text()
+                      + " uses a junction on crossroad"),
+          result.summary());
+    }
+  }
+
+  @Test
+  void mergesLoopsAndFlyoversOnMergeOnlyRoadsGiveNoWarning() throws Exception {
     var roads = InterchangeFixture.libraryRoads(false, false, 72);
-    var result = offer(roads, InterchangeFixture.declared("std_clover"));
-    assertFalse(result.summary().contains("Warning."));
+    for (var name : List.of("std_clover", "std_stack", "std_turbine")) {
+      var result = offer(roads, InterchangeFixture.declared(name));
+      assertFalse(result.summary().contains("Warning."), result.summary());
+    }
   }
 
   private static RoadDeck withType(RoadDeck road, String name, Map<String, ?> fields) {

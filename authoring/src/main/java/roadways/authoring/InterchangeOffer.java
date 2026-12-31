@@ -77,7 +77,7 @@ record InterchangeOffer(
         summary
             .append("\nWarning. Move ")
             .append(turn.name().text())
-            .append(" requests a junction on ")
+            .append(" uses a junction on ")
             .append(junction.text())
             .append(", whose road type is meant for merges only.");
       }

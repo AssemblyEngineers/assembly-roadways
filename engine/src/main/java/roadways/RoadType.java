@@ -53,7 +53,7 @@ final class RoadType {
                     Declarations.facts(
                             MEETINGS,
                             "Merges only",
-                            "Warn when an interchange move requests a junction on this road.")
+                            "Warn when an interchange move uses a junction on this road.")
                         .defaultValue("no")
                         .build()),
             Member.optional(new Name("taper"), Member.Type.INTEGER)
