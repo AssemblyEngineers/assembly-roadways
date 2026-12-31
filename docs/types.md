@@ -1388,6 +1388,7 @@ interchange valley {
 | `type` | Interchange type | Crossing | Element | - | Required | One `interchange_type` with the turns to plan. |
 | `ramp` | Ramp type | Ramps | Element | - | Required | One `road_type` for the proposed ramps and their design limits. |
 | `width` | Ramp width | Ramps | Integer | Blocks | 7 | Positive odd deck width within the site span. Its strips must fit, and a bridge can carry at most 33 blocks. |
+| `loop_radius` | Loop radius | Ramps | Integer | Blocks | Automatic | 1 to 33,554,432. Radius of the central bends of each loop unless the turn sets its own. |
 | `requests` | Ramp requests | Ramps | Records | - | Empty | One-time requests for named roads, at most one per active turn. |
 | `solved` | Plan | Solution | Solved data file | - | Absent | The implicit [AERP plan](formats.md#road-plans-aerp-1) with the lines and proposal history. |
 
@@ -1434,6 +1435,7 @@ direction, so it cannot be an interchange dependency.
 | `to` | To road | Turns | Choice | - | Required | The other road, `first` or `second`. |
 | `arrive` | Arrival | Turns | Choice | - | Required | `forward` or `backward` on the destination road, or `near` for a near-side turn. |
 | `form` | Form | Turns | Choice | - | Required | `direct` for a connection, `loop` for a single loop, `over` for a flyover. |
+| `loop_radius` | Loop radius | Turns | Integer | Blocks | From the interchange | 1 to 33,554,432. Only for `form = loop`. Overrides the interchange's radius for this turn. |
 | `meeting` | Meeting | Turns | Choice | - | `auto` | `junction` gives a direct turn a separate arm on the second road. |
 | `level` | Level | Turns | Integer | - | Required | Any signed 64-bit integer. Higher levels pass over lower ones where ramps cross. |
 
@@ -1472,6 +1474,18 @@ parent until their decks part. Check the full widths, all corners, the type's
 missing room if a curve, climb, clearance or merge cannot fit. A road cannot
 pass over itself. A second revolution cannot solve a shortfall in length.
 Reject duplicate directed turns and a turn from a road back to itself.
+
+Set `loop_radius = 64` on an interchange to ask for a 64-block radius on
+the central bends of every loop. A row with `form = loop` in the type's
+`moves` can set its own `loop_radius` instead. Leave both settings out
+to let the solver choose. The ramp's minimum radius and width still apply.
+The entry and exit bends follow the ramp type.
+
+The review gives each loop's actual radius as well as the tightest bend
+on the line. If the requested size cannot fit, the review names the
+obstruction. It suggests another radius only after checking the whole
+layout with that change. The search tests a limited set of sizes, so
+there may be another size that works even if no suggestion appears.
 
 If a direct turn uses a junction on a second road with `merge_only = yes`,
 the interchange summary names the move and the road. This includes both

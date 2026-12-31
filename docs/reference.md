@@ -422,6 +422,11 @@ and a ramp type. Its [plan](formats.md#road-plans-aerp-1) supplies a line
 for each turn. Each ramp follows one line as an ordinary road. The interchange
 owns no blocks. The plan remembers its proposals so a deleted ramp stays deleted.
 
+For a clover, set `loop_radius = 64` on the interchange to request a
+64-block radius for the central bends of every loop. A turn can override
+it in the type. The review shows each fitted radius. Leave the setting
+out for automatic sizing. See [interchange types](types.md#interchange-type).
+
 The [interchange library](../library/interchanges.ae) supplies seven patterns.
 The diamond connects the four near-side turns on two undivided roads.
 Reversing either line keeps the same connections. The half diamond and
