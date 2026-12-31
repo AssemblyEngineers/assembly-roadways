@@ -131,7 +131,7 @@ CASES = {
     ),
     "handover-cut": meeting_case((
         Step("build", {"west.ae": FILES / "cut_west.ae", "lane.ae": FILES / "cut_lane.ae",
-                       "grade.ae": FILES / "fill_grade.ae"}, meeting=Meeting("handover", 63, 40)),
+                       "grade.ae": FILES / "cut_grade.ae"}, meeting=Meeting("handover", 63, 40)),
         Step("move", {"lane.ae": FILES / "cut_moved.ae"}, meeting=Meeting("handover", 63, 46)),
         Step("withdraw", {"lane.ae": FILES / "cut_short.ae"}, meeting=Meeting("handover", 63, 46, 22)),
     ), ["Above the cut at 43 75 27, facing south and down",

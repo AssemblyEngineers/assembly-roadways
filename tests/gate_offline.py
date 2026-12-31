@@ -1,4 +1,4 @@
-"""Rehearse the junction gate on private fixtures with the Engine's offline receipt merge."""
+"""Rehearse the gate on private fixtures with the Engine's offline receipt merge."""
 
 import argparse
 import json
@@ -16,7 +16,28 @@ from gate_engine import Session
 from proof import terrain
 from runtime import ROOT
 
-CASES_TO_RUN = ("signals", "roundabout", "crosswalk")
+CASES_TO_RUN = ("signals", "roundabout", "crosswalk", "roads", "handover", "handover-cut")
+
+
+def registry():
+    """Include the access blocks referenced by the default kit even on standing roads."""
+    blocks = terrain.registry()
+    for name, key, values in (("ladder", "facing", ["north", "south", "east", "west"]),
+                              ("spruce_trapdoor", "half", ["bottom", "top"])):
+        blocks["blocks"]["minecraft:" + name] = {
+            "mod": "minecraft", "traits": {"block_entity": False},
+            "states": {"default": {key: values[0]}, "properties": {key: values}}}
+    return blocks
+
+
+def level_ground(box):
+    """Use the exact gate extent, including the wider strip of level examples."""
+    width, depth = box["count_x"], box["count_z"]
+    data = terrain.capture("level", size=(16 * width, 16 * depth))
+    data["box"] = box
+    data["chunks"] = [chunk for chunk in data["chunks"]
+                      if 0 <= chunk["chunk"][0] < width and 0 <= chunk["chunk"][1] < depth]
+    return data
 
 
 class OfflineSession(Session):
@@ -32,11 +53,8 @@ class OfflineSession(Session):
 
     def exercise(self):
         box = self.case.box
-        data = terrain.capture("level")
-        data["box"] = box
-        data["chunks"] = [chunk for chunk in data["chunks"] if all(0 <= v < 6 for v in chunk["chunk"])]
-        registry, self.current = save_capture(self.site, terrain.registry(), data)
-        self.result.update(registry=registry, start=self.current)
+        registry_id, self.current = save_capture(self.site, registry(), level_ground(box))
+        self.result.update(registry=registry_id, start=self.current)
         before = self.snapshot(self.current)
         world = json.loads(self.case.world.read_bytes())
         if compare(source_capture(world, box), before, {})["differences"]:
@@ -69,6 +87,7 @@ def main():
             result = rehearse(installed, name)
             for step in result["steps"]:
                 print(name, step["step"], len(step["writes"]), "writes,",
+                      len(step["edges"]["open"]), "open edges,",
                       step["verified"]["settled"]["writes"], "on repeat")
             if "deleted" in result["steps"][-1]["verified"]:
                 print(name, "after deletion", result["steps"][-1]["verified"]["deleted"]["writes"], "writes")

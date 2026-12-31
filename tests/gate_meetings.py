@@ -244,32 +244,44 @@ def connected(lanes, expected):
     return {"lane_columns": len(lanes), "components": sorted(sizes)}
 
 
+def slope_shifts(current, height):
+    """Expand the deck by faces. The fill drops one block per two columns, the cut one per column."""
+    shifts = {}
+    seen = set(current)
+    ring = current
+    for shift in ((2, 1, 1) if height == 67 else (-1,)):
+        ring = {(x + dx, z + dz) for x, z in ring
+                for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1))} - seen
+        shifts.update(dict.fromkeys(ring, shift))
+        seen.update(ring)
+    return shifts
+
+
 def restored(session, after, meeting):
-    """The pin differs from the level ground by two. Only face neighbors need a one-block slope."""
+    """Check the new bank and the original ground beyond it in every vacated column."""
     initial = session.snapshot(session.result["start"])
     previous = session.snapshot(session.result["steps"][-2]["after"])
     current = set().union(*(p.keys() for p in meeting.footprint().values()))
-    neighbors = {(x + dx, z + dz) for x, z in current
-                 for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1))}
-    shift = (meeting.height - 1 - 64) // 2
+    shifts = slope_shifts(current, meeting.height)
     old = set()
     for step in session.result["steps"][:-1]:
         for write in step["writes"]:
             x, _, z = write["at"]
             old.add((x, z))
     vacated = old - current
-    slope = vacated & neighbors
+    slope = vacated & shifts.keys()
     if not vacated or meeting.end == 22 and (46, 26) not in vacated - slope:
         raise ValueError("Missing departed ground")
     changed_back = 0
     slope_changes = 0
     for x, z in sorted(vacated):
+        shift = shifts.get((x, z), 0)
         for y in range(MIN_Y, MIN_Y + HEIGHT):
             at = x, y, z
             # The fixture's stone backing stays fixed. Move the donor soil and grass
             # together, including the air above the surface and all block properties.
             original = initial.at(at)
-            expected = initial.at((x, y - shift, z)) if (x, z) in slope and 61 <= y <= 65 else original
+            expected = initial.at((x, y - shift, z)) if shift and 61 <= y <= 66 else original
             if after.at(at) != expected:
                 raise ValueError(f"Old ground differs at {at}")
             if previous.at(at) != expected:
@@ -279,7 +291,7 @@ def restored(session, after, meeting):
                     slope_changes += 1
     if not changed_back:
         raise ValueError("No old ground returned")
-    return {"columns": len(vacated), "slope_columns": len(slope), "slope_top": 64 + shift,
+    return {"columns": len(vacated), "slope_columns": len(slope), "slope_top": 66 if meeting.height == 67 else 63,
             "cells_checked": len(vacated) * HEIGHT, "changed_back": changed_back,
             "slope_changes": slope_changes}
 

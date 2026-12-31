@@ -171,19 +171,21 @@ class MeetingTest(unittest.TestCase):
                 moved, _, second = build(move.meeting, initial)
                 final, _, _ = build(withdraw.meeting, initial)
                 height = move.meeting.height
-                top = 65 if height == 67 else 63
-                # One block of grade at the side of the moved lane, then at the
-                # ends of the gap between the short lane and the street.
-                for capture, positions in (
-                        (moved, [(42, z) for z in range(12, 33)] + [(x, 33) for x in range(37, 43)]),
-                        (final, [(42, z) for z in range(12, 23)]
-                         + [(x, 23) for x in range(43, 50)] + [(x, 33) for x in range(37, 50)])):
-                    for x, z in positions:
-                        for y in range(61, 66):
-                            block = ("minecraft:stone" if y < top - 2 else
-                                     "minecraft:dirt" if y < top else
-                                     initial.at((x, 64, z)) if y == top else AIR)
-                            put(capture, (x, y, z), block)
+                top = 66 if height == 67 else 63
+                # Measure from the two rectangular decks, including the diagonal
+                # around the shortened lane's corner and the street's north face.
+                for capture, end in ((moved, 40), (final, 22)):
+                    for x in range(37, 50):
+                        for z in range(12, 34):
+                            distance = min(34 - z, max(43 - x, 0) + max(z - end, 0))
+                            if not distance:
+                                continue
+                            surface = max(64, 66 - distance // 2) if height == 67 else min(64, 62 + distance)
+                            for y in range(61, 67):
+                                block = ("minecraft:stone" if y < surface - 2 else
+                                         "minecraft:dirt" if y < surface else
+                                         initial.at((x, 64, z)) if y == surface else AIR)
+                                put(capture, (x, y, z), block)
                 steps = [{"after": "old", "writes": list(first.values())},
                          {"after": "moved", "writes": list(second.values())}, {}]
                 session = Mock(result={"start": "source", "steps": steps})
@@ -216,7 +218,10 @@ class MeetingTest(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "Old ground"):
                             restored(session, capture, step.meeting)
                         put(capture, at, prior)
-                for at in ((46, 64, 26), (37, 48, 18), (46, top, 33), (46, top - 2, 33)):
+                probes = [(46, 64, 26), (37, 48, 18), (46, top, 33), (46, top - 2, 33)]
+                if height == 67:
+                    probes += [(46, 65, 24), (46, 65, 25), (42, 65, 23), (46, 65, 31)]
+                for at in probes:
                     prior = final.at(at)
                     put(final, at, AIR)
                     with self.assertRaisesRegex(ValueError, "Old ground"):

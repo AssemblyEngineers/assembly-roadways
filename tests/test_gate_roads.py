@@ -7,25 +7,35 @@ import unittest
 from unittest.mock import Mock, patch
 
 from gate_cases import CASES
-from gate_diff import AIR, HEIGHT, MIN_Y, Capture, source_capture
+from gate_diff import AIR, HEIGHT, MIN_Y, Capture, compare, source_capture
 from gate_engine import Session, prepare_site
+from gate_offline import CASES_TO_RUN, level_ground
 from gate_roads import (ASPHALT, LINE, SLAB, check_lanes, check_restoration, solve_roads,
                         street_columns, verify_examples)
 from runtime import sha
 
 
 class StreetTest(unittest.TestCase):
+    def test_offline_walks_cover_the_full_source_ground(self):
+        for name in ("roads", "handover", "handover-cut"):
+            with self.subTest(case=name):
+                self.assertIn(name, CASES_TO_RUN)
+                case = CASES[name]
+                source = source_capture(json.loads(case.world.read_bytes()), case.box)
+                offline = Capture.read("offline", level_ground(case.box), case.box)
+                self.assertEqual(compare(source, offline, {})["differences"], [])
+
     def ground(self):
         case = CASES["roads"]
         start = source_capture(json.loads(case.world.read_bytes()), case.box)
         return Capture("ground", 0, {key: cells.copy() for key, cells in start.chunks.items()})
 
     def columns(self):
-        # A short seven-wide bend with one slab step and six blocks of total rise.
+        # A short seven-wide bend with five blocks of total rise.
         columns = {}
         for x in range(6, 40):
             for z in range(10, 17):
-                columns[x, z] = (61 + min(3, (x - 6) // 6), ASPHALT, x in (11, 17, 23))
+                columns[x, z] = (62 + min(2, (x - 6) // 6), ASPHALT, x in (11, 17))
         for z in range(17, 44):
             for x in range(33, 40):
                 columns[x, z] = (64 + (z - 17) // 8, ASPHALT, z in (24, 32, 40))
@@ -40,12 +50,24 @@ class StreetTest(unittest.TestCase):
 
     def test_missing_slab_and_high_step(self):
         columns = self.columns()
-        columns[11, 13] = (61, ASPHALT, False)
+        columns[11, 13] = (62, ASPHALT, False)
         with self.assertRaisesRegex(ValueError, "Missing slab"):
             check_lanes(columns, 6)
         columns[11, 13] = (59, ASPHALT, True)
         with self.assertRaisesRegex(ValueError, "exceeds one block"):
             check_lanes(columns, 6)
+
+    def test_both_positions_require_the_cut_and_the_raised_end(self):
+        for start in (6, 52):
+            columns = {(x + start - 6, z): value for (x, z), value in self.columns().items()}
+            check_lanes(columns, start)
+            for at in ((start, 13), (start + 30, 43)):
+                with self.subTest(at=at):
+                    y, paint, slab = columns[at]
+                    columns[at] = y - 1, paint, slab
+                    with self.assertRaisesRegex(ValueError, "street endpoint"):
+                        check_lanes(columns, start)
+                    columns[at] = y, paint, slab
 
     def test_live_states_require_solid_ground_and_bottom_slabs(self):
         start, built, moved = self.ground(), self.ground(), self.ground()

@@ -149,7 +149,7 @@ def check_lanes(columns, start):
     """Walk every side-connected lane and measure the actual tops in half blocks."""
     lanes = {p: (y, slab) for p, (y, paint, slab) in columns.items() if paint in LANES}
     finish = start + 30, 43
-    if lanes.get((start, 13), (None,))[0] != 61 or lanes.get(finish, (None,))[0] != 67:
+    if lanes.get((start, 13), (None,))[0] != 62 or lanes.get(finish, (None,))[0] != 67:
         raise ValueError("Missing or misplaced street endpoint")
     for d in range(-3, 4):
         if (start, 13 + d) not in lanes or (finish[0] + d, 43) not in lanes:
@@ -191,7 +191,7 @@ def check_restoration(session, after, columns):
     if {(x + 46, z): data for (x, z), data in old.items()} != columns:
         raise ValueError("The moved street differs from the original shape")
     # The two grades are disjoint. The old street ends at x=42 and the new cut
-    # starts at x=52, with a slope of one block per block and at most four cut.
+    # starts at x=52. The deepest cut is three blocks below the original ground.
     # The samples start at x=105. Measure the changed columns from the captures.
     vacated = 0
     restored = 0

@@ -1763,12 +1763,23 @@ The result records the paving counts by owner and every open direction under
 in order from the site with its final solutions to
 `python3 -B tests/gate_edges.py "$snapshot" "$plan"`.
 
+With the pinned runtime and `fixtureSite` ready, run `python3 -B tests/gate_offline.py`
+to rehearse the road, handover and junction cases on private captures. Use `--case roads`,
+`--case handover` or `--case handover-cut` for a single walk. Each step reports the
+write count, open edges and repeat writes.
+
 The [roads case](tests/gate_cases/roads.json) starts on flat ground at y = 64. It
 captures 36 chunks, x = 0 through 143 and z = 0 through 63. The first plan builds a
 13-wide `std_street` around a radius 12 bend, a fitting earthwork and five straight
 examples. The second moves the street 46 blocks east. Each solve runs twice on the
 same capture and design before the gate accepts the second offer. It checks the
 offers' fingerprints and compares the staged files byte for byte, including the stores.
+
+The street rises from y = 62 in the cut to y = 67 on the fill. The grade extends
+to x = 0 and z = 0 to leave six columns for the cut to meet the level ground.
+With `fill_slope = 1/2`, the first bank column at the high end reaches y = 66,
+two blocks below the raised sidewalk. The bank steps down to y = 65 for the
+next two columns, then meets the original grass at y = 64.
 
 After each apply the gate checks the receipt, the full capture and the water diff. It
 measures the street's lane continuity, slab steps, cut and fill, and checks the five
@@ -1823,9 +1834,10 @@ records. It checks the indexed owner of each shared deck write.
 The two handover cases put both roads in one earthwork. They build at y = 67 on
 fill or y = 63 in a cut. The lane moves six blocks east, then shortens to z = 22.
 The gate checks the old and new mouths at every step. After withdrawal it requires
-two separate surfaces. It checks every height of each vacated column. The soil
-and grass step up or down one block at a face of the new deck. All other columns,
-including diagonal neighbors, must match the initial capture.
+two separate surfaces. It checks every height of each vacated column. In the fill
+case the first three columns by face distance from the deck have grass at y = 66,
+65 and 65. In the cut case only the first column changes, to y = 63. Beyond these
+banks the ground must match the initial capture, including at z = 26 in the gap.
 Each occupied layer keeps its first road's claim through the move, withdrawal
 and settled solves. A road that first covers an existing slope records the
 block observed there before the solve. The earthwork still owes the initial
@@ -1857,7 +1869,7 @@ be combined with `--wrong`. The command prints the address and camera positions.
 Disconnect before cleanup. The result stays `rollback_pending` until you finish
 from the same checkout with the same runtime.
 
-For the road walk, start at the low end near `52 61 13` and follow the white line
+For the road walk, start at the low end near `52 62 13` and follow the white line
 east and around the bend to `82 67 43`. Look at the slab transitions, the sidewalk
 and the earthwork where the street leaves the cut. Visit the five level strips to
 the east, from the brick path in the north to the avenue with its green median in
