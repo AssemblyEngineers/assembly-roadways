@@ -1,73 +1,108 @@
 package roadways.authoring;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import roadways.authoring.InterchangeGeometry.Plan;
 import roadways.authoring.InterchangeGeometry.Stop;
 import roadways.authoring.TurnMove.LoopRadius;
 
 /// A suggested radius must fit as a written request, including all the other ramps and saved arms.
-final class LoopAdvice {
-  private LoopAdvice() {}
+record LoopAdvice(
+    List<RoadDeck> roads,
+    List<TurnMove> rows,
+    TurnLimits limits,
+    boolean right,
+    int clearance,
+    SavedTurns saved) {
 
-  static Stop explain(
-      List<RoadDeck> roads,
-      List<TurnMove> rows,
-      TurnLimits limits,
-      boolean right,
-      int clearance,
-      SavedTurns saved,
-      Stop failure) {
-    var requested = rows.stream().filter(row -> row.loopRadius() != null).toList();
-    if (requested.isEmpty()) {
-      return failure;
-    }
-    var target =
-        requested.stream()
-            .filter(row -> row.name().equals(failure.turn()))
-            .findFirst()
-            .orElse(requested.getFirst());
-    var choice = Objects.requireNonNull(target.loopRadius());
-    var subject = choice.shared() ? "the interchange" : "turn " + target.name().text();
-    var explanation = " Requested loop_radius " + choice.blocks() + " on " + subject + ".";
-    try {
-      var automatic = change(rows, target, null);
-      var fit = InterchangeGeometry.fit(roads, automatic, limits, right, clearance, saved.copy());
-      var candidates =
-          requested.stream()
-              .filter(row -> affected(row, target, choice))
-              .map(row -> fit.loopRadii().get(row.name()))
-              .distinct()
-              .sorted()
-              .toList();
-      for (var radius : candidates) {
-        var alternative = change(rows, target, new LoopRadius(radius, choice.shared()));
-        try {
-          InterchangeGeometry.fit(roads, alternative, limits, right, clearance, saved.copy());
-          return new Stop(
-              failure,
-              explanation
-                  + " The whole pattern fits with loop_radius "
-                  + radius
-                  + " on "
-                  + subject
-                  + ".");
-        } catch (Stop | IllegalArgumentException | ArithmeticException ignored) {
-          // A radius from one automatic loop may not fit the other inheriting loops.
-        }
+  /// A direct ramp can run out of space because of a loop in its quadrant. Test each independent
+  /// setting before attributing the obstruction to a particular request.
+  Stop explain(Stop failure) {
+    var groups = new LinkedHashSet<TurnMove>();
+    for (var row : rows) {
+      var choice = row.loopRadius();
+      if (choice == null) {
+        continue;
       }
-    } catch (Stop | IllegalArgumentException | ArithmeticException ignored) {
-      // The original obstruction still applies. A failed trial cannot establish a usable radius.
+      if (row.name().equals(failure.turn())) {
+        var advice = suggest(row, choice);
+        return new Stop(failure, advice == null ? request(row, choice) : advice);
+      }
+      if (!choice.shared()
+          || groups.stream().noneMatch(group -> choice.equals(group.loopRadius()))) {
+        groups.add(row);
+      }
     }
-    return new Stop(failure, explanation);
+    for (var target : groups) {
+      var advice = suggest(target, Objects.requireNonNull(target.loopRadius()));
+      if (advice != null) {
+        return new Stop(failure, advice);
+      }
+    }
+    return failure;
   }
 
-  private static List<TurnMove> change(
-      List<TurnMove> rows, TurnMove target, @Nullable LoopRadius replacement) {
+  private @Nullable String suggest(TurnMove target, LoopRadius choice) {
+    for (var radius : candidates(target, choice)) {
+      if (radius != choice.blocks()
+          && fit(target, new LoopRadius(radius, choice.shared())) != null) {
+        return request(target, choice)
+            + " The whole pattern fits with loop_radius "
+            + radius
+            + " on "
+            + subject(target, choice)
+            + ".";
+      }
+    }
+    return null;
+  }
+
+  /// Try a neighboring request first. The automatic layout can miss shorter circuits because it
+  /// reserves extra room for opposing departures. Also try a few explicit sizes near the minimum.
+  private LinkedHashSet<Long> candidates(TurnMove target, LoopRadius choice) {
+    var radii = new LinkedHashSet<Long>();
+    for (var row : rows) {
+      var other = row.loopRadius();
+      if (other != null && !affected(row, target, choice)) {
+        radii.add(other.blocks());
+      }
+    }
+    var automatic = fit(target, null);
+    if (automatic != null) {
+      rows.stream()
+          .filter(row -> affected(row, target, choice))
+          .map(row -> automatic.loopRadii().get(row.name()))
+          .sorted()
+          .forEach(radii::add);
+    }
+    long minimum = Math.max(limits.radius(), limits.width() / 2 + 1);
+    radii.add(minimum);
+    radii.add(minimum + minimum / 2);
+    radii.add(minimum * 2);
+    return radii;
+  }
+
+  private @Nullable Plan fit(TurnMove target, @Nullable LoopRadius replacement) {
     var request = Objects.requireNonNull(target.loopRadius());
-    return rows.stream()
-        .map(row -> affected(row, target, request) ? row.withRadius(replacement) : row)
-        .toList();
+    var changed =
+        rows.stream()
+            .map(row -> affected(row, target, request) ? row.withRadius(replacement) : row)
+            .toList();
+    try {
+      return InterchangeGeometry.fit(roads, changed, limits, right, clearance, saved.copy());
+    } catch (Stop | IllegalArgumentException | ArithmeticException ignored) {
+      return null;
+    }
+  }
+
+  private static String request(TurnMove target, LoopRadius choice) {
+    return " Requested loop_radius " + choice.blocks() + " on " + subject(target, choice) + ".";
+  }
+
+  private static String subject(TurnMove target, LoopRadius choice) {
+    return choice.shared() ? "the interchange" : "turn " + target.name().text();
   }
 
   private static boolean affected(TurnMove row, TurnMove target, LoopRadius choice) {

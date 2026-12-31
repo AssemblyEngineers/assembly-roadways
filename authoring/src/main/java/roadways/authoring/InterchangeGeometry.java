@@ -133,6 +133,33 @@ public final class InterchangeGeometry {
         .turns();
   }
 
+  /// Fit the same turns with an interchange-wide loop radius. A loop's own radius takes precedence.
+  ///
+  /// @throws Stop if the crossing or the requested combination cannot be laid
+  public static List<Turn> plan(
+      List<RoadDeck> roads,
+      Position at,
+      Element pattern,
+      Element ramp,
+      long width,
+      boolean driveOnRight,
+      int clearance,
+      Box site,
+      long loopRadius) {
+    return plan(
+            roads,
+            at,
+            pattern,
+            ramp,
+            width,
+            driveOnRight,
+            clearance,
+            site,
+            new SavedTurns(),
+            loopRadius)
+        .turns();
+  }
+
   /// Refit against current inputs, using prior lines only to identify the physical turns.
   static Plan plan(
       List<RoadDeck> roads,
@@ -170,7 +197,7 @@ public final class InterchangeGeometry {
       return fit(roads, rows, limits, driveOnRight, clearance, saved);
     } catch (Stop failure) {
       var explained =
-          LoopAdvice.explain(roads, rows, limits, driveOnRight, clearance, saved, failure);
+          new LoopAdvice(roads, rows, limits, driveOnRight, clearance, saved).explain(failure);
       if (roads.size() == 2 && rows.stream().noneMatch(TurnMove::near)) {
         TurnAdvice.check(roads, rows, limits, driveOnRight, clearance, site, saved, explained);
       }

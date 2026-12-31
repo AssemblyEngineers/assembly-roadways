@@ -11,6 +11,7 @@ import static roadways.authoring.InterchangeFixture.DIRECT;
 import static roadways.authoring.InterchangeFixture.FIRST;
 import static roadways.authoring.InterchangeFixture.FORWARD;
 import static roadways.authoring.InterchangeFixture.LOOP;
+import static roadways.authoring.InterchangeFixture.SECOND;
 import static roadways.authoring.InterchangeFixture.SITE;
 import static roadways.authoring.InterchangeFixture.WIDTH;
 import static roadways.authoring.InterchangeFixture.crossing;
@@ -18,6 +19,7 @@ import static roadways.authoring.InterchangeFixture.move;
 import static roadways.authoring.InterchangeFixture.pattern;
 import static roadways.authoring.InterchangeFixture.ramp;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.assemblyengine.extension.api.Element;
@@ -99,6 +101,90 @@ class LoopRadiusTest {
     var revised = plan(moves, radius);
     assertEquals(4, revised.loopRadii().size());
     assertTrue(revised.loopRadii().values().stream().allMatch(value -> value == radius));
+  }
+
+  @Test
+  void aDirectRampCanBeBlockedByAnIndividualLoopOverride() {
+    var roads = crossing(false, false);
+    var stop =
+        assertThrows(
+            Stop.class,
+            () ->
+                InterchangeGeometry.plan(
+                    roads, AT, cloverWithWestSouth(400), ramp(), WIDTH, true, CLEARANCE, SITE, 64));
+    assertEquals(new Name("second_left"), stop.turn());
+    assertTrue(
+        stop.getMessage().contains("fits with loop_radius 64 on turn west_south"),
+        stop.getMessage());
+    assertFalse(stop.getMessage().contains("Requested loop_radius 64 on the interchange"));
+    assertEquals(
+        8,
+        InterchangeGeometry.plan(
+                roads, AT, cloverWithWestSouth(64), ramp(), WIDTH, true, CLEARANCE, SITE, 64)
+            .size());
+  }
+
+  private static Element cloverWithWestSouth(long radius) {
+    var clover = InterchangeFixture.clover();
+    var moves = new ArrayList<RecordValue>();
+    var field = new Name("moves");
+    for (int i = 0; i < clover.count(field); i++) {
+      var row = clover.record(field, i);
+      if (row.name(new Name("name")).text().equals("west_south")) {
+        row =
+            RoadMembers.strip(
+                Map.of(
+                    "name",
+                    new Name("west_south"),
+                    "from",
+                    FIRST,
+                    "depart",
+                    BACKWARD,
+                    "to",
+                    SECOND,
+                    "arrive",
+                    FORWARD,
+                    "form",
+                    LOOP,
+                    "level",
+                    0L,
+                    "loop_radius",
+                    radius));
+      }
+      moves.add(row);
+    }
+    return pattern(moves);
+  }
+
+  @Test
+  void aShortExplicitLoopCanFitWhereAutomaticSizingFails() {
+    var roads =
+        List.of(
+            crossing(false, false).getFirst(),
+            InterchangeFixture.road(
+                "avenue", 9, List.of(new Position(0, 64, -1200), new Position(0, 64, 30))));
+    var moves = pattern(List.of(move("south_east", SECOND, FORWARD, FORWARD, LOOP, 0)));
+    assertThrows(
+        Stop.class,
+        () -> InterchangeGeometry.plan(roads, AT, moves, ramp(), WIDTH, true, CLEARANCE, SITE));
+    var stop =
+        assertThrows(
+            Stop.class,
+            () ->
+                InterchangeGeometry.plan(
+                    roads, AT, moves, ramp(), WIDTH, true, CLEARANCE, SITE, 64));
+    assertTrue(stop.getMessage().contains("approach on avenue"), stop.getMessage());
+    var marker = "fits with loop_radius ";
+    var message = stop.getMessage();
+    assertTrue(message.contains(marker), message);
+    var radius =
+        Long.parseLong(message.substring(message.indexOf(marker) + marker.length()).split(" ")[0]);
+    assertEquals(
+        radius,
+        InterchangeGeometry.plan(roads, AT, moves, ramp(), WIDTH, true, CLEARANCE, SITE, radius)
+            .getFirst()
+            .radii()
+            .get(1));
   }
 
   @Test
