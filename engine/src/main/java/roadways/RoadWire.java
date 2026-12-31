@@ -13,6 +13,35 @@ import urban_infrastructure.Solved;
 /// Checked, absolute reads of the Engine's position-zero payload. The lowerer can use neither
 /// ByteBuffer's typed reads nor java.util.zip.CRC32.
 final class RoadWire {
+  /// A private copy keeps the comparison independent of the caller's buffer.
+  private static final class Token {
+    private final byte[] bytes;
+    private final String text;
+
+    private Token(ByteBuffer source, int start, int length) {
+      bytes = new byte[length];
+      String value = "";
+      for (int i = 0; i < length; i++) {
+        bytes[i] = source.get(start + i);
+        value = value + (char) bytes[i];
+      }
+      text = value;
+    }
+
+    private boolean matches(ByteBuffer source, int start, int length) {
+      if (bytes.length != length) {
+        return false;
+      }
+      for (int i = 0; i < length; i++) {
+        if (bytes[i] != source.get(start + i)) {
+          return false;
+        }
+      }
+      return true;
+    }
+  }
+
+  private final @Nullable Token[] recent = new Token[64];
   private final ByteBuffer bytes;
   private final String source;
   private final int end;
@@ -124,7 +153,20 @@ final class RoadWire {
     }
     require(length);
 
-    String text = "";
+    int start = cursor;
+    int slot = scanToken(name, length);
+    Token cached = recent[slot];
+    if (cached != null && cached.matches(bytes, start, length)) {
+      return cached.text;
+    }
+    Token decoded = new Token(bytes, start, length);
+    recent[slot] = decoded;
+    return decoded.text;
+  }
+
+  /// Check every occurrence against its own grammar before reusing any decoded text.
+  private int scanToken(boolean name, int length) throws LoweringRefusal {
+    int hash = 0;
     for (int i = 0; i < length; i++) {
       int value = bytes.get(cursor++);
       boolean letter = value >= 'a' && value <= 'z';
@@ -133,9 +175,9 @@ final class RoadWire {
       if (name ? !basic || i == 0 && !letter : !basic && !extra) {
         throw invalid("token");
       }
-      text = text + (char) value;
+      hash = 31 * hash + value;
     }
-    return text;
+    return hash & (recent.length - 1);
   }
 
   Name name() throws LoweringRefusal {

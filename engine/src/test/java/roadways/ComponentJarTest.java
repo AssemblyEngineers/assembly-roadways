@@ -80,6 +80,7 @@ class ComponentJarTest {
               "roadways/RoadPlan.class",
               "roadways/RoadRecords.class",
               "roadways/RoadType.class",
+              "roadways/RoadWire$Token.class",
               "roadways/RoadWire.class",
               "roadways/Route.class",
               "roadways/RouteTrace.class",
