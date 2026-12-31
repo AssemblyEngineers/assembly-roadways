@@ -237,11 +237,15 @@ record MergeLead(
       if (station >= length || station >= Math.max(Math.abs(dx), Math.abs(dz))) {
         break;
       }
-      if (!other.covers(at) || !straight(at) || !onRim(other, at)) {
+      if (!other.covers(at) || !straight(at)) {
         break;
       }
+      // Even a zero-length taper can close the tip, so check its height before the rim.
       if ((dx == 0 || dz == 0) && !other.reaches(at, end.y())) {
         return -1;
+      }
+      if (!onRim(other, at)) {
+        break;
       }
       count = station + 1;
     }

@@ -106,7 +106,13 @@ final class RoadRailingsTest {
             List.of(new Position(0, 84, -18), new Position(0, 84, 7), new Position(0, 84, 80)),
             List.of(new Position(0, 85, -18), new Position(0, 84, 0), new Position(0, 84, 80)),
             List.of(new Position(0, 86, -39), new Position(0, 84, 1), new Position(0, 84, 80)),
-            List.of(new Position(0, 90, -18), new Position(0, 90, 80)));
+            List.of(new Position(0, 90, -18), new Position(0, 90, 80)),
+            // The return covers the outside of the rim at the tip.
+            List.of(
+                new Position(0, 90, -50),
+                new Position(0, 90, 80),
+                new Position(19, 90, 80),
+                new Position(19, 90, -50)));
     for (var highway : highways) {
       for (var mainLine : List.of(highway, highway.reversed())) {
         var main =
