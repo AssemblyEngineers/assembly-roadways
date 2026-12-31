@@ -207,7 +207,7 @@ final class RoadSolver implements Solver {
     var stores = history.save(detail, ground.stations());
     ground.measure(standing, placement.peaks());
     String summary =
-        RoadSummary.of(road.name(), deck, ground, slots, check, bridges, tunnels)
+        RoadSummary.of(road.name(), deck, ground, slots, check, bridges, tunnels, placement)
             + handover.notice()
             + following.notice(type, deck)
             + bridges.notice()

@@ -1585,6 +1585,30 @@ road_type overlay {
                 self.assertNotIn(24 if name == "lane" else 28, places)
         self.plan()
 
+    def test_railing_warnings_follow_the_built_walk_strips(self):
+        line = [[12, 65, 40], [89, 65, 40]]
+        self.road(line, 13, "std_street")
+        self.assertNotIn("The railing leaves", self.solve())
+        self.save(terrain.capture("river"))
+        self.bents_kit()
+        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        (self.site / "arch.ae").write_text(
+            'bridge arch { carries = lane type = std_bents in_water = yes kit = "kits/bents.aekit" }\n')
+        summary = self.solve()
+        for side in ("walk_left", "walk_right"):
+            self.assertEqual(summary.count(
+                f"Warning. Road lane requests 2 blocks on walk strip {side}. The railing leaves 1 block clear."), 1)
+        self.assertEqual(summary.count("The railing leaves"), 2)
+        self.assertEqual(self.solve(), summary)
+
+    def test_a_custom_walk_counts_both_rails_on_one_strip(self):
+        (self.site / "type.ae").write_text(
+            "road_type promenade { strips = [{ name = promenade_walk use = walk paint = surface }] }\n")
+        self.road([[12, 75, 40], [72, 75, 40]], 5, "promenade", name="path")
+        summary = self.solve("path")
+        self.assertEqual(summary.count(
+            "Warning. Road path requests 5 blocks on walk strip promenade_walk. The railing leaves 3 blocks clear."), 1)
+
     def test_slots_continue_over_a_handwritten_bridge(self):
         self.save(terrain.capture("river"))
         self.bents_kit()
@@ -4671,7 +4695,10 @@ section deck_5 {
                 if middle == "edge":
                     self.assertIn("no continuous walking route", self.solve(stop=True))
                 else:
-                    self.solve()
+                    summary = self.solve()
+                    for side in ("left", "right"):
+                        self.assertIn(f"requests 1 block on walk strip {side}. The railing leaves 0 blocks clear.",
+                                      summary)
                     self.assertEqual(self.rails_on(("lane",)), {(x, 73, z) for x in range(12, 65) for z in (39, 41)})
 
     def test_hanging_walk_uses_flat_lane_edges_in_both_orders(self):

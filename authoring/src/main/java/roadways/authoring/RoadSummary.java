@@ -41,7 +41,8 @@ final class RoadSummary {
       Map<Name, List<SolvedSlotPoint>> slots,
       RoadCheck.Result check,
       BridgeReview bridges,
-      TunnelReview tunnels) {
+      TunnelReview tunnels,
+      RoadPlacement placement) {
     if (deck == null) {
       return "Remove road " + name.text() + " and give back the ground it held.";
     }
@@ -69,6 +70,8 @@ final class RoadSummary {
     for (var warning : check.warnings()) {
       summary.append("\nWarning. ").append(warning.reason());
     }
+
+    RoadRailings.warnAboutWidth(summary, deck, placement.parts());
 
     var surviving = new HashSet<Name>();
     for (var column : deck.ownedColumns()) {
@@ -158,7 +161,7 @@ final class RoadSummary {
         .append(" and any required fill. Check the plan for blocks left above the deck.");
   }
 
-  private static String blocks(long count) {
+  static String blocks(long count) {
     return count + (count == 1 ? " block" : " blocks");
   }
 
