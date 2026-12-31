@@ -183,6 +183,15 @@ leaves the plain meeting to its roads. When a road leaves, the survivor closes
 the gap in its curbs, sidewalk and markings. If the first road held the original
 ground, the survivor takes that record and can return it on its own withdrawal.
 
+For a street with lamps on a bridge and a marked crossing, first set
+`remove = yes` on the fixtures alone. Solve, check the plan and build.
+Recapture and check for an empty repeat. In the two-road example, taking
+out the crossing alone would leave an unsupported walk. Set `remove = yes`
+on both roads, the bridge and the junction together. Keep the earthwork's
+`fits` entry through this build so it can return the ground. Check the
+restored capture and a settled plan before dropping the fit. See the
+[carried street checks](tests/city_edits.md#other-offline-sequences).
+
 Recapture and solve again with the departing name still present. Check the
 restored ground, the successor's claims and a plan with no further writes.
 Remove references to the departing name, including any `fits` entry. Delete

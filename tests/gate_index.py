@@ -11,7 +11,7 @@ from ae import fingerprint
 RECORD = Struct(">qqqiiqqi")
 
 
-def live_index(site, verified, names):
+def live_index(site, verified, names, *, max_chunk_x=5):
     """The verify count includes old records. Diff reads only the current owners."""
     root = site / "index"
     if root != root.resolve():
@@ -26,8 +26,8 @@ def live_index(site, verified, names):
     total = 0
     owners = {}
     for path, digest in files.items():
-        match = re.fullmatch(r"minecraft/overworld/r\.0\.0/c\.([0-5])\.([0-5])\.own", path)
-        if not match or (root / path).resolve() != root / path:
+        match = re.fullmatch(r"minecraft/overworld/r\.0\.0/c\.([0-9])\.([0-5])\.own", path)
+        if not match or int(match[1]) > max_chunk_x or (root / path).resolve() != root / path:
             raise ValueError("Unexpected ownership chunk path")
         data = (root / path).read_bytes()
         count = int.from_bytes(data[4:8], "big")
