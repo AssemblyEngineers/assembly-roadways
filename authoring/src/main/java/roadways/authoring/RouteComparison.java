@@ -5,15 +5,16 @@ import org.jspecify.annotations.Nullable;
 
 /// A review has up to two alternatives and a shared direct baseline. A failed preference retains
 /// the reason so a previously chosen line can never silently switch to the other one.
-record RouteComparison(@Nullable RouteMeasure straight, Option ground, Option shorter) {
+record RouteComparison(Option straight, Option ground, Option shorter) {
   record Option(@Nullable RouteMeasure line, RouteRequest.@Nullable Failure failure) {}
 
   static RouteComparison search(
       RouteRequest request, RouteSurface terrain, RouteEndpoints endpoints) {
     var fit = new RouteFit(request, terrain, endpoints);
-    var straight = fit.direct();
-    var ground = option(request, terrain, fit, straight, RouteWeights.GROUND);
-    var shorter = option(request, terrain, fit, straight, RouteWeights.SHORTER);
+    var direct = fit.direct();
+    var straight = new Option(direct, direct == null ? fit.failure() : null);
+    var ground = option(request, terrain, fit, direct, RouteWeights.GROUND);
+    var shorter = option(request, terrain, fit, direct, RouteWeights.SHORTER);
     if (ground.line() == null && shorter.line() == null) {
       throw Objects.requireNonNull(ground.failure());
     }
@@ -63,19 +64,24 @@ record RouteComparison(@Nullable RouteMeasure straight, Option ground, Option sh
       return "The chosen line is unavailable. "
           + Objects.requireNonNull(selected.failure()).getMessage()
           + " "
-          + describe(Objects.requireNonNull(alternative), "The available road is ")
+          + describe(
+              Objects.requireNonNull(alternative),
+              "The available road is ",
+              choice == 0 ? RouteWeights.SHORTER : RouteWeights.GROUND)
           + "\nChange or remove choice and solve again.";
     }
     if (!distinct()) {
+      var weights = selected == ground ? RouteWeights.GROUND : RouteWeights.SHORTER;
       return describe(
-          Objects.requireNonNull(Objects.requireNonNull(selected).line()), "The road is ");
+          Objects.requireNonNull(Objects.requireNonNull(selected).line()), "The road is ", weights);
     }
     var first = Objects.requireNonNull(ground.line());
     var second = Objects.requireNonNull(shorter.line());
     String summary =
-        describe(first, description(first, second, true) + ". It is ")
+        describe(first, description(first, second, true) + ". It is ", RouteWeights.GROUND)
             + "\n"
-            + describe(second, description(second, first, false) + ". It is ");
+            + describe(
+                second, description(second, first, false) + ". It is ", RouteWeights.SHORTER);
     if (selected == null) {
       return summary
           + "\nSet choice = follow_ground for the first road or choice = favor_shorter for the second, then solve again.";
@@ -119,7 +125,7 @@ record RouteComparison(@Nullable RouteMeasure straight, Option ground, Option sh
   }
 
   /// Keep the two copyable members together under the figures for their road.
-  private static String describe(RouteMeasure line, String opening) {
+  private String describe(RouteMeasure line, String opening, RouteWeights weights) {
     return opening
         + line.length()
         + " blocks long, with an estimated "
@@ -127,12 +133,32 @@ record RouteComparison(@Nullable RouteMeasure straight, Option ground, Option sh
         + " blocks in tunnel and "
         + line.bridge()
         + " blocks on bridges. "
-        + "Its steepest grade is "
+        + "Estimated cut is "
+        + line.cut()
+        + " blocks and fill is "
+        + line.fill()
+        + " blocks. "
+        + line.curveText()
+        + " Its steepest grade is "
         + line.gradeText()
-        + ".\nline = "
+        + ". Its cost is "
+        + line.cost(weights).decimal(2)
+        + (weights == RouteWeights.GROUND ? " with follow_ground. " : " with favor_shorter. ")
+        + baseline(weights)
+        + "\nline = "
         + RoadLine.cornerText(line.deck().corners())
         + "\nradius = "
         + line.deck().innerRadii()
         + (line.plantWarning().isEmpty() ? "" : "\nWarning. " + line.plantWarning());
+  }
+
+  /// Compare each option with the same direct attempt, priced with that option's weights.
+  private String baseline(RouteWeights weights) {
+    var line = straight.line();
+    if (line == null) {
+      return "The straight attempt failed. "
+          + Objects.requireNonNull(straight.failure()).getMessage();
+    }
+    return "The straight line costs " + line.cost(weights).decimal(2) + ".";
   }
 }

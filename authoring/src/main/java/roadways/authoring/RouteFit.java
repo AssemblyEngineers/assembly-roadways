@@ -36,7 +36,9 @@ final class RouteFit {
   @Nullable RouteMeasure direct() {
     var straight = fit(request.points);
     if (straight == null && request.radius > 0 && request.points.size() > 2) {
+      var reason = failure;
       rounded = aroundAnchors();
+      failure = reason;
     }
     return straight;
   }
@@ -57,7 +59,7 @@ final class RouteFit {
     var fitted = better(chords, runs, weights);
     if (chords != null
         && runs != null
-        && widest(chords) > widest(runs)
+        && gentler(chords, runs)
         && chords.cost(weights).multiply(100).compareTo(runs.cost(weights).multiply(101)) <= 0) {
       fitted = chords;
     }
@@ -118,7 +120,7 @@ final class RouteFit {
     }
     int order = first.cost(weights).compareTo(second.cost(weights));
     if (order == 0) {
-      order = Long.compare(widest(second), widest(first));
+      order = Long.compare(second.tightest(), first.tightest());
     }
     if (order == 0) {
       order = Integer.compare(first.deck().corners().size(), second.deck().corners().size());
@@ -126,12 +128,11 @@ final class RouteFit {
     return order <= 0 ? first : second;
   }
 
-  private static long widest(RouteMeasure measure) {
-    long widest = 0;
-    for (long radius : measure.deck().radii()) {
-      widest = Math.max(widest, radius);
-    }
-    return widest;
+  /// Favor the least demanding curve, then the smaller set of handles on equally gentle lines.
+  private static boolean gentler(RouteMeasure chords, RouteMeasure runs) {
+    return chords.tightest() > runs.tightest()
+        || chords.tightest() == runs.tightest()
+            && chords.deck().corners().size() < runs.deck().corners().size();
   }
 
   private List<Position> corners(List<List<Position>> legs, boolean chords) {
@@ -149,13 +150,20 @@ final class RouteFit {
 
   private static void runs(List<Position> leg, List<Position> result) {
     for (int i = 1; i < leg.size() - 1; i++) {
-      long prior = leg.get(i).y() - leg.get(i - 1).y();
-      long next = leg.get(i + 1).y() - leg.get(i).y();
+      var a = leg.get(i - 1);
+      var b = leg.get(i);
+      var c = leg.get(i + 1);
+      long prior = (b.y() - a.y()) * distance(b, c);
+      long next = (c.y() - b.y()) * distance(a, b);
       if (prior != next || RoadLine.turn(leg, i)) {
         result.add(leg.get(i));
       }
     }
     result.add(leg.getLast());
+  }
+
+  private static long distance(Position a, Position b) {
+    return Math.abs(b.x() - a.x()) + Math.abs(b.z() - a.z());
   }
 
   /// Find the farthest anchor that stays within the trial tolerances along the major axis.

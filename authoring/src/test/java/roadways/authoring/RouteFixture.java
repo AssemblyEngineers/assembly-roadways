@@ -34,6 +34,7 @@ final class RouteFixture implements Job {
   final Map<Position, Builder> builders = new TreeMap<>();
   final Map<Position, BlockState> changed = new TreeMap<>();
   final List<Box> protections = new ArrayList<>();
+  final List<String> checks = new ArrayList<>();
   final List<Long> progress = new ArrayList<>();
   Box bounds = new Box(new Position(-8, 40, -112), new Position(240, 100, 112));
   Element type = type(6, new Rational(1, 8));
@@ -85,6 +86,10 @@ final class RouteFixture implements Job {
         (method, args) ->
             switch (method) {
               case "element" -> route;
+              case "requireUnused", "requireUnlinked", "reportPrevious" -> {
+                checks.add(method);
+                yield null;
+              }
               case "named" ->
                   type.name().equals(args[0]) ? type : roads.get(((Name) args[0]).text());
               case "setting" -> setting((Name) args[1]);
@@ -109,7 +114,7 @@ final class RouteFixture implements Job {
   }
 
   private Object element(String method, Object[] args) {
-    if (method.equals("name")) {
+    if (method.equals("name") && args == null) {
       return new Name("ridge");
     }
     if (method.equals("digest")) {
@@ -122,7 +127,7 @@ final class RouteFixture implements Job {
     var value = members.get(name);
     return switch (method) {
       case "has" -> members.containsKey(name);
-      case "positions", "element", "integer", "choice", "dataFile" -> value;
+      case "positions", "element", "integer", "choice", "dataFile", "name" -> value;
       case "setting" -> setting((Name) args[0]);
       case "digestOf" -> ByteBuffer.allocate(32).putInt(0, name.hashCode());
       case "count" -> ((List<?>) value).size();

@@ -7,12 +7,12 @@ import sys
 import tempfile
 import unittest
 
-from ae import ROAD_MEMBERS, ROAD_STORE, Review, accept, run, solved_payload
+from ae import ROAD_MEMBERS, ROAD_STORE, Review, ReviewRefused, accept, plan, run, solve_stale, solved_payload
 from capture import planned_cells, save_capture
 from fixture import build_snapshot
 from gate_engine import accept_review
 from proof import terrain
-from roads import columns, ground_writes, handover, put
+from roads import columns, ground_writes, handover, put, read
 
 
 class Routes(unittest.TestCase):
@@ -42,26 +42,49 @@ class Routes(unittest.TestCase):
               road_type="std_street", width=13, expected_findings=()):
         self.design.write_text(
             f"route valley {{ through = {line} type = {road_type} width = {width} {extra} }}\n")
+        result = self.offer(stopped)
+        if stopped:
+            self.assertEqual(result["outcome"], "stopped", result)
+            self.assertIsNone(result["edit"])
+            self.assertFalse(result["files"])
+        else:
+            first = not self.solution.exists()
+            changes = result["edit"]["documentChanges"]
+            expected = ["solvedFile", "solverStore"]
+            if first:
+                expected.extend(["designFile", "solveGuard"])
+            self.assertEqual([c["kind"] for c in changes], expected, changes)
+            self.accept_route(result)
+            if first:
+                # These cases inspect the route's own plan and the named inputs in isolation.
+                # Withdraw the unbuilt follower before planning. Its history must stay.
+                self.assertIn("road valley_road", self.design.read_text())
+                self.design.write_text(self.design.read_text().split("road valley_road")[0])
+            event = run(self.ae, self.site, "plan", *self.inputs)[-1]
+            self.assertEqual(event["event"], "finished", event)
+            findings = [(f["name"], f["code"], f["cause"]) for f in event["findings"]]
+            self.assertCountEqual(findings, expected_findings, event)
+            if "start_road" not in extra and "end_road" not in extra:
+                self.assertFalse(planned_cells(self.site / event["path"]))
+        return result["report"]
+
+    def offer(self, stopped=False):
         event = run(self.ae, self.site, "solve", "valley", "--component", "roadways",
                     "--solver", "route", *self.inputs, expect=int(stopped))[-1]
         result = event["result"]
         self.assertIsNotNone(result, event)
-        if stopped:
-            self.assertEqual(result["outcome"], "stopped", event)
-            self.assertIsNone(result["edit"])
-            self.assertFalse(result["files"])
-        else:
-            self.assertEqual(result["outcome"], "done", event)
-            changes = result["edit"]["documentChanges"]
-            self.assertEqual([c["kind"] for c in changes], ["solvedFile", "solverStore"], changes)
-            accept(self.site, result, "valley", "solved", store=("roadways", ()))
-            event = run(self.ae, self.site, "plan", *self.inputs)[-1]
-            self.assertEqual(event["event"], "finished", event)
-            findings = [(f["name"], f["code"], f["cause"]) for f in event["findings"]]
-            self.assertCountEqual(findings, [*expected_findings, ("valley", "AE5007", "sets_no_cells")], event)
-            if "start_road" not in extra and "end_road" not in extra:
-                self.assertFalse(planned_cells(self.site / event["path"]))
-        return result["report"]
+        self.assertEqual(result["outcome"], "stopped" if stopped else "done", event)
+        return result
+
+    def accept_route(self, result):
+        accept(self.site, result, "valley", "solved", store=("roadways", ()), guard=(self.ae, self.inputs))
+
+    def stale(self, expected):
+        review = solve_stale(self.ae, self.site, self.inputs)
+        self.assertEqual(list(review), expected)
+        if review:
+            accept_review(self.site, review)
+        return review
 
     def test_review_and_repeat(self):
         preview = self.solve(stopped=True)
@@ -77,8 +100,11 @@ class Routes(unittest.TestCase):
         first = self.solution.read_bytes()
         payload = solved_payload(self.site, "valley", "solved")
         self.assertTrue(payload.startswith(b"AERP\x01"))
-        self.assertEqual(payload.count(b"\x04main"), 1)
-        self.assertEqual(ground, self.solve("choice = follow_ground"))
+        self.assertEqual(payload.count(b"\x04main"), 2)
+        self.assertIn("Proposes road valley_road", ground["summary"])
+        repeat = self.solve("choice = follow_ground")
+        self.assertIn("Last proposed road valley_road", repeat["summary"])
+        self.assertNotIn("Proposes road", repeat["summary"])
         self.assertEqual(first, self.solution.read_bytes())
 
         shorter = self.solve("choice = favor_shorter")
@@ -104,7 +130,9 @@ class Routes(unittest.TestCase):
 
     def test_two_point_review_accepts_an_empty_radius_list(self):
         report = self.solve(line="[[16, 65, 96], [48, 65, 96]]")
-        members = "\n".join(report["summary"].splitlines()[-2:])
+        rows = report["summary"].splitlines()
+        index = next(i for i, row in enumerate(rows) if row.startswith("line = "))
+        members = "\n".join(rows[index:index + 2])
         self.assertEqual(members, "line = [[16, 65, 96], [48, 65, 96]]\nradius = []")
         self.solution.unlink()
         self.design.write_text(f"road valley {{\n{members}\ntype = std_street width = 13\n}}\n")
@@ -127,7 +155,7 @@ class Routes(unittest.TestCase):
             if marked:
                 self.assertNotIn("Warning.", report["summary"])
             else:
-                self.assertIn("Warning. Cannot give back the plant minecraft:snow at (18, 65, 96)", rows[-1])
+                self.assertIn("Warning. Cannot give back the plant minecraft:snow at (18, 65, 96)", report["summary"])
             self.solution.unlink()
             members = "\n".join(row for row in rows if row.startswith(("line = ", "radius = ")))
             self.design.write_text(f"road valley {{\n{members}\ntype = std_path width = 1\n}}\n")
@@ -169,7 +197,9 @@ class Routes(unittest.TestCase):
         self.save()
         report = self.solve(line="[[16, 65, 96], [48, 65, 96]]", road_type="std_path", width=1)
         self.assertNotIn("Warning.", report["summary"])
-        members = "\n".join(report["summary"].splitlines()[-2:])
+        rows = report["summary"].splitlines()
+        index = next(i for i, row in enumerate(rows) if row.startswith("line = "))
+        members = "\n".join(rows[index:index + 2])
         self.solution.unlink()
         self.design.write_text(f"road valley {{\n{members}\ntype = std_path width = 1\n}}\n")
         self.solve_road("valley")
@@ -180,6 +210,7 @@ class Routes(unittest.TestCase):
         report = self.solve(line=line, road_type=road_type, width=width)
         rows = report["summary"].splitlines()
         self.assertIn(f"{bridge} blocks on bridges", report["summary"])
+        rows = rows[:next(i for i, row in enumerate(rows) if row.startswith("Warning.")) + 1]
         self.assertEqual(rows[-3:-1], [f"line = {line}", "radius = []"])
         affected = 65 if y == 66 else 66
         self.assertEqual(rows[-1], f"Warning. Cannot give back the plant minecraft:sugar_cane at (32, {affected}, 96). "
@@ -194,6 +225,133 @@ class Routes(unittest.TestCase):
             self.assertEqual(stopped["report"]["summary"],
                              "The road cannot give back minecraft:sugar_cane at (32, 66, 96). "
                              "Move the line to leave its support intact.")
+
+    def level_route(self):
+        self.capture["chunks"] = [
+            terrain.chunk(*chunk["chunk"], lambda x, z: (64, None))
+            for chunk in self.capture["chunks"]
+        ]
+        self.save()
+        self.design.write_text(
+            "route valley { through = [[16, 65, 96], [48, 65, 96]] type = std_lane width = 7 }\n")
+
+    def test_first_proposal_checks_name_and_follower_at_solve_and_acceptance(self):
+        self.level_route()
+        original = self.design.read_bytes()
+        offer = self.offer()
+        self.assertEqual(offer["edit"]["documentChanges"][-1]["kind"], "solveGuard")
+        claimed = self.site / "claimed.ae"
+        for name, link, reason in (("valley_road", "", "occupied"),
+                                   ("west", "follows = valley", "found [west]")):
+            with self.subTest(name=name):
+                claimed.write_text(f"road {name} {{ line = [[16, 65, 96], [48, 65, 96]] "
+                                   f"type = std_lane width = 7 {link} }}\n")
+                with self.assertRaisesRegex(ReviewRefused, "solve valley again"):
+                    self.accept_route(offer)
+                event = run(self.ae, self.site, "solve", "valley", "--component", "roadways",
+                            "--solver", "route", *self.inputs, expect=1)[-1]
+                self.assertIn(reason, event["result"]["report"]["summary"])
+                self.assertIsNone(event["result"]["edit"])
+                self.assertFalse(self.solution.exists())
+                self.assertEqual(original, self.design.read_bytes())
+        claimed.unlink()
+        self.design.write_text(self.design.read_text().replace("width = 7", "width = 7 road = orchard"))
+        self.accept_route(self.offer())
+        self.assertIn("road orchard {", self.design.read_text())
+        self.assertIn("follows = valley", self.design.read_text())
+        self.assertNotIn("move =", self.design.read_text())
+
+    def test_a_renamed_or_deleted_road_never_reopens_the_proposal(self):
+        self.level_route()
+        self.accept_route(self.offer())
+        original = solved_payload(self.site, "valley", "solved")
+        self.design.write_text(self.design.read_text().replace("road valley_road", "road orchard"))
+        renamed = self.offer()
+        self.assertIn("Last proposed road valley_road", renamed["report"]["summary"])
+        self.assertIn("valley_road unverified", renamed["report"]["summary"])
+        self.accept_route(renamed)
+        self.assertEqual(original, solved_payload(self.site, "valley", "solved"))
+        self.design.write_text(self.design.read_text().split("road orchard")[0])
+        deleted = self.offer()
+        self.assertIn("Last proposed road valley_road", deleted["report"]["summary"])
+        self.accept_route(deleted)
+        self.assertNotIn("road valley_road", self.design.read_text())
+        self.assertEqual(original, solved_payload(self.site, "valley", "solved"))
+        self.stale([])
+        self.assertFalse(planned_cells(plan(self.ae, self.site, self.inputs)))
+
+    def test_a_through_edit_moves_the_follower_until_the_road_is_detached(self):
+        self.level_route()
+        self.accept_route(self.offer())
+        self.stale(["valley_road"])
+        self.stale([])
+        self.assertTrue(planned_cells(plan(self.ae, self.site, self.inputs)))
+        self.assertIn("valley_road present", self.offer()["report"]["summary"])
+        self.design.write_text(self.design.read_text().replace(
+            "through = [[16, 65, 96], [48, 65, 96]]",
+            "through = [[16, 65, 96], [32, 66, 96], [48, 65, 96]]"))
+        review = self.stale(["valley", "valley_road"])
+        self.assertIn("Plan valley supplied main", review["valley_road"]["report"]["summary"])
+        self.assertIn("line = [[16, 65, 96], [32, 66, 96], [48, 65, 96]]", self.design.read_text())
+        self.assertIn("radius = [0]", self.design.read_text())
+        self.stale([])
+        plan(self.ae, self.site, self.inputs)
+
+        detached = self.design.read_text().replace("  follows = valley\n", "")
+        detached = detached.replace("line = [[16, 65, 96], [32, 66, 96], [48, 65, 96]]",
+                                    "line = [[16, 65, 86], [32, 66, 86], [48, 65, 86]]")
+        self.design.write_text(detached)
+        self.stale(["valley_road"])
+        self.design.write_text(detached.replace("through = [[16, 65, 96]", "through = [[16, 66, 96]"))
+        self.stale(["valley"])
+        self.assertIn("line = [[16, 65, 86], [32, 66, 86], [48, 65, 86]]", self.design.read_text())
+        self.assertEqual(self.design.read_text().count("road valley_road"), 1)
+        self.stale([])
+        plan(self.ae, self.site, self.inputs)
+
+    def test_building_then_moving_a_route_restores_the_old_ground(self):
+        self.level_route()
+        self.accept_route(self.offer())
+        self.stale(["valley_road"])
+        before = solved_payload(self.site, "valley", "solved")
+        path = plan(self.ae, self.site, self.inputs)
+        occupied = [tuple(c["at"]) for c in planned_cells(path) if c["kind"] == "write"]
+        self.assertTrue(occupied)
+        first = self.build_route(self.route_plan())
+        self.assertNotEqual(read(first, (32, 65, 96)), read(self.capture, (32, 65, 96)))
+        self.stale(["valley", "valley_road"])
+        self.assertEqual(before, solved_payload(self.site, "valley", "solved"))
+        self.stale([])
+
+        self.design.write_text(self.design.read_text().replace(
+            "through = [[16, 65, 96], [48, 65, 96]]", "through = [[16, 65, 112], [48, 65, 112]]"))
+        self.stale(["valley", "valley_road"])
+        self.stale([])
+        moved = self.build_route(self.route_plan())
+        for at in occupied:
+            self.assertEqual(read(moved, at), read(self.capture, at), at)
+        self.assertNotEqual(read(moved, (32, 65, 112)), read(self.capture, (32, 65, 112)))
+        self.stale(["valley", "valley_road"])
+        self.stale([])
+        final = run(self.ae, self.site, "plan", *self.inputs)[-1]
+        self.assertEqual([(f["name"], f["cause"]) for f in final["findings"]],
+                         [("valley_road", "nothing_written")])
+        self.assertFalse([cell for cell in planned_cells(self.site / final["path"])
+                          if cell["kind"] != "confirm"])
+
+    def test_a_saved_plan_needs_an_engine_currency_check_before_following(self):
+        self.solve("choice = follow_ground")
+        road = self.site / "west.ae"
+        road.write_text("road west { line = [[16, 65, 60], [240, 65, 60]] "
+                        "width = 13 type = std_street follows = valley }\n")
+        original = road.read_bytes()
+        self.design.write_text(self.design.read_text().replace("96", "92"))
+        event = run(self.ae, self.site, "solve", "west", "--component", "roadways",
+                    "--solver", "road", *self.inputs, expect=1)[-1]
+        self.assertIsNone(event["result"], event)
+        self.assertEqual([(f["name"], f["cause"]) for f in event["findings"]],
+                         [("valley", "stale")])
+        self.assertEqual(road.read_bytes(), original)
 
     def test_a_named_road_must_reach_the_end_of_the_route(self):
         west = self.site / "west.ae"

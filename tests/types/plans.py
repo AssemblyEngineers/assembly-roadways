@@ -1,4 +1,4 @@
-"""Read both AERP 1 examples and compare every field to the published values."""
+"""Read the AERP 1 examples and compare every field to the published values."""
 
 from hashlib import sha256
 from io import BytesIO
@@ -6,8 +6,9 @@ from struct import unpack
 from zlib import crc32
 
 
-def check_plan(directory, kind, owner, digest, pattern, road_type, inputs, lines, history):
-    payload = bytes.fromhex((directory / f"{kind}.plan.hex").read_text(encoding="ascii"))
+def check_plan(directory, kind, owner, digest, pattern, road_type, inputs, lines, history, revision=1):
+    fixture = "route-editable" if revision == 2 else kind
+    payload = bytes.fromhex((directory / f"{fixture}.plan.hex").read_text(encoding="ascii"))
     if len(payload) < 4 or crc32(payload[:-4]) != unpack(">I", payload[-4:])[0]:
         raise AssertionError(f"Bad CRC in {kind} plan")
     data = BytesIO(payload[:-4])
@@ -31,7 +32,7 @@ def check_plan(directory, kind, owner, digest, pattern, road_type, inputs, lines
         expect(bytes([byte]) * 32)
 
     expect(b"AERP\x01")
-    integer(1)
+    integer(revision)
     name(kind)
     reference(owner, digest)
     settings = bytes.fromhex("00000000 0000000000000006 0000000000000008 00000004")
@@ -86,9 +87,10 @@ def check_plans(directory):
             ("second_right", "valley_second_right"), ("first_right", "orchard_exit"),
         ],
     )
-    check_plan(
-        directory, "route", "ridge", 6, None, ("std_lane", 7), [],
-        [("main", [(-64, 64, -80), (0, 64, -80), (0, 70, 0), (72, 70, 0)], [16, 16])],
-        [("main", "ridge_road")],
-    )
-    print("Both AERP 1 plan fixtures match their published fields and checksums.")
+    for revision in (1, 2):
+        check_plan(
+            directory, "route", "ridge", 6, None, ("std_lane", 7), [],
+            [("main", [(-64, 64, -80), (0, 64, -80), (0, 70, 0), (72, 70, 0)], [16, 16])],
+            [("main", "ridge_road")], revision,
+        )
+    print("All AERP 1 plan fixtures match their published fields and checksums.")

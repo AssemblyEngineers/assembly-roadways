@@ -14,6 +14,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import org.assemblyengine.authoring.api.Builder;
+import org.assemblyengine.authoring.api.DesignEdit;
 import org.assemblyengine.authoring.api.Solution;
 import org.assemblyengine.authoring.api.Stopped;
 import org.assemblyengine.extension.api.Name;
@@ -161,8 +162,8 @@ class RouteSolverTest {
     site.members.put("through", List.of(new Position(0, 65, 0), new Position(96, 65, 0)));
     site.height = (x, z) -> 64 + Math.min(5, (Math.min(x, 96 - x) + 4) / 8);
     var preview = assertInstanceOf(Stopped.class, site.solve());
-    assertTrue(preview.summary().contains("blocks of cut"), preview.summary());
-    assertTrue(preview.summary().contains("blocks of fill"), preview.summary());
+    assertTrue(preview.summary().contains("Estimated cut is"), preview.summary());
+    assertTrue(preview.summary().contains("fill is"), preview.summary());
     assertFalse(preview.summary().contains("different course"));
   }
 
@@ -308,7 +309,9 @@ class RouteSolverTest {
     var deck =
         RoadDeck.proposed(new Name("ridge"), line.width(), site.type, line.corners(), line.radii());
     assertTrue(deck.stations().contains(point));
-    assertTrue(line.radii().stream().anyMatch(radius -> radius >= 6));
+    assertTrue(line.radii().stream().anyMatch(radius -> radius > 6));
+    assertTrue(result.summary().contains("The straight attempt failed"), result.summary());
+    assertTrue(result.summary().contains("min_radius"), result.summary());
     assertTrue(line.radii().stream().allMatch(radius -> radius == 0 || radius >= 6));
   }
 
@@ -376,15 +379,25 @@ class RouteSolverTest {
     assertEquals(List.of(), line.radii());
     assertEquals(new Name("custom"), line.type());
     assertEquals(13, line.width());
-    assertEquals(
-        """
-        The road is 224 blocks long, with an estimated 0 blocks in tunnel and 0 blocks on bridges. Its steepest grade is 0.00%.
-        line = [[0, 65, 0], [224, 65, 0]]
-        radius = []\
-        """,
-        result.summary());
+    assertTrue(result.summary().contains("The road is 224 blocks long"));
+    assertTrue(result.summary().contains("Estimated cut is 0 blocks and fill is 0 blocks"));
+    assertTrue(result.summary().contains("Its steepest grade is 0.00%"));
+    assertTrue(result.summary().contains("The straight line costs 4480.00"));
+    assertEquals(List.of(members(line)), offered(result.summary()));
     assertFalse(result.summary().contains("choice"));
-    assertTrue(result.edits().isEmpty());
+    var road = assertInstanceOf(DesignEdit.NewElement.class, result.edits().getFirst());
+    assertEquals(new Name("ridge_road"), road.name());
+    assertEquals(new Name("road"), road.kind());
+    assertEquals(
+        List.of("line", "radius", "width", "type", "follows"),
+        road.members().stream().map(edit -> edit.member().text()).toList());
+    assertEquals("ridge", road.members().getLast().text());
+    assertEquals(road.name(), plan.proposals().getFirst().road());
+    assertEquals(List.of("requireUnused", "requireUnlinked"), site.checks);
+    site.members.put("solved", result.data());
+    var repeat = assertInstanceOf(Solution.class, site.solve());
+    assertTrue(repeat.edits().isEmpty());
+    assertEquals("reportPrevious", site.checks.getLast());
     assertTrue(result.storeFiles().isEmpty());
     assertTrue(site.progress.size() > 2);
     assertEquals(result.data(), assertInstanceOf(Solution.class, site.solve()).data());
@@ -481,6 +494,7 @@ class RouteSolverTest {
     assertTrue(preview.summary().contains("choice = favor_shorter"));
     assertEquals(2, preview.summary().split("steepest grade", -1).length - 1);
     assertTrue(preview.stops().isEmpty());
+    assertTrue(site.checks.isEmpty());
 
     site.members.put("choice", 0);
     var ground = assertInstanceOf(Solution.class, site.solve());
@@ -494,6 +508,7 @@ class RouteSolverTest {
     assertEquals(expected, offered(ground.summary()));
     assertEquals(expected, offered(shorter.summary()));
     assertTrue(ground.summary().contains("first road is selected"));
+    assertTrue(first.corners().size() <= 10, first.corners().toString());
     assertTrue(shorter.summary().contains("second road is selected"));
 
     var problem = site.problem();
@@ -502,10 +517,19 @@ class RouteSolverTest {
         RouteComparison.search(
             request, new RouteTerrain(request, problem), new RouteEndpoints(request, problem));
     var line = comparison.ground().line();
+    assertTrue(
+        ground.summary().contains("Its cost is " + line.cost(RouteWeights.GROUND).decimal(2)));
+    assertTrue(
+        ground
+            .summary()
+            .contains(
+                "The straight line costs "
+                    + comparison.straight().line().cost(RouteWeights.GROUND).decimal(2)));
     assertTrue(line.length() > comparison.shorter().line().length());
     assertTrue(line.tunnel() < comparison.shorter().line().tunnel());
     assertTrue(
-        line.cost(RouteWeights.GROUND).compareTo(comparison.straight().cost(RouteWeights.GROUND))
+        line.cost(RouteWeights.GROUND)
+                .compareTo(comparison.straight().line().cost(RouteWeights.GROUND))
             < 0);
   }
 
@@ -579,6 +603,71 @@ class RouteSolverTest {
     var result = assertInstanceOf(Stopped.class, site.solve());
     assertTrue(result.summary().contains("canceled"));
     assertEquals(12, site.progress.size());
+  }
+
+  @Test
+  void aPreviewOnlyPlanStillNeedsItsFirstRoad() throws Exception {
+    String bytes = Files.readString(Path.of("../docs/fixtures/v1/route.plan.hex"));
+    var prior = ByteBuffer.wrap(HexFormat.of().parseHex(bytes.replaceAll("\\s", "")));
+    prior.putInt(241, 0);
+    var crc = new java.util.zip.CRC32();
+    crc.update(prior.array(), 0, 245);
+    prior.putInt(245, (int) crc.getValue()).limit(249);
+    site.members.put("solved", prior);
+    site.members.put("road", new Name("orchard"));
+
+    var result = assertInstanceOf(Solution.class, site.solve());
+    var road = assertInstanceOf(DesignEdit.NewElement.class, result.edits().getFirst());
+    assertEquals(new Name("orchard"), road.name());
+    assertEquals(road.name(), PlanWriter.read(result.data()).proposals().getFirst().road());
+    site.members.put("solved", result.data());
+    site.members.put("road", new Name("other"));
+    var repeated = assertInstanceOf(Solution.class, site.solve());
+    assertTrue(repeated.edits().isEmpty());
+    assertEquals(road.name(), PlanWriter.read(repeated.data()).proposals().getFirst().road());
+  }
+
+  @Test
+  void aRefitExplainsChangesBetweenRetainedAnchors() throws Exception {
+    var points = List.of(new Position(0, 65, 0), new Position(64, 65, 0), new Position(224, 65, 0));
+    site.members.put("through", points);
+    site.members.put("choice", 0);
+    var original = assertInstanceOf(Solution.class, site.solve());
+    site.members.put("solved", original.data());
+    site.members.put("through", List.of(new Position(0, 66, 0), points.get(1), points.getLast()));
+    var local = assertInstanceOf(Solution.class, site.solve());
+    assertFalse(local.summary().contains("leg between points"), local.summary());
+
+    var old = PlanWriter.read(original.data());
+    var bend =
+        new RoadPlan.Line(
+            RoadPlan.MAIN,
+            13,
+            old.type(),
+            List.of(
+                points.getFirst(),
+                points.get(1),
+                new Position(128, 65, 0),
+                new Position(144, 65, 16),
+                new Position(208, 65, 16),
+                points.getLast()),
+            List.of(0L, 8L, 8L, 8L));
+    var detour =
+        new PlanWriter.Plan(
+            old.owner(),
+            ByteBuffer.wrap(old.design()),
+            new RoadSettings(0, 6, 8, 4),
+            null,
+            new PlanWriter.Input(old.type(), ByteBuffer.wrap(old.typeDigest())),
+            List.of(),
+            List.of(bend),
+            old.proposals());
+    site.members.put("solved", PlanWriter.write(detour));
+    var changed = assertInstanceOf(Solution.class, site.solve());
+    assertTrue(
+        changed.summary().contains("leg between points 2 and 3 changed because"),
+        changed.summary());
+    assertTrue(changed.edits().isEmpty());
   }
 
   @Test

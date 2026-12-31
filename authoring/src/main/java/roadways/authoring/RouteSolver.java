@@ -2,6 +2,7 @@ package roadways.authoring;
 
 import java.util.List;
 import java.util.Objects;
+import org.assemblyengine.authoring.api.DesignEdit;
 import org.assemblyengine.authoring.api.Job;
 import org.assemblyengine.authoring.api.Outcome;
 import org.assemblyengine.authoring.api.Problem;
@@ -36,7 +37,7 @@ final class RouteSolver implements Solver {
 
   private Outcome propose(Problem problem, Job job) throws LoweringRefusal {
     var request = new RouteRequest(problem, job);
-    var history = request.history();
+    var previous = PlanOffer.saved(request.route, true);
     var endpoints = new RouteEndpoints(request, problem);
     var terrain = new RouteTerrain(request, problem);
     var comparison = RouteComparison.search(request, terrain, endpoints);
@@ -56,6 +57,22 @@ final class RouteSolver implements Solver {
     var line =
         new RoadPlan.Line(
             RoadPlan.MAIN, request.width, type.name(), deck.corners(), deck.innerRadii());
+    var history = previous == null ? List.<RoadPlan.Proposal>of() : previous.proposals();
+    List<DesignEdit> edits = List.of();
+    if (history.isEmpty()) {
+      var road = PlanOffer.route(problem, line);
+      edits = List.of(road);
+      history = List.of(new RoadPlan.Proposal(line.name(), road.name()));
+      review += "\nProposes road " + road.name().text() + " following " + route.name().text() + ".";
+    } else {
+      var prior = history.getLast();
+      PlanOffer.reportRoute(problem, prior);
+      review += "\nLast proposed road " + prior.road().text() + ".";
+    }
+    if (previous != null) {
+      review += RouteChange.describe(request.points, previous.lines().getFirst(), line);
+    }
+
     var plan =
         new PlanWriter.Plan(
             route.name(),
@@ -66,6 +83,7 @@ final class RouteSolver implements Solver {
             endpoints.inputs(),
             List.of(line),
             history);
-    return new Solution(RouteRequest.SOLVED, PlanWriter.write(plan), review, List.of());
+    return new Solution(
+        RouteRequest.SOLVED, PlanWriter.write(plan), review, List.of(), List.of(), edits);
   }
 }

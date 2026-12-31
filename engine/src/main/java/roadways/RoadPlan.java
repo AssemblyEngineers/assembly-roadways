@@ -122,6 +122,7 @@ public final class RoadPlan {
   }
 
   private final int version;
+  private final int revision;
   private final boolean route;
   private final Name owner;
   private final byte[] design;
@@ -146,14 +147,13 @@ public final class RoadPlan {
       throw wire.invalid("magic");
     }
     version = wire.choice(2);
-    if (version == 0 || wire.word() != version) {
-      throw wire.invalid("version or solver revision");
-    }
+    revision = wire.word();
     Name kind = wire.name();
     route = kind.text().equals("route");
     if (!route && !kind.text().equals("interchange")) {
       throw wire.invalid("owner kind");
     }
+    checkRevision(wire);
     owner = wire.name();
     design = wire.digest();
     settings = wire.digest();
@@ -165,13 +165,23 @@ public final class RoadPlan {
       throw wire.invalid("settings");
     }
     boolean hasPattern = wire.choice(1) == 1;
-    if (hasPattern == route || route && version == 2) {
+    if (hasPattern == route) {
       throw wire.invalid("pattern");
     }
     pattern = hasPattern ? wire.name() : null;
     patternDigest = hasPattern ? wire.digest() : null;
     type = wire.name();
     typeDigest = wire.digest();
+  }
+
+  /// Routes use the original layout for both revisions. Only interchanges carry arm history.
+  private void checkRevision(RoadWire wire) throws LoweringRefusal {
+    if (version == 0 || route && version != 1) {
+      throw wire.invalid("version");
+    }
+    if (revision != version && !(route && revision == 2)) {
+      throw wire.invalid("solver revision");
+    }
   }
 
   /// Check the full payload including the checksum, ordering, counts and geometry limits.
@@ -192,7 +202,8 @@ public final class RoadPlan {
   /// envelope, including foreign settings, terrain and ownership observations.
   public void requireCurrent(Element source) throws LoweringRefusal {
     Name roadType = new Name(route ? "type" : "ramp");
-    if (!owner.equals(source.name())
+    if (route && revision != 2
+        || !owner.equals(source.name())
         || !RoadDetail.same(design, source.digest())
         || !type.equals(source.element(roadType))
         || !RoadDetail.same(typeDigest, source.digestOf(roadType))

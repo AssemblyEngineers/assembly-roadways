@@ -13,7 +13,6 @@ import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
-import roadways.RoadPlan;
 import urban_infrastructure.Solved;
 
 /// Inputs fixed for one search. The same limits apply to both preferences and the straight line.
@@ -209,11 +208,5 @@ final class RouteRequest {
 
   private Stop stop(int index, Box place, String message) {
     return new Stop(message, place, new StopSubject(route.name(), THROUGH, index));
-  }
-
-  /// The accepted history survives a new search even when the points and type have changed.
-  List<RoadPlan.Proposal> history()
-      throws org.assemblyengine.extension.api.lowering.LoweringRefusal {
-    return PlanOffer.history(route, true);
   }
 }

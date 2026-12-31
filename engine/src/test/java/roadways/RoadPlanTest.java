@@ -63,7 +63,8 @@ class RoadPlanTest {
   @Test
   void refusesDamagedOrInconsistentPayloads() throws Exception {
     reject(fixture("route").put(4, (byte) 2));
-    reject(fixture("route").putInt(5, 2));
+    reject(fixture("route").putInt(5, 3));
+    reject(fixture("interchange").putInt(5, 2));
     reject(fixture("route").putInt(155, 2));
     reject(fixture("route").putInt(164, 8));
     reject(fixture("route").putInt(231, 3));
@@ -83,9 +84,13 @@ class RoadPlanTest {
   @Test
   void aCurrentRouteOwnsNoBlocksAndRejectsAnOutdatedPlan() throws Exception {
     var lowerer = Route.declaration().lowerer();
-    assertEquals(List.of(), lowerer.lower(route(fixture("route"))));
+    assertEquals(List.of(), lowerer.lower(route(fixture("route-editable"))));
+    assertEquals(
+        "stale_solution",
+        assertThrows(LoweringRefusal.class, () -> lowerer.lower(route(fixture("route"))))
+            .getMessage());
 
-    var prior = fixture("route").put(22, (byte) 5);
+    var prior = fixture("route-editable").put(22, (byte) 5);
     var crc = new CRC32();
     crc.update(prior.array(), 0, prior.limit() - 4);
     prior.putInt(prior.limit() - 4, (int) crc.getValue());

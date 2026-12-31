@@ -94,7 +94,7 @@ final class PlanWriter {
     writer.out.writeInt(0x41455250);
     int version = plan.arms().isEmpty() ? 1 : 2;
     writer.out.writeByte(version);
-    writer.out.writeInt(version);
+    writer.out.writeInt(plan.pattern() == null ? 2 : version);
     writer.token(plan.pattern() == null ? "route" : "interchange");
     writer.token(plan.owner().text());
     writer.digest(plan.design());

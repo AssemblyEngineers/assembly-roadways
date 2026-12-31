@@ -84,6 +84,24 @@ record RouteMeasure(
     return grade.multiply(100).decimal(2) + "%";
   }
 
+  /// The tightest turn determines how much room remains for a later edit.
+  long tightest() {
+    long radius = Long.MAX_VALUE;
+    for (int i = 1; i < deck.corners().size() - 1; i++) {
+      if (RoadLine.turn(deck.corners(), i)) {
+        radius = Math.min(radius, deck.radii().get(i));
+      }
+    }
+    return radius;
+  }
+
+  String curveText() {
+    long radius = tightest();
+    return radius == Long.MAX_VALUE
+        ? "There are no turns."
+        : "The tightest turn has radius " + radius + " blocks.";
+  }
+
   /// A repeated fit can write different corners for the same walked deck. Show it only once.
   boolean sameRoad(RouteMeasure other) {
     return deck.stations().equals(other.deck.stations())

@@ -19,6 +19,7 @@ class RouteDeclarationTest {
     var route = Route.declaration();
 
     assertFalse(route.dataOnly());
+    assertTrue(route.requiresEmptyForms());
     assertTrue(route.features().isEmpty());
     assertEquals(
         List.of(
@@ -31,6 +32,7 @@ class RouteDeclarationTest {
             Member.optional(new Name("start_road"), Member.Type.ELEMENT),
             Member.optional(new Name("end_road"), Member.Type.ELEMENT),
             Member.optional(Member.choice(new Name("choice"), "follow_ground", "favor_shorter")),
+            Member.optional(Member.definesName(new Name("road"), new Name("road"))),
             Member.solvedDataFile(new Name("solved"))),
         route.members());
     assertEquals(

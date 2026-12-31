@@ -25,7 +25,7 @@ class PlanWriterTest {
 
   @Test
   void bothOwnersRoundTrip() throws Exception {
-    for (String kind : List.of("route", "interchange")) {
+    for (String kind : List.of("route-editable", "interchange")) {
       var bytes = fixture(kind);
       var plan = PlanWriter.read(bytes);
       var pattern =

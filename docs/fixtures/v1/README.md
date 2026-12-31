@@ -80,7 +80,7 @@ refusals are in [the formats](../../formats.md#refusals-and-fixtures).
 
 ## Road plans
 
-The two [AERP 1](../../formats.md#road-plans-aerp-1) files use the same
+The [AERP 1](../../formats.md#road-plans-aerp-1) files use the same
 encoding. These are independent format fixtures. Their synthetic digests
 stand in for Engine results, as in the road fixture above. Use a site
 large enough for all the corners and decks. Read the coordinates below
@@ -90,10 +90,14 @@ in design x, y, z order.
 | --- | --- | --- | --- | --- | --- | --- |
 | [Interchange](interchange.plan.hex) | 660 | `803bda3e` | `valley` | 01 | 02 | 03 |
 | [Route](route.plan.hex) | 265 | `cf9f71b5` | `ridge` | 06 | Absent | 07 |
+| [Editable route](route-editable.plan.hex) | 265 | `69272cda` | `ridge` | 06 | Absent | 07 |
 
-Repeat each synthetic digest byte 32 times. Both plans use solver revision 1.
+Repeat each synthetic digest byte 32 times. The editable route uses solver
+revision 2. The other plans use revision 1. The two route fixtures have
+identical geometry and history. Only the editable route can supply a current
+line. The older file still supplies the accepted proposal on a new solve.
 After the own digest, read the SHA-256 digest of the 24 settings bytes
-followed by those bytes. Both use the default settings from the road
+followed by those bytes. All three use the default settings from the road
 fixture above, with right-hand traffic and four blocks of clearance.
 A change to traffic side or clearance invalidates the plan before line
 selection. A terrain observation that changed since a route solve also

@@ -29,6 +29,7 @@ route orchard {
 | `avoid` | Optional list of up to 64 records, each with one required `box`. Omission means no extra exclusions. |
 | `start_road`, `end_road` | Optional direct references to active roads at the first and last points respectively. |
 | `choice` | Optional choice of `follow_ground` or `favor_shorter`. Leave it out for the first search. |
+| `road` | Optional unused local name for the first road proposal. Defaults to the route name followed by `_road`. |
 | `solved` | Implicit AERP 1 plan. The Engine supplies the file. |
 
 Name a road at an end to join it or pass over or under it. The point must
@@ -106,8 +107,12 @@ for the second, then solve again.
 
 Use the actual differences. If length and structures tie, show the
 estimated cut and fill or the first place where the lines differ. A shorter line may cross a valley on a bridge.
-Report the estimates even when they are zero. The road and structure solves
-check the real spans, supports, portals and clearance before building.
+Report length, estimated cut, fill, tunnel and bridge distances, tightest
+curve and steepest grade even when the estimates are zero. Show the fitted
+score and that of the direct line through the same points under each
+preference. If the direct line fails, give the reason instead. The road and
+structure solves check the real spans, supports, portals and clearance before
+building.
 
 If both lines are distinct and `choice` is absent, stop with the comparison
 and instructions to set `choice` and solve again. This preview writes nothing.
@@ -117,6 +122,10 @@ The Engine returns one stopped report or one solution. It has no selector
 for competing proposals.
 
 If both searches give the same walked deck and support runs, show one line.
+For example, “The road is 304 blocks long, with an estimated 0 blocks in
+tunnel and 0 blocks on bridges. Estimated cut is 0 blocks and fill is 0 blocks.
+There are no turns. Its steepest grade is 0.00%. Its cost is 6080.00 with
+follow_ground. The straight line costs 6080.00.”
 Either choice can use it. If just one preference yields a valid line, offer
 it without requiring a choice. If the written choice is unavailable, stop
 with the reason and the other line's figures and members. The builder can
@@ -235,10 +244,12 @@ room for the rail and a usable travel surface. Tunnels use the type's
 `tunnel_railings` setting. A narrow path can still stand on dry ground.
 Keep the widest passing radius for each fit. Compare the two fits with
 the direct line between successive points when it passes the same checks.
-Use the lowest fitted cost for each preference. Prefer a wider chord over
-a run fit when its cost is within 1% of the run. A cheaper direct line
-still wins. Break ties by wider curves, fewer corners, then chord fit,
-run fit and direct line in that order.
+Use the lowest fitted cost for each preference. Prefer a gentler chord
+or a simpler fit with equally gentle curves over a run fit when its cost
+is within 1% of the run. A cheaper direct line still wins. Break ties by the
+largest minimum turn radius, then fewer corners, then chord fit,
+run fit and direct line in that order. A line with no turns ranks ahead of
+a curved line when comparing radii.
 
 ## Costs and limits
 
@@ -291,15 +302,36 @@ companion files. On a repeat solve, a changed cell can require an incoming
 references. These checks use written designs without waiting for downstream
 solutions.
 
-Write [AERP 1](formats.md#road-plans-aerp-1) with the route's design digest,
+Write [AERP 1](formats.md#road-plans-aerp-1) at solver revision 2
+with the route's design digest,
 settings, type and distinct named road inputs in name order. Save only
 the selected corners, radii, width and type under `main`. Validate the
-previous plan before retaining its proposal history. The route search
-adds no road or history entry. The following-road work handles the first
-proposal and later edits. The review uses the same figures as the search. A shared ground read
-adds a store fingerprint to the Engine's review, with no files to replace.
-On this pin the plan reports the nonblocking `AE5007 sets_no_cells` warning
-for the route because it owns no cells.
+previous plan before retaining its proposal history. The checked route
+lowerer supplies no cells. A shared ground read adds a store fingerprint to
+the Engine's review, with no files to replace.
+
+On the first solve with a selected line, offer one ordinary road in the
+route's design file. For `orchard`, use `orchard_road` unless the designer
+writes a different name in `road`. Write `line`, `radius`, `width`, `type`
+and `follows = orchard`. The Engine checks the name across the site and
+requires no existing follower. Review the entire guarded offer, including
+the new road and its history entry, together. If the name is taken, choose
+another in `road` and solve again. If a road already follows the route,
+resolve that link first.
+
+After acceptance, run `ae solve --stale` until all inputs and followers are
+current. The road copies the plan's line and radii in a single reviewed edit.
+A new ground record or changed capture can require another solve. Reuse the
+original ground for that search. The route compares the new fit with the
+previous plan and explains changes on legs between retained points. Add a
+point to `through` to hold that position exactly.
+
+The route never repeats a proposal after a rename, deletion or detachment.
+It reports the last proposed name and asks the Engine about its current link.
+A missing link alone cannot distinguish deletion from detachment. Keep the
+solved plan even when the road leaves. To take over a road, remove `follows`
+and edit its corners by hand. A change to `road` after acceptance cannot
+redirect a proposal. The road's own solve handles later edits.
 
 Solve the named roads first. Check the plan and its dependencies against
 the same capture before accepting a change. A readable saved payload alone

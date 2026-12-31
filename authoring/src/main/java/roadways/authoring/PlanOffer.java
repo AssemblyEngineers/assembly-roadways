@@ -1,5 +1,6 @@
 package roadways.authoring;
 
+import java.util.ArrayList;
 import java.util.List;
 import org.assemblyengine.authoring.api.DesignEdit;
 import org.assemblyengine.authoring.api.DesignKey;
@@ -45,17 +46,38 @@ final class PlanOffer {
     var owner = problem.element();
     problem.requireUnused(name);
     problem.requireUnlinked(followers(owner), key(line.name()), name);
-    return new DesignEdit.NewElement(
-        "roadways",
-        ROAD,
-        name,
-        List.of(
-            new Edit(RoadTool.LINE, RoadLine.cornerText(line.corners())),
-            new Edit(RoadTool.RADIUS, line.radii().toString()),
-            new Edit(new Name("width"), Integer.toString(line.width())),
-            Edit.word(new Name("type"), line.type()),
-            Edit.word(FOLLOWS, owner.name()),
-            Edit.word(MOVE, line.name())));
+    return road(owner, name, line, true);
+  }
+
+  /// A route has one line, so even an existing follower with a move blocks its first addition.
+  static DesignEdit.NewElement route(Problem problem, RoadPlan.Line line) {
+    var owner = problem.element();
+    String text = owner.has(ROAD) ? owner.name(ROAD).text() : owner.name().text() + "_road";
+    if (text.length() > 255) {
+      throw new IllegalArgumentException("Give a shorter name in road.");
+    }
+    var name = new Name(text);
+    problem.requireUnused(name);
+    problem.requireUnlinked(followers(owner), List.of(name));
+    return road(owner, name, line, false);
+  }
+
+  private static DesignEdit.NewElement road(
+      Element owner, Name name, RoadPlan.Line line, boolean ramp) {
+    var edits = new ArrayList<Edit>();
+    edits.add(new Edit(RoadTool.LINE, RoadLine.cornerText(line.corners())));
+    edits.add(new Edit(RoadTool.RADIUS, line.radii().toString()));
+    edits.add(new Edit(new Name("width"), Integer.toString(line.width())));
+    edits.add(Edit.word(new Name("type"), line.type()));
+    edits.add(Edit.word(FOLLOWS, owner.name()));
+    if (ramp) {
+      edits.add(Edit.word(MOVE, line.name()));
+    }
+    return new DesignEdit.NewElement("roadways", ROAD, name, edits);
+  }
+
+  static void reportRoute(Problem problem, RoadPlan.Proposal previous) {
+    problem.reportPrevious(followers(problem.element()), previous.road());
   }
 
   static void report(Problem problem, RoadPlan.Proposal previous) {

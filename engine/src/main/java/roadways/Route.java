@@ -37,13 +37,8 @@ final class Route implements Lowerer {
             new Group(SOLUTION, "Solution"));
     List<Read> reads =
         List.of(new Read.OfDigest(TYPE), new Read.OfDigest(START), new Read.OfDigest(END));
-    return new ElementKind(
-        new Name("route"),
-        Declarations.members(members),
-        List.of(),
-        reads,
-        new Route(),
-        new Kind(members, groups));
+    return ElementKind.noCells(new Name("route"), Declarations.members(members), reads, new Route())
+        .withPresentation(new Kind(members, groups));
   }
 
   private static List<Declaration> members() {
@@ -88,6 +83,13 @@ final class Route implements Lowerer {
                         "favor_shorter",
                         "Favor a shorter road",
                         "Allow more bridge and tunnel work.")
+                    .build()),
+        Member.optional(Member.definesName(new Name("road"), new Name("road")))
+            .withPresentation(
+                Declarations.facts(
+                        PLAN,
+                        "Road name",
+                        "Unused name for the first proposal. Defaults to the route name followed by _road.")
                     .build()),
         Member.solvedDataFile(SOLVED)
             .withPresentation(
