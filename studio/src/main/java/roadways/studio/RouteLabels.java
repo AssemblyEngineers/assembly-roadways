@@ -14,12 +14,15 @@ final class RouteLabels {
   private final double middleX;
   private final double middleZ;
 
-  RouteLabels(RouteTrace trace) {
-    points = trace.points().stream().map(RouteReview::center).toList();
-    var xs = points.stream().mapToDouble(Workspace.Point::x).summaryStatistics();
-    var zs = points.stream().mapToDouble(Workspace.Point::z).summaryStatistics();
+  /// A stale plan follows the saved points, but the handles still follow the edited design.
+  RouteLabels(RouteTrace trace, List<RoutePlan.Point> through) {
+    var held = trace.points().stream().map(RouteReview::center).toList();
+    var xs = held.stream().mapToDouble(Workspace.Point::x).summaryStatistics();
+    var zs = held.stream().mapToDouble(Workspace.Point::z).summaryStatistics();
     middleX = (xs.getMin() + xs.getMax()) / 2;
     middleZ = (zs.getMin() + zs.getMax()) / 2;
+    points = new ArrayList<>(held);
+    for (var point : through) points.add(RouteReview.center(point));
   }
 
   void add(List<Viewport.Primitive> parts, RoutePlan.Point point, String name) {
@@ -36,8 +39,9 @@ final class RouteLabels {
     double dx = at.x() <= middleX ? 12 : -12;
     double dz = at.z() <= middleZ ? 5 : -5;
     for (int row = 0; row < points.size(); row++) {
+      // Try farther inward before crossing to the outside of the route.
       for (double z : new double[] {dz, -dz}) {
-        for (double x : new double[] {dx, -dx}) {
+        for (double x : new double[] {dx, 2 * dx, 3 * dx, -dx}) {
           var candidate = new Workspace.Point(at.x() + x, at.y(), at.z() + z);
           if (clear(candidate)) return candidate;
         }

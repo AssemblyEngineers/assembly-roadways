@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.DefaultKeyboardFocusManager;
+import java.awt.KeyboardFocusManager;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
@@ -12,9 +14,11 @@ import java.nio.file.Path;
 import java.util.Set;
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
+import javax.swing.text.JTextComponent;
 import org.assemblyengine.studio.lsp.LanguageServer.Box;
 import org.assemblyengine.studio.theme.StudioTheme;
 import org.assemblyengine.studio.theme.Theme;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -62,10 +66,96 @@ class RouteReviewScreenshotTest {
       window.choose("Reject changes", "proposal.reject");
       RouteReviewHostTest.closed(window);
       RouteReviewHostTest.waitForWalk(window, "Stale route");
-      assertTrue(ink(RouteReviewHostTest.top(window), "cad-role-2") > 50);
+      var stale = RouteReviewHostTest.top(window);
+      assertTrue(ink(stale, "cad-role-2") > 50);
+      checkLabels(window, stale, false);
       LayerChecks.save(window, Set.of("roadways/saved-plan"), "route-stale-" + theme.id());
       savedViews(window, theme);
     }
+  }
+
+  /// Move the live first grip onto the former anchor of the saved first point. Both drawings must
+  /// still show the old point, its full caption and the new handle.
+  @Test
+  void keepsTheSavedLabelClearOfAMovedGrip() throws Exception {
+    try (var window = RoadWindow.grid(temporary, Theme.DARK)) {
+      RouteReviewHostTest.offerChange(window);
+      window.choose("Reject changes", "proposal.reject");
+      RouteReviewHostTest.closed(window);
+      RouteReviewHostTest.waitForWalk(window, "Stale route");
+      var file = Path.of("ridge.ae");
+      SwingUtilities.invokeAndWait(() -> {
+        var editor = window.view.editorPanel().tabOfFile(file).editor;
+        var text = (JTextComponent) editor.component().getViewport().getView();
+        text.setText(
+            text.getText()
+                .replace("[12, 65, 12]", "[23, 65, 17]")
+                .replace("[96, 65, 12]", "[96, 65, 17]"));
+      });
+      window.choose("Inspector", "view.inspector");
+      window.await(
+          () -> RouteInspectorHostTest.contains(window, "Points on the previous line · 3"),
+          "the changed first point");
+      var pane = window.view.view3dPane();
+      window.await(() -> pane.previewGripUnavailable() == null, "editable route grips");
+      SwingUtilities.invokeAndWait(() -> nudgeFirstGrip(window));
+      window.await(
+          () ->
+              window.view.editorPanel().openDesignText(file).orElseThrow().contains("[24, 65, 17]"),
+          "the first grip moved one cell by keyboard");
+      // The editor changes before the inspector and saved layer are rebuilt.
+      window.await(
+          () ->
+              RouteInspectorHostTest.contains(window, "Points on the previous line · 3")
+                  && pane.previewGripUnavailable() == null,
+          "the refreshed route after the keyboard edit",
+          30);
+      RouteReviewHostTest.waitForWalk(window, "Stale route");
+      SwingUtilities.invokeAndWait(
+          () -> pane.sliceView().fitBounds(new Box(8, 65, 8, 100, 65, 100)));
+      save(window, Theme.DARK, "moved-stale");
+      checkMovedGrip(window);
+      RouteReviewHostTest.offer(window);
+      RouteReviewHostTest.compare(window, false, false);
+      checkMovedGrip(window);
+      save(window, Theme.DARK, "moved-before");
+      window.choose("Reject changes", "proposal.reject");
+      RouteReviewHostTest.closed(window);
+    }
+  }
+
+  /// A headless canvas cannot acquire focus from a native window. Give it keyboard focus for the
+  /// arrow binding, as Studio's own grip tests do, then restore the previous manager.
+  private static void nudgeFirstGrip(RoadWindow window) {
+    var pane = window.view.view3dPane();
+    var prior = KeyboardFocusManager.getCurrentKeyboardFocusManager();
+    var focus =
+        new DefaultKeyboardFocusManager() {
+          void giveFocus() {
+            setGlobalFocusOwner(pane.sliceView());
+          }
+
+          void releaseFocus() {
+            setGlobalFocusOwner(null);
+          }
+        };
+    KeyboardFocusManager.setCurrentKeyboardFocusManager(focus);
+    try {
+      pane.focusFirstGrip();
+      focus.giveFocus();
+      RoadWindow.key(pane.sliceView(), "RIGHT");
+    } finally {
+      focus.releaseFocus();
+      KeyboardFocusManager.setCurrentKeyboardFocusManager(prior);
+    }
+  }
+
+  private static void checkMovedGrip(RoadWindow window) throws Exception {
+    var image = RouteReviewHostTest.top(window);
+    var slice = window.view.view3dPane().sliceView();
+    checkText(image, RoadWindow.edt(() -> slice.shapePixel(48.5, 65.5, 17.5)), "Saved point 1");
+    checkText(image, RoadWindow.edt(() -> slice.shapePixel(84.5, 65.5, 91.5)), "Saved point 2");
+    checkGrip(image, RoadWindow.edt(() -> slice.placementPixel(24, 65, 17)));
   }
 
   /// Check the actual chip text, including the number. A grip over a letter, or a chip behind the
@@ -81,14 +171,24 @@ class RouteReviewScreenshotTest {
     checkText(image, last, proposed ? "Point 3" : "Saved point 2");
     for (var point : new int[][] {{12, 12}, {96, 12}, {96, 96}}) {
       var grip = RoadWindow.edt(() -> slice.placementPixel(point[0], 65, point[1]));
-      int x = (int) Math.round(grip[0]);
-      int y = (int) Math.round(grip[1]);
-      // A resting grip has an opaque canvas-colored center and an antialiased magenta outline.
-      assertEquals(
-          16,
-          ink(image.getSubimage(x - 2, y - 2, 4, 4), "surface-canvas"),
-          "Grip at " + point[0] + ", " + point[1]);
+      checkGrip(image, grip);
     }
+  }
+
+  /// A resting grip has an opaque canvas-colored center and an antialiased magenta outline.
+  private static void checkGrip(BufferedImage image, double[] grip) {
+    int x = (int) Math.round(grip[0]);
+    int y = (int) Math.round(grip[1]);
+    assertEquals(16, ink(image.getSubimage(x - 2, y - 2, 4, 4), "surface-canvas"));
+    int outline = 0;
+    for (int dx = -5; dx <= 5; dx++) {
+      for (int dy = -5; dy <= 5; dy++) {
+        var color = new java.awt.Color(image.getRGB(x + dx, y + dy));
+        if (color.getRed() > color.getGreen() + 30 && color.getBlue() > color.getGreen() + 30)
+          outline++;
+      }
+    }
+    assertTrue(outline > 10, "The grip outline at " + x + ", " + y);
   }
 
   private static void checkText(BufferedImage image, double[] anchor, String text) {

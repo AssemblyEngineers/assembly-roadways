@@ -64,7 +64,7 @@ final class RouteReview implements ProfileSource, Registration {
 
   /// Every segment follows one measured station step. Mark the actual held points, including both
   /// endpoints. A previous side uses its own indices even if the builder edited through.
-  private static Side side(RouteTrace trace, boolean before) {
+  private Side side(RouteTrace trace, boolean before) {
     String label = before ? "Before" : "Proposed";
     // Studio draws the selected through shape in cad-selection, including the sharp chords.
     String color = before ? "cad-role-2" : "cad-role-4";
@@ -75,7 +75,7 @@ final class RouteReview implements ProfileSource, Registration {
       deck.add(new Point(deck.size(), station.at().y()));
     }
 
-    var labels = new RouteLabels(trace);
+    var labels = new RouteLabels(trace, points);
     var markers = new ArrayList<Marker>();
     for (int index : trace.held()) {
       var at = trace.walk().get(index).at();

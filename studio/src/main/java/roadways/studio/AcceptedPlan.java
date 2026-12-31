@@ -18,7 +18,7 @@ record AcceptedPlan(@Nullable SolveTarget target, Viewport.@Nullable Overlay dra
 
     String status = target.state() == SolveState.STALE ? "Stale " : "Saved ";
     if (target instanceof RouteSelection route && route.plan() != null)
-      return new AcceptedPlan(target, route(route.plan(), status + "route"));
+      return new AcceptedPlan(target, route(route.plan(), route.points(), status + "route"));
     if (target instanceof InterchangeSelection interchange && interchange.plan() != null)
       return new AcceptedPlan(target, interchange(interchange.plan(), status + "interchange"));
     return new AcceptedPlan(target, null);
@@ -26,12 +26,13 @@ record AcceptedPlan(@Nullable SolveTarget target, Viewport.@Nullable Overlay dra
 
   /// AERP 2 limits the route to 8,192 stations and 64 held points. Use the saved indices even when
   /// the current design has different points.
-  private static Viewport.Overlay route(RoutePlan plan, String label) {
+  private static Viewport.Overlay route(
+      RoutePlan plan, List<RoutePlan.Point> through, String label) {
     var trace = plan.trace();
     if (trace == null) return notice(label + " · Legacy plan without a measured walk");
     var parts = new ArrayList<Viewport.Primitive>();
     RouteReview.drawWalk(trace, COLOR, parts);
-    var labels = new RouteLabels(trace);
+    var labels = new RouteLabels(trace, through);
     int number = 0;
     for (int index : trace.held()) {
       var at = trace.walk().get(index).at();

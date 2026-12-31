@@ -310,7 +310,9 @@ class RoadSolvesTest {
       assertTrue(Math.abs(label.at().z() - leader.from().z()) >= 5);
       for (int j = 0; j < i; j++) {
         var previous = (Viewport.Label) parts.get(3 + 2 * j);
-        assertTrue(Math.abs(label.at().z() - previous.at().z()) >= 7);
+        assertTrue(
+            Math.abs(label.at().z() - previous.at().z()) >= 7
+                || Math.abs(label.at().x() - previous.at().x()) >= 27);
       }
     }
   }

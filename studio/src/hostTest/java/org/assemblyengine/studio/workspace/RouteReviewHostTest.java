@@ -111,7 +111,7 @@ class RouteReviewHostTest {
     assertTrue(summary.contains("steepest grade is 0.00%"));
   }
 
-  private static void offer(RoadWindow window) throws Exception {
+  static void offer(RoadWindow window) throws Exception {
     window.choose("Solve", action("solve"));
     window.await(() -> preview(window) != null, "route preview");
     SwingUtilities.invokeAndWait(() -> RoadWindow.key(preview(window), "ENTER"));
