@@ -93,6 +93,43 @@ final class RoadRailingsTest {
   }
 
   @Test
+  void aParallelLeadCanMeetASingleStepButCannotJoinAnOverpass() {
+    var strips =
+        List.of(
+            RoadMembers.strip("left", 1, 1),
+            RoadMembers.remainder("lane", 0),
+            RoadMembers.strip("right", 1, 1));
+    var line = List.of(new Position(8, 84, 0), new Position(8, 84, 32), new Position(28, 84, 64));
+    for (int rise : List.of(-1, 0, 1, 4)) {
+      var highway =
+          List.of(new Position(0, 84 + rise, -18), new Position(0, 84, 7), new Position(0, 84, 80));
+      for (var mainLine : List.of(highway, highway.reversed())) {
+        var main =
+            RoadDeck.lay(
+                RoadMembers.road(19, mainLine), type(Map.of("rank", 4L, "strips", strips)));
+        for (var written : List.of(line, line.reversed())) {
+          var ramp =
+              RoadDeck.lay(
+                  RoadMembers.element(
+                      "ramp", Map.of("width", 7L, "line", written, "radius", List.of(16L))),
+                  type(Map.of("rank", 3L, "strips", strips)));
+          var lead = MergeLead.find(ramp.mergeShape(), List.of(main.mergeShape()));
+          assertEquals(Math.abs(rise) <= 1, lead.present());
+          if (lead.present()) {
+            var meetings = RoadMeetings.join(ramp, List.of(main), 4);
+            var deck = meetings.deck();
+            var rails =
+                RoadRailings.exposedRails(
+                    deck, Collections.nCopies(deck.stations().size(), 1), meetings.winningFaces());
+            assertTrue(rails.contains(new Position(10, 85, 42)));
+            assertFalse(rails.contains(new Position(10, 85, 41)));
+          }
+        }
+      }
+    }
+  }
+
+  @Test
   void aSplitGuardsTheLastShoulderBeforeTheDecksPart() {
     var strips =
         List.of(

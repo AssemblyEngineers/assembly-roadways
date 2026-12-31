@@ -2390,6 +2390,92 @@ road_type overlay {
                     self.assertEqual({z for a, y, z in rails if a == x and y == 81},
                                      {42, 54 + (x - 24) // 4})
 
+    def build_parallel_ramp(self, direction, grade_end):
+        self.road([[32, 85, 4], [32, 84, grade_end], [32, 84, 91]], 19, "std_freeway", name="main")
+        line = [[32 + x, 84, 15 + z] for x, z in ((8, 0), (8, 32), (28, 64))][::direction]
+        self.road(line, 7, "std_ramp", radius=[16], name="ramp")
+        names = ["main", "main_bridge_0", "ramp", "ramp_bridge_0"]
+        for name, beside in (("main", ""), ("ramp", "beside = [main_bridge_0]")):
+            (self.site / (name + "_bridge_0.ae")).write_text(
+                f"bridge {name}_bridge_0 {{ carries = {name} type = std_piers {beside} }}\n")
+        self.stale(names)
+        self.stale([])
+        plan = self.plan()
+        self.build(plan)
+        self.check_parallel_edges([plan], ("main", "ramp"))
+        return line, names, plan
+
+    def test_wide_parallel_ramp(self):
+        for direction in (1, -1):
+            with self.subTest(direction=direction):
+                self.setUp()
+                # The freeway grade crosses the tip and ends seven stations later.
+                line, names, plan = self.build_parallel_ramp(direction, 22)
+                self.stale(names)
+                self.stale([])
+                self.settled(names)
+                self.road(line, 7, "std_ramp", radius=[16], name="ramp", extra="remove = yes")
+                bridge = self.site / "ramp_bridge_0.ae"
+                bridge.write_text(bridge.read_text().replace("type = std_piers", "type = std_piers remove = yes"))
+                self.stale(names)
+                self.stale([])
+                withdrawal = self.plan(["main_bridge_0"])
+                self.build(withdrawal)
+                self.check_parallel_edges([plan, withdrawal], ("main",))
+
+    def test_grade_steps_inside_a_parallel_ramp(self):
+        for direction in (1, -1):
+            with self.subTest(direction=direction):
+                self.setUp()
+                self.build_parallel_ramp(direction, 50)
+
+    def check_parallel_edges(self, plans, roads):
+        """Compare the applied paving and walls to all solved road writes, including the last split."""
+        from gate_edges import open_edges, paving
+
+        data = self.capture()
+        capture = Capture.read(self.snapshot, data, data["box"])
+        cells = [cell for plan in plans for cell in planned_cells(plan)]
+        deck = paving(capture, cells)
+        # The Engine connects adjacent wall blocks when lowering. Compare their final states
+        # against the plan and their positions against the solved railings.
+        latest = {tuple(cell["at"]): cell for cell in cells}
+        walls = {at for at, cell in latest.items()
+                 if cell["kind"] != "clear" and (cell.get("owner") or {}).get("role") == "roadways:body"}
+        self.assertEqual(walls, self.rails_on(roads))
+        for at in walls:
+            cell = latest[at]
+            self.assertEqual(capture.at(at), cell["from"] if cell["kind"] == "confirm" else cell["to"])
+        expected = {}
+        for name in roads:
+            writes, _ = handover(self.payloads(name)[0])
+            for at, (action, _, (block, _)) in writes.items():
+                if action == 0:
+                    self.assertNotIn(at, expected)
+                    expected[at] = block
+        self.assertEqual({at: capture.at(at)["block"] for at in expected}, expected)
+        gaps = list(open_edges(capture, deck, terrain.registry()["blocks"]))
+        # Only the unconnected sample ends remain open. The ramp ends on a slant.
+        self.assertFalse([gap for gap in gaps if not (
+            gap["road"] == "main" and gap["at"][2] in (4, 91)
+            or gap["road"] == "ramp" and gap["at"][2] >= 76)], gaps)
+        tops = {(x, z): y for x, y, z in sorted(deck)}
+        if "ramp" in roads:
+            for station in range(8):
+                edge = 41 + station // 4
+                z = 15 + station
+                self.assertIn((edge, tops[edge, z] + 1, z), walls)
+                self.assertEqual(capture.at((edge + 1, 84, 15 + station))["block"], "minecraft:air")
+            self.assertEqual(capture.at((42, 85, 57))["block"], "minecraft:stone_brick_wall")
+            for z in range(23, 57):
+                for x in range(38, 43):
+                    self.assertIn((x, z), tops)
+                    self.assertNotIn((x, tops[x, z] + 1, z), walls)
+        else:
+            for z in range(15, 58):
+                self.assertIn((41, tops[41, z] + 1, z), walls)
+                self.assertEqual(capture.at((42, 84, z))["block"], "minecraft:air")
+
     def test_split_tip_closes_in_both_directions(self):
         for side, direction in product((-1, 1), repeat=2):
             with self.subTest(side=side, direction=direction):

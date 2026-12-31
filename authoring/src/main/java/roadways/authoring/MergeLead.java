@@ -130,7 +130,7 @@ record MergeLead(
       int leg) {
     long x = b.x() - a.x();
     long z = b.z() - a.z();
-    if (a.y() != at.y() || b.y() != at.y() || !aligned(x, z, dx, dz)) {
+    if (!aligned(x, z, dx, dz) || !joinsHeight(a, b, at, dx, dz)) {
       return null;
     }
     long start = (a.x() - at.x()) * dx + (a.z() - at.z()) * dz;
@@ -156,6 +156,19 @@ record MergeLead(
     var fitted = new MergeLead(at, dx, dz, side, outward, half, depth, length, Map.of());
     var guards = fitted.guards(road);
     return new MergeLead(at, dx, dz, side, outward, half, depth, length, guards);
+  }
+
+  /// A straight lead can enter the last step of a continuing grade. When one end meets the lead and
+  /// the other is just one block away, every station of that leg is within reach. Keep the exact
+  /// height rule for slants, whose offset walks can reach into another leg.
+  private static boolean joinsHeight(Position a, Position b, Position at, long dx, long dz) {
+    if (a.y() == at.y() && b.y() == at.y()) {
+      return true;
+    }
+    return (dx == 0 || dz == 0)
+        && (a.x() == b.x() || a.z() == b.z())
+        && (a.y() == at.y() || b.y() == at.y())
+        && Math.abs(a.y() - b.y()) == 1;
   }
 
   /// A turn rounds the end of its lead to a grid cell. Measure the deviation at that end against
