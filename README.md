@@ -810,7 +810,7 @@ The [AEUI 5 host](docs/formats.md#slots-and-lanes) lists every edge and walk
 strip under its own name. The place is one block above the finished middle
 column, including raised paint, steps and rails. A crossing lane, a junction,
 a narrowed strip, a lost column or a guarded clear or restoration can leave a
-gap. A road with no winning drive column keeps its walk slots empty to leave
+gap. Keep the place above a connected sidewalk clear for travel. A road with no winning drive column keeps its walk slots empty to leave
 the walking route open. For example, `std_path` declares `path` but offers no
 places there. An edge can still offer places. The review names empty slots
 and lost strips. Remove any fixture row that relies on a slot before its last

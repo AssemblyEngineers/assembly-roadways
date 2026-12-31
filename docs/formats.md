@@ -351,7 +351,8 @@ the strip below its full width, leave out the place. Among the columns assigned 
 that station and offset, choose the one closest in plan to the station, breaking
 ties by z then x. If there is none, leave a gap. Make the choice before checking
 ownership. Omit it when the road loses that column, a peer's drive crosses it or
-a junction owns it at that height. An independent deck above or below can still
+a junction owns it at that height. Also omit each connected sidewalk column
+reserved by the seam check, even with zero clearance. An independent deck above or below can still
 offer its own places. Use the facing of the walk at that station. The position is
 the first cell above the highest guarded placement in that column, including any
 raise, step or railing. Leave a gap outside the site or at any guarded write,

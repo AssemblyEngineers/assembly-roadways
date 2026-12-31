@@ -5091,7 +5091,7 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
                     expected = "paint and headroom" if blocked == "paint" else "clear space at (31, 67, 42)"
                     self.assertIn(expected, self.solve("street", stop=True))
 
-    def test_connected_sidewalk_requires_a_fitted_cut_at_the_walk_face(self):
+    def adjoining_path(self):
         (self.site / "type.ae").write_text("""road_type border {
   strips = [
     { name = left use = walk width = 1 paint = sidewalk },
@@ -5103,6 +5103,26 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
         self.road([[32, 65, 40], [32, 65, 52]], 3, "border", name="street")
         self.road([[12, 65, 42], [30, 65, 42]], 1, "std_path", name="path",
                   extra="walk_ends = [[30, 65, 42], [31, 65, 42]]")
+
+    def test_slots_keep_a_connected_sidewalk_clear(self):
+        self.adjoining_path()
+        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 0 }\n")
+        (self.site / "lamps.ae").write_text(
+            "fixtures lamps { carries = street slot = right part = lamp_single faces = road every = 2 }\n")
+        self.stale(["path", "street", "lamps"])
+        places = slots(self.payloads("street")[0])
+        self.assertEqual(set(places["right"]), set(range(13)) - {2})
+        self.assertEqual(places["right"][1], ((31, 66, 41), 2))
+        self.assertEqual(places["right"][3], ((31, 66, 43), 2))
+        self.assertEqual(set(places["left"]), set(range(13)))
+        plan = self.plan()
+        self.assertFalse(any(tuple(cell["at"]) == (31, 66, 42) for cell in planned_cells(plan)))
+        posts = {tuple(cell["at"]) for cell in planned_cells(plan)
+                 if cell["owner"]["element"] == "lamps" and cell["at"][1] == 66}
+        self.assertEqual(posts, {(31, 66, z) for z in range(40, 53, 2) if z != 42})
+
+    def test_connected_sidewalk_requires_a_fitted_cut_at_the_walk_face(self):
+        self.adjoining_path()
         capture = self.capture()
         seam, border = (31, 67, 42), (31, 67, 50)
         for at in (seam, border):

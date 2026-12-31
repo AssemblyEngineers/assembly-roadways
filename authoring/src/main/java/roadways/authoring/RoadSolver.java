@@ -32,6 +32,7 @@ import org.jspecify.annotations.Nullable;
 import roadways.RoadDetail;
 import roadways.RoadForms;
 import urban_infrastructure.Solved;
+import urban_infrastructure.SolvedSlotPoint;
 import urban_infrastructure.StructureRoles;
 import urban_infrastructure.authoring.SolvedWriter;
 import urban_infrastructure.authoring.TypeTunnel;
@@ -170,20 +171,13 @@ final class RoadSolver implements Solver {
     var pinned = new RoadPlacement(standing, Map.of(), Map.of(), placement.peaks(), List.of());
     ByteBuffer formation = RoadFormation.write(pinned, claims, clearance);
     var slots = RoadSlots.places(problem, deck, writes, changes);
-    ByteBuffer solved = host.encode(formation, writes, slots);
-    ByteBuffer detail =
-        RoadWriter.write(
-            road, deck, settings.bytes(), solved, formation, ground, writes, claims, slots);
-    var accepted = RoadDetail.read(detail);
-    verifyCorners(deck, accepted);
-    RoadStrips.requireSlots(accepted, type);
-    ground.verify(deck, accepted);
-    var verified = RoadFiles.verify(accepted, solved, formation);
-    history.verifyClaims(verified);
+    var saved = encode(road, deck, settings, host, formation, ground, writes, claims, slots);
+    verifyCorners(deck, saved.accepted());
+    RoadStrips.requireSlots(saved.accepted(), type);
+    ground.verify(deck, saved.accepted());
+    history.verifyClaims(saved.verified());
     var check =
-        check(
-            problem, road, accepted, solved, formation, verified, meetings, history, types,
-            handover, ground, job);
+        check(problem, road, saved, formation, meetings, history, types, handover, ground, job);
     if (!check.stops().isEmpty()) {
       return new Stopped(check.stops().getFirst().reason(), check.stops());
     }
@@ -199,7 +193,14 @@ final class RoadSolver implements Solver {
 
     var tunnels =
         TunnelReview.read(captured, road, deck, placement, crossings, ground, history, clearance);
-    detail = RoadWriter.withConnections(detail, accepted, check.connectedWalks());
+    // The seam check needs the lowered deck. If it reserves a place, rebuild the host and its
+    // digest together before publishing the connected sidewalk indices.
+    if (RoadSlots.reserveWalks(slots, check.connectedWalks())) {
+      saved = encode(road, deck, settings, host, formation, ground, writes, claims, slots);
+      checkedForms(problem, road, saved.accepted(), saved.solved(), formation, saved.verified());
+    }
+    var detail =
+        RoadWriter.withConnections(saved.detail(), saved.accepted(), check.connectedWalks());
     var stores = history.save(detail, ground.stations());
     ground.measure(standing, placement.peaks());
     String summary =
@@ -216,18 +217,39 @@ final class RoadSolver implements Solver {
         stores,
         edits(captured, following.edits(), bridges, tunnels),
         List.of(
-            new SolvedMember(RoadDetail.SOLVED, solved),
+            new SolvedMember(RoadDetail.SOLVED, saved.solved()),
             new SolvedMember(RoadDetail.FORMATION, formation)));
+  }
+
+  /// The detail and host must agree on the exact ordered strip places and the guarded deck.
+  private record Saved(
+      ByteBuffer solved, ByteBuffer detail, RoadDetail accepted, Formation.Decoded verified) {}
+
+  private static Saved encode(
+      Element road,
+      @Nullable RoadDeck deck,
+      RoadSettings settings,
+      RoadHost host,
+      ByteBuffer formation,
+      RoadGround ground,
+      Map<Position, RoadWriter.Write> writes,
+      List<Formation.Claim> claims,
+      Map<Name, List<SolvedSlotPoint>> slots)
+      throws LoweringRefusal {
+    var solved = host.encode(formation, writes, slots);
+    var detail =
+        RoadWriter.write(
+            road, deck, settings.bytes(), solved, formation, ground, writes, claims, slots);
+    var accepted = RoadDetail.read(detail);
+    return new Saved(solved, detail, accepted, RoadFiles.verify(accepted, solved, formation));
   }
 
   /// Check the lowered deck against the same meeting and ground evidence used to place it.
   private static RoadCheck.Result check(
       Problem problem,
       Element road,
-      RoadDetail accepted,
-      ByteBuffer solved,
+      Saved saved,
       ByteBuffer formation,
-      Formation.Decoded verified,
       RoadMeetings meetings,
       RoadHistory history,
       List<Element> types,
@@ -236,9 +258,11 @@ final class RoadSolver implements Solver {
       Job job)
       throws LoweringRefusal {
     var deck = meetings.deck();
+    var accepted = saved.accepted();
+    var verified = saved.verified();
     return RoadCheck.check(
         problem,
-        unguarded(checkedForms(problem, road, accepted, solved, formation, verified)),
+        unguarded(checkedForms(problem, road, accepted, saved.solved(), formation, verified)),
         Map.of(),
         verified,
         RoadEvidence.meeting(

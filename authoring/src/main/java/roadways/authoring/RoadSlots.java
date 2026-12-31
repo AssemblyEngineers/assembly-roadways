@@ -6,7 +6,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import org.assemblyengine.authoring.api.Lowered;
 import org.assemblyengine.authoring.api.LoweringRefused;
 import org.assemblyengine.authoring.api.Problem;
@@ -54,6 +56,29 @@ final class RoadSlots {
       slots.put(entry.getKey(), List.copyOf(points));
     }
     return slots;
+  }
+
+  /// A connected walk needs air even at zero clearance. Keep the declared strip and remove only
+  /// points over the checked bases, including those above a raised surface.
+  static boolean reserveWalks(Map<Name, List<SolvedSlotPoint>> slots, Set<Position> connected) {
+    if (connected.isEmpty()) {
+      return false;
+    }
+    var columns = new TreeSet<>(GroundWire.ORDER);
+    connected.forEach(at -> columns.add(GroundWire.column(at)));
+    boolean changed = false;
+    for (var entry : slots.entrySet()) {
+      var points = entry.getValue();
+      var free =
+          points.stream()
+              .filter(point -> !columns.contains(GroundWire.column(point.at())))
+              .toList();
+      if (free.size() != points.size()) {
+        entry.setValue(free);
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   /// Keep the names even when a walk supplies the travel surface or a taper removes a strip.
