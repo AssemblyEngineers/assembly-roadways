@@ -18,7 +18,7 @@ from fixture_java import fixture_runtime
 from gate_detail import REVISION
 from gate_engine import accept_review
 from gate_meetings import connected
-from gate_roads import LANES
+from gate_roads import LANES, WALK_TOP
 from proof import terrain
 from runtime import validate_runtime
 
@@ -27,14 +27,13 @@ MOVED = "east_0_0"
 WIDTH, DEPTH = 336, 288
 DIRECT = {MOVED, "east_0_1", "south_0_0", "meeting_0_0"}
 # Each pair hashes the current 240 payloads by name and the complete ordered plan.
-# The plan hashes also match the public grid at 9cd9997f.
-# Since 36afeb58, AERJ revision 4 and the named road file digests changed the
-# junction payloads. The flat crossings still produce the same ordered cells.
+# Since 3002bae3, half-height walks changed all road details and solved payloads.
+# Replacing only the bottom slabs with smooth stone recovers the earlier plans.
 EXPECTED = {
-    "first": ("97b4a0b49250ba4fe1322ce199538ce2462da4ecfcbf62f87d5c2e698e2e4e81",
-              "b87dada12c1e45cb3d06bbdd4b9602929849faa68c93898a50e52cba447a2280"),
-    "move": ("478ef9c7696f629be9adf6f40fd657b6b01380f32e2b9fb618405fd58438c85f",
-             "f78dc0ba33ae6ce929a6ddc8281285bdd35d065929da67f79ebe7c8a15b0fe86"),
+    "first": ("8d851e6edb3be42427bfb564d5c1768cb779288ff955514dd3f00dd5275d921f",
+              "42594cb985982285f08b87e0338fc0e1d2fca9ab0dd9303e8364e32f34cd837c"),
+    "move": ("c26e7ebad67a6c0ea3e3e14748665414fb526b9194f2a596aecab47795caaa99",
+             "972f75702375edae188f605de08e01d8e6d04bd9c2c0054ef8de6a6fc26e8541"),
 }
 
 
@@ -141,12 +140,16 @@ def solve(launcher, site, inputs, phase):
             assert crc32(payload[:-4]) == int.from_bytes(payload[-4:], "big")
         payloads[path.name] = sha256(payload).hexdigest()
     assert len(payloads) == 240
-    # The archived cell digests predate assembly-qualified owner names.
+    # Compare plans using the local owner names from the archived grid.
     for cell in cells:
         if cell["owner"]:
             cell["owner"]["element"] = local(cell["owner"]["element"])
         for owner in cell.get("co_owners", ()):
             owner["element"] = local(owner["element"])
+    walks = [cell for cell in cells if cell["to"] == WALK_TOP]
+    assert len(walks) == {"first": 7596, "move": 7612}[phase]
+    assert all(cell["at"][1] == 66 and cell["owner"]["role"] == "roadways:edge" for cell in walks)
+    assert {cell["owner"]["element"] for cell in walks} == {name.split(".")[0] for name in payloads}
     digests = sha256(canonical(payloads)).hexdigest(), sha256(canonical(cells)).hexdigest()
     print(phase, "plan", round(monotonic() - start, 3), "cells", len(cells),
           "members", len(payloads), "payloads and plan", *digests, flush=True)
@@ -171,7 +174,7 @@ def measure(launcher, fixture, site):
     headers = positions(site, initial)
     road(site, MOVED, [[16, 65, 48], [76, 65, 48]])
     changed, after, second = solve(launcher, site, inputs, "move")
-    assert DIRECT <= changed and 10 <= len(changed) <= 20, changed
+    assert DIRECT <= changed and len(changed) == 20, changed
     causes(headers, changed)
     assert first.keys() == second.keys()
     for name, payload in first.items():
