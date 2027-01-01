@@ -18,6 +18,13 @@ final class SurfaceHeight {
 
   private SurfaceHeight() {}
 
+  /// A full walk on a grade keeps the road's original step. At level approaches and on partial
+  /// walks, compare the actual heights of the opening and the next walk.
+  static boolean checkWalkApproach(RoadDeck.Strip outside, long grade) {
+    return outside.use() == RoadDeck.Use.WALK
+        && (grade == 0 || outside.actual().denominator() != 1);
+  }
+
   /// A flush opening meeting a walk one deck level higher needs a succession of half treads.
   static int crossingTreads(JunctionOutline.Column inside, Position at, RoadDeck.Strip outside) {
     if (outside.use() != RoadDeck.Use.WALK
@@ -28,7 +35,7 @@ final class SurfaceHeight {
     if (outside.actual().equals(new Rational(1, 2))) {
       return 2;
     }
-    return outside.actual().equals(new Rational(1, 1)) ? 3 : 0;
+    return 0;
   }
 
   static Rational halfSteps(int count) {

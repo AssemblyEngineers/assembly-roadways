@@ -477,7 +477,7 @@ final class JunctionMarkCheck {
     long outer = outside.at().y();
     if (inside.crossing
         && inside.source.strip().use() == Use.WALK
-        && outside.strip().use() == Use.WALK) {
+        && SurfaceHeight.checkWalkApproach(outside.strip(), outer - inner)) {
       int rise = SurfaceHeight.steps(inside.height, outside.strip().actual(), outer - inner);
       if (rise > 1) {
         throw fail(

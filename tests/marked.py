@@ -453,10 +453,12 @@ junction_type raised_crossing {
         self.design("std_crossing")
         self.road(west_line, 13, self.full_height_walk(), name="west")
         self.road(north_line, 13, "full")
-        self.assertIn("crosswalk has a step above half a block", self.solve_junction(stop=True))
-        self.setUp()
-        self.road(west_line, 13, self.full_height_walk(), name="west")
-        self.road(north_line, 13, "full")
+        self.stale(["lane", "west", "meeting"])
+        answer = self.answer()
+        self.assertEqual(answer.radius, 10)
+        for z in range(42, 55):
+            self.assertEqual(answer.roles[61, 66, z], "step")
+        self.land(["lane", "west"])
         self.junction(["west", "lane"], BASE, corner=4, design=(
             "marks = [{ name = stop back = 3 deep = 1 lanes = entering paint = line }]"))
         self.stale(["lane", "west", "meeting"])
@@ -466,7 +468,7 @@ junction_type raised_crossing {
             self.assertEqual(answer.roles[61, height, z], "step")
         self.assertEqual(answer.roles[61, 65, 45], "line")
         self.assertEqual(answer.roles[61, 65, 48], "asphalt")
-        self.land(["lane", "west"])
+        self.land(["lane", "west"], warnings=["lane", "west"])
 
     def test_marked_flat_band_replaces_raised_band_and_its_steps(self):
         self.road([[16, 65, 48], [80, 65, 48]], 13, "std_street")

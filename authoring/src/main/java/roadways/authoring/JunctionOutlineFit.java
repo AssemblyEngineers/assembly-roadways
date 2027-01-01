@@ -608,7 +608,7 @@ final class JunctionOutlineFit {
       long delta = outside.at().y() - column.at().y();
       if (column.opened()
           && column.strip().use() == RoadDeck.Use.WALK
-          && outside.strip().use() == RoadDeck.Use.WALK) {
+          && SurfaceHeight.checkWalkApproach(outside.strip(), delta)) {
         int rise = SurfaceHeight.steps(column.height(), outside.height(), delta);
         if (rise > 1) {
           throw fail(

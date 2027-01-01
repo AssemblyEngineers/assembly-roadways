@@ -355,7 +355,8 @@ the roads level through the meeting and leave enough room for every approach.
 For a marked meeting, use a type from [junctions.ae](../library/junctions.ae).
 `std_crossing` paints a three-station crosswalk on each arm and lowers the walks
 to the marked height. Where a climb starts immediately outside the crossing,
-the last walk cells rise in half-block treads. If the crossing is too short,
+a half-height walk rises in half-block treads. A full-height walk keeps its
+ordinary approach step and can meet a curb one block lower. If the crossing is too short,
 move the climb farther from the junction. `std_signals` adds a stop line on the entering lanes and
 a signal at the first curb or edge on the arriving side. Both sit five stations
 back from the core edge. Set `drive_on = left` in `settings roadways` to move

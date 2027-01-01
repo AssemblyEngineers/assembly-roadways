@@ -16,6 +16,7 @@ import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.Stop;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.kit.Kit;
 import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
@@ -281,19 +282,40 @@ final class JunctionCheck {
             (surface.top() - neighbor.top()) * 16
                 + RoadMaterials.walkingHeight(first.state())
                 - RoadMaterials.walkingHeight(second.state());
-        if (Math.abs(delta) > 8) {
+        boolean full = fullWalk(surface) && fullWalk(neighbor);
+        if (Math.abs(delta) > (full ? 16 : 8)) {
+          var step = full ? "one block" : "half a block";
           return stop(
               problem,
               at,
-              "The crosswalk has a step above half a block between "
+              "The crosswalk has a step above "
+                  + step
+                  + " between "
                   + RoadDeck.Refusal.coordinates(at)
                   + " and "
                   + RoadDeck.Refusal.coordinates(side)
-                  + ". Move the grade beyond the crossing or choose paints and heights that meet within half a block.");
+                  + ". Move the grade beyond the crossing or choose paints and heights that meet within "
+                  + step
+                  + ".");
         }
       }
     }
     return null;
+  }
+
+  /// A full sidewalk keeps its original one-block limit, including its approach tread.
+  private static boolean fullWalk(Surface surface) {
+    var source = surface.source;
+    boolean full = false;
+    for (var strip : source.road().stripsAt(source.station())) {
+      if (strip.use() == RoadDeck.Use.WALK && strip.width() > 0) {
+        if (!strip.actual().equals(new Rational(1, 1))) {
+          return false;
+        }
+        full = true;
+      }
+    }
+    return full;
   }
 
   /// Check every declared band even when every cell of a curb or sidewalk is open at a mouth. The
