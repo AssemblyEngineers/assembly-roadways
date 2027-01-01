@@ -38,6 +38,37 @@ final class RoadSurfaceTest {
   private static final Set<Name> ROLES = Set.of(BASE, DASH, DOT, STEP, RAIL);
 
   @Test
+  void theFixtureRowStaysAtRoadLevelBesideTheHalfStep() {
+    var members = RoadMembers.road(7, List.of(new Position(0, 64, 0), new Position(6, 64, 0)));
+    var road = road(ROLES, members, Set.of(BASE));
+    var row = strip(Map.of("name", BAND, "use", 1, "fixtures", 1, "width", 1L, "paint", DOT));
+    var walk =
+        strip(
+            Map.of(
+                "name",
+                new Name("walk"),
+                "use",
+                2,
+                "up",
+                new Rational(1, 2),
+                "width",
+                1L,
+                "paint",
+                BASE));
+    var lane = strip(Map.of("name", new Name("lane"), "use", 0, "paint", DASH));
+    var type = type(Map.of("strips", List.of(lane, row, walk), "step", STEP, "railing", RAIL));
+    var deck = RoadDeck.lay(road, type);
+    var cells = RoadSurface.paint(road, type, deck);
+    assertEquals(2L, RoadSlots.placeOffsets(deck.strips()).get(BAND));
+    assertEquals(7, cells.stream().filter(c -> c.role().equals(DOT) && c.at().y() == 64).count());
+    assertEquals(
+        7,
+        cells.stream()
+            .filter(c -> c.block().block().equals("minecraft:brick_slab") && c.at().y() == 65)
+            .count());
+  }
+
+  @Test
   void aFractionalStripKeepsTheFullBaseAndUsesTheNearestTop() {
     var members = RoadMembers.road(1, List.of(new Position(0, 64, 0), new Position(3, 64, 0)));
     var road = road(ROLES, members, Set.of(BASE));
@@ -637,7 +668,7 @@ final class RoadSurfaceTest {
     return road(roles, members, Set.of());
   }
 
-  private static Element road(Collection<Name> roles, Element members, Set<Name> partials) {
+  static Element road(Collection<Name> roles, Element members, Set<Name> partials) {
     return road(roles, members, partials, new Rational(1, 2));
   }
 

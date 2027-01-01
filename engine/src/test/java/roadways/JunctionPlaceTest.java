@@ -96,6 +96,26 @@ class JunctionPlaceTest {
   }
 
   @Test
+  void aDisabledFixtureRowTakesNoWidthInTheJunctionBound() {
+    var east = road("east", point(-22, 0), point(22, 0));
+    var south = road("south", point(0, -22), point(0, 22));
+    var lane = row("use", value(0));
+    var fixture = row("use", value(1), "width", value(0L), "fixtures", value(1));
+    var type = element("street", "strips", value(lane, fixture), "taper", value(8L));
+    var withRow = change(east, "type", value(type));
+    assertTrue(calculate(point(0, 0), crossing(), withRow, south).isPresent());
+    var ordinary =
+        element(
+            "street",
+            "strips",
+            value(lane, change(fixture, "fixtures", value(0))),
+            "taper",
+            value(8L));
+    assertTrue(
+        calculate(point(0, 0), crossing(), change(east, "type", value(ordinary)), south).isEmpty());
+  }
+
+  @Test
   void coincidentReversedLinesKeepTheirWholeContactAndRawReachFarFromAt() {
     var east = road("east", point(-12, 0), point(90, 0));
     var west = road("west", point(90, 0), point(-12, 0));
@@ -278,6 +298,7 @@ class JunctionPlaceTest {
             "ring",
             "island",
             "width",
+            "fixtures",
             "up",
             "lanes",
             "on",

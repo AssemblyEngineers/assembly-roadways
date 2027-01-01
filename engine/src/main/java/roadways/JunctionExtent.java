@@ -142,18 +142,28 @@ final class JunctionExtent {
       if (!validRaise(strip, 0)) {
         return false;
       }
+      boolean fixtures = strip.has("fixtures") && strip.choice("fixtures") == 1;
+      if (fixtures && !fixtureRow(strip)) {
+        return false;
+      }
       travel |= strip.choice("use") != 1;
       if (!strip.has("width")) {
         flexible = StrictMath.addExact(flexible, 1);
         continue;
       }
       long fixed = strip.integer("width");
-      if (fixed <= 0 || fixed > remaining) {
+      if (fixed < 0 || fixed == 0 && !fixtures || fixed > remaining) {
         return false;
       }
       remaining = StrictMath.subtractExact(remaining, fixed);
     }
     return travel && flexible == (remaining == 0 ? 0 : 1);
+  }
+
+  private static boolean fixtureRow(Projection strip) {
+    return strip.choice("use") == 1
+        && strip.has("width")
+        && (!strip.has("up") || strip.number("up").numerator() == 0);
   }
 
   /// An accepted ring lies inside the fitted core. Every changed corner passes the same radius

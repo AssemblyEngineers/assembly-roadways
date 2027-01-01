@@ -108,14 +108,22 @@ final class RoadType {
                             STRIPS, "Open a walk", "Let this edge open another road's walk.")
                         .defaultValue("no")
                         .build()),
+            Member.optional(Member.choice(new Name("fixtures"), "no", "yes"))
+                .withPresentation(
+                    Declarations.facts(
+                            STRIPS,
+                            "Fixture row",
+                            "Use a full block at road level on an edge. The strip name gives the slot.")
+                        .defaultValue("no")
+                        .build()),
             Member.optional(new Name("width"), Member.Type.INTEGER)
                 .withPresentation(
                     Declarations.facts(
                             STRIPS,
                             "Strip width",
-                            "Leave out on one strip to take the remaining width.")
+                            "Leave out on one strip to take the remaining width. Set to 0 to turn off a fixture row.")
                         .unit("blocks")
-                        .minimum(1)
+                        .minimum(0)
                         .build()),
             Member.optional(new Name("up"), Member.Type.NUMBER)
                 .withPresentation(

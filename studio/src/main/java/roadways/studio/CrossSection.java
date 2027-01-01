@@ -49,19 +49,23 @@ record CrossSection(List<Strip> strips, List<Double> markings, long width) {
       String name = Objects.requireNonNull(values.get("name")).scalar();
       if (!names.add(name)) throw new IllegalArgumentException("Duplicate strip name.");
       long size = Long.parseLong(Design.scalar(values, "width", "0"));
-      long rise = Long.parseLong(Design.scalar(values, "up", "0"));
+      long rise = rise(Design.scalar(values, "up", "0"));
+      String use = Objects.requireNonNull(values.get("use")).scalar();
+      if (Design.scalar(values, "fixtures", "no").equals("yes")) {
+        if (!use.equals("edge") || !values.containsKey("width") || rise != 0) {
+          throw new IllegalArgumentException("Invalid fixture row.");
+        }
+        if (size == 0) {
+          continue;
+        }
+      }
       if (size < 0 || rise < 0 || (size == 0 && (flexible >= 0 || values.containsKey("width")))) {
         throw new IllegalArgumentException("Invalid strip dimensions.");
       }
       if (size == 0) flexible = result.size();
       fixed = Math.addExact(fixed, size);
       var strip =
-          new Strip(
-              name,
-              Objects.requireNonNull(values.get("use")).scalar(),
-              size,
-              rise,
-              Objects.requireNonNull(values.get("paint")).scalar());
+          new Strip(name, use, size, rise, Objects.requireNonNull(values.get("paint")).scalar());
       strip.color();
       result.add(strip);
     }
@@ -73,6 +77,22 @@ record CrossSection(List<Strip> strips, List<Double> markings, long width) {
           new Strip(strip.name(), strip.use(), width - fixed, strip.rise(), strip.paint()));
     }
     return List.copyOf(result);
+  }
+
+  /// Reserve the whole cell occupied by a fractional top in the contact preview.
+  private static long rise(String value) {
+    var parts = value.split("/", -1);
+    var height = new BigDecimal(parts[0]);
+    if (height.signum() < 0) {
+      throw new IllegalArgumentException("Invalid strip height.");
+    }
+    if (parts.length == 1) {
+      return height.setScale(0, RoundingMode.CEILING).longValueExact();
+    }
+    if (parts.length != 2 || new BigDecimal(parts[1]).signum() <= 0) {
+      throw new IllegalArgumentException("Invalid strip height.");
+    }
+    return height.divide(new BigDecimal(parts[1]), 0, RoundingMode.CEILING).longValueExact();
   }
 
   private static long fit(long width, long fixed, int flexible) {

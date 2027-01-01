@@ -1,0 +1,247 @@
+package roadways.authoring;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static roadways.authoring.RoadMembers.remainder;
+import static roadways.authoring.RoadMembers.road;
+import static roadways.authoring.RoadMembers.strip;
+import static roadways.authoring.RoadMembers.type;
+
+import java.lang.reflect.Proxy;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.assemblyengine.authoring.api.DesignLink;
+import org.assemblyengine.authoring.api.DesignRow;
+import org.assemblyengine.authoring.api.DesignValue;
+import org.assemblyengine.authoring.api.Problem;
+import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
+import org.assemblyengine.extension.api.RecordValue;
+import org.assemblyengine.extension.api.space.BlockState;
+import org.assemblyengine.extension.api.space.Position;
+import org.junit.jupiter.api.Test;
+import roadways.authoring.RoadWriter.Write;
+import urban_infrastructure.SolvedSlotPoint;
+
+/// A named edge can provide a fixture slot without changing the height of its adjacent walk.
+final class RoadFixtureRowTest {
+  private static final List<Position> LINE =
+      List.of(new Position(0, 64, 0), new Position(12, 64, 0));
+
+  private static RecordValue fixture(String name, long width) {
+    return strip(
+        Map.of(
+            "name",
+            new Name(name),
+            "use",
+            1,
+            "fixtures",
+            1,
+            "width",
+            width,
+            "paint",
+            new Name("grass")));
+  }
+
+  private static RecordValue walk(String name) {
+    return strip(
+        Map.of(
+            "name",
+            new Name(name),
+            "use",
+            2,
+            "width",
+            2L,
+            "up",
+            new Rational(1, 2),
+            "paint",
+            new Name("brick")));
+  }
+
+  private static Element street(long width) {
+    return type(
+        walk("walk_left"),
+        fixture("fixtures_left", width),
+        strip("curb_left", 1, 1),
+        remainder("lanes", 0),
+        strip("curb_right", 1, 1),
+        fixture("fixtures_right", width),
+        walk("walk_right"));
+  }
+
+  @Test
+  void theSlotMovesWithTheWidthOfTheStreet() {
+    var section = street(1);
+    for (long width : List.of(15L, 19L)) {
+      var deck = RoadDeck.lay(road(width, LINE), section, Long.MAX_VALUE, null);
+      var offsets = RoadSlots.placeOffsets(deck.strips());
+      assertEquals(-width / 2 + 2, offsets.get(new Name("fixtures_left")));
+      assertEquals(width / 2 - 2, offsets.get(new Name("fixtures_right")));
+      assertEquals(new Name("grass"), deck.strips().get(1).paint());
+    }
+  }
+
+  @Test
+  void disabledRowsLeaveTheWholeRemainderAndTheSameFootprintAsAnOmittedRow() {
+    var brick = new Name("brick");
+    var road = RoadSurfaceTest.road(Set.of(brick), road(13, LINE), Set.of(brick));
+    var absent =
+        type(
+            walk("walk_left"),
+            strip("curb_left", 1, 1),
+            remainder("lanes", 0),
+            strip("curb_right", 1, 1),
+            walk("walk_right"));
+    var deck = RoadDeck.lay(road, street(0), Long.MAX_VALUE, null);
+    assertEquals(RoadDeck.lay(road, absent, Long.MAX_VALUE, null).strips(), deck.strips());
+    assertFalse(RoadSlots.placeOffsets(deck.strips()).containsKey(new Name("fixtures_right")));
+    assertEquals(new RoadBand(road, absent).footprint(), new RoadBand(road, street(0)).footprint());
+  }
+
+  @Test
+  void onlyAnExplicitFixtureEdgeCanHaveZeroWidth() {
+    var road = road(3, LINE);
+    for (int use : List.of(0, 1, 2)) {
+      var section = type(strip("other", use, 0), remainder("lanes", 0));
+      assertThrows(RoadDeck.Refusal.class, () -> RoadDeck.lay(road, section));
+      assertThrows(IllegalArgumentException.class, () -> CheckedStrips.read(section, 3));
+    }
+    for (var row :
+        List.of(
+            strip(
+                Map.of(
+                    "name",
+                    new Name("posts"),
+                    "use",
+                    0,
+                    "fixtures",
+                    1,
+                    "width",
+                    1L,
+                    "paint",
+                    new Name("stone"))),
+            strip(
+                Map.of(
+                    "name",
+                    new Name("posts"),
+                    "use",
+                    1,
+                    "fixtures",
+                    1,
+                    "paint",
+                    new Name("stone"))),
+            strip(
+                Map.of(
+                    "name",
+                    new Name("posts"),
+                    "use",
+                    1,
+                    "fixtures",
+                    1,
+                    "width",
+                    1L,
+                    "up",
+                    1L,
+                    "paint",
+                    new Name("stone"))))) {
+      assertThrows(
+          RoadDeck.Refusal.class, () -> RoadDeck.lay(road, type(row, strip("lanes", 0, 2))));
+    }
+  }
+
+  @Test
+  void adviceNamesTheFixtureAndSettingOnlyForARequestedPartialWalk() {
+    var road = road(13, LINE);
+    var deck = RoadDeck.lay(road, street(0), Long.MAX_VALUE, null);
+    var writes = new HashMap<Position, Write>();
+    var slots = new HashMap<Name, List<SolvedSlotPoint>>();
+    for (var column : deck.ownedColumns()) {
+      if (column.station() != 0 || column.offset() != 5) {
+        continue;
+      }
+      var at = column.at();
+      var slab = new BlockState("minecraft:brick_slab", Map.of("type", "bottom"));
+      writes.put(new Position(at.x(), column.top(), at.z()), new Write(0, "walk", slab, slab));
+      slots.put(
+          new Name("walk_right"),
+          List.of(
+              new SolvedSlotPoint(
+                  0,
+                  new Position(at.x(), column.top() + 1, at.z()),
+                  deck.path().cells(0).getFirst().facing())));
+    }
+    for (var fields :
+        List.of(
+            Map.of(new Name("slot"), word("walk")),
+            Map.of(
+                new Name("side"),
+                word("both"),
+                new Name("offset"),
+                new DesignValue.IntegerValue(5)))) {
+      var notice = RoadFixtureAdvice.notice(problem(road, fields), deck, slots, writes);
+      assertTrue(notice.contains("street") && notice.contains("posts"));
+      assertTrue(
+          notice.contains("fixtures = yes")
+              && notice.contains("width = 1")
+              && notice.contains("paint"));
+    }
+    var curb =
+        Map.of(
+            new Name("side"), word("right"), new Name("offset"), new DesignValue.IntegerValue(4));
+    assertEquals("", RoadFixtureAdvice.notice(problem(road, curb), deck, slots, writes));
+    assertEquals(
+        "",
+        RoadFixtureAdvice.notice(
+            problem(road, Map.of(new Name("slot"), word("walk_left"))), deck, slots, writes));
+  }
+
+  @Test
+  void plainRoadsDoNotReadFixtureLinks() {
+    var road = road(3, LINE);
+    var deck = RoadDeck.lay(road, type(remainder("lanes", 0)));
+    var problem =
+        (Problem)
+            Proxy.newProxyInstance(
+                Problem.class.getClassLoader(),
+                new Class<?>[] {Problem.class},
+                (_, method, args) -> {
+                  throw new AssertionError(method);
+                });
+    assertEquals("", RoadFixtureAdvice.notice(problem, deck, Map.of(), Map.of()));
+  }
+
+  private static DesignValue word(String text) {
+    return new DesignValue.Word(new Name(text));
+  }
+
+  private static Problem problem(Element road, Map<Name, DesignValue> fields) {
+    return (Problem)
+        Proxy.newProxyInstance(
+            Problem.class.getClassLoader(),
+            new Class<?>[] {Problem.class},
+            (_, method, args) ->
+                switch (method.getName()) {
+                  case "element" -> road;
+                  case "incoming" -> {
+                    var link = (DesignLink) args[0];
+                    assertEquals(new Name("fixtures"), link.kind());
+                    assertEquals(new Name("carries"), link.reference());
+                    yield List.of(
+                        new DesignRow(
+                            link.component(),
+                            link.kind(),
+                            new Name("posts"),
+                            link.reference(),
+                            List.of(road.name()),
+                            false,
+                            fields));
+                  }
+                  default -> throw new AssertionError(method);
+                });
+  }
+}

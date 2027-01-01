@@ -94,7 +94,7 @@ final class CheckedStrips {
         continue;
       }
       long fixed = record.integer(WIDTH);
-      if (fixed <= 0 || fixed > remaining) {
+      if (RoadStrips.invalidWidth(record, fixed) || fixed > remaining) {
         throw new IllegalArgumentException("Invalid strip width");
       }
       remaining -= fixed;
@@ -122,7 +122,12 @@ final class CheckedStrips {
     int walkGroup = 0;
     var openings = WalkRules.openings(type);
     var start = road == null ? new Position(0, 0, 0) : road.positions(new Name("line")).getFirst();
-    for (var record : records) {
+    for (int index = 0; index < records.size(); index++) {
+      var record = records.get(index);
+      RoadStrips.checkFixtureRow(type, start, index, record);
+      if (RoadStrips.disabled(record)) {
+        continue;
+      }
       int use = record.choice(new Name("use"));
       var requested = SurfaceHeight.requested(record, 0);
       if (requested.numerator() < 0
@@ -136,7 +141,7 @@ final class CheckedStrips {
               heightOwner,
               record.name(PAINT),
               requested,
-              new StopSubject(type.name(), STRIPS, spans.size(), UP),
+              new StopSubject(type.name(), STRIPS, index, UP),
               start);
       var strip =
           new RoadLanes.Strip(
@@ -146,7 +151,7 @@ final class CheckedStrips {
               record.name(PAINT).text(),
               step,
               null,
-              openings[spans.size()],
+              openings[index],
               use == 2 && !record.has(UP),
               record.name(new Name("name")).text());
       var marks = markings.getOrDefault(record.name(new Name("name")), List.of());

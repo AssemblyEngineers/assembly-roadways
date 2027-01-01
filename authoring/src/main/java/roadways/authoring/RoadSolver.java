@@ -207,6 +207,7 @@ final class RoadSolver implements Solver {
     ground.measure(standing, placement.peaks());
     String summary =
         RoadSummary.of(road.name(), deck, ground, slots, check, bridges, tunnels, placement)
+            + RoadFixtureAdvice.notice(captured, deck, slots, writes)
             + handover.notice()
             + following.notice(type, deck)
             + bridges.notice()

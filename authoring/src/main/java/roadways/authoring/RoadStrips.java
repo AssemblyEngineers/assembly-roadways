@@ -28,6 +28,7 @@ final class RoadStrips {
   private static final Name UP = new Name("up");
   private static final Name PAINT = new Name("paint");
   private static final Name USE = new Name("use");
+  private static final Name FIXTURES = new Name("fixtures");
 
   private RoadStrips() {}
 
@@ -40,7 +41,7 @@ final class RoadStrips {
     var declared = new TreeSet<Name>(Comparator.comparing(Name::text));
     for (int i = 0; i < type.count(STRIPS); i++) {
       var row = type.record(STRIPS, i);
-      if (row.choice(USE) != Use.DRIVE.ordinal()) {
+      if (row.choice(USE) != Use.DRIVE.ordinal() && !disabled(row)) {
         declared.add(row.name(NAME));
       }
     }
@@ -91,6 +92,7 @@ final class RoadStrips {
       if (!names.add(name)) {
         throw invalid(type, start, i, NAME, "The strip name " + name.text() + " occurs twice.");
       }
+      checkFixtureRow(type, start, i, row);
       if (!row.has(WIDTH)) {
         if (flexible >= 0) {
           throw invalid(type, start, i, WIDTH, "Only one strip may omit its width.");
@@ -100,7 +102,7 @@ final class RoadStrips {
       }
 
       long fixed = row.integer(WIDTH);
-      if (fixed < 1) {
+      if (invalidWidth(row, fixed)) {
         throw invalid(
             type, start, i, WIDTH, "The width of strip " + name.text() + " must be positive.");
       }
@@ -118,6 +120,36 @@ final class RoadStrips {
           "Road " + road.text() + " has width " + width + ". " + fixedWidthEdit(fixedWidth, limit));
     }
     return allocate(type, start, width, available.longValueExact(), owner);
+  }
+
+  static boolean fixtureRow(RecordValue row) {
+    return row.has(FIXTURES) && row.choice(FIXTURES) == 1;
+  }
+
+  static boolean disabled(RecordValue row) {
+    return fixtureRow(row) && row.has(WIDTH) && row.integer(WIDTH) == 0;
+  }
+
+  static boolean invalidWidth(RecordValue row, long fixed) {
+    return fixed < 1 && !disabled(row);
+  }
+
+  /// A fixture row reserves a fixed part of the edge, with its top at the deck surface.
+  static void checkFixtureRow(Element type, Position start, int index, RecordValue row) {
+    if (!fixtureRow(row)) {
+      return;
+    }
+    if (row.choice(USE) != Use.EDGE.ordinal()) {
+      throw invalid(type, start, index, USE, "Set use = edge for a fixture row.");
+    }
+    if (!row.has(WIDTH) || row.integer(WIDTH) < 0) {
+      throw invalid(
+          type, start, index, WIDTH, "Set the fixture row width in blocks. Use 0 to turn it off.");
+    }
+    if (SurfaceHeight.requested(row, 0).numerator() != 0) {
+      throw invalid(
+          type, start, index, UP, "Set up = 0 on the fixture row so posts stand at road level.");
+    }
   }
 
   /// Only a flexible strip can absorb the extra block needed to make an even minimum odd.
@@ -163,6 +195,9 @@ final class RoadStrips {
     var openings = WalkRules.openings(type);
     for (int i = 0; i < type.count(STRIPS); i++) {
       RecordValue row = type.record(STRIPS, i);
+      if (disabled(row)) {
+        continue;
+      }
       long size = row.has(WIDTH) ? row.integer(WIDTH) : remainder;
       Rational up = SurfaceHeight.requested(row, 0);
       if (up.numerator() < 0) {
