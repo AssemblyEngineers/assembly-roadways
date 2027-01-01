@@ -139,7 +139,7 @@ def surface(roads):
         allowed = {"minecraft:" + block for block in blocks}
         cells[x, y, z] = allowed
         if raised:
-            cells[x, y + 1, z] = allowed
+            cells[x, y + 1, z] = {"minecraft:smooth_stone_slab"}
     return cells
 
 
@@ -160,7 +160,8 @@ def check_design(original, after, writes, prior, current, covered=()):
             raise AssertionError(f"Unrestored cell at {at}: expected {expected}, got {after.at(at)}")
     for at, allowed in current.items():
         state = after.at(at)
-        if state["block"] not in allowed or state["properties"]:
+        properties = {"type": "bottom", "waterlogged": "false"} if state["block"] == "minecraft:smooth_stone_slab" else {}
+        if state["block"] not in allowed or state["properties"] != properties:
             raise AssertionError(f"Wrong deck at {at}: expected {sorted(allowed)}, got {state}")
     return held
 

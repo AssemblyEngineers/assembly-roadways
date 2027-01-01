@@ -275,7 +275,7 @@ class Grid(unittest.TestCase):
         built = self.build([block.split()[1] for block in blocks])
         self.assertIn(built.at((123, 65, 22))["block"], LANES)
         self.assertEqual(built.at((123, 65, 14))["block"], "minecraft:air")
-        self.assertEqual(built.at((84, 66, 28))["block"], "minecraft:smooth_stone")
+        self.assertEqual(built.at((84, 66, 28))["block"], "minecraft:smooth_stone_slab")
         self.assertEqual(built.at((84, 65, 30))["block"], "minecraft:polished_andesite")
         self.assertEqual(built.at((114, 65, 44))["block"], "minecraft:air")
         self.assertIn(built.at((94, 65, 94))["block"], LANES)

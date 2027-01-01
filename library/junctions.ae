@@ -20,10 +20,10 @@ junction_type std_signals {
 junction_type std_roundabout {
   corner = 3
   ring = [
-    { radius = 8 lanes = 1 width = 5 walk = 2 splitter = 1 paint = asphalt curb = curb sidewalk = sidewalk }
+    { radius = 8 lanes = 1 width = 5 walk = 2 splitter = 1 paint = asphalt curb = curb sidewalk = sidewalk up = 1/2 }
   ]
   island = [
-    { width = 2 paint = sidewalk up = 1 },
+    { width = 2 paint = sidewalk up = 1/2 },
     { paint = planter up = 1 }
   ]
   marks = [

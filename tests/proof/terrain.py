@@ -26,6 +26,10 @@ STATES = {
         "type": ["bottom", "top", "double"],
         "waterlogged": ["false", "true"],
     },
+    "smooth_stone_slab": {
+        "type": ["bottom", "top", "double"],
+        "waterlogged": ["false", "true"],
+    },
     "stone_brick_wall": {
         "east": ["none", "low", "tall"],
         "north": ["none", "low", "tall"],

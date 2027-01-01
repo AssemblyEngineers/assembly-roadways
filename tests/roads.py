@@ -6204,11 +6204,9 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
                     cells = {tuple(cell["at"]): cell["to"] for cell in planned_cells(self.plan())}
                     for z in range(40, 45) if kind == "towpath" else range(35, 50):
                         for x in (29, 30):
-                            self.assertEqual(cells[x, 66, z]["block"], "minecraft:smooth_stone")
+                            self.assertEqual(cells[x, 66, z]["block"], "minecraft:smooth_stone_slab")
                         if z not in ((40,) if kind == "towpath" else (41, 42, 43)):
-                            step = cells[31, 66, z]
-                            self.assertEqual(step["block"], "minecraft:polished_andesite_slab")
-                            self.assertEqual(step["properties"]["type"], "bottom")
+                            self.assertNotIn((31, 66, z), cells)
                     self.assertEqual(cells[28, 65, 42]["block"], "minecraft:polished_andesite")
                     self.assertEqual(cells[27, 65, 42]["block"], "minecraft:gray_concrete")
 
@@ -6226,7 +6224,7 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
                 for name in order:
                     self.solve(name)
                 self.build(self.plan(["path"]))
-                self.assertEqual(read(self.capture(), (29, 66, 42))["block"], "minecraft:smooth_stone")
+                self.assertEqual(read(self.capture(), (29, 66, 42))["block"], "minecraft:smooth_stone_slab")
                 for name in order:
                     self.solve(name)
                 self.settled(list(order))
@@ -7825,7 +7823,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertEqual(len(places), len(set(places)))
         self.build(path)
         capture = self.capture()
-        self.assertEqual(read(capture, (40, y + 1, 34))["block"], "minecraft:smooth_stone")
+        self.assertEqual(read(capture, (40, y + 1, 34))["block"], "minecraft:smooth_stone_slab")
         self.assertEqual(read(capture, (46, y + 1, 34))["block"], "minecraft:air")
         self.assertEqual(read(capture, (46, y, 34))["block"], "minecraft:gray_concrete")
         self.stale(names)
@@ -7837,7 +7835,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.stale(names)
         self.settled(names)
         final = self.capture()
-        self.assertEqual(read(final, (46, y + 1, 34))["block"], "minecraft:smooth_stone")
+        self.assertEqual(read(final, (46, y + 1, 34))["block"], "minecraft:smooth_stone_slab")
         initial = terrain.capture("level")
         for height in range(61, 71):
             self.assertEqual(read(final, (46, height, 26)), read(initial, (46, height, 26)))

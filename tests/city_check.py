@@ -19,7 +19,7 @@ from gate_diff import AIR, Capture
 from gate_engine import accept_offer, accept_review
 from gate_junctions import check_arms, check_crosswalk, state
 from gate_meetings import check_owner, connected
-from gate_roads import ASPHALT, LANES
+from gate_roads import ASPHALT, LANES, WALK_TOP
 from junctions import read_junction
 from proof import terrain
 from roads import columns, handover
@@ -444,7 +444,7 @@ def verify_bridge_street(snapshot):
             if snapshot.at((x, 65, z))["block"] != "minecraft:polished_andesite":
                 raise AssertionError(f"Missing curb at {x, 65, z}")
         for z in (58, 59, 69, 70):
-            if snapshot.at((x, 66, z))["block"] != "minecraft:smooth_stone" or snapshot.at((x, 67, z)) != AIR:
+            if snapshot.at((x, 66, z)) != WALK_TOP or snapshot.at((x, 67, z)) != AIR:
                 raise AssertionError(f"Blocked sidewalk at {x, 66, z}")
         for z in (57, 71):
             rail = snapshot.at((x, 67, z))

@@ -148,7 +148,7 @@ class Histories(unittest.TestCase):
         street = Road("west", (27, 65, 18), (4, 65, 18), 13, "std_street")
         lane = Road("lane", (12, 65, 3), (12, 65, 18), 7)
         deck = surface([street, lane])
-        self.assertEqual(deck[4, 66, 12], {"minecraft:smooth_stone"})
+        self.assertEqual(deck[4, 66, 12], {"minecraft:smooth_stone_slab"})
         self.assertEqual(deck[27, 65, 24], {"minecraft:smooth_stone"})
         self.assertEqual(deck[9, 65, 12], {"minecraft:light_gray_concrete"})
         self.assertNotIn((9, 66, 12), deck)

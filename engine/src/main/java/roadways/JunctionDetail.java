@@ -313,7 +313,7 @@ public final class JunctionDetail {
       if (matches(cell, full)) {
         return null;
       }
-      if (top && kit.surfaces().contains(role)) {
+      if (top && hasSurface(kit, role)) {
         var variants = kit.surface(role).variants();
         for (int i = 0; i < variants.size(); i++) {
           var state = variants.get(i).block();
@@ -324,6 +324,16 @@ public final class JunctionDetail {
       }
     }
     throw new LoweringRefusal("The saved junction placement does not match its kit.");
+  }
+
+  private static boolean hasSurface(Kit kit, Name role) {
+    var roles = kit.surfaces();
+    for (int i = 0; i < roles.size(); i++) {
+      if (roles.get(i).equals(role)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// A saved state includes registry defaults. Compare every explicit kit property, even when the

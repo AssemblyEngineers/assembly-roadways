@@ -1,6 +1,6 @@
 # Plain roads use masonry for walks and concrete for lanes and markings.
 kit plain {
-  version = 1
+  version = 2
   roles = {
     surface = "minecraft:bricks"
     asphalt = "minecraft:gray_concrete"
@@ -14,6 +14,9 @@ kit plain {
     red = "minecraft:red_concrete"
     amber = "minecraft:yellow_concrete"
     face = "minecraft:observer[facing=east]"
+  }
+  surfaces = {
+    sidewalk = [{ height = 1/2 block = "minecraft:smooth_stone_slab[type=bottom]" }]
   }
   legend = { p = surface a = asphalt e = edge c = curb w = sidewalk g = planter l = line s = step r = railing }
 }

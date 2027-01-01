@@ -10,7 +10,7 @@ from gate_detail import REVISION, Reader
 from gate_diff import AIR, HEIGHT, MIN_Y
 from gate_index import check_index
 from gate_layouts import strips
-from gate_roads import ASPHALT, CURB, GROUND, LANES, LINE, WALK
+from gate_roads import ASPHALT, CURB, GROUND, LANES, LINE, WALK, WALK_TOP
 
 EDGE = "minecraft:light_gray_concrete"
 
@@ -209,7 +209,7 @@ class Meeting:
                     raise ValueError(f"Wrong taper marking at {base}")
             markings += state["block"] == LINE
             top = self.height + int(use == 2)
-            if after.at((x, top, z)) != state:
+            if after.at((x, top, z)) != (WALK_TOP if use == 2 else state):
                 raise ValueError(f"Wrong raised sidewalk at {(x, top, z)}")
             if after.at((x, MIN_Y, z))["block"] != "minecraft:bedrock":
                 raise ValueError(f"Missing bedrock at {(x, MIN_Y, z)}")

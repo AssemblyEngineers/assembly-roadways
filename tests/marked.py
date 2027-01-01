@@ -547,7 +547,7 @@ junction_type raised_crossing {
                     if at[1] == 66 and at not in answer.cells and at not in old.fittings
                     and (at[0], 65, at[2]) in answer.columns
                     and answer.columns[at[0], 65, at[2]].top == 65
-                    and roads.read(before, at)["block"] == "minecraft:smooth_stone"
+                    and roads.read(before, at)["block"] == "minecraft:smooth_stone_slab"
                 }
                 self.assertEqual(len(opened), count)
                 self.assertEqual(answer.fittings, old.fittings)

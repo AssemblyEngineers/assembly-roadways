@@ -399,6 +399,51 @@ road_type raised {
                 self.stale(names + ["meeting"])
                 self.settled(names + ["meeting"])
 
+    def test_junction_walk_height_change_and_withdrawal(self):
+        original = self.capture()
+        names = ["lane", "west", "meeting"]
+        self.crossing()
+        self.road([[40, 65, 12], [40, 65, 78]], 13, "std_street")
+        self.junction(["west", "lane"])
+        self.stale(names)
+        first = self.plan()
+        self.build(first)
+        self.stale(names)
+        self.settled(names)
+        half = self.capture()
+        for at in ((20, 66, 34), (33, 66, 33), (34, 66, 20)):
+            self.assertEqual(roads.read(half, at), {
+                "block": "minecraft:smooth_stone_slab",
+                "properties": {"type": "bottom", "waterlogged": "false"},
+            })
+
+        library = (roads.ROOT / "library/roads.ae").read_text()
+        street = library.split("road_type std_street {", 1)[1].split("road_type std_bridge_street", 1)[0]
+        (self.site / "roads" / "full.ae").write_text(
+            "road_type full {" + street.replace("up = 1/2", "up = 1"))
+        self.road([[16, 65, 40], [78, 65, 40]], 13, "full", name="west")
+        self.road([[40, 65, 12], [40, 65, 78]], 13, "full")
+        self.stale(names)
+        second = self.plan()
+        self.build(second)
+        self.stale(names)
+        self.settled(names)
+        full = self.capture()
+        for at in ((20, 66, 34), (33, 66, 33), (34, 66, 20)):
+            self.assertEqual(roads.read(full, at), {"block": "minecraft:smooth_stone", "properties": {}})
+
+        self.road([], extra="remove = yes")
+        self.road([], name="west", extra="remove = yes")
+        self.junction(["west", "lane"], extra="remove = yes")
+        self.stale(names)
+        withdrawal = self.plan()
+        self.build(withdrawal)
+        restored = self.capture()
+        for plan in (first, second, withdrawal):
+            for cell in planned_cells(plan):
+                at = tuple(cell["at"])
+                self.assertEqual(roads.read(restored, at), roads.read(original, at), at)
+
     def test_junction_rounded_walks_and_curbs(self):
         self.crossing()
         self.road([[40, 65, 12], [40, 65, 78]], 13, "std_street")
@@ -413,7 +458,7 @@ road_type raised {
                     at = 40 + dx * x, 65, 40 + dz * z
                     self.assertEqual(answer.cells[at][2][0], "minecraft:" + block)
                 corner = 40 + dx * 7, 66, 40 + dz * 7
-                self.assertEqual(answer.cells[corner][2][0], "minecraft:smooth_stone")
+                self.assertEqual(answer.cells[corner][2][0], "minecraft:smooth_stone_slab")
                 self.assertEqual(answer.claims[corner], (0, ("minecraft:air", {})))
                 self.assertNotIn((40 + dx * 8, 65, 40 + dz * 7), answer.columns)
 
@@ -815,7 +860,7 @@ road_type raised {
         self.assertEqual(claims[40, y, 40][0], old[40, y, 40])
         self.build(path)
         self.assertEqual(roads.read(self.capture(), (40, y + 1, 34))["block"],
-                         "minecraft:smooth_stone")
+                         "minecraft:smooth_stone_slab")
         self.assertEqual(roads.read(self.capture(), (shift, y + 1, 34))["block"],
                          "minecraft:air")
         self.stale(all_names)

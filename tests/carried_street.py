@@ -188,7 +188,7 @@ class CarriedStreet(Junctions):
         built = self.world()
         for x in range(36, 68):
             for z in (34, 35, 45, 46):
-                self.assertEqual(built.at((x, 66, z))["block"], "minecraft:smooth_stone")
+                self.assertEqual(built.at((x, 66, z))["block"], "minecraft:smooth_stone_slab")
                 if x != 47 or z not in (35, 45):
                     self.assertEqual(built.at((x, 67, z)), AIR)
         for z in (33, 47):

@@ -25,11 +25,11 @@ road_type market {
   step = step
   railing = railing
   strips = [
-    { name = walk_left use = walk width = 2 up = 1 paint = sidewalk },
+    { name = walk_left use = walk width = 2 up = 1/2 paint = sidewalk },
     { name = curb_left use = edge width = 1 paint = curb },
     { name = lanes use = drive paint = asphalt },
     { name = curb_right use = edge width = 1 paint = curb },
-    { name = walk_right use = walk width = 2 up = 1 paint = sidewalk }
+    { name = walk_right use = walk width = 2 up = 1/2 paint = sidewalk }
   ]
   lines = [
     { on_strip = lanes at = 1/2 paint = line on = 3 off = 3 }
@@ -46,7 +46,7 @@ road market_street {
 
 The two sidewalks and two curbs take 6 blocks. The remaining 7 go to `lanes`. Its middle
 column gets three blocks of paint followed by three without paint. The sidewalks rise
-one block above the deck. The road uses the plain kit and the type's grade and curve limits.
+half a block above the deck. The road uses the plain kit and the type's grade and curve limits.
 
 ## Reading the tables
 
@@ -775,11 +775,11 @@ road_type std_street {
   min_radius = 6
   max_grade = 1/8
   strips = [
-    { name = walk_left use = walk width = 2 up = 1 paint = sidewalk },
+    { name = walk_left use = walk width = 2 up = 1/2 paint = sidewalk },
     { name = curb_left use = edge width = 1 paint = curb },
     { name = lanes use = drive paint = asphalt },
     { name = curb_right use = edge width = 1 paint = curb },
-    { name = walk_right use = walk width = 2 up = 1 paint = sidewalk }
+    { name = walk_right use = walk width = 2 up = 1/2 paint = sidewalk }
   ]
   lines = [
     { on_strip = lanes at = 1/2 paint = line on = 3 off = 3 }
@@ -792,11 +792,11 @@ road_type std_bridge_street {
   max_grade = 1/8
   strips = [
     { name = edge_left use = edge width = 1 up = 1 paint = edge },
-    { name = walk_left use = walk width = 2 up = 1 paint = sidewalk },
+    { name = walk_left use = walk width = 2 up = 1/2 paint = sidewalk },
     { name = curb_left use = edge width = 1 paint = curb },
     { name = lanes use = drive paint = asphalt },
     { name = curb_right use = edge width = 1 paint = curb },
-    { name = walk_right use = walk width = 2 up = 1 paint = sidewalk },
+    { name = walk_right use = walk width = 2 up = 1/2 paint = sidewalk },
     { name = edge_right use = edge width = 1 up = 1 paint = edge }
   ]
   lines = [
@@ -809,11 +809,11 @@ road_type std_avenue {
   min_radius = 12
   max_grade = 1/10
   strips = [
-    { name = walk_left use = walk width = 2 up = 1 paint = sidewalk },
+    { name = walk_left use = walk width = 2 up = 1/2 paint = sidewalk },
     { name = west use = drive width = 7 paint = asphalt },
     { name = median use = edge width = 3 up = 1 paint = planter },
     { name = east use = drive paint = asphalt },
-    { name = walk_right use = walk width = 2 up = 1 paint = sidewalk }
+    { name = walk_right use = walk width = 2 up = 1/2 paint = sidewalk }
   ]
 }
 
@@ -1055,10 +1055,10 @@ junction_type std_signals {
 junction_type std_roundabout {
   corner = 3
   ring = [
-    { radius = 8 lanes = 1 width = 5 walk = 2 splitter = 1 paint = asphalt curb = curb sidewalk = sidewalk }
+    { radius = 8 lanes = 1 width = 5 walk = 2 splitter = 1 paint = asphalt curb = curb sidewalk = sidewalk up = 1/2 }
   ]
   island = [
-    { width = 2 paint = sidewalk up = 1 },
+    { width = 2 paint = sidewalk up = 1/2 },
     { paint = planter up = 1 }
   ]
   marks = [

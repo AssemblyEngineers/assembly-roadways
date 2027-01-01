@@ -10,6 +10,7 @@ EXAMPLES = {"path": (5, 3), "lane": (12, 7), "freeway": (24, 13),
 ASPHALT = "minecraft:gray_concrete"
 LINE = "minecraft:white_concrete"
 WALK = "minecraft:smooth_stone"
+WALK_TOP = {"block": "minecraft:smooth_stone_slab", "properties": {"type": "bottom", "waterlogged": "false"}}
 CURB = "minecraft:polished_andesite"
 SLAB = "minecraft:polished_andesite_slab"
 LANES = {ASPHALT, LINE}
@@ -97,7 +98,10 @@ def verify_examples(capture):
                         expected = {WALK}
                     elif abs(offset) <= 1:
                         expected = {"minecraft:green_concrete"}
-                    if block != ASPHALT and capture.at((x, 66, center + offset))["block"] != block:
+                    upper = capture.at((x, 66, center + offset))
+                    if block == WALK and upper != WALK_TOP:
+                        raise ValueError(f"Wrong sidewalk height at {at}")
+                    if block not in (ASPHALT, WALK) and upper["block"] != block:
                         raise ValueError(f"Missing raised avenue layer at {at}")
                 elif abs(offset) == width // 2:
                     expected = {edge}
@@ -123,7 +127,7 @@ def street_columns(capture):
     for x in range(97):
         for z in range(55):
             layers = [(y, capture.at((x, y, z))) for y in range(61, 70)
-                      if capture.at((x, y, z))["block"] in PAINT | {SLAB}]
+                      if capture.at((x, y, z))["block"] in PAINT | {SLAB, WALK_TOP["block"]}]
             if not layers:
                 continue
             y, base = layers[0]
@@ -132,7 +136,7 @@ def street_columns(capture):
                 raise ValueError(f"Missing street base at {(x, y, z)}")
             check_support(capture, x, y, z)
             top = y + int(paint == WALK)
-            if capture.at((x, top, z))["block"] != paint:
+            if paint == WALK and capture.at((x, top, z)) != WALK_TOP:
                 raise ValueError(f"Missing sidewalk layer at {(x, top, z)}")
             step = layers[-1][1]["block"] == SLAB
             if step and layers[-1][1]["properties"] != {"type": "bottom", "waterlogged": "false"}:

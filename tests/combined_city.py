@@ -186,7 +186,7 @@ def verify_walks(snapshot):
             if x == 201:
                 expect(x, 65, z, "stone_bricks")
             else:
-                expect(x, 66, z, "smooth_stone")
+                expect(x, 66, z, "smooth_stone_slab")
             expect(x, 67, z, "air")
     print("Verified the canal bank, planted parade and glass skywalk", flush=True)
 

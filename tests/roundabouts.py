@@ -33,6 +33,7 @@ class Ring:
     splitter: int = 0
     square: bool = False
     rim: int = 0
+    half_walk: bool = False
 
     @property
     def lane_end(self):
@@ -73,7 +74,7 @@ class Roundabouts(Marked):
                       design=f"ring = [{{ {row} paint = asphalt curb = curb }}] "
                              "island = [{ paint = planter }]")
 
-    def check_column(self, answer, at, source, strip, use, role, up):
+    def check_column(self, answer, at, source, strip, use, role, up, half_walk=False):
         x, y, z = at
         column = answer.columns[at]
         self.assertEqual((column.road, column.strip, column.use, column.top),
@@ -81,7 +82,10 @@ class Roundabouts(Marked):
         for height in range(y, y + up + 1):
             cell = x, height, z
             self.assertEqual(answer.roles[cell], role, cell)
-            self.assertEqual(answer.cells[cell][2], ("minecraft:" + BLOCKS[role], {}), cell)
+            expected = ("minecraft:" + BLOCKS[role], {})
+            if half_walk and role == "sidewalk" and height > y:
+                expected = ("minecraft:smooth_stone_slab", {"type": "bottom", "waterlogged": "false"})
+            self.assertEqual(answer.cells[cell][2], expected, cell)
 
     def check_bands(self, answer, ring):
         """Check the whole island and annulus, including both faces of every raised band."""
@@ -110,7 +114,7 @@ class Roundabouts(Marked):
                         self.check_column(answer, at, ring.source, "ring_outer", 1, "curb", 0)
                         continue
                 band = next(b for b in ring.bands() if distance <= b[0] ** 2)
-                self.check_column(answer, at, ring.source, *band[1:])
+                self.check_column(answer, at, ring.source, *band[1:], half_walk=ring.half_walk)
                 if band[1] == "ring_drive":
                     lanes.add((at[0], at[2]))
         self.assertEqual(lanes, {(x, z) for (x, _, z), c in answer.columns.items()
@@ -215,7 +219,7 @@ class Roundabouts(Marked):
     def test_roundabout_library(self):
         self.crossing_streets()
         self.design("std_roundabout", ["west", "north"])
-        ring = Ring(8, 5, 2, "north", splitter=1, rim=2)
+        ring = Ring(8, 5, 2, "north", splitter=1, rim=2, half_walk=True)
         answer = self.solve_ring(STREETS, ring, 4)
         expected = set()
         origins = set()

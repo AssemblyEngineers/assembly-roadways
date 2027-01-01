@@ -15,7 +15,7 @@ from gate_detail import Detail, REVISION, Reader
 from gate_diff import AIR, MIN_Y, Capture, source_capture
 from gate_engine import Session
 from gate_index import check_index
-from gate_meetings import (ASPHALT, CURB, EDGE, LINE, WALK, Meeting, connected, prepare_meeting,
+from gate_meetings import (ASPHALT, CURB, EDGE, LINE, WALK, WALK_TOP, Meeting, connected, prepare_meeting,
                            restored, verify_meeting)
 from gate_stop import height_stop, verify_height_stop
 
@@ -61,8 +61,9 @@ def build(meeting, initial):
             put(capture, (x, y, z), "minecraft:dirt")
         for y in range(meeting.height, meeting.height + 1 + int(use == 2)):
             at = (x, y, z)
-            put(capture, at, block)
-            source, target = initial.at(at), state(block)
+            target = WALK_TOP if use == 2 and y > meeting.height else state(block)
+            put(capture, at, target)
+            source = initial.at(at)
             details[winner].cells[at] = (0, "paint", source, target)
             details[winner].claims[at] = (0, source)
             plan[at] = {"at": at, "kind": "write", "from": source, "to": target,

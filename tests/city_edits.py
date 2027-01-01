@@ -409,7 +409,7 @@ def street_paint(center, half):
                     columns[x, z] = 0, "gray_concrete"
     for (x, z), (use, block) in columns.items():
         yield (x, 65, z), block
-        yield (x, 66, z), "smooth_stone" if use == 2 else "air"
+        yield (x, 66, z), "smooth_stone_slab" if use == 2 else "air"
 
 
 def lane_paint(name):

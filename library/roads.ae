@@ -20,11 +20,11 @@ road_type std_street {
   min_radius = 6
   max_grade = 1/8
   strips = [
-    { name = walk_left use = walk width = 2 up = 1 paint = sidewalk },
+    { name = walk_left use = walk width = 2 up = 1/2 paint = sidewalk },
     { name = curb_left use = edge width = 1 paint = curb },
     { name = lanes use = drive paint = asphalt },
     { name = curb_right use = edge width = 1 paint = curb },
-    { name = walk_right use = walk width = 2 up = 1 paint = sidewalk }
+    { name = walk_right use = walk width = 2 up = 1/2 paint = sidewalk }
   ]
   lines = [
     { on_strip = lanes at = 1/2 paint = line on = 3 off = 3 }
@@ -37,11 +37,11 @@ road_type std_bridge_street {
   max_grade = 1/8
   strips = [
     { name = edge_left use = edge width = 1 up = 1 paint = edge },
-    { name = walk_left use = walk width = 2 up = 1 paint = sidewalk },
+    { name = walk_left use = walk width = 2 up = 1/2 paint = sidewalk },
     { name = curb_left use = edge width = 1 paint = curb },
     { name = lanes use = drive paint = asphalt },
     { name = curb_right use = edge width = 1 paint = curb },
-    { name = walk_right use = walk width = 2 up = 1 paint = sidewalk },
+    { name = walk_right use = walk width = 2 up = 1/2 paint = sidewalk },
     { name = edge_right use = edge width = 1 up = 1 paint = edge }
   ]
   lines = [
@@ -54,11 +54,11 @@ road_type std_avenue {
   min_radius = 12
   max_grade = 1/10
   strips = [
-    { name = walk_left use = walk width = 2 up = 1 paint = sidewalk },
+    { name = walk_left use = walk width = 2 up = 1/2 paint = sidewalk },
     { name = west use = drive width = 7 paint = asphalt },
     { name = median use = edge width = 3 up = 1 paint = planter },
     { name = east use = drive paint = asphalt },
-    { name = walk_right use = walk width = 2 up = 1 paint = sidewalk }
+    { name = walk_right use = walk width = 2 up = 1/2 paint = sidewalk }
   ]
 }
 

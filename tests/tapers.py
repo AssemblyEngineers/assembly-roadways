@@ -275,7 +275,7 @@ road_type narrow {
                              set(range(40 - radius, 41 + radius)))
         self.assertEqual(blocks[40, 65, 37], "minecraft:polished_andesite")
         self.assertNotIn((40, 66, 37), blocks)
-        self.assertEqual(blocks[32, 66, 34], "minecraft:smooth_stone")
+        self.assertEqual(blocks[32, 66, 34], "minecraft:smooth_stone_slab")
 
     def test_taper_walk_narrowing(self):
         self.check_walk("right", False, (16, 17, 18, 22, 23, 24, 28, 29, 30, 34, 35, 36))
@@ -607,7 +607,7 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         for x in (40, 49):
             self.assertEqual({z for a, z in saved if a == x}, set(range(37, 44)))
             self.assertNotIn((x, 66, 37), blocks)
-        self.assertEqual(blocks[44, 66, 34], "minecraft:smooth_stone")
+        self.assertEqual(blocks[44, 66, 34], "minecraft:smooth_stone_slab")
 
     def test_taper_slant_repairs_the_edge(self):
         design = {
