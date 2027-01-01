@@ -11,9 +11,9 @@ account. The Roadways jar will be available with the first release.
   For the sandbox, get `assembly-sync-mc1.20.1-0.6.0.jar` from the same release.
 - [Studio 0.6.0](https://github.com/AssemblyEngineers/assembly-studio/releases/tag/studio-0.6.0).
   Install the Mac app from the disk image.
-- [Earthworks 0.1.8](https://github.com/AssemblyEngineers/assembly-earthworks/releases/tag/v0.1.8)
+- [Earthworks 0.1.9](https://github.com/AssemblyEngineers/assembly-earthworks/releases/tag/v0.1.9)
   and [Urban Infrastructure 0.2.0](https://github.com/AssemblyEngineers/assembly-urban-infrastructure/releases/tag/v0.2.0).
-  Download `earthworks-0.1.8.jar` and `urban-infrastructure-0.2.0.jar`.
+  Download `earthworks-0.1.9.jar` and `urban-infrastructure-0.2.0.jar`.
 - Get `roadways.jar` from the Roadways release. It includes the types and the plain kit.
 
 ## Create the world
@@ -45,7 +45,7 @@ Check that `world.lock` lists all three components and the vanilla pack.
 
 ## Capture the site
 
-Use a fresh local Minecraft 1.20.1 server with Fabric Loader and the sync jar
+Use a fresh local Minecraft 1.20.1 server with Fabric Loader 0.20.0 and the sync jar
 in its `mods` folder. Before generating its world, set these lines in
 `server.properties`. They give you a level plain with grass at y 64.
 
@@ -55,11 +55,23 @@ generate-structures=false
 generator-settings={"biome":"minecraft:plains","layers":[{"height":1,"block":"minecraft:bedrock"},{"height":125,"block":"minecraft:stone"},{"height":2,"block":"minecraft:dirt"},{"height":1,"block":"minecraft:grass_block"}]}
 ```
 
-In the server's `config/assembly-sync.properties`, set `key` to a new private
-value for this server. Start the server and keep it local. In the world root,
-make a private `servers.json` with the same key and the absolute path of the
-world folder. Use the sync port, which defaults to 28742. At the sandbox
-server console, load the capture and keep the grass stable during the test.
+Create `config/assembly-sync.properties` in the server folder before you
+start the server. Replace the placeholder with a new private key without
+spaces. The sync mod requires a backup schedule. For this disposable sandbox,
+use the following settings.
+
+```properties
+key=YOUR_PRIVATE_KEY
+backup_schedule=none
+```
+
+Start the server and keep it local. In the world root, make a private
+`servers.json` with the same key and the absolute path of the world folder.
+The sync mod listens on loopback port 28741 by default. If you use a
+container, forward the listener inside the container to a local port and
+use that local port in `servers.json`.
+
+At the server console, load the capture area and keep the grass stable.
 
 ```text
 gamerule randomTickSpeed 0
@@ -73,7 +85,7 @@ snapshot for comparison.
 ```json
 {
   "trial": {
-    "port": 28742,
+    "port": 28741,
     "key": "YOUR_PRIVATE_KEY",
     "sandbox": true,
     "sites": ["/absolute/path/to/the/world"]
@@ -92,8 +104,9 @@ SERVER=trial
   --dimension minecraft:overworld --cx -1 --cz -1 --count-x 12 --count-z 8
 ```
 
-Check that every chunk reports `ok`. Set `REGISTRY_ID` and `SNAPSHOT_ID`
-to the filename stems of the returned registry and snapshot.
+Open the snapshot file under `.ae-world/snapshots`. Check that all 96
+chunks have `"status":"ok"`. Set `REGISTRY_ID` and `SNAPSHOT_ID` to the
+filename stems printed by the two fetch commands, without `.json`.
 
 ## Draw the street
 
@@ -143,7 +156,9 @@ kit bents {
 1. Open the world root in Studio. Select the registry and snapshot, save
    the design and choose Solve stale. Review the whole batch. Check the
    crossing at x 100, z 40 and the raised span. Resolve any stops
-   before accepting the review.
+   before accepting the review. The road report asks for an earthwork under
+   the raised span. Check that the bridge carries that stretch and the plan
+   has no blocking findings.
 2. Plan against the same capture. Inspect the planned changes and resolve
    any blocking findings before applying. Set `PLAN_ID` to the returned plan ID.
 
@@ -151,8 +166,10 @@ kit bents {
    "$AE_RUNTIME/ae" plan --assembly roads --registry "$REGISTRY_ID" --snapshot "$SNAPSHOT_ID"
    ```
 
-   The offline example changed 4,722 cells. Check the plan against your
-   capture, since the actual count depends on the terrain.
+   The live flat sandbox changed 4,714 cells. Check the plan against your
+   capture, since the actual count depends on the terrain. The plan folder's
+   `manifest.json` should have `"blocking":false`. Its `cells` folder lists the
+   individual changes.
 
 3. Apply the reviewed plan to the sandbox. Save the returned receipt ID
    as `RECEIPT_ID`.
@@ -170,20 +187,23 @@ kit bents {
 
 4. Look for `landed`. Check the crosswalks, eight lanterns, bridge railings
    and supports. Select the fresh snapshot in Studio and repeat the solve,
-   review and plan. Expect no writes or clears.
+   review and plan. Expect no writes or clears. The plan can report
+   `AE5007` when all the blocks are already in place.
 
 ## Withdraw the street
 
 1. Keep the declarations and add `remove = yes` inside the braces of
    `lights`. Solve stale, review and plan. Check that the plan removes only
    the lamps. Apply it, fetch a new snapshot and check the new receipt.
-   The eight lanterns and their posts should be gone. Check that the bridge
+   The example clears eight lanterns and 40 fence blocks. Check that the bridge
    and crossing remain. Solve stale, review the offers and check that the
    next plan has no writes or clears.
 2. Add `remove = yes` to `main`, `cross`, `meeting` and `span` together.
    Solve stale, review and plan again. Check that the plan removes the
    crossing, the two roads and the bridge. Apply, fetch and check the
    receipt for this plan. Compare the restored ground, including the
-   footings and approaches, with the first snapshot.
+   footings and approaches, with the first snapshot. The example changed
+   another 4,666 cells. Compare the blocks and their properties, since
+   snapshot IDs and ticks change even when the ground matches.
 3. Solve stale on the restored ground and check for a plan with no writes
    or clears. Keep the receipts and the saved ground records.
