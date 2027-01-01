@@ -284,7 +284,7 @@ settled with no further starts. Planning still checks the whole assembly.
 #### Public connected grid
 
 The offline check in [end_comparison.py](../tests/end_comparison.py) uses the
-public Engine bea7cefe on studio-duo. After building `fixtureSite`, run
+pinned Engine. After building `fixtureSite`, run
 `python3 -E -B tests/end_comparison.py "$AE_RUNTIME" build/fixture` with the
 pinned runtime. It builds a flat six by five grid with 60 roads and 30
 junctions in a temporary world, then extends the northwest eastbound road
@@ -295,6 +295,9 @@ header and checksum and compares the plan against the earlier public run.
 Revision 16 moves the places on even walks closer to the drive. The
 road details, hosts and junction input digests change. Both plans still
 match the earlier public run.
+
+The following measurements are from the earlier revision 16 run on Engine
+bea7cefe. The script checks the current payloads separately from these historical hashes.
 
 | Pass | Payloads | Planned cells |
 | --- | --- | --- |
@@ -1549,7 +1552,7 @@ offline worlds. The cases check route choices, protected ground and the drive
 and walk connections to named roads. Use `-ProadTests=Routes` with `roadTest`
 to run the same cases in the shared worker pool.
 
-The helper `build_snapshot` in `tests/fixture.py` takes the runtime, private fixture assembly,
+The helper `build_snapshot` in `tests/fixture.py` takes the runtime, private fixture world root,
 original snapshot id and an unblocked, unstaged plan with writes. It returns the new
 snapshot id and the receipt id. The receipt finishes at the selected capture's tick and
 the new snapshot advances by one tick. If the plan retains an earlier snapshot, the

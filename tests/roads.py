@@ -3213,7 +3213,7 @@ road_type overlay {
                      "beside = [freeway_bridge_0, outer_bridge_0]"),
                 ):
                     self.road(line, width, kind, radius=[16] if len(line) == 3 else None, name=name)
-                    path = self.site / (name + ".ae")
+                    path = self.site / "roads" / (name + ".ae")
                     with path.open("a") as stream:
                         stream.write(f"bridge {name}_bridge_0 {{ carries = {name} from_at = {line[0]} "
                                      f"to_at = {line[-1]} type = std_piers {beside} }}\n")
@@ -3226,7 +3226,7 @@ road_type overlay {
 
                 # The outer road moves away first. Where it kept the original, the middle ramp
                 # now supplies the paving. It can also inherit an unchanged block.
-                outer = self.site / "outer.ae"
+                outer = self.site / "roads" / "outer.ae"
                 outer.write_text(outer.read_text().replace("80, 51]", "80, 55]").replace("80, 82]", "80, 86]"))
                 self.stale(names)
                 self.stale([])
@@ -3245,7 +3245,7 @@ road_type overlay {
                         self.assertEqual(walls[wall], paving[base])
                         pairs.append((base, wall))
                 self.assertEqual(len(pairs), 36)
-                ramp = self.site / "ramp.ae"
+                ramp = self.site / "roads" / "ramp.ae"
                 moved = ramp.read_text()
                 if along:
                     # At x=34 the shifted lead ends at z=49. The old wall at z=51 must go.
