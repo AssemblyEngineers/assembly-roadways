@@ -197,6 +197,7 @@ class Grid(unittest.TestCase):
                         self.assertIn(built.at((x, height, z + offset))["block"], LANES)
 
     @separate_processes
+    @separate_processes
     def test_level(self):
         self.check_grid("grid", 65)
 
@@ -264,6 +265,7 @@ class Grid(unittest.TestCase):
             self.assertIn("township_" + suffix, warning["reason"])
             self.assertIn("bridge", warning["reason"])
 
+    @separate_processes
     def test_edit_before_build(self):
         text = self.propose("grid")
         blocks = text.split("\n\n")
