@@ -21,6 +21,12 @@ when the result cannot be built, would do damage or differs from the design.
   Use tuned syntax for design files. Record the bytes of each type and kit as solve inputs.
 * Keep one solver per kind. A road may move only when it follows a plan. Preserve the original
   ground record while any road still covers its cell.
+* Keep the written footprint consistent across the road, its peers and the junction. Check
+  walking heights on the resolved blocks, including the first column outside a crossing.
+  Recompute grade steps from the unstepped strips after a taper. A fixture row keeps its
+  full footing on both sides of a grade.
+* Test withdrawal against the capture from before the first build. A settled plan alone
+  cannot show whether the build returned every original block.
 
 ## Java and tests
 
