@@ -1030,8 +1030,9 @@ From there add one block
 of inner curb, `lanes * width` blocks of roadway, one block of outer curb and
 `walk` blocks of sidewalk. A right-hand assembly circulates counterclockwise looking
 down with north at the top. A left-hand assembly circulates clockwise.
-The roadway and both curbs are flush with the deck. The sidewalk and
-splitters rise one block, using their roles at both heights. A square
+The roadway and both curbs are flush with the deck. The outer sidewalk rises
+by `up`. The standard roundabout uses a half block on that walk and the
+island's sidewalk. Splitters rise one block. A square
 uses the larger absolute displacement for the core as well as the bands.
 
 Open the outer curb and walk at each mouth across its arriving and leaving lanes.

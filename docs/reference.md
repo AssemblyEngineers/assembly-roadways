@@ -1693,8 +1693,8 @@ plan, apply it and check the receipt against a fresh capture.
 For the towpath and parade, the street's right sidewalk spans x = 29 and 30.
 Start each approach at x = 31 so its bank or garden stays outside the street
 and the sidewalk runs uninterrupted. Set `up = 1` on each walk strip. The
-finished walks meet the sidewalk face to face at y = 66, with no step between
-x = 30 and 31.
+finished walks meet the sidewalk face to face. The full walk stands half a
+block above the sidewalk at x = 31, a step you can take without jumping.
 
 ### Canal towpath
 

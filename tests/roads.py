@@ -1484,10 +1484,10 @@ road_type custom {
             self.assertEqual(offered[strip], {i: ((16 + i, 66, z), 1) for i in range(49)})
         cells, claims = handover(self.payloads("lane")[0])
         self.assertFalse(old.keys() & (cells.keys() | claims.keys()))
-        street(29)
+        street(27)
         message = self.solve(stop=True)
-        self.assertIn("The new lane needs clear space at (16, 66, 29)", message)
-        self.assertIn("build that move", message)
+        self.assertIn("Road lane needs clear space at (16, 69, 28). Move south or the road.", message)
+        self.assertIn("try a keep box over the fixtures", message)
 
         street(56)
         self.stale(names)
