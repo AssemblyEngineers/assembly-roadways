@@ -327,7 +327,8 @@ allow junctions by default.
 | `name` | Strip name | Strips | Name | - | Required | Unique within the type. Names a strip for a marking and a slot where applicable. |
 | `use` | Use | Strips | Choice | - | Required | `drive` for lanes, `edge` for borders or medians, `walk` for paths and sidewalks. |
 | `opens_walk` | Open a walk | Strips | Choice | - | `no` | On an edge, `yes` lets it open another road's walk even without a drive strip. |
-| `width` | Strip width | Strips | Integer | Blocks | Remainder | At least 1. At most one strip may omit it. |
+| `width` | Strip width | Strips | Integer | Blocks | Remainder | At least 1. At most one strip may omit it. A fixture row needs a width. Set it to 0 to turn off the row and its slot. |
+| `fixtures` | Fixture row | Strips | Choice | - | `no` | Set to `yes` on a level edge strip with a full bearing block. Use its name as the fixture slot. |
 | `up` | Raise | Strips | Number | Blocks | 0 | At least 0. Extra height of the strip's paint above the deck. Omit on a walk to allow a meeting step. |
 
 A strip always has its full base block. For a fractional raise such as
@@ -746,6 +747,8 @@ types into an assembly that already has the library.
 | `std_lane` | 7 | 4 | 1/6 |
 | `std_street` | 13 | 6 | 1/8 |
 | `std_bridge_street` | 15 | 6 | 1/8 |
+| `std_fixture_street` | 15 | 6 | 1/8 |
+| `std_fixture_bridge_street` | 17 | 6 | 1/8 |
 | `std_avenue` | 21 | 12 | 1/10 |
 | `std_freeway` | 13 | 48 | 1/16 |
 | `std_ramp` | 7 | 16 | 2/25 |
@@ -796,6 +799,44 @@ road_type std_bridge_street {
     { name = curb_left use = edge width = 1 paint = curb },
     { name = lanes use = drive paint = asphalt },
     { name = curb_right use = edge width = 1 paint = curb },
+    { name = walk_right use = walk width = 2 up = 1/2 paint = sidewalk },
+    { name = edge_right use = edge width = 1 up = 1 paint = edge }
+  ]
+  lines = [
+    { on_strip = lanes at = 1/2 paint = line on = 3 off = 3 }
+  ]
+}
+
+road_type std_fixture_street {
+  rank = 2
+  min_radius = 6
+  max_grade = 1/8
+  strips = [
+    { name = walk_left use = walk width = 2 up = 1/2 paint = sidewalk },
+    { name = fixtures_left use = edge fixtures = yes width = 1 paint = edge },
+    { name = curb_left use = edge width = 1 paint = curb },
+    { name = lanes use = drive paint = asphalt },
+    { name = curb_right use = edge width = 1 paint = curb },
+    { name = fixtures_right use = edge fixtures = yes width = 1 paint = edge },
+    { name = walk_right use = walk width = 2 up = 1/2 paint = sidewalk }
+  ]
+  lines = [
+    { on_strip = lanes at = 1/2 paint = line on = 3 off = 3 }
+  ]
+}
+
+road_type std_fixture_bridge_street {
+  rank = 2
+  min_radius = 6
+  max_grade = 1/8
+  strips = [
+    { name = edge_left use = edge width = 1 up = 1 paint = edge },
+    { name = walk_left use = walk width = 2 up = 1/2 paint = sidewalk },
+    { name = fixtures_left use = edge fixtures = yes width = 1 paint = edge },
+    { name = curb_left use = edge width = 1 paint = curb },
+    { name = lanes use = drive paint = asphalt },
+    { name = curb_right use = edge width = 1 paint = curb },
+    { name = fixtures_right use = edge fixtures = yes width = 1 paint = edge },
     { name = walk_right use = walk width = 2 up = 1/2 paint = sidewalk },
     { name = edge_right use = edge width = 1 up = 1 paint = edge }
   ]

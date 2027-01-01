@@ -70,6 +70,7 @@ def types(heading, kind, required):
 def examples():
     roads = types("Type examples", "road_type", {
         "std_path", "std_lane", "std_street", "std_bridge_street", "std_avenue", "std_freeway", "std_ramp",
+        "std_fixture_street", "std_fixture_bridge_street",
         "towpath", "parade", "skywalk",
     })
     junctions = types("Junction type examples", "junction_type", {

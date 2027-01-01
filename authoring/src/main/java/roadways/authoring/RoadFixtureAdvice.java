@@ -88,9 +88,22 @@ final class RoadFixtureAdvice {
                 ", give the sidewalk a fixture row next to the curb with use = edge, fixtures = yes,")
             .append(
                 " width = 1 and a full block for paint. Set slot to that strip's name instead of using side and offset.");
+        standardAlternative(deck, summary);
       }
     }
     return summary.toString();
+  }
+
+  /// These two library types add one row on each side without moving the drive or the curbs.
+  private static void standardAlternative(RoadDeck deck, StringBuilder summary) {
+    if (deck.typeName().text().equals("std_street") && deck.width() == 13) {
+      summary.append(" For the standard street, use type = std_fixture_street and width = 15.");
+    } else if (deck.typeName().text().equals("std_bridge_street") && deck.width() == 15) {
+      summary.append(" For the standard bridge street, use type = std_fixture_bridge_street and width = 17.");
+    } else {
+      return;
+    }
+    summary.append(" Use slot = fixtures_left or slot = fixtures_right for the side you want.");
   }
 
   private static boolean partial(@Nullable Write write) {

@@ -104,7 +104,7 @@ class EditTest(unittest.TestCase):
         self.assertEqual([paint[x, 65, 40] for x in range(12, 22)],
                          ["white_concrete"] * 4 + ["gray_concrete"] * 6)
         self.assertEqual(paint[187, 65, 43], "light_gray_concrete")
-        street = dict(street_paint(96, 6))
+        street = dict(street_paint(96, 7))
         self.assertEqual(street[104, 65, 96], "gray_concrete")
         self.assertEqual(street[76, 65, 96], "white_concrete")
         self.assertEqual(street[76, 66, 102], "smooth_stone_slab")

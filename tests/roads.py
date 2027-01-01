@@ -407,8 +407,12 @@ class Roads(unittest.TestCase):
                 "states": {"default": {"facing": "north", "half": "bottom"}, "properties": stairs}}
         self.registry = save(self.site / ".ae-world/registry", registry)
 
-    def build_lamps(self, road, name, offset, faces="road", grass=()):
+    def build_lamps(self, road, name, offset, faces="road", grass=(), gap=None):
         self.guide_ground()
+        if gap is not None:
+            capture = self.capture()
+            put(capture, gap, "air")
+            self.save(capture)
         if grass:
             capture = self.capture()
             for at in grass:
@@ -609,6 +613,9 @@ class Roads(unittest.TestCase):
 
     def guide_street(self, start=44, end=86, z=145):
         self.road([[start, 66, z], [end, 66, z]], 13, "std_street", name="high_street")
+
+    def fixture_street(self, start=44, end=86, z=145):
+        self.road([[start, 66, z], [end, 66, z]], 15, "std_fixture_street", name="high_street")
 
     def test_raised_street_keeps_returned_soil_on_the_way_down(self):
         self.guide_ground()
@@ -867,11 +874,15 @@ class Roads(unittest.TestCase):
         self.build(plan)
 
     def test_lamps_on_a_street(self):
-        self.guide_street()
-        self.check_lamps("high_street", "street_lamps", 5, (44, 68, 140))
+        self.fixture_street()
+        self.check_lamps("high_street", "street_lamps", 5, (44, 67, 140))
 
     def test_lamps_on_outer_sidewalk(self):
-        self.guide_street()
+        # A custom full-height walk can still take a fixture directly at its outermost column.
+        library = (ROOT / "library/roads.ae").read_text()
+        street = library.split("road_type std_street {", 1)[1].split("road_type std_bridge_street", 1)[0]
+        (self.site / "roads/full.ae").write_text("road_type full {" + street.replace("up = 1/2", "up = 1"))
+        self.road([[44, 66, 145], [86, 66, 145]], 13, "full", name="high_street")
         self.check_lamps("high_street", "street_lamps", 6, (44, 68, 139))
 
     def test_lamps_on_verge(self):
@@ -976,10 +987,10 @@ class Roads(unittest.TestCase):
         self.assertIn("Move posts or the road", self.solve("high_street", stop=True))
 
     def test_player_block_on_sidewalk(self):
-        self.guide_street()
+        self.fixture_street()
         self.build_lamps("high_street", "street_lamps", 5)
         capture = self.capture()
-        put(capture, (44, 68, 140), "bricks")
+        put(capture, (44, 67, 140), "bricks")
         self.save(capture)
         self.assertIn("Move the minecraft:bricks", self.solve("high_street", stop=True))
 
@@ -1149,25 +1160,25 @@ class Roads(unittest.TestCase):
         self.assertEqual(fresh_claims[at], claims[at])
 
     def test_lamp_in_drive_clearance(self):
-        self.guide_street()
+        self.fixture_street()
         self.build_lamps("high_street", "street_lamps", 5)
-        self.guide_street(z=140)
+        self.fixture_street(z=140)
         reason = self.solve("high_street", stop=True)
         self.assertIn("Move street_lamps", reason)
         self.assertIn("keep box over the fixtures", reason)
         self.assertIn("remove the box and move the road in the same edit", reason)
 
     def test_unindexed_lamp_on_sidewalk(self):
-        self.guide_street()
+        self.fixture_street()
         self.build_lamps("high_street", "street_lamps", 5)
         (self.site / ".ae-world/ownership").rename(self.site / "unavailable")
         (self.site / ".ae-world/history/entries").rename(self.site / "old_receipts")
         self.assertIn("Move the minecraft:dark_oak_fence", self.solve("high_street", stop=True))
 
     def test_move_lamps_along_a_sidewalk(self):
-        self.guide_street()
+        self.fixture_street()
         old = self.build_lamps("high_street", "street_lamps", 5)
-        self.guide_street(42, 88)
+        self.fixture_street(42, 88)
         self.stale(["high_street", "street_lamps"])
         plan = self.plan()
         new = {tuple(cell["at"]): cell["to"] for cell in planned_cells(plan)
@@ -1183,24 +1194,24 @@ class Roads(unittest.TestCase):
         self.settled(["high_street", "street_lamps"])
 
     def test_lamp_left_without_support(self):
-        self.guide_street()
-        self.build_lamps("high_street", "street_lamps", 5)
-        self.guide_street(46, 88)
+        self.fixture_street()
+        self.build_lamps("high_street", "street_lamps", 5, gap=(44, 66, 140))
+        self.fixture_street(46, 88)
         self.assertEqual(
-            "The road would leave street_lamps unsupported at (44, 68, 140). "
+            "The road would leave street_lamps unsupported at (44, 67, 140). "
             "Move street_lamps off this support and build before shortening the road. "
             "If street_lamps is a fixtures element, try a keep box over the fixtures. "
             "Solve and build, then remove the box and move the road in the same edit.",
             self.solve("high_street", stop=True))
 
-        self.guide_street()
+        self.fixture_street()
         lamps = self.site / "roads" / "street_lamps.ae"
         lamps.write_text(lamps.read_text().replace("offset = 5", "offset = 8"))
         self.stale(["high_street", "street_lamps"])
         self.build(self.plan(["high_street"]))
         self.stale(["high_street", "street_lamps"])
         self.settled(["high_street", "street_lamps"])
-        self.guide_street(46, 88)
+        self.fixture_street(46, 88)
         lamps.write_text(lamps.read_text().replace("offset = 8", "offset = 5"))
         self.stale(["high_street", "street_lamps"])
         self.build(self.plan())
@@ -1352,17 +1363,46 @@ class Roads(unittest.TestCase):
         self.assertEqual(found, expected)
         return expected
 
+    def test_fixture_streets_share_the_interior_and_keep_the_walk_clear(self):
+        line = [[16, 65, 40], [64, 65, 40]]
+        sections = []
+        for plain, width, with_rows in (("std_street", 13, "std_fixture_street"),
+                                        ("std_bridge_street", 15, "std_fixture_bridge_street")):
+            with self.subTest(plain=plain):
+                self.setUp()
+                self.road(line, width, plain)
+                self.lights("walk_left")
+                report = self.stale(["lane", "lamps"])["lane"]
+                self.assertIn("type = " + with_rows, report)
+                self.assertIn(f"width = {width + 2}", report)
+                self.road(line, width + 2, with_rows)
+                self.lights("fixtures_left")
+                self.stale(["lane", "lamps"])
+                plan = self.plan()
+                self.assert_lamps(plan, "lamps", [(x, 66, 35) for x in range(16, 65, 8)], [1])
+                surface = {tuple(c["at"]): c["to"] for c in planned_cells(plan)}
+                sections.append({at: state for at, state in surface.items()
+                                 if at[0] == 32 and abs(at[2] - 40) <= 7})
+                for dz in (-7, -6, 6, 7):
+                    self.assertEqual(surface[32, 66, 40 + dz]["block"], "minecraft:smooth_stone_slab")
+                for z in (32, 48):
+                    self.assertEqual((32, 65, z) in surface, width == 15)
+                self.build(plan)
+                self.stale(["lane", "lamps"])
+                self.settled(["lane", "lamps"])
+        self.assertEqual(*sections)
+
     def test_slots_mirror_lamps_when_the_street_runs_west(self):
-        self.road([[64, 65, 24], [16, 65, 24]], 13, "std_street")
-        self.lights("walk_right", "north")
-        self.lights("walk_left", "south")
+        self.road([[64, 65, 24], [16, 65, 24]], 15, "std_fixture_street")
+        self.lights("fixtures_right", "north")
+        self.lights("fixtures_left", "south")
         self.stale(["lane", "north", "south"])
         offered = slots(self.payloads("lane")[0])
         plan = self.plan()
-        for name, strip, z, arm in (("north", "walk_right", 19, 1), ("south", "walk_left", 29, -1)):
+        for name, strip, z, arm in (("north", "fixtures_right", 19, 1), ("south", "fixtures_left", 29, -1)):
             self.assertEqual([point for point, _ in offered[strip].values()],
-                             [(x, 67, z) for x in range(64, 15, -1)])
-            self.assert_lamps(plan, name, [(x, 67, z) for x in range(64, 15, -8)], [arm])
+                             [(x, 66, z) for x in range(64, 15, -1)])
+            self.assert_lamps(plan, name, [(x, 66, z) for x in range(64, 15, -8)], [arm])
 
     def test_slots_face_a_shifted_drive_through_a_taper(self):
         (self.site / "roads" / "types.ae").write_text("""
@@ -1425,28 +1465,28 @@ road_type custom {
 
     def test_slots_move_both_rows_in_one_stale_run(self):
         def street(z):
-            self.road([[16, 65, z], [64, 65, z]], 13, "std_street")
+            self.road([[16, 65, z], [64, 65, z]], 15, "std_fixture_street")
 
         street(24)
-        self.lights("walk_left", "north")
-        self.lights("walk_right", "south")
+        self.lights("fixtures_left", "north")
+        self.lights("fixtures_right", "south")
         names = ["lane", "north", "south"]
         self.stale(names)
         plan = self.plan()
         old = {}
         for name, z, arm in (("north", 19, 1), ("south", 29, -1)):
-            old.update(self.assert_lamps(plan, name, [(x, 67, z) for x in range(16, 65, 8)], [arm]))
+            old.update(self.assert_lamps(plan, name, [(x, 66, z) for x in range(16, 65, 8)], [arm]))
         self.build(plan)
         self.stale(names)
         self.settled(names)
         offered = slots(self.payloads("lane")[0])
-        for strip, z in (("walk_left", 19), ("walk_right", 29)):
-            self.assertEqual(offered[strip], {i: ((16 + i, 67, z), 1) for i in range(49)})
+        for strip, z in (("fixtures_left", 19), ("fixtures_right", 29)):
+            self.assertEqual(offered[strip], {i: ((16 + i, 66, z), 1) for i in range(49)})
         cells, claims = handover(self.payloads("lane")[0])
         self.assertFalse(old.keys() & (cells.keys() | claims.keys()))
-        street(27)
+        street(29)
         message = self.solve(stop=True)
-        self.assertIn("The new lane needs clear space at (16, 67, 29)", message)
+        self.assertIn("The new lane needs clear space at (16, 66, 29)", message)
         self.assertIn("build that move", message)
 
         street(56)
@@ -1457,7 +1497,7 @@ road_type custom {
         cleared = {tuple(cell["at"]) for cell in planned_cells(plan) if cell["kind"] == "clear"}
         self.assertLessEqual(old.keys(), cleared)
         for name, z, arm in (("north", 51, 1), ("south", 61, -1)):
-            self.assert_lamps(plan, name, [(x, 67, z) for x in range(16, 65, 8)], [arm])
+            self.assert_lamps(plan, name, [(x, 66, z) for x in range(16, 65, 8)], [arm])
         self.build(plan)
         capture = self.capture()
         for at in old:
@@ -1469,31 +1509,31 @@ road_type custom {
         self.stale(names)
         plan = self.plan()
         for name, z, arm in (("north", 22, 1), ("south", 32, -1)):
-            self.assert_lamps(plan, name, [(x, 67, z) for x in range(16, 65, 8)], [arm])
+            self.assert_lamps(plan, name, [(x, 66, z) for x in range(16, 65, 8)], [arm])
         self.build(plan)
-        self.assertEqual(read(self.capture(), (16, 67, 29))["block"], "minecraft:air")
+        self.assertEqual(read(self.capture(), (16, 66, 29))["block"], "minecraft:air")
         self.stale(names)
         self.settled(names)
 
     def test_slots_reject_an_altered_indexed_lamp(self):
-        self.road([[16, 65, 24], [64, 65, 24]], 13, "std_street")
-        self.lights("walk_right")
+        self.road([[16, 65, 24], [64, 65, 24]], 15, "std_fixture_street")
+        self.lights("fixtures_right")
         self.stale(["lane", "lamps"])
         self.build(self.plan())
         capture = self.capture()
-        put(capture, (16, 67, 29), "bricks")
+        put(capture, (16, 66, 29), "bricks")
         self.save(capture)
-        self.road([[16, 65, 27], [64, 65, 27]], 13, "std_street")
+        self.road([[16, 65, 27], [64, 65, 27]], 15, "std_fixture_street")
         self.assertIn("Move the minecraft:bricks", self.solve(stop=True))
 
     def test_slots_reject_an_unindexed_post(self):
-        self.road([[16, 65, 24], [64, 65, 24]], 13, "std_street")
-        self.lights("walk_left")
+        self.road([[16, 65, 24], [64, 65, 24]], 15, "std_fixture_street")
+        self.lights("fixtures_left")
         capture = self.capture()
-        put(capture, (16, 67, 19), "dark_oak_fence", north="false", east="false", south="false",
+        put(capture, (16, 66, 19), "dark_oak_fence", north="false", east="false", south="false",
             west="false", waterlogged="false")
         self.save(capture)
-        self.assertIn("needs clear space at (16, 67, 19). Move the minecraft:dark_oak_fence or the road.", self.solve(stop=True))
+        self.assertIn("needs clear space at (16, 66, 19). Move the minecraft:dark_oak_fence or the road.", self.solve(stop=True))
 
     def test_slots_path_keeps_walk_clear_for_every_setting(self):
         for width, clear in ((1, 4), (3, 0), (5, 64)):
@@ -1565,17 +1605,17 @@ road_type overlay {
         self.assert_lamps(self.plan(), "lamps", [(x, 67, 40) for x in range(16, 65, 8)], [-1, 1])
 
     def test_slots_crossing_and_peer_move(self):
-        self.road([[16, 65, 40], [64, 65, 40]], 13, "std_street")
+        self.road([[16, 65, 40], [64, 65, 40]], 15, "std_fixture_street")
         self.road([[40, 65, 16], [40, 65, 64]], name="west")
-        self.lights("walk_left", every=4)
+        self.lights("fixtures_left", every=4)
         self.stale(["lane", "lamps", "west"])
         for name, points in slots(self.payloads("lane")[0]).items():
-            mouth = range(22, 27) if name.startswith("curb_") else range(21, 28)
+            mouth = range(21, 28) if name.startswith("walk_") else range(22, 27)
             self.assertEqual(set(points), set(range(49)) - set(mouth), name)
-        self.assert_lamps(self.plan(), "lamps", [(x, 67, 35) for x in range(16, 65, 4) if x != 40], [1])
+        self.assert_lamps(self.plan(), "lamps", [(x, 66, 35) for x in range(16, 65, 4) if x != 40], [1])
         self.road([[52, 65, 16], [52, 65, 64]], name="west")
         self.stale(["lane", "lamps", "west"])
-        self.assert_lamps(self.plan(), "lamps", [(x, 67, 35) for x in range(16, 65, 4) if x != 52], [1])
+        self.assert_lamps(self.plan(), "lamps", [(x, 66, 35) for x in range(16, 65, 4) if x != 52], [1])
 
     def test_slots_taper_and_junction(self):
         self.road([[16, 65, 40], [40, 65, 40]], 13, "std_street")
@@ -1630,16 +1670,16 @@ road_type overlay {
         self.save(terrain.capture("river"))
         self.bents_kit()
         (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
-        self.road([[12, 65, 40], [89, 65, 40]], 13, "std_street")
+        self.road([[12, 65, 40], [89, 65, 40]], 15, "std_fixture_street")
         (self.site / "roads" / "arch.ae").write_text(
             'bridge arch { carries = lane type = std_bents in_water = yes kit = "kits/bents.aekit" }\n')
-        self.lights("walk_right")
+        self.lights("fixtures_right")
         self.stale(["lane", "arch", "lamps"])
-        points = slots(self.payloads("lane")[0])["walk_right"]
+        points = slots(self.payloads("lane")[0])["fixtures_right"]
         # The written bridge covers both banks as well as the 32 hanging stations.
-        self.assertEqual(points, {i: ((12 + i, 67, 45), 1) for i in range(78)})
+        self.assertEqual(points, {i: ((12 + i, 66, 45), 1) for i in range(78)})
         cells, _ = handover(self.payloads("lane")[0])
-        self.assertTrue(all(cells[12 + i, 67, 46][2][0] == "minecraft:stone_brick_wall"
+        self.assertTrue(all(cells[12 + i, 67, 47][2][0] == "minecraft:stone_brick_wall"
                             for i in range(78)))
         plan = self.plan()
         self.assert_lamps(plan, "lamps", [points[i][0] for i in range(0, 78, 8)], [-1])
@@ -1691,8 +1731,8 @@ road_type overlay {
         self.check_wrong_pennant_host()
 
     def test_slots_wrong_fixture_host_through_a_carrier(self):
-        self.road([[16, 65, 40], [64, 65, 40]], 13, "std_street")
-        self.lights("walk_left")
+        self.road([[16, 65, 40], [64, 65, 40]], 15, "std_fixture_street")
+        self.lights("fixtures_left")
         self.stale(["lane", "lamps"])
         self.build(self.plan())
         self.add_slot_carrier("lane")

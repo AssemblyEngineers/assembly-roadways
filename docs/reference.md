@@ -905,18 +905,27 @@ footprint and any settled restorations before deleting the road.
 
 ### Lamps and other parts
 
-Name a strip in an Urban Infrastructure `fixtures` element. For a street named
-`market`, this row stands every eight stations along its left sidewalk.
+Use `std_fixture_street` at width 15 for a street such as `market`. The plain
+`std_street` has half-block sidewalks. A bottom slab cannot support a fixture.
+The fixture street has a level row beside each curb, leaving two blocks to walk
+on. Its 17-wide form, `std_fixture_bridge_street`, adds a railing edge on each
+side and keeps the drive, curbs, rows and walks in line. Name the strip in an
+Urban Infrastructure `fixtures` element. This row stands every eight stations.
 
 ```ae
 fixtures lamps {
   carries = market
-  slot = walk_left
+  slot = fixtures_left
   part = lamp_single
   faces = road
   every = 8
 }
 ```
+
+In your own type, add an edge strip with `fixtures = yes`, a fixed width and
+full-block paint. Its position in the strip list puts it beside the curb or
+outside the walk. Set its width to 0 to remove both the row and its slot.
+Adjust the road width to keep the same drive.
 
 On an avenue, use `slot = median` and `part = lamp_double` to reach toward both
 lanes. Solve stale after moving a road. Its fixtures follow the new places in

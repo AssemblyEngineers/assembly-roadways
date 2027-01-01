@@ -133,7 +133,7 @@ def capture():
 
 def verify_owners(cells):
     """Pin the installed lamps to the market slot and the two legs of each skywalk bent to its span."""
-    lamps = {(x, 71, 100) for x in (76, 84, 92, 116, 124, 132)}
+    lamps = {(x, 70, 100) for x in (76, 84, 92, 116, 124, 132)}
     actual = {at for at, cell in cells.items() if cell.get("to", {}).get("block") == "minecraft:lantern"}
     if actual != lamps or any(cells[at]["owner"]["element"] != "roads.streetlights" for at in lamps):
         raise AssertionError(f"Wrong market lamps: {actual}")

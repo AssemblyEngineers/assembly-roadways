@@ -1,7 +1,7 @@
 road market {
   line = [[76, 65, 96], [132, 65, 96]]
-  width = 13
-  type = std_street
+  width = 15
+  type = std_fixture_street
 }
 
 road cross {

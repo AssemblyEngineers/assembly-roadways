@@ -26,7 +26,7 @@ ORCHARD = "line = [[158, 67, 96], [158, 67, 114]]"
 EDITS = {
     "market": ("streets.ae", MARKET, MARKET.replace("96", "88")),
     "market-post": ("streets.ae", MARKET, MARKET.replace("96", "100")),
-    "market-width": ("streets.ae", MARKET + "\n  width = 13", MARKET + "\n  width = 17"),
+    "market-width": ("streets.ae", MARKET + "\n  width = 15", MARKET + "\n  width = 19"),
     "artery": ("river.ae", ARTERY, ARTERY.replace("40", "44")),
     "raise": ("river.ae", ARTERY, ARTERY.replace("65", "66")),
     "lower": ("river.ae", ARTERY, ARTERY.replace("65", "64")),
@@ -51,8 +51,8 @@ CONTACTS = {
 }
 STOPS = {
     "market-post": (
-        "market", "line", (76, 67, 101),
-        "The new lane needs clear space at (76, 67, 101). A built fixture still stands there. "
+        "market", "line", (76, 66, 101),
+        "The new lane needs clear space at (76, 66, 101). A built fixture still stands there. "
         "Move the road and fixtures clear of the destination first, build that move, then solve the final line."
     ),
     "raise": (
@@ -391,15 +391,17 @@ def check_footprint(name, changes):
 
 
 def street_paint(center, half):
-    """Derive both streets' shared columns. Drive beats curb, curb beats walk, cross wins ties."""
+    """Derive the two streets independently, including the market's level fixture strips."""
     columns = {}
     for east, start, end, axis, radius in ((False, 78, 114, 104, 6), (True, 76, 132, center, half)):
         for station in range(start, end + 1):
             for offset in range(-radius, radius + 1):
                 x, z = (station, axis + offset) if east else (axis + offset, station)
-                use = max(0, abs(offset) - radius + 3)
-                use = min(use, 2)
+                distance = abs(offset)
+                use = 0 if distance < 4 else 1 if distance == 4 or east and distance == 5 else 2
                 block = ("gray_concrete", "polished_andesite", "smooth_stone")[use]
+                if east and distance == 5:
+                    block = "light_gray_concrete"
                 if offset == 0 and (station - start) % 6 < 3:
                     block = "white_concrete"
                 prior = columns.get((x, z))
@@ -409,7 +411,10 @@ def street_paint(center, half):
                     columns[x, z] = 0, "gray_concrete"
     for (x, z), (use, block) in columns.items():
         yield (x, 65, z), block
-        yield (x, 66, z), "smooth_stone_slab" if use == 2 else "air"
+        if use == 2:
+            yield (x, 66, z), "smooth_stone_slab"
+        elif not (x in (76, 84, 92, 116, 124, 132) and z == center + 5):
+            yield (x, 66, z), "air"
 
 
 def lane_paint(name):
@@ -444,13 +449,14 @@ def check_landmarks(name, before, target, original):
         return
     if name.startswith("market"):
         center = 88 if name == "market" else 96
-        paint = dict(street_paint(center, 6))
-        for at, _ in street_paint(96, 6):
+        paint = dict(street_paint(center, 7))
+        for at, _ in street_paint(96, 7):
             paint.setdefault(at, "air")
         for x in (76, 84, 92, 116, 124, 132):
-            require((x, 71, center + 4), "lantern")
-            require((x, 71, 100), "air")
-            require((x, 67, 101), "air")
+            require((x, 70, center + 4), "lantern")
+            require((x, 66, center + 5), "dark_oak_fence")
+            require((x, 70, 100), "air")
+            require((x, 66, 101), "air")
     else:
         paint = dict(lane_paint(name))
         for at, block in lane_paint("orchard" if name.startswith("orchard") else "original"):

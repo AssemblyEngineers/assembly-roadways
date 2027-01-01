@@ -417,8 +417,8 @@ def verify_built(site, built, diamond=False, junctions=False, *, layout=STANDARD
                 if snapshot.at((x, y, z))["block"] != "minecraft:air":
                     raise AssertionError(f"Blocked bore at {x, y, z}")
     for x in (76, 84, 92, 116, 124, 132):
-        if snapshot.at((x, 71, 100))["block"] != "minecraft:lantern":
-            raise AssertionError(f"Missing lamp at {x, 71, 100}")
+        if snapshot.at((x, 70, 100))["block"] != "minecraft:lantern":
+            raise AssertionError(f"Missing lamp at {x, 70, 100}")
     for z in range(96, 115):
         if snapshot.at((158, 66, z))["block"] == "minecraft:air":
             raise AssertionError(f"Missing fill at {158, 66, z}")

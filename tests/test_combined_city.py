@@ -68,7 +68,7 @@ class CombinedCityTest(unittest.TestCase):
         def write(owner, block):
             return {"kind": "write", "owner": {"element": owner}, "to": {"block": "minecraft:" + block}}
 
-        cells = {(x, 71, 100): write("roads.streetlights", "lantern") for x in (76, 84, 92, 116, 124, 132)}
+        cells = {(x, 70, 100): write("roads.streetlights", "lantern") for x in (76, 84, 92, 116, 124, 132)}
         for x in (159, 200):
             for z in range(338, 343):
                 cells[x, 60, z] = write("roads.skywalk_span", "stone_bricks")
@@ -76,7 +76,7 @@ class CombinedCityTest(unittest.TestCase):
             for z in (338, 339, 341, 342):
                 cells[x, 60, z] = write("roads.skywalk_span", "stone_bricks")
         combined.verify_owners(cells)
-        for at, reason in [((76, 71, 100), "Wrong market lamps"), ((159, 60, 338), "Wrong skywalk supports")]:
+        for at, reason in [((76, 70, 100), "Wrong market lamps"), ((159, 60, 338), "Wrong skywalk supports")]:
             owner = cells[at]["owner"]
             original = owner["element"]
             owner["element"] = original.replace("roads.", "other.")
