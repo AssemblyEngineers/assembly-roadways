@@ -4466,8 +4466,14 @@ section deck_5 {
         self.assertTrue({(15, 74, 7), (9, 74, 17), (51, 77, 31), (45, 77, 41)} <= rails)
         self.assertEqual(len(rails), 122)
         self.assertGreater(len({y for _, y, _ in rails}), 2)
-        self.assertTrue(any(cells[x, y - 1, z][2] == SIDEWALK
-                            for x, y, z in rails))
+        band = dict(columns(self.payloads("lane")[0]))
+        treads = {(x, z) for x, _, z in rails if any(
+            (x + dx, z + dz) in band and band[x + dx, z + dz][1] == band[x, z][1] + 1
+            for dx, dz in ((0, 1), (0, -1), (1, 0), (-1, 0)))}
+        self.assertTrue(treads)
+        for x, y, z in rails:
+            expected = ("minecraft:smooth_stone", {}) if (x, z) in treads else SIDEWALK
+            self.assertEqual(cells[x, y - 1, z][2], expected, (x, y, z))
         for x, y, z in rails:
             self.assertIn((x, y - 1, z), cells)
             self.assertNotIn((x, y + 1, z), cells)

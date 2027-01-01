@@ -255,6 +255,46 @@ final class JunctionCheck {
                 + ". Check its kit paint.");
       }
     }
+    return checkCrossingFaces();
+  }
+
+  /// A tread can meet the next walk along the road while leaving a jump across the curb. Compare
+  /// the lowered tops in both directions, including the drive and the opened edge.
+  private @Nullable Stop checkCrossingFaces() {
+    for (var surface : columns.values()) {
+      if (!surface.crossing || surface.source.strip().use() != RoadDeck.Use.WALK) {
+        continue;
+      }
+      limit.poll();
+      var at = surface.source.at();
+      for (var side : JunctionOutline.sides(at)) {
+        var neighbor = columns.get(side);
+        if (neighbor == null
+            || !neighbor.crossing
+            || neighbor.source.road() != surface.source.road()) {
+          continue;
+        }
+        var first = cells.get(new Position(at.x(), surface.top(), at.z()));
+        var second = cells.get(new Position(side.x(), neighbor.top(), side.z()));
+        if (first == null || second == null) {
+          continue;
+        }
+        double delta =
+            (surface.top() - neighbor.top()) * 16
+                + RoadMaterials.walkingHeight(first.state())
+                - RoadMaterials.walkingHeight(second.state());
+        if (Math.abs(delta) > 8) {
+          return stop(
+              problem,
+              at,
+              "The crosswalk has a step above half a block between "
+                  + RoadDeck.Refusal.coordinates(at)
+                  + " and "
+                  + RoadDeck.Refusal.coordinates(side)
+                  + ". Move the grade beyond the crossing or change the walk height.");
+        }
+      }
+    }
     return null;
   }
 

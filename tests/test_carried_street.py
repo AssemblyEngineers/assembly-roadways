@@ -22,8 +22,9 @@ class CarriedPaintTest(unittest.TestCase):
         self.assertFalse(any(86 <= x <= 114 for x, _, _ in targets))
 
         stripes.remove((115, 65, 40))
-        with self.assertRaisesRegex(AssertionError, "Wrong baseline paint"):
+        with self.assertRaisesRegex(AssertionError, r"Wrong baseline paint at \(115, 65, 40\)"):
             repaint_targets(before)
+        stripes.add((115, 65, 40))
         stripes.add((117, 65, 40))
-        with self.assertRaisesRegex(AssertionError, "Wrong baseline paint"):
+        with self.assertRaisesRegex(AssertionError, r"Wrong baseline paint at \(117, 65, 40\)"):
             repaint_targets(before)

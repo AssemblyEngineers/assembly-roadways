@@ -446,23 +446,10 @@ junction_type raised_crossing {
         self.design("std_crossing")
         self.road(west_line, 13, self.full_height_walk(), name="west")
         self.road(north_line, 13, "full")
-        self.stale(["lane", "west", "meeting"])
-        answer = self.answer()
-        self.assertEqual(answer.radius, 10)
-        west, _ = roads.handover(solved_payload(self.site, "west", "detail"))
-        for z in range(42, 55):
-            if z in (42, 43, 53, 54):
-                for x, y, block in ((59, 66, "smooth_stone_slab"), (60, 66, "smooth_stone"),
-                                    (61, 67, "smooth_stone_slab")):
-                    self.assertEqual(answer.cells[x, y, z][2][0], "minecraft:" + block)
-            else:
-                self.assertEqual(answer.roles[61, 66, z], "step")
-            self.assertNotIn((62, 65, z), answer.columns)
-            self.assertNotIn((62, 65, z), west)
-            self.assertEqual(west[62, 66, z][0], 0)
-        self.assertEqual(answer.roles[61, 65, 45], "line")
-        self.land(["lane", "west"])
-
+        self.assertIn("crosswalk has a step above half a block", self.solve_junction(stop=True))
+        self.setUp()
+        self.road(west_line, 13, self.full_height_walk(), name="west")
+        self.road(north_line, 13, "full")
         self.junction(["west", "lane"], BASE, corner=4, design=(
             "marks = [{ name = stop back = 3 deep = 1 lanes = entering paint = line }]"))
         self.stale(["lane", "west", "meeting"])
@@ -472,7 +459,7 @@ junction_type raised_crossing {
             self.assertEqual(answer.roles[61, height, z], "step")
         self.assertEqual(answer.roles[61, 65, 45], "line")
         self.assertEqual(answer.roles[61, 65, 48], "asphalt")
-        self.land(["lane", "west"], warnings=["lane", "west"])
+        self.land(["lane", "west"])
 
     def test_marked_flat_band_replaces_raised_band_and_its_steps(self):
         self.road([[16, 65, 48], [80, 65, 48]], 13, "std_street")
@@ -632,6 +619,14 @@ road_type promenade {
   marks = [{ name = crossing back = 1 deep = 3 paint = line }]
   parts = [{ part = sign_post back = 4 side = far }]
 """)
+        wide = promenade.read_text()
+        promenade.write_text(wide.replace("width = 3", "width = 2"))
+        self.road([[48, 65, 80], [48, 65, 16]], 11, "promenade")
+        self.road([[16, 65, 48], [80, 65, 48]], 11, "promenade", name="west")
+        self.assertIn("blocks the walk", self.solve_junction(stop=True))
+        promenade.write_text(wide)
+        self.road([[48, 65, 80], [48, 65, 16]], 13, "promenade")
+        self.road([[16, 65, 48], [80, 65, 48]], 13, "promenade", name="west")
         self.solve_junction()
         for name in names:
             self.solve(name)

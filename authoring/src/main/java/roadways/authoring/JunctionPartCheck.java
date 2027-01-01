@@ -94,8 +94,74 @@ final class JunctionPartCheck {
       }
     }
     if (!expected.isEmpty()) {
+      walkPassage();
       passage(roads);
     }
+  }
+
+  /// Check the final, turned model, including the low cells of another part beside the post.
+  private void walkPassage() {
+    for (var fitting : expected.values()) {
+      limit.poll();
+      if (!fitting.at().equals(fitting.origin())) {
+        continue;
+      }
+      var base = Objects.requireNonNull(surfaces.get(plan(fitting.origin())));
+      if (base.source.strip().use() != Use.WALK || base.crossing) {
+        continue;
+      }
+      if (!hasPassage(base)) {
+        throw fail(
+            fitting.origin(),
+            "Part "
+                + fitting.name().text()
+                + " blocks the walk. Give it more width or use a post with a smaller footprint.");
+      }
+    }
+  }
+
+  /// A wider model can cover several offsets. Follow the same contiguous strip to the first free
+  /// cell, without counting a different station or a walk across the road.
+  private boolean hasPassage(Surface base) {
+    var pending = new ArrayDeque<Position>();
+    var visited = new HashSet<Position>();
+    pending.add(base.source.at());
+    while (!pending.isEmpty()) {
+      limit.poll();
+      var at = pending.removeFirst();
+      if (!visited.add(at)) {
+        continue;
+      }
+      var neighbor = surfaces.get(at);
+      if (neighbor == null
+          || neighbor.source.road() != base.source.road()
+          || neighbor.source.station() != base.source.station()
+          || !neighbor.source.strip().name().equals(base.source.strip().name())
+          || neighbor.crossing
+          || !neighbor.height.equals(base.height)
+          || neighbor.step) {
+        continue;
+      }
+      if (walkClear(at, neighbor.top())) {
+        return true;
+      }
+      pending.addAll(JunctionOutline.sides(at));
+    }
+    return false;
+  }
+
+  private boolean walkClear(Position at, long top) {
+    var cell = actual.get(new Position(at.x(), top, at.z()));
+    if (cell == null || !RoadLanes.bearing(cell.state())) {
+      return false;
+    }
+    for (int i = 1; i <= Math.max(2, clearance); i++) {
+      limit.poll();
+      if (expected.containsKey(new Position(at.x(), top + i, at.z()))) {
+        return false;
+      }
+    }
+    return true;
   }
 
   private Map<Position, Part> model(Name name) {
