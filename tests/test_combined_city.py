@@ -10,6 +10,25 @@ import combined_city as combined
 
 
 class CombinedCityTest(unittest.TestCase):
+    def test_span_follows_its_walk_but_can_precede_independent_streets(self):
+        order = [*sorted(city.ROADS), "canal_walk", "garden_walk", "hall_walk", "parade_street",
+                 "skywalk_span", "skywalk_street", *sorted(city.CARRIERS), "towpath_street", "works"]
+        with patch("city_check.solve_stale") as stale, patch("city_check.accept_review") as accept:
+            stale.return_value = dict.fromkeys(order)
+            city.solve("ae", "site", (), fresh=True, layout=combined.LAYOUT)
+            accept.assert_called_once_with("site", stale.return_value)
+            accept.reset_mock()
+
+            for missing in ("hall_walk", "skywalk_span", "towpath_street"):
+                stale.return_value = dict.fromkeys(order)
+                del stale.return_value[missing]
+                with self.assertRaisesRegex(AssertionError, "Wrong solve order"):
+                    city.solve("ae", "site", (), fresh=True, layout=combined.LAYOUT)
+            stale.return_value = dict.fromkeys(["skywalk_span", *order])
+            with self.assertRaisesRegex(AssertionError, "Carrier before its road"):
+                city.solve("ae", "site", (), fresh=True, layout=combined.LAYOUT)
+            accept.assert_not_called()
+
     def test_walks_and_types_have_distinct_names_in_the_prepared_site(self):
         with TemporaryDirectory() as folder:
             site = Path(folder)

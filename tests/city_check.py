@@ -49,16 +49,15 @@ class Layout:
     """Site additions, with the standard township position and no extra roads by default."""
     grid_origin: tuple[int, int] = (0, 128)
     roads: frozenset[str] = frozenset()
-    carriers: frozenset[str] = frozenset()
+    carriers: tuple[tuple[str, str], ...] = ()
     prepare: Callable | None = None
     registry: Callable = terrain.registry
     check_plan: Callable | None = None
     check: Callable | None = None
 
     @property
-    def phases(self):
-        roads, carriers, earthworks = PHASES
-        return roads | self.roads, carriers | self.carriers, earthworks
+    def additions(self):
+        return self.roads | {carrier for carrier, _ in self.carriers}
 
 
 STANDARD = Layout()
@@ -151,8 +150,14 @@ def solve(ae, site, inputs, fresh, diamond=False, adding=False, junctions=False,
     offers = solve_stale(ae, site, inputs)
     order = list(offers)
     print("Solved", order, flush=True)
-    extra = MAINS | RAMPS | {DIAMOND} if diamond else set()
-    initial = set().union(*layout.phases)
+    # Independent additions can interleave with the standard city's phases.
+    extra = set(layout.additions)
+    initial = set().union(*PHASES, extra)
+    if diamond:
+        extra.update(MAINS, RAMPS, {DIAMOND})
+    for carrier, road in layout.carriers:
+        if carrier in offers and road in offers and order.index(carrier) < order.index(road):
+            raise AssertionError(f"Carrier before its road: {order}")
     if (Path(site) / "grid.ae").is_file():
         extra.update(GRID)
         initial.update(GRID)
@@ -171,7 +176,7 @@ def solve(ae, site, inputs, fresh, diamond=False, adding=False, junctions=False,
                                       for road in streets):
                 raise AssertionError(f"Junction before its streets: {order}")
     city = [name for name in order if name not in extra]
-    expected = [name for phase in layout.phases for name in city if name in phase]
+    expected = [name for phase in PHASES for name in city if name in phase]
     if diamond:
         initial.update(MAINS)
         if adding and not RAMPS <= set(order):
@@ -245,7 +250,7 @@ def verify_cells(site, path, diamond=False, junctions=False, *, layout=STANDARD)
     if junctions:
         extra.update(STREETS)
         verify_junctions(site, cells)
-    if set(counts) != set().union(*layout.phases, extra, JUNCTIONS if junctions else ()):
+    if set(counts) != set().union(*PHASES, layout.additions, extra, JUNCTIONS if junctions else ()):
         raise AssertionError(counts)
 
     for x in range(36, 68):

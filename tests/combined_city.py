@@ -201,11 +201,13 @@ def check(site, snapshot):
     verify_ramps(site)
 
 
+LAYOUT = city.Layout(grid_origin=GRID_ORIGIN, roads=frozenset(WALK_ROADS | STREETS),
+                     carriers=(("skywalk_span", "hall_walk"),), prepare=prepare, registry=registry,
+                     check_plan=verify_owners, check=check)
+
+
 def main(runtime, fixture):
-    layout = city.Layout(grid_origin=GRID_ORIGIN, roads=frozenset(WALK_ROADS | STREETS),
-                         carriers=frozenset({"skywalk_span"}), prepare=prepare, registry=registry,
-                         check_plan=verify_owners, check=check)
-    city.main(runtime, fixture, route=True, grid=True, layout=layout, capture=capture(), withdraw=False)
+    city.main(runtime, fixture, route=True, grid=True, layout=LAYOUT, capture=capture(), withdraw=False)
 
 
 if __name__ == "__main__":
