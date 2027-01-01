@@ -31,10 +31,10 @@ def surface(x, z, low):
 
 
 def repaint_targets(before):
-    """The marked junction owns x 87 through 113. The stripe keeps its phase through it."""
+    """The marked junction owns x 86 through 114. The stripe keeps its phase through it."""
     targets = {}
     for x in range(12, 148):
-        if 87 <= x <= 113:
+        if 86 <= x <= 114:
             continue
         for z in range(37, 44):
             at = (x, 65, z)
@@ -59,14 +59,14 @@ class CarriedStreet(Junctions):
         ground["chunks"] = [terrain.chunk(x, z, lambda a, b: surface(a, b, low)) for z in range(-1, 7) for x in range(-1, 11)]
         self.save(ground)
         self.bents_kit()
-        self.road([[12, 65, 40], [147, 65, 40]], 15, "std_bridge_street", name="main")
+        self.road([[12, 65, 40], [147, 65, 40]], 17, "std_fixture_bridge_street", name="main")
         self.road([[100, 65, 12], [100, 65, 75]], 13, "std_street", name="cross")
         (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
         (self.site / "roads" / "span.ae").write_text(
             'bridge span { carries = main type = std_bents from = 24 to = 55 '
             'in_water = yes kit = "kits/bents.aekit" }\n')
         (self.site / "roads" / "lights.ae").write_text(
-            "fixtures lights { carries = main side = both offset = 5 part = lamp_single faces = road every = 35 }\n")
+            "fixtures lights { carries = main slot = fixtures part = lamp_single faces = road every = 35 }\n")
         (self.site / "roads" / "meeting.ae").write_text(
             "junction meeting { roads = [main, cross] at = [100, 65, 40] type = std_crossing }\n")
         (self.site / "roads" / "grade.ae").write_text(
@@ -159,14 +159,14 @@ class CarriedStreet(Junctions):
     def check_initial(self, plan, low):
         """Pin the bridge, the two rows of lamps and the junction to their actual writers."""
         cells = {tuple(cell["at"]): cell for cell in planned_cells(plan)}
-        lamps = {(x, 71, z) for x in (12, 47, 82, 117) for z in (36, 44)}
+        lamps = {(x, 70, z) for x in (12, 47, 82, 117) for z in (36, 44)}
         self.assertEqual({at for at, cell in cells.items()
                           if cell.get("to", {}).get("block") == "minecraft:lantern"}, lamps)
         for at in lamps:
             self.assertEqual(local(cells[at]["owner"]["element"]), "lights")
         for at, name, block in (
-                ((36, 64, 33), "span", "stone_bricks"),
-                ((47, 67, 33), "main", "stone_brick_wall"),
+                ((36, 64, 32), "span", "stone_bricks"),
+                ((47, 67, 32), "main", "stone_brick_wall"),
                 ((87, 65, 37), "meeting", "white_concrete"),
                 ((100, 65, 40), "meeting", "gray_concrete"),
                 ((125, 65, 40), "main", "gray_concrete")):
@@ -187,11 +187,10 @@ class CarriedStreet(Junctions):
         """The two walls beside the posts already have no connection to either post."""
         built = self.world()
         for x in range(36, 68):
-            for z in (34, 35, 45, 46):
+            for z in (33, 34, 46, 47):
                 self.assertEqual(built.at((x, 66, z))["block"], "minecraft:smooth_stone_slab")
-                if x != 47 or z not in (35, 45):
-                    self.assertEqual(built.at((x, 67, z)), AIR)
-        for z in (33, 47):
+                self.assertEqual(built.at((x, 67, z)), AIR)
+        for z in (32, 48):
             self.assertEqual(built.at((47, 67, z)), {
                 "block": "minecraft:stone_brick_wall",
                 "properties": {"east": "low", "west": "low", "north": "none", "south": "none",
@@ -253,11 +252,11 @@ class CarriedStreet(Junctions):
         built = self.snapshot
         with tempfile.TemporaryDirectory(prefix="roadways-carried-") as folder:
             for name, z, y, width, kind in (
-                    ("side", 44, 65, 15, "std_bridge_street"),
-                    ("raise", 40, 66, 15, "std_bridge_street"),
-                    ("width", 40, 65, 17, "std_bridge_street"),
+                    ("side", 44, 65, 17, "std_fixture_bridge_street"),
+                    ("raise", 40, 66, 17, "std_fixture_bridge_street"),
+                    ("width", 40, 65, 19, "std_fixture_bridge_street"),
                     ("type", 40, 65, 13, "std_avenue"),
-                    ("kit", 40, 65, 15, "std_bridge_street")):
+                    ("kit", 40, 65, 17, "std_fixture_bridge_street")):
                 with self.subTest(name=name):
                     self.site = Path(folder).resolve() / name
                     self.snapshot = built
@@ -280,7 +279,7 @@ class CarriedStreet(Junctions):
         owners = live_index(self.site, verified, self.writers, max_chunk_x=9)
         built = self.world()
         for z in (35, 45):
-            at = (12, 67, z)
+            at = (12, 66, z)
             cell = self.initial_cells[at]
             self.assertEqual(cell["kind"], "write")
             self.assertEqual(local(cell["owner"]["element"]), "lights")
@@ -292,15 +291,10 @@ class CarriedStreet(Junctions):
 
     def check_edit(self, name):
         before = self.world()
-        if name == "width":
-            at = (12, 67, 35)
-            self.assertEqual(before.at(at)["block"], "minecraft:dark_oak_fence")
-            self.stop("main", "main", "line", list(at),
-                      f"The road would leave lights unsupported at {at}. "
-                      "Move lights off this support and build before shortening the road.", fixture=True)
-        elif name == "side":
-            at = (12, 67, 45)
-            self.assertEqual(before.at(at)["block"], "minecraft:dark_oak_fence")
+        if name in ("width", "side"):
+            at = (12, 69, 36 if name == "width" else 44)
+            self.assertNotEqual(before.at(at), AIR)
+            self.assertEqual(local(self.initial_cells[at]["owner"]["element"]), "lights")
             self.stop("main", "main", "line", list(at),
                       f"Road main needs clear space at {at}. Move lights or the road. "
                       "The indexed builder lights carries main. Check its declaration.", fixture=True)
@@ -325,13 +319,13 @@ class CarriedStreet(Junctions):
             self.assertEqual(cell["kind"], "write")
             self.assertEqual(local(cell["owner"]["element"]), "main")
             self.assertEqual(cell["to"], before.at(at))
-        self.assertEqual(sum(state["block"] == "minecraft:red_concrete" for state in expected.values()), 706)
-        self.assertEqual(sum(state["block"] == "minecraft:yellow_concrete" for state in expected.values()), 57)
+        self.assertEqual(sum(state["block"] == "minecraft:red_concrete" for state in expected.values()), 695)
+        self.assertEqual(sum(state["block"] == "minecraft:yellow_concrete" for state in expected.values()), 54)
         jobs = self.names[1:]
         plan = self.solve_plan(jobs, {"cross", "lights", "meeting", "span"}, ["grade"])
         self.assertFalse(solve_stale(self.ae, self.site, self.inputs))
         self.assertEqual(expected_writes(before, plan), expected)
-        self.replay(plan, len(expected), 4421)
+        self.replay(plan, len(expected), 4735)
         check_diff(before, self.world(), expected)
         self.settle(["grade"], jobs)
 
@@ -351,7 +345,7 @@ class CarriedStreet(Junctions):
         self.check_initial(plan, low)
         self.initial_cells = {tuple(cell["at"]): cell for cell in planned_cells(plan)}
         lamp_targets = self.lamp_targets(plan, original)
-        self.replay(plan, 4421 + fill, 4421 + fill)
+        self.replay(plan, 4735 + fill, 4735 + fill)
         self.check_railings()
         self.settle(empty)
         return original, lamp_targets
@@ -362,7 +356,7 @@ class CarriedStreet(Junctions):
         empty = [] if low else ["grade"]
         main = self.site / "roads" / "main.ae"
         line = main.read_bytes()
-        self.road([[12, 64, 40], [147, 64, 40]], 15, "std_bridge_street", name="main")
+        self.road([[12, 64, 40], [147, 64, 40]], 17, "std_fixture_bridge_street", name="main")
         self.stale_plan("main")
         self.stop("cross", "meeting", "at", [100, 65, 40],
                   "No meeting of roads cross, main at height 65 for junction meeting.")
@@ -375,14 +369,14 @@ class CarriedStreet(Junctions):
         junction = meeting.read_bytes()
         self.withdraw("meeting")
         self.stale_plan("cross", "main", dependencies=("meeting",))
-        self.stop("cross", "cross", "line", [94, 66, 34],
+        self.stop("cross", "cross", "line", [94, 66, 33],
                   "The walk cannot meet main here. Check the paint and headroom.")
         meeting.write_bytes(junction)
 
         self.withdraw("lights")
         self.stale_plan("lights")
         plan = self.solve_plan(["lights"], set(self.names) - {"lights"} - set(empty), empty)
-        self.replay(plan, 48, 4373 + fill, lamp_targets=lamp_targets)
+        self.replay(plan, 48, 4687 + fill, lamp_targets=lamp_targets)
         self.check_railings()
         self.settle([*empty, "lights"], self.names[1:])
 
@@ -391,7 +385,7 @@ class CarriedStreet(Junctions):
         self.stale_plan("main", "cross", dependencies=("span", "meeting"))
         plan = self.solve_plan(self.names, empty=[*empty, "lights"])
         # The final index covers the original non-air states written back by the plan.
-        self.replay(plan, 4373 + fill, 599, original)
+        self.replay(plan, 4687 + fill, 599, original)
         self.settle(self.names)
         grade = self.site / "roads" / "grade.ae"
         grade.write_text(grade.read_text().replace(" fits = [main]", ""))

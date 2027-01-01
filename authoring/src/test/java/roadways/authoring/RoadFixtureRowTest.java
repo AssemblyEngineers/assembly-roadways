@@ -165,7 +165,7 @@ final class RoadFixtureRowTest {
         continue;
       }
       var at = column.at();
-      var slab = new BlockState("minecraft:brick_slab", Map.of("type", "bottom"));
+      var slab = new BlockState("sample:half_brick", Map.of());
       writes.put(new Position(at.x(), column.top(), at.z()), new Write(0, "walk", slab, slab));
       slots.put(
           new Name("walk_right"),
@@ -183,8 +183,12 @@ final class RoadFixtureRowTest {
                 word("both"),
                 new Name("offset"),
                 new DesignValue.IntegerValue(5)))) {
-      var notice = RoadFixtureAdvice.notice(problem(road, fields), deck, slots, writes);
+      var notice =
+          RoadFixtureAdvice.notice(problem(road, fields), deck, slots, writes, List.of(street(1)));
       assertTrue(notice.contains("street") && notice.contains("posts"));
+      assertTrue(notice.contains("width = 15"));
+      assertTrue(
+          notice.contains("slot = fixtures_left") && notice.contains("slot = fixtures_right"));
       assertTrue(
           notice.contains("fixtures = yes")
               && notice.contains("width = 1")
@@ -193,11 +197,16 @@ final class RoadFixtureRowTest {
     var curb =
         Map.of(
             new Name("side"), word("right"), new Name("offset"), new DesignValue.IntegerValue(4));
-    assertEquals("", RoadFixtureAdvice.notice(problem(road, curb), deck, slots, writes));
+    assertEquals(
+        "", RoadFixtureAdvice.notice(problem(road, curb), deck, slots, writes, List.of(street(1))));
     assertEquals(
         "",
         RoadFixtureAdvice.notice(
-            problem(road, Map.of(new Name("slot"), word("walk_left"))), deck, slots, writes));
+            problem(road, Map.of(new Name("slot"), word("walk_left"))),
+            deck,
+            slots,
+            writes,
+            List.of(street(1))));
   }
 
   @Test
@@ -212,7 +221,7 @@ final class RoadFixtureRowTest {
                 (_, method, args) -> {
                   throw new AssertionError(method);
                 });
-    assertEquals("", RoadFixtureAdvice.notice(problem, deck, Map.of(), Map.of()));
+    assertEquals("", RoadFixtureAdvice.notice(problem, deck, Map.of(), Map.of(), List.of()));
   }
 
   private static DesignValue word(String text) {

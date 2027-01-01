@@ -736,7 +736,7 @@ are -4, -3, 1, 3, 5.
 
 ## Type examples
 
-The widths below are examples for roads using these types. The first seven give the
+The widths below are examples for roads using these types. The first nine give the
 library's starting sizes. The freeway's radius and grade and the ramp's grade come
 from the Fabricator criteria. Other sizes can be tuned. Use new names when copying
 types into an assembly that already has the library.

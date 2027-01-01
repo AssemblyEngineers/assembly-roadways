@@ -935,7 +935,7 @@ Check the bridge proposal or supply a bridge by hand.
 If the new lane would run under an old post, the road stops at that post.
 On the current Engine, move the road and lamps clear of both footprints first.
 Solve stale, build and recapture that move, then repeat for the desired line.
-For example, a 13-wide street centered at z = 24 can move to z = 56 and then
+For example, a 15-wide fixture street centered at z = 24 can move to z = 56 and then
 to z = 27. The direct move would put the south post at z = 29 over a lane.
 
 | Road type | Slots |
@@ -944,6 +944,8 @@ to z = 27. The direct move would put the south post at z = 29 over a lane.
 | `std_lane` | `left`, `right` |
 | `std_street` | `curb_left`, `curb_right`, `walk_left`, `walk_right` |
 | `std_bridge_street` | `edge_left`, `edge_right`, `curb_left`, `curb_right`, `walk_left`, `walk_right` |
+| `std_fixture_street` | `curb_left`, `curb_right`, `walk_left`, `walk_right`, `fixtures_left`, `fixtures_right` |
+| `std_fixture_bridge_street` | `edge_left`, `edge_right`, `curb_left`, `curb_right`, `walk_left`, `walk_right`, `fixtures_left`, `fixtures_right` |
 | `std_avenue` | `median`, `walk_left`, `walk_right` |
 | `std_freeway` | `shoulder_left`, `shoulder_right` |
 | `std_ramp` | `left`, `right` |
@@ -953,7 +955,7 @@ strip under its own name. The place is one block above the finished middle
 column, including raised paint, steps and rails. For an even walk, use the
 middle column nearer the closest drive strip at that station. If the distances
 tie or the section has no drive, use the middle column closer to the centerline.
-An even edge uses the right middle column. On a 13-wide street running east at z = 24, the posts stand at z = 19
+An even edge uses the right middle column. On a 15-wide fixture street running east at z = 24, the posts stand at z = 19
 and z = 29. Their lanterns face the road at z = 20 and z = 28.
 A crossing lane, a junction, a narrowed strip, a lost column or a guarded
 clear or restoration can leave a gap. Keep the place above a connected
@@ -1005,7 +1007,7 @@ confirm the exact original plant on soil. The new lamp positions still need
 support and room for the parts.
 
 If shortening a street would leave a lamp unsupported, move the lamps off the
-old support and build that change first. For a 13-block `std_street` with lamps
+old support and build that change first. For a 15-block `std_fixture_street` with lamps
 at offset 5, try offset 8 where the ground can carry the posts. Then shorten
 the street and return the lamps to offset 5 in the same edit.
 
@@ -1650,7 +1652,7 @@ python3 tests/types/check.py --ae "$AE_RUNTIME/ae" --world "$WORLD" \
 
 ## Copy a road type
 
-Installing Roadways locks its version 1 library. A road can name any of the seven types
+Installing Roadways locks its library. A road can name any of the nine types
 in [roads.ae](../library/roads.ae). Leave `kit` out to use
 [`roadways:kits/plain.aekit`](../library/data/kits/plain.aekit). A kit must supply every
 role the type uses, including its step and railing, even on a level road.

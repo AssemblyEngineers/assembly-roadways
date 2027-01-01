@@ -1,6 +1,8 @@
 package roadways.authoring;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -9,6 +11,7 @@ import org.assemblyengine.authoring.api.DesignLink;
 import org.assemblyengine.authoring.api.DesignRow;
 import org.assemblyengine.authoring.api.DesignValue;
 import org.assemblyengine.authoring.api.Problem;
+import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
@@ -29,7 +32,8 @@ final class RoadFixtureAdvice {
       Problem problem,
       @Nullable RoadDeck deck,
       Map<Name, List<SolvedSlotPoint>> slots,
-      Map<Position, Write> writes) {
+      Map<Position, Write> writes,
+      List<Element> types) {
     if (deck == null
         || deck.strips().stream()
             .noneMatch(strip -> strip.use() == Use.WALK && strip.actual().denominator() != 1)) {
@@ -56,11 +60,13 @@ final class RoadFixtureAdvice {
 
     var offsets = new HashMap<Long, Set<Integer>>();
     var places = new HashMap<Name, Set<Integer>>();
+    var partialTops = new HashSet<Position>();
     for (var column : deck.ownedColumns()) {
       if (column.strip().use() == Use.WALK && !deck.crossed(column)) {
         var at = column.at();
         var top = new Position(at.x(), column.top(), at.z());
-        if (partial(writes.get(top)) && !writes.containsKey(CoveredGround.above(top))) {
+        if (partialTop(column, top, writes)) {
+          partialTops.add(top);
           offsets.computeIfAbsent(column.offset(), _ -> new TreeSet<>()).add(column.station());
         }
       }
@@ -69,7 +75,7 @@ final class RoadFixtureAdvice {
       for (var point : entry.getValue()) {
         var at = point.at();
         var top = new Position(at.x(), at.y() - 1, at.z());
-        if (partial(writes.get(top))) {
+        if (partialTops.contains(top)) {
           places.computeIfAbsent(entry.getKey(), _ -> new TreeSet<>()).add(point.station());
         }
       }
@@ -88,26 +94,86 @@ final class RoadFixtureAdvice {
                 ", give the sidewalk a fixture row next to the curb with use = edge, fixtures = yes,")
             .append(
                 " width = 1 and a full block for paint. Set slot to that strip's name instead of using side and offset.");
-        standardAlternative(deck, summary);
+        alternative(deck, types, summary);
       }
     }
     return summary.toString();
   }
 
-  /// These two library types add one row on each side without moving the drive or the curbs.
-  private static void standardAlternative(RoadDeck deck, StringBuilder summary) {
-    if (deck.typeName().text().equals("std_street") && deck.width() == 13) {
-      summary.append(" For the standard street, use type = std_fixture_street and width = 15.");
-    } else if (deck.typeName().text().equals("std_bridge_street") && deck.width() == 15) {
-      summary.append(" For the standard bridge street, use type = std_fixture_bridge_street and width = 17.");
-    } else {
-      return;
+  /// Offer a matching type only if its two extra rows leave every existing strip intact.
+  private static void alternative(RoadDeck deck, List<Element> types, StringBuilder summary) {
+    for (var type : types) {
+      if (type.count(new Name("strips")) != deck.strips().size() + 2) {
+        continue;
+      }
+      var rows = match(deck, type);
+      if (rows.size() == 2) {
+        summary
+            .append(" To keep the walks and drive, use type = ")
+            .append(type.name().text())
+            .append(" and width = ")
+            .append(deck.width() + 2)
+            .append(". Use slot = ")
+            .append(rows.getFirst().text())
+            .append(" or slot = ")
+            .append(rows.getLast().text())
+            .append(" for the side you want.");
+        return;
+      }
     }
-    summary.append(" Use slot = fixtures_left or slot = fixtures_right for the side you want.");
   }
 
-  private static boolean partial(@Nullable Write write) {
-    return write != null && write.action() == 0 && RoadMaterials.walkingHeight(write.target()) < 16;
+  private static List<Name> match(RoadDeck deck, Element type) {
+    List<RoadDeck.Strip> strips;
+    try {
+      strips = RoadStrips.read(deck.name(), deck.width() + 2, type, deck.corners().getFirst());
+    } catch (RoadDeck.Refusal unsuitable) {
+      return List.of();
+    }
+    if (strips.size() != deck.strips().size() + 2) {
+      return List.of();
+    }
+    var rows = new ArrayList<Name>();
+    var original = deck.strips().iterator();
+    for (int i = 0; i < strips.size(); i++) {
+      var strip = strips.get(i);
+      if (RoadStrips.fixtureRow(type.record(new Name("strips"), i))) {
+        if (strip.width() != 1
+            || i == 0
+            || i == strips.size() - 1
+            || !betweenWalkAndEdge(strips.get(i - 1), strips.get(i + 1))) {
+          return List.of();
+        }
+        rows.add(strip.name());
+      } else if (!original.hasNext() || !sameStrip(original.next(), strip)) {
+        return List.of();
+      }
+    }
+    return !original.hasNext() && rows.size() == 2 ? rows : List.of();
+  }
+
+  private static boolean betweenWalkAndEdge(RoadDeck.Strip a, RoadDeck.Strip b) {
+    return a.use() == Use.WALK && b.use() == Use.EDGE || b.use() == Use.WALK && a.use() == Use.EDGE;
+  }
+
+  private static boolean sameStrip(RoadDeck.Strip first, RoadDeck.Strip second) {
+    return first.name().equals(second.name())
+        && first.use() == second.use()
+        && first.width() == second.width()
+        && first.requested().equals(second.requested())
+        && first.paint().equals(second.paint());
+  }
+
+  /// The partial layer must be the actual top, with no railing or replacement above it.
+  private static boolean partialTop(RoadDeck.Column column, Position top, Map<Position, Write> writes) {
+    return column.strip().actual().denominator() != 1
+        && column.step().isEmpty()
+        && placed(writes.get(top))
+        && !placed(writes.get(CoveredGround.above(top)));
+  }
+
+  private static boolean placed(@Nullable Write write) {
+    return write != null && write.action() == 0;
   }
 
   /// Exact slot names take precedence over the paired left and right names.
