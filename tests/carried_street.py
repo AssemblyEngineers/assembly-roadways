@@ -319,8 +319,8 @@ class CarriedStreet(Junctions):
             self.assertEqual(cell["kind"], "write")
             self.assertEqual(local(cell["owner"]["element"]), "main")
             self.assertEqual(cell["to"], before.at(at))
-        self.assertEqual(sum(state["block"] == "minecraft:red_concrete" for state in expected.values()), 695)
-        self.assertEqual(sum(state["block"] == "minecraft:yellow_concrete" for state in expected.values()), 54)
+        self.assertEqual(sum(state["block"] == "minecraft:red_concrete" for state in expected.values()), 694)
+        self.assertEqual(sum(state["block"] == "minecraft:yellow_concrete" for state in expected.values()), 55)
         jobs = self.names[1:]
         plan = self.solve_plan(jobs, {"cross", "lights", "meeting", "span"}, ["grade"])
         self.assertFalse(solve_stale(self.ae, self.site, self.inputs))
@@ -374,8 +374,9 @@ class CarriedStreet(Junctions):
         meeting.write_bytes(junction)
 
         self.withdraw("lights")
-        self.stale_plan("lights")
-        plan = self.solve_plan(["lights"], set(self.names) - {"lights"} - set(empty), empty)
+        # The road reads fixtures on a partial walk to warn about unsuitable footings.
+        self.stale_plan("main", dependencies=("lights", "grade", "meeting", "span"))
+        plan = self.solve_plan(self.names[1:], set(self.names) - {"lights"} - set(empty), empty)
         self.replay(plan, 48, 4687 + fill, lamp_targets=lamp_targets)
         self.check_railings()
         self.settle([*empty, "lights"], self.names[1:])

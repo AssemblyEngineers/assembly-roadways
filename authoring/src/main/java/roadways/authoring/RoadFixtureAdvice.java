@@ -13,6 +13,7 @@ import org.assemblyengine.authoring.api.DesignValue;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.kit.Kit;
 import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
 import roadways.CoveredGround;
@@ -94,19 +95,20 @@ final class RoadFixtureAdvice {
                 ", give the sidewalk a fixture row next to the curb with use = edge, fixtures = yes,")
             .append(
                 " width = 1 and a full block for paint. Set slot to that strip's name instead of using side and offset.");
-        alternative(deck, types, summary);
+        alternative(deck, types, problem.element().kitOrDefault(RoadSurface.KIT), summary);
       }
     }
     return summary.toString();
   }
 
   /// Offer a matching type only if its two extra rows leave every existing strip intact.
-  private static void alternative(RoadDeck deck, List<Element> types, StringBuilder summary) {
+  private static void alternative(
+      RoadDeck deck, List<Element> types, Kit kit, StringBuilder summary) {
     for (var type : types) {
       if (type.count(new Name("strips")) != deck.strips().size() + 2) {
         continue;
       }
-      var rows = match(deck, type);
+      var rows = match(deck, type, kit);
       if (rows.size() == 2) {
         summary
             .append(" To keep the walks and drive, use type = ")
@@ -123,7 +125,7 @@ final class RoadFixtureAdvice {
     }
   }
 
-  private static List<Name> match(RoadDeck deck, Element type) {
+  static List<Name> match(RoadDeck deck, Element type, Kit kit) {
     List<RoadDeck.Strip> strips;
     try {
       strips = RoadStrips.read(deck.name(), deck.width() + 2, type, deck.corners().getFirst());
@@ -137,11 +139,8 @@ final class RoadFixtureAdvice {
     var original = deck.strips().iterator();
     for (int i = 0; i < strips.size(); i++) {
       var strip = strips.get(i);
-      if (RoadStrips.fixtureRow(type.record(new Name("strips"), i))) {
-        if (strip.width() != 1
-            || i == 0
-            || i == strips.size() - 1
-            || !betweenWalkAndEdge(strips.get(i - 1), strips.get(i + 1))) {
+      if (strip.fixtureRow()) {
+        if (!fitsRow(strips, i, kit, rows.isEmpty())) {
           return List.of();
         }
         rows.add(strip.name());
@@ -152,6 +151,17 @@ final class RoadFixtureAdvice {
     return !original.hasNext() && rows.size() == 2 ? rows : List.of();
   }
 
+  /// Keep a full footing between the walk and its edge, one on each side of the centerline.
+  private static boolean fitsRow(List<RoadDeck.Strip> strips, int i, Kit kit, boolean left) {
+    var strip = strips.get(i);
+    return strip.width() == 1
+        && i > 0
+        && i < strips.size() - 1
+        && (left ? strip.offset() < 0 : strip.offset() > 0)
+        && RoadSurface.supportsFixture(kit, strip.paint())
+        && betweenWalkAndEdge(strips.get(i - 1), strips.get(i + 1));
+  }
+
   private static boolean betweenWalkAndEdge(RoadDeck.Strip a, RoadDeck.Strip b) {
     return a.use() == Use.WALK && b.use() == Use.EDGE || b.use() == Use.WALK && a.use() == Use.EDGE;
   }
@@ -159,6 +169,7 @@ final class RoadFixtureAdvice {
   private static boolean sameStrip(RoadDeck.Strip first, RoadDeck.Strip second) {
     return first.name().equals(second.name())
         && first.use() == second.use()
+        && (first.use() != Use.DRIVE || first.offset() == second.offset())
         && first.width() == second.width()
         && first.requested().equals(second.requested())
         && first.paint().equals(second.paint());

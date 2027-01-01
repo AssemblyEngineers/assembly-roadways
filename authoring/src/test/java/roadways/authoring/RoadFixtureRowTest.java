@@ -22,6 +22,7 @@ import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.RecordValue;
+import org.assemblyengine.extension.api.kit.Kit;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
@@ -240,6 +241,53 @@ final class RoadFixtureRowTest {
   }
 
   @Test
+  void adviceRequiresAFullFootingOnEachSideWithoutMovingTheDrive() {
+    var deck = RoadDeck.lay(road(13, LINE), street(0), Long.MAX_VALUE, null);
+    var edged =
+        type(
+            strip("edge", 1, 1),
+            walk("walk_left"),
+            strip("curb_left", 1, 1),
+            remainder("lanes", 0),
+            strip("curb_right", 1, 1),
+            walk("walk_right"),
+            strip("outer", 1, 1));
+    var oneSide =
+        type(
+            strip("edge", 1, 1),
+            fixture("first", 1),
+            walk("walk_left"),
+            fixture("second", 1),
+            strip("curb_left", 1, 1),
+            remainder("lanes", 0),
+            strip("curb_right", 1, 1),
+            walk("walk_right"),
+            strip("outer", 1, 1));
+    var full = new BlockState("minecraft:stone", Map.of());
+    var partial = new BlockState("minecraft:stone_slab", Map.of("type", "bottom"));
+    var edgedDeck = RoadDeck.lay(road(15, LINE), edged, Long.MAX_VALUE, null);
+    assertTrue(RoadFixtureAdvice.match(edgedDeck, oneSide, kit(Map.of("grass", full))).isEmpty());
+    assertTrue(RoadFixtureAdvice.match(deck, street(1), kit(Map.of())).isEmpty());
+    assertTrue(RoadFixtureAdvice.match(deck, street(1), kit(Map.of("grass", partial))).isEmpty());
+    assertEquals(
+        List.of(new Name("fixtures_left"), new Name("fixtures_right")),
+        RoadFixtureAdvice.match(deck, street(1), kit(Map.of("grass", full))));
+  }
+
+  private static Kit kit(Map<String, BlockState> roles) {
+    return (Kit)
+        Proxy.newProxyInstance(
+            Kit.class.getClassLoader(),
+            new Class<?>[] {Kit.class},
+            (_, method, args) ->
+                switch (method.getName()) {
+                  case "hasRole" -> roles.containsKey(((Name) args[0]).text());
+                  case "role" -> roles.get(((Name) args[0]).text());
+                  default -> throw new AssertionError(method);
+                });
+  }
+
+  @Test
   void plainRoadsDoNotReadFixtureLinks() {
     var road = road(3, LINE);
     var deck = RoadDeck.lay(road, type(remainder("lanes", 0)));
@@ -265,7 +313,17 @@ final class RoadFixtureRowTest {
             new Class<?>[] {Problem.class},
             (_, method, args) ->
                 switch (method.getName()) {
-                  case "element" -> road;
+                  case "element" ->
+                      Proxy.newProxyInstance(
+                          Element.class.getClassLoader(),
+                          new Class<?>[] {Element.class},
+                          (_, read, _) -> {
+                            if (!read.getName().equals("kitOrDefault")) {
+                              throw new AssertionError(read);
+                            }
+                            return kit(
+                                Map.of("grass", new BlockState("minecraft:grass_block", Map.of())));
+                          });
                   case "incoming" -> {
                     var link = (DesignLink) args[0];
                     assertEquals(new Name("fixtures"), link.kind());

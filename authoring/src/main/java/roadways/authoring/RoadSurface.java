@@ -104,10 +104,7 @@ public final class RoadSurface {
 
   /// A fixture needs the full top at deck level, including where a line covers its paint.
   private void checkFooting(Name paint, Position at) {
-    var block = kit.role(paint);
-    if (!RoadMaterials.bearsLane(block)
-        || RoadMaterials.walkingHeight(block) != 16
-        || block.block().endsWith("_stairs") && !block.property("half", "bottom").equals("top")) {
+    if (!supportsFixture(kit, paint)) {
       throw new Refusal(
           new StopSubject(owner, KIT.name()),
           at,
@@ -117,6 +114,17 @@ public final class RoadSurface {
               + kit.name().text()
               + ".");
     }
+  }
+
+  /// A suggested fixture row must pass the same footing check as a row the builder wrote.
+  static boolean supportsFixture(Kit kit, Name paint) {
+    if (!kit.hasRole(paint)) {
+      return false;
+    }
+    var block = kit.role(paint);
+    return RoadMaterials.bearsLane(block)
+        && RoadMaterials.walkingHeight(block) == 16
+        && (!block.block().endsWith("_stairs") || block.property("half", "bottom").equals("top"));
   }
 
   /// A peer's marking geometry can be checked without reading its kit or any other file.
