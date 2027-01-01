@@ -487,12 +487,56 @@ final class JunctionOutlineFit {
     if (!new JunctionMarks(style, meeting, limit, recommending).paint(arms, surface)) {
       return null;
     }
+    gradeCrossings(surface);
     checkSurface(surface);
     if (layout != null) {
       layout.check(arms, surface);
     }
     limit.layers(surface.values());
     return surface;
+  }
+
+  /// A crossing that ends at a climb can swallow the low tread of the road. Work inward from the
+  /// first higher walk, with no more than half a block between consecutive cells.
+  private void gradeCrossings(Map<Position, Column> surface) {
+    for (var column : surface.values()) {
+      if (!column.opened()
+          || column.height().numerator() != 0
+          || column.strip().use() != RoadDeck.Use.WALK) {
+        continue;
+      }
+      limit.poll();
+      for (var side : JunctionOutline.sides(column.at())) {
+        if (surface.containsKey(side)) {
+          continue;
+        }
+        for (var outside : decks.getOrDefault(side, List.of())) {
+          if (column.road() != outside.road()) {
+            continue;
+          }
+          int treads = SurfaceHeight.crossingTreads(column, outside.at(), outside.strip());
+          var at = column.at();
+          var previous = side;
+          for (int height = treads; height > 0; height--) {
+            var cell = surface.get(at);
+            if (cell == null
+                || cell.height().numerator() != 0
+                || !SurfaceHeight.sameCrossing(column, cell)) {
+              throw fail(
+                  column.road(),
+                  column.at(),
+                  "needs "
+                      + treads
+                      + " open walk cells for half-block treads before the climb. Move the grade beyond the crossing");
+            }
+            surface.put(at, cell.marked(SurfaceHeight.halfSteps(height), cell.paint()));
+            var next = SurfaceHeight.inward(at, previous);
+            previous = at;
+            at = next;
+          }
+        }
+      }
+    }
   }
 
   /// A rounded strip can borrow a raise from a different road. Check the resulting surface and

@@ -38,6 +38,7 @@ final class JunctionPartCheck {
   private final Map<Name, Map<Position, Part>> models = new HashMap<>();
   private final Map<Position, JunctionDetail.Fitting> expected = new HashMap<>();
   private final List<Form> forms;
+  private final HashSet<Position> footings = new HashSet<>();
   private final long islandRadius;
   private int remaining;
 
@@ -146,6 +147,9 @@ final class JunctionPartCheck {
     var road = arm.road();
     int station = arm.station(request.back());
     var base = support(road, station, left, request.part());
+    if (base == null) {
+      return;
+    }
     int turn =
         turn(road.stations().get(arm.station(request.back() - 1)), road.stations().get(station));
     stamp(request.part(), base, turn, false);
@@ -185,7 +189,7 @@ final class JunctionPartCheck {
 
   /// Use the first occupied exterior offset. Among repeated walked offsets, choose the closest
   /// column to the selected station, with plan order breaking ties.
-  private Position support(RoadDeck road, int station, boolean left, Name name) {
+  private @Nullable Position support(RoadDeck road, int station, boolean left, Name name) {
     var section = marks.section(road, station);
     long boundary = left ? section.first() : section.last();
     var center = road.stations().get(station);
@@ -203,7 +207,20 @@ final class JunctionPartCheck {
       throw fail(center, "Part " + name.text() + " has no walk or edge at this arm station.");
     }
     var surface = Objects.requireNonNull(surfaces.get(best.at()));
+    if (JunctionFittings.blocksWalk(
+        surface.source,
+        marks.station(road, station).stream()
+            .map(column -> surfaces.get(column.at()))
+            .filter(Objects::nonNull)
+            .map(s -> s.source)
+            .filter(column -> column.road() == road && column.station() == station)
+            .toList())) {
+      return null;
+    }
     var base = new Position(best.at().x(), surface.top(), best.at().z());
+    if (JunctionFittings.fullFooting(surface.source)) {
+      footings.add(base);
+    }
     requireSupport(surface, base, name);
     return base;
   }
@@ -301,6 +318,10 @@ final class JunctionPartCheck {
 
   private Position plan(Position at) {
     return new Position(at.x(), outline.center().y(), at.z());
+  }
+
+  boolean footing(Position at) {
+    return footings.contains(at);
   }
 
   boolean matches(Position at, JunctionDetail.@Nullable Fitting saved) {

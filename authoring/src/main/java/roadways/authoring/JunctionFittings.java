@@ -36,6 +36,7 @@ final class JunctionFittings {
   private final Map<Position, Column> columns = new HashMap<>();
   private final Map<Name, Map<Position, Part>> models = new HashMap<>();
   private final List<Form> stamps = new ArrayList<>();
+  private final List<String> notices = new ArrayList<>();
 
   JunctionFittings(
       JunctionOutline outline, Kit kit, JunctionLimit limit, Map<Position, Part> parts) {
@@ -55,14 +56,14 @@ final class JunctionFittings {
   }
 
   static List<Request> requests(JunctionOutline outline, JunctionLimit limit) {
-    return requests(outline, limit, null);
+    return requests(outline, limit, null, new ArrayList<>());
   }
 
   /// A proposed radius must have room for the origin of every requested part. The kit can require
   /// further space, but the support and the origin follow from the members alone.
   static void checkTrial(JunctionOutline outline, JunctionLimit limit, Box site) {
     var origins = new HashSet<Position>();
-    for (var request : requests(outline, limit, site)) {
+    for (var request : requests(outline, limit, site, new ArrayList<>())) {
       limit.poll();
       var at = request.origin();
       if (at.y() > Solved.MAX_HEIGHT || !JunctionOutline.inside(site, at) || !origins.add(at)) {
@@ -92,7 +93,7 @@ final class JunctionFittings {
   }
 
   private static List<Request> requests(
-      JunctionOutline outline, JunctionLimit limit, @Nullable Box trial) {
+      JunctionOutline outline, JunctionLimit limit, @Nullable Box trial, List<String> notices) {
     var requests = new ArrayList<Request>();
     var ring = outline.style().ring();
     if (ring != null && ring.centerPart().isPresent()) {
@@ -109,10 +110,10 @@ final class JunctionFittings {
         limit.poll();
         limit.fittings(requests.size() + (fitting.side() == 2 ? 2 : 1));
         if (fitting.side() != 1) {
-          requests.add(request(outline, limit, arm, fitting, nearRight, supports, trial));
+          request(outline, limit, arm, fitting, nearRight, supports, trial, requests, notices);
         }
         if (fitting.side() != 0) {
-          requests.add(request(outline, limit, arm, fitting, !nearRight, supports, trial));
+          request(outline, limit, arm, fitting, !nearRight, supports, trial, requests, notices);
         }
       }
     }
@@ -140,20 +141,22 @@ final class JunctionFittings {
       limit.poll();
       columns.put(column.at(), column);
     }
-    for (var request : requests(outline, limit)) {
+    for (var request : requests(outline, limit, null, notices)) {
       place(request);
     }
-    return new RoadPlacement(outline.columns(), parts, fittings, peaks, stamps);
+    return new RoadPlacement(outline.columns(), parts, fittings, peaks, stamps, notices);
   }
 
-  private static Request request(
+  private static void request(
       JunctionOutline outline,
       JunctionLimit limit,
       Arm arm,
       JunctionStyle.Fitting fitting,
       boolean right,
       Map<Station, List<Column>> supports,
-      @Nullable Box trial) {
+      @Nullable Box trial,
+      List<Request> requests,
+      List<String> notices) {
     int station = arm.station(fitting.back());
     var road = arm.road();
     var at = road.stations().get(station);
@@ -173,12 +176,54 @@ final class JunctionFittings {
       throw failure;
     }
     var origin = new Position(base.at().x(), base.top() + 1, base.at().z());
-    return new Request(fitting.part(), origin, turn(before, at), false);
+    if (blocksWalk(base, columns)) {
+      notices.add(
+          " Part "
+              + fitting.part().text()
+              + " was left out at "
+              + RoadDeck.Refusal.coordinates(base.at())
+              + " to keep the walk on "
+              + road.name().text()
+              + " open. Give it a wider walk or a supporting edge.");
+      return;
+    }
+    requests.add(new Request(fitting.part(), origin, turn(before, at), false));
+  }
+
+  /// A post on a walk needs a second, face-adjacent cell of that walk at the same height.
+  static boolean blocksWalk(Column base, List<Column> station) {
+    if (base.strip().use() != Use.WALK || base.opened()) {
+      return false;
+    }
+    for (var neighbor : station) {
+      if (neighbor.strip().name().equals(base.strip().name())
+          && !neighbor.opened()
+          && neighbor.height().equals(base.height())
+          && neighbor.step().isEmpty()
+          && JunctionOutline.sides(base.at()).contains(neighbor.at())) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// A junction owns the entire footing. Only its post's own cell needs the full paint.
+  static boolean fullFooting(Column column) {
+    return column.strip().use() == Use.WALK
+        && !column.opened()
+        && column.height().denominator() != 1
+        && column.step().isEmpty();
   }
 
   private void place(Request request) {
     var origin = request.origin();
     int turn = request.turn();
+    var base = columns.get(new Position(origin.x(), outline.center().y(), origin.z()));
+    if (base != null && fullFooting(base)) {
+      var at = new Position(origin.x(), origin.y() - 1, origin.z());
+      var paint = base.strip().paint();
+      parts.put(at, Part.of(RoadForms.role(Use.WALK.ordinal()), paint.text(), kit.role(paint)));
+    }
     var model = models.computeIfAbsent(request.name(), this::model);
     limit.fittings(fittings.size() + model.size());
     if (!model.containsKey(ZERO)) {

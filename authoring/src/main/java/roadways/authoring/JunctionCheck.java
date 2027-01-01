@@ -211,8 +211,6 @@ final class JunctionCheck {
         return stop("The junction kit lacks mark role " + mark.paint().text() + ".");
       }
     }
-    var layers = layers(kit);
-    forms.add(new Form.Cells(layers));
     parts =
         new JunctionPartCheck(
             outline,
@@ -225,6 +223,7 @@ final class JunctionCheck {
             cells,
             forms);
     parts.check(roads);
+    forms.addFirst(new Form.Cells(layers(kit, parts)));
     limit.poll();
     var lowered = problem.lower(forms);
     if (lowered instanceof LoweringRefused refused) {
@@ -304,7 +303,7 @@ final class JunctionCheck {
     }
   }
 
-  private Map<Position, Part> layers(Kit kit) {
+  private Map<Position, Part> layers(Kit kit, JunctionPartCheck parts) {
     var result = new LinkedHashMap<Position, Part>();
     for (var surface : columns.values()) {
       var at = surface.source.at();
@@ -318,7 +317,7 @@ final class JunctionCheck {
         }
         var position = new Position(at.x(), y, at.z());
         var state =
-            y == at.y() + surface.rise
+            y == at.y() + surface.rise && !parts.footing(position)
                 ? SurfaceHeight.top(
                     kit,
                     paint,

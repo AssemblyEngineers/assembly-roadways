@@ -57,7 +57,7 @@ final class JunctionDesignCheckTest {
   private static final Position STOP = at(3, 0, -1);
   private final RoadDeck road =
       RoadDeck.lay(
-          RoadMembers.road(5, List.of(at(-5, 0, 0), at(5, 0, 0))),
+          RoadMembers.road(7, List.of(at(-5, 0, 0), at(5, 0, 0))),
           RoadMembers.type(border("edge", 1), RoadMembers.remainder("lane", 0), border("walk", 2)));
   private final Map<Position, Column> columns = new LinkedHashMap<>();
   private final Map<Position, LoweredCell> actual =
@@ -86,7 +86,7 @@ final class JunctionDesignCheckTest {
       }
     }
     for (int x = -3; x <= 3; x++) {
-      for (int z = -2; z <= 2; z++) {
+      for (int z = -3; z <= 3; z++) {
         deck(x, z);
       }
     }
@@ -101,7 +101,7 @@ final class JunctionDesignCheckTest {
   private static org.assemblyengine.extension.api.RecordValue border(String name, int use) {
     return RoadMembers.strip(
         Map.of(
-            "name", new Name(name), "use", use, "width", 1L, "paint", new Name("stone"), "up", 1L));
+            "name", new Name(name), "use", use, "width", 2L, "paint", new Name("stone"), "up", 1L));
   }
 
   private static Position at(int x, int y, int z) {
@@ -118,8 +118,8 @@ final class JunctionDesignCheckTest {
 
   private static Column surface(Column column) {
     var at = column.at();
-    if (Math.abs(at.z()) == 2) {
-      return at.x() == 0 && at.z() == 2 ? column.marked(1, Optional.empty()) : column;
+    if (Math.abs(at.z()) >= 2) {
+      return at.x() == 0 && at.z() >= 2 ? column.marked(1, Optional.empty()) : column;
     }
     if (at.x() == 0) {
       return column.marked(1, at.z() == 0 ? Optional.empty() : Optional.of(new Name("stripe")));
@@ -137,9 +137,9 @@ final class JunctionDesignCheckTest {
   private void deck(int x, int z) {
     var base = at(x, 0, z);
     records.add(new RoadMeeting.Column(base, MEETING));
-    int use = z == -2 ? 1 : z == 2 ? 2 : 0;
+    int use = z <= -2 ? 1 : z >= 2 ? 2 : 0;
     int top = use != 0 || Math.abs(x) <= 1 ? 1 : 0;
-    int high = Math.abs(x) == 3 && z * x < 0 ? 4 : top;
+    int high = Math.abs(x) == 3 && z * x < 0 && Math.abs(z) <= 2 ? 4 : top;
     pins.add(new Formation.Row(x, z, -1, high + 4, 0));
     for (int y = 0; y <= top; y++) {
       String paint = paint(x, y, z, use);
@@ -260,7 +260,8 @@ final class JunctionDesignCheckTest {
   @Test
   void rejectsAChangedKitOffsetOrADisconnectedModel() throws LoweringRefusal {
     model.remove(at(0, 2, 1));
-    model.put(at(0, 2, -1), new Name("face"));
+    model.put(at(0, 2, -1), new Name("pole"));
+    model.put(at(0, 2, -2), new Name("face"));
     stopped("outline");
     model.remove(at(0, 2, 0));
     stopped("disconnected");
@@ -549,19 +550,21 @@ final class JunctionDesignCheckTest {
     token(bytes, "street");
     bytes.put(new byte[64]);
     position(bytes, CENTER);
-    bytes.putInt(2).putInt(35);
+    bytes.putInt(2).putInt(records.size());
     for (var record : records) {
       var base = record.at();
       position(bytes, base);
       bytes.putInt(0);
-      token(bytes, base.z() == -2 ? "edge" : base.z() == 2 ? "walk" : "lane");
-      bytes.put((byte) (base.z() == -2 ? 1 : base.z() == 2 ? 2 : 0));
-      int headroom = Math.abs(base.z()) == 2 ? 0 : 1;
-      if (base.equals(at(0, 0, 2))) {
+      token(bytes, base.z() <= -2 ? "edge" : base.z() >= 2 ? "walk" : "lane");
+      bytes.put((byte) (base.z() <= -2 ? 1 : base.z() >= 2 ? 2 : 0));
+      int headroom = Math.abs(base.z()) >= 2 ? 0 : 1;
+      if (base.equals(at(0, 0, 3))) {
+        headroom = 2;
+      } else if (base.equals(at(0, 0, 2))) {
         headroom = openingHeadroom;
       }
       bytes.put((byte) headroom);
-      bytes.putInt(Math.abs(base.z()) == 2 || Math.abs(base.x()) <= 1 ? 1 : 0);
+      bytes.putInt(Math.abs(base.z()) >= 2 || Math.abs(base.x()) <= 1 ? 1 : 0);
       bytes.putInt(-1).put((byte) 0);
     }
     bytes.putInt(actual.size());

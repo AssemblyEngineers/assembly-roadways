@@ -19,7 +19,17 @@ record RoadPlacement(
     Map<Position, Part> parts,
     Map<Position, JunctionDetail.Fitting> fittings,
     Map<Position, Long> peaks,
-    List<Form> stamps) {
+    List<Form> stamps,
+    List<String> notices) {
+  RoadPlacement(
+      List<? extends StandingColumn> columns,
+      Map<Position, Part> parts,
+      Map<Position, JunctionDetail.Fitting> fittings,
+      Map<Position, Long> peaks,
+      List<Form> stamps) {
+    this(columns, parts, fittings, peaks, stamps, List.of());
+  }
+
   RoadPlacement(List<? extends StandingColumn> columns, Map<Position, Part> parts) {
     this(columns, parts, Map.of(), Map.of(), List.of());
   }

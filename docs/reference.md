@@ -354,7 +354,9 @@ the roads level through the meeting and leave enough room for every approach.
 
 For a marked meeting, use a type from [junctions.ae](../library/junctions.ae).
 `std_crossing` paints a three-station crosswalk on each arm and lowers the walks
-to the marked height. `std_signals` adds a stop line on the entering lanes and
+to the marked height. Where a climb starts immediately outside the crossing,
+the last walk cells rise in half-block treads. If the crossing is too short,
+move the climb farther from the junction. `std_signals` adds a stop line on the entering lanes and
 a signal at the first curb or edge on the arriving side. Both sit five stations
 back from the core edge. Set `drive_on = left` in `settings roadways` to move
 the stop lines and signals to the other side. The plain kit gives the signal a
@@ -362,7 +364,11 @@ directional face and a cap one block to its right. Each part must fit the
 outline and leave the travel surface clear through `clear_over_road`.
 
 A slant can leave one side of a station empty. A part uses the first available
-walk or edge beyond the lanes on its side at that station. If the side is
+walk or edge beyond the lanes on its side at that station. A post on a partial
+walk stands on the full block of the same paint at its foot. The rest of the
+walk keeps its height. If there is no walk cell beside the post, the junction
+leaves it out and says why. Give the walk more width or add an edge for the
+post. If the side is
 empty, or a mark finds no selected lanes anywhere in its band, change `back`
 to reach a different station.
 

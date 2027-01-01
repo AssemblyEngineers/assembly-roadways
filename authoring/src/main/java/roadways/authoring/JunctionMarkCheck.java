@@ -169,6 +169,7 @@ final class JunctionMarkCheck {
     }
 
     boundarySteps();
+    gradeCrossings();
     approachSteps();
     for (var surface : surfaces.values()) {
       limit.poll();
@@ -403,6 +404,47 @@ final class JunctionMarkCheck {
       var surface = Objects.requireNonNull(surfaces.get(source.at()));
       if (source.strip().use() == routes.get(road) && surface.rise == 0) {
         surface.step = true;
+      }
+    }
+  }
+
+  /// Reconstruct the treads from the written mark and the first unowned walk on the climb.
+  private void gradeCrossings() {
+    for (var road : routes.keySet()) {
+      for (var outside : road.columns()) {
+        limit.poll();
+        var at = outside.at();
+        var plan = new Position(at.x(), outline.center().y(), at.z());
+        if (surfaces.containsKey(plan)) {
+          continue;
+        }
+        for (var side : JunctionOutline.sides(plan)) {
+          var end = surfaces.get(side);
+          if (end == null
+              || !end.crossing
+              || end.height.numerator() != 0
+              || end.source.road() != road
+              || end.source.strip().use() != Use.WALK) {
+            continue;
+          }
+          int treads = SurfaceHeight.crossingTreads(end.source, at, outside.strip());
+          var current = side;
+          var previous = plan;
+          for (int height = treads; height > 0; height--) {
+            var surface = surfaces.get(current);
+            if (surface == null
+                || !surface.crossing
+                || surface.height.numerator() != 0
+                || !SurfaceHeight.sameCrossing(end.source, surface.source)) {
+              throw fail(side, "The crossing lacks room for half-block treads before the climb.");
+            }
+            surface.height = SurfaceHeight.halfSteps(height);
+            surface.rise = surface.height.ceil();
+            var next = SurfaceHeight.inward(current, previous);
+            previous = current;
+            current = next;
+          }
+        }
       }
     }
   }

@@ -328,9 +328,18 @@ class Marked(Junctions):
         self.road([[48, 65, 8], [48, 65, 88]], 21, "std_avenue", name="north")
         self.road([[8, 65, 48], [40, 65, 48]], 7, "std_ramp", name="ramp")
         self.design("std_signals", ("north", "ramp"), (40, 65, 48))
-        self.stale(["north", "ramp"])
-        self.assertIn("Part signal needs a supporting walk or edge.", self.solve_junction(stop=True))
-
+        self.stale(["north", "ramp", "meeting"])
+        answer = self.answer()
+        self.assertEqual(len({part.origin for part in answer.fittings.values()}), 3)
+        for at, material in (((39, 66, 37), "smooth_stone"), ((38, 66, 37), "smooth_stone_slab")):
+            self.assertEqual(answer.cells[at][2][0], "minecraft:" + material)
+        # The avenue's median separates the two carriageways.
+        self.build(self.plan())
+        self.stale(["north", "ramp", "meeting"])
+        self.settled(["north", "ramp", "meeting"])
+        self.setUp()
+        self.road([[8, 65, 48], [40, 65, 48]], 7, "std_ramp", name="ramp")
+        self.design("std_signals", ("north", "ramp"), (40, 65, 48))
         self.road([[48, 65, 8], [48, 65, 88]], 21, self.full_height_walk("std_avenue"), name="north")
         self.stale(["north", "ramp", "meeting"])
         answer = self.answer()
@@ -427,9 +436,14 @@ junction_type raised_crossing {
         self.road(west_line, 13, "std_street", name="west")
         self.road(north_line, 13, "std_street")
         self.design("std_crossing")
-        self.stale(["lane", "west"])
-        self.assertIn("walk step of more than one block", self.solve_junction(stop=True))
-
+        self.stale(["lane", "west", "meeting"])
+        answer = self.answer()
+        for z in (42, 43, 53, 54):
+            self.assertEqual(answer.cells[60, 66, z][2][0], "minecraft:smooth_stone_slab")
+            self.assertEqual(answer.cells[61, 66, z][2][0], "minecraft:smooth_stone")
+        self.land(["lane", "west"])
+        self.setUp()
+        self.design("std_crossing")
         self.road(west_line, 13, self.full_height_walk(), name="west")
         self.road(north_line, 13, "full")
         self.stale(["lane", "west", "meeting"])
@@ -437,7 +451,12 @@ junction_type raised_crossing {
         self.assertEqual(answer.radius, 10)
         west, _ = roads.handover(solved_payload(self.site, "west", "detail"))
         for z in range(42, 55):
-            self.assertEqual(answer.roles[61, 66, z], "step")
+            if z in (42, 43, 53, 54):
+                for x, y, block in ((59, 66, "smooth_stone_slab"), (60, 66, "smooth_stone"),
+                                    (61, 67, "smooth_stone_slab")):
+                    self.assertEqual(answer.cells[x, y, z][2][0], "minecraft:" + block)
+            else:
+                self.assertEqual(answer.roles[61, 66, z], "step")
             self.assertNotIn((62, 65, z), answer.columns)
             self.assertNotIn((62, 65, z), west)
             self.assertEqual(west[62, 66, z][0], 0)

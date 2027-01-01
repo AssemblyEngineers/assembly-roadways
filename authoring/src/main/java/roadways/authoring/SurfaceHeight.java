@@ -18,6 +18,34 @@ final class SurfaceHeight {
 
   private SurfaceHeight() {}
 
+  /// A flush opening meeting a walk one deck level higher needs a succession of half treads.
+  static int crossingTreads(JunctionOutline.Column inside, Position at, RoadDeck.Strip outside) {
+    if (outside.use() != RoadDeck.Use.WALK
+        || !outside.name().equals(inside.strip().name())
+        || at.y() - inside.at().y() != 1) {
+      return 0;
+    }
+    if (outside.actual().equals(new Rational(1, 2))) {
+      return 2;
+    }
+    return outside.actual().equals(new Rational(1, 1)) ? 3 : 0;
+  }
+
+  static Rational halfSteps(int count) {
+    return count == 2 ? new Rational(1, 1) : new Rational(count, 2);
+  }
+
+  static Position inward(Position at, Position side) {
+    return new Position(at.x() + (at.x() - side.x()), at.y(), at.z() + (at.z() - side.z()));
+  }
+
+  static boolean sameCrossing(JunctionOutline.Column outside, JunctionOutline.Column inside) {
+    return inside.opened()
+        && inside.road() == outside.road()
+        && inside.strip().name().equals(outside.strip().name())
+        && inside.offset() == outside.offset();
+  }
+
   /// A fixture row must keep its full bearing surface at deck level on a grade.
   static boolean needsApproachStep(RoadDeck.Strip low, long rise) {
     return rise == 1 && !low.fixtureRow();
