@@ -1,10 +1,10 @@
 # Offline edits to the shared city
 
-Use the pinned runtime and staged Maven repository described in the
-[reference](../docs/reference.md#test-a-staged-commit). From the repository root run
+Use the pinned runtime and packages described in the
+[reference](../docs/reference.md#provision-the-engine-runtime). From the repository root run
 
 ```sh
-./gradlew --max-workers=4 -PurbanInfrastructureRepository="$urbanRepository" fixtureSite
+./gradlew --max-workers=4 fixtureSite
 python3 -E -B tests/city_edits.py "$AE_RUNTIME" build/fixture
 ```
 

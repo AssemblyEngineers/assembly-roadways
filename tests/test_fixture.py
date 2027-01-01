@@ -15,10 +15,12 @@ from runtime import (MODULES, PACK, PIN, infrastructure_version, sha, validate_c
 
 
 RELEASE = {**PIN, "urbanInfrastructure": "0.1.0"}
+RELEASE_020 = {**PIN, "urbanInfrastructure": "0.2.0"}
 STAGED = {**PIN, "urbanInfrastructure": "a33ab70f40b4c2c8a5487b1ba52af910494ab22f"}
 PREVIOUS = {**PIN, "urbanInfrastructure": "77213ddba158668f3658fadb4893cc91a4b01f43"}
 CURRENT = {**PIN, "urbanInfrastructure": "be5c63bad7e73dcf5521964288f9406cd7e67a46"}
 REVIEWED = {
+    "0.2.0": ("0.2.0", "0.5.28", "0.2.19", "2.2.1"),
     RELEASE["urbanInfrastructure"]: ("0.1.0", "0.5.27", "0.2.12", "2.2.1"),
     STAGED["urbanInfrastructure"]: ("0.0.0-a33ab70f", "0.5.27", "0.2.12", "2.2.1"),
     CURRENT["urbanInfrastructure"]: ("0.0.0-be5c63ba", "0.5.28", "0.2.19", "2.2.1"),
@@ -77,7 +79,7 @@ class Pins(unittest.TestCase):
                 validate_components(earth, urban, library, PREVIOUS)
 
             # A staged artifact uses eight characters, but its API entry requires the full commit.
-            for pin in (RELEASE, STAGED, PREVIOUS, CURRENT):
+            for pin in (RELEASE, STAGED, PREVIOUS, CURRENT, RELEASE_020):
                 component(urban, "urban_infrastructure", *REVIEWED[pin["urbanInfrastructure"]])
                 validate_components(earth, urban, library, pin)
             for other in ("0.1.1", "a33ab70f" + "0" * 32, "77213ddb" + "0" * 32, "be5c63ba" + "0" * 32):
@@ -136,7 +138,7 @@ class Pins(unittest.TestCase):
 
     def test_commit_and_release_pins_select_distinct_version_rules(self):
         self.assertIn(PIN["urbanInfrastructure"], REVIEWED)
-        for pin in (RELEASE, STAGED, PREVIOUS, CURRENT):
+        for pin in (RELEASE, STAGED, PREVIOUS, CURRENT, RELEASE_020):
             self.assertEqual(infrastructure_version(pin), REVIEWED[pin["urbanInfrastructure"]][0])
 
     def test_installer_and_upstream_must_match_their_exact_revisions(self):
@@ -170,6 +172,23 @@ class Pins(unittest.TestCase):
 
             tagged = release
             with patch("runtime.subprocess.check_output", side_effect=resolve):
+                tag = "refs/tags/v0.2.0^{commit}"
+                tagged = heads[infrastructure] = "2f9892563c6e4d1a6a29624b3710e78030bf858c"
+                source_020 = {
+                    "revision": "9fc6bcc4c27d2eb00dce095c9c89d367d05639c3",
+                    "studioInstaller": "5619299d5ec494436e0d146edff7afffd0b0ac14",
+                    "vanillaSha256": "a80982ac526205818f5a1d929ac1dec3c9989b12572639e6d25ddf4791e7068a",
+                    "path": ".config/assembly-studio/runtimes/9fc6bcc4c27d2eb00dce095c9c89d367d05639c3",
+                    "earthworks": "0.1.8",
+                }
+                upstream.write_text(json.dumps(source_020))
+                validate_sources(engine, studio, infrastructure, RELEASE_020)
+                upstream.write_text(json.dumps({**source_020, "studioInstaller": "0" * 40}))
+                with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on studioInstaller"):
+                    validate_sources(engine, studio, infrastructure, RELEASE_020)
+                tag = "refs/tags/v0.1.0^{commit}"
+                tagged = heads[infrastructure] = release
+                upstream.write_text(json.dumps(source))
                 validate_sources(engine, studio, infrastructure, RELEASE)
                 tagged = "a" * 40
                 with self.assertRaisesRegex(ValueError, "tag v0.1.0"):

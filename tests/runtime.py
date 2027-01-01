@@ -15,8 +15,7 @@ PACK = Path("packs/vanilla-1.20.1/vanilla-1.20.1.jar")
 MODULES = {"cli", "engine", "extension-api", "authoring", "authoring-api", "world",
            "sync-protocol", "canonical-json", "lsp", "workspace", "serve"}
 
-# The release and the earlier staged commit were built with the earlier runtime.
-# Allow only this exact transition, including the pack and installer on each side.
+# Check the runtime each release was built with, separately from Roadways' runtime.
 UPSTREAM_RUNTIME = {
     "revision": "3065746e057dc471004a91a263f7be1edbefc003",
     "studioInstaller": "432f16c983e017802e5fe69db145dae57859df51",
@@ -27,10 +26,16 @@ ROADWAYS_RUNTIME = {
     "studioInstaller": "955228ff4b4622bcd0fbe687acabc3b75975df1e",
     "vanillaSha256": "a80982ac526205818f5a1d929ac1dec3c9989b12572639e6d25ddf4791e7068a",
 }
+INFRASTRUCTURE_020_RUNTIME = {
+    "revision": "9fc6bcc4c27d2eb00dce095c9c89d367d05639c3",
+    "studioInstaller": "5619299d5ec494436e0d146edff7afffd0b0ac14",
+    "vanillaSha256": "a80982ac526205818f5a1d929ac1dec3c9989b12572639e6d25ddf4791e7068a",
+}
 
 # The published version selects the reviewed source, even if a local tag moves.
 INFRASTRUCTURE_RELEASES = {
     "0.1.0": ("8ea78d4c19ad27d9d5f9a76cbfcbca053c876b83", "0.1.8"),
+    "0.2.0": ("2f9892563c6e4d1a6a29624b3710e78030bf858c", "0.1.8"),
 }
 
 # The earlier staged build used Earthworks 0.1.6. Only this commit permits that pairing.
@@ -44,6 +49,7 @@ ROADWAYS_INFRASTRUCTURE = (PREVIOUS_INFRASTRUCTURE, CURRENT_INFRASTRUCTURE)
 COMPONENT_APIS = {
     ("earthworks", "0.1.8"): ("0.5.26", "0.2.12", "2.0.0"),
     ("urban_infrastructure", "0.1.0"): ("0.5.27", "0.2.12", "2.2.1"),
+    ("urban_infrastructure", "0.2.0"): ("0.5.28", "0.2.19", "2.2.1"),
     ("urban_infrastructure", STAGED_INFRASTRUCTURE): ("0.5.27", "0.2.12", "2.2.1"),
     ("urban_infrastructure", PREVIOUS_INFRASTRUCTURE): ("0.5.28", "0.2.19", "2.2.1"),
     ("urban_infrastructure", CURRENT_INFRASTRUCTURE): ("0.5.28", "0.2.19", "2.2.1"),
@@ -150,7 +156,12 @@ def validate_sources(engine, studio, infrastructure, pin=PIN):
         raise ValueError("Studio installer points at a different Engine")
     upstream = json.loads((infrastructure / "gradle/engine-runtime.json").read_bytes())
     validate_roadways_runtime(pin)
-    runtime = ROADWAYS_RUNTIME if source in ROADWAYS_INFRASTRUCTURE else UPSTREAM_RUNTIME
+    if version == "0.2.0":
+        runtime = INFRASTRUCTURE_020_RUNTIME
+    elif source in ROADWAYS_INFRASTRUCTURE:
+        runtime = ROADWAYS_RUNTIME
+    else:
+        runtime = UPSTREAM_RUNTIME
     expected = {**runtime, "earthworks": upstream_earthworks,
                 "path": str(Path(pin["path"]).with_name(runtime["revision"]))}
     if not isinstance(upstream, dict) or upstream.keys() != expected.keys():
