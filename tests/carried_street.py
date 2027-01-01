@@ -386,7 +386,7 @@ class CarriedStreet(Junctions):
         self.stale_plan("main", "cross", dependencies=("span", "meeting"))
         plan = self.solve_plan(self.names, empty=[*empty, "lights"])
         # The final index covers the original non-air states written back by the plan.
-        self.replay(plan, 4687 + fill, 599, original)
+        self.replay(plan, 4687 + fill, 643, original)
         self.settle(self.names)
         grade = self.site / "roads" / "grade.ae"
         grade.write_text(grade.read_text().replace(" fits = [main]", ""))

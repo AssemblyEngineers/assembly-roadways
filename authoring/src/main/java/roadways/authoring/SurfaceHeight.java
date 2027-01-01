@@ -18,6 +18,11 @@ final class SurfaceHeight {
 
   private SurfaceHeight() {}
 
+  /// A fixture row must keep its full bearing surface at deck level on a grade.
+  static boolean needsApproachStep(RoadDeck.Strip low, long rise) {
+    return rise == 1 && !low.fixtureRow();
+  }
+
   static Rational requested(RecordValue row, long fallback) {
     return row.has(UP) ? row.number(UP) : new Rational(fallback, 1);
   }
