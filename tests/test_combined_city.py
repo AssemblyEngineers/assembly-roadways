@@ -65,11 +65,16 @@ class CombinedCityTest(unittest.TestCase):
             return {"kind": "write", "owner": {"element": owner}, "to": {"block": "minecraft:" + block}}
 
         cells = {(x, 71, 100): write("streetlights", "lantern") for x in (76, 84, 92, 116, 124, 132)}
-        for x in (173, 186):
-            for z in (338, 342):
+        for x in (159, 200):
+            for z in range(338, 343):
+                cells[x, 60, z] = write("skywalk_span", "stone_bricks")
+        for x in (172, 173, 186, 187):
+            for z in (338, 339, 341, 342):
                 cells[x, 60, z] = write("skywalk_span", "stone_bricks")
         combined.verify_owners(cells)
-        del cells[173, 60, 338], cells[173, 60, 342]
+        for x in (172, 173):
+            for z in (338, 339, 341, 342):
+                del cells[x, 60, z]
         with self.assertRaisesRegex(AssertionError, "Wrong skywalk supports"):
             combined.verify_owners(cells)
 

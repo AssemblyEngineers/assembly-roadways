@@ -139,10 +139,10 @@ def verify_owners(cells):
     legs = {at for at, cell in cells.items()
             if cell["kind"] == "write" and cell["owner"]["element"] == "skywalk_span"
             and cell["to"]["block"] == "minecraft:stone_bricks" and at[1] == 60}
-    # std_bents uses even spacing every 12 stations. The span starts at x=151+8
-    # and ends at 200, so 41 intervals give three bays. Only the two interior
-    # stations (14 and 27) carry legs. The five-wide deck is centered at z=340.
-    expected = {(159 + station, 60, z) for station in (14, 27) for z in (338, 342)}
+    # The five-wide end walls enclose two bents. Each bent has a two-by-two
+    # leg at each edge, with the interior at z=340 open below the deck.
+    expected = {(x, 60, z) for x in (159, 200) for z in range(338, 343)}
+    expected.update((x, 60, z) for x in (172, 173, 186, 187) for z in (338, 339, 341, 342))
     if legs != expected:
         raise AssertionError(f"Wrong skywalk supports: expected {expected}, found {legs}")
     print("Verified market fixtures and skywalk support owners", flush=True)
