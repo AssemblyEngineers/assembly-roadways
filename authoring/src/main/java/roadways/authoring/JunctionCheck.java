@@ -262,16 +262,14 @@ final class JunctionCheck {
   /// the lowered tops in both directions, including the drive and the opened edge.
   private @Nullable Stop checkCrossingFaces() {
     for (var surface : columns.values()) {
-      if (!surface.crossing || surface.source.strip().use() != RoadDeck.Use.WALK) {
+      if (!surface.crossing) {
         continue;
       }
       limit.poll();
       var at = surface.source.at();
       for (var side : JunctionOutline.sides(at)) {
         var neighbor = columns.get(side);
-        if (neighbor == null
-            || !neighbor.crossing
-            || neighbor.source.road() != surface.source.road()) {
+        if (neighbor == null || !neighbor.crossing) {
           continue;
         }
         var first = cells.get(new Position(at.x(), surface.top(), at.z()));
@@ -291,7 +289,7 @@ final class JunctionCheck {
                   + RoadDeck.Refusal.coordinates(at)
                   + " and "
                   + RoadDeck.Refusal.coordinates(side)
-                  + ". Move the grade beyond the crossing or change the walk height.");
+                  + ". Move the grade beyond the crossing or choose paints and heights that meet within half a block.");
         }
       }
     }

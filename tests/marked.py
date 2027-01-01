@@ -438,6 +438,13 @@ junction_type raised_crossing {
         self.design("std_crossing")
         self.stale(["lane", "west", "meeting"])
         answer = self.answer()
+        self.assertEqual(answer.radius, 10)
+        west, _ = roads.handover(solved_payload(self.site, "west", "detail"))
+        for z in range(42, 55):
+            self.assertNotIn((62, 65, z), answer.columns)
+            self.assertNotIn((62, 65, z), west)
+            self.assertEqual(west[62, 66, z][0], 0)
+        self.assertEqual(answer.roles[61, 65, 45], "line")
         for z in (42, 43, 53, 54):
             self.assertEqual(answer.cells[60, 66, z][2][0], "minecraft:smooth_stone_slab")
             self.assertEqual(answer.cells[61, 66, z][2][0], "minecraft:smooth_stone")
@@ -495,6 +502,12 @@ junction_type raised_crossing {
                 reason = self.solve_junction(stop=True)
                 self.assertIn("opened " + role, reason)
                 self.assertIn("bearing surface", reason)
+
+        # The crossing can be uneven within the drive, even with no walk on either side.
+        self.road([[16, 65, 48], [80, 65, 48]], 7, "std_lane")
+        kit.write_text(KIT.read_text().replace("minecraft:gray_concrete", "minecraft:stone_brick_wall")
+                       .replace("minecraft:white_concrete", "minecraft:smooth_stone_slab[type=bottom]"))
+        self.assertIn("crosswalk has a step above half a block", self.solve_junction(stop=True))
 
         # The edges of a lane without walks remain decorative even at the crossing.
         self.road([[16, 65, 48], [80, 65, 48]], 7, "std_lane")
