@@ -46,16 +46,30 @@ class CombinedCityTest(unittest.TestCase):
             walks = (site / "walks.ae").read_text()
             self.assertIn("bridge skywalk_span {\n  carries = hall_walk\n", walks)
 
+    def test_walk_terrain_leaves_the_western_turns_on_level_ground(self):
+        # The two diagonal runs of the standard diamond approach the avenue
+        # from x=220 at z=138 and z=182, gaining 44 blocks over 126 rows.
+        for offset in range(127):
+            x = 220 + round(44 * offset / 126)
+            for z in (138 - offset, 182 + offset):
+                for column in range(x - 4, x + 5):
+                    self.assertEqual(combined.profile(column, z), (64, None), (column, z))
+        self.assertEqual(combined.profile(152, 269), (58, 63))
+        self.assertEqual(combined.profile(235, 250), (58, 63))
+        self.assertEqual(combined.profile(159, 338), (54, None))
+        self.assertEqual(combined.profile(200, 342), (54, None))
+        self.assertEqual(combined.profile(158, 340), (65, None))
+
     def test_missing_complete_skywalk_bent_fails(self):
         def write(owner, block):
             return {"kind": "write", "owner": {"element": owner}, "to": {"block": "minecraft:" + block}}
 
         cells = {(x, 71, 100): write("streetlights", "lantern") for x in (76, 84, 92, 116, 124, 132)}
-        for x in (237, 250):
-            for z in (56, 60):
+        for x in (173, 186):
+            for z in (338, 342):
                 cells[x, 60, z] = write("skywalk_span", "stone_bricks")
         combined.verify_owners(cells)
-        del cells[237, 60, 56], cells[237, 60, 60]
+        del cells[173, 60, 338], cells[173, 60, 342]
         with self.assertRaisesRegex(AssertionError, "Wrong skywalk supports"):
             combined.verify_owners(cells)
 

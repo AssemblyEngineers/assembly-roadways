@@ -27,9 +27,9 @@ def prepare(site):
         shutil.copyfile(example / "type.ae", site / (name + "_type.ae"))
         kit = Path("data/kits") / (name + ".aekit")
         shutil.copyfile(example / kit, site / kit)
-    (site / "walks.ae").write_text("""road towpath_street { line = [[216, 65, 242], [216, 65, 306]] width = 13 type = std_street }
+    (site / "walks.ae").write_text("""road towpath_street { line = [[144, 65, 242], [144, 65, 306]] width = 13 type = std_street }
 road canal_walk {
-  line = [[223, 65, 272], [264, 65, 272]]
+  line = [[151, 65, 272], [192, 65, 272]]
   width = 5
   type = towpath
   kit = "kits/towpath.aekit"
@@ -43,9 +43,9 @@ road garden_walk {
   kit = "kits/parade.aekit"
 }
 
-road skywalk_street { line = [[208, 65, 28], [208, 65, 92]] width = 13 type = std_street }
+road skywalk_street { line = [[144, 65, 310], [144, 65, 374]] width = 13 type = std_street }
 road hall_walk {
-  line = [[215, 66, 58], [264, 66, 58]]
+  line = [[151, 66, 340], [200, 66, 340]]
   width = 5
   type = skywalk
   kit = "kits/skywalk.aekit"
@@ -72,11 +72,12 @@ def registry():
 
 
 def profile(x, z):
-    if 224 <= x <= 307 and 250 <= z <= 269:
+    # Keep both terrain changes southwest of the diamond's rising turn.
+    if 152 <= x <= 235 and 250 <= z <= 269:
         return 58, 63
-    if 223 <= x <= 264 and 48 <= z <= 68:
+    if 159 <= x <= 200 and 330 <= z <= 350:
         return 54, None
-    if 215 <= x <= 222 and 56 <= z <= 60:
+    if 151 <= x <= 158 and 338 <= z <= 342:
         return 65, None
     return terrain.profile("city", x, z)
 
@@ -85,14 +86,14 @@ def add_halls(snapshot):
     """Give both halls a floor, roof and a clear five-block opening at each end."""
     chunks = {tuple(chunk["chunk"]): chunk for chunk in snapshot["chunks"]}
     edits = {}
-    for start in (215, 265):
+    for start in (151, 201):
         for x in range(start, start + 8):
-            for z in range(52, 65):
+            for z in range(334, 347):
                 for y in range(65, 77):
-                    if y == 65 and start == 215 and 56 <= z <= 60:
+                    if y == 65 and start == 151 and 338 <= z <= 342:
                         continue
-                    if 65 < y < 76 and 52 < z < 64:
-                        if x not in (start, start + 7) or (56 <= z <= 60 and y <= 71):
+                    if 65 < y < 76 and 334 < z < 346:
+                        if x not in (start, start + 7) or (338 <= z <= 342 and y <= 71):
                             continue
                     edits.setdefault((x // 16, z // 16), []).append((x, y, z))
     for key, cells in edits.items():
@@ -111,7 +112,7 @@ def capture():
     snapshot = terrain.capture("city")
     for index, chunk in enumerate(snapshot["chunks"]):
         cx, cz = chunk["chunk"]
-        if 13 <= cx <= 19 and (3 <= cz <= 4 or 15 <= cz <= 16):
+        if 9 <= cx <= 14 and (15 <= cz <= 16 or 20 <= cz <= 21):
             snapshot["chunks"][index] = terrain.chunk(cx, cz, profile)
     add_halls(snapshot)
     return snapshot
@@ -126,10 +127,10 @@ def verify_owners(cells):
     legs = {at for at, cell in cells.items()
             if cell["kind"] == "write" and cell["owner"]["element"] == "skywalk_span"
             and cell["to"]["block"] == "minecraft:stone_bricks" and at[1] == 60}
-    # std_bents uses even spacing every 12 stations. The span starts at x=215+8
-    # and ends at 264, so 41 intervals give three bays. Only the two interior
-    # stations (14 and 27) carry legs. The five-wide deck is centered at z=58.
-    expected = {(223 + station, 60, z) for station in (14, 27) for z in (56, 60)}
+    # std_bents uses even spacing every 12 stations. The span starts at x=151+8
+    # and ends at 200, so 41 intervals give three bays. Only the two interior
+    # stations (14 and 27) carry legs. The five-wide deck is centered at z=340.
+    expected = {(159 + station, 60, z) for station in (14, 27) for z in (338, 342)}
     if legs != expected:
         raise AssertionError(f"Wrong skywalk supports: expected {expected}, found {legs}")
     print("Verified market fixtures and skywalk support owners", flush=True)
@@ -142,13 +143,14 @@ def verify_walks(snapshot):
         if snapshot.at(at)["block"] != "minecraft:" + block:
             raise AssertionError(f"Expected {block} at {at}, found {snapshot.at(at)}")
 
-    for x in range(223, 265):
+    for x in range(151, 193):
         expect(x, 65, 270, "stone_bricks")
-        if x >= 224:
+        if x >= 152:
             expect(x, 63, 269, "water")
         for z in range(271, 275):
             expect(x, 66, z, "oak_planks")
             expect(x, 67, z, "air")
+    for x in range(223, 265):
         for z in range(333, 348):
             if 339 <= z <= 341:
                 for y in (65, 66):
@@ -158,17 +160,17 @@ def verify_walks(snapshot):
             else:
                 expect(x, 66, z, "bricks")
                 expect(x, 67, z, "air")
-    for x in range(215, 265):
-        for z in range(57, 60):
+    for x in range(151, 201):
+        for z in range(339, 342):
             expect(x, 66, z, "glass")
             for y in range(67, 71):
                 expect(x, y, z, "air")
-        if x >= 223:
-            for z in (56, 60):
+        if x >= 159:
+            for z in (338, 342):
                 expect(x, 67, z, "light_blue_stained_glass")
-    for x in (214, 265):
-        for z in range(57, 60):
-            if x == 265:
+    for x in (150, 201):
+        for z in range(339, 342):
+            if x == 201:
                 expect(x, 65, z, "stone_bricks")
             else:
                 expect(x, 66, z, "smooth_stone")
