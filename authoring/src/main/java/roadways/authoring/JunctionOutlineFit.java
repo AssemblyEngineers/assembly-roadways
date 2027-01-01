@@ -581,10 +581,13 @@ final class JunctionOutlineFit {
         throw fail(
             column.road(), column.at(), "makes a step of more than one block at the approach");
       }
-      if (delta == -1 && outside.original().orElseThrow().step().isEmpty()) {
+      // Fixture rows keep the full deck block on the low side of a grade.
+      if (delta == -1
+          && !outside.strip().fixtureRow()
+          && outside.original().orElseThrow().step().isEmpty()) {
         throw fail(column.road(), outside.at(), "needs a low step outside the junction");
       }
-      if (delta == 1) {
+      if (delta == 1 && !column.strip().fixtureRow()) {
         var at = column.at();
         surface.put(at, column.withStep(new Position(at.x(), at.y() + column.rise() + 1, at.z())));
       }

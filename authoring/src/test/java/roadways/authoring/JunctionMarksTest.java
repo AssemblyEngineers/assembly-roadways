@@ -72,6 +72,49 @@ final class JunctionMarksTest {
   }
 
   @Test
+  void aGradeImmediatelyOutsideTheJunctionStepsTheLaneButKeepsTheFixtureRowFull() {
+    var fixture =
+        strip(
+            Map.of(
+                "name",
+                new Name("posts"),
+                "use",
+                1,
+                "fixtures",
+                1,
+                "width",
+                1L,
+                "paint",
+                new Name("grass")));
+    var type =
+        type(
+            Map.of(
+                "strips", List.of(remainder("lane", 0), fixture), "max_grade", new Rational(1, 1)));
+    for (int grade : List.of(-1, 1)) {
+      var line =
+          List.of(new Position(-5, 64, 7), new Position(8, 64, 7), new Position(9, 64 + grade, 7));
+      var road =
+          RoadDeck.lay(RoadMembers.element("street", Map.of("line", line, "width", 3L)), type);
+      var answer = outline(JunctionStyle.EMPTY, 0, road);
+      var inside =
+          answer.columns().stream()
+              .filter(c -> c.at().x() == 8 && c.strip().fixtureRow())
+              .findFirst()
+              .orElseThrow();
+      var outside =
+          road.columns().stream()
+              .filter(c -> c.at().x() == 9 && c.strip().fixtureRow())
+              .findFirst()
+              .orElseThrow();
+      assertFalse(answer.owns(outside.at()));
+      assertEquals(64, inside.top());
+      assertEquals(64 + grade, outside.top());
+      assertEquals(grade == 1, column(answer, 8, 7).step().isPresent());
+      new JunctionMarkCheck(answer, new JunctionLimit(MEETING, CENTER, () -> false)).check();
+    }
+  }
+
+  @Test
   void aFlatCrossingAddsAStepOnlyAtTheFullHeightWalk() {
     for (var height : List.of(new Rational(1, 2), new Rational(1, 1))) {
       var road = street("street", new Position(0, 64, 7), new Position(15, 64, 7), height);

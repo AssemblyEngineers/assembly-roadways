@@ -454,10 +454,10 @@ final class JunctionMarkCheck {
       throw fail(
           inside.source.at(), "The junction approach changes height by more than one block.");
     }
-    if (outer < inner && outside.step().isEmpty()) {
+    if (outer < inner && !outside.strip().fixtureRow() && outside.step().isEmpty()) {
       throw fail(outside.at(), "The road lacks a low step at the junction approach.");
     }
-    if (outer > inner) {
+    if (outer > inner && !inside.source.strip().fixtureRow()) {
       inside.step = true;
     }
   }
