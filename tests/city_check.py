@@ -54,6 +54,7 @@ class Layout:
     registry: Callable = terrain.registry
     check_plan: Callable | None = None
     check: Callable | None = None
+    solve_timeout: int = 600
 
     @property
     def additions(self):
@@ -147,7 +148,7 @@ def solve(ae, site, inputs, fresh, diamond=False, adding=False, junctions=False,
     route = diamond and (Path(site) / "east.ae").is_file()
     if route and fresh:
         propose_route(ae, site, inputs)
-    offers = solve_stale(ae, site, inputs)
+    offers = solve_stale(ae, site, inputs, timeout=layout.solve_timeout)
     order = list(offers)
     print("Solved", order, flush=True)
     # Independent additions can interleave with the standard city's phases.
@@ -187,7 +188,7 @@ def solve(ae, site, inputs, fresh, diamond=False, adding=False, junctions=False,
         accept_review(site, offers)
     if route:
         verify_route(site)
-        remaining = solve_stale(ae, site, inputs)
+        remaining = solve_stale(ae, site, inputs, timeout=layout.solve_timeout)
         if remaining:
             raise AssertionError(f"Still stale: {list(remaining)}")
 

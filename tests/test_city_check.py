@@ -159,13 +159,13 @@ class CityCheckTest(unittest.TestCase):
                 stale.return_value = dict.fromkeys(invalid)
                 with self.assertRaisesRegex(AssertionError, "Wrong solve order"):
                     city.solve("ae", "site", (), fresh=True)
-                stale.assert_called_once_with("ae", "site", ())
+                stale.assert_called_once_with("ae", "site", (), timeout=600)
                 stale.reset_mock()
             accept.assert_not_called()
 
             stale.return_value = dict.fromkeys(order)
             city.solve("ae", "site", (), fresh=True)
-            stale.assert_called_once_with("ae", "site", ())
+            stale.assert_called_once_with("ae", "site", (), timeout=600)
             accept.assert_called_once_with("site", stale.return_value)
 
     def test_replay_must_settle_after_one_stale_pass(self):

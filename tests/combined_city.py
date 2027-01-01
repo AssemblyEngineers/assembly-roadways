@@ -201,7 +201,9 @@ def check(site, snapshot):
     verify_ramps(site)
 
 
+# The second solve rechecks the guarded ramp proposals against the entire city.
 LAYOUT = city.Layout(grid_origin=GRID_ORIGIN, roads=frozenset(WALK_ROADS | STREETS),
+                     solve_timeout=3600,
                      carriers=(("skywalk_span", "hall_walk"),), prepare=prepare, registry=registry,
                      check_plan=verify_owners, check=check)
 
