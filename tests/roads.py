@@ -1752,7 +1752,7 @@ road_type overlay {
                          [("AE8026", "west", "solver_failed")], event)
         result = event["result"]
         self.assertEqual(result["outcome"], "failed")
-        self.assertEqual(result["report"], {"stops": [], "summary": "flags cannot be lowered: unknown_slot."})
+        self.assertEqual(result["report"], {"stops": [], "summary": "roads.flags cannot be lowered: unknown_slot."})
         self.assertIsNone(result["edit"])
         self.assertEqual(result["files"], [])
         self.assertFalse(any(e.get("review") for e in events))
@@ -2993,6 +2993,7 @@ road_type overlay {
             self.assertEqual({z for a, _, z in rails if a == x}, {14, edge})
         self.assertTrue({(40, 81, 27), (40, 81, 29), (48, 81, 29), (48, 81, 37)} <= rails)
 
+    @separate_processes
     def test_two_close_ramps_on_a_viaduct(self):
         lines = {
             "freeway": [[12, 80, 40], [84, 80, 40]],
@@ -3536,7 +3537,8 @@ road_type overlay {
                     event = run(self.ae, self.site, "solve", "lane", "--component", "roadways",
                                 "--solver", "road", *self.inputs, expect=1)[-1]
                     self.assertEqual(event["result"]["outcome"], "failed")
-                    self.assertIn("uses does not list urban_infrastructure", event["result"]["report"]["summary"])
+                    self.assertIn("The uses list in world.ae omits urban_infrastructure",
+                                  event["result"]["report"]["summary"])
                     self.assertEqual((self.site / "roads" / "lane.ae").read_bytes(), before)
                     self.assertFalse((self.site / "roads" / "data/solved/lane.detail").exists())
                     site.write_text(full)
@@ -3976,7 +3978,7 @@ section deck_5 {
         event = run(self.ae, self.site, "solve", "lane", "--component", "roadways",
                     "--solver", "road", *self.inputs, expect=1)[-1]
         self.assertIn("AE8026", [finding["code"] for finding in event["findings"]])
-        self.assertIn("uses does not list urban_infrastructure", event["result"]["report"]["summary"])
+        self.assertIn("The uses list in world.ae omits urban_infrastructure", event["result"]["report"]["summary"])
         self.assertEqual(path.read_bytes(), before)
         self.assertFalse((self.site / "roads" / "data/solved/lane.detail").exists())
         site.write_text(full)
@@ -4221,7 +4223,7 @@ section deck_5 {
         event = run(self.ae, self.site, "plan", *self.inputs)[-1]
         finding, = [f for f in event["findings"] if f["code"] == "AE4173"]
         self.assertEqual((finding["code"], local(finding["name"]), finding["message"]),
-                         ("AE4173", name, f"No element carries this span of {name}: " + label))
+                         ("AE4173", name, f"No element carries this span of roads.{name}: " + label))
         self.assertEqual(len(finding["cells"]) + finding.get("cells_omitted", 0), count)
         self.assertTrue(json.loads((self.site / event["path"] / "manifest.json").read_bytes())["blocking"])
 
@@ -5555,7 +5557,7 @@ section deck_5 {
         event = run(self.ae, self.site, "plan", *self.inputs)[-1]
         spans = [f for f in event["findings"] if f["code"] == "AE4173"]
         self.assertEqual({f["message"] for f in spans},
-                         {"No element carries this span of lane: station " + n for n in ("4", "6")})
+                         {"No element carries this span of roads.lane: station " + n for n in ("4", "6")})
         (self.site / "roads" / "fixed.ae").write_text(
             "bridge_type fixed { supports = [{ part = leg at = 1/4 within = 0 }] }\n")
         guard = self.site / "roads" / "pier.ae"
@@ -7173,6 +7175,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
                              {166, 178 + station // 4})
         self.assertEqual({z for x, y, z in moved if x == 80 and y == 75}, {166, 178, 184, 191})
 
+    @separate_processes
     def test_interchange_offers_one_road_per_turn(self):
         self.mains()
         self.interchange_design()
@@ -7195,6 +7198,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         owners = {local(cell["owner"]["element"]) for cell in cells}
         self.assertEqual(owners, {"west", "north", "valley_right"})
 
+    @separate_processes
     def test_interchange_guards_names_and_followers(self):
         self.mains()
         request = "requests = [{ move = right road = orchard }]"
@@ -7689,7 +7693,7 @@ road_type raised { strips = [{ name = only use = edge paint = curb up = 1 }] }
         (self.site / "roads" / "post.ae").write_text("fixture_marker post { points = [[12, 65, 20], [13, 65, 20]] }\n")
         result = run(self.ae, self.site, "solve", "post", "--component", "roadways_fixture",
                      "--solver", "survey", *self.inputs)[-1]["result"]
-        accept(self.site, result, "post", "survey")
+        accept(self.site, result, "post", "survey", guard=(self.ae, self.inputs))
         self.build(self.plan())
 
         self.road([[12, 65, 20], [30, 65, 20]], 1, "std_path")

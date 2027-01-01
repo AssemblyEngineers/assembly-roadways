@@ -6,6 +6,7 @@ import re
 import sys
 
 from capture import save_capture
+from fixture_java import separate_processes
 from gate_meetings import connected
 from marked import BASE, KIT, SIGN, VECTORS, Marked, paint, station_bands
 from proof import terrain
@@ -235,6 +236,7 @@ class Roundabouts(Marked):
         self.assertEqual({f.origin for f in answer.fittings.values()}, origins)
         draw(self.output, "std_roundabout", "Four-arm street roundabout", answer, ring)
 
+    @separate_processes
     def test_roundabout_avenue(self):
         self.crossing_streets(21, "std_avenue")
         self.custom("radius = 20 lanes = 2 width = 5 walk = 2 sidewalk = sidewalk")
@@ -274,6 +276,7 @@ class Roundabouts(Marked):
         kit.write_text(plain + "\npart fountain {\n  cells = [\n" + cells + "\n  ]\n}\n")
         return fountain
 
+    @separate_processes
     def test_roundabout_square(self):
         fountain = self.plaza()
         names = [direction + "_street" for direction in

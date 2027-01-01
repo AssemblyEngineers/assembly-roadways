@@ -257,7 +257,7 @@ class Routes(unittest.TestCase):
             with self.subTest(name=name):
                 claimed.write_text(f"road {name} {{ line = [[16, 65, 96], [48, 65, 96]] "
                                    f"type = std_lane width = 7 {link} }}\n")
-                with self.assertRaisesRegex(ReviewRefused, "solve valley again"):
+                with self.assertRaisesRegex(ReviewRefused, r"solve roads\.valley again"):
                     self.accept_route(offer)
                 event = run(self.ae, self.site, "solve", "valley", "--component", "roadways",
                             "--solver", "route", *self.inputs, expect=1)[-1]

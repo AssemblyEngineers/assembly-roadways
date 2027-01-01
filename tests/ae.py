@@ -61,21 +61,23 @@ class ReviewRefused(ValueError):
     """The Engine declined a guarded solve review."""
 
 
-def checked_review(ae, site, inputs, offers, *, timeout=600):
-    """Check a complete review and report whether it has guards."""
+def checked_review(ae, site, inputs, offers, *, timeout=600, guard_kind="solveGuard"):
+    """Check a complete solve review or a single guarded survey."""
     if not offers:
         return False
     if any(offer["edit"].keys() != {"documentChanges"} for offer in offers):
         raise ValueError("Unexpected solve edit fields")
     guards = [offer["edit"]["documentChanges"][-1] for offer in offers]
-    if any(guard["kind"] != "solveGuard" for guard in guards):
+    if any(guard["kind"] != guard_kind for guard in guards):
+        if guard_kind == "surveyGuard":
+            raise ValueError("Missing survey guard for world review")
         raise ValueError("Missing solve guard for world review")
 
     digest = guards[0].get("fingerprint", "")
     if not re.fullmatch("sha256:[0-9a-f]{64}", digest):
         raise ValueError("Invalid solve guard fingerprint")
     for offer, guard in zip(offers, guards, strict=True):
-        if guard != {"kind": "solveGuard", "version": 1, "job": offer["job"], "fingerprint": digest}:
+        if guard != {"kind": guard_kind, "version": 1, "job": offer["job"], "fingerprint": digest}:
             raise ValueError("Incomplete or mismatched solve guard")
     request = json.dumps({"offers": offers, "open": {}})
     result = subprocess.run([ae, "--json", "check-solve", *inputs], cwd=site, input=request,

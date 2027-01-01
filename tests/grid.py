@@ -9,7 +9,7 @@ import tempfile
 from threading import Timer
 import unittest
 
-from ae import ROAD_MEMBERS, check_path, run, solve_stale, solved_payload
+from ae import ROAD_MEMBERS, check_path, checked_review, run, solve_stale, solved_payload
 from capture import save_capture
 from fixture import reset_uses, build_snapshot
 from fixture_java import separate_processes
@@ -66,6 +66,8 @@ def survey(ae, site, inputs, params):
             directory = receive(server.stdout, 2)["directory"]
             send(server.stdin, "ae/job/result", {"job": Path(directory).name}, 3)
             result = receive(server.stdout, 3)
+            if result["outcome"] == "done":
+                checked_review(ae, site, inputs, [result], guard_kind="surveyGuard")
             send(server.stdin, "shutdown", {}, 4)
             receive(server.stdout, 4)
             send(server.stdin, "exit", {})
@@ -112,6 +114,7 @@ class Grid(unittest.TestCase):
                 "{ name = lanes use = drive paint = asphalt }, "
                 "{ name = right use = edge width = 1 paint = edge }] }\n")
         params = {
+            "assembly": "roads",
             "component": "roadways", "survey": "street_grid", "path": "roads/" + self.design.name,
             "boxes": [box or {"min": [11, 50, 11], "max": [123, 80, 123]}],
             "settings": {"spacing_x": 20, "spacing_z": 20, "type": local, "width": 7,
@@ -128,7 +131,9 @@ class Grid(unittest.TestCase):
         self.assertIn("empty box", result["report"]["summary"])
         self.assertFalse(result["report"]["stops"])
         self.assertFalse(self.design.exists())
-        change, = result["edit"]["documentChanges"]
+        change, guard = result["edit"]["documentChanges"]
+        self.assertEqual(change["kind"], "designFile")
+        self.assertEqual(guard["kind"], "surveyGuard")
         check_path(change["uri"], self.design)
         self.assertIsNone(change["fingerprint"])
         edit, = change["edits"]
