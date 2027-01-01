@@ -22,7 +22,7 @@ import org.assemblyengine.studio.serve.Point;
 import org.assemblyengine.studio.serve.Span;
 import org.assemblyengine.studio.ui.Buttons;
 import org.assemblyengine.studio.view3d.ViewMode;
-import org.assemblyengine.studio.workspace.run.RunLog;
+import org.assemblyengine.studio.workspace.run.JobReport;
 
 /// Drive the installed module in a private off-screen workspace. Start with a Top view of the empty
 /// site, as a builder can with a saved view. Only the host's own controls perform the work.
@@ -183,7 +183,7 @@ final class GridFlow {
         60);
     var proposed = window.button("solvePreviewProposed");
     assertEquals("Proposed: this survey", edt(proposed::getText));
-    assertTrue(Files.notExists(window.site.resolve("streets.ae")));
+    assertTrue(Files.notExists(window.site.resolve("roads/streets.ae")));
   }
 
   void decide(boolean accept) throws Exception {
@@ -228,7 +228,8 @@ final class GridFlow {
       for (int number = 1; number <= 6; number++) {
         for (var member : List.of("detail", "formation", "solved")) {
           var file =
-              window.site.resolve("data/solved/township_" + axis + "_" + number + "." + member);
+              window.site.resolve(
+                  "roads/data/solved/township_" + axis + "_" + number + "." + member);
           assertTrue(Files.isRegularFile(file), file.toString());
         }
       }
@@ -256,14 +257,25 @@ final class GridFlow {
     var previous = edt(() -> window.view.runLog().selected());
     draw(first, 8);
 
-    // The Show button arrives with the worker's result, just as Proposed does in Review.
-    window.await(() -> stopButton(previous) != null, "the Street Grid survey stop (stopShow)", 60);
-    var button = edt(() -> stopButton(previous));
-    assertNotNull(button, "The survey stop disappeared before Show.");
-    var stops = edt(() -> window.view.runLog().selected().stops());
-    assertEquals(1, stops.size());
+    window.await(
+        () -> {
+          var run = window.view.runLog().selected();
+          return run != null && run != previous;
+        },
+        "the Street Grid survey report",
+        60);
+    var run = edt(() -> window.view.runLog().selected());
+    assertNotNull(run);
+    var stops = edt(run::stops);
+    assertEquals(1, stops.size(), () -> run.title() + " " + run.lines());
     var stop = stops.getFirst();
     assertTrue(stop.reason().contains("spacing_z"), stop.reason());
+
+    // Studio uses the displayed place name on both the survey notice and the Run pane.
+    var reason = JobReport.placeName(stop);
+    window.await(() -> stopButton(reason) != null, "Show for " + reason);
+    var button = edt(() -> stopButton(reason));
+    assertNotNull(button, "The survey stop disappeared before Show.");
     int bottom = keyboard ? 50 : 61;
     int top = keyboard ? 80 : 73;
     assertEquals(
@@ -276,10 +288,7 @@ final class GridFlow {
     return stop.box();
   }
 
-  private AbstractButton stopButton(RunLog.Run previous) {
-    var run = window.view.runLog().selected();
-    if (run == null || run == previous || run.stops().isEmpty()) return null;
-    var reason = run.stops().getFirst().reason();
+  private AbstractButton stopButton(String reason) {
     return find(
         window.view,
         AbstractButton.class,

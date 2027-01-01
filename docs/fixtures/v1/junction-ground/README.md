@@ -11,7 +11,7 @@ store during a handover. Only the junction's files are available.
 | [Ground catalog](ground.aer.hex) | 3,268 | `1c907943` |
 | [Ground history](ground.aeground.hex) | 642 | `37c2dbd9` |
 
-The site spans heights -1 through 2. Every saved column has dirt at -1
+The assembly spans heights -1 through 2. Every saved column has dirt at -1
 and 0, then air at 1 and 2. AEGS 5 uses the palette dirt, air, bricks,
 stone and smooth stone in that order. Record the twelve outline layers
 and the pending return at [3, 0, 0]. Each witness equals its original

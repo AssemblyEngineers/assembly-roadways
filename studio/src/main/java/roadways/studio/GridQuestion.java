@@ -47,7 +47,7 @@ final class GridQuestion {
     number("Spacing along X", "spacing_x", values, "blocks", false);
     number("Spacing along Z", "spacing_z", values, "blocks", false);
 
-    note("Enter site or library type names. Use odd widths.");
+    note("Enter assembly or library type names. Use odd widths.");
     local = text("Road type", Objects.requireNonNull(values.get("type")));
     number("Road width", "width", values, "blocks", true);
     note("Count from 1 each way. Set 3 for main streets at 3, 6, 9 and so on.");
@@ -90,7 +90,7 @@ final class GridQuestion {
   }
 
   /// Check the current draft, including text that has yet to lose focus. The request checks
-  /// site-relative design paths, including reserved folders and unsafe segments.
+  /// assembly-relative design paths, including reserved folders and unsafe segments.
   Optional<String> refusal() {
     if (!NAME.matcher(prefix.value()).matches()) {
       return Optional.of(
@@ -100,19 +100,18 @@ final class GridQuestion {
       return Optional.of("Use at most 251 characters so the street names fit.");
     }
     if (!NAME.matcher(local.value()).matches() || types.get().source(local.value()) == null) {
-      return Optional.of("Enter the name of a road type in the site or a locked library.");
+      return Optional.of("Enter the name of a road type in the assembly or a locked library.");
     }
     if (!NAME.matcher(main.value()).matches() || types.get().source(main.value()) == null) {
       return Optional.of("Enter the name of a road type for main streets.");
     }
-    if (path.value().equalsIgnoreCase("site.ae")) {
-      return Optional.of("Choose a design file other than site.ae.");
+    if (path.value().equalsIgnoreCase("site.ae") || path.value().equalsIgnoreCase("assembly.ae")) {
+      return Optional.of("Choose a design file other than the assembly header.");
     }
     try {
       request();
     } catch (IllegalArgumentException invalid) {
-      return Optional.of(
-          "Choose a site-relative .ae file outside data and hidden folders, other than site.ae.");
+      return Optional.of("Choose an assembly-relative .ae file outside data and hidden folders.");
     }
     return Optional.empty();
   }

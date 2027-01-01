@@ -35,7 +35,7 @@ class RoadNetworkHostTest {
     var site = folder.resolve("site");
     String fixture = roads == 200 ? "roadways.network" : "roadways.city";
     RoadWindow.copy(Path.of(System.getProperty(fixture)), site, false);
-    try (var files = Files.list(site.resolve("data/solved"))) {
+    try (var files = Files.list(site.resolve("roads/data/solved"))) {
       assertTrue(files.filter(path -> path.toString().endsWith(".detail")).count() == roads);
     }
     try (var window = new RoadWindow(folder, Theme.DARK, true)) {
@@ -51,7 +51,7 @@ class RoadNetworkHostTest {
           60);
       long start =
           RoadWindow.edt(() -> {
-            window.view.selectElementForTest("artery");
+            window.view.selectElementForTest("roads.artery");
             return System.nanoTime();
           });
       window.await(
@@ -105,7 +105,7 @@ class RoadNetworkHostTest {
   }
 
   /// Report the requested fit and the actual pane size. The expanded design can extend beyond the
-  /// requested city bounds when Studio frames the site.
+  /// requested city bounds when Studio frames the assembly.
   private static void report(int roads, BufferedImage image, long[] samples) {
     Arrays.sort(samples);
     System.out.printf(

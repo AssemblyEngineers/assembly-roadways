@@ -483,7 +483,7 @@ final class BridgeReview {
   }
 
   /// Only a greater bridge belongs in beside. The support trial still recognizes every written
-  /// neighbor as a builder, including a lesser one already on the site.
+  /// neighbor as a builder, including a lesser one already on the assembly.
   private boolean neighbor(
       RoadDeck peer, BitSet here, BitSet there, int first, int last, Neighborhood neighbors) {
     var active = Objects.requireNonNull(deck);

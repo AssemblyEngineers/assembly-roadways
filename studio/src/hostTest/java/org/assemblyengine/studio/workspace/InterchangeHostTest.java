@@ -30,7 +30,7 @@ class InterchangeHostTest {
   @TempDir Path temporary;
   private static final String OWNER = "interchange_1";
   private static final String RAMP = OWNER + "_first_left";
-  private static final Path DESIGN = Path.of("roads.ae");
+  private static final Path DESIGN = Path.of("roads/roads.ae");
   private RoadWindow window;
   private boolean keyboard;
 
@@ -69,7 +69,7 @@ class InterchangeHostTest {
     var site = temporary.resolve("site");
     RoadWindow.install(site, false);
     Files.writeString(
-        site.resolve("roads.ae"),
+        site.resolve("roads/roads.ae"),
         """
         road first_road { line = [[0, -53, 7], [15, -53, 7]] width = 7 type = std_lane }
         road second_road { line = [[7, -61, 0], [7, -61, 15]] width = 7 type = std_lane }
@@ -133,10 +133,10 @@ class InterchangeHostTest {
     window.await(
         () -> !window.view.proposals().isOpen() && !window.view.editorPanel().isBusy(),
         "accepted interchange");
-    var text = Files.readString(window.site.resolve("roads.ae"));
+    var text = Files.readString(window.site.resolve("roads/roads.ae"));
     assertTrue(text.contains(freeway ? "at = [160, 65, 160]" : "at = [7, -61, 7]"));
     assertTrue(text.contains("type = std_diamond"));
-    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("interchange_1"));
+    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("roads.interchange_1"));
     window.choose("Inspector", "view.inspector");
     window.await(
         () -> InterchangeReviewHostTest.contains(window, "No ramp proposed yet"),
@@ -162,10 +162,10 @@ class InterchangeHostTest {
         () -> currentDesign().contains(" " + name + " {") && window.model.lsp().designCurrent(),
         name + " in the checked design",
         30);
-    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest(name));
+    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("roads." + name));
     window.await(
         () ->
-            name.equals(window.view.selectedElementForTest())
+            ("roads." + name).equals(window.view.selectedElementForTest())
                 && window.view.unavailableReason(action("solve")) == null,
         name + " loaded");
     if (RoadWindow.edt(

@@ -15,7 +15,7 @@ import org.assemblyengine.extension.api.read.Read;
 import urban_infrastructure.StructureMembers;
 
 /// Declares a road's full host line and its inputs. A road can name the types it proposes without
-/// requiring a structure library on sites that have no structures.
+/// requiring a structure library in assemblies that have no structures.
 final class Road implements Lowerer {
   private static final Name LINE = new Name("line");
   private static final Name STRUCTURES = new Name("structures");

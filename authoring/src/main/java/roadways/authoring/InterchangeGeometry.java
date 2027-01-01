@@ -116,7 +116,7 @@ public final class InterchangeGeometry {
     }
   }
 
-  /// The caller resolves the named roads, pattern, type, settings and site bounds. Each road
+  /// The caller resolves the named roads, pattern, type, settings and assembly bounds. Each road
   /// supplies its full deck before meetings. No peer, follower, terrain or solution file is read.
   ///
   /// @throws Stop if the crossing, one of the moves or the combination of ramps cannot be laid

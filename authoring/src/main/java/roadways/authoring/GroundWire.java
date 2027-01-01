@@ -140,7 +140,7 @@ final class GroundWire {
     private void reserve(int length) {
       require(
           length <= LIMIT - Integer.BYTES - data.size(),
-          "store exceeds 64 MiB. Split the road or site.");
+          "store exceeds 64 MiB. Split the road or assembly.");
     }
 
     void word(int value) {

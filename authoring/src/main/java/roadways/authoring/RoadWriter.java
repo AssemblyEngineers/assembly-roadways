@@ -300,7 +300,7 @@ final class RoadWriter {
 
   void checkSize() {
     if (bytes.size() > Solved.MAX_BYTES - 4) {
-      throw new IllegalArgumentException(subject + " exceeds 16 MiB. Split the road or site.");
+      throw new IllegalArgumentException(subject + " exceeds 16 MiB. Split the road or assembly.");
     }
   }
 

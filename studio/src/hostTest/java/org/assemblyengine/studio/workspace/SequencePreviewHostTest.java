@@ -34,7 +34,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 @Timeout(120)
 class SequencePreviewHostTest {
   @TempDir Path temporary;
-  private static final Path ROADS = Path.of("roads.ae");
+  private static final Path ROADS = Path.of("roads/roads.ae");
   private static final String WEST =
       "road west { line = [[12, -61, 8], [12, -55, 56]] width = 13 type = std_street }\n";
   private static final String EAST =
@@ -61,7 +61,7 @@ class SequencePreviewHostTest {
       save(window);
       solve(window, false);
       RoadHostTest.undoDrawing(window);
-      assertEquals(WEST + EAST, Files.readString(window.site.resolve("streets.ae")));
+      assertEquals(WEST + EAST, Files.readString(window.site.resolve("roads/streets.ae")));
     }
   }
 
@@ -107,7 +107,7 @@ class SequencePreviewHostTest {
   @Test
   void keepsOpeningHeightsWhenThePeerMovesAndTheSolveReportsTheClash() throws Exception {
     try (var window = open(WEST + EAST, false)) {
-      var file = window.site.resolve("streets.ae");
+      var file = window.site.resolve("roads/streets.ae");
       var raised = WEST.replace("-61", "-57").replace("-55", "-51") + EAST;
       Files.writeString(file, raised);
       point(window, 12, true);
@@ -129,7 +129,7 @@ class SequencePreviewHostTest {
   private RoadWindow open(String streets, boolean keyboard, Theme theme) throws Exception {
     var site = temporary.resolve("site");
     RoadWindow.install(site, Path.of(System.getProperty("roadways.drawing")));
-    Files.writeString(site.resolve("streets.ae"), streets);
+    Files.writeString(site.resolve("roads/streets.ae"), streets);
     var window = new RoadWindow(temporary, theme, true);
     try {
       window.choose("Top", "scene.mode-plan");
@@ -295,7 +295,7 @@ class SequencePreviewHostTest {
                 System.getProperty("roadways.ae"),
                 "--json",
                 "solve",
-                "road_1",
+                "roads.road_1",
                 "--component",
                 "roadways",
                 "--solver",
@@ -326,7 +326,7 @@ class SequencePreviewHostTest {
   }
 
   private static String capture(RoadWindow window, String folder) throws Exception {
-    try (var files = Files.list(window.site.resolve(".ae").resolve(folder))) {
+    try (var files = Files.list(window.site.resolve(".ae-world").resolve(folder))) {
       var names =
           files
               .map(file -> file.getFileName().toString())

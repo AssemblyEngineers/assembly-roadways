@@ -105,7 +105,7 @@ final class InterchangeSolver implements Solver {
         || at.y() > site.max().y()
         || at.z() < site.min().z()
         || at.z() > site.max().z()) {
-      throw new IllegalArgumentException("Place at inside the site.");
+      throw new IllegalArgumentException("Place at inside the assembly.");
     }
     return at;
   }

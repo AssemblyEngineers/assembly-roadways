@@ -183,7 +183,7 @@ final class StreetGrid {
         || high.x() > site.max().x()
         || high.y() > site.max().y()
         || high.z() > site.max().z()) {
-      throw new IllegalArgumentException("Keep the street grid box inside the site.");
+      throw new IllegalArgumentException("Keep the street grid box inside the assembly.");
     }
     if (low.x() < -Solved.MAX_COORDINATE
         || low.z() < -Solved.MAX_COORDINATE

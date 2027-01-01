@@ -205,7 +205,7 @@ class Roundabouts(Marked):
 
     def test_roundabout_even_splitter(self):
         self.lane_tee()
-        (self.site / "settings.ae").write_text("settings roadways { drive_on = left }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings roadways { drive_on = left }\n")
         self.custom("radius = 3 width = 3 walk = 2 sidewalk = sidewalk splitter = 2")
         ring = Ring(3, 3, 2, "north", splitter=2)
         answer = self.solve_ring(STREETS, ring, 3)
@@ -252,17 +252,17 @@ class Roundabouts(Marked):
         examples = design.split("junction_type fountain_square {", 1)[1]
         square = examples.split("junction_type raised_crossing", 1)[0]
         streets = design.split("road north_street {", 1)[1].split("```", 1)[0]
-        (self.site / "square.ae").write_text("junction_type fountain_square {" + square)
-        (self.site / "plaza.ae").write_text("road north_street {" + streets)
-        site = self.site / "site.ae"
+        (self.site / "roads" / "square.ae").write_text("junction_type fountain_square {" + square)
+        (self.site / "roads" / "plaza.ae").write_text("road north_street {" + streets)
+        site = self.site / "roads/assembly.ae"
         site.write_text(site.read_text().replace("95, 120, 95", "223, 120, 223"))
         registry = terrain.registry()
         blocks = registry["blocks"]
         blocks["minecraft:light_blue_concrete"] = blocks["minecraft:gray_concrete"]
         self.registry, self.snapshot = save_capture(self.site, registry, terrain.capture("grid"))
 
-        # Give the site kit a raised stone rim, a blue basin and a central jet.
-        kit = self.site / "data/kits/plaza.aekit"
+        # Give the assembly kit a raised stone rim, a blue basin and a central jet.
+        kit = self.site / "roads" / "data/kits/plaza.aekit"
         kit.parent.mkdir(parents=True, exist_ok=True)
         plain = KIT.read_text().replace("roles = {", 'roles = {\n    basin = "minecraft:light_blue_concrete"')
         fountain = {(x, 0, z): "curb" if x*x + z*z > 5 else "basin"

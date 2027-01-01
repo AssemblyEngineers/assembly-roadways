@@ -12,7 +12,7 @@ from fixture_java import fixture_runtime
 from gate import runtime
 from gate_cases import CASES
 from gate_diff import compare, source_capture
-from gate_engine import Session
+from gate_engine import install_case, Session
 from proof import terrain
 from runtime import ROOT
 
@@ -34,7 +34,7 @@ class OfflineSession(Session):
 
     def apply(self, plan_id):
         self.current, receipt = build_snapshot(self.runtime, self.site, self.current,
-                                               self.site / ".ae/plans" / plan_id)
+                                               self.site / ".ae-world/plans" / plan_id)
         return receipt
 
     def settled(self):
@@ -61,8 +61,8 @@ def rehearse(installed, name):
         session.site = Path(folder).resolve() / "site"
         shutil.copytree(ROOT / "build/fixture", session.site)
         for filename in ("first.ae", "second.ae"):
-            (session.site / filename).unlink()
-        shutil.copyfile(case.site, session.site / "site.ae")
+            (session.site / "roads" / filename).unlink()
+        install_case(case.site, session.site)
         session.exercise()
     return result
 

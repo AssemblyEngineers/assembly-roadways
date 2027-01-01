@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import tempfile
 
-from ae import fingerprint, solved_payload
+from ae import local, fingerprint, solved_payload
 from gate_diff import AIR, DIMENSION, compare
 from gate_index import live_index
 from gate_meetings import connected, plan_cells, prepare_meeting
@@ -15,7 +15,7 @@ from gate_roads import ASPHALT, CURB, LINE, WALK
 
 def check_receipt(site, record, before):
     """Match each request cell and its predecessor to the checkpointed plan."""
-    folder = site / "receipts" / record["receipt"]
+    folder = site / ".ae-world/history/entries" / record["receipt"]
     receipt = json.loads((folder / "receipt.json").read_bytes())
     data = (folder / "request.json").read_bytes()
     request = json.loads(data)
@@ -259,7 +259,7 @@ class Junction:
                 del owners[at]
             else:
                 if (cell.get("kind") != "write" or cell["to"] != target
-                        or cell["owner"]["element"] != name or cell.get("co_owners")):
+                        or local(cell["owner"]["element"]) != name or cell.get("co_owners")):
                     raise ValueError(f"Wrong plan writer at {at}")
                 owners[at] = name
         if changes != {at for at, cell in plan.items() if cell["kind"] != "confirm"} or owners.keys() != standing:
@@ -298,8 +298,8 @@ class Junction:
                 raise ValueError("The plain meeting did not return")
         result["settled"] = self.settle(session, after)
         if self.kind == "withdraw":
-            with tempfile.TemporaryDirectory(dir=session.site / ".ae") as folder:
+            with tempfile.TemporaryDirectory(dir=session.site / ".ae-world") as folder:
                 for path in ("meeting.ae", "data/solved/meeting.solved", "data/solved/meeting.formation"):
-                    (session.site / path).rename(Path(folder) / Path(path).name)
+                    (session.site / "roads" / path).rename(Path(folder) / Path(path).name)
                 result["deleted"] = Junction("plain").settle(session, after)
         return result

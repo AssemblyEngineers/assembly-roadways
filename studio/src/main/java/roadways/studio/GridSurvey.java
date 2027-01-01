@@ -10,7 +10,7 @@ import org.assemblyengine.studio.api.Registration;
 import org.assemblyengine.studio.api.StudioContext;
 import org.jspecify.annotations.Nullable;
 
-/// Own the survey through Studio's decision. The last confirmed request belongs to this site
+/// Own the survey through Studio's decision. The last confirmed request belongs to this assembly
 /// session, including when the builder cancels the drawing or rejects the proposal.
 final class GridSurvey implements Registration {
   private final StudioContext context;

@@ -40,7 +40,7 @@ final class GroundFile {
     }
   }
 
-  /// Run starts index the full column without expanding it to the site's height.
+  /// Run starts index the full column without expanding it to the assembly's height.
   private record Column(
       NavigableMap<Integer, BlockState> runs, NavigableMap<Integer, Write> writes) {
     BlockState original(int y) {

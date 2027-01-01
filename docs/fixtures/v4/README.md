@@ -17,8 +17,11 @@ The old worker solved the road, then the offline harness applied four bricks
 and two clears. It checked the receipt, solved again on the built capture and
 verified a zero-write plan. The archive records this second solve, its two
 ground files, the index manifest and chunk, and the request and receipt.
-The test recreates the built capture from those six changes and checks its
-digest and the ownership index against it before requesting a plan.
+The test restores the original 0.5 site in a temporary folder and uses
+`ae world convert --assembly roads --preview` followed by confirmation with
+the preview fingerprint. The Engine imports the old ownership and binds the
+solved files to `roads`. The test recreates the built capture from those six
+changes and checks its digest and the ownership index before requesting a plan.
 
 Run the regression with the current dependencies and installed runtime.
 
@@ -46,5 +49,5 @@ diff -r docs/fixtures/v4/road "$output/road"
 ```
 
 The generator checks the installed runtime, component hashes and vanilla pack
-before copying the fixture into a private test site. The regression uses the
+before copying the fixture into a private test assembly. The regression uses the
 archive and current runtime alone.

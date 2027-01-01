@@ -18,9 +18,9 @@ import shutil
 import tempfile
 from time import monotonic
 
-from ae import run, solve_stale, solved_payload
+from ae import local, run, solve_stale, solved_payload
 from capture import planned_cells, save_capture
-from fixture import MARKER, build_snapshot
+from fixture import MARKER, build_snapshot, require_fresh, reset_uses
 from fixture_java import fixture_runtime
 from gate_diff import Capture, expected_writes
 from gate_engine import accept_review
@@ -212,10 +212,7 @@ def check_diff(before, after, writes):
 
 class Site:
     def __init__(self, runtime, fixture, site, size):
-        saved = ("receipts", "index", ".ae/index", "data/solved", "data/stores")
-        if (not (fixture / MARKER).is_file()
-                or any(path.is_file() for name in saved for path in (fixture / name).rglob("*"))):
-            raise ValueError("Expected a fresh fixtureSite")
+        require_fresh(fixture)
         self.runtime = runtime
         self.ae = runtime / "ae"
         self.site = site
@@ -224,13 +221,13 @@ class Site:
         self.prior = {}
         self.covered = set()
         shutil.copytree(fixture, site)
+        reset_uses(site)
         for name in ("first.ae", "second.ae"):
-            (site / name).unlink()
-        (site / "site.ae").write_text(
-            'site roads { language = 1 uses = ["earthworks", "urban_infrastructure", "roadways"] '
-            'dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] '
+            (site / "roads" / name).unlink()
+        (site / "roads/assembly.ae").write_text(
+            'assembly roads { dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] '
             f'max = [{size - 1}, 96, {size - 1}] }} }}\n')
-        kits = site / "data/kits"
+        kits = site / "roads" / "data/kits"
         kits.mkdir(parents=True)
         plain = (ROOT / "library/data/kits/plain.aekit").read_text()
         (kits / "plain.aekit").write_text(plain)
@@ -244,7 +241,7 @@ class Site:
         self.original = self.world
 
     def read(self, identifier):
-        path = self.site / ".ae/snapshots" / (identifier + ".json")
+        path = self.site / ".ae-world/snapshots" / (identifier + ".json")
         if sha(path) != identifier:
             raise ValueError("Changed snapshot")
         return Capture.read(identifier, json.loads(path.read_bytes()), self.box)
@@ -254,7 +251,7 @@ class Site:
         return ("--registry", self.registry, "--snapshot", self.world.id)
 
     def edit(self, road, remove=False):
-        path = self.site / (road.name + ".ae")
+        path = self.site / "roads" / (road.name + ".ae")
         built = path.exists()
         path.write_text(road.design(remove))
         if remove:
@@ -265,7 +262,7 @@ class Site:
         event = run(self.ae, self.site, "plan", *self.inputs, expect=1)[-1]
         cause = "stale" if built else "absent"
         if event.get("reason") != "needs_solve" or not any(
-                (f["name"], f["code"], f["cause"]) == (road.name, "AE3005", cause)
+                (local(f["name"]), f["code"], f["cause"]) == (road.name, "AE3005", cause)
                 for f in event["findings"]):
             raise AssertionError(event)
 
@@ -275,7 +272,7 @@ class Site:
             raise AssertionError(event)
         for finding in event["findings"]:
             # A settled withdrawal has no cells left to set.
-            cause = "sets_no_cells" if finding["name"] in self.removed else "nothing_written"
+            cause = "sets_no_cells" if local(finding["name"]) in self.removed else "nothing_written"
             if (finding["code"], finding["cause"]) != ("AE5007", cause):
                 raise AssertionError(event)
         path = self.site / event["path"]

@@ -29,11 +29,11 @@ class RoadHostTest {
   @Test
   void ignoresConfinedAliasesToNonDesignFilesAndLinkedDirectories() throws Exception {
     try (var window = new RoadWindow(temporary, Theme.DARK)) {
-      Files.writeString(window.site.resolve("README.txt"), "A note for the builder");
-      Files.writeString(window.site.resolve("notes"), "road_type ignored {}");
-      Files.createSymbolicLink(window.site.resolve("alias.ae"), Path.of("README.txt"));
-      Files.createSymbolicLink(window.site.resolve("notes.ae"), Path.of("notes"));
-      var district = Files.createDirectory(window.site.resolve("district"));
+      Files.writeString(window.site.resolve("roads/README.txt"), "A note for the builder");
+      Files.writeString(window.site.resolve("roads/notes"), "road_type ignored {}");
+      Files.createSymbolicLink(window.site.resolve("roads/alias.ae"), Path.of("README.txt"));
+      Files.createSymbolicLink(window.site.resolve("roads/notes.ae"), Path.of("notes"));
+      var district = Files.createDirectory(window.site.resolve("roads/district"));
       Files.createSymbolicLink(district.resolve("again.ae"), Path.of(".."));
       Files.createSymbolicLink(district.resolve("sibling.ae"), Path.of("../README.txt"));
       draw(window, true);
@@ -49,7 +49,7 @@ class RoadHostTest {
       draw(window, true);
       var area =
           edt(() -> {
-            var editor = window.view.editorPanel().tabOfFile(Path.of("roads.ae")).editor;
+            var editor = window.view.editorPanel().tabOfFile(Path.of("roads/roads.ae")).editor;
             return (javax.swing.text.JTextComponent) editor.component().getViewport().getView();
           });
       String source = edt(area::getText);
@@ -99,7 +99,7 @@ class RoadHostTest {
     var site = temporary.resolve("site");
     RoadWindow.install(site, false);
     Files.writeString(
-        site.resolve("west.ae"),
+        site.resolve("roads/west.ae"),
         "road west { line = [[7, -63, 1], [7, -63, 13]] width = 3 type = std_lane }\n");
     return new RoadWindow(temporary, theme, true);
   }
@@ -125,7 +125,7 @@ class RoadHostTest {
             window
                     .view
                     .editorPanel()
-                    .openDesignText(Path.of("roads.ae"))
+                    .openDesignText(Path.of("roads/roads.ae"))
                     .orElse("")
                     .equals("# Roads\n")
                 && find(window.view, JTextArea.class, area -> area.getText().contains("Written Y"))
@@ -147,12 +147,12 @@ class RoadHostTest {
       draw(window, true);
       solve(window, true);
     }
-    var detail = temporary.resolve("site/data/solved/road_1.detail");
+    var detail = temporary.resolve("site/roads/data/solved/road_1.detail");
     byte[] bytes = Files.readAllBytes(detail);
     bytes[bytes.length - 1] ^= 1;
     Files.write(detail, bytes);
     try (var window = new RoadWindow(temporary, Theme.DARK, true)) {
-      SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("road_1"));
+      SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("roads.road_1"));
       window.choose("Inspector", "view.inspector");
       window.await(
           () ->
@@ -176,7 +176,7 @@ class RoadHostTest {
     String grade;
     try (var window = new RoadWindow(temporary, Theme.DARK)) {
       Files.writeString(
-          window.site.resolve("bend.ae"),
+          window.site.resolve("roads/bend.ae"),
           """
           road road_1 {
             line = [[3, -61, 3], [11, -60, 3], [11, -60, 12]]
@@ -185,7 +185,7 @@ class RoadHostTest {
             type = std_lane
           }
           """);
-      selectRoad(window, Path.of("bend.ae"));
+      selectRoad(window, Path.of("roads/bend.ae"));
       solve(window, true);
       window.await(
           () ->
@@ -200,7 +200,7 @@ class RoadHostTest {
                   .split("\\.")[0]);
     }
     try (var window = new RoadWindow(temporary, Theme.DARK, true)) {
-      selectRoad(window, Path.of("bend.ae"));
+      selectRoad(window, Path.of("roads/bend.ae"));
       window.await(
           () ->
               find(
@@ -217,7 +217,7 @@ class RoadHostTest {
   private static void selectRoad(RoadWindow window, Path file) throws Exception {
     SwingUtilities.invokeAndWait(() -> window.view.editorPanel().open(file));
     window.await(() -> window.view.editorPanel().openDesignText(file).isPresent(), "the road file");
-    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("road_1"));
+    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("roads.road_1"));
     window.choose("Inspector", "view.inspector");
     window.await(() -> window.view.unavailableReason(action("solve")) == null, "the selected road");
   }
@@ -229,7 +229,7 @@ class RoadHostTest {
   })
   void reportsSupportInTheInspector(int height, String expected) throws Exception {
     try (var window = new RoadWindow(temporary, Theme.DARK)) {
-      var file = Path.of("path.ae");
+      var file = Path.of("roads/path.ae");
       Files.writeString(
           window.site.resolve(file),
           "road road_1 { line = [[2, %d, 7], [13, %d, 7]] width = 1 type = std_path }\n"
@@ -263,19 +263,20 @@ class RoadHostTest {
                                   "Fill 0 blocks. Cut 84 blocks, all replaced by the deck. No earthwork needed."))
                   != null,
           "the original accepted report");
-      var legacy = Files.createDirectories(window.site.resolve(".ae/stores/roadways"));
+      var orphan =
+          Files.createDirectories(window.site.resolve("roads/data/stores/roadways/missing_road"));
       window.choose("Solve", action("solve"));
       window.await(() -> preview(window) != null, "the retry preview");
       SwingUtilities.invokeAndWait(() -> RoadWindow.key(preview(window), "ENTER"));
-      window.await(() -> legacyFailure(window), "the failed retry of an accepted road");
-      Files.delete(legacy);
+      window.await(() -> orphanFailure(window), "the failed retry of an accepted road");
+      Files.delete(orphan);
       window.choose("Solve", action("solve"));
       window.await(() -> preview(window) != null, "the cancelled retry");
       SwingUtilities.invokeAndWait(() -> RoadWindow.key(preview(window), "ESCAPE"));
       window.await(
           () -> preview(window) == null && window.view.unavailableReason(action("solve")) == null,
           "the cancelled preview");
-      assertTrue(edt(() -> legacyFailure(window)));
+      assertTrue(edt(() -> orphanFailure(window)));
       editUnselectedRoad(window);
       window.choose("Solve stale", action("solve-stale"));
       window.await(() -> preview(window) != null, "batch preview");
@@ -283,14 +284,14 @@ class RoadHostTest {
       window.choose("Accept changes", "proposal.accept");
       window.await(
           () ->
-              Files.exists(window.site.resolve("data/solved/other.detail"))
+              Files.exists(window.site.resolve("roads/data/solved/other.detail"))
                   && !window.view.editorPanel().isBusy(),
           "batch accepted");
-      SwingUtilities.invokeAndWait(() -> window.view.editorPanel().open(Path.of("roads.ae")));
+      SwingUtilities.invokeAndWait(() -> window.view.editorPanel().open(Path.of("roads/roads.ae")));
       window.await(
-          () -> window.view.editorPanel().openDesignText(Path.of("roads.ae")).isPresent(),
+          () -> window.view.editorPanel().openDesignText(Path.of("roads/roads.ae")).isPresent(),
           "the revised road file");
-      SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("road_1"));
+      SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("roads.road_1"));
       window.choose("Inspector", "view.inspector");
       window.await(
           () ->
@@ -300,7 +301,7 @@ class RoadHostTest {
                       area -> area.getText().contains("Steepest climb 1/8"))
                   != null,
           "the new grade");
-      assertFalse(edt(() -> legacyFailure(window)));
+      assertFalse(edt(() -> orphanFailure(window)));
       assertTrue(
           edt(() ->
               find(window.view, JTextArea.class, area -> area.getText().contains("Length 8 blocks"))
@@ -315,25 +316,25 @@ class RoadHostTest {
     }
   }
 
-  private static boolean legacyFailure(RoadWindow window) {
+  private static boolean orphanFailure(RoadWindow window) {
     return find(
             window.view.elementInspector(),
             JTextArea.class,
-            area -> area.getText().contains("older location"))
+            area -> area.getText().contains("no longer match an element"))
         != null;
   }
 
   /// Leave the first road unselected while changing its open buffer and saving both designs.
   private static void editUnselectedRoad(RoadWindow window) throws Exception {
-    var roads = window.site.resolve("roads.ae");
-    var newRoad = window.site.resolve("other.ae");
+    var roads = window.site.resolve("roads/roads.ae");
+    var newRoad = window.site.resolve("roads/other.ae");
     Files.writeString(
         newRoad, "road other { line = [[2, -61, 1], [13, -61, 1]] width = 1 type = std_path }\n");
-    SwingUtilities.invokeAndWait(() -> window.view.editorPanel().open(Path.of("other.ae")));
+    SwingUtilities.invokeAndWait(() -> window.view.editorPanel().open(Path.of("roads/other.ae")));
     window.await(
-        () -> window.view.editorPanel().openDesignText(Path.of("other.ae")).isPresent(),
+        () -> window.view.editorPanel().openDesignText(Path.of("roads/other.ae")).isPresent(),
         "other road");
-    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("other"));
+    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("roads.other"));
     window.await(
         () ->
             find(
@@ -343,7 +344,7 @@ class RoadHostTest {
                 != null,
         "the other road");
     SwingUtilities.invokeAndWait(() -> {
-      var editor = window.view.editorPanel().tabOfFile(Path.of("roads.ae")).editor;
+      var editor = window.view.editorPanel().tabOfFile(Path.of("roads/roads.ae")).editor;
       var area = (javax.swing.text.JTextComponent) editor.component().getViewport().getView();
       area.setText(area.getText().replace("[13, -61, 7]", "[10, -60, 7]"));
     });
@@ -358,14 +359,14 @@ class RoadHostTest {
     SwingUtilities.invokeAndWait(() -> {
       var editor = window.view.editorPanel();
       for (String file : new String[] {"roads.ae", "other.ae"}) {
-        editor.selectPath(Path.of(file));
+        editor.selectPath(Path.of("roads", file));
         editor.closeCurrent();
       }
     });
     window.await(
         () ->
-            window.view.editorPanel().tabOfFile(Path.of("roads.ae")) == null
-                && window.view.editorPanel().tabOfFile(Path.of("other.ae")) == null,
+            window.view.editorPanel().tabOfFile(Path.of("roads/roads.ae")) == null
+                && window.view.editorPanel().tabOfFile(Path.of("roads/other.ae")) == null,
         "closed design tabs");
   }
 
@@ -375,7 +376,7 @@ class RoadHostTest {
       draw(window, true);
       window.choose("Save all", "file.save-all");
       window.await(() -> window.view.unavailableReason("checkpoint.save") == null, "saved source");
-      window.choose("Site", "view.site");
+      window.choose("World", "view.site");
       window.await(
           () -> {
             String reason = window.view.unavailableReason(action("type"));
@@ -399,7 +400,7 @@ class RoadHostTest {
               window
                   .view
                   .editorPanel()
-                  .openDesignText(Path.of("roads.ae"))
+                  .openDesignText(Path.of("roads/roads.ae"))
                   .orElse("")
                   .contains("type = std_street"),
           "new street type");
@@ -409,14 +410,15 @@ class RoadHostTest {
   @Test
   void opensAndCopiesTheSelectedTypeAndOffersAKitCopy() throws Exception {
     try (var window = new RoadWindow(temporary, Theme.DARK)) {
-      try (var libraries = Files.list(window.site.resolve(".ae/libraries"))) {
+      try (var libraries = Files.list(window.site.resolve(".ae-world/libraries"))) {
         var locked =
             libraries
                 .map(path -> path.resolve("roads.ae"))
                 .filter(Files::isRegularFile)
                 .findFirst()
                 .orElseThrow();
-        Files.createSymbolicLink(window.site.resolve("alias.ae"), window.site.relativize(locked));
+        Files.createSymbolicLink(
+            window.site.resolve("roads/alias.ae"), window.site.resolve("roads").relativize(locked));
       }
       draw(window, true);
       window.choose("Save all", "file.save-all");
@@ -453,7 +455,7 @@ class RoadHostTest {
               window
                   .view
                   .editorPanel()
-                  .openDesignText(Path.of("roads.ae"))
+                  .openDesignText(Path.of("roads/roads.ae"))
                   .orElse("")
                   .contains("road_type std_path_copy {"),
           "the local type");
@@ -468,7 +470,7 @@ class RoadHostTest {
                   != null,
           "an editable type");
       reviewAfterChangingRoadWidth(window);
-      window.choose("Site", "view.site");
+      window.choose("World", "view.site");
       window.choose("Kit", action("kit"));
       namedButton(window, "Copy kit…");
     }
@@ -483,7 +485,7 @@ class RoadHostTest {
               JTextArea.class,
               area -> area.getText().startsWith("road_type std_path_copy") && area.isEditable());
       type.setText(type.getText().replace("max_grade = 1/3", "max_grade = 1/4"));
-      var editor = window.view.editorPanel().tabOfFile(Path.of("roads.ae")).editor;
+      var editor = window.view.editorPanel().tabOfFile(Path.of("roads/roads.ae")).editor;
       var area = (javax.swing.text.JTextComponent) editor.component().getViewport().getView();
       area.setText(area.getText().replace("width = 7", "width = 9"));
     });
@@ -502,7 +504,8 @@ class RoadHostTest {
     window.choose("Accept changes", "proposal.accept");
     window.await(
         () -> {
-          String text = window.view.editorPanel().openDesignText(Path.of("roads.ae")).orElse("");
+          String text =
+              window.view.editorPanel().openDesignText(Path.of("roads/roads.ae")).orElse("");
           return text.contains("max_grade = 1/4") && text.contains("width = 9");
         },
         "the reviewed type and changed road width");
@@ -510,31 +513,32 @@ class RoadHostTest {
 
   @Test
   void showsTheStopAndFramesTheOffendingCorner() throws Exception {
-    try (var window = new RoadWindow(temporary, Theme.DARK)) {
-      Files.writeString(
-          window.site.resolve("blocked.ae"),
-          """
-          road blocked {
-            line = [[2, -61, 5], [9, -61, 5], [9, -61, 12]]
-            width = 7
-            type = std_lane
-          }
-          """);
-      SwingUtilities.invokeAndWait(() -> window.view.editorPanel().open(Path.of("blocked.ae")));
-      window.await(
-          () -> window.view.editorPanel().openDesignText(Path.of("blocked.ae")).isPresent(),
-          "the checked design");
-      SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("blocked"));
+    try (var window =
+        RoadWindow.withDesign(
+            temporary,
+            Theme.DARK,
+            false,
+            "roads/blocked.ae",
+            """
+            road blocked {
+              line = [[2, -61, 5], [9, -61, 5], [9, -61, 12]]
+              width = 7
+              type = std_lane
+            }
+            """)) {
+      window.openChecked(Path.of("roads/blocked.ae"), "roads.blocked");
+      SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("roads.blocked"));
       window.choose("Inspector", "view.inspector");
-      var legacy = Files.createDirectories(window.site.resolve(".ae/stores/roadways"));
+      var orphan =
+          Files.createDirectories(window.site.resolve("roads/data/stores/roadways/missing_road"));
       window.choose("Solve", action("solve"));
       window.await(() -> preview(window) != null, "the blocked solve preview");
       SwingUtilities.invokeAndWait(() -> RoadWindow.key(preview(window), "ENTER"));
-      window.await(() -> legacyFailure(window), "the legacy store warning");
-      Files.delete(legacy);
+      window.await(() -> orphanFailure(window), "the orphan store warning");
+      Files.delete(orphan);
       window.choose("Solve", action("solve"));
       window.await(
-          () -> preview(window) != null && !legacyFailure(window), "the retry without a warning");
+          () -> preview(window) != null && !orphanFailure(window), "the retry without a warning");
       SwingUtilities.invokeAndWait(() -> RoadWindow.key(preview(window), "ENTER"));
       window.await(
           () ->
@@ -544,7 +548,7 @@ class RoadHostTest {
                       area -> area.getText().contains("below min_radius 4"))
                   != null,
           "the radius refusal");
-      assertFalse(edt(() -> legacyFailure(window)));
+      assertFalse(edt(() -> orphanFailure(window)));
       window.await(() -> window.view.unavailableReason(action("solve")) == null, "retry available");
       window.choose("Solve", action("solve"));
       window.await(() -> preview(window) != null, "second preview");
@@ -560,14 +564,14 @@ class RoadHostTest {
                       area -> area.getText().contains("below min_radius 4"))
                   != null,
           "retained refusal");
-      assertFalse(edt(() -> legacyFailure(window)));
+      assertFalse(edt(() -> orphanFailure(window)));
       window.click(namedButton(window, "Show stop"));
       window.await(
           () ->
               Math.abs(window.view.view3dPane().camera().x() - 9.5) < 0.01
                   && Math.abs(window.view.view3dPane().camera().z() - 5.5) < 0.01,
           "the corner in view");
-      assertFalse(Files.exists(window.site.resolve("data/solved/blocked.detail")));
+      assertFalse(Files.exists(window.site.resolve("roads/data/solved/blocked.detail")));
     }
   }
 
@@ -648,7 +652,7 @@ class RoadHostTest {
           var picker = picker(window);
           int index = 0;
           for (var choice : picker.choices()) {
-            if (choice.name().equals(type)) return picker.tile(index);
+            if (choice.name().equals("roads." + type)) return picker.tile(index);
             index++;
           }
           throw new AssertionError("Missing " + type);
@@ -660,7 +664,7 @@ class RoadHostTest {
             window
                 .view
                 .editorPanel()
-                .openDesignText(Path.of("roads.ae"))
+                .openDesignText(Path.of("roads/roads.ae"))
                 .orElse("")
                 .contains("type = " + type),
         "type assignment");
@@ -672,14 +676,14 @@ class RoadHostTest {
         PicturePicker.class,
         picker ->
             picker.choices().stream()
-                .anyMatch(c -> c.name().equals("std_path") && c.picture().isPresent()));
+                .anyMatch(c -> c.name().equals("roads.std_path") && c.picture().isPresent()));
   }
 
   static void solve(RoadWindow window, boolean keyboard) throws Exception {
     if (keyboard) window.choose("Solve", action("solve"));
     else window.press("solve");
     window.await(() -> preview(window) != null, "solve preview");
-    var detail = window.site.resolve("data/solved/road_1.detail");
+    var detail = window.site.resolve("roads/data/solved/road_1.detail");
     assertFalse(Files.exists(detail));
     if (keyboard) SwingUtilities.invokeAndWait(() -> RoadWindow.key(preview(window), "ENTER"));
     else
@@ -692,14 +696,14 @@ class RoadHostTest {
     window.await(
         () ->
             Files.exists(detail)
-                && Files.exists(window.site.resolve("data/solved/road_1.formation"))
-                && Files.exists(window.site.resolve("data/solved/road_1.solved")),
+                && Files.exists(window.site.resolve("roads/data/solved/road_1.formation"))
+                && Files.exists(window.site.resolve("roads/data/solved/road_1.solved")),
         "accepted detail and companions");
     // The files can appear before acceptance finishes. Wait for the decision before the caller
     // closes the window and reads the accepted detail.
     window.await(() -> !window.view.proposals().isOpen(), "the accepted review to close", 30);
-    assertTrue(Files.exists(window.site.resolve("data/solved/road_1.formation")));
-    assertTrue(Files.exists(window.site.resolve("data/solved/road_1.solved")));
+    assertTrue(Files.exists(window.site.resolve("roads/data/solved/road_1.formation")));
+    assertTrue(Files.exists(window.site.resolve("roads/data/solved/road_1.solved")));
   }
 
   private static SolvePreviewCard preview(RoadWindow window) {

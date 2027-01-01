@@ -69,11 +69,11 @@ class Clover(Roads):
         ground["chunks"] = [terrain.chunk(x, z, lambda *_: (64, None))
                             for z in range(-1, 49) for x in range(-1, 49)]
         self.save(ground)
-        site = self.site / "site.ae"
+        site = self.site / "roads/assembly.ae"
         site.write_text(site.read_text().replace("95, 120, 95", "767, 120, 767"))
-        shutil.copyfile(Path(__file__).parents[1] / "city/bridges.ae", self.site / "bridges.ae")
+        shutil.copyfile(Path(__file__).parents[1] / "city/roads/bridges.ae", self.site / "roads" / "bridges.ae")
         design = Path(__file__).with_suffix(".ae").read_text()
-        (self.site / "clover.ae").write_text(design)
+        (self.site / "roads" / "clover.ae").write_text(design)
         names = [line.split()[1] for line in design.splitlines() if line.startswith("road ")]
         self.assertCountEqual(names, ["east_west", "north_south",
                                       *(f"loop_{i}" for i in range(4)),

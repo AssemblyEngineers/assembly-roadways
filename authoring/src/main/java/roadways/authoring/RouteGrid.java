@@ -33,7 +33,7 @@ final class RouteGrid {
     this(request, terrain, weights, MAX_TRANSITIONS);
   }
 
-  /// A smaller budget exercises the same refusal without allocating a large site.
+  /// A smaller budget exercises the same refusal without allocating a large assembly.
   RouteGrid(RouteRequest request, RouteSurface terrain, RouteWeights weights, int limit) {
     this.limit = limit;
     this.request = request;
@@ -327,7 +327,7 @@ final class RouteGrid {
           if (!fits(xs[i], zs[i], half)) {
             if (!obstructed) {
               blocked = new Position(xs[i], finish.y(), zs[i]);
-              reason = "the full deck would leave the site bounds";
+              reason = "the full deck would leave the assembly bounds";
             }
             return null;
           }

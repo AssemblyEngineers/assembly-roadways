@@ -61,18 +61,19 @@ class Histories(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch("histories.run") as run:
             site = Site.__new__(Site)
             site.site = Path(tmp)
+            (site.site / "roads").mkdir()
             site.ae = Path("ae")
             site.registry = "registry"
             site.active = {}
             site.world = Capture("snapshot", 0, {})
-            finding = {"code": "AE3005", "cause": "absent", "name": road.name}
+            finding = {"code": "AE3005", "cause": "absent", "name": "roads." + road.name}
             run.return_value = [{"reason": "needs_solve", "findings": [finding]}]
             site.edit(road)
             with self.assertRaises(AssertionError):
                 site.edit(moved)
             finding["cause"] = "stale"
             site.edit(moved)
-            finding["name"] = "other"
+            finding["name"] = "roads.other"
             with self.assertRaises(AssertionError):
                 site.edit(road)
 
@@ -183,12 +184,20 @@ class Histories(unittest.TestCase):
             fixture = Path(tmp) / "fixture"
             fixture.mkdir()
             (fixture / MARKER).touch()
+            (fixture / "roads").mkdir()
             for name in ("first.ae", "second.ae"):
-                (fixture / name).touch()
-            folders = [fixture / "data/solved", fixture / "data/stores/roadways", fixture / "index"]
+                (fixture / "roads" / name).touch()
+            folders = [fixture / "roads/data/solved", fixture / "roads/data/stores/roadways",
+                       fixture / ".ae-world/ownership", fixture / ".ae-world/bindings"]
             for folder in folders:
                 folder.mkdir(parents=True)
+            lock = fixture / ".ae-world/ownership/lock"
+            lock.touch()
             Site(Path("runtime"), fixture, Path(tmp) / "clean", 16)
+            lock.write_bytes(b"unexpected")
+            with self.assertRaisesRegex(ValueError, "fresh fixtureSite"):
+                Site(Path("runtime"), fixture, Path(tmp) / "used", 16)
+            lock.unlink()
             for folder in folders:
                 saved = folder / "saved"
                 saved.touch()

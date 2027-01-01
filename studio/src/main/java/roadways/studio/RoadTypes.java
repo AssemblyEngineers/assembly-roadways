@@ -146,12 +146,21 @@ final class RoadTypes implements Contributions.ElementPictures {
       return List.of();
     } catch (IOException failure) {
       if (!nonRegular(failure)) {
-        if (!"The file exceeds the byte limit.".equals(failure.getMessage())) complete = false;
+        // World file refusals identify the logical path of the regular file.
+        var message = failure.getMessage();
+        if (!"The file exceeds the byte limit.".equals(message)
+            && !(path + " exceeds the byte limit.").equals(message)) {
+          complete = false;
+        }
         return List.of();
       }
     } catch (IllegalArgumentException refused) {
-      complete = false;
-      return List.of();
+      // A world exposes .ae as a virtual directory. It can be listed but has no file
+      // behind it for the zero-byte probe. Keep the probe for all physical paths.
+      if (!path.equals(".ae")) {
+        complete = false;
+        return List.of();
+      }
     }
 
     try {
@@ -169,8 +178,8 @@ final class RoadTypes implements Contributions.ElementPictures {
         && failure.getSuppressed().length == 0;
   }
 
-  /// Apply the Engine's directory rules relative to the site or each library root. A hidden file
-  /// can be a design, and only the site's own site.ae is reserved.
+  /// Apply the Engine's directory rules relative to the assembly or each library root. A hidden
+  /// file can be a design, and Studio reserves the virtual site.ae for the headers.
   private void scan(SiteFiles files, String root, List<String> rootEntries) throws Exception {
     var pending = new ArrayDeque<String>();
     var visited = new TreeSet<String>();
@@ -197,7 +206,8 @@ final class RoadTypes implements Contributions.ElementPictures {
   }
 
   private static boolean skip(String relative, boolean site) {
-    if (site && relative.equals("site.ae")) return true;
+    // The virtual metadata directory itself ends in .ae. Its libraries are scanned separately.
+    if (site && (relative.equals("site.ae") || relative.equals(".ae"))) return true;
     if (relative.equals("data") || relative.startsWith("data/")) return true;
     int slash = relative.lastIndexOf('/');
     if (slash < 0) return false;
@@ -256,7 +266,7 @@ final class RoadTypes implements Contributions.ElementPictures {
       }
       if (!block.kind().equals("road_type")) continue;
       var source = new Source(file, text, block, shipped);
-      // Studio may read a site alias to a locked library. Only the library declaration
+      // Studio may read an assembly alias to a locked library. Only the library declaration
       // can decide whether this definition is editable and how its strips are drawn.
       var previous = sources.get(block.name());
       if (previous != null && (previous.shipped() || !shipped)) continue;

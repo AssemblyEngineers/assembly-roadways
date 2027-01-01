@@ -173,7 +173,8 @@ final class PlanWriter {
     }
     if (trace != null) size += trace.size();
     if (size > Solved.MAX_BYTES) {
-      throw new IllegalArgumentException("The road plan exceeds 16 MiB. Split the route or site.");
+      throw new IllegalArgumentException(
+          "The road plan exceeds 16 MiB. Split the route or assembly.");
     }
   }
 

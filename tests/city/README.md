@@ -6,8 +6,9 @@ on its own with the pinned runtime and component repository. Local runs use
 fresh Java processes by default. Set `ROAD_JAVA_HOST=warm` to reuse a host or
 `ROAD_JAVA_HOST=cold` to repeat the default run explicitly.
 
-The task starts two private copies of the installed fixture. Both use the first 192 by
-128 blocks of the city terrain, with a one-chunk margin and the full capture height.
+The task starts two private copies of the installed fixture. The city uses
+`world.ae` and `roads/assembly.ae`. The files below are inside `roads/`. Both copies use the first
+192 by 128 blocks of the city terrain, with a one-chunk margin and the full capture height.
 
 * `streets.ae` puts the market and cross streets through the same square and raises
   Orchard Lane two blocks above its bearing. `lights.ae` puts lamps on the market
@@ -17,16 +18,17 @@ The task starts two private copies of the installed fixture. Both use the first 
   opening to keep clear through the ridge. A second bridge carries the 15-block
   `std_bridge_street` named `bank_street` across the same river.
 * `ground.ae` fits the approaches, the tunnel cover and the fill under Orchard Lane.
-* `bridges.ae` supplies site copies of the bridge types. The city uses
+* `bridges.ae` supplies local copies of the bridge types. The city uses
   `lined_river` with a one-block cap to keep the supports above the water
   except for the legs and footings. The artery uses a smooth stone underside.
   The street bridge uses polished andesite from the installed plain stone kit.
 
-Each fresh site must solve in one `ae solve --stale` run. The five roads must come
+Each fresh world must solve in one `ae solve --assembly roads --stale` run. The five roads must come
 before the bridges, tunnel and lamps, followed by the earthwork. The check approves
 the complete review before accepting any offer. Each plan must have no blocking
 findings and every element must own at least one planned write. The check compares
-all solved files byte for byte between the two sites.
+all solved files and the `.ae-world/bindings/roads.json` table byte for byte
+between the two worlds.
 
 The check replays the first plan on the snapshot. It reads all 704 deck
 columns from the finished cells, including both edges and the supports.
@@ -54,7 +56,7 @@ as for `cityTest`. Run from the repository root.
 AE_PLAN_MAX_HEAP=2g ROAD_JAVA_HOST=warm python3 -E -B tests/city_check.py "$AE_RUNTIME" build/fixture --grid
 ```
 
-The two fresh sites extend to 192 by 256 blocks. The level survey's twelve
+The two fresh worlds extend to 192 by 256 blocks. The level survey's twelve
 roads move 128 blocks south onto flat ground. Every third road in each direction
 is a 13-block street. The others are 7-block lanes. Run this case separately
 from `--junctions` and `--route` because the school crossing and plaza overlap
@@ -81,7 +83,7 @@ files. It checks every drive column on the six roads for a level surface
 and four clear blocks above it, then verifies an empty repeat and the
 same river crossing removal as the smaller case.
 
-## Junctions on the same site
+## Junctions on the same assembly
 
 ```sh
 AE_PLAN_MAX_HEAP=2g ROAD_JAVA_HOST=warm python3 -E -B tests/city_check.py "$AE_RUNTIME" build/fixture --junctions
@@ -95,7 +97,7 @@ x 88, z 312 has a trimmed island, four divided mouths and four sign posts.
 The school lane at x 88, z 144 has three bars across three stations.
 
 The check reads the saved formations and matches the paint, fittings and
-street handovers to the plan. Both sites must produce the same plan and
+street handovers to the plan. Both worlds must produce the same plan and
 solved files. The first replay checks the built cells and lane clearance,
 then verifies the receipt, ownership and empty repeat. After the river
 withdrawal, it withdraws all three junctions and checks the restored
@@ -108,7 +110,7 @@ AE_PLAN_MAX_HEAP=2g ROAD_JAVA_HOST=warm python3 -E -B tests/city_check.py "$AE_R
 ```
 
 This includes the diamond and all three junctions. On each copy, check and
-accept the guarded [three-point route](east.ae) offer first. This declares
+accept the guarded [three-point route](roads/east.ae) offer first. This declares
 exactly one follower, `east_road`, before the shared solve takes its dependency
 snapshot. The follower must join the first complete review. Check for an
 empty stale run after each review and compare both plans and all solved files.

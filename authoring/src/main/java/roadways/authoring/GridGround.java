@@ -67,7 +67,8 @@ final class GridGround {
     low = Math.max(box.min().y(), problem.bounds().min().y() + 1);
     high = box.max().y();
     if (low > high) {
-      throw new IllegalArgumentException("Leave room for a pin below the deck inside the site.");
+      throw new IllegalArgumentException(
+          "Leave room for a pin below the deck inside the assembly.");
     }
 
     ground.addAll(NaturalGround.soil());
@@ -241,7 +242,7 @@ final class GridGround {
     }
     if (high <= problem.bounds().min().y()) {
       return new Refusal(
-          "The deck needs room for a pin inside the site. Even the lowest deck would exceed "
+          "The deck needs room for a pin inside the assembly. Even the lowest deck would exceed "
               + "Maximum fill (max_fill) over the ground",
           lowPoint);
     }

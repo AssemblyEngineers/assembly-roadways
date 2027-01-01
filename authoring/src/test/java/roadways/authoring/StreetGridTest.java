@@ -209,7 +209,7 @@ final class StreetGridTest implements SurveyProblem, Job {
   void explainsWhenThereIsNoRoomBelowTheDeckForAPin() {
     limits.put("max_fill", 0L);
     height = (x, z) -> 0;
-    var stopped = stopped("room for a pin inside the site");
+    var stopped = stopped("room for a pin inside the assembly");
     assertTrue(stopped.summary().contains("Maximum fill (max_fill)"));
     assertGroundStop(stopped, new Position(0, 0, 0));
   }
@@ -276,7 +276,7 @@ final class StreetGridTest implements SurveyProblem, Job {
     boxes = List.of(site, site);
     stopped("one box");
     boxes = List.of(box(4, 10, 3));
-    stopped("inside the site");
+    stopped("inside the assembly");
     boxes = List.of(box(1, 10, 3));
     stopped("spacing_x");
     boxes = List.of(box(3, 0, 3));

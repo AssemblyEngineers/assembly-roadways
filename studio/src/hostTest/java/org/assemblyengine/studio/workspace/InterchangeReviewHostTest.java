@@ -31,7 +31,7 @@ class InterchangeReviewHostTest {
   void showsAllFourRampsOnOnlyTheSelectedSideOfTheGuardedReview() throws Exception {
     var site = temporary.resolve("site");
     prepare(site, false);
-    var file = site.resolve("data/solved/valley.solved");
+    var file = site.resolve("roads/data/solved/valley.solved");
     try (var window = new RoadWindow(temporary, Theme.DARK, true)) {
       select(window);
       offer(window);
@@ -64,7 +64,7 @@ class InterchangeReviewHostTest {
       window.await(
           () -> contains(window, "Tightest curve 4 blocks · Level"), "reopened measurements");
       SwingUtilities.invokeAndWait(() -> {
-        var editor = window.view.editorPanel().tabOfFile(Path.of("valley.ae")).editor;
+        var editor = window.view.editorPanel().tabOfFile(Path.of("roads/valley.ae")).editor;
         var text = (JTextComponent) editor.component().getViewport().getView();
         text.setText(text.getText().replace("std_diamond", "std_half_diamond"));
       });
@@ -165,11 +165,11 @@ class InterchangeReviewHostTest {
       RoadWindow.layout(window.view);
       window.view.view3dPane().sliceView().setLayerY(65);
     });
-    var path = Path.of("valley.ae");
+    var path = Path.of("roads/valley.ae");
     SwingUtilities.invokeAndWait(() -> window.view.editorPanel().open(path));
     window.await(
         () -> window.view.editorPanel().openDesignText(path).isPresent(), "interchange design");
-    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("valley"));
+    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("roads.valley"));
     window.choose("Inspector", "view.inspector");
     window.await(
         () -> window.view.unavailableReason(action("solve")) == null, "selected interchange");

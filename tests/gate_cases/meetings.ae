@@ -1,6 +1,4 @@
-site roadways_gate {
-  language = 1
-  uses = ["earthworks", "urban_infrastructure", "roadways"]
+assembly roads {
   dimension = "minecraft:overworld"
   bounds = { min = [0, -64, 0] max = [95, 84, 95] }
 }

@@ -58,7 +58,7 @@ Each road reports its own missing type, invalid strips or unusable line.
 Leave at least one block below the lowest deck for its pin. A road with
 `follows` waits for a current plan. The solver copies its line and radii when
 they differ and reports how far the road moved. Accept the whole review,
-then run `ae solve --stale` again to refresh affected roads. Delete `follows`
+then run `ae solve --assembly roads --stale` again to refresh affected roads. Delete `follows`
 to edit the line by hand. If the check reports a missing readable deck, solve the
 named road and check the lines and types before planning.
 
@@ -86,13 +86,13 @@ A road asks about each leg of its line and the ground it previously occupied.
 The Engine expands the boxes for width, bends, rounding, raised strips and
 clearance. For a crossing road, the solver checks continuations at both written
 ends, including height. A shared walk or taper can require winners along the
-rest of that approach. The ground record checks membership across the site
+rest of that approach. The ground record checks membership across the assembly
 and reads distant keepers, writers and transfer parties by name.
 
 For a flat junction with straight arms, the Engine can bound the outline from
 the named roads and the junction type. A bend, an unbounded outline or a road
-following a plan can require a site-wide read. Road and junction types are
-read across the site. An edit can make a road stale when it changes an answer
+following a plan can require an assembly-wide read. Road and junction types are
+read across the assembly. An edit can make a road stale when it changes an answer
 to an earlier question, including one that returned no neighbors.
 
 The file that describes a road to its carriers has a 16 MiB limit. A very
@@ -229,7 +229,7 @@ The solver checks the saved pair, the vacant upper cell and the former
 keeper's indexed paving.
 
 Keep both names through the handover. Review the plan, apply it and check
-the result. Recapture the site and solve the winner again against the new
+the result. Recapture the world and solve the winner again against the new
 paint before deleting the old road and its three solved files.
 
 The [road and type contract](types.md) gives each member's units, limits and
@@ -238,7 +238,7 @@ explains how to follow a plan and how to take a built road out before deleting i
 
 ### Measuring nearby roads
 
-These historical measurements come from the earlier Roadways development trials. The public release has different Engine and component versions. The trials used a shared Apple M4 Max with 16 cores and 128 GiB of memory. The Engine used `-XX:TieredStopAtLevel=1` for both versions. Each crossing has two 56-block `std_lane` roads, width 7, with centers 48 blocks apart. The grid has no junction elements. The first pass solves the whole site. The move extends the northwest eastbound road four blocks west. Each pass runs `ae solve --stale`, accepts the offers, then runs `ae plan` on the same capture. Times are single elapsed measurements and exclude acceptance.
+These historical measurements come from the earlier Roadways development trials. The public release has different Engine and component versions. The trials used a shared Apple M4 Max with 16 cores and 128 GiB of memory. The Engine used `-XX:TieredStopAtLevel=1` for both versions. Each crossing has two 56-block `std_lane` roads, width 7, with centers 48 blocks apart. The grid has no junction elements. The first pass solves the whole assembly. The move extends the northwest eastbound road four blocks west. Each pass solves stale elements, accepts the offers and plans on the same capture. Times are single elapsed measurements and exclude acceptance.
 
 Each pair gives all peers first and nearby peers second. Solved bytes include the saved observations. Store bytes give the size of both ground files together in the nearby run.
 
@@ -253,7 +253,7 @@ Each pair gives all peers first and nearby peers second. Solved bytes include th
 
 The road payloads, planned cells and ground records matched. The query records differ because they describe what the solver asked. The catalog embeds the last writer's road detail. On a move the nearby run stored a 6,228-byte larger anchor. Both anchors matched their writers, and the ground and catalog bodies and their checksums were verified independently. Each solve still reads the shared ground store.
 
-In the 200-road case, only five roads solved after the move. The new plan changed 28 cells. The saved observation records still take space, and planning still reads the whole site. In a connected grid of twelve long roads with 36 crossings, a move after building solved eleven streets. Some parallel streets are included because the Engine expands the ends of a crossing street by both roads' reach.
+In the 200-road case, only five roads solved after the move. The new plan changed 28 cells. The saved observation records still take space, and planning still reads the whole assembly. In a connected grid of twelve long roads with 36 crossings, a move after building solved eleven streets. Some parallel streets are included because the Engine expands the ends of a crossing street by both roads' reach.
 
 #### Exact written ends
 
@@ -279,7 +279,7 @@ above started 29 elements with pooled questions and 12 with exact ends. The
 nearest corner. Both plans changed the same 82 cells. All road payloads and
 junction formations matched. The junctions recorded different digests for their
 two named road inputs because those include the saved observations. Both runs
-settled with no further starts. Planning still checks the whole site.
+settled with no further starts. Planning still checks the whole assembly.
 
 #### Public connected grid
 
@@ -287,7 +287,7 @@ The offline check in [end_comparison.py](../tests/end_comparison.py) uses the
 public Engine bea7cefe on studio-duo. After building `fixtureSite`, run
 `python3 -E -B tests/end_comparison.py "$AE_RUNTIME" build/fixture` with the
 pinned runtime. It builds a flat six by five grid with 60 roads and 30
-junctions in a temporary site, then extends the northwest eastbound road
+junctions in a temporary world, then extends the northwest eastbound road
 four blocks west on the same capture. It checks the saved questions and
 answers separately. The script reports SHA-256 digests of all 240 payloads by
 member name and every planned cell in order. It checks the revision 16
@@ -411,7 +411,7 @@ Solve stale after adding the junction, changing its type or moving an approach.
 Raising or lowering one street can leave its deck at a different height from
 the junction's `at` point. If the solve stops there, restore the street's
 last built line. For example, if the cross street and meeting are at height 65,
-put the edited street back at 65. Run `ae solve --stale` and check that the
+put the edited street back at 65. Run `ae solve --assembly roads --stale` and check that the
 plan has no writes.
 
 Review the junction's two implicit members, `solved` and `formation`, with the same
@@ -489,7 +489,7 @@ For six streets each way, use these parameters.
 {
   "component": "roadways",
   "survey": "street_grid",
-  "path": "streets.ae",
+  "path": "roads/streets.ae",
   "boxes": [{"min": [11, 50, 11], "max": [123, 80, 123]}],
   "settings": {
     "spacing_x": 20,
@@ -510,7 +510,7 @@ Spacing along X (`spacing_x`) separates the streets running along z. Spacing alo
 Each width must be positive and odd. Count from one in each direction. Every
 `main_every`th street uses the main type and width. Here streets 3 and 6 are main
 streets. The survey needs room for two full streets each way. It stops on overlapping
-parallel streets, a name already in use or a box outside the site.
+parallel streets, a name already in use or a box outside the assembly.
 
 Keep each solved filename within 255 bytes. The longest ends in `.formation`, so
 the prefix can have up to 241 characters for at most nine streets in each direction.
@@ -529,14 +529,14 @@ road township_x_1 {
 
 The survey reads the ground beneath each street across its full width, counting a
 shared column once. It picks one level for all roads. The pin below the deck takes
-the lower median dry ground height, adjusted to fit the box and the site's
+the lower median dry ground height, adjusted to fit the box and the assembly's
 `max_cut` and `max_fill` limits. This minimizes total vertical movement of the pins.
 The roads inherit their own type limits. A level line has grade zero and every
 crossing joins at the same height. If the dry ground cannot support one level,
 the survey stops and names the conflicting ground. If the box misses the allowed
 deck heights, lower its bottom or raise its top as the stop suggests. The deck can
 sit up to `max_fill` blocks above ground or `max_cut` blocks below it, with room for
-the pin inside the site. The survey also stops on missing capture data or a grid
+the pin inside the assembly. The survey also stops on missing capture data or a grid
 without dry bearing ground.
 
 The review names streets over water or without bearing ground that need bridges.
@@ -552,25 +552,30 @@ setting `radius = [6]`. Delete `township_z_6` and give `township_x_2` type
 
 ## Solve a road
 
-Select the site's registry and capture. Use `ae solve --stale` for all pending elements,
-or solve one road by name.
+Select the world's registry and capture. From the world root, use `ae solve --assembly roads --stale`
+for all pending elements in the `roads` assembly, or solve one road by its full name.
 
 ```sh
-"$AE_RUNTIME/ae" solve garden_walk --component roadways --solver road \
+"$AE_RUNTIME/ae" solve roads.garden_walk --component roadways --solver road \
   --registry "$REGISTRY_ID" --snapshot "$SNAPSHOT_ID"
 ```
 
-Review and accept all five files together. If the offer ends in a `solveGuard`,
-Studio checks the complete review before accepting it. A host using the CLI must
+Review the five road files and the assembly's binding table together. Each world
+offer ends with `solutionBindings` and `solveGuard`. Studio checks the complete
+review before accepting it. A host using the CLI must
 run `ae --json check-solve` with the same capture and registry selectors and the
-complete ordered offers and open documents on standard input. Keep the site and
+complete ordered offers and open documents on standard input. Keep the world and
 buffers fixed through acceptance. Require a successful approval of the exact guard
-fingerprint before writing any files. If the check refuses, solve again.
+fingerprint before writing any files. Check the staged table in each job against
+its fingerprint and require identical bytes across the review. Check the old
+table's fingerprint again before replacing it. Publish the table once with the
+accepted files. If any replacement fails, restore the whole set. If the check
+refuses, solve again.
 
 The three solved members record the guarded deck, the Urban Infrastructure host
 and the Earthworks formation. Two private store files keep the original ground
-across roads. Keep them with the accepted solution when backing
-up the site. See [Saved roads and ground](formats.md) for the formats and recovery.
+across roads. Back up the world with its solved files, stores, binding table,
+captures, plans, history and ownership index together. See [Saved roads and ground](formats.md) for the formats and recovery.
 
 The review gives the walked length in blocks between stations, the smallest turn radius
 and the steepest absolute grade between corners. A station stands where the first bearing
@@ -603,15 +608,15 @@ bridge crossing {
 }
 ```
 
-To cover the road from below, copy a bridge type into your site under a new name,
+To cover the road from below, copy a bridge type into your assembly under a new name,
 add `underside = beam` and `underside_deep = 1`, and name that type on the bridge
 or in the road's `bridge_type` for proposals.
 The cover is optional. A type without it still works where there is too little
 room for the extra layer.
 
-The [sample bridge types](../tests/city/bridges.ae) include the `lined_river` used
+The [sample bridge types](../tests/city/roads/bridges.ae) include the `lined_river` used
 above. A custom bridge kit needs a solid `beam` role as well as the parts for
-the supports and footings. See the [city kit](../tests/city/data/kits/bents.aekit).
+the supports and footings. See the [city kit](../tests/city/roads/data/kits/bents.aekit).
 Leave room below the deck for the lining, any cap and the required clearance
 over water or another road. In the city, the deck at y 65 leaves two blocks
 above water at y 62. The lining occupies y 64 and the one-block cap sits at
@@ -623,7 +628,7 @@ each uncovered stretch and names its stations. A bridge can carry up to 33 block
 of width. The width includes both railings. For two clear sidewalk blocks on
 each side of a straight seven-block drive, use `std_bridge_street` with `width = 15`.
 Its raised edges carry the railings. On a bend, check the solve report for a width
-warning. See the [river crossing](../tests/city/river.ae).
+warning. See the [river crossing](../tests/city/roads/river.ae).
 The road rails the entire written or proposed bridge span, including both ends and
 stations within the fill limit. The railing opens at a joining road and along a
 shared edge. A tunnel uses railings only when its road type sets
@@ -637,7 +642,7 @@ a straight section along x or z.
 
 A straight road can also meet a bank at the edge of a lane. When the center
 hangs over low ground, the entire station has no pins for a fitted earthwork.
-Move the line clear of the bank or, before the first solve, grade the site so
+Move the line clear of the bank or, before the first solve, grade the assembly so
 the center stands within the fill limit. Capture the new ground and solve again.
 Once a road records that center, it keeps the original survey across captures.
 
@@ -683,7 +688,7 @@ If the road stops at a block placed by the tunnel that carries it, restore
 the last built road design and check the plan.
 Taking out a tunnel can return rock over the road or leave the proposed line
 blocked by restored stone. Check the intended route on a separate copy of the
-site before changing the built road.
+world before changing the built road.
 
 If the stop names ground cut or filled for the last tunnel build, the tunnel
 needs to read the hill at that spot again. Try the move in two stages.
@@ -698,7 +703,7 @@ needs to read the hill at that spot again. Try the move in two stages.
 A bridge with `carries` leaves the road's deck, steps, curbs and railings to the road.
 A bridge with its own `path` draws its deck from its kit. The shipped kits use a top slab
 for the curb on level runs and a full block (`curb_step`) on the high side of each step.
-A site kit can add the same role beside `curb`.
+A local kit can add the same role beside `curb`.
 
 For a fitted bridge that stays under a replacement road, keep the original
 road, bridge and earthwork through the handover. For example, start with
@@ -749,7 +754,7 @@ When a street gives back grass and then covers it, the road keeps the original
 grass block even if it turns to dirt under the paving or a fitted fill. Lifting
 the street away restores the saved block. Natural grass that the street never
 wrote can also turn to dirt under it. With no saved original there, the dirt can
-remain after removal and the site still settles with no further writes.
+remain after removal and the assembly still settles with no further writes.
 
 If you put a grass block back into a cut by hand, Earthworks can leave it there
 on the next solve. This happens when the block matches the original, the cut
@@ -811,7 +816,7 @@ If the capture shows snow on `snowy=false` grass or without support, move the
 line or correct the ground and capture it again. The game sets the snow mark
 when it places snow, so a return could change unmarked grass. A fresh layer on
 built paving can also stop the solve, even at the original thickness. Check the
-site and the ownership index before clearing it and capturing again. A raised
+world and the ownership index before clearing it and capturing again. A raised
 walk that replaces snow needs known support in the capture. A lower snow layer
 must have all eight layers to support another.
 Snow on a bank above the deck can still block the lane even with a fitted cut.
@@ -832,7 +837,7 @@ of a felled tree stay gone. A house in the way stops the solve and names the blo
 
 To lay the same street again after an applied withdrawal, keep the street in the
 earthwork's `fits` and set `remove = no`. Keep the accepted ground record, receipts
-and ownership index. Use a fresh capture and run `ae solve --stale`. Accept the street
+and ownership index. Use a fresh capture and run `ae solve --assembly roads --stale`. Accept the street
 and its earthwork before planning. This also works if the previous solve stopped on
 grass built by the fitted earthwork. The road checks the live builder and the full
 state of each plant it clears for headroom, including the direction and flower count
@@ -878,13 +883,13 @@ withdrawal while that return is pending.
 If a solve after the build stopped with "The restoration of minecraft:grass
 would be unsupported" at the old edge on Earthworks 0.1.4, keep the accepted
 road and earthwork solutions, their stores, the builder index and the receipt
-from that build together. Back up the site. Install Earthworks 0.1.8 and the
-matching Roadways, Infrastructure and Engine versions. Update the site lock.
+from that build together. Back up the world. Install Earthworks 0.1.8 and the
+matching Roadways, Infrastructure and Engine versions. Update the world lock.
 
-Keep the edited width and take a fresh capture of the built site. Run
-`ae solve --stale` with that capture and registry, review and accept the road
+Keep the edited width and take a fresh capture of the built world. Run
+`ae solve --assembly roads --stale` with that capture and registry, review and accept the road
 and fitted earthwork together, then plan again. Check that the plan leaves
-the missing soil and plant alone and that an otherwise settled site has zero
+the missing soil and plant alone and that an otherwise settled assembly has zero
 writes. If the matching accepted files are missing, recover them from the
 backup for that build before solving. Air alone gives no permission to rebuild
 the soil.
@@ -971,11 +976,11 @@ If lamps along one street need the edge of a crossing street for support,
 build the crossing before adding the lamps. A fixture solve sees the road in
 `carries` and blocks already built. If you plan both streets and the lamps
 together, the solve can skip those places as `no_bearing`. Once the crossing
-is built, use a fresh capture and run `ae solve --stale`. Review and accept
+is built, use a fresh capture and run `ae solve --assembly roads --stale`. Review and accept
 the results, then plan and build the lamps.
 
 If lamps block a sideways move, first add a `keep` box to the `fixtures` element
-that covers all the lamps. For example, on the road-first guide site use
+that covers all the lamps. For example, on the road-first guide assembly use
 
 ```ae
 keep = [{ box = { min = [0, 40, 0] max = [191, 140, 191] } }]
@@ -998,10 +1003,10 @@ Withdrawal removes the line and its declarations.
 
 ### Upgrade the bridge kits
 
-To move a built site from Urban Infrastructure f2246b8d to c5123be9, back up the site
-and work on a copy. Keep the capture, solved files, private stores, receipts and builder
-index together. In `ae.lock`, remove the `urban_infrastructure` and `roadways` entries
-from both `components` and `libraries`. Install the matching jars from the site directory.
+To move a built world from Urban Infrastructure f2246b8d to c5123be9, back up the world
+and work on a copy. Keep the capture, solved files, binding table, private stores, receipts
+and builder index together. In `world.lock`, remove the `urban_infrastructure` and `roadways` entries
+from both `components` and `libraries`. Install the matching jars from the world directory.
 
 ```sh
 "$AE_RUNTIME/ae" component add --file "$URBAN_INFRASTRUCTURE_JAR" --file "$ROADWAYS_JAR"
@@ -1009,7 +1014,7 @@ from both `components` and `libraries`. Install the matching jars from the site 
 
 The two shipped kits changed. Use Solve stale on the built capture and accept the
 reviewed offers for every structure using either kit, including those using the default
-and bridges carrying roads. A site copy of a kit keeps its own roles. If you add
+and bridges carrying roads. A local copy of a kit keeps its own roles. If you add
 `curb_step` to a copy, solve the structures using it again. Solve every road with a
 saved detail from revision 9 or earlier before solving its carriers, even if its inputs
 still match. The new formation distinguishes a cell cleared to air from a held block.
@@ -1042,7 +1047,7 @@ AERJ 3, revision 4, with each column's travel or opening status. Review the plan
 built capture. A roundabout can change at the four compass points of each band.
 
 Keep the solved members, both private ground files, the builder index and receipts
-with the capture of the built site. Install the pinned Engine, Urban Infrastructure
+with the capture of the built world. Install the pinned Engine, Urban Infrastructure
 and Roadways together. Use the Studio 2.3.0 API with the pinned installer.
 Road solutions through revision 15 need a new solve before planning. Revision 16
 places fixtures on the inner middle column of even walks. Review the new positions
@@ -1124,7 +1129,7 @@ for removal in the design and apply the new plan. See [Take out a built road or
 junction](#take-out-a-built-road-or-junction).
 
 If the Engine refuses the forms, check the named cause, the kit blocks and that the
-line fits inside the site at full width. If a block is missing from the capture,
+line fits inside the assembly at full width. If a block is missing from the capture,
 capture the whole road and the space it needs above the lanes or walks, then solve again.
 Matching the paint on an existing block does not give a road permission to change
 that block on its next solve. Ownership comes from the Engine's build index. An unchanged adoption can keep a
@@ -1177,7 +1182,7 @@ or `build`. The `assemble` task builds the component without a runtime. The buil
 | --- | --- |
 | Assembly Engine | `extension-api:0.5.28`, `authoring-api:0.2.19` |
 | Assembly Studio | `studio-api:2.3.0`, `studio-testkit:2.3.0` (tests only) |
-| Earthworks | `earthworks-authoring:0.1.8`, `earthworks:0.1.8` (offline site) |
+| Earthworks | `earthworks-authoring:0.1.8`, `earthworks:0.1.8` (offline world) |
 | Urban Infrastructure | `urban-infrastructure:0.2.0`, `urban-infrastructure-authoring:0.2.0` |
 
 Earthworks 0.1.8 declares extension API 0.5.26, authoring API 0.2.12 and Studio API 2.0.0.
@@ -1192,15 +1197,8 @@ The `urbanInfrastructure` pin selects the version and repository. Gradle resolve
 both 0.2.0 packages from GitHub Packages. To test an unreleased commit, use a
 [staged build](#test-a-staged-commit).
 
-The pinned Engine is a source build. Use a release of `ae` that carries these
-API levels when one is available. Studio 0.5.1 can apply plans that hold running
-water (`running_water`).
-With Studio 0.5.0, use `ae` to apply those plans.
-
-The `ae` 0.5.1 server mod starts on Fabric Loader 0.16.10 and listens on
-`127.0.0.1`. Planning and the API are unchanged. The 0.5.0 sync mod requires
-Fabric Loader 0.20.0 and the Java option `-Djava.net.preferIPv6Addresses=false`
-on the server.
+Use `ae` 0.6.0 and Studio 0.6.0 with world format 2. Open the world root in
+Studio. The Roadways build uses the published API packages listed above.
 
 ### Use GitHub Packages
 
@@ -1335,14 +1333,15 @@ those checks to manual runs.
 The [runtime pin](../gradle/engine-runtime.json) names the Engine and Studio installer commits,
 the vanilla pack digest, the Earthworks and Urban Infrastructure releases.
 From the Roadways root, run these commands to get fresh source checkouts and install the
-runtime. Studio installer 955228ff selects Engine bea7cefe for Roadways. Provisioning
+runtime. Studio 0.6.0 (bcaa64e6) selects Engine 0.6.0 (aff29fe0) for Roadways. Provisioning
 checks those revisions and the installer selection. For Urban Infrastructure 0.2.0,
 the checkout and tag `v0.2.0` must resolve to
 `2f9892563c6e4d1a6a29624b3710e78030bf858c`. Provisioning checks its build against
 Engine 9fc6bcc4, Studio installer 5619299d, the vanilla pack digest and Earthworks 0.1.8.
-The staged commit be5c63ba
-and the earlier commit 77213ddb must match the Roadways Engine, runtime path, installer,
-pack digest and Earthworks 0.1.8.
+The staged commit be5c63ba and the earlier commit 77213ddb were built with
+Engine bea7cefe, Studio installer
+955228ff and Earthworks 0.1.8. Provisioning checks their original runtime path and
+pack digest against that build.
 For Urban Infrastructure 0.1.0,
 both the checkout and the tag `v0.1.0` must resolve to
 `8ea78d4c19ad27d9d5f9a76cbfcbca053c876b83`. Provisioning checks its original Engine
@@ -1375,26 +1374,31 @@ The default path is the pin's `path` below your home directory. To install elsew
 Keep it set for the build. To use an existing installation, point `AE_RUNTIME` at its
 directory. The checks verify the installed revision, the launcher, the jar inventory
 and hashes, the Java executables and the vanilla pack against the installation record.
+For a candidate runtime, put the pinned Studio checkout's
+`tools/engine-runtime/candidate-profile.json` at `candidate.json` in the runtime copy.
+The checks compare the ordered module path, jar hashes and launcher hash with the
+reviewed profile. They check the vanilla pack separately against the Roadways pin.
 
 ## Offline checks
 
-Run `./gradlew --max-workers=4 fixtureSite` to install a fresh site in `build/fixture`.
+Run `./gradlew --max-workers=4 fixtureSite` to install a fresh world in `build/fixture`.
 It includes the three components, the vanilla physics pack, the Urban Infrastructure and
 Roadways libraries, a flat synthetic capture and the test-only marker component. Installation plans
-the empty site first, then enables the marker component and adds `first.ae` and `second.ae`.
-The tests solve on private copies. For an empty design, copy just `site.ae`, `ae.lock` and
-the required `.ae` directories into a separate site.
+the empty assembly first, then enables the marker component and adds `roads/first.ae` and `roads/second.ae`.
+The tests solve on private copies. For an empty design, copy `world.ae`, `world.lock`,
+`roads/assembly.ae` and `.ae-world/format.json` into a new folder. Include the
+`components`, `libraries`, `registry` and `snapshots` directories under `.ae-world/`.
 
 The registry and snapshot IDs are SHA-256 digests of their canonical JSON bytes.
-Use the filename stems from `.ae/registry/<id>.json` and `.ae/snapshots/<id>.json`
+Use the filename stems from `.ae-world/registry/<id>.json` and `.ae-world/snapshots/<id>.json`
 as `--registry` and `--snapshot` respectively. Replay saves a new snapshot under its
 own digest and leaves the earlier capture available.
 
 `./gradlew --max-workers=4 check` runs the Python tests and the Engine checks. The loader
-must refuse a deliberately forbidden marker. The two markers solve with `ae solve --stale`,
-then `ae plan` must give two exact writes. The harness replays the plan into a later snapshot
+must refuse a deliberately forbidden marker. The two markers solve with `ae solve --assembly roads --stale`,
+then `ae plan --assembly roads` must give two exact writes. The harness replays the plan into a later snapshot
 and uses the Engine's receipt and index code to record the simulated build. `ae check` must
-report `landed`. An individual `ae solve` then sees the other marker as its neighbor's
+report `landed`. An individual solve for `roads.first` then sees the other marker as its neighbor's
 builder and its own stone through `ownBlocks`. The next plan gives two `AE5007` findings
 for unchanged markers and no writes. A final stale solve has no work.
 
@@ -1541,18 +1545,18 @@ grid on level and rolling terrain. It checks all 36 crossings in each offline
 capture and the result of bending, deleting and restyling streets before building.
 
 Run `./gradlew --max-workers=4 routeTest` to review and plan routes in private
-offline sites. The cases check route choices, protected ground and the drive
+offline worlds. The cases check route choices, protected ground and the drive
 and walk connections to named roads. Use `-ProadTests=Routes` with `roadTest`
 to run the same cases in the shared worker pool.
 
-The helper `build_snapshot` in `tests/fixture.py` takes the runtime, private fixture site,
+The helper `build_snapshot` in `tests/fixture.py` takes the runtime, private fixture assembly,
 original snapshot id and an unblocked, unstaged plan with writes. It returns the new
 snapshot id and the receipt id. The receipt finishes at the selected capture's tick and
 the new snapshot advances by one tick. If the plan retains an earlier snapshot, the
-helper runs `ae plan` with the plan's registry and the selected capture and requires
+helper runs `ae plan --assembly roads` with the plan's registry and the selected capture and requires
 the same plan ID and path. Warnings such as `AE5007` are allowed when the manifest
 is unblocked. The replay uses the captured predecessor at each cell
-and keeps the original capture. The index helper runs only in a marked offline site.
+and keeps the original capture. The index helper runs only in a marked offline world.
 
 ## Component layout
 
@@ -1575,12 +1579,25 @@ checks the descriptor, compares two assemblies byte for byte and tests the Studi
 with the published testkit. To compare separate builds, run the same command from two
 clones of one revision and compare their `build/libs/roadways.jar` files with `cmp`.
 
-## Install in a site
+## Install in a world
 
 Use the pinned Engine runtime with extension API 0.5.28 and authoring API 0.2.19. Set
 `AE_RUNTIME` to its directory and `ROADWAYS_JAR`, `EARTHWORKS_JAR` and
-`URBAN_INFRASTRUCTURE_JAR` to absolute paths to the component jars. From a new site
-directory, install the three components and the vanilla physics pack together.
+`URBAN_INFRASTRUCTURE_JAR` to absolute paths to the component jars. In a new empty folder,
+create a world named `town` with one assembly named `roads`. Choose bounds that
+fit the design and the capture. Install the components and vanilla physics
+pack from the world root.
+
+```sh
+"$AE_RUNTIME/ae" world create town --assembly roads --dimension minecraft:overworld \
+  --min 0,-64,0 --max 191,95,127
+```
+
+Set `uses` in `world.ae`. The dimension and inclusive bounds belong in
+`roads/assembly.ae`. Put design files in `roads/` and kits in `roads/data/kits/`.
+The Engine records the world identity in `.ae-world/format.json`. From the
+world root, a road named `garden_walk` in the assembly has the full name
+`roads.garden_walk`. The design can use the short name for local references.
 
 ```sh
 "$AE_RUNTIME/ae" component add \
@@ -1590,31 +1607,32 @@ directory, install the three components and the vanilla physics pack together.
   --file "$ROADWAYS_JAR"
 ```
 
-For a plain road, `site.ae` can keep `uses = ["roadways"]`. For a street with an earthwork,
+For a plain road, `world.ae` can keep `uses = ["roadways"]`. For a street with an earthwork,
 it can keep `uses = ["earthworks", "roadways"]`. Install all three components in either
 case. Before adding a bridge or tunnel, set `uses = ["earthworks", "urban_infrastructure", "roadways"]`
 and run Solve stale again. Review the new offers. Adding a carrier or changing its
 stretch makes the road it carries stale.
 
-A design file can include `settings roadways {}` and road types. Use a registry and snapshot for the site's bounds to
-compile the design and confirm that the Engine loads the component.
+A design file can include `settings roadways {}` and road types. Use a registry
+and snapshot for the assembly's bounds to compile the design and confirm that
+the Engine loads the component.
 
 ```sh
-"$AE_RUNTIME/ae" plan --registry "$REGISTRY_ID" --snapshot "$SNAPSHOT_ID"
+"$AE_RUNTIME/ae" plan --assembly roads --registry "$REGISTRY_ID" --snapshot "$SNAPSHOT_ID"
 ```
 
 Run `./gradlew --max-workers=4 typeExamples` to check the [type contract](types.md)
 and the [plan fixtures](fixtures/v1/README.md#road-plans). This check also runs
 during `build`. It plans nine road types, six junction types, ten interchange types
-and the settings in a temporary site. It then adds the sample roads, midblock
+and the settings in a temporary world. It then adds the sample roads, midblock
 crossing and interchange and checks their Inspector members with `ae serve`.
 The combined plan must report `AE3005` for the three unsolved roads and `AE3003`
 for the dependent junction and interchange.
 
-To select another installed site and its captures, set `SITE` to its absolute path.
+To select another installed world with an assembly named `roads`, set `WORLD` to its absolute path.
 
 ```sh
-python3 tests/types/check.py --ae "$AE_RUNTIME/ae" --site "$SITE" \
+python3 tests/types/check.py --ae "$AE_RUNTIME/ae" --world "$WORLD" \
   --registry "$REGISTRY_ID" --snapshot "$SNAPSHOT_ID"
 ```
 
@@ -1626,7 +1644,7 @@ in [roads.ae](../library/roads.ae). Leave `kit` out to use
 role the type uses, including its step and railing, even on a level road.
 
 To make a street with a solid line, copy just the `road_type std_street` block into
-`market.ae` in your site. Rename it `road_type market` and change `off = 3` to
+`market.ae` in your assembly. Rename it `road_type market` and change `off = 3` to
 `off = 0` in its `lines` record. Point the road at your copy.
 
 ```ae
@@ -1645,11 +1663,11 @@ for a strip that omits its width.
 
 To change the blocks, copy the plain kit to `data/kits/market.aekit`, edit its roles
 and add `kit = "kits/market.aekit"` to the road. Use block IDs distinct from the
-site's natural ground so Earthworks can tell built blocks from terrain.
+assembly's natural ground so Earthworks can tell built blocks from terrain.
 
 ## Four roads of your own
 
-Copy the contents of one example directory into a fresh site, keeping its
+Copy the contents of one example directory into the assembly folder, keeping its
 `data/kits` directory. Each example defines a type in `type.ae`, uses it on
 `approach` and meets a `std_street` named `street`. The four examples reuse
 those road names. To combine them, give each road a distinct name and update
@@ -1725,14 +1743,14 @@ street falls at x = 32 and 33, along z = 42.
 ## Proof terrain
 
 Run `./gradlew --max-workers=4 proofTest` with the pinned Engine runtime. The task copies
-the fixture's lock, components and libraries to a temporary site for each distinct ground.
-It stores the registry and snapshot, runs `ae plan` and requires no findings or cells.
+the fixture's lock, components and libraries to a temporary world for each distinct ground.
+It stores the registry and snapshot, runs `ae plan --assembly roads` and requires no findings or cells.
 `check` runs this test and the terrain tests. Cases that share a snapshot share its plan.
 The printed digest identifies the exact snapshot. The cases describe what later slices
 will prove when their designs are ready.
 
 [The terrain generator](../tests/proof/terrain.py) uses whole chunks with a one-chunk margin
-around the site. Synthetic ground starts at x and z zero. Its surface is grass over dirt
+around the assembly. Synthetic ground starts at x and z zero. Its surface is grass over dirt
 and stone, with bedrock at y -64. The following sizes are in blocks inside the margin.
 
 | Ground | Size | Source |
@@ -1791,7 +1809,7 @@ the slopes and water for route trials. It does not reproduce the finished world.
 | `towpath` | `canal` | A towpath meets a street beside water. |
 | `parade` | `level` | A planted middle strip works as type data. |
 | `walkway` | `valley` | A carried walkway has railings and no lanes. |
-| `city` | `city` | The shared site solves twice with the same bytes. |
+| `city` | `city` | The shared assembly solves twice with the same bytes. |
 | `route-3` | `route-3` | Route 3 and its interchange fit the real ground. |
 | `ridge` | `ridge` | A found route crosses the real ridge within its limits. |
 | `water-ridge` | `water-ridge` | A second route deals with a ridge and water. |
@@ -1821,7 +1839,7 @@ for its ramps. Save open files before reviewing, then accept the proposed change
 separately. A stale or uncertain saved mark can still frame the road.
 
 Open the Inspector for the selected road, then use Type to edit its current type
-or choose another site or library road type. Save all design files before reviewing
+or choose another local or library road type. Save all design files before reviewing
 a type edit or copy. For a locked library type, enter a new
 name and review the copy and the change to this road together. Kit opens the road's
 kit in Studio, where a locked kit offers a local copy. Solve previews the command
@@ -1832,9 +1850,9 @@ A Type draft survives changes to the road width and surrounding text. If you cha
 the type block itself or switch to a different type, copy the draft before closing
 the editor. Studio blocks review until the original type returns or you reopen Type.
 
-Use ordinary design files for local types. Studio can read links inside the site
-and gives locked definitions precedence, but its file API cannot identify every
-link or show the original path. Keep linked aliases out of the design folders.
+Use ordinary design files for local types. Studio omits symbolic links from the
+assembly's file list and refuses direct reads through them, even when the target
+is inside the assembly. Locked definitions take precedence.
 
 Studio 2.3.0 checks the file type before opening a directory to avoid a JDK-8392711
 double close that can interrupt a save. Roadways also checks each directory candidate
@@ -1862,7 +1880,7 @@ Name the junction and choose a type from the pictures. The pictures show the
 settings of local and locked types. Save your designs and review the new
 `<name>.ae` file. Close the design tabs for the junction and its roads before
 accepting the Solve stale review. Studio runs that batch from the saved files.
-Select the junction in Site or use Go to element. To change the crossing,
+Select the junction in World or use Go to element. To change the crossing,
 choose Type and review the new choice, then solve again. For example, replace
 `std_signals` with `std_roundabout` on a crossing with room for the ring.
 
@@ -1903,17 +1921,17 @@ Choose Street grid in the Roadways toolbar or command palette. Enter the names o
 road types in the design or a locked library. The initial values match the six by
 six example above. Choose Draw box and mark an empty area. For the example, type
 `11, 50, 11` as the first corner and enter 113, 113 and 31 for the width, length
-and height. Run the survey and compare the proposed streets with the site in Review.
+and height. Run the survey and compare the proposed streets with the assembly in Review.
 Use Top at the reported road level to see the full widths. If the survey stops,
 use Show to locate the problem. Studio offers the last confirmed settings again
-until you close the site. Accept the roads, then use Solve stale to solve them
+until you close the world. Accept the roads, then use Solve stale to solve them
 together and review the results.
 
 ## Check Studio
 
 Run the headless checks with `./gradlew --max-workers=4 :studio:check`. To test the
-installed host, build `:installDist` in the Studio 2.3.0 checkout at
-`955228ff4b4622bcd0fbe687acabc3b75975df1e`. The same checkout supplies the
+installed host, build `:installDist` in the Studio checkout at
+`bcaa64e61799d1008414e87e7265fdcd2f2c5712`. The same checkout supplies the
 Engine installer. With that runtime and the dependencies above, run these checks from Roadways.
 
 ```sh
@@ -1979,7 +1997,7 @@ from the last walkable surface fails the gate. The check uses the actual slab
 tops and the registry's sturdy faces. Water and grass give no support.
 The result records the paving counts by owner and every open direction under
 `edges`. To repeat the check on a saved capture, pass the applied plan directories
-in order from the site with its final solutions to
+in order from the world with its final solutions to
 `python3 -B tests/gate_edges.py "$snapshot" "$plan"`.
 
 With the pinned runtime and `fixtureSite` ready, run `python3 -B tests/gate_offline.py`
@@ -2102,7 +2120,7 @@ The gate checkpoints its plans and receipts before and after each apply. The `do
 command refuses an active run. After an interruption it checks ownership, uses the
 Engine's receipt store to recover any outstanding applies, verifies rollback and
 removes the sandbox. An interrupted run stays failed. If rollback cannot be verified,
-the sandbox and private site stay available for recovery.
+the sandbox and private world stay available for recovery.
 
 ## License
 

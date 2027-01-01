@@ -290,7 +290,7 @@ final class JunctionCheck {
       limit.poll();
       var at = surface.source.at();
       if (!JunctionOutline.inside(site, at) || surface.top() > site.max().y()) {
-        throw JunctionOutline.stop(detail.name(), at, "A ring column leaves the site.");
+        throw JunctionOutline.stop(detail.name(), at, "A ring column leaves the assembly.");
       }
     }
   }

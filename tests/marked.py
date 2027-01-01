@@ -5,7 +5,7 @@ from math import hypot
 from pathlib import Path
 import sys
 
-from ae import run, solved_payload
+from ae import local, run, solved_payload
 from capture import planned_cells
 from gate_detail import REVISION, Reader
 from junctions import Junctions
@@ -36,7 +36,7 @@ def crossing(site, line, width=13, ends=(8, 88)):
 def diagonal(site):
     """The nominal curb offset can fall outside its station on a 45-degree walk."""
     crossing(site, [[88, 65, 88], [8, 65, 8]])
-    (site.site / "meeting.ae").write_text(
+    (site.site / "roads" / "meeting.ae").write_text(
         "junction meeting { roads = [west, lane] at = [48, 65, 48] type = std_signals }\n")
 
 
@@ -75,7 +75,7 @@ def paint(answer):
 
 class Marked(Junctions):
     def design(self, kind, names=("west", "lane"), center=BASE, extra=""):
-        (self.site / "meeting.ae").write_text(
+        (self.site / "roads" / "meeting.ae").write_text(
             f"junction meeting {{ roads = [{', '.join(names)}] at = {list(center)} "
             f"type = {kind} {extra} }}\n")
 
@@ -219,7 +219,7 @@ class Marked(Junctions):
         return arrows
 
     def test_marked_built_crossing_reports_an_impossible_road_width(self):
-        site = self.site / "site.ae"
+        site = self.site / "roads/assembly.ae"
         site.write_text(site.read_text().replace("95, 120, 95", "159, 120, 159"))
         main = [[12, 65, 40], [147, 65, 40]]
         self.road(main, 13, "std_street", name="main")
@@ -231,7 +231,7 @@ class Marked(Junctions):
         reason = ("Road main has width 13. The fixed strips take 14 blocks and the remaining "
                   "strip needs at least 1. Set width to an odd number of at least 15 "
                   "or choose a different type.")
-        expected = {"reason": reason, "subject": {"element": "main", "member": "width"},
+        expected = {"reason": reason, "subject": {"element": "roads.main", "member": "width"},
                     "box": {"min": main[0], "max": main[0]}}
         for name in ("main", "cross", "meeting"):
             solver = "junction" if name == "meeting" else "road"
@@ -240,7 +240,7 @@ class Marked(Junctions):
             self.check_stopped(result, expected)
         batch = run(self.ae, self.site, "solve", "--stale", *self.inputs, expect=1)[-1]
         self.assertEqual(batch["event"], "refused")
-        self.assertEqual(batch["findings"][0]["name"], "cross")
+        self.assertEqual(local(batch["findings"][0]["name"]), "cross")
         self.check_stopped(batch["result"], expected)
 
     def check_stopped(self, result, expected):
@@ -257,21 +257,21 @@ class Marked(Junctions):
         self.solve("west")
         self.solve_junction()
         self.assertEqual({arm.road for arm in self.answer().columns.values()}, {"west", "lane"})
-        (self.site / "broken.ae").unlink()
+        (self.site / "roads" / "broken.ae").unlink()
 
         self.road([[40, 65, 12], [40, 65, 78]], extra="remove = yes")
         command = ("solve", "meeting", "--component", "roadways", "--solver", "junction")
         result = run(self.ae, self.site, *command, *self.inputs, expect=1)[-1]["result"]
         self.check_stopped(result, {
             "reason": "Road lane is missing, removed or not a road.",
-            "subject": {"element": "meeting", "member": "roads"},
+            "subject": {"element": "roads.meeting", "member": "roads"},
             "box": {"min": [40, 65, 40], "max": [40, 65, 40]},
         })
-        (self.site / "lane.ae").unlink()
+        (self.site / "roads" / "lane.ae").unlink()
         missing = run(self.ae, self.site, *command, *self.inputs, expect=1)[-1]
         self.assertIsNone(missing["result"])
         self.assertIn(("meeting", "unknown_read"),
-                      [(f["name"], f["cause"]) for f in missing["findings"]])
+                      [(local(f["name"]), f["cause"]) for f in missing["findings"]])
 
     def built_crossing_for_signals(self):
         """Save every block of the plain meeting, including its rounded walks and curbs."""
@@ -310,7 +310,7 @@ class Marked(Junctions):
         self.built_crossing_for_signals()
         path = self.plan()
         writes = [c for c in planned_cells(path)
-                  if c["kind"] == "write" and c["owner"]["element"] == "meeting"]
+                  if c["kind"] == "write" and local(c["owner"]["element"]) == "meeting"]
         self.assertTrue(writes)
         self.land(["lane", "west"])
         self.archive("meeting", ("solved", "formation"))
@@ -341,7 +341,7 @@ class Marked(Junctions):
             for side in SIDES:
                 with self.subTest(shape=shape, side=side):
                     self.setUp()
-                    (self.site / "settings.ae").write_text(f"settings roadways {{ drive_on = {side} }}\n")
+                    (self.site / "roads" / "settings.ae").write_text(f"settings roadways {{ drive_on = {side} }}\n")
                     if shape == SHAPES[2]:
                         # This slant supports whole bars on both arms for all three types.
                         crossing(self, [[51, 65, 84], [45, 65, 12]], 9, (12, 84))
@@ -381,14 +381,13 @@ class Marked(Junctions):
             chunk["runs"] = [0, 256, 1, 256, 2, 256, 3, 381 * 256]
         capture["chunks"] = [chunk]
         self.save(capture)
-        (self.site / "site.ae").write_text(
-            'site roads { language = 1 uses = ["earthworks", "urban_infrastructure", "roadways"] '
-            'dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] max = [15, 120, 15] } }\n')
+        (self.site / "roads/assembly.ae").write_text(
+            'assembly roads { dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] max = [15, 120, 15] } }\n')
 
     def test_marked_mill_lane(self):
         self.low_site(-62)
         self.road([[0, -61, 7], [15, -61, 7]], name="mill_lane")
-        (self.site / "mill_crossing.ae").write_text(
+        (self.site / "roads" / "mill_crossing.ae").write_text(
             "junction mill_crossing { roads = [mill_lane] at = [7, -61, 7] type = std_crosswalk }\n")
         self.stale(["mill_lane", "mill_crossing"])
         answer = self.answer("mill_crossing")
@@ -399,7 +398,7 @@ class Marked(Junctions):
     def test_marked_raised_crossing(self):
         self.low_site(63)
         self.road([[0, 64, 7], [15, 64, 7]], 13, "std_street")
-        (self.site / "raised.ae").write_text("""
+        (self.site / "roads" / "raised.ae").write_text("""
 junction_type raised_crossing {
   corner = 2
   marks = [
@@ -471,7 +470,7 @@ junction_type raised_crossing {
         }
         self.registry, self.snapshot = roads.save_capture(self.site, registry, terrain.capture("level"))
         self.road([[16, 65, 48], [80, 65, 48]], 13, "std_street")
-        kit = self.site / "data/kits/test.aekit"
+        kit = self.site / "roads" / "data/kits/test.aekit"
         kit.parent.mkdir(parents=True)
         self.design("std_crosswalk", names=["lane"], extra='kit = "kits/test.aekit"')
         for role, block in (("curb", "polished_andesite"), ("walk", "smooth_stone")):
@@ -575,7 +574,7 @@ junction_type raised_crossing {
 
     def test_marked_projecting_post_uses_the_former_walk_layer_once(self):
         """A new post can take two former raised layers on an unmarked walk."""
-        (self.site / "promenade.ae").write_text("""
+        (self.site / "roads" / "promenade.ae").write_text("""
 road_type promenade {
   strips = [
     { name = left use = walk width = 3 up = 1 paint = sidewalk },
@@ -592,13 +591,13 @@ road_type promenade {
         self.stale(names)
         self.settled(names)
 
-        kit = self.site / "data/kits/project.aekit"
+        kit = self.site / "roads" / "data/kits/project.aekit"
         kit.parent.mkdir(parents=True)
         kit.write_text(KIT.read_text().replace(
             "{ at = [0, 3, 0] role = face }",
             "{ at = [0, 3, 0] role = face },\n    { at = [0, 0, 1] role = curb }"))
         # Lower the walks in the road type while the original pavement is still built.
-        promenade = self.site / "promenade.ae"
+        promenade = self.site / "roads" / "promenade.ae"
         promenade.write_text(promenade.read_text().replace("up = 1", "up = 0"))
         self.junction(names, BASE, corner=4, extra='kit = "kits/project.aekit"', design="""
   marks = [{ name = crossing back = 1 deep = 3 paint = line }]
@@ -638,7 +637,7 @@ road_type promenade {
         message = self.solve_junction(stop=True)
         self.assertIn("whole, parallel bars", message)
         self.assertIn("nearest usable place on this road is (32, 65, 40)", message)
-        self.assertFalse((self.site / "data/solved/meeting.solved").exists())
+        self.assertFalse((self.site / "roads" / "data/solved/meeting.solved").exists())
         self.design("std_crosswalk", ["lane"], (32, 65, 40))
         self.stale(["lane", "meeting"])
         answer = self.answer()
@@ -663,7 +662,7 @@ road_type promenade {
 
     def test_marked_bend_skips_the_active_junction(self):
         self.road([[16, 65, 40], [40, 65, 40], [40, 65, 76]], radius=[8])
-        (self.site / "first.ae").write_text(
+        (self.site / "roads" / "first.ae").write_text(
             "junction first { roads = [lane] at = [32, 65, 40] type = std_crosswalk }\n")
         self.design("std_crosswalk", ["lane"], (38, 65, 42))
         command = ("solve", "first", "--component", "roadways", "--solver", "junction")
@@ -757,7 +756,7 @@ road_type promenade {
         self.assertIn("lacks the role ink", self.solve_junction(stop=True))
         self.junction(["lane"], BASE, design="parts = [{ part = missing back = 1 }]")
         self.assertIn("lacks the part missing", self.solve_junction(stop=True))
-        kit = self.site / "data/kits/low.aekit"
+        kit = self.site / "roads" / "data/kits/low.aekit"
         kit.parent.mkdir(parents=True)
         kit.write_text(KIT.read_text().replace("[0, 5, 1]", "[0, 1, 1]"))
         self.junction(["lane"], BASE, design="parts = [{ part = signal back = 2 }]",
@@ -771,7 +770,7 @@ road_type promenade {
         gap = (57, 70, 45)
         roads.put(capture, gap, "stone")
         self.save(capture)
-        grade = self.site / "grade.ae"
+        grade = self.site / "roads" / "grade.ae"
         grade.write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [50,84,68] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [lane, meeting] }\n")
@@ -787,10 +786,10 @@ road_type promenade {
         self.plan()
 
     def test_marked_zero_clearance_still_needs_air_over_travel(self):
-        (self.site / "settings.ae").write_text(
+        (self.site / "roads" / "settings.ae").write_text(
             "settings urban_infrastructure { clear_over_road = 0 }\n")
         self.road([[16, 65, 48], [80, 65, 48]], 13, "std_street")
-        kit = self.site / "data/kits/feet.aekit"
+        kit = self.site / "roads" / "data/kits/feet.aekit"
         kit.parent.mkdir(parents=True)
         feet = """
 part feet {

@@ -22,6 +22,13 @@ def offline(args):
 
 
 def run(ae, site, *args, expect=0, timeout=600):
+    if (args[:1] == ("plan",) or args[:2] == ("solve", "--stale")) and "--assembly" not in args:
+        args = (args[0], "--assembly", "roads", *args[1:])
+    elif args[:1] == ("solve",) and len(args) > 1 and not args[1].startswith("--") and "." not in args[1]:
+        args = ("solve", "roads." + args[1], *args[2:])
+    elif args[:1] == ("fmt",):
+        args = ("fmt", *("roads/" + name if not name.startswith(("-", "roads/")) else name
+                         for name in args[1:]))
     command = [ae, "--json", *args]
     host = offline_host(ae) if offline(args) else None
     if host is None:
@@ -61,10 +68,8 @@ def checked_review(ae, site, inputs, offers, *, timeout=600):
     if any(offer["edit"].keys() != {"documentChanges"} for offer in offers):
         raise ValueError("Unexpected solve edit fields")
     guards = [offer["edit"]["documentChanges"][-1] for offer in offers]
-    if all(guard["kind"] != "solveGuard" for guard in guards):
-        for offer in offers:
-            require_ordinary(site, offer)
-        return False
+    if any(guard["kind"] != "solveGuard" for guard in guards):
+        raise ValueError("Missing solve guard for world review")
 
     digest = guards[0].get("fingerprint", "")
     if not re.fullmatch("sha256:[0-9a-f]{64}", digest):
@@ -84,18 +89,25 @@ def checked_review(ae, site, inputs, offers, *, timeout=600):
     return True
 
 
-def require_ordinary(site, offer):
-    """A retained guarded job cannot become ordinary by dropping its final operation."""
+def binding_move(site, offer):
+    """Verify a job's copy of the complete binding table against the checked review."""
     job = offer["job"]
     if not re.fullmatch("[0-9a-f]{64}", job):
         raise ValueError("Invalid solver job")
-    evidence = f".ae/jobs/{job}/evidence.json"
-    site = Path(site)
-    if (evidence in offer.get("files", ()) or (site / evidence).exists() or (site / evidence).is_symlink()
-            or any(change["kind"] == "solveGuard" or
-                   change["kind"] == "solvedFile" and change["newUri"].endswith(".detail")
-                   for change in offer["edit"]["documentChanges"])):
-        raise ValueError("Missing solve guard for retained review")
+    changes = offer["edit"]["documentChanges"]
+    if len(changes) < 3 or changes[-2].get("kind") != "solutionBindings":
+        raise ValueError("Missing solution bindings")
+    change = changes[-2]
+    staged = site / ".ae-world/jobs" / job / "bindings.json"
+    target = site / ".ae-world/bindings/roads.json"
+    check_path(change["oldUri"], staged)
+    check_path(change["newUri"], target)
+    previous = fingerprint(target.read_bytes()) if target.exists() else None
+    if (change.keys() != {"kind", "oldUri", "newUri", "previousFingerprint", "fingerprint"}
+            or change["previousFingerprint"] != previous
+            or change["fingerprint"] != fingerprint(staged.read_bytes())):
+        raise ValueError("Changed solution bindings")
+    return staged, target
 
 
 def accept_surveys(ae, site, inputs, answers):
@@ -104,14 +116,21 @@ def accept_surveys(ae, site, inputs, answers):
     moves = []
     for name, offer in answers.items():
         moves.extend(_reviewed_moves(site, offer, name, "survey"))
-    publish(site, moves)
+    publish(site, moves, answers.values())
+
+
+def local(name):
+    """Check the full identity before comparing it with a local design or extension payload."""
+    if not re.fullmatch(r"roads\.[a-z][a-z0-9_]*", name):
+        raise ValueError(f"Expected an element in roads, got {name}")
+    return name.split(".")[1]
 
 
 def solve_stale(ae, site, inputs, pending=(), *, timeout=600):
     events = run(ae, site, "solve", "--stale", *inputs, timeout=timeout)
-    if events[-1]["event"] != "finished" or tuple(events[-1].get("pending", ())) != pending:
+    if events[-1]["event"] != "finished" or tuple(map(local, events[-1].get("pending", ()))) != pending:
         raise AssertionError(events[-1])
-    names = [event["element"] for event in events if event["event"] == "job"]
+    names = [local(event["element"]) for event in events if event["event"] == "job"]
     if len(names) != len(set(names)):
         raise AssertionError(f"Repeated solve in one run: {names}")
     return Review(ae, site, inputs, names, events[-1]["review"], timeout=timeout)
@@ -131,15 +150,15 @@ ROAD_STORE = ("roadways", ("ground.aer", "ground.aeground"))
 def accept(site, result, element, members, design=None, store=None, *, guard=None):
     """Accept a closed-file offer only after checking all of its paths and fingerprints."""
     moves = validate_offer(site, result, element, members, design, store, guard=guard)
-    publish(site, moves)
+    publish(site, moves, [result])
 
 
 def validate_offer(site, result, element, members, design=None, store=None, *, guard=None):
     """Validate a singleton, checking its complete guard before reading staged bytes."""
     if guard is None:
-        require_ordinary(site, result)
-    else:
-        checked_review(guard[0], site, guard[1], [result])
+        raise ValueError("Missing solve guard for world review")
+    checked_review(guard[0], site, guard[1], [result])
+    binding_move(site.resolve(strict=True), result)
     return _reviewed_moves(site, result, element, members, design, store)
 
 
@@ -152,27 +171,26 @@ def _reviewed_moves(site, result, element, members, design=None, store=None):
         raise ValueError("Invalid solver job")
     if isinstance(members, str):
         members = (members,)
-    stage = site / ".ae/jobs" / result["job"]
-    source = site / (design or element + ".ae")
-    if source.parent != site or source.suffix != ".ae":
+    stage = site / ".ae-world/jobs" / result["job"]
+    source = site / "roads" / (design or element + ".ae")
+    if source.parent != site / "roads" or source.suffix != ".ae" or source.name == "assembly.ae":
         raise ValueError(f"Unexpected design {source}")
     moves = []
     changes = result["edit"]["documentChanges"]
-    guarded = changes[-1]["kind"] == "solveGuard"
-    if guarded:
-        changes = changes[:-1]
+    if [change["kind"] for change in changes[-2:]] != ["solutionBindings", "solveGuard"]:
+        raise ValueError("Missing guarded solution bindings")
+    changes = changes[:-2]
     if changes[-1]["kind"] == "designFile":
-        if not guarded:
-            raise ValueError("A design edit needs a guarded review")
         change = changes[-1]
         check_path(change["uri"], source)
         if change["version"] is not None or change["fingerprint"] != fingerprint(source.read_bytes()):
             raise ValueError("Changed design for member edit")
         # The guarded check matches this complete text against the exact offered splices.
         evidence = json.loads((stage / "evidence.json").read_bytes())
-        if set(evidence["after"]) != {source.name}:
+        path = source.relative_to(site).as_posix()
+        if set(evidence["after"]) != {path}:
             raise ValueError("Unexpected design in guarded review")
-        moves.append((evidence["after"][source.name].encode(), source))
+        moves.append((evidence["after"][path].encode(), source))
         changes = changes[:-1]
     if len(changes) != len(members) + int(store is not None):
         raise ValueError("Unexpected solved file or store offer")
@@ -182,7 +200,7 @@ def _reviewed_moves(site, result, element, members, design=None, store=None):
         if not all(re.fullmatch("[a-z][a-z0-9_]*", name) for name in (element, member)):
             raise ValueError("Invalid solved member name")
         staged = stage / ("solution." + member if index else "solution")
-        target = site / "data/solved" / (element + "." + member)
+        target = site / "roads/data/solved" / (element + "." + member)
         check_path(change["designUri"], source)
         check_path(change["oldUri"], staged)
         check_path(change["newUri"], target)
@@ -198,26 +216,45 @@ def _reviewed_moves(site, result, element, members, design=None, store=None):
     return moves
 
 
-def publish(site, moves):
+def publish(site, moves, offers):
     """Keep the offer staged and restore earlier targets if an offline replacement fails."""
-    publish_groups(site, (moves,))
+    publish_groups(site, (moves,), offers)
 
 
 def publish_review(site, review, prepare):
     """Check once at acceptance. Later jobs see earlier writes, with one rollback for the set."""
     if site.resolve() != review.site.resolve():
-        raise ValueError("Review belongs to a different site")
+        raise ValueError("Review belongs to a different world")
     review.check()
-    publish_groups(site, (prepare(site, name, offer) for name, offer in review.items()))
+    groups = (prepare(site, name, offer) for name, offer in review.items())
+    publish_groups(site, groups, review.values())
 
 
-def publish_groups(site, groups):
+def publish_groups(site, groups, offers):
     """Validate each group against earlier writes and restore only successful replacements."""
+    site = site.resolve(strict=True)
+    offers = list(offers)
+    if not offers:
+        return
+    bindings = [binding_move(site, offer) for offer in offers]
+    table = bindings[0][0].read_bytes()
+    if any(staged.read_bytes() != table for staged, _ in bindings):
+        raise ValueError("Inconsistent solution bindings")
+
+    def with_bindings():
+        yield from groups
+        # Check the prior table again immediately before replacing it.
+        staged, target = binding_move(site, offers[0])
+        if staged.read_bytes() != table:
+            raise ValueError("Changed solution bindings")
+        yield [(table, target)]
+
     backups = {}
-    with tempfile.TemporaryDirectory(dir=site.resolve(strict=True) / ".ae") as folder:
+    created = []
+    with tempfile.TemporaryDirectory(dir=site / ".ae-world") as folder:
         copies = Path(folder)
         try:
-            for moves in groups:
+            for moves in with_bindings():
                 for i, (staged, target) in enumerate(moves):
                     data = staged if isinstance(staged, bytes) else staged.read_bytes()
                     (copies / f"new{i}").write_bytes(data)
@@ -227,7 +264,14 @@ def publish_groups(site, groups):
                         backup = copies / f"old{len(backups)}"
                         if target.exists():
                             backup.write_bytes(target.read_bytes())
-                    target.parent.mkdir(parents=True, exist_ok=True)
+                    missing = []
+                    parent = target.parent
+                    while not parent.exists():
+                        missing.append(parent)
+                        parent = parent.parent
+                    for directory in reversed(missing):
+                        directory.mkdir()
+                        created.append(directory)
                     (copies / f"new{i}").replace(target)
                     backups[target] = backup
         except BaseException:
@@ -236,12 +280,14 @@ def publish_groups(site, groups):
                     backup.replace(target)
                 else:
                     target.unlink(missing_ok=True)
+            for directory in reversed(created):
+                directory.rmdir()
             raise
 
 
 def store_moves(site, stage, primary, offer, component, expected):
     """Pin the complete store and both the design and the primary solved file."""
-    directory = "data/stores/" + component
+    directory = "roads/data/stores/" + component
     if (offer["kind"] != "solverStore" or offer["directory"] != directory
             or not re.fullmatch("[a-z][a-z0-9_]*", component)
             or any(offer[key] != primary[key] for key in ("designFingerprint", "solutionFingerprint"))):
@@ -297,7 +343,7 @@ def fingerprint(data):
 
 
 def solved_payload(site, element, member):
-    data = (site / "data/solved" / (element + "." + member)).read_bytes()
+    data = (site / "roads/data/solved" / (element + "." + member)).read_bytes()
     if not data.startswith(b"AEJOBDAT\1") or len(data) < 13:
         raise ValueError("Invalid solved header")
     start = 13 + struct.unpack_from(">I", data, 9)[0]

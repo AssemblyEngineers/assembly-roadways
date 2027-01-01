@@ -36,13 +36,41 @@ class GridHostTest {
       flow.ask();
       flow.review();
       flow.compare(false);
-      assertEquals(0, ink(top(window)), "The site before the survey must be clear.");
+      assertEquals(0, ink(top(window)), "The assembly before the survey must be clear.");
       flow.compare(true);
       var image = top(window);
       flow.decide(true);
       assertEquals(0, ink(top(window)), "The accepted overlay must be gone.");
       checkStreets(window, image);
       flow.solve();
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void undoesTheAcceptedGridInItsAssembly(boolean keyboard) throws Exception {
+    try (var window = RoadWindow.grid(temporary, Theme.DARK)) {
+      var flow = new GridFlow(window, keyboard);
+      var before = source(window.site);
+      flow.ask();
+      flow.review();
+      var image = top(window);
+      flow.decide(true);
+      var streets = window.site.resolve("roads/streets.ae");
+      window.await(
+          () ->
+              Files.exists(streets)
+                  && window.view.unavailableReason("proposal.undo-accept") == null,
+          "the accepted grid",
+          60);
+      checkStreets(window, image);
+      assertFalse(Files.exists(window.site.resolve("streets.ae")));
+      SwingUtilities.invokeAndWait(() -> window.view.run("proposal.undo-accept"));
+      window.await(
+          () -> !window.view.proposals().changingFiles() && Files.notExists(streets),
+          "the grid undo",
+          60);
+      assertEquals(before, source(window.site));
     }
   }
 
@@ -108,11 +136,13 @@ class GridHostTest {
   /// Compare exact bytes of every design file. Studio's private caches can change independently.
   private static Map<String, String> source(Path site) throws Exception {
     var result = new TreeMap<String, String>();
-    try (var paths = Files.newDirectoryStream(site, "*.ae")) {
-      for (var file : paths) {
-        if (!Files.isRegularFile(file)) continue;
-        result.put(
-            site.relativize(file).toString(), HexFormat.of().formatHex(Files.readAllBytes(file)));
+    for (var folder : java.util.List.of(site, site.resolve("roads"))) {
+      try (var paths = Files.newDirectoryStream(folder, "*.ae")) {
+        for (var file : paths) {
+          if (!Files.isRegularFile(file)) continue;
+          result.put(
+              site.relativize(file).toString(), HexFormat.of().formatHex(Files.readAllBytes(file)));
+        }
       }
     }
     return result;
@@ -134,7 +164,7 @@ class GridHostTest {
   /// Compare the widths and centers actually shown in Top with each accepted road, away from
   /// crossings. The two tests check both directions and both surface choices.
   private static void checkStreets(RoadWindow window, BufferedImage image) throws Exception {
-    var source = Files.readString(window.site.resolve("streets.ae"));
+    var source = Files.readString(window.site.resolve("roads/streets.ae"));
     var pattern =
         Pattern.compile(
             "road township_([xz])_([1-6]) \\{\\s+line = \\[\\[(\\d+), 65, (\\d+)\\], "

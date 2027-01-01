@@ -55,7 +55,7 @@ file or list with no numeric unit. The corners use blocks on all three axes, sho
 help for `line`. The Engine's unit field applies to numbers and integer lists. An integer
 is signed 64-bit. A number is exact, written
 as an integer, decimal or fraction such as `1/8`. A name is a bare word. An element names
-another element of the site. A file is a quoted path under `data/` or a locked library path
+another element of the assembly. A file is a quoted path under `data/` or a locked library path
 with the library id first. Required members have to be written.
 
 The Engine checks the shape of the data, declared choices and local names. Its numeric
@@ -67,9 +67,9 @@ member and the offending corner, run, strip, marking or cell where applicable.
 
 | Member | Label | Group | Type | Unit | Default | Range and meaning |
 | --- | --- | --- | --- | --- | --- | --- |
-| `line` | Corners | Line | Positions | Blocks on x, y, z | Required | 2 to 1,024 positions inside the site, in travel order. Each y is the height of the deck block. |
+| `line` | Corners | Line | Positions | Blocks on x, y, z | Required | 2 to 1,024 positions inside the assembly, in travel order. Each y is the height of the deck block. |
 | `radius` | Corner radii | Line | Integers | Blocks | All sharp | One per inner corner, in order, each 0 to 33,554,432. Zero keeps the corner sharp. |
-| `width` | Width | Line | Integer | Blocks | Required | Odd, at least 1, within the site's horizontal span. The full deck width, including edges and walks. |
+| `width` | Width | Line | Integer | Blocks | Required | Odd, at least 1, within the assembly's horizontal span. The full deck width, including edges and walks. |
 | `type` | Road type | Surface | Element | - | Required | One `road_type`. Supplies the strips, markings and limits. |
 | `walk_ends` | Walk ends | Surface | Positions | Blocks on x, y, z | Empty | Pairs of deck positions, here then across the face, where a walk deliberately ends. |
 | `kit` | Kit | Surface | Kit file | - | `"roadways:kits/plain.aekit"` | One `.aekit` with every role the type uses. |
@@ -94,7 +94,7 @@ each file by the road's name under `data/solved/`. The solver writes them togeth
 Keep them together on edits so the next solve can check the previous result against
 the store before reusing the ground record.
 
-An empty kit selection means the `kit` member is absent. To use a site kit, write
+An empty kit selection means the `kit` member is absent. To use a local kit, write
 `kit = "kits/brick.aekit"` for a file at `data/kits/brick.aekit`. A written kit must
 name a file. Its roles should use blocks that Earthworks can distinguish from natural
 ground by block id. A change to the type or kit bytes makes the road stale.
@@ -103,7 +103,7 @@ ground by block id. A change to the type or kit bytes makes the road stale.
 
 The host contract is the same for roads, bridges, tunnels, walls and fixtures. Consecutive
 corners must differ in x or z. Add up the absolute changes in x and z over all legs.
-The sum may be at most 1,048,575 blocks. A road must fit inside the site at its full width.
+The sum may be at most 1,048,575 blocks. A road must fit inside the assembly at its full width.
 
 The line passes through each sharp corner and rounds the others. A station is one cell of
 the finished walk, counted from 0 at the first corner. A straight run advances once for
@@ -136,10 +136,10 @@ grade override. A bridge can carry at most 33 blocks of width.
 The structure settings belong to the road. To choose the types for automatic proposals,
 write `bridge_type` and `tunnel_type` beside `structures = auto`. For example, these
 members ask for a bridge over a river and a covered tunnel under a ridge.
-Copy the [sample bridge types](../tests/city/bridges.ae) into the site first.
+Copy the [sample bridge types](../tests/city/roads/bridges.ae) into the assembly first.
 The `lined_river` type covers the deck with `underside = beam` and uses a
 one-block cap. Allow room for the underside and the cap below the deck
-as well as the site's clearance over the water.
+as well as the assembly's clearance over the water.
 
 ```ae
 road river_road {
@@ -152,9 +152,9 @@ road river_road {
 }
 ```
 
-To accept a bridge or tunnel proposal, include Urban Infrastructure in the site's declaration.
-For a site using Earthworks and Roadways, write
-`uses = ["earthworks", "urban_infrastructure", "roadways"]` in the site block.
+To accept a bridge or tunnel proposal, include Urban Infrastructure in `world.ae`.
+For a world using Earthworks and Roadways, write
+`uses = ["earthworks", "urban_infrastructure", "roadways"]` in the world block.
 The Engine refuses a new bridge or tunnel edit if `urban_infrastructure` is absent. This
 stops the whole solve. Add it and solve again, or use `structures = none` to
 solve the road alone. Plain roads can use the shorter declaration.
@@ -169,16 +169,16 @@ supports against the captured ground, the lower roads and the protections for a 
 bridge. A box that allows the road can still keep out a pier. If the supports fit,
 the road offers a bridge with the deck. It lists lower roads in `crosses`, permits
 supports in water where needed and writes `max_grade` for a climb steeper than 1 in 6.
-Accept the change, then run `ae solve --stale` to solve the bridge and check the plan.
+Accept the change, then run `ae solve --assembly roads --stale` to solve the bridge and check the plan.
 
 A refusal explains the obstacle and leaves the deck available to accept. A hanging
 span still needs a carrier. The road tests the blocks in `bridge_kit` separately from
 the road's `kit`. Leave out `bridge_kit` to use the installed default for the trial
 and leave `kit` out of the proposal. The Engine checks the default kit on every
-road that omits `bridge_kit`, even without a selected bridge type. The site's
+road that omits `bridge_kit`, even without a selected bridge type. The assembly's
 registry must include the kit's blocks and states, including its fixture parts.
-For a site kit, write `bridge_kit = "kits/bents.aekit"`.
-The proposal copies the exact site or library reference into the bridge's `kit`.
+For a local kit, write `bridge_kit = "kits/bents.aekit"`.
+The proposal copies the exact local or library reference into the bridge's `kit`.
 Changing the reference makes the road stale even when both files have identical bytes.
 A change to the installed kit also makes a road that names a bridge type and uses
 the default stale. A plain road stays current.
@@ -256,7 +256,7 @@ name a type that uses it. The Engine declares reads through top-level element me
 The road declares a digest read through each reference and uses the named type to
 check the proposal, including its supports or cover. Both references are optional
 and have no registered default. An omitted reference creates no dependency, even
-when the site has no structure type library. Leave both out with `structures = none`.
+when the assembly has no structure type library. Leave both out with `structures = none`.
 
 With `auto`, a missing carrier needs the matching type reference. If that reference
 is absent, the solver keeps the deck and tells the builder which member to supply
@@ -428,7 +428,7 @@ end stays unrailed. The standing stations keep their pins, and joining roads
 still open the edges. The solver resolves every named role against the road's kit,
 including roles unused on this particular line. A missing role stops the solve and
 names the role and kit. Check that raised strips, markings, steps and railings fit
-the site and leave the lanes clear.
+the assembly and leave the lanes clear.
 
 ## Settings
 
@@ -456,7 +456,7 @@ passage that only connects at corners is blocked. On a 13-block
 For two clear blocks on each side of a straight span, use `std_bridge_street`
 with `width = 15`.
 It adds an outer edge on each side for the railings and keeps the seven-block
-drive and both curbs. See the [river crossing](../tests/city/river.ae). On a
+drive and both curbs. See the [river crossing](../tests/city/roads/river.ae). On a
 bend, the walked outer edge can share a cell with the sidewalk. Even a separate
 edge can leave a single clear route around a bend. Check the solve report for
 the limiting place. For two clear rows, keep the bridge on a straight stretch
@@ -513,7 +513,7 @@ Compare the winning walks across each shared face, including a face outside
 the overlap and a direct end. Where the lower walk leaves `up` out, put its
 step role on the low side of a one-layer rise. This uses the same placement as
 a grade step and leaves the line and grade alone. A written `up`, including
-zero, fixes the walk's layers. The step needs room in the site, and the walk
+zero, fixes the walk's layers. The step needs room in the assembly, and the walk
 needs its usual headroom. If adding the step would put a roof or an overpass
 inside that clearance, leave the written surface and warn about the rise.
 The local kit must supply a full supporting top and a half-block entry.
@@ -585,7 +585,7 @@ pass over each other, move one of the lines to separate the groups. The stop
 names the roads and the column.
 
 Each road reads nearby roads and junctions, including those in other files,
-and the types across the site. The Engine keeps the questions and their
+and the types across the assembly. The Engine keeps the questions and their
 answers. A road that arrives from elsewhere can change an empty answer.
 A road marked for removal leaves the meeting. A peer with a missing type or an
 unlayable line or strip is skipped and gets its own stop when solved. A peer's
@@ -726,7 +726,7 @@ are -4, -3, 1, 3, 5.
 The widths below are examples for roads using these types. The first seven give the
 library's starting sizes. The freeway's radius and grade and the ramp's grade come
 from the Fabricator criteria. Other sizes can be tuned. Use new names when copying
-types into a site that already has the library.
+types into an assembly that already has the library.
 
 | Type | Example width in blocks | Minimum radius in blocks | Maximum grade |
 | --- | --- | --- | --- |
@@ -887,7 +887,7 @@ junction mill_crossing {
 | Member | Label | Group | Type | Unit | Default | Range and meaning |
 | --- | --- | --- | --- | --- | --- | --- |
 | `roads` | Roads | Meeting | Elements | - | Required | One or more distinct active roads. Name each road once, even when it runs through the meeting. |
-| `at` | Meeting point | Meeting | Integers | Blocks | Required | Exactly three coordinates in x, y, z order, inside the site. Each of x and z is between -33,554,432 and 33,554,432 inclusive. The y coordinate gives the common deck height. |
+| `at` | Meeting point | Meeting | Integers | Blocks | Required | Exactly three coordinates in x, y, z order, inside the assembly. Each of x and z is between -33,554,432 and 33,554,432 inclusive. The y coordinate gives the common deck height. |
 | `type` | Junction type | Surface | Element | - | Required | One `junction_type`. |
 | `kit` | Kit | Surface | Kit file | - | `"roadways:kits/plain.aekit"` | One `.aekit` with the junction's roles and parts. |
 | `remove` | Take out | Build | Choice | - | `no` | `yes` withdraws the junction from the meeting. |
@@ -925,7 +925,7 @@ road, with drive strips on every approach. Leave both lists empty for ordinary
 meetings, including midblock crossings.
 
 The Engine checks record shapes and choices. The solver checks counts, ranges,
-dependencies and fit. All distances and widths fit the site. Check sums and products
+dependencies and fit. All distances and widths fit the assembly. Check sums and products
 before converting them to coordinates or allocating cells. A type names kit roles
 and kit parts. A part carries blocks and their properties. A sign has no text
 because parts have no block entity data.
@@ -974,8 +974,8 @@ each island strip, curb, lane and walk, keeping the widths along each axis. The
 core still uses its full radius for the approaches. The island ends at `radius`.
 From there add one block
 of inner curb, `lanes * width` blocks of roadway, one block of outer curb and
-`walk` blocks of sidewalk. A right-hand site circulates counterclockwise looking
-down with north at the top. A left-hand site circulates clockwise.
+`walk` blocks of sidewalk. A right-hand assembly circulates counterclockwise looking
+down with north at the top. A left-hand assembly circulates clockwise.
 The roadway and both curbs are flush with the deck. The sidewalk and
 splitters rise one block, using their roles at both heights. A square
 uses the larger absolute displacement for the core as well as the bands.
@@ -1017,7 +1017,7 @@ at least one island strip.
 The first four are the library's starting designs. The square has a fountain on a
 raised center and a walk around it. The last design raises a pedestrian crossing
 to sidewalk height. Use a kit with the named roles and parts. For the square,
-supply a site kit with a `fountain` part. The examples use no special type names
+supply a local kit with a `fountain` part. The examples use no special type names
 to select behavior.
 
 ```ae
@@ -1271,7 +1271,7 @@ the core the extensions must have disjoint columns and a full travel connection
 to their original roads. Require side-connected travel columns from each arm
 through the meeting to every other arm, using walks for a walk-only approach.
 If a change reaches an edge or extensions overlap, increase the radius by one
-and repeat. Stop if the site or an arm ends before
+and repeat. Stop if the assembly or an arm ends before
 a fit. For a ring, separate the mouths at the ring itself by increasing
 `radius` in the design if necessary. A larger core alone cannot fix a narrow ring.
 
@@ -1345,7 +1345,7 @@ If several columns have the same offset, take the one nearest the station,
 then smaller z and x. Put the origin one block above the
 finished surface. Turn the kit's forward direction to face the arriving driver,
 using the nearest cardinal direction to the outward vector from the preceding
-station to this station. Check all occupied cells against the site, other
+station to this station. Check all occupied cells against the assembly, other
 parts and the lanes. Stop if a part cannot stand there, crosses the outline or
 enters lane clearance. A kit can change the fit, never the outline.
 
@@ -1390,7 +1390,7 @@ Keep the shared store. A rename uses the same exchange with a new element.
 ## Interchange
 
 An interchange supplies one line per turn. Each ramp is an ordinary road. The
-interchange owns no blocks. This small site shows the references at a crossing.
+interchange owns no blocks. This small assembly shows the references at a crossing.
 For a build, extend the approaches and leave room for the curves and climbs.
 
 ```ae
@@ -1417,10 +1417,10 @@ interchange valley {
 | Member | Label | Group | Type | Unit | Default | Range and meaning |
 | --- | --- | --- | --- | --- | --- | --- |
 | `roads` | Roads | Crossing | Elements | - | Required | Two to four distinct active roads in the order below. |
-| `at` | Crossing point | Crossing | Integers | Blocks | Required | Exactly three coordinates in x, y, z order in the site. |
+| `at` | Crossing point | Crossing | Integers | Blocks | Required | Exactly three coordinates in x, y, z order in the assembly. |
 | `type` | Interchange type | Crossing | Element | - | Required | One `interchange_type` with the turns to plan. |
 | `ramp` | Ramp type | Ramps | Element | - | Required | One `road_type` for the proposed ramps and their design limits. |
-| `width` | Ramp width | Ramps | Integer | Blocks | 7 | Positive odd deck width within the site span. Its strips must fit, and a bridge can carry at most 33 blocks. |
+| `width` | Ramp width | Ramps | Integer | Blocks | 7 | Positive odd deck width within the assembly span. Its strips must fit, and a bridge can carry at most 33 blocks. |
 | `loop_radius` | Loop radius | Ramps | Integer | Blocks | Automatic | 1 to 33,554,432. Radius of the central bends of each loop unless the turn sets its own. |
 | `requests` | Ramp requests | Ramps | Records | - | Empty | One-time requests for named roads, at most one per active turn. |
 | `solved` | Plan | Solution | Solved data file | - | Absent | The implicit [AERP plan](formats.md#road-plans-aerp-1) with the lines and proposal history. |
@@ -1472,7 +1472,7 @@ direction, so it cannot be an interchange dependency.
 | `meeting` | Meeting | Turns | Choice | - | `auto` | `junction` gives a direct turn a separate arm on the second road. |
 | `level` | Level | Turns | Integer | - | Required | Any signed 64-bit integer. Higher levels pass over lower ones where ramps cross. |
 
-A turn runs from its departure to its arrival. Use the site's `drive_on` to
+A turn runs from its departure to its arrival. Use the assembly's `drive_on` to
 choose the side of each approach in the direction of travel. For directed rows the line order,
 road slots and direction fields determine travel. Names such as `east` and
 `first_right` are labels. A builder can change a turn name without changing
@@ -1721,20 +1721,20 @@ turn merely because the road moved, was renamed, detached or deleted.
 
 ### Before accepting a proposal
 
-Solve the main roads first. Then run `ae solve valley --component roadways
+Solve the main roads first. Then run `ae solve roads.valley --component roadways
 --solver interchange` with the same registry and snapshot. Review the added roads
 and the plan together. The interchange checks each current road's saved detail,
 formation and host solution before laying its full written deck. It supplies no
-cells. After acceptance, run `ae solve --stale` and review the roads. Repeat
+cells. After acceptance, run `ae solve --assembly roads --stale` and review the roads. Repeat
 until all are current. A new ramp can change the meetings on a main road and
 make its plan stale again.
 
 For a ramp that hangs over low ground, add a compatible `bridge_type` to the
 proposed road after accepting the interchange. With `structures = auto`, the
 ramp can propose a bridge over the hanging stations. Accept the road review
-and run `ae solve --stale` again for the new bridge.
+and run `ae solve --assembly roads --stale` again for the new bridge.
 
-The Engine checks that each proposed name is unused across the site, including
+The Engine checks that each proposed name is unused across the assembly, including
 library elements. For each addition it also checks that no road already has
 both `follows = valley` and that turn's `move`. It requires exactly one new
 road with that pair after the edits. These conditions apply to the captured

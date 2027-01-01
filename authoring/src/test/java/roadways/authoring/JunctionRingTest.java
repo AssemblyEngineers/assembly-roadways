@@ -388,7 +388,7 @@ final class JunctionRingTest {
 
     var shortSite = new Box(SITE.min(), new Position(200, 100, 6));
     var failure = assertThrows(Refusal.class, () -> lay(type, roads, 0, shortSite, () -> false));
-    assertTrue(failure.getMessage().contains("outside the site or coordinate limits"));
+    assertTrue(failure.getMessage().contains("outside the assembly or coordinate limits"));
   }
 
   @Test
@@ -406,7 +406,7 @@ final class JunctionRingTest {
       } else {
         var failure =
             assertThrows(Refusal.class, () -> lay(type, roads, 0, site, () -> false, center));
-        assertTrue(failure.getMessage().contains("outside the site or coordinate limits"));
+        assertTrue(failure.getMessage().contains("outside the assembly or coordinate limits"));
       }
     }
   }

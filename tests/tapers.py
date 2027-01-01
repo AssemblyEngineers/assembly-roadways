@@ -2,7 +2,7 @@
 
 import sys
 
-from ae import run
+from ae import local, run
 from capture import planned_cells
 from junctions import Junctions
 import roads
@@ -51,10 +51,10 @@ class Tapers(Junctions):
                                  set(range(40 - width // 2, 41 + width // 2)))
         # The drive wins a mixed meeting. The path-only control breaks the tie by name.
         winner = "west" if lane_west else "east"
-        self.assertEqual(cells[40, 65, 40]["owner"]["element"], winner)
+        self.assertEqual(local(cells[40, 65, 40]["owner"]["element"]), winner)
 
     def test_taper_a_raised_walk_cannot_open_a_lane(self):
-        (self.site / "custom.ae").write_text("""
+        (self.site / "roads" / "custom.ae").write_text("""
 road_type raised {
   strips = [{ name = path use = walk paint = surface up = 2 }]
 }
@@ -78,18 +78,18 @@ road_type raised {
                     self.solve(name)
                 event = run(self.ae, self.site, "plan", *self.inputs)[-1]
                 self.assertEqual(event["event"], "finished")
-                self.assertEqual([(f["name"], f["code"], f["cause"]) for f in event["findings"]],
+                self.assertEqual([(local(f["name"]), f["code"], f["cause"]) for f in event["findings"]],
                                  [("curb", "AE5007", "sets_no_cells")], event)
                 cells = {tuple(c["at"]): c for c in planned_cells(self.site / event["path"])}
                 for z in (39, 40, 41):
                     cell = cells[41, 65, z]
-                    self.assertEqual(cell["owner"]["element"], "east")
+                    self.assertEqual(local(cell["owner"]["element"]), "east")
                     self.assertEqual(cell["to"]["block"], "minecraft:bricks")
                     self.assertNotIn((41, 66, z), cells)
                     self.assertNotIn((41, 67, z), cells)
 
     def curb_at_path(self, opening):
-        (self.site / "custom.ae").write_text(f"""
+        (self.site / "roads" / "custom.ae").write_text(f"""
 road_type barrier {{
   strips = [{{ name = curb use = edge paint = curb up = 2 {opening} }}]
 }}
@@ -99,7 +99,7 @@ road_type barrier {{
         self.road([[41, 65, 39], [41, 65, 41]], 1, "barrier", name="curb")
 
     def test_taper_a_bordered_walk_meets_the_lane_through_its_center(self):
-        (self.site / "custom.ae").write_text("""
+        (self.site / "roads" / "custom.ae").write_text("""
 road_type bordered {
   strips = [
     { name = left use = edge width = 1 paint = curb up = 2 },
@@ -120,7 +120,7 @@ road_type bordered {
         for y in (64, 65):
             with self.subTest(y=y):
                 self.setUp()
-                (self.site / "types.ae").write_text("""
+                (self.site / "roads" / "types.ae").write_text("""
 road_type short {
   strips = [
     { name = left use = edge width = 1 paint = edge },
@@ -156,7 +156,7 @@ road_type narrow { strips = [{ name = drive use = drive paint = asphalt }] }
                 # Planning checks both AEUI declarations and every point against the detail.
                 self.assertEqual(host[:5], b"AEUI\x05")
                 plan = planned_cells(self.plan())
-                self.assertEqual({tuple(cell["at"]) for cell in plan if cell["owner"]["element"] == "middle"},
+                self.assertEqual({tuple(cell["at"]) for cell in plan if local(cell["owner"]["element"]) == "middle"},
                                  expected)
                 self.assertEqual({tuple(cell["at"]) for cell in plan if cell["owner"]["role"] == "roadways:edge"},
                                  {(39, y, 41), (40, y, 42)})
@@ -167,7 +167,7 @@ road_type narrow { strips = [{ name = drive use = drive paint = asphalt }] }
         self.check_paint_below_step((17, 64, 70))
 
     def test_taper_paint_below_a_raised_lane_step_with_a_distant_junction(self):
-        (self.site / "custom.ae").write_text("""
+        (self.site / "roads" / "custom.ae").write_text("""
 road_type raised {
   rank = 2
   strips = [
@@ -198,14 +198,14 @@ road_type narrow { strips = [{ name = lane use = drive paint = asphalt }] }
             "block": "minecraft:polished_andesite_slab",
             "properties": {"type": "bottom", "waterlogged": "false"},
         })
-        self.assertEqual(cells[at]["owner"]["element"], "uphill")
-        self.assertEqual(cells[x, y + 1, z]["owner"]["element"], "uphill")
+        self.assertEqual(local(cells[at]["owner"]["element"]), "uphill")
+        self.assertEqual(local(cells[x, y + 1, z]["owner"]["element"]), "uphill")
         self.build(plan)
         self.stale(names)
         self.settled(names)
 
     def test_taper_cannot_seal_a_turn_lane_between_a_median_and_a_walk(self):
-        (self.site / "custom.ae").write_text("""
+        (self.site / "roads" / "custom.ae").write_text("""
 road_type narrow { strips = [{ name = through use = drive paint = asphalt }] }
 road_type divided {
   strips = [
@@ -224,7 +224,7 @@ road_type divided {
         self.assertIn("Open the median", message)
 
     def test_taper_cannot_box_in_a_drive_on_the_narrow_road(self):
-        (self.site / "custom.ae").write_text("""
+        (self.site / "roads" / "custom.ae").write_text("""
 road_type wide {
   strips = [
     { name = left use = drive width = 5 paint = asphalt },
@@ -250,14 +250,14 @@ road_type narrow {
         self.assertIn("Open the median", message)
 
         # Widen the pocket into the median without reaching a through lane.
-        (self.site / "extra.ae").write_text(
+        (self.site / "roads" / "extra.ae").write_text(
             "road_type extra { strips = [{ name = run use = drive paint = asphalt }] }\n")
         self.road([[43, 65, 40], [57, 65, 40]], 1, "extra", name="inside")
         message = self.solve("middle", stop=True)
         self.assertIn("A drive strip ends inside the taper without an opening.", message)
 
         # The lane now leaves the middle road, but stops inside both partners' medians.
-        (self.site / "inside.ae").unlink()
+        (self.site / "roads" / "inside.ae").unlink()
         self.road([[39, 65, 40], [61, 65, 40]], 13, "narrow", name="overlap")
         message = self.solve("middle", stop=True)
         self.assertIn("A drive strip ends inside the taper without an opening.", message)
@@ -285,9 +285,9 @@ road_type narrow {
 
     def check_walk(self, hand, reverse, dashes):
         """Check the walk's actual coordinates, including the unpainted meeting mouth."""
-        site = self.site / "site.ae"
+        site = self.site / "roads/assembly.ae"
         site.write_text(site.read_text().replace("95, 120, 95", "143, 120, 143"))
-        (self.site / "settings.ae").write_text(f"settings roadways {{ drive_on = {hand} }}\n")
+        (self.site / "roads" / "settings.ae").write_text(f"settings roadways {{ drive_on = {hand} }}\n")
         street = [[16, 65, 104], [40, 65, 104]]
         lane = [[40, 65, 104], [64, 65, 104]]
         self.road(street[::-1] if reverse else street, 13, "std_street", name="taper_west")
@@ -319,7 +319,7 @@ road_type narrow {
                                         for z in walks), (x, step))
 
     def test_taper_fractional_lines_follow_their_own_strip(self):
-        (self.site / "custom.ae").write_text("""
+        (self.site / "roads" / "custom.ae").write_text("""
 road_type main {
   strips = [
     { name = foot use = walk width = 1 paint = sidewalk up = 1 },
@@ -371,7 +371,7 @@ road_type narrow {
 
     def check_moving_strip(self, wide, narrow, raised, right, height, full_z):
         """A translated strip stays one column wide and moves once at the tie."""
-        (self.site / "custom.ae").write_text(f"""
+        (self.site / "roads" / "custom.ae").write_text(f"""
 road_type mixed {{
   strips = [
     {{ name = left use = edge width = 2 paint = curb }},
@@ -393,7 +393,7 @@ road_type mixed {{
         self.settled(["east", "west"])
 
     def test_taper_shared_offset_endpoint_keeps_its_own_gap(self):
-        (self.site / "custom.ae").write_text("""
+        (self.site / "roads" / "custom.ae").write_text("""
 road_type main {
   strips = [{ name = run use = drive paint = asphalt }]
   lines = [
@@ -410,7 +410,7 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         self.assertEqual(blocks[38, 65, 40], "minecraft:gray_concrete")
 
     def test_taper_moving_solid_stripe_connects_in_both_directions(self):
-        (self.site / "custom.ae").write_text("""
+        (self.site / "roads" / "custom.ae").write_text("""
 road_type main {
   strips = [{ name = run use = drive paint = asphalt }]
   lines = [{ on_strip = run at = 3/5 paint = line }]
@@ -433,7 +433,7 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
                           if block == "minecraft:white_concrete"}, expected)
 
     def test_taper_returning_stripe_prefers_regular_sample(self):
-        (self.site / "custom.ae").write_text("""
+        (self.site / "roads" / "custom.ae").write_text("""
 road_type main {
   strips = [{ name = run use = drive paint = asphalt }]
   lines = [{ on_strip = run at = 1/2 paint = line }]
@@ -462,7 +462,7 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
     def check_solid_connectors(self, markings, color):
         """Both travel directions use the same 15 cells as the single-stripe control."""
         lines = ", ".join(f"{{ on_strip = run at = {at} paint = {paint} }}" for at, paint in markings)
-        (self.site / "custom.ae").write_text(f"""
+        (self.site / "roads" / "custom.ae").write_text(f"""
 road_type main {{
   strips = [{{ name = run use = drive paint = asphalt }}]
   lines = [{lines}]
@@ -490,7 +490,7 @@ road_type narrow {{ strips = [{{ name = run use = drive paint = asphalt }}] }}
         self.settled(names)
 
     def test_taper_solid_stripe_widens_on_a_slant(self):
-        (self.site / "custom.ae").write_text("""
+        (self.site / "roads" / "custom.ae").write_text("""
 road_type main {
   strips = [{ name = run use = drive paint = asphalt }]
   lines = [{ on_strip = run at = 3/5 paint = line }]
@@ -526,7 +526,7 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
 
     def check_overlapping_lines(self, on):
         """Only the last active role changes at an overlapping sample."""
-        (self.site / "custom.ae").write_text(f"""
+        (self.site / "roads" / "custom.ae").write_text(f"""
 road_type main {{
   strips = [{{ name = run use = drive paint = asphalt }}]
   lines = [
@@ -558,7 +558,7 @@ road_type narrow {{ strips = [{{ name = run use = drive paint = asphalt }}] }}
         self.settled(names)
 
     def test_taper_moving_dash_and_fixed_neighbor_keep_their_own_phases(self):
-        (self.site / "custom.ae").write_text("""
+        (self.site / "roads" / "custom.ae").write_text("""
 road_type main {
   strips = [{ name = run use = drive paint = asphalt }]
   lines = [
@@ -644,7 +644,7 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
     def test_taper_slant_and_climb(self):
         self.road([[16, 63, 16], [40, 65, 40]], 21, "std_avenue", name="west")
         self.road([[40, 65, 40], [64, 67, 64]], 13, "std_street", name="east")
-        (self.site / "grade.ae").write_text(
+        (self.site / "roads" / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [0,48,0] max = [90,84,90] } }] "
             "cut_slope = 1 fill_slope = 1 replant = none fits = [west, east] }\n")
         self.solve("east")
@@ -661,7 +661,7 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         self.assertEqual(roads.read(capture, (32, 65, 32))["block"], "minecraft:green_concrete")
 
     def test_taper_uses_the_moving_strip_for_markings(self):
-        (self.site / "custom.ae").write_text(
+        (self.site / "roads" / "custom.ae").write_text(
             "road_type custom { rank = 5 strips = ["
             "{ name = a use = walk width = 2 up = 1 paint = sidewalk }, "
             "{ name = b use = drive paint = asphalt }, "
@@ -678,7 +678,7 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         self.assertNotIn((39, 65, 36), paint)
 
     def test_taper_reports_the_joint_and_required_length(self):
-        (self.site / "custom.ae").write_text(
+        (self.site / "roads" / "custom.ae").write_text(
             "road_type custom { taper = 2 strips = [{ name = lane use = drive paint = asphalt }] }\n")
         for x, y in ((40, 65), (20, -61)):
             with self.subTest(x=x, y=y):
@@ -698,7 +698,7 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         self.road([[40, 72, 40], [16, 72, 40]], 13, "std_street", name="west")
         self.assertIn("Move the first end", self.solve("west", stop=True))
 
-        (self.site / "custom.ae").write_text(
+        (self.site / "roads" / "custom.ae").write_text(
             "road_type custom { taper = 2 strips = [{ name = lane use = drive paint = asphalt }] }\n")
         self.road([[16, 65, 40], [40, 65, 40]], 13, "custom", name="west")
         self.road([[40, 65, 40], [64, 65, 40]], name="east")

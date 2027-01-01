@@ -52,7 +52,7 @@ final class JunctionFit {
       var at = entry.getKey();
       var fitting = entry.getValue();
       if (!JunctionOutline.inside(problem.bounds(), at) || at.y() > Solved.MAX_HEIGHT) {
-        throw failure(at, "A part extends above the site or the saved height limit.");
+        throw failure(at, "A part extends above the assembly or the saved height limit.");
       }
       var column = columns.get(new Position(at.x(), outline.center().y(), at.z()));
       if (column == null) {

@@ -218,14 +218,14 @@ public final class RoadDeck implements RoadMeetings.Surface {
   }
 
   /// Lays a road or a peer using only its members and the named type's members. The caller handles
-  /// removal and checks the resulting deck against the site's bounds.
+  /// removal and checks the resulting deck against the assembly's bounds.
   ///
   /// @throws Refusal if the line, limits or strips cannot make this deck
   public static RoadDeck lay(Element road, Element type) {
     return lay(road, type, Long.MAX_VALUE);
   }
 
-  /// Limit width advice to the available site span as well as the walked line's host budget.
+  /// Limit width advice to the available assembly span as well as the walked line's host budget.
   static RoadDeck lay(Element road, Element type, long span) {
     RoadLine line = RoadLine.read(road, type);
     long width = road.integer(WIDTH);
@@ -593,10 +593,10 @@ public final class RoadDeck implements RoadMeetings.Surface {
     return owned;
   }
 
-  /// Check the written corners, the complete deck, raised paint and steps against the site's
-  /// inclusive bounds. Both the road and its peers can use the same geometry without a site.
+  /// Check the written corners, the complete deck, raised paint and steps against the assembly's
+  /// inclusive bounds. Both the road and its peers can use the same geometry without an assembly.
   ///
-  /// @throws Refusal at the first block outside the site
+  /// @throws Refusal at the first block outside the assembly
   public void requireWithin(Box site) {
     for (int i = 0; i < corners.size(); i++) {
       Position corner = corners.get(i);
@@ -606,18 +606,22 @@ public final class RoadDeck implements RoadMeetings.Surface {
             corner,
             "Corner "
                 + (i + 1)
-                + " of line is outside the site at "
+                + " of line is outside the assembly at "
                 + Refusal.coordinates(corner)
                 + ".");
       }
     }
-    // A short diagonal can fit its cells inside a site narrower than its declared width.
+    // A short diagonal can fit its cells inside an assembly narrower than its declared width.
     long span = Math.max(site.max().x() - site.min().x(), site.max().z() - site.min().z()) + 1;
     if (width > span) {
       throw new Refusal(
           new StopSubject(name, WIDTH),
           site,
-          "The road's width of " + width + " exceeds the site's horizontal span of " + span + ".");
+          "The road's width of "
+              + width
+              + " exceeds the assembly's horizontal span of "
+              + span
+              + ".");
     }
 
     for (Column column : columns) {
@@ -626,7 +630,11 @@ public final class RoadDeck implements RoadMeetings.Surface {
         throw new Refusal(
             new StopSubject(name, WIDTH),
             at,
-            "The deck at width " + width + " leaves the site at " + Refusal.coordinates(at) + ".");
+            "The deck at width "
+                + width
+                + " leaves the assembly at "
+                + Refusal.coordinates(at)
+                + ".");
       }
       Position paint = new Position(at.x(), at.y() + column.strip().up(), at.z());
       if (!inside(site, paint)) {
@@ -635,7 +643,7 @@ public final class RoadDeck implements RoadMeetings.Surface {
             paint,
             "The strip "
                 + column.strip().name().text()
-                + " rises outside the site at "
+                + " rises outside the assembly at "
                 + Refusal.coordinates(paint)
                 + ".");
       }
@@ -644,7 +652,7 @@ public final class RoadDeck implements RoadMeetings.Surface {
         throw new Refusal(
             new StopSubject(typeName, STEP),
             step,
-            "The step role leaves the site at " + Refusal.coordinates(step) + ".");
+            "The step role leaves the assembly at " + Refusal.coordinates(step) + ".");
       }
     }
   }

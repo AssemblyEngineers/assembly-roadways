@@ -16,8 +16,8 @@ record InterchangeReview(String owner, @Nullable InterchangePlan previous, boole
     this(selected.name(), selected.plan(), selected.firstReference());
   }
 
-  /// Studio calls this in the background. Read only the guarded offer, with no further site reads,
-  /// Swing work or registrations.
+  /// Studio calls this in the background. Read only the guarded offer, with no further assembly
+  /// reads, Swing work or registrations.
   Jobs.Preview prepare(Jobs.ProposedData data, String summary) throws Exception {
     var proposed = InterchangePlan.fromFile(data.read(RoadDetail.MAX_FILE), owner);
     var text = new StringBuilder(summary);

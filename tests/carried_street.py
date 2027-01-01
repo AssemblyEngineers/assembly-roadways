@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from ae import run, solve_stale
+from ae import local, run, solve_stale
 from capture import planned_cells
 from fixture import build_snapshot
 from fixture_java import fixture_runtime
@@ -52,9 +52,8 @@ class CarriedStreet(Junctions):
     names = ["cross", "main", "grade", "lights", "meeting", "span"]
 
     def design(self, low):
-        (self.site / "site.ae").write_text(
-            'site roads { language = 1 uses = ["earthworks", "urban_infrastructure", "roadways"] '
-            'dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] max = [159, 120, 95] } }\n')
+        (self.site / "roads/assembly.ae").write_text(
+            'assembly roads { dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] max = [159, 120, 95] } }\n')
         ground = self.capture()
         ground["box"] = {"cx": -1, "cz": -1, "count_x": 12, "count_z": 8}
         ground["chunks"] = [terrain.chunk(x, z, lambda a, b: surface(a, b, low)) for z in range(-1, 7) for x in range(-1, 11)]
@@ -62,15 +61,15 @@ class CarriedStreet(Junctions):
         self.bents_kit()
         self.road([[12, 65, 40], [147, 65, 40]], 15, "std_bridge_street", name="main")
         self.road([[100, 65, 12], [100, 65, 75]], 13, "std_street", name="cross")
-        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
-        (self.site / "span.ae").write_text(
+        (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        (self.site / "roads" / "span.ae").write_text(
             'bridge span { carries = main type = std_bents from = 24 to = 55 '
             'in_water = yes kit = "kits/bents.aekit" }\n')
-        (self.site / "lights.ae").write_text(
+        (self.site / "roads" / "lights.ae").write_text(
             "fixtures lights { carries = main side = both offset = 5 part = lamp_single faces = road every = 35 }\n")
-        (self.site / "meeting.ae").write_text(
+        (self.site / "roads" / "meeting.ae").write_text(
             "junction meeting { roads = [main, cross] at = [100, 65, 40] type = std_crossing }\n")
-        (self.site / "grade.ae").write_text(
+        (self.site / "roads" / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [112,48,23] max = [154,84,56] } }] "
             "cut_slope = 1 fill_slope = 1 replant = none fits = [main] }\n")
 
@@ -82,7 +81,7 @@ class CarriedStreet(Junctions):
         self.assertEqual(event["reason"], "needs_solve")
         self.assertNotIn("path", event)
         self.assertNotIn("plan_id", event)
-        findings = {(f["name"], f["code"], f["cause"]) for f in event["findings"]}
+        findings = {(local(f["name"]), f["code"], f["cause"]) for f in event["findings"]}
         for name in stale:
             self.assertIn((name, "AE3005", "stale"), findings, event)
         for name in dependencies:
@@ -100,7 +99,7 @@ class CarriedStreet(Junctions):
         accept_review(self.site, offers)
         event = run(self.ae, self.site, "plan", *self.inputs)[-1]
         self.assertEqual(event["event"], "finished")
-        findings = sorted((f["name"], f["code"], f["cause"]) for f in event["findings"])
+        findings = sorted((local(f["name"]), f["code"], f["cause"]) for f in event["findings"])
         expected = [(name, "AE5007", "nothing_written") for name in idle]
         expected.extend((name, "AE5007", "sets_no_cells") for name in empty)
         self.assertEqual(findings, sorted(expected), event)
@@ -122,7 +121,7 @@ class CarriedStreet(Junctions):
         if lamp_targets is not None:
             self.assertEqual(writes, lamp_targets)
         if original is None:
-            self.writers.update(c["owner"]["element"] for c in planned_cells(plan) if c["kind"] == "write")
+            self.writers.update(local(c["owner"]["element"]) for c in planned_cells(plan) if c["kind"] == "write")
         if original is not None:
             self.assertEqual({at: original.at(at) for at in writes}, writes)
             self.assertEqual(sum(state["block"] != "minecraft:air" for state in writes.values()), indexed)
@@ -136,7 +135,7 @@ class CarriedStreet(Junctions):
         if original is not None:
             verified = run(self.ae, self.site, "index", "verify")[-1]
             self.assertEqual(verified["receipt"], receipt)
-            restored = {tuple(cell["at"]): cell["owner"]["element"]
+            restored = {tuple(cell["at"]): local(cell["owner"]["element"])
                         for cell in planned_cells(plan) if cell["kind"] == "write"}
             owners = live_index(self.site, verified, self.writers, max_chunk_x=9)
             self.assertEqual(owners, restored)
@@ -164,21 +163,21 @@ class CarriedStreet(Junctions):
         self.assertEqual({at for at, cell in cells.items()
                           if cell.get("to", {}).get("block") == "minecraft:lantern"}, lamps)
         for at in lamps:
-            self.assertEqual(cells[at]["owner"]["element"], "lights")
+            self.assertEqual(local(cells[at]["owner"]["element"]), "lights")
         for at, name, block in (
                 ((36, 64, 33), "span", "stone_bricks"),
                 ((47, 67, 33), "main", "stone_brick_wall"),
                 ((87, 65, 37), "meeting", "white_concrete"),
                 ((100, 65, 40), "meeting", "gray_concrete"),
                 ((125, 65, 40), "main", "gray_concrete")):
-            self.assertEqual(cells[at]["owner"]["element"], name)
+            self.assertEqual(local(cells[at]["owner"]["element"]), name)
             self.assertEqual(cells[at]["to"]["block"], "minecraft:" + block)
         if low:
             fill = {(x, y, z): "minecraft:" + block
                     for x in range(125, 134) for z in range(38, 43)
                     for y, block in ((61, "stone"), (64, "dirt"))}
             actual = {at: cell["to"]["block"] for at, cell in cells.items()
-                      if cell["kind"] == "write" and cell["owner"]["element"] == "grade"}
+                      if cell["kind"] == "write" and local(cell["owner"]["element"]) == "grade"}
             self.assertEqual(actual, fill)
             return
         self.assertEqual(cells[125, 65, 40]["from"],
@@ -202,7 +201,7 @@ class CarriedStreet(Junctions):
         """Restore only the lamp footprint, leaving both adjacent railings intact."""
         targets = {tuple(cell["at"]): original.at(tuple(cell["at"]))
                    for cell in planned_cells(plan)
-                   if cell["kind"] == "write" and cell["owner"]["element"] == "lights"}
+                   if cell["kind"] == "write" and local(cell["owner"]["element"]) == "lights"}
         self.assertEqual(len(targets), 48)
         return targets
 
@@ -211,7 +210,7 @@ class CarriedStreet(Junctions):
         before = outputs(self.site)
         event = run(self.ae, self.site, "solve", "--stale", *self.inputs, expect=1)[-1]
         self.assertEqual(event["event"], "refused")
-        self.assertEqual([(f["name"], f["code"], f["cause"]) for f in event["findings"]],
+        self.assertEqual([(local(f["name"]), f["code"], f["cause"]) for f in event["findings"]],
                          [(name, "AE8026", "stopped")])
         result = event["result"]
         self.assertEqual(result["outcome"], "stopped")
@@ -227,7 +226,7 @@ class CarriedStreet(Junctions):
             reason = summary
         self.assertEqual(result["report"]["summary"], reason)
         self.assertEqual(result["report"]["stops"], [
-            {"box": {"min": at, "max": at}, "subject": {"element": element, "member": member},
+            {"box": {"min": at, "max": at}, "subject": {"element": "roads." + element, "member": member},
              "reason": reason}])
         self.assertEqual(outputs(self.site), before)
         print("Stopped", at, reason, flush=True)
@@ -243,7 +242,7 @@ class CarriedStreet(Junctions):
 
     def withdraw(self, *names):
         for name in names:
-            path = self.site / (name + ".ae")
+            path = self.site / "roads" / (name + ".ae")
             path.write_text(path.read_text().replace("{", "{ remove = yes", 1))
 
     def test_edit_carried_street(self):
@@ -269,7 +268,7 @@ class CarriedStreet(Junctions):
                         blue = plain.replace("kit plain", "kit blue")
                         blue = blue.replace("minecraft:gray_concrete", "minecraft:red_concrete")
                         blue = blue.replace("white_concrete", "yellow_concrete")
-                        (self.site / "data/kits/blue.aekit").write_text(blue)
+                        (self.site / "roads" / "data/kits/blue.aekit").write_text(blue)
                         extra = 'kit = "kits/blue.aekit"'
                     self.road([[12, y, z], [147, y, z]], width, kind, name="main", extra=extra)
                     self.stale_plan("main")
@@ -284,7 +283,7 @@ class CarriedStreet(Junctions):
             at = (12, 67, z)
             cell = self.initial_cells[at]
             self.assertEqual(cell["kind"], "write")
-            self.assertEqual(cell["owner"]["element"], "lights")
+            self.assertEqual(local(cell["owner"]["element"]), "lights")
             self.assertEqual(owners[at], "lights")
             self.assertEqual(original.at(at), AIR)
             self.assertEqual(cell["from"], original.at(at))
@@ -324,7 +323,7 @@ class CarriedStreet(Junctions):
         for at in expected:
             cell = self.initial_cells[at]
             self.assertEqual(cell["kind"], "write")
-            self.assertEqual(cell["owner"]["element"], "main")
+            self.assertEqual(local(cell["owner"]["element"]), "main")
             self.assertEqual(cell["to"], before.at(at))
         self.assertEqual(sum(state["block"] == "minecraft:red_concrete" for state in expected.values()), 706)
         self.assertEqual(sum(state["block"] == "minecraft:yellow_concrete" for state in expected.values()), 57)
@@ -361,7 +360,7 @@ class CarriedStreet(Junctions):
         original, lamp_targets = self.build_baseline(low)
         fill = 90 if low else 0
         empty = [] if low else ["grade"]
-        main = self.site / "main.ae"
+        main = self.site / "roads" / "main.ae"
         line = main.read_bytes()
         self.road([[12, 64, 40], [147, 64, 40]], 15, "std_bridge_street", name="main")
         self.stale_plan("main")
@@ -372,7 +371,7 @@ class CarriedStreet(Junctions):
         # Restore the road's original height and require the already settled plan.
         self.check_restored()
 
-        meeting = self.site / "meeting.ae"
+        meeting = self.site / "roads" / "meeting.ae"
         junction = meeting.read_bytes()
         self.withdraw("meeting")
         self.stale_plan("cross", "main", dependencies=("meeting",))
@@ -394,7 +393,7 @@ class CarriedStreet(Junctions):
         # The final index covers the original non-air states written back by the plan.
         self.replay(plan, 4373 + fill, 599, original)
         self.settle(self.names)
-        grade = self.site / "grade.ae"
+        grade = self.site / "roads" / "grade.ae"
         grade.write_text(grade.read_text().replace(" fits = [main]", ""))
         self.stale_plan("grade")
         plan = self.solve_plan(["grade", "main", "lights", "meeting", "span"], empty=self.names)

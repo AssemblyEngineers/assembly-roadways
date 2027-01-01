@@ -3,6 +3,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
+import org.assemblyengine.engine.WorldLayout;
 import org.assemblyengine.engine.apply.fidelity.Fidelity;
 import org.assemblyengine.engine.apply.server.ServerRules;
 import org.assemblyengine.engine.core.Outcome;
@@ -34,22 +35,23 @@ public final class InterruptedApply {
         || !planId.matches("p-[0-9a-f]{16}")) {
       throw new IllegalArgumentException("Expected a Roadways fixture");
     }
-    var plan = accepted(PlanReader.read(site, planId));
+    var world = WorldLayout.open(site);
+    var plan = accepted(PlanReader.read(world, planId));
     var request = plan.request(OptionalInt.empty()).orElseThrow();
     if (plan.blocking() || request.cells().units().isEmpty()) {
       throw new IllegalArgumentException("Expected unblocked writes");
     }
 
-    var store = new ReceiptStore(site);
+    var store = new ReceiptStore(world);
     long tick = Long.parseLong(args[2]);
-    try (var lock = IndexFiles.lock(site)) {
+    try (var lock = IndexFiles.lock(world)) {
       var receipts = checked(store);
-      var before = accepted(IndexReader.whole(site, receipts));
+      var before = accepted(IndexReader.whole(world, receipts));
       if (args.length == 3) {
         if (receipts.isEmpty() || receipts.stream().anyMatch(r -> r.indexAfter().isEmpty())) {
-          throw new IllegalArgumentException("Expected a built, settled site");
+          throw new IllegalArgumentException("Expected a built, settled world");
         }
-        var prepared = prepare(site, plan, request, store, before, tick);
+        var prepared = prepare(world, plan, request, store, before, tick);
         if (!checked(store).getLast().equals(prepared)) {
           throw new IllegalStateException("Prepared receipt did not round trip");
         }
@@ -77,7 +79,7 @@ public final class InterruptedApply {
       if (settled.getLast().indexAfter().isEmpty()) {
         throw new IllegalStateException("Missing index after settlement");
       }
-      accepted(IndexReader.whole(site, settled));
+      accepted(IndexReader.whole(world, settled));
       System.out.println(done.id());
     }
   }
@@ -95,14 +97,14 @@ public final class InterruptedApply {
 
   /// Prepare the same predicting request and release coverage as OfflineIndex.
   private static StoredReceipt prepare(
-      Path site,
+      WorldLayout world,
       PlanReading.Accepted plan,
       PlanReading.Request request,
       ReceiptStore store,
       IndexView before,
       long tick)
       throws Exception {
-    if (!(ComponentRegistry.read(site) instanceof Outcome.Done(var loaded))) {
+    if (!(ComponentRegistry.read(world) instanceof Outcome.Done(var loaded))) {
       throw new IllegalArgumentException("Invalid block packs");
     }
     var units = request.cells().units();

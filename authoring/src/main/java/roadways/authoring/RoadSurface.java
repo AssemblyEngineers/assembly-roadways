@@ -68,7 +68,7 @@ public final class RoadSurface {
     this.owner = owner.name();
   }
 
-  /// Paint in deck order, bottom up within each column. Check the deck against the site before
+  /// Paint in deck order, bottom up within each column. Check the deck against the assembly before
   /// expanding its raised strips. The road adds railings after surveying support.
   ///
   /// @throws Refusal for an invalid marking or any missing role, even one this line does not draw

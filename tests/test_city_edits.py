@@ -18,14 +18,14 @@ class EditTest(unittest.TestCase):
     def test_carried_street_extends_only_the_east_index_bound(self):
         with tempfile.TemporaryDirectory() as folder:
             site = Path(folder).resolve()
-            index = site / "index"
+            index = site / ".ae-world/ownership"
             path = "minecraft/overworld/r.0.0/c.9.5.own"
             chunk = index / path
             chunk.parent.mkdir(parents=True)
             at = (159, 65, 95)
             data = b"AEO1" + (1).to_bytes(4, "big") + RECORD.pack(*at, 1, 1, 1, 0, 0)
             chunk.write_bytes(data)
-            manifest = {"receipt": "r", "files": {path: fingerprint(data)}, "elements": {"main": 1},
+            manifest = {"receipt": "r", "files": {path: fingerprint(data)}, "elements": {"roads.main": 1},
                         "roles": {"roadways:surface": {"id": 1, "scoped": False}}}
             (index / "manifest.json").write_text(json.dumps(manifest))
             verified = {"receipt": "r", "files": 1, "records": 1}
@@ -52,8 +52,8 @@ class EditTest(unittest.TestCase):
 
     def test_pending_jobs_require_a_guarded_second_batch(self):
         def batch(job, pending):
-            return [{"event": "job", "element": job},
-                    {"event": "finished", "pending": pending, "review": [{"job": job}]}]
+            return [{"event": "job", "element": "roads." + job},
+                    {"event": "finished", "pending": ["roads." + name for name in pending], "review": [{"job": job}]}]
 
         first = batch("market", ["streetlights"])
         second = batch("streetlights", [])
@@ -70,23 +70,23 @@ class EditTest(unittest.TestCase):
 
     def test_stale_must_name_the_edited_element(self):
         event = {"event": "refused", "reason": "needs_solve",
-                 "findings": [{"name": "span", "code": "AE3005", "cause": "stale"}]}
+                 "findings": [{"name": "roads.span", "code": "AE3005", "cause": "stale"}]}
         with patch("city_edits.run", return_value=[event]), patch("city_edits.outputs", return_value={}):
             self.assertEqual(stale_plan("ae", "site", (), "kit"), {"span"})
             for name in ("road-kit", "rail", "lane", "deck", "orchard-down"):
                 with self.assertRaises(AssertionError):
                     stale_plan("ae", "site", (), name)
-            event["findings"][0]["name"] = "artery"
+            event["findings"][0]["name"] = "roads.artery"
             with self.assertRaises(AssertionError):
                 stale_plan("ae", "site", (), "rail")
-            event["findings"].append({"name": "span", "code": "AE3005", "cause": "stale"})
+            event["findings"].append({"name": "roads.span", "code": "AE3005", "cause": "stale"})
             self.assertEqual(stale_plan("ae", "site", (), "rail"), {"artery", "span"})
 
     def test_all_legs_and_only_legs(self):
         before = Capture("before", 1, {(2, 2): [AIR] * 256})
         brick = {"block": "minecraft:stone_bricks", "properties": {}}
         plank = {"block": "minecraft:oak_planks", "properties": {}}
-        original = {(x, -64, 37): {"owner": {"element": name}}
+        original = {(x, -64, 37): {"owner": {"element": "roads." + name}}
                     for x, name in enumerate(("span", "span", "ridge_bore"), 36)}
         before.chunks[2, 2][84:87] = [brick] * 3
         target = copy.deepcopy(before)
@@ -146,8 +146,8 @@ class EditTest(unittest.TestCase):
         target = copy.deepcopy(before)
         target.chunks[6, 6][129 * 256 + 9] = paint
         writes = {at: paint, (105, 65, 96): paint}
-        cell = {"kind": "write", "owner": {"element": "cross"}, "from": paint, "to": paint, "at": list(at)}
-        first = {**cell, "owner": {"element": "market"}, "from": AIR}
+        cell = {"kind": "write", "owner": {"element": "roads.cross"}, "from": paint, "to": paint, "at": list(at)}
+        first = {**cell, "owner": {"element": "roads.market"}, "from": AIR}
         intended = {**cell, "from": AIR}
         placement = (0, state, state)
         claim = (0, ("minecraft:air", {}))
@@ -167,12 +167,12 @@ class EditTest(unittest.TestCase):
                             {"market": ({}, {at: (0, ("minecraft:air", {"extra": "true"}))})}):
                 with patch.dict(history, changes):
                     self.assertFalse(transfer())
-            for changes in ({"owner": {"element": "market"}}, {"co_owners": ["market"]},
+            for changes in ({"owner": {"element": "roads.market"}}, {"co_owners": ["roads.market"]},
                             {"from": paint}, {"to": AIR}):
                 with patch.dict(intended, changes):
                     self.assertFalse(transfer())
             for owner in ("cross", "span", "artery", "bank_street", "street_span"):
-                with patch.dict(first, {"owner": {"element": owner}}):
+                with patch.dict(first, {"owner": {"element": "roads." + owner}}):
                     self.assertFalse(transfer())
             self.assertFalse(ownership_transfers("site", "plan", before, {at: first}, {}))
         with self.assertRaises(AssertionError):
@@ -182,9 +182,9 @@ class EditTest(unittest.TestCase):
         reason = ("minecraft:stone blocks the lane within clear_over_road. "
                   "Move the obstruction or adjust the line and strips to leave room.")
         at = (45, 66, 38)
-        stop = {"subject": {"element": "artery", "member": "type"},
+        stop = {"subject": {"element": "roads.artery", "member": "type"},
                 "box": {"min": list(at), "max": list(at)}, "reason": reason}
-        event = {"event": "refused", "findings": [{"name": "artery", "code": "AE8026", "cause": "stopped"}],
+        event = {"event": "refused", "findings": [{"name": "roads.artery", "code": "AE8026", "cause": "stopped"}],
                  "result": {"outcome": "stopped", "edit": None, "refused": None, "files": [],
                             "report": {"stops": [stop], "summary": reason}}}
         check_stop(event, "artery", "type", at, reason)

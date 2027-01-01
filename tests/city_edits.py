@@ -7,7 +7,7 @@ import shutil
 import tempfile
 import traceback
 
-from ae import Review, run, solved_payload
+from ae import local, Review, run, solved_payload
 import city_check as city
 from capture import planned_cells, replay, save, save_capture
 from fixture import build_snapshot
@@ -72,8 +72,8 @@ def edit(site, name):
         for old, new in (("light_gray_concrete", "yellow_concrete"), ("gray_concrete", "red_concrete"),
                          ("stone_brick_wall", "iron_bars")):
             kit = kit.replace(old, new)
-        (site / "data/kits/blue.aekit").write_text(kit)
-    path = site / file
+        (site / "roads" / "data/kits/blue.aekit").write_text(kit)
+    path = site / "roads" / file
     original = path.read_text()
     if original.count(before) != 1 or after == before:
         raise AssertionError(f"Expected one edit in {file}: {before}")
@@ -81,7 +81,7 @@ def edit(site, name):
 
 
 def snapshot(site, identifier):
-    return json.loads((site / ".ae/snapshots" / (identifier + ".json")).read_bytes())
+    return json.loads((site / ".ae-world/snapshots" / (identifier + ".json")).read_bytes())
 
 
 def replay_checked(runtime, site, inputs, plan):
@@ -116,7 +116,7 @@ def stale_plan(ae, site, inputs, name):
     """Ask for a plan before accepting anything on the edited copy."""
     before = outputs(site)
     event = run(ae, site, "plan", *inputs, expect=1)[-1]
-    findings = {(f["name"], f["code"], f["cause"]) for f in event["findings"]}
+    findings = {(local(f["name"]), f["code"], f["cause"]) for f in event["findings"]}
     element = changed_element(name)
     required = {element, "span"} if name == "rail" else {element}
     allowed = {("AE3005", "stale"), ("AE3003", "dependency"), ("AE5007", "nothing_written")}
@@ -133,9 +133,9 @@ def stale_plan(ae, site, inputs, name):
 def check_stop(event, road, member, at, reason):
     """Require a single addressed stop with the expected remedy and no offer."""
     result = event["result"]
-    findings = [(f["name"], f["code"], f["cause"]) for f in event["findings"]]
+    findings = [(local(f["name"]), f["code"], f["cause"]) for f in event["findings"]]
     expected = {"box": {"min": list(at), "max": list(at)},
-                "subject": {"element": road, "member": member}, "reason": reason}
+                "subject": {"element": "roads." + road, "member": member}, "reason": reason}
     if (event["event"] != "refused" or findings != [(road, "AE8026", "stopped")]
             or result["outcome"] != "stopped" or result["edit"] is not None
             or result["refused"] is not None or result["files"] != []
@@ -160,7 +160,7 @@ def contact(ae, site, inputs, name, original):
     built = {"block": "minecraft:" + material, "properties": {}}
     world = snapshot(site, inputs[-1])
     placements, claims = handover(solved_payload(site, "artery", "detail"))
-    if (cell["owner"]["element"] != owner or cell["from"] != before or cell["to"] != built
+    if (local(cell["owner"]["element"]) != owner or cell["from"] != before or cell["to"] != built
             or read(world, at) != built or at in placements or at in claims):
         raise AssertionError((cell, read(world, at)))
     advice = (
@@ -185,7 +185,7 @@ def contact(ae, site, inputs, name, original):
     stopped_solve(ae, site, inputs, ("artery", member, at, reason + " " + advice))
 
     # The carrier is still the live builder, but the road has no permission at this cell.
-    guard = site / "protection.ae"
+    guard = site / "roads" / "protection.ae"
     guard.write_text(f"protection obstruction {{ box = {{ min = {list(at)} max = {list(at)} }} "
                      f"allows = [{owner}] }}\n")
     protected = "Site protection prevents the change here."
@@ -196,7 +196,7 @@ def contact(ae, site, inputs, name, original):
 
     # A replacement at exactly the same coordinate loses that builder's live evidence.
     put(world, at, "bricks")
-    identifier = save(site / ".ae/snapshots", world)
+    identifier = save(site / ".ae-world/snapshots", world)
     player = reason.replace(built["block"], "minecraft:bricks")
     if member == "line":
         player += " Move the minecraft:bricks or the road."
@@ -219,7 +219,7 @@ def person(ae, site, inputs, name):
     for block, member, reason in controls:
         world = snapshot(site, inputs[-1])
         put(world, at, block)
-        identifier = save(site / ".ae/snapshots", world)
+        identifier = save(site / ".ae-world/snapshots", world)
         changed = (*inputs[:-1], identifier)
         stale_plan(ae, site, changed, name)
         stopped_solve(ae, site, changed, (road, member, at, reason))
@@ -233,8 +233,8 @@ def solve_edit(ae, site, inputs, name, stale):
     for batch in (1, 2):
         events = run(ae, site, "solve", "--stale", *inputs)
         result = events[-1]
-        names = [event["element"] for event in events if event["event"] == "job"]
-        remaining = result.get("pending", [])
+        names = [local(event["element"]) for event in events if event["event"] == "job"]
+        remaining = list(map(local, result.get("pending", [])))
         if (result["event"] != "finished" or len(names) != len(set(names))
                 or len(remaining) != len(set(remaining)) or not pending <= set(names)
                 or not set(remaining) <= stale or batch == 2 and remaining
@@ -252,9 +252,10 @@ def fresh_inputs(fixture, site, name, ground):
     """Copy the edited design to a fresh site with the untouched capture."""
     shutil.copytree(fixture, site)
     for file in ("first.ae", "second.ae"):
-        (site / file).unlink()
+        (site / "roads" / file).unlink()
     optional = shutil.ignore_patterns("*.md", "junctions.ae", "east.ae")
     shutil.copytree(city.DESIGN, site, dirs_exist_ok=True, ignore=optional)
+    city.write_format(site)
     edit(site, name)
     registry, identifier = save_capture(site, terrain.registry(), ground)
     return ("--registry", registry, "--snapshot", identifier)
@@ -282,8 +283,8 @@ def check_fresh_contact(ae, fixture, site, name, ground, original, before):
             reason = (f"The bridge span has no layout: at station {station}, a cap would be too low "
                       "over water. Raise the line, or give a type or path that needs no support there.")
             expected.append({"box": {"min": [left, 52, 36], "max": [right, 62, 44]},
-                             "subject": {"element": "span", "member": "carries"}, "reason": reason})
-        findings = [(f["name"], f["code"], f["cause"]) for f in event["findings"]]
+                             "subject": {"element": "roads.span", "member": "carries"}, "reason": reason})
+        findings = [(local(f["name"]), f["code"], f["cause"]) for f in event["findings"]]
         if (event["event"] != "refused" or findings != [("span", "AE8026", "stopped")]
                 or result["outcome"] != "stopped" or result["edit"] is not None or result["refused"] is not None
                 or result["files"] != [] or result["report"]["stops"] != expected
@@ -297,7 +298,7 @@ def check_fresh_contact(ae, fixture, site, name, ground, original, before):
     at = CONTACTS[name][1]
     if name == "artery" and (at in fresh or read(target, at) != AIR):
         raise AssertionError(f"The fresh tunnel blocks the new lane at {at}")
-    if name == "width" and fresh[at]["owner"]["element"] != "artery":
+    if name == "width" and local(fresh[at]["owner"]["element"]) != "artery":
         raise AssertionError(f"The fresh road does not own its widened edge at {at}")
 
 
@@ -343,9 +344,9 @@ def ownership_transfers(site, plan, before, original, fresh):
         if at not in original or at not in fresh:
             continue
         first, intended = original[at], fresh[at]
-        old = first["owner"]["element"]
-        new = cell["owner"]["element"]
-        if ({old, new} != {"market", "cross"} or intended["owner"]["element"] != new
+        old = local(first["owner"]["element"])
+        new = local(cell["owner"]["element"])
+        if ({old, new} != {"market", "cross"} or local(intended["owner"]["element"]) != new
                 or any(item.get("co_owners") for item in (first, cell, intended))
                 or first["to"] != cell["to"] or intended["to"] != cell["to"]
                 or first["from"] != intended["from"]):
@@ -365,7 +366,7 @@ def ownership_transfers(site, plan, before, original, fresh):
 def check_legs(before, target, original):
     """The original span's stone bricks are its legs. The bore also uses stone bricks."""
     legs = {at for at, cell in original.items()
-            if cell["owner"]["element"] == "span" and before.at(at)["block"] == "minecraft:stone_bricks"}
+            if local(cell["owner"]["element"]) == "span" and before.at(at)["block"] == "minecraft:stone_bricks"}
     if not legs:
         raise AssertionError("No original bridge legs")
     expected = {at: {"block": "minecraft:oak_planks", "properties": {}} for at in legs}
@@ -467,7 +468,7 @@ def check_edit(runtime, fixture, site, inputs, ground, name, original):
         stop = STOPS["market-post"]
         at = stop[2]
         post = original[at]
-        if (post["owner"]["element"] != "streetlights" or post["from"] != AIR
+        if (local(post["owner"]["element"]) != "streetlights" or post["from"] != AIR
                 or post["to"]["block"] != "minecraft:dark_oak_fence"
                 or read(snapshot(site, inputs[-1]), at) != post["to"]):
             raise AssertionError(f"Missing built streetlight at {at}: {post}")

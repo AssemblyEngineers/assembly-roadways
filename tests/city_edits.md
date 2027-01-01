@@ -10,7 +10,9 @@ python3 -E -B tests/city_edits.py "$AE_RUNTIME" build/fixture
 
 Repeat `--case NAME` to select cases. The script always builds the city, checks the
 receipt and index, and checks that solving stale on the built capture leaves no writes.
-Each case gets a separate copy of that built site. If the control plan has unexpected
+Each case gets a separate copy of that built world. The design files live in
+`roads/` beside `assembly.ae`. The guarded review publishes the solved files in
+`roads/data/solved/` with the matching `.ae-world/bindings/roads.json` table. If the control plan has unexpected
 writes, the script reports the error, leaves those writes unapplied, and continues on
 the same built capture to diagnose the edits. Any failure makes the run exit nonzero.
 
@@ -45,7 +47,7 @@ Any pending jobs from the first batch must finish in the second.
 
 For the three carrier stops, the script checks the original plan's owner and
 predecessor against the built capture. It repeats each solve with a brick in
-the same cell and requires the ordinary block refusal. With site protection,
+the same cell and requires the ordinary block refusal. With world protection,
 the clearance stop names the tunnel and omits the carrier instructions.
 The rise stops at (123, 75, 29). The script also tries the three carrier
 edits on untouched ground. The moved and widened road both solve there. The lowered
@@ -63,7 +65,7 @@ the target, the receipt, the index and a settled plan.
 
 ## Other offline sequences
 
-Run these checks on the same fresh fixture. Each uses its own temporary sites.
+Run these checks on the same fresh fixture. Each uses its own temporary worlds.
 
 ```sh
 python3 -E -B tests/carried_street.py "$AE_RUNTIME" build/fixture

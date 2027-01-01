@@ -29,8 +29,8 @@ class RouteReviewHostTest {
 
   @Test
   void comparesTheAcceptedWalkWithARoundedProposalAndRejectsIt() throws Exception {
-    try (var window = RoadWindow.grid(temporary, Theme.DARK)) {
-      var plan = window.site.resolve("data/solved/ridge.solved");
+    try (var window = diagonal(temporary, Theme.DARK)) {
+      var plan = window.site.resolve("roads/data/solved/ridge.solved");
       offerChange(window);
       var accepted = Files.readAllBytes(plan);
       var proposed = top(window);
@@ -65,10 +65,12 @@ class RouteReviewHostTest {
         caption + " painted in Top");
   }
 
-  static void offerChange(RoadWindow window) throws Exception {
-    var file = Path.of("ridge.ae");
-    Files.writeString(
-        window.site.resolve(file),
+  static RoadWindow diagonal(Path temporary, Theme theme) throws Exception {
+    return RoadWindow.withDesign(
+        temporary,
+        theme,
+        true,
+        "roads/ridge.ae",
         """
         route ridge {
           through = [[12, 65, 12], [96, 65, 96]]
@@ -76,12 +78,16 @@ class RouteReviewHostTest {
           width = 7
         }
         """);
+  }
+
+  static void offerChange(RoadWindow window) throws Exception {
+    var file = Path.of("roads/ridge.ae");
     select(window);
     offer(window);
     expect(window, "Proposed deck, Original ground, 2 markers");
     window.choose("Accept changes", "proposal.accept");
     closed(window);
-    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("ridge"));
+    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("roads.ridge"));
     window.choose("Inspector", "view.inspector");
     window.await(() -> contains(window, "Saved line"), "saved diagonal", 30);
     window.await(() -> LayerChecks.hasPlan(window, "Saved route"), "saved route layer");

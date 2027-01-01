@@ -1,6 +1,4 @@
-site city {
-  language = 1
-  uses = ["earthworks", "urban_infrastructure", "roadways"]
+assembly roads {
   dimension = "minecraft:overworld"
   bounds = { min = [0, 0, 0] max = [191, 95, 127] }
 }

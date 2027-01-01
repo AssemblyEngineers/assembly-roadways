@@ -161,12 +161,12 @@ class GateTest(unittest.TestCase):
         for key in data:
             changed = {**data, key: b"changed"}
             with (self.subTest(key=key),
-                  patch("gate_roads.solve_once", side_effect=[(first, data, []), (second, changed, [])]),
+                  patch("gate_roads.solve_once", side_effect=[(first, data, [], {}), (second, changed, [], {})]),
                   patch("ae.publish", create=True) as publish):
                 with self.assertRaisesRegex(ValueError, "Changed staged bytes"):
                     solve_roads(Mock(), Mock(), ("hill",))
                 publish.assert_not_called()
-        with (patch("gate_roads.solve_once", return_value=(first, data, [])),
+        with (patch("gate_roads.solve_once", return_value=(first, data, [], {})),
               patch("ae.publish", create=True) as publish):
             with self.assertRaisesRegex(ValueError, "fresh jobs"):
                 solve_roads(Mock(), Mock(), ("hill",))
@@ -178,11 +178,11 @@ class GateTest(unittest.TestCase):
             session = Session(site, None, CASES["roads"], {"registry": "registry"}, Mock())
             session.site = site
             (site / "manifest.json").write_text('{"blocking":false}')
-            warning = {"name": "lane", "code": "AE5007", "cause": "nothing_written"}
+            warning = {"name": "roads.lane", "code": "AE5007", "cause": "nothing_written"}
             event = {"path": ".", "findings": [warning]}
             session.finished = Mock(return_value=event)
             session.plan(Mock(), ("lane",))
-            for findings in ([], [warning, warning], [{**warning, "name": "hill"}],
+            for findings in ([], [warning, warning], [{**warning, "name": "roads.hill"}],
                              [{**warning, "cause": "sets_no_cells"}], [{**warning, "code": "AE4091"}]):
                 with self.subTest(findings=findings), self.assertRaisesRegex(ValueError, "findings"):
                     event["findings"] = findings
@@ -193,20 +193,23 @@ class GateTest(unittest.TestCase):
             root = Path(folder)
             fixture = root / "build/fixture"
             for directory in ("components", "plans", "registry", "snapshots"):
-                (fixture / ".ae" / directory).mkdir(parents=True)
-            jar = fixture / ".ae/components/fixture.jar"
+                (fixture / ".ae-world" / directory).mkdir(parents=True)
+            (fixture / ".ae-world/ownership").mkdir()
+            (fixture / ".ae-world/ownership/lock").touch()
+            jar = fixture / ".ae-world/components/fixture.jar"
             jar.write_bytes(b"test")
             digest = sha(jar)
             jar.rename(jar.with_name(digest + ".jar"))
-            (fixture / "ae.lock").write_text(json.dumps({"components": {"fixture": "sha256:" + digest}}))
-            for name in ("first.ae", "second.ae", "site.ae", ".roadways-fixture"):
+            (fixture / "world.lock").write_text(json.dumps({"components": {"fixture": "sha256:" + digest}}))
+            (fixture / "roads").mkdir()
+            for name in ("roads/first.ae", "roads/second.ae", "roads/assembly.ae", ".roadways-fixture"):
                 (fixture / name).write_text("marker")
             for name, case in CASES.items():
                 private = root / name
                 with patch("gate_engine.ROOT", root), patch("gate_engine.PRIVATE", private):
                     prepare_site(case)
                 site = private / "site"
-                self.assertEqual(name == "markers", (site / "first.ae").exists())
-                self.assertEqual(name == "markers", (site / "second.ae").exists())
+                self.assertEqual(name == "markers", (site / "roads/first.ae").exists())
+                self.assertEqual(name == "markers", (site / "roads/second.ae").exists())
                 expected = case.site.read_text() if case.site else "marker"
-                self.assertEqual(expected, (site / "site.ae").read_text())
+                self.assertEqual(expected, (site / "roads/assembly.ae").read_text())

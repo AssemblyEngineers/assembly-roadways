@@ -1,5 +1,8 @@
 package org.assemblyengine.studio.workspace;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.event.ActionEvent;
@@ -18,6 +21,8 @@ import javax.swing.JComponent;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import org.assemblyengine.studio.actions.RoadPalette;
+import org.assemblyengine.studio.artifacts.WorldInspection;
+import org.assemblyengine.studio.cli.WorldInspect;
 import org.assemblyengine.studio.demo.DemoSite;
 import org.assemblyengine.studio.extensions.ModuleContext;
 import org.assemblyengine.studio.settings.StudioPreferences;
@@ -45,12 +50,21 @@ final class RoadWindow implements AutoCloseable {
     return new RoadWindow(temporary, theme, false, true);
   }
 
+  /// Include the design in the initial world inspection and the first language server check.
+  static RoadWindow withDesign(
+      Path temporary, Theme theme, boolean grid, String file, String design) throws Exception {
+    var site = temporary.resolve("site");
+    install(site, grid);
+    Files.writeString(site.resolve(file), design);
+    return new RoadWindow(temporary, theme, true, grid);
+  }
+
   /// Use the same offline capture as the grid test and the four-arm streets in the ring proof.
   static RoadWindow junction(Path temporary, Theme theme) throws Exception {
     var site = temporary.resolve("site");
     install(site, true);
     Files.writeString(
-        site.resolve("roads.ae"),
+        site.resolve("roads/roads.ae"),
         """
         road west {
           line = [[8, 65, 48], [88, 65, 48]]
@@ -70,13 +84,15 @@ final class RoadWindow implements AutoCloseable {
   private RoadWindow(Path temporary, Theme theme, boolean reopen, boolean grid) throws Exception {
     site = temporary.resolve("site");
     if (!reopen) install(site, grid);
-    model = DemoSite.openLocal(site);
+    var engine = Path.of(System.getProperty("roadways.ae"));
+    var inspection = new WorldInspect().read(engine, site, null);
+    model = DemoSite.openWorld((WorldInspection.World) inspection);
     var preferences =
         new StudioPreferences(
             temporary.resolve(
                 reopen ? "reopened/preferences.properties" : "state/preferences.properties"));
     preferences.setSiteTrust(model.root(), true);
-    preferences.setEnginePath(Path.of(System.getProperty("roadways.ae")));
+    preferences.setEnginePath(engine);
     var prompts =
         new WorkspacePrompts(
             null,
@@ -108,9 +124,36 @@ final class RoadWindow implements AutoCloseable {
         });
     view.extensionSession().ready().get(60, TimeUnit.SECONDS);
     await(() -> view.extensionSession().loadedModules().size() == 3, "three modules");
-    SwingUtilities.invokeAndWait(() -> view.editorPanel().open(Path.of("roads.ae")));
-    await(() -> view.editorPanel().openDesignText(Path.of("roads.ae")).isPresent(), "design file");
-    if (grid) await(() -> model.lsp().designCurrent(), "checked grid site");
+    var design = Path.of("roads/roads.ae");
+    SwingUtilities.invokeAndWait(() -> view.editorPanel().open(design));
+    await(() -> view.editorPanel().openDesignText(design).isPresent(), "design file");
+    if (grid) await(() -> model.lsp().designCurrent(), "checked grid assembly");
+  }
+
+  void openChecked(Path file, String element) throws Exception {
+    SwingUtilities.invokeAndWait(() -> view.editorPanel().open(file));
+    await(() -> view.editorPanel().openDesignText(file).isPresent(), "the open tab for " + file);
+    var lsp = model.lsp();
+    var path = file.toString().replace('\\', '/');
+    await(() -> lsp.designCurrent(), "the checked version of " + path, 30);
+    edt(() -> {
+      var tab = view.editorPanel().tabOfFile(file);
+      assertNotNull(tab);
+      assertEquals(file, tab.editor.file());
+      var version = lsp.fileVersions().get(path);
+      assertNotNull(version, () -> "Expected " + path + " among " + lsp.fileVersions());
+      assertEquals(version, lsp.elementVersions().get(path));
+      var buffer = view.editorPanel().editBuffer(file).orElseThrow();
+      assertEquals(version.longValue(), buffer.version());
+      var source =
+          lsp.elements().stream()
+              .filter(entry -> element.equals(entry.name()))
+              .findFirst()
+              .orElseThrow(
+                  () -> new AssertionError("Missing " + element + " in " + lsp.elements()));
+      assertEquals(path, source.path());
+      return null;
+    });
   }
 
   static void install(Path site, boolean grid) throws Exception {
@@ -121,9 +164,9 @@ final class RoadWindow implements AutoCloseable {
     Path fixture = Path.of(System.getProperty("roadways.site"));
     copy(fixture, site, ground != null);
     if (ground != null) copy(ground, site, false);
-    Files.delete(site.resolve("first.ae"));
-    Files.delete(site.resolve("second.ae"));
-    Files.writeString(site.resolve("roads.ae"), "# Roads\n");
+    Files.delete(site.resolve("roads/first.ae"));
+    Files.delete(site.resolve("roads/second.ae"));
+    Files.writeString(site.resolve("roads/roads.ae"), "# Roads\n");
   }
 
   static void copy(Path fixture, Path site, boolean replaceGround) throws Exception {
@@ -131,8 +174,8 @@ final class RoadWindow implements AutoCloseable {
       for (Path path : files.toList()) {
         var relative = fixture.relativize(path);
         if (replaceGround
-            && (relative.startsWith(".ae/snapshots") || relative.equals(Path.of("site.ae"))))
-          continue;
+            && (relative.startsWith(".ae-world/snapshots")
+                || relative.equals(Path.of("roads/assembly.ae")))) continue;
         var target = site.resolve(relative);
         if (Files.isDirectory(path)) Files.createDirectories(target);
         else Files.copy(path, target);

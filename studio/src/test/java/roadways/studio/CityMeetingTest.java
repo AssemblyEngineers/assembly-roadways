@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 /// Count the actual market and cross columns in the installed city, including the corners where the
 /// ownership changes. Exercise the selected road's marks through the public testkit.
 class CityMeetingTest {
-  private final Path city = Path.of(System.getProperty("roadways.city"));
+  private final Path city = Path.of(System.getProperty("roadways.city"), "roads");
   private final String market = "data/solved/market.detail";
   private final String cross = "data/solved/cross.detail";
 

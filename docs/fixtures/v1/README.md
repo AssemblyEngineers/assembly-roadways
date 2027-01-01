@@ -7,7 +7,7 @@ the Engine's solved-file envelopes.
 The road `lane` runs east from (0, 0, 0) to (1, 0, 0) in design x, y, z order.
 Its width is 3. From left to right the type has a one-block edge strip named `curb`
 with the role `curb` and a drive strip named `lanes` with the role `paving` taking
-the remaining two blocks. Both roles supply stone. The site has x from 0 to 1,
+the remaining two blocks. Both roles supply stone. The assembly has x from 0 to 1,
 z from -1 to 1 and y from -1
 to 1. All six columns hold dirt at -1 and 0 and air at 1. Use the default settings
 and no plan to follow. The road, named type and kit digest inputs are respectively
@@ -82,7 +82,7 @@ refusals are in [the formats](../../formats.md#refusals-and-fixtures).
 
 The [AERP 1](../../formats.md#road-plans-aerp-1) files use the same
 encoding. These are independent format fixtures. Their synthetic digests
-stand in for Engine results, as in the road fixture above. Use a site
+stand in for Engine results, as in the road fixture above. Use an assembly
 large enough for all the corners and decks. Read the coordinates below
 in design x, y, z order.
 

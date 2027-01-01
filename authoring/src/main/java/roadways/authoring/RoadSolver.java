@@ -392,7 +392,7 @@ final class RoadSolver implements Solver {
     };
   }
 
-  /// Check the site and the wire range before expanding the walked band or raised strips.
+  /// Check the assembly and the wire range before expanding the walked band or raised strips.
   static RoadDeck deck(Element road, Element type, Box bounds) {
     var width = new Name("width");
     long span =
@@ -401,7 +401,7 @@ final class RoadSolver implements Solver {
       throw new RoadDeck.Refusal(
           new StopSubject(road.name(), width),
           bounds,
-          "The road's width exceeds the site's horizontal span of " + span + ".");
+          "The road's width exceeds the assembly's horizontal span of " + span + ".");
     }
     var deck = RoadDeck.lay(road, type, span);
     requireBuildable(deck, type, bounds);
@@ -409,14 +409,14 @@ final class RoadSolver implements Solver {
   }
 
   /// The full band must fit the host even when a taper will clip its edges. Every base needs room
-  /// below it in the site. Only standing columns actually receive a formation pin.
+  /// below it in the assembly. Only standing columns actually receive a formation pin.
   static void requireBuildable(RoadDeck deck, Element type, Box bounds) {
     deck.requireWithin(bounds);
     RoadSurface.validateMarks(type, deck);
     requireHost(deck, bounds);
   }
 
-  /// A drawing can check the wire range and size without knowing the site's floor.
+  /// A drawing can check the wire range and size without knowing the assembly's floor.
   static void requireHost(RoadDeck deck, @Nullable Box bounds) {
     long cells = 0;
     for (var column : deck.columns()) {

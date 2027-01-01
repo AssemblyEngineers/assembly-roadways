@@ -4,7 +4,7 @@ Decode the hex files after removing whitespace. The anchor is the synthetic
 [post fixture](../../v2/junction/README.md) with the same stand-in digests,
 except that the junction type's own digest repeats byte 06. The junction
 is the only member. It keeps and writes all 34 occupied layers, including
-the two overhangs. The site spans -1 through 8. Original ground is dirt
+the two overhangs. The assembly spans -1 through 8. Original ground is dirt
 at -1 and 0, with air above. All witnesses match the original.
 
 | File | Bytes | CRC-32 |

@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import Mock, call, patch
 from zlib import crc32
 
-from ae import Review, ROAD_MEMBERS, ROAD_STORE, fingerprint, store_digest
+from ae import local, Review, ROAD_MEMBERS, ROAD_STORE, fingerprint, store_digest
 from gate_cases import CASES
 from gate_detail import Detail, REVISION, Reader
 from gate_diff import AIR, MIN_Y, Capture, source_capture
@@ -66,7 +66,7 @@ def build(meeting, initial):
             details[winner].cells[at] = (0, "paint", source, target)
             details[winner].claims[at] = (0, source)
             plan[at] = {"at": at, "kind": "write", "from": source, "to": target,
-                        "owner": {"element": winner}}
+                        "owner": {"element": "roads." + winner}}
     return capture, details, plan
 
 
@@ -100,7 +100,7 @@ class MeetingTest(unittest.TestCase):
         _, details, plan = build(meeting, initial)
         at = (40, 65, 34)
         cell = plan[at]
-        for mutation in ({"owner": None}, {"owner": {"element": "west"}}, {"co_owners": ["west"]},
+        for mutation in ({"owner": None}, {"owner": {"element": "roads.west"}}, {"co_owners": ["roads.west"]},
                          {"to": state(WALK)}):
             with self.subTest(mutation=mutation), self.assertRaisesRegex(ValueError, "owner"):
                 plan[at] = {**cell, **mutation}
@@ -238,7 +238,7 @@ class MeetingTest(unittest.TestCase):
             for meeting in (move, withdraw):
                 _, details, plan = build(meeting, initial)
                 for at, cell in plan.items():
-                    writer = cell["owner"]["element"]
+                    writer = local(cell["owner"]["element"])
                     if at in prior and prior[at] != writer:
                         details[prior[at]].claims[at] = details[writer].claims.pop(at)
                 decisions = meeting.check_decisions(details, initial, plan, initial, original)
@@ -265,7 +265,7 @@ class MeetingTest(unittest.TestCase):
         for row in prior["keepers"]:
             at = row["at"]
             if at in plan:
-                writer = plan[at]["owner"]["element"]
+                writer = local(plan[at]["owner"]["element"])
                 del details[writer].claims[at]
                 details[row["keeper"]].claims[at] = (0, row["original"])
 
@@ -291,7 +291,7 @@ class MeetingTest(unittest.TestCase):
         for row in settled["keepers"]:
             at = row["at"]
             if at in plan:
-                writer = plan[at]["owner"]["element"]
+                writer = local(plan[at]["owner"]["element"])
                 del details[writer].claims[at]
                 details[row["keeper"]].claims[at] = (0, row["original"])
         details["lane"].claims[departing] = (1, grass)
@@ -323,9 +323,9 @@ class HeightTest(unittest.TestCase):
         reason = (f"Roads west and east are 3 blocks apart at (37, {y}, 37). "
                   "Raise west or lower east by 2 blocks to join. "
                   "To pass over, raise east or lower west by 2 blocks.")
-        stop = {"reason": reason, "subject": {"element": name, "member": "line"},
+        stop = {"reason": reason, "subject": {"element": "roads." + name, "member": "line"},
                 "box": {"min": point, "max": point}}
-        return {"event": "refused", "findings": [{"name": name, "code": "AE8026", "cause": "stopped"}],
+        return {"event": "refused", "findings": [{"name": "roads." + name, "code": "AE8026", "cause": "stopped"}],
                 "result": {"outcome": "stopped", "refused": None, "job": "a" * 64, "files": [],
                            "edit": None, "report": {"summary": reason, "stops": [stop]}}}
 
@@ -349,7 +349,7 @@ class HeightTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             session = Mock(case=CASES["wrong-height"], site=Path(folder))
             session.inputs.return_value = ()
-            target = session.site / "data/solved/west.detail"
+            target = session.site / "roads" / "data/solved/west.detail"
             target.parent.mkdir(parents=True)
             target.write_bytes(b"old")
 
@@ -367,6 +367,7 @@ class HeightTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             session = Session(Path(folder), Mock(), case, result, Mock())
             session.site = Path(folder)
+            (session.site / "roads").mkdir()
             session.server.target.return_value = ()
             session.finished = Mock(return_value={"path": "registry.json"})
             session.capture = Mock(return_value=flat())
@@ -382,7 +383,7 @@ class HeightTest(unittest.TestCase):
             session.build.assert_not_called()
             self.assertEqual(list(result["stops"]["solves"]), ["west", "east"])
             self.assertTrue(result["stops"]["unchanged_outputs"])
-            self.assertEqual({p.name for p in session.site.iterdir()}, {"west.ae", "east.ae"})
+            self.assertEqual({p.name for p in (session.site / "roads").iterdir()}, {"west.ae", "east.ae"})
             self.assertEqual([], result["stops"]["comparison"]["differences"])
             self.assertEqual([], result["steps"])
 
@@ -390,16 +391,17 @@ class HeightTest(unittest.TestCase):
 class StaleTest(unittest.TestCase):
     def offer(self, site, name, job, prior):
         """Make a closed offer whose store guard includes the earlier road's proposal."""
-        design = site / (name + ".ae")
+        design = site / "roads" / (name + ".ae")
+        design.parent.mkdir(exist_ok=True)
         design.write_text(name)
-        stage = site / ".ae/jobs" / job
+        stage = site / ".ae-world/jobs" / job
         store = stage / "store"
         store.mkdir(parents=True)
         changes = []
         for index, member in enumerate(ROAD_MEMBERS):
             source = stage / ("solution." + member if index else "solution")
             source.write_text(name + member)
-            target = site / "data/solved" / (name + "." + member)
+            target = site / "roads" / "data/solved" / (name + "." + member)
             changes.append({"kind": "solvedFile", "version": None, "oldUri": source.as_uri(),
                             "newUri": target.as_uri(), "designUri": design.as_uri(),
                             "designFingerprint": fingerprint(design.read_bytes()),
@@ -409,13 +411,19 @@ class StaleTest(unittest.TestCase):
         for path in ROAD_STORE[1]:
             source = store / path
             source.write_text(name + path)
-            target = site / "data/stores/roadways" / path
+            target = site / "roads" / "data/stores/roadways" / path
             files.append({"path": path, "oldUri": source.as_uri(), "newUri": target.as_uri(),
                           "fingerprint": fingerprint(source.read_bytes())})
-        changes.append({"kind": "solverStore", "directory": "data/stores/roadways",
+        changes.append({"kind": "solverStore", "directory": "roads/data/stores/roadways",
                         "designFingerprint": changes[0]["designFingerprint"],
                         "solutionFingerprint": changes[0]["solutionFingerprint"],
                         "fingerprint": store_digest(prior), "files": files})
+        table = stage / "bindings.json"
+        table.write_bytes(b"{}")
+        changes.append({"kind": "solutionBindings", "oldUri": table.as_uri(),
+                        "newUri": (site / ".ae-world/bindings/roads.json").as_uri(),
+                        "previousFingerprint": None, "fingerprint": fingerprint(table.read_bytes())})
+        changes.append({"kind": "solveGuard", "version": 1, "job": job, "fingerprint": fingerprint(b"review")})
         return {"job": job, "outcome": "done", "refused": None, "report": {"summary": name, "stops": []},
                 "edit": {"documentChanges": changes}}
 
@@ -426,30 +434,30 @@ class StaleTest(unittest.TestCase):
                 session = Mock(site=site)
                 offers = []
                 for first, second in (("1", "2"), ("3", "4")):
-                    lane = self.offer(site, "lane", first * 64, site / "data/stores/roadways")
-                    prior = site / ".ae/jobs" / lane["job"] / "store"
+                    lane = self.offer(site, "lane", first * 64, site / "roads" / "data/stores/roadways")
+                    prior = site / ".ae-world/jobs" / lane["job"] / "store"
                     west = self.offer(site, "west", second * 64, prior)
                     offers.append(Review(session.ae, site, (), ["lane", "west"], [lane, west]))
                 if problem == "changed":
-                    target = site / ".ae/jobs" / ("4" * 64) / "solution.formation"
+                    target = site / ".ae-world/jobs" / ("4" * 64) / "solution.formation"
                     target.write_bytes(b"changed")
                     west["edit"]["documentChanges"][1]["solutionFingerprint"] = fingerprint(b"changed")
                 if problem == "stopped":
                     west["report"]["stops"] = ["stop"]
                 if problem == "store":
-                    west["edit"]["documentChanges"][-1]["fingerprint"] = fingerprint(b"wrong")
+                    west["edit"]["documentChanges"][-3]["fingerprint"] = fingerprint(b"wrong")
                 with (patch("gate_meetings.solve_stale", side_effect=offers),
                       patch("ae.checked_review", return_value=True) as check):
                     if problem:
                         with self.assertRaises(ValueError):
                             prepare_meeting(session, Mock(), Meeting("tee"))
-                        self.assertFalse(any(path.is_file() for path in (site / "data").rglob("*")))
+                        self.assertFalse(any(path.is_file() for path in (site / "roads" / "data").rglob("*")))
                     else:
                         results = prepare_meeting(session, Mock(), Meeting("tee"))
                         self.assertEqual(list(results), ["lane", "west"])
                         self.assertEqual(check.call_args_list, [
                             call(session.ae, site, (), list(review.values()), timeout=600) for review in offers])
-                        self.assertEqual((site / "data/stores/roadways/ground.aer").read_text(),
+                        self.assertEqual((site / "roads" / "data/stores/roadways/ground.aer").read_text(),
                                          "westground.aer")
 
 
@@ -457,7 +465,7 @@ class IndexTest(unittest.TestCase):
     def test_retired_records_are_counted_only_by_verify(self):
         with tempfile.TemporaryDirectory() as folder:
             site = Path(folder).resolve()
-            index = site / "index"
+            index = site / ".ae-world/ownership"
             path = "minecraft/overworld/r.0.0/c.2.2.own"
             chunk = index / path
             chunk.parent.mkdir(parents=True)
@@ -466,7 +474,7 @@ class IndexTest(unittest.TestCase):
             data = b"AEO1" + pack(">i", 2) + old + live
             chunk.write_bytes(data)
             manifest = {"receipt": "r", "files": {path: fingerprint(data)},
-                        "elements": {"west": 1, "lane": 2},
+                        "elements": {"roads.west": 1, "roads.lane": 2},
                         "roles": {"roadways:surface": {"id": 1, "scoped": False}}}
             (index / "manifest.json").write_text(json.dumps(manifest))
             vote = {"at": (40, 34), "plan_writer": "lane"}

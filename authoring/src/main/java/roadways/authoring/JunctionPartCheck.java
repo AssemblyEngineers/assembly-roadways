@@ -265,7 +265,7 @@ final class JunctionPartCheck {
         || at.y() > Solved.MAX_HEIGHT
         || surface == null
         || at.y() <= surface.top()) {
-      throw fail(at, "The junction part crosses the outline, deck or site bounds.");
+      throw fail(at, "The junction part crosses the outline, deck or assembly bounds.");
     }
     if (surface.travel && at.y() - surface.top() <= Math.max(1, clearance)) {
       throw fail(at, "The junction part enters lane clearance.");

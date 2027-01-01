@@ -3,6 +3,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
 import java.util.OptionalInt;
+import org.assemblyengine.engine.WorldLayout;
 import org.assemblyengine.engine.apply.fidelity.Fidelity;
 import org.assemblyengine.engine.apply.server.ServerRules;
 import org.assemblyengine.engine.core.Outcome;
@@ -25,7 +26,7 @@ import org.assemblyengine.sync.protocol.TransactionState;
 public final class OfflineIndex {
   private OfflineIndex() {}
 
-  /// Accepts only a marked test site and an unstaged, unblocked plan with writes.
+  /// Accepts only a marked test world and an unstaged, unblocked plan with writes.
   public static void main(String[] args) throws Exception {
     record(Path.of(args[0]), args[1], args[2], System.out);
   }
@@ -38,22 +39,23 @@ public final class OfflineIndex {
         || !planId.matches("p-[0-9a-f]{16}")) {
       throw new IllegalArgumentException("Expected a Roadways fixture");
     }
-    var plan = accepted(PlanReader.read(site, planId));
+    var world = WorldLayout.open(site);
+    var plan = accepted(PlanReader.read(world, planId));
     long tick = Long.parseLong(submitted);
     long deadline = Math.addExact(tick, ServerRules.EXPIRY_TICKS);
     var request = plan.request(OptionalInt.empty()).orElseThrow();
     if (plan.blocking() || request.cells().units().isEmpty()) {
       throw new IllegalArgumentException("Expected a plan with unblocked writes");
     }
-    var packs = ComponentRegistry.read(site);
+    var packs = ComponentRegistry.read(world);
     if (!(packs instanceof Outcome.Done(var loaded))) {
       throw new IllegalArgumentException("Invalid block packs");
     }
     var units = request.cells().units();
     var masks = Fidelity.masks(loaded.families(), units, RequestMasks.Form.PREDICTING);
-    var store = new ReceiptStore(site);
-    try (var lock = IndexFiles.lock(site)) {
-      var before = accepted(IndexReader.whole(site, accepted(store.read())));
+    var store = new ReceiptStore(world);
+    try (var lock = IndexFiles.lock(world)) {
+      var before = accepted(IndexReader.whole(world, accepted(store.read())));
       var inputs =
           new ReceiptStore.ApplyInputs(
               plan.planId(),

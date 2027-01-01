@@ -30,13 +30,13 @@ final class JunctionFlow {
   private final boolean keyboard;
   private final Path design;
   private final Path solved;
-  private static final Path JUNCTION_FILE = Path.of("junction_1.ae");
+  private static final Path JUNCTION_FILE = Path.of("roads/junction_1.ae");
 
   JunctionFlow(RoadWindow window, boolean keyboard) {
     this.window = window;
     this.keyboard = keyboard;
     design = window.site.resolve(JUNCTION_FILE);
-    solved = window.site.resolve("data/solved/junction_1.solved");
+    solved = window.site.resolve("roads/data/solved/junction_1.solved");
   }
 
   private void actionButton(String title, String id) throws Exception {
@@ -249,11 +249,11 @@ final class JunctionFlow {
         && window.view.editorPanel().solveAdmission().reason() == null
         && window.model.lsp().designCurrent()
         && window.model.lsp().elements().stream()
-            .anyMatch(element -> element.name().equals("junction_1"));
+            .anyMatch(element -> element.name().equals("roads.junction_1"));
   }
 
   private boolean junctionSelected() {
-    return "junction_1".equals(window.view.selectedElementForTest())
+    return "roads.junction_1".equals(window.view.selectedElementForTest())
         && JUNCTION_FILE.equals(window.view.editorPanel().currentFile())
         && window.view.unavailableReason(action("solve")) == null;
   }
@@ -263,7 +263,7 @@ final class JunctionFlow {
         ElementNavigator.createPicker(
             window.model.lsp().elements(), window.view::goToElement, window.view);
     picker.search().setText("junction_1");
-    assertEquals("junction_1", picker.results().getSelectedValue().name());
+    assertEquals("roads.junction_1", picker.results().getSelectedValue().name());
     if (keyboard) {
       RoadKeys.enter(picker.search());
     } else {
@@ -283,7 +283,7 @@ final class JunctionFlow {
               false,
               java.awt.event.MouseEvent.BUTTON1));
     }
-    assertEquals("junction_1", window.view.selectedElementForTest());
+    assertEquals("roads.junction_1", window.view.selectedElementForTest());
   }
 
   /// A batch review requires its design files to be closed. Use the tab strip or Close tab, then
@@ -324,7 +324,7 @@ final class JunctionFlow {
     else window.click(window.button("solvePreviewStart"));
     accept(true);
     assertTrue(Files.isRegularFile(solved));
-    assertTrue(Files.isRegularFile(window.site.resolve("data/solved/junction_1.formation")));
+    assertTrue(Files.isRegularFile(window.site.resolve("roads/data/solved/junction_1.formation")));
   }
 
   private SolvePreviewCard preview() {

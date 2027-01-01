@@ -5,7 +5,7 @@ import json
 import re
 from struct import Struct
 
-from ae import fingerprint
+from ae import local, fingerprint
 
 # Engine ChunkFile, AEO1. An until receipt of zero means the record is still live.
 RECORD = Struct(">qqqiiqqi")
@@ -13,12 +13,12 @@ RECORD = Struct(">qqqiiqqi")
 
 def live_index(site, verified, names, *, max_chunk_x=5):
     """The verify count includes old records. Diff reads only the current owners."""
-    root = site / "index"
+    root = site / ".ae-world/ownership"
     if root != root.resolve():
         raise ValueError("Unexpected index path")
     manifest = json.loads((root / "manifest.json").read_bytes())
     files = manifest["files"]
-    elements = {value: name for name, value in manifest["elements"].items()}
+    elements = {value: local(name) for name, value in manifest["elements"].items()}
     roles = {role["id"] for role in manifest["roles"].values()}
     if (manifest["receipt"] != verified["receipt"] or len(files) != verified["files"]
             or set(elements.values()) != set(names) or any(r["scoped"] for r in manifest["roles"].values())):

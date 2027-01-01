@@ -55,7 +55,7 @@ def solve_once(session, capture, name):
     evidence = {"job": answer["job"], "check": "passed",
                 "design": answer["edit"]["documentChanges"][0]["designFingerprint"],
                 "files": {path: fingerprint(data) for path, data in contents.items()}}
-    return evidence, contents, moves
+    return evidence, contents, moves, answer
 
 
 def solve_roads(session, capture, names):
@@ -64,13 +64,13 @@ def solve_roads(session, capture, names):
 
     results = {}
     for name in names:
-        first, original, _ = solve_once(session, capture, name)
-        second, repeated, moves = solve_once(session, capture, name)
+        first, original, _, _ = solve_once(session, capture, name)
+        second, repeated, moves, answer = solve_once(session, capture, name)
         if first["job"] == second["job"] or first["design"] != second["design"]:
             raise ValueError(f"Expected two fresh jobs on the same design for {name}")
         if not original or original != repeated:
             raise ValueError(f"Changed staged bytes for {name}")
-        publish(session.site, moves)
+        publish(session.site, moves, [answer])
         if name != "grade":
             payloads = {member: fingerprint(solved_payload(session.site, name, member))
                         for member in ("detail", "formation", "solved")}

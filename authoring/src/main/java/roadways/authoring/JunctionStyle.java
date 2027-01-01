@@ -65,7 +65,10 @@ record JunctionStyle(
         var name = row.name(new Name("part"));
         if (!stationDistance(back, span)) {
           throw invalid(
-              type, at, PARTS, "Part " + name.text() + " needs a positive back within the site.");
+              type,
+              at,
+              PARTS,
+              "Part " + name.text() + " needs a positive back within the assembly.");
         }
         parts.add(new Fitting(name, (int) back, choice(row, "side")));
       }
@@ -84,11 +87,11 @@ record JunctionStyle(
     boolean entering = choice(row, "lanes") == 1;
     String label = "Mark " + name.text();
     if (!stationDistance(back, span) || !stationDistance(deep, span)) {
-      throw invalid(type, at, MARKS, label + " needs positive back and deep within the site.");
+      throw invalid(type, at, MARKS, label + " needs positive back and deep within the assembly.");
     }
     if (on < 1 || off < 0 || on > span || off > span || off > Long.MAX_VALUE - on) {
       throw invalid(
-          type, at, MARKS, label + " needs positive on and nonnegative off within the site.");
+          type, at, MARKS, label + " needs positive on and nonnegative off within the assembly.");
     }
     if (up < 0 || up > 1 || entering && up != 0) {
       throw invalid(type, at, MARKS, label + " needs up of 0 or 1, with lanes = all for a rise.");

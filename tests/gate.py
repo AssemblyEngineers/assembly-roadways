@@ -36,7 +36,7 @@ def save(path, result):
 
 
 def finish(session, path, result, completed):
-    """Keep the private site and server if rollback cannot be verified."""
+    """Keep the private world and server if rollback cannot be verified."""
     result["status"] = "failed"
     save(path, result)
     try:
@@ -113,7 +113,7 @@ def down():
     result = json.loads(path.read_bytes())
     print("Result", path, flush=True)
     if "start" not in result:
-        if any((PRIVATE / "site/receipts").glob("*/receipt.json")):
+        if any((PRIVATE / "site/.ae-world/history/entries").glob("*/receipt.json")):
             raise ValueError("Cannot verify receipts without the initial capture")
         server.stop()
         result.pop("cleanup_pending", None)

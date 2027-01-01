@@ -169,7 +169,7 @@ final class JunctionQuestion implements Registration {
     if (roads.value().isEmpty()) return Optional.of("Choose at least one road.");
     for (var road : roads.value()) {
       if (road.missing() || types.line(road.name()) == null || !road.kind().equals("road")) {
-        return Optional.of("Choose active roads from the site or a locked library.");
+        return Optional.of("Choose active roads from the assembly or a locked library.");
       }
     }
     if (names().stream().distinct().count() != roads.value().size()) {
@@ -178,7 +178,7 @@ final class JunctionQuestion implements Registration {
     return Optional.empty();
   }
 
-  /// Check the live text and the committed coordinates without rereading any site files.
+  /// Check the live text and the committed coordinates without rereading any assembly files.
   Optional<String> refusal() {
     var unavailable = roadRefusal();
     if (unavailable.isPresent()) return unavailable;
@@ -190,10 +190,10 @@ final class JunctionQuestion implements Registration {
         || name.value().length() > 251
         || name.value().equals("site")) {
       return Optional.of(
-          "Use a name of up to 251 lowercase letters, digits or underscores, starting with a letter and different from site.");
+          "Use up to 251 lowercase letters, digits or underscores. Start with a letter and avoid site.");
     }
     if (types.occupied(name.value()))
-      return Optional.of("Choose a name that is free in this site.");
+      return Optional.of("Choose a name that is free in this assembly.");
     return choices.refusal(roads.value().size());
   }
 
@@ -223,7 +223,8 @@ final class JunctionQuestion implements Registration {
     if (closed) return;
     closed = true;
     release();
-    // Studio retains its reference controls for the site lifetime. Drop the draft and its catalog
+    // Studio retains its reference controls for the assembly lifetime. Drop the draft and its
+    // catalog
     // before the next question mounts this list and banner.
     roads.onCommit(_ -> {});
     roads.setPickFilter(_ -> false);

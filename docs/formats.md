@@ -3,8 +3,15 @@
 A road solve proposes three solved members and two private store files together. A junction
 proposes two solved members and the same two store files. The Engine accepts the whole change
 or none of it. The members contain payloads inside the Engine's solved-file envelopes.
-All lengths and digests here refer to payloads. The Engine tracks the site, capture, settings,
+All lengths and digests here refer to payloads. The Engine tracks the assembly, capture, settings,
 protections, queries and declared reads separately.
+
+Paths in this reference are relative to the assembly. For an assembly named
+`roads`, the saved members live in `roads/data/solved/`. The world also keeps
+`.ae-world/bindings/roads.json`. Each row names the assembly-relative file,
+its complete fingerprint and the full element names and local members that
+use it. Keep this table with the solved files and stores. A review publishes
+the new table and its accepted files together.
 
 | Location | Format | Reader |
 | --- | --- | --- |
@@ -374,7 +381,7 @@ a junction owns it at that height. Also omit each connected sidewalk column
 reserved by the seam check, even with zero clearance. An independent deck above or below can still
 offer its own places. Use the facing of the walk at that station. The position is
 the first cell above the highest guarded placement in that column, including any
-raise, step or railing. Leave a gap outside the site or at any guarded write,
+raise, step or railing. Leave a gap outside the assembly or at any guarded write,
 including a clear or restoration targeting air. The road still owns that edit.
 Standing and hanging stations use the same rule.
 
@@ -445,7 +452,7 @@ The AEUI writer limits the file to 16 MiB, the line to 1,048,576 stations, offse
 4,096 blocks either way and tables to 65,536 entries. Use its coordinate and height limits.
 Check all three solved members against the Engine's payload limits and the store against
 the Engine's 64 MiB file and 256 MiB total limits. A size refusal names the limit and
-suggests splitting the road or site.
+suggests splitting the road or assembly.
 
 ## Junction solution, AERJ 1 to 3
 
@@ -583,7 +590,7 @@ Engine supplies defaults. The worker also lowers the kit stamp and checks the
 result against the guarded blocks. Refuse unsupported directions or data.
 
 Fittings use the Roadways edge role. Their cells must be within the outline
-and site. Allow air gaps above the deck and between fitting layers. Each part
+and assembly. Allow air gaps above the deck and between fitting layers. Each part
 must stand on its finished base. Leave at least one air block above travel
 under an overhang, or the recorded clearance if greater. Check each gap
 against the finished blocks, including keeper restorations. Leave the same
@@ -727,7 +734,7 @@ cannot establish an owner, a capture or a new ground record.
 The anchor names one member and has that member's digest. The ground record is the complete AEGS history bound
 to the anchor. Earthworks 0.1.8 chooses AEGS 4 for ordinary writes, 5
 when exact witnesses are needed and 6 when applied states are needed. Its header binds
-the anchor digest and the site height interval. Its original runs and write footprint
+the anchor digest and the assembly height interval. Its original runs and write footprint
 are authoritative. A catalog record indexes a saved write, including a waiting one.
 Holding 0 has a last writer and its latest accepted complete target. The last writer
 can have withdrawn. In that case keep its name and last target until the keeper settles
@@ -973,7 +980,7 @@ can still win there, use its accepted footprint only after its own solve has che
 its kit and other inputs. A peer's member digest excludes kit bytes. Require a fresh
 solve of the winner before the keeper whenever the kit or another file may have
 changed. In particular, run the keeper explicitly after a kit-only edit even when
-`ae solve --stale` reports no further jobs.
+`ae solve --assembly roads --stale` reports no further jobs.
 
 Suppose A keeps the original air at a railing cell and B last wrote the railing.
 B removes the railing and solves. B omits the cell from its footprint, retains the
@@ -1094,7 +1101,7 @@ Every solve checks both complete files. The digest binds all of AEGS to the
 anchor, and a missing member anywhere can strand a claim, a writer or a transfer.
 Check these links, prior claims, original states, saved fitting evidence and the
 target's companions before using any part of the history. The solver checks
-site membership by name and reads geometry near current and former columns.
+assembly membership by name and reads geometry near current and former columns.
 It asks for keepers, writers and transfer parties by name. The Engine checks
 the saved questions again when a distant road moves into a crossing.
 
@@ -1123,7 +1130,7 @@ stops the solve.
 
 `Problem.storeNames` and `storeFile` put the entire captured component store under
 the proposal's acceptance guard, even for one lookup or a miss. Accepting after another
-proposal has changed that store requires a new solve. In `ae solve --stale` each job sees
+proposal has changed that store requires a new solve. In `ae solve --assembly roads --stale` each job sees
 the earlier jobs' staged files. The guard does not enter the saved solve's replay context.
 Changing just a store file does not make the earlier jobs stale, and the command is
 not a fixed-point iteration. The Engine's `WorkerProblem.captureStore`, `storeFor` and
@@ -1263,7 +1270,7 @@ one. Each step changes x or z by one block and y by at most one block.
 Use the original bearing and water observations used for measuring the deck.
 Heights are block coordinates. Use the minimum signed 32-bit integer for
 each absent height. A reported water surface must be at least two blocks
-below the deck. Never substitute the site floor for absent bearing.
+below the deck. Never substitute the assembly floor for absent bearing.
 
 Write 2 to 64 strictly increasing held indices, beginning at zero and ending
 at the last station. Each held station must coincide with an endpoint or a
@@ -1289,7 +1296,7 @@ declared digests, but `Problem.named` does not extend to the plan's own
 references.
 
 The host must also validate the plan's solved envelope against that capture.
-Check the site constraints and replay the recorded observations, including
+Check the assembly constraints and replay the recorded observations, including
 settings, protections, terrain and ownership queries. For a route this
 includes the ground and any evidence used to recover the ground beneath its
 own road. A changed observation can invalidate the route with identical
@@ -1304,7 +1311,7 @@ checks the plan owner, type, settings and named inputs before selecting a
 line. A missing or stale plan makes the road wait. Refuse a damaged payload.
 
 Before acceptance, verify the original check against the same pre-edit
-inputs. For a batch, check each job against the site with exactly the
+inputs. For a batch, check each job against the assembly with exactly the
 earlier reviewed proposals staged in order. Reject the offer and solve
 again if an input changed unexpectedly or the original check cannot be
 verified. Judge the road's own result against its edited members.
@@ -1347,7 +1354,7 @@ if they do not fit. Never overwrite the follower's style or limits.
 Write 2 to 1,024 corners in travel order. Positions use x, z, y in the file
 and x, y, z in the design. The y coordinate is the deck height. Write exactly
 one radius per inner corner, including zero for a sharp corner or a straight
-grade change. Two corners take an empty list. Check the site's bounds, the
+grade change. Two corners take an empty list. Check the assembly's bounds, the
 road's full width, the 33,554,432 radius limit, the 1,048,575 horizontal leg
 sum limit and the [road walk and grade rules](types.md#corners-and-heights).
 Do height and distance arithmetic before narrowing to the wire limits.
@@ -1370,7 +1377,7 @@ Stop before overflowing a count or the payload.
 Never discard a proposal to make room. Reject repeated current keys, repeated
 input names and duplicate proposals in a single solve. An explicit request
 may reuse an earlier name only after the previous road and its files are gone
-and the site passes the fresh-name check.
+and the assembly passes the fresh-name check.
 
 A solver can read its own previous `solved` payload through
 `Problem.element().dataFile` even when the envelope is stale. The Engine
@@ -1421,7 +1428,7 @@ history.
    edit. With no `follows`, solve the written road alone.
 5. Accept the road's edits with its three solved files and ground store
    replacements. The design now shows the actual corners. Run a second
-   `ae solve --stale` pass for the roads and plans made stale by the move.
+   `ae solve --assembly roads --stale` pass for the roads and plans made stale by the move.
    Resolve any remaining dependencies before planning the build.
 
 ### Example of a moved ramp
@@ -1440,4 +1447,4 @@ history.
    stale results before building.
 
 The [version 1 fixtures](fixtures/v1/README.md#road-plans) show both kinds.
-They are format examples, with no Engine envelope or claim of a solved site.
+They are format examples, with no Engine envelope or claim of a solved assembly.

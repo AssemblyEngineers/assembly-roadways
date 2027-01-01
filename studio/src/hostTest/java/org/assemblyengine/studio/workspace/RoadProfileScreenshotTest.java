@@ -30,7 +30,7 @@ class RoadProfileScreenshotTest {
     try (var window = new RoadWindow(temporary, Theme.DARK)) {
       RoadHostTest.draw(window, true);
       SwingUtilities.invokeAndWait(() -> {
-        var editor = window.view.editorPanel().tabOfFile(Path.of("roads.ae")).editor;
+        var editor = window.view.editorPanel().tabOfFile(Path.of("roads/roads.ae")).editor;
         var text = (javax.swing.text.JTextComponent) editor.component().getViewport().getView();
         text.setText(
             """
@@ -72,7 +72,7 @@ class RoadProfileScreenshotTest {
   void keepsThePinnedPanelAndDistinctMarksOnANorthSouthRoad() throws Exception {
     try (var window = new RoadWindow(temporary, Theme.DARK)) {
       RoadHostTest.draw(window, true);
-      var editor = edt(() -> window.view.editorPanel().tabOfFile(Path.of("roads.ae")).editor);
+      var editor = edt(() -> window.view.editorPanel().tabOfFile(Path.of("roads/roads.ae")).editor);
       var text =
           edt(() -> (javax.swing.text.JTextComponent) editor.component().getViewport().getView());
       SwingUtilities.invokeAndWait(() ->
@@ -115,7 +115,7 @@ class RoadProfileScreenshotTest {
       var panel = pane.profilePanel();
       var parent = edt(panel::getParent);
       SwingUtilities.invokeAndWait(() -> {
-        var current = window.view.editorPanel().tabOfFile(Path.of("roads.ae")).editor;
+        var current = window.view.editorPanel().tabOfFile(Path.of("roads/roads.ae")).editor;
         var buffer = (javax.swing.text.JTextComponent) current.component().getViewport().getView();
         int at = buffer.getText().indexOf("width = 5") + "width = ".length();
         buffer.select(at, at + 1);
@@ -161,7 +161,7 @@ class RoadProfileScreenshotTest {
     try (var window = new RoadWindow(temporary, theme)) {
       RoadHostTest.draw(window, true);
       SwingUtilities.invokeAndWait(() -> {
-        var editor = window.view.editorPanel().tabOfFile(Path.of("roads.ae")).editor;
+        var editor = window.view.editorPanel().tabOfFile(Path.of("roads/roads.ae")).editor;
         var text = (javax.swing.text.JTextComponent) editor.component().getViewport().getView();
         text.setText(text.getText().replace("[13, -61, 7]", "[13, -59, 7]"));
       });

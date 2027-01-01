@@ -32,7 +32,7 @@ class RouteInspectorHostTest {
   void readsTheAcceptedLineFromAnOfflineGuardedSolve() throws Exception {
     var site = temporary.resolve("site");
     RoadWindow.install(site, false);
-    Files.writeString(site.resolve("ridge.ae"), ROUTE);
+    Files.writeString(site.resolve("roads/ridge.ae"), ROUTE);
     var process =
         new ProcessBuilder(
                 "python3",
@@ -61,26 +61,25 @@ class RouteInspectorHostTest {
 
   @Test
   void showsTheStoppedSearchWithoutSavingAPlan() throws Exception {
-    try (var window = new RoadWindow(temporary, Theme.DARK)) {
-      Files.writeString(
-          window.site.resolve("ridge.ae"), ROUTE.replace("[12, -61, 3]", "[23, -61, 3]"));
+    var stopped = ROUTE.replace("[12, -61, 3]", "[23, -61, 3]");
+    try (var window =
+        RoadWindow.withDesign(temporary, Theme.DARK, false, "roads/ridge.ae", stopped)) {
       select(window);
       window.choose("Solve", action("solve"));
       window.await(() -> preview(window) != null, "route preview");
       SwingUtilities.invokeAndWait(() -> RoadWindow.key(preview(window), "ENTER"));
       window.await(
-          () -> contains(window, "Search stopped") && contains(window, "outside the site"),
+          () -> contains(window, "Search stopped") && contains(window, "outside the assembly"),
           "the stopped route",
           30);
-      assertFalse(Files.exists(window.site.resolve("data/solved/ridge.solved")));
+      assertFalse(Files.exists(window.site.resolve("roads/data/solved/ridge.solved")));
     }
   }
 
   static void select(RoadWindow window) throws Exception {
-    Path file = Path.of("ridge.ae");
-    SwingUtilities.invokeAndWait(() -> window.view.editorPanel().open(file));
-    window.await(() -> window.view.editorPanel().openDesignText(file).isPresent(), "route design");
-    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("ridge"));
+    Path file = Path.of("roads/ridge.ae");
+    window.openChecked(file, "roads.ridge");
+    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("roads.ridge"));
     window.choose("Inspector", "view.inspector");
     window.await(() -> window.view.unavailableReason(action("solve")) == null, "selected route");
   }

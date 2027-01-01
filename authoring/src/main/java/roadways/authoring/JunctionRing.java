@@ -111,7 +111,8 @@ record JunctionRing(
         throw invalid(type, at, ISLAND, "Island widths must leave the center for the last strip.");
       }
       if (up < 0 || up > RoadLine.MAX_RADIUS) {
-        throw invalid(type, at, ISLAND, "Set island up to a nonnegative height within the site.");
+        throw invalid(
+            type, at, ISLAND, "Set island up to a nonnegative height within the assembly.");
       }
       remaining -= width;
       result.add(new Island(width, row.name(PAINT), up));

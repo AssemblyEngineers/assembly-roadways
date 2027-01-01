@@ -3,20 +3,21 @@
 import re
 import shutil
 
-from ae import fingerprint, run
+from ae import local, fingerprint, run
 from gate_diff import compare
 
 
 def outputs(site):
     """Include both the published artifacts and the Engine's private transaction files."""
     return {path.relative_to(site): fingerprint(path.read_bytes())
-            for directory in ("data/solved", "data/stores", ".ae/plans", "receipts", "index", ".ae/index")
+            for directory in ("roads/data/solved", "roads/data/stores", ".ae-world/bindings",
+                              ".ae-world/plans", ".ae-world/history/entries", ".ae-world/ownership")
             for path in (site / directory).rglob("*") if path.is_file()}
 
 
 def height_stop(event, name):
     expected = [(name, "AE8026", "stopped")]
-    findings = [(f["name"], f["code"], f["cause"]) for f in event["findings"]]
+    findings = [(local(f["name"]), f["code"], f["cause"]) for f in event["findings"]]
     answer = event["result"]
     if (event["event"] != "refused" or findings != expected or answer["outcome"] != "stopped"
             or answer["refused"] is not None or answer["edit"] is not None or answer["files"] != []
@@ -27,7 +28,7 @@ def height_stop(event, name):
         raise ValueError(f"Expected one height stop for {name}")
     stop = report["stops"][0]
     x, y, z = stop["box"]["min"]
-    if (stop["subject"] != {"element": name, "member": "line"}
+    if (stop["subject"] != {"element": "roads." + name, "member": "line"}
             or stop["box"]["max"] != [x, y, z] or not (37 <= x <= 43 and 37 <= z <= 43)
             or y != (65 if name == "west" else 68)):
         raise ValueError(f"Wrong height stop location for {name}")
@@ -41,7 +42,7 @@ def height_stop(event, name):
 
 def verify_height_stop(session, before):
     for name, source in session.case.stop_designs.items():
-        shutil.copyfile(source, session.site / name)
+        shutil.copyfile(source, session.site / "roads" / name)
     original = outputs(session.site)
     answers = {}
     for name in ("west", "east"):

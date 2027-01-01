@@ -21,7 +21,7 @@ UPSTREAM_RUNTIME = {
     "studioInstaller": "432f16c983e017802e5fe69db145dae57859df51",
     "vanillaSha256": "c140e2966d51e5c839a7793946e91b021df1e9f60479a6660e48207b706a7160",
 }
-ROADWAYS_RUNTIME = {
+STAGED_RUNTIME = {
     "revision": "bea7cefe98e1d346822006459ff35d2e0f31daa5",
     "studioInstaller": "955228ff4b4622bcd0fbe687acabc3b75975df1e",
     "vanillaSha256": "a80982ac526205818f5a1d929ac1dec3c9989b12572639e6d25ddf4791e7068a",
@@ -31,6 +31,13 @@ INFRASTRUCTURE_020_RUNTIME = {
     "studioInstaller": "5619299d5ec494436e0d146edff7afffd0b0ac14",
     "vanillaSha256": "a80982ac526205818f5a1d929ac1dec3c9989b12572639e6d25ddf4791e7068a",
 }
+ROADWAYS_RUNTIME = {
+    "revision": "aff29fe0b7f03695c7cba5d930371386da4a4d7f",
+    "studioInstaller": "bcaa64e61799d1008414e87e7265fdcd2f2c5712",
+    "vanillaSha256": "13cba815070d0e49ad291c589443926e22effddcc48fddb26148b53ec60a5ae2",
+}
+# Ordered module path, jar hashes and launcher hash from the pinned Studio candidate profile.
+CANDIDATE_INVENTORY = "9c4a0a7115ce3a208f00ba5545747606debfd7079311728618625a5285fe034d"
 
 # The published version selects the reviewed source, even if a local tag moves.
 INFRASTRUCTURE_RELEASES = {
@@ -97,11 +104,29 @@ def validate_pin(pin, compiled):
         raise ValueError(f"Expected the pinned dependencies {expected}, got {compiled}")
 
 
+def candidate_inventory(record):
+    fields = [record["launch"]["module_path"], record["runtime_sha256"], record["launcher_sha256"]]
+    return hashlib.sha256(json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
 def validate_runtime(runtime, pin=PIN):
-    record = json.loads((runtime / ".installed").read_bytes())
-    if record["revision"] != pin["revision"]:
+    candidate = runtime / "candidate.json"
+    is_candidate = candidate.exists()
+    if is_candidate:
+        record = json.loads(candidate.read_bytes())
+        revision = record["source_revision"]
+        modules = record["launch"]["module_path"]
+        if not isinstance(modules, list) or any(path != "lib/" + Path(path).name for path in modules):
+            raise ValueError("Invalid Engine module path")
+        jars = [Path(path).name for path in modules]
+    else:
+        record = json.loads((runtime / ".installed").read_bytes())
+        revision = record["revision"]
+        jars = record["jars"]
+    if revision != pin["revision"]:
         raise ValueError("Installed Engine revision differs from the pin")
-    jars = record["jars"]
+    if is_candidate and candidate_inventory(record) != CANDIDATE_INVENTORY:
+        raise ValueError("Engine candidate inventory differs from the reviewed Studio profile")
     hashes = record["runtime_sha256"]
     if (not isinstance(jars, list) or not isinstance(hashes, dict)
             or len(jars) != len(hashes) or set(jars) != hashes.keys()
@@ -118,7 +143,9 @@ def validate_runtime(runtime, pin=PIN):
             raise ValueError(f"Missing executable {name}")
     if sha(runtime / "ae") != record["launcher_sha256"]:
         raise ValueError("Engine launcher differs from the installation record")
-    if sha(runtime / PACK) != pin["vanillaSha256"] or record["vanilla_sha256"] != pin["vanillaSha256"]:
+    pack = pin["vanillaSha256"]
+    recorded_pack = record.get("vanilla_sha256", pack) if is_candidate else record["vanilla_sha256"]
+    if sha(runtime / PACK) != pack or recorded_pack != pack:
         raise ValueError("Vanilla physics pack differs from the pin")
     return runtime / PACK
 
@@ -159,7 +186,7 @@ def validate_sources(engine, studio, infrastructure, pin=PIN):
     if version == "0.2.0":
         runtime = INFRASTRUCTURE_020_RUNTIME
     elif source in ROADWAYS_INFRASTRUCTURE:
-        runtime = ROADWAYS_RUNTIME
+        runtime = STAGED_RUNTIME
     else:
         runtime = UPSTREAM_RUNTIME
     expected = {**runtime, "earthworks": upstream_earthworks,

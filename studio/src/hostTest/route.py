@@ -9,8 +9,8 @@ from ae import accept, run
 
 
 def prepare(ae, site):
-    registry, = (site / ".ae/registry").glob("*.json")
-    snapshot, = (site / ".ae/snapshots").glob("*.json")
+    registry, = (site / ".ae-world/registry").glob("*.json")
+    snapshot, = (site / ".ae-world/snapshots").glob("*.json")
     inputs = ("--registry", registry.stem, "--snapshot", snapshot.stem)
     event = run(ae, site, "solve", "ridge", "--component", "roadways", "--solver", "route", *inputs)[-1]
     accept(site, event["result"], "ridge", "solved", store=("roadways", ()), guard=(ae, inputs))

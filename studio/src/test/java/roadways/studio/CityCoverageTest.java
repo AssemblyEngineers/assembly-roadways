@@ -25,7 +25,7 @@ import org.junit.jupiter.api.Test;
 /// Exercise the installed city files through a real selection. Each test edits only its own
 /// in-memory copy. The fixture comes from the same city solver as the offline proof.
 class CityCoverageTest {
-  private final Path city = Path.of(System.getProperty("roadways.city"));
+  private final Path city = Path.of(System.getProperty("roadways.city"), "roads");
   private final String design = Files.readString(city.resolve("river.ae"));
   private final byte[] bridge = solved("span");
   private final byte[] tunnel = solved("ridge_bore");

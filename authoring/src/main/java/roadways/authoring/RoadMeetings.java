@@ -215,7 +215,7 @@ record RoadMeetings(
           .thenComparing(Comparator.comparingLong((Candidate c) -> c.deck.rank()).reversed())
           .thenComparing(c -> c.deck.name().text());
 
-  /// Validate neighbors with the same member and site rules as the target. Only an unreadable
+  /// Validate neighbors with the same member and assembly rules as the target. Only an unreadable
   /// neighbor is skipped. A conflict between readable roads must reach the solver.
   static RoadMeetings read(
       Problem problem, @Nullable RoadDeck bare, List<Element> types, int clearance) {

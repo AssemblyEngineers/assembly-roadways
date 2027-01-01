@@ -98,7 +98,7 @@ class Launcher(unittest.TestCase):
             with patch.dict(os.environ, dict.fromkeys(OPTIONS, "inherited")), \
                     patch("fixture.replay_with_tick", return_value=("later", 1)), \
                     patch("fixture.subprocess.run") as java:
-                build_snapshot(site, site, "snapshot", site / ".ae/plans/plan")
+                build_snapshot(site, site, "snapshot", site / ".ae-world/plans/plan")
             self.assertTrue(set(OPTIONS).isdisjoint(java.call_args.kwargs["env"]))
 
     def test_changed_launcher_is_refused(self):
@@ -138,10 +138,11 @@ class Drawings(unittest.TestCase):
             case.side = 0
 
         def crossing(case, *args, **kwargs):
-            case.side = marked.SIDES.index((root / "settings.ae").read_text().split(" = ")[1].split()[0])
+            case.side = marked.SIDES.index((root / "roads/settings.ae").read_text().split(" = ")[1].split()[0])
 
         with tempfile.TemporaryDirectory() as folder, ExitStack() as stack:
             root = Path(folder).resolve()
+            (root / "roads").mkdir()
             stack.enter_context(patch.dict(os.environ, GITHUB_REF="refs/heads/main"))
             stack.enter_context(patch.object(Page, "save", write))
             stack.enter_context(patch("marked.crossing", crossing))

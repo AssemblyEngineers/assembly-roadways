@@ -10,10 +10,10 @@ import tempfile
 from time import monotonic
 from typing import Callable
 
-from ae import run, solve_stale, solved_payload
+from ae import local, run, solve_stale, solved_payload
 from bridge_underside import check_underside
 from capture import planned_cells, save_capture
-from fixture import build_snapshot
+from fixture import write_format, build_snapshot
 from fixture_java import fixture_runtime
 from gate_diff import AIR, Capture
 from gate_engine import accept_offer, accept_review
@@ -76,21 +76,21 @@ def add_grid(site, origin=STANDARD.grid_origin):
                     for p in (11, 123)]
             roads.append(f"road township_{axis}_{number} {{\n  line = {ends}\n"
                          f"  type = {kind}\n  width = {width}\n}}\n")
-    (site / "grid.ae").write_text("\n".join(roads))
+    (site / "roads" / "grid.ae").write_text("\n".join(roads))
 
 
 def add_mains(site, width=STANDARD.width):
     """Reserve the flat ground east of the township for the standard diamond."""
-    bounds = site / "site.ae"
+    bounds = site / "roads/assembly.ae"
     bounds.write_text(bounds.read_text().replace("[191, 95, 127]", f"[{width - 1}, 95, 383]"))
-    (site / "diamond.ae").write_text(
+    (site / "roads" / "diamond.ae").write_text(
         "road west { line = [[168, 65, 160], [471, 65, 160]] width = 13 type = std_freeway }\n"
         "road north { line = [[320, 65, 8], [320, 65, 367]] width = 21 type = std_avenue }\n")
 
 
 def add_diamond(ae, site, inputs, junctions=False, *, layout=STANDARD):
     """The interchange needs current mains before it can offer the four turns."""
-    design = site / "diamond.ae"
+    design = site / "roads" / "diamond.ae"
     with design.open("a") as stream:
         stream.write("interchange interchange_1 { roads = [west, north] at = [320, 65, 160] "
                      "type = std_diamond ramp = std_lane width = 7 }\n")
@@ -104,7 +104,7 @@ def add_diamond(ae, site, inputs, junctions=False, *, layout=STANDARD):
 
 
 def verify_diamond(site):
-    design = (site / "diamond.ae").read_text()
+    design = (site / "roads" / "diamond.ae").read_text()
     for ramp in sorted(RAMPS):
         head = f"road {ramp} {{"
         if design.count(head) != 1:
@@ -116,7 +116,10 @@ def verify_diamond(site):
 
 def check_route_offer(offer, first):
     operations = [change["kind"] for change in offer["edit"]["documentChanges"]]
-    expected = ["solvedFile", "solverStore"] + (["designFile"] if first else []) + ["solveGuard"]
+    expected = ["solvedFile", "solverStore"]
+    if first:
+        expected.append("designFile")
+    expected.extend(["solutionBindings", "solveGuard"])
     if operations != expected:
         raise AssertionError(f"Wrong route proposal: {operations}")
     print("Route", offer["report"]["summary"], flush=True)
@@ -132,7 +135,7 @@ def propose_route(ae, site, inputs):
 
 
 def verify_route(site):
-    design = (site / "east.ae").read_text()
+    design = (site / "roads" / "east.ae").read_text()
     head = "road east_road {"
     if design.count(head) != 1 or design.count("follows = east") != 1:
         raise AssertionError(f"Expected one follower in east.ae: {design}")
@@ -146,7 +149,7 @@ def verify_route(site):
 
 def solve(ae, site, inputs, fresh, diamond=False, adding=False, junctions=False, replaying=False,
           *, layout=STANDARD):
-    route = diamond and (Path(site) / "east.ae").is_file()
+    route = diamond and (Path(site) / "roads" / "east.ae").is_file()
     if route and fresh:
         propose_route(ae, site, inputs)
     offers = solve_stale(ae, site, inputs, timeout=layout.solve_timeout)
@@ -160,7 +163,7 @@ def solve(ae, site, inputs, fresh, diamond=False, adding=False, junctions=False,
     for carrier, road in layout.carriers:
         if carrier in offers and road in offers and order.index(carrier) < order.index(road):
             raise AssertionError(f"Carrier before its road: {order}")
-    if (Path(site) / "grid.ae").is_file():
+    if (Path(site) / "roads" / "grid.ae").is_file():
         extra.update(GRID)
         initial.update(GRID)
     if route:
@@ -199,7 +202,7 @@ def plan(ae, site, inputs, removed=()):
     path = site / event["path"]
     if event["event"] != "finished" or json.loads((path / "manifest.json").read_bytes())["blocking"]:
         raise AssertionError(event)
-    findings = [(f["name"], f["code"], f["cause"]) for f in event["findings"]]
+    findings = [(local(f["name"]), f["code"], f["cause"]) for f in event["findings"]]
     print("Findings", findings, flush=True)
     if any(code != "AE5007" or cause != ("sets_no_cells" if name in removed else "nothing_written")
            for name, code, cause in findings):
@@ -241,13 +244,13 @@ def verify_cells(site, path, diamond=False, junctions=False, *, layout=STANDARD)
             raise AssertionError(f"Duplicate plan cell at {at}")
         cells[at] = cell
         if cell["kind"] == "write":
-            counts[cell["owner"]["element"]] += 1
+            counts[local(cell["owner"]["element"])] += 1
     print("Writes", counts, flush=True)
     extra = MAINS | RAMPS if diamond else set()
-    if (site / "grid.ae").is_file():
+    if (site / "roads" / "grid.ae").is_file():
         extra.update(GRID)
         verify_grid_owners(site, cells)
-    if diamond and (site / "east.ae").is_file():
+    if diamond and (site / "roads" / "east.ae").is_file():
         extra.add(FOLLOWER)
     if junctions:
         extra.update(STREETS)
@@ -258,7 +261,7 @@ def verify_cells(site, path, diamond=False, junctions=False, *, layout=STANDARD)
     for x in range(36, 68):
         for z in range(57, 72):
             for y, owner in ((64, "street_span"), (65, "bank_street")):
-                if cells[x, y, z]["owner"]["element"] != owner:
+                if local(cells[x, y, z]["owner"]["element"]) != owner:
                     raise AssertionError(f"Wrong owner at {x, y, z}")
 
     if layout.check_plan:
@@ -278,7 +281,7 @@ def verify_cells(site, path, diamond=False, junctions=False, *, layout=STANDARD)
                 if len(keepers) == 1:
                     claim = keepers[0]
             if (claim != (0, before) or cell["kind"] != "write"
-                    or cell["owner"]["element"] != name or cell.get("co_owners")
+                    or local(cell["owner"]["element"]) != name or cell.get("co_owners")
                     or cell["from"] != {"block": before[0], "properties": before[1]}
                     or cell["to"]["block"] != after[0]):
                 raise AssertionError(f"Wrong placement or claim for {name} at {at}: "
@@ -291,7 +294,7 @@ def verify_grid_owners(site, cells):
         for (x, z), (_, y, _, writer) in columns(solved_payload(site, name, "detail")):
             cell = cells[x, y, z]
             if (y != 65 or writer not in GRID or cell["kind"] != "write"
-                    or cell["owner"]["element"] != writer or cell.get("co_owners")):
+                    or local(cell["owner"]["element"]) != writer or cell.get("co_owners")):
                 raise AssertionError(f"Wrong deck at {x, y, z} for {name}: {writer}, {cell}")
 
 
@@ -375,14 +378,14 @@ def verify_route_lane(snapshot):
 
 def verify_built(site, built, diamond=False, junctions=False, *, layout=STANDARD):
     """Inspect the actual replay at the meeting, the river, the bore and the raised lane."""
-    data = json.loads((site / ".ae/snapshots" / (built + ".json")).read_bytes())
+    data = json.loads((site / ".ae-world/snapshots" / (built + ".json")).read_bytes())
     snapshot = Capture.read(built, data, data["box"])
     verify_crossing(snapshot)
-    if (Path(site) / "grid.ae").is_file():
+    if (Path(site) / "roads" / "grid.ae").is_file():
         verify_grid(site, snapshot, layout.grid_origin)
     if diamond:
         verify_diamond_lanes(site, snapshot)
-        if (site / "east.ae").is_file():
+        if (site / "roads" / "east.ae").is_file():
             verify_route_lane(snapshot)
     if junctions:
         for name in JUNCTIONS:
@@ -459,13 +462,14 @@ def start(runtime, fixture, site, capture, diamond=False, junctions=False, route
           *, layout=STANDARD):
     shutil.copytree(fixture, site)
     for name in ("first.ae", "second.ae"):
-        (site / name).unlink()
+        (site / "roads" / name).unlink()
     optional = shutil.ignore_patterns("*.md", "junctions.ae", "east.ae")
     shutil.copytree(DESIGN, site, dirs_exist_ok=True, ignore=optional)
+    write_format(site)
     if grid:
         add_grid(site, layout.grid_origin)
         if not diamond:
-            bounds = site / "site.ae"
+            bounds = site / "roads/assembly.ae"
             bounds.write_text(bounds.read_text().replace("[191, 95, 127]", "[191, 95, 255]"))
     if layout.prepare:
         layout.prepare(site)
@@ -474,9 +478,9 @@ def start(runtime, fixture, site, capture, diamond=False, junctions=False, route
     if diamond:
         add_mains(site, layout.width)
         if route:
-            shutil.copyfile(DESIGN / "east.ae", site / "east.ae")
+            shutil.copyfile(DESIGN / "roads" / "east.ae", site / "roads" / "east.ae")
         if junctions:
-            shutil.copyfile(DESIGN / "junctions.ae", site / "junctions.ae")
+            shutil.copyfile(DESIGN / "roads" / "junctions.ae", site / "roads" / "junctions.ae")
         solve(runtime / "ae", site, inputs, fresh=True, diamond=True, junctions=junctions, layout=layout)
         add_diamond(runtime / "ae", site, inputs, junctions, layout=layout)
     else:
@@ -489,6 +493,18 @@ def start(runtime, fixture, site, capture, diamond=False, junctions=False, route
 def files(directory):
     return {file.relative_to(directory): file.read_bytes() for file in sorted(directory.rglob("*"))
             if file.is_file()}
+
+
+def compare_solutions(first, second):
+    """Compare the complete solved files and their world binding table across fresh builds."""
+    a, b = files(first / "roads/data/solved"), files(second / "roads/data/solved")
+    changed = sorted(name for name in a.keys() | b.keys() if a.get(name) != b.get(name))
+    if changed:
+        raise AssertionError(f"Different solved files: {changed}")
+    bindings = ".ae-world/bindings/roads.json"
+    if (first / bindings).read_bytes() != (second / bindings).read_bytes():
+        raise AssertionError("Different solution bindings")
+    print(f"Matched {len(a)} solved files and their bindings", flush=True)
 
 
 def settle(ae, site, inputs, removed=(), diamond=False, junctions=False, *, layout=STANDARD):
@@ -515,7 +531,7 @@ def replay(runtime, site, inputs, path, diamond=False, junctions=False, *, layou
     if drift["verdict"] != "agrees":
         raise AssertionError(drift)
     print("Receipt landed and ownership agrees", flush=True)
-    route = diamond and (site / "east.ae").is_file()
+    route = diamond and (site / "roads" / "east.ae").is_file()
     prior = solved_payload(site, ROUTE, "solved") if route else None
     settle(ae, site, (*inputs[:-1], built), diamond=diamond, junctions=junctions, layout=layout)
     if route and solved_payload(site, ROUTE, "solved") != prior:
@@ -525,7 +541,7 @@ def replay(runtime, site, inputs, path, diamond=False, junctions=False, *, layou
 
 def take_out(runtime, site, inputs, built, diamond=False, junctions=False):
     """Remove both river crossings, keeping the earthwork's fit through removal."""
-    design = site / "river.ae"
+    design = site / "roads" / "river.ae"
     design.write_text(design.read_text().replace("{\n  carries", "{\n  remove = yes\n  carries")
                       .replace("road artery {", "road artery {\n  remove = yes")
                       .replace("road bank_street {", "road bank_street {\n  remove = yes"))
@@ -538,7 +554,7 @@ def take_out(runtime, site, inputs, built, diamond=False, junctions=False):
         raise AssertionError(check)
     settle(ae, site, (*inputs[:-1], removed), RIVER_CROSSINGS, diamond, junctions)
 
-    before, after = [json.loads((site / ".ae/snapshots" / (name + ".json")).read_bytes())
+    before, after = [json.loads((site / ".ae-world/snapshots" / (name + ".json")).read_bytes())
                      for name in (inputs[-1], removed)]
     original = Capture.read(inputs[-1], before, before["box"])
     restored = Capture.read(removed, after, before["box"])
@@ -556,7 +572,7 @@ def take_out(runtime, site, inputs, built, diamond=False, junctions=False):
 def withdraw_junctions(runtime, site, inputs, built):
     """Return the three junction footprints to the streets and the original ground."""
     footprints = {name: set(junction(site, name).cells) for name in JUNCTIONS}
-    design = site / "junctions.ae"
+    design = site / "roads" / "junctions.ae"
     design.write_text(design.read_text().replace("{ roads =", "{ remove = yes roads ="))
     ae = runtime / "ae"
     current = (*inputs[:-1], built)
@@ -568,7 +584,7 @@ def withdraw_junctions(runtime, site, inputs, built):
         raise AssertionError(check)
     settle(ae, site, (*inputs[:-1], removed), empty, diamond=True, junctions=True)
 
-    before, after = [json.loads((site / ".ae/snapshots" / (name + ".json")).read_bytes())
+    before, after = [json.loads((site / ".ae-world/snapshots" / (name + ".json")).read_bytes())
                      for name in (inputs[-1], removed)]
     original = Capture.read(inputs[-1], before, before["box"])
     restored = Capture.read(removed, after, before["box"])
@@ -605,11 +621,7 @@ def main(runtime, fixture, diamond=False, junctions=False, route=False, grid=Fal
             if path.name != other.name or files(path) != files(other):
                 raise AssertionError("Different fresh plans")
             print(f"Matched plan {path.name}", flush=True)
-        a, b = files(first / "data/solved"), files(second / "data/solved")
-        changed = sorted(name for name in a.keys() | b.keys() if a.get(name) != b.get(name))
-        if changed:
-            raise AssertionError(f"Different solved files: {changed}")
-        print(f"Matched {len(a)} solved files", flush=True)
+        compare_solutions(first, second)
         built = replay(runtime, first, inputs, path, diamond, junctions, layout=layout)
         if withdraw:
             removed = take_out(runtime, first, inputs, built, diamond, junctions)

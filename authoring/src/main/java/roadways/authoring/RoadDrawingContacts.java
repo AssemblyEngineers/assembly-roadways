@@ -18,7 +18,7 @@ import roadways.authoring.RoadDeck.Refusal;
 import roadways.authoring.RoadMeetings.Contact;
 import roadways.authoring.RoadMeetings.Meeting;
 
-/// Member-only contacts from the opening binding. The solve still checks the site, plans and
+/// Member-only contacts from the opening binding. The solve still checks the assembly, plans and
 /// finished surfaces. The walked deck sets a point's height, including on a raised strip.
 final class RoadDrawingContacts {
   private static final int MAX_CONTACTS = 1024;

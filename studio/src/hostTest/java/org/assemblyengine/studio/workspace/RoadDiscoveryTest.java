@@ -60,26 +60,29 @@ class RoadDiscoveryTest {
   }
 
   @Test
-  void refusesFileListingsAndKeepsConfinedReadsWorking() throws Exception {
+  void listsRegularFilesAndRefusesBothKindsOfLink() throws Exception {
     assertEquals("2.3.0", StudioModule.API_VERSION);
     try (var window = new RoadWindow(temporary, Theme.DARK)) {
       var files =
           RoadWindow.edt(
               () -> window.view.extensionSession().loadedModules().getLast().context().siteFiles());
-      var district = Files.createDirectory(window.site.resolve("district"));
+      var district = Files.createDirectory(window.site.resolve("roads/district"));
       Files.writeString(district.resolve("notes.txt"), "Builder notes");
       Files.writeString(district.resolve("empty"), "");
       Files.createSymbolicLink(district.resolve("alias"), Path.of("notes.txt"));
       Files.createSymbolicLink(district.resolve("outside"), Path.of("../.."));
 
       var entries = files.list("district");
-      assertEquals(List.of("district/alias", "district/empty", "district/notes.txt"), entries);
+      assertEquals(List.of("district/empty", "district/notes.txt"), entries);
       for (String entry : entries) {
         assertThrows(NotDirectoryException.class, () -> files.list(entry));
       }
-      assertThrows(IllegalArgumentException.class, () -> files.list("district/outside"));
+      for (var link : List.of("district/alias", "district/outside")) {
+        assertThrows(IllegalArgumentException.class, () -> files.list(link));
+        assertThrows(IllegalArgumentException.class, () -> files.readText(link));
+      }
       assertFalse(files.list("").isEmpty());
-      assertEquals("Builder notes", files.readText("district/alias"));
+      assertEquals("Builder notes", files.readText("district/notes.txt"));
       assertEquals(0, files.readBytes("district/empty", 0).length);
     }
   }

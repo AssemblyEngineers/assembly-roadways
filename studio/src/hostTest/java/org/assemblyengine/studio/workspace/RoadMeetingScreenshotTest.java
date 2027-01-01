@@ -31,15 +31,15 @@ class RoadMeetingScreenshotTest {
   private RoadWindow city(Theme theme, String roads) throws Exception {
     var site = temporary.resolve("site");
     RoadWindow.copy(Path.of(System.getProperty("roadways.city")), site, false);
-    Files.writeString(site.resolve("roads.ae"), roads);
+    Files.writeString(site.resolve("roads/roads.ae"), roads);
     return new RoadWindow(temporary, theme, true);
   }
 
   private static void select(RoadWindow window, String name, String file) throws Exception {
-    Path path = Path.of(file);
+    Path path = Path.of("roads", file);
     SwingUtilities.invokeAndWait(() -> window.view.editorPanel().open(path));
     window.await(() -> window.view.editorPanel().openDesignText(path).isPresent(), file);
-    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest(name));
+    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("roads." + name));
     window.choose("Inspector", "view.inspector");
     window.await(() -> window.view.unavailableReason(action("solve")) == null, name, 30);
   }
@@ -106,7 +106,7 @@ class RoadMeetingScreenshotTest {
       SwingUtilities.invokeAndWait(() -> pane.restoreHiddenOverlays(Set.of()));
 
       SwingUtilities.invokeAndWait(() -> {
-        var editor = window.view.editorPanel().tabOfFile(Path.of("streets.ae")).editor;
+        var editor = window.view.editorPanel().tabOfFile(Path.of("roads/streets.ae")).editor;
         var buffer = (JTextComponent) editor.component().getViewport().getView();
         int at = buffer.getText().indexOf("width = 13") + "width = ".length();
         buffer.select(at, at + 2);
@@ -156,7 +156,7 @@ class RoadMeetingScreenshotTest {
                   != null,
           "wrong height stop",
           30);
-      assertFalse(Files.exists(window.site.resolve("data/solved/west.detail")));
+      assertFalse(Files.exists(window.site.resolve("roads/data/solved/west.detail")));
       profile(window, "Raise west or lower east by 2 blocks to join · No saved station");
       assertTrue(ink(window.picture(), "cad-conflict") > 10, "conflict in profile");
       save(window, theme, "conflict-profile");
@@ -171,7 +171,7 @@ class RoadMeetingScreenshotTest {
       });
       window.await(() -> pane.camera().x() == 37.5 && pane.camera().z() == 77.5, "stop cell");
       SwingUtilities.invokeAndWait(() -> {
-        var editor = window.view.editorPanel().tabOfFile(Path.of("roads.ae")).editor;
+        var editor = window.view.editorPanel().tabOfFile(Path.of("roads/roads.ae")).editor;
         var buffer = (JTextComponent) editor.component().getViewport().getView();
         int at = buffer.getText().indexOf("68");
         buffer.select(at, at + 2);

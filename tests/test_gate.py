@@ -387,7 +387,7 @@ class CompletionTest(unittest.TestCase):
                 {"plan": "p-second", "before": "built"},
             ]}
             for identity, plan, state in ((first, "p-first", "done"), (second, "p-second", "prepared")):
-                path = site / "receipts" / identity / "receipt.json"
+                path = site / ".ae-world/history/entries" / identity / "receipt.json"
                 path.parent.mkdir(parents=True)
                 path.write_text(json.dumps({"receipt_id": identity, "plan_id": plan,
                                             "kind": "apply", "state": state}))
@@ -406,7 +406,7 @@ class CompletionTest(unittest.TestCase):
 
             def refuse(*args):
                 self.assertEqual(("rollback", second), args)
-                path = site / "receipts" / second / "receipt.json"
+                path = site / ".ae-world/history/entries" / second / "receipt.json"
                 receipt = json.loads(path.read_bytes())
                 receipt["state"] = "failed"
                 path.write_text(json.dumps(receipt))
@@ -441,7 +441,7 @@ class CompletionTest(unittest.TestCase):
     def test_no_start_with_receipts_refuses_cleanup(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            receipt = root / "site/receipts/r-000000000001/receipt.json"
+            receipt = root / "site/.ae-world/history/entries/r-000000000001/receipt.json"
             receipt.parent.mkdir(parents=True)
             receipt.write_text("{}")
             result = root / "run/result.json"

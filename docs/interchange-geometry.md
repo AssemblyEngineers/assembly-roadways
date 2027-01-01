@@ -48,7 +48,7 @@ Climb between decks, looking along the ramp
 Call `InterchangeGeometry.plan` with the main roads' bare `RoadDeck`s in
 `roads` order, the crossing position, the interchange and ramp types,
 the resolved width, a right-hand traffic flag, `clear_over_road` and the
-site bounds. The caller supplies active roads and checks references. The
+assembly bounds. The caller supplies active roads and checks references. The
 planner reads the written geometry and type members. Each result carries
 the turn name, corners, inner radii, tightest turn and steepest grade.
 The order is the order of `moves`. A refusal gives the move and a position
@@ -149,7 +149,7 @@ run of 24 stations could carry one. Measure the extra stations needed on
 a run before allowing the turn.
 
 The planned line goes through the ordinary road checks for radius, grade,
-station order, footprint, steps, returns and site bounds. Compare every
+station order, footprint, steps, returns and assembly bounds. Compare every
 shared column of each ramp with each parent and earlier ramp. Joining
 columns must agree in height at the mouth. Walk the shared columns from
 the endpoint to catch a second contact after the decks have parted.
@@ -187,8 +187,8 @@ parallel leads at both ends. `std_clover` fits each turn to its own
 approaches and can use tighter loops with shorter leads. For a street
 with separate junctions, see the diamond above.
 
-Copy the example and the [bridge types](../tests/city/bridges.ae) into
-the site. The upper freeway climbs eight blocks in 128 stations at
+Copy the example and the [bridge types](../tests/city/roads/bridges.ae) into
+the assembly. The upper freeway climbs eight blocks in 128 stations at
 each end. With `max_fill = 1`, the spans cover the pavement at y 66
 and above. Use `lined_piers` on that bridge and `ramp_piers` on the raised
 stretch of each ramp. The freeway bridge crosses the lower freeway.
@@ -200,7 +200,7 @@ piers and underside. Check what bears each end before using this type.
 
 Run `./gradlew --max-workers=4 fixtureSite` and
 `python3 -B tests/interchanges/clover.py "$AE_RUNTIME" build/fixture`
-from the repository root. The checker uses a private 768 by 768 site,
+from the repository root. The checker uses a private 768 by 768 assembly,
 accepts the guarded solves and replays the plan. It checks the receipt,
 the ownership index, the bridge lining, the railings, the edges and the drive
 columns, then confirms that a repeat plan has no writes or clears.
@@ -240,14 +240,14 @@ use more space on one side than the other.
 For a full-size ground build, run `./gradlew --max-workers=4 fixtureSite`
 and then `python3 -B tests/ground_diamond.py "$AE_RUNTIME" build/fixture`
 with the pinned Engine runtime. This serial trial uses the installed launcher
-on a private 512 by 512 site. It checks the guarded proposals, all four
+on a private 512 by 512 assembly. It checks the guarded proposals, all four
 followers and the signal junction. Before adding the signals, it replays
 the ground plan and checks the surface at height 65 and four clear blocks
 above every drive column on both main roads and all four ramps. The warm
-test host's 256 MB heap is too small for this site.
+test host's 256 MB heap is too small for this assembly.
 
 Run `python3 -B tests/ground_diamond.py "$AE_RUNTIME" build/fixture --history`
-on a separate private site. It accepts a directed diamond, switches to the
+on a separate private assembly. It accepts a directed diamond, switches to the
 near-side type and checks the old names and lines. It also checks missing
 and renamed ramps, then moves the crossing and verifies the first guarded
 follower update and the remaining pending roads.

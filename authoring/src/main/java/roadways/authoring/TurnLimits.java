@@ -23,7 +23,7 @@ record TurnLimits(Element type, long width, int clearance, Box site, long radius
     long span = Math.max(site.max().x() - site.min().x(), site.max().z() - site.min().z()) + 1;
     if (width > span) {
       throw first.stop(
-          "needs " + (width - span) + " more blocks of site width for width " + width + ".");
+          "needs " + (width - span) + " more blocks of assembly width for width " + width + ".");
     }
   }
 
@@ -43,7 +43,7 @@ record TurnLimits(Element type, long width, int clearance, Box site, long radius
     return rise.multiply(denominator).add(numerator.subtract(BigInteger.ONE)).divide(numerator);
   }
 
-  /// The full site contains the written corners as well as the laid deck and raised strips.
+  /// The full assembly contains the written corners as well as the laid deck and raised strips.
   void checkBounds(TurnMove move, Position at) {
     long missing =
         Math.max(
@@ -56,7 +56,7 @@ record TurnLimits(Element type, long width, int clearance, Box site, long radius
           at,
           "needs "
               + missing
-              + " more blocks inside the site at "
+              + " more blocks inside the assembly at "
               + RoadDeck.Refusal.coordinates(at)
               + ".");
     }

@@ -23,12 +23,13 @@ WIDTH = 608
 
 def prepare(site):
     """Install the published type and kit bytes beside their translated approaches."""
+    roads = site / "roads"
     for name in sorted(WALK_TYPES):
         example = EXAMPLES / name
-        shutil.copyfile(example / "type.ae", site / (name + "_type.ae"))
+        shutil.copyfile(example / "type.ae", roads / (name + "_type.ae"))
         kit = Path("data/kits") / (name + ".aekit")
-        shutil.copyfile(example / kit, site / kit)
-    (site / "walks.ae").write_text("""road towpath_street { line = [[144, 65, 242], [144, 65, 306]] width = 13 type = std_street }
+        shutil.copyfile(example / kit, roads / kit)
+    (roads / "walks.ae").write_text("""road towpath_street { line = [[144, 65, 242], [144, 65, 306]] width = 13 type = std_street }
 road canal_walk {
   line = [[151, 65, 272], [192, 65, 272]]
   width = 5
@@ -134,10 +135,10 @@ def verify_owners(cells):
     """Pin the installed lamps to the market slot and the two legs of each skywalk bent to its span."""
     lamps = {(x, 71, 100) for x in (76, 84, 92, 116, 124, 132)}
     actual = {at for at, cell in cells.items() if cell.get("to", {}).get("block") == "minecraft:lantern"}
-    if actual != lamps or any(cells[at]["owner"]["element"] != "streetlights" for at in lamps):
+    if actual != lamps or any(cells[at]["owner"]["element"] != "roads.streetlights" for at in lamps):
         raise AssertionError(f"Wrong market lamps: {actual}")
     legs = {at for at, cell in cells.items()
-            if cell["kind"] == "write" and cell["owner"]["element"] == "skywalk_span"
+            if cell["kind"] == "write" and cell["owner"]["element"] == "roads.skywalk_span"
             and cell["to"]["block"] == "minecraft:stone_bricks" and at[1] == 60}
     # The five-wide end walls enclose two bents. Each bent has a two-by-two
     # leg at each edge, with the interior at z=340 open below the deck.

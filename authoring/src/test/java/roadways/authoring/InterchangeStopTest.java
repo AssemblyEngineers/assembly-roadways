@@ -193,7 +193,7 @@ final class InterchangeStopTest {
             () ->
                 InterchangeGeometry.plan(
                     crossing(false, false), AT, EXIT, ramp(), WIDTH, true, CLEARANCE, site));
-    assertTrue(stop.getMessage().contains("2 more blocks of site width"));
+    assertTrue(stop.getMessage().contains("2 more blocks of assembly width"));
   }
 
   @Test

@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+import sys
 import shutil
 import subprocess
 import tempfile
@@ -12,6 +13,9 @@ from plans import check_plans
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+from ae import local
+from fixture import copy_headers
 TURN_COUNTS = {
     "std_diamond": 4, "std_half_diamond": 2, "std_trumpet": 4, "std_partial_clover": 6,
     "std_clover": 8, "std_stack": 8, "std_turbine": 8, "one_exit": 1, "five_turns": 5,
@@ -21,9 +25,9 @@ TURN_COUNTS = {
 
 def check_library(site):
     """Check the installed library against the sources and the published type examples."""
-    lock = json.loads((site / "ae.lock").read_text(encoding="utf-8"))
+    lock = json.loads((site / "world.lock").read_text(encoding="utf-8"))
     digest = lock["libraries"]["roadways"].removeprefix("sha256:")
-    installed = site / ".ae/libraries" / digest
+    installed = site / ".ae-world/libraries" / digest
     sources = ROOT / "library"
     for path in ("library.json", "roads.ae", "junctions.ae", "interchanges.ae", "data/kits/plain.aekit"):
         if (installed / path).read_bytes() != (sources / path).read_bytes():
@@ -81,22 +85,22 @@ def examples():
 def crossings(site):
     """Add both published crossings to the same site with their example types."""
     meeting = example("Junction").replace(" = std_", " = example_std_")
-    (site / "meeting.ae").write_text(meeting, encoding="utf-8")
-    (site / "interchange.ae").write_text(example("Interchange"), encoding="utf-8")
+    (site / "roads" / "meeting.ae").write_text(meeting, encoding="utf-8")
+    (site / "roads" / "interchange.ae").write_text(example("Interchange"), encoding="utf-8")
 
 
 def prepare(source, site):
     """Keep the fixture's lock and captures, with no other design elements or saved plans."""
-    for name in ("site.ae", "ae.lock"):
-        shutil.copyfile(source / name, site / name)
+    copy_headers(source, site)
+    shutil.copyfile(source / "world.lock", site / "world.lock")
     for name in ("components", "libraries", "registry", "snapshots"):
-        directory = source / ".ae" / name
+        directory = source / ".ae-world" / name
         if directory.is_dir():
-            shutil.copytree(directory, site / ".ae" / name)
-    (site / "settings.ae").write_text(
+            shutil.copytree(directory, site / ".ae-world" / name)
+    (site / "roads" / "settings.ae").write_text(
         "settings roadways { drive_on = left max_fill = 0 max_cut = 8 }\n", encoding="utf-8"
     )
-    (site / "types.ae").write_text(examples(), encoding="utf-8")
+    (site / "roads" / "types.ae").write_text(examples(), encoding="utf-8")
 
 
 def request(server, method, params, number=None):
@@ -131,19 +135,22 @@ def inspect(ae, site, subjects):
         timeout = Timer(60, server.kill)
         timeout.start()
         try:
+            world = json.loads((site / ".ae-world/format.json").read_bytes())["world"]
             request(server, "initialize", {
                 "processId": None, "rootUri": site.as_uri(), "capabilities": {},
+                "initializationOptions": {"ae": {"worldFormat": 2, "assembly": "roads",
+                                                 "world": world}},
             }, 1)
             request(server, "initialized", {})
             results = {}
             for number, (path, kind, name) in enumerate(subjects, start=2):
-                lines = (site / path).read_text(encoding="utf-8").splitlines()
+                lines = (site / "roads" / path).read_text(encoding="utf-8").splitlines()
                 line = lines.index(f"{kind} {name} {{")
                 result = request(server, "ae/workspace/members", {
-                    "path": path, "start": {"line": line, "character": 0},
+                    "path": "roads/" + path, "start": {"line": line, "character": 0},
                 }, number)
                 if result["stale"] or result["element"] != {
-                    "component": "roadways", "kind": kind, "name": name,
+                    "component": "roadways", "kind": kind, "name": "roads." + name,
                 }:
                     raise AssertionError(result)
                 results[name] = result
@@ -194,7 +201,7 @@ def check_crossings(ae, site):
 
 def check_detachment(ae, site):
     """Removing follows alone leaves the turn name and the written line intact."""
-    path = site / "ramp.ae"
+    path = site / "roads" / "ramp.ae"
     design = """road valley_first_right {
   line = [[0, -53, 7], [7, -53, 7], [14, -53, 10]]
   radius = [16]
@@ -225,7 +232,7 @@ def check_requests(ae, site):
     consumed = requested.replace("interchange valley", "interchange consumed").replace(
         "[{ move = first_right road = valley_1_right }]", "[]"
     )
-    path = site / "interchange.ae"
+    path = site / "roads" / "interchange.ae"
     roads = path.read_text(encoding="utf-8").split("interchange valley", 1)[0]
     path.write_text(roads + requested + "\n" + consumed, encoding="utf-8")
     subjects = [("interchange.ae", "interchange", name) for name in ("valley", "consumed")]
@@ -242,7 +249,7 @@ def plan(args, site, crossings_pending=False):
     """The Engine can finish a plan with blocking findings, so check the events too."""
     result = subprocess.run(
         [
-            args.ae, "--json", "plan", "--registry", args.registry, "--snapshot", args.snapshot,
+            args.ae, "--json", "plan", "--assembly", "roads", "--registry", args.registry, "--snapshot", args.snapshot,
         ],
         cwd=site,
         capture_output=True,
@@ -261,7 +268,7 @@ def plan(args, site, crossings_pending=False):
             ("route_3", "AE3005", "absent"), ("mill_road", "AE3005", "absent"),
             ("valley", "AE3003", "dependency"),
         }
-        actual = {(f["name"], f["code"], f["cause"]) for f in findings}
+        actual = {(local(f["name"]), f["code"], f["cause"]) for f in findings}
         if (actual != expected or len(findings) != len(expected)
                 or events[-1].get("reason") != "needs_solve"):
             raise AssertionError(result.stdout)
@@ -273,10 +280,10 @@ def plan(args, site, crossings_pending=False):
 
 
 def capture_id(site, subdirectory, selected):
-    """The fresh fixture has one capture of each kind. A larger site can name its own."""
+    """The fresh fixture has one capture of each kind. A larger world can name its own."""
     if selected is not None:
         return selected
-    files = list((site / ".ae" / subdirectory).glob("*.json"))
+    files = list((site / ".ae-world" / subdirectory).glob("*.json"))
     if len(files) != 1:
         raise ValueError(f"Expected one capture in {subdirectory}, got {len(files)}")
     return files[0].stem
@@ -285,17 +292,17 @@ def capture_id(site, subdirectory, selected):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ae", type=Path, required=True, help="Engine launcher")
-    parser.add_argument("--site", type=Path, required=True, help="Installed offline site")
-    parser.add_argument("--registry", help="Stored registry id if the site has several")
-    parser.add_argument("--snapshot", help="Stored snapshot id if the site has several")
+    parser.add_argument("--world", "--site", type=Path, required=True, help="Installed offline world")
+    parser.add_argument("--registry", help="Stored registry id if the world has several")
+    parser.add_argument("--snapshot", help="Stored snapshot id if the world has several")
     args = parser.parse_args()
     check_plans(ROOT / "docs/fixtures/v1")
     args.ae = args.ae.resolve()
-    args.registry = capture_id(args.site, "registry", args.registry)
-    args.snapshot = capture_id(args.site, "snapshots", args.snapshot)
+    args.registry = capture_id(args.world, "registry", args.registry)
+    args.snapshot = capture_id(args.world, "snapshots", args.snapshot)
     with tempfile.TemporaryDirectory(prefix="roadways-types-") as directory:
-        site = Path(directory)
-        prepare(args.site, site)
+        site = Path(directory).resolve()
+        prepare(args.world, site)
         check_library(site)
         plan(args, site)
         crossings(site)

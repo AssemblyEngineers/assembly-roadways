@@ -14,7 +14,7 @@ interface RouteSurface {
       return ground - height > settings.cut() ? 2 : 0;
     }
 
-    /// Keep the road's minimum gap and the site's clear blocks below the lowest deck layer.
+    /// Keep the road's minimum gap and the assembly's clear blocks below the lowest deck layer.
     long bridgeFloor(int clearOverWater, boolean center) {
       return (long) water + Math.max(center ? 2 : 1, clearOverWater + 1);
     }
@@ -30,7 +30,7 @@ interface RouteSurface {
     }
   }
 
-  /// The caller checks site bounds before asking for a column.
+  /// The caller checks assembly bounds before asking for a column.
   Column column(int x, int z);
 
   /// Validate the full interval and return the first plant warning, if any. The top includes a

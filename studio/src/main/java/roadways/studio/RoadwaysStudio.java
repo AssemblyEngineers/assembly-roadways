@@ -18,7 +18,7 @@ import org.assemblyengine.studio.api.Viewport;
 import org.assemblyengine.studio.api.Workspace;
 import org.jspecify.annotations.Nullable;
 
-/// Road drawing, surface choices and solve review for one Studio site.
+/// Road drawing, surface choices and solve review for one Studio assembly.
 public final class RoadwaysStudio implements StudioModule {
   private final ArrayDeque<Registration> registrations = new ArrayDeque<>();
   private Registration read = () -> {};
@@ -581,7 +581,8 @@ public final class RoadwaysStudio implements StudioModule {
   }
 
   /// Selection and solved-member notifications can arrive together, particularly after a batch
-  /// review. Scan the site once per design revision and read the latest selection from that scan.
+  /// review. Scan the assembly once per design revision and read the latest selection from that
+  /// scan.
   private void designChanged() {
     inspector()
         .finished(finish == null ? null : new RoadContacts.Report("Checking the written road…"));

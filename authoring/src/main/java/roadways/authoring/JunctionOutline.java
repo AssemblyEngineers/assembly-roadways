@@ -272,7 +272,8 @@ final class JunctionOutline {
     var limit = new JunctionLimit(junction, at, cancelled);
     limit.poll();
     if (!inside(site, at) || !inRange(at.x()) || !inRange(at.z())) {
-      throw stop(junction, at, "The meeting point at is outside the site or the coordinate range.");
+      throw stop(
+          junction, at, "The meeting point at is outside the assembly or the coordinate range.");
     }
     if (corner < 0 || corner > RoadLine.MAX_RADIUS) {
       throw stop(junction, at, "Set corner from 0 to " + RoadLine.MAX_RADIUS + " blocks.");

@@ -14,6 +14,7 @@ class CityCheckTest(unittest.TestCase):
         with TemporaryDirectory() as folder, patch("city_check.solve_stale") as stale, \
                 patch("city_check.accept_review") as accept:
             site = Path(folder)
+            (site / "roads").mkdir()
             city.add_grid(site)
             stale.return_value = dict.fromkeys(order[1:])
             with self.assertRaisesRegex(AssertionError, "Wrong solve order"):
@@ -37,7 +38,7 @@ class CityCheckTest(unittest.TestCase):
 
     def test_grid_rejects_a_wrong_deck_owner(self):
         at = (14, 65, 142)
-        cell = {"kind": "write", "owner": {"element": "township_z_1"}}
+        cell = {"kind": "write", "owner": {"element": "roads.township_z_1"}}
         with patch("city_check.solved_payload"), patch("city_check.columns") as columns:
             columns.return_value = [((14, 142), ("township_x_1", 65, 0, "township_x_1"))]
             with self.assertRaisesRegex(AssertionError, "Wrong deck"):
@@ -69,14 +70,15 @@ class CityCheckTest(unittest.TestCase):
         before = ("minecraft:air", {})
         target = ("minecraft:observer", {"facing": "east"})
         answer = unittest.mock.Mock(cells={at: (0, before, target)}, claims={at: (0, before)})
-        cell = {"kind": "write", "owner": {"element": "signals"}, "from": city.AIR,
+        cell = {"kind": "write", "owner": {"element": "roads.signals"}, "from": city.AIR,
                 "to": {"block": "minecraft:observer", "properties": {"facing": "west"}}}
         with patch("city_check.junction", return_value=answer), patch("city_check.check_arms"):
             with self.assertRaisesRegex(ValueError, "Wrong or missing owner for signals"):
                 city.verify_junctions("site", {at: cell})
 
     def test_route_requires_one_guarded_design_edit_only_on_the_first_offer(self):
-        changes = [{"kind": kind} for kind in ("solvedFile", "solverStore", "designFile", "solveGuard")]
+        kinds = ("solvedFile", "solverStore", "designFile", "solutionBindings", "solveGuard")
+        changes = [{"kind": kind} for kind in kinds]
         offer = {"edit": {"documentChanges": changes}, "report": {"summary": "east"}}
         city.check_route_offer(offer, first=True)
         with self.assertRaisesRegex(AssertionError, "Wrong route proposal"):
@@ -85,16 +87,18 @@ class CityCheckTest(unittest.TestCase):
         city.check_route_offer(offer, first=False)
         with self.assertRaisesRegex(AssertionError, "Wrong route proposal"):
             city.check_route_offer(offer, first=True)
-        changes.pop()
-        with self.assertRaisesRegex(AssertionError, "Wrong route proposal"):
-            city.check_route_offer(offer, first=False)
+        for missing in ("solutionBindings", "solveGuard"):
+            offer["edit"]["documentChanges"] = [change for change in changes if change["kind"] != missing]
+            with self.assertRaisesRegex(AssertionError, "Wrong route proposal"):
+                city.check_route_offer(offer, first=False)
 
     def test_route_replay_requires_the_follower_after_the_route_and_no_stale_work(self):
         with TemporaryDirectory() as folder, patch("city_check.solve_stale") as stale, \
                 patch("city_check.accept_review") as accept, patch("city_check.verify_route"):
             site = Path(folder)
-            (site / "east.ae").touch()
-            changes = [{"kind": kind} for kind in ("solvedFile", "solverStore", "solveGuard")]
+            (site / "roads").mkdir()
+            (site / "roads" / "east.ae").touch()
+            changes = [{"kind": kind} for kind in ("solvedFile", "solverStore", "solutionBindings", "solveGuard")]
             offer = {"edit": {"documentChanges": changes}, "report": {"summary": "east"}}
             for order in (["east_road"], ["east"], ["east_road", "east"]):
                 stale.return_value = dict.fromkeys(order, offer)
@@ -128,7 +132,8 @@ class CityCheckTest(unittest.TestCase):
     def test_diamond_requires_one_follower_for_each_turn(self):
         with TemporaryDirectory() as folder:
             site = Path(folder)
-            design = site / "diamond.ae"
+            (site / "roads").mkdir()
+            design = site / "roads" / "diamond.ae"
             turns = [f"road {name} {{ follows = interchange_1 move = {name.removeprefix('interchange_1_')} }}"
                      for name in sorted(city.RAMPS)]
             self.assertEqual(len(turns), 4)
@@ -167,6 +172,22 @@ class CityCheckTest(unittest.TestCase):
             city.solve("ae", "site", (), fresh=True)
             stale.assert_called_once_with("ae", "site", (), timeout=600)
             accept.assert_called_once_with("site", stale.return_value)
+
+    def test_fresh_worlds_must_match_solved_bytes_and_bindings(self):
+        with TemporaryDirectory() as folder:
+            first, second = Path(folder) / "first", Path(folder) / "second"
+            solved = "roads/data/solved/market.detail"
+            bindings = ".ae-world/bindings/roads.json"
+            for site in (first, second):
+                for path in (solved, bindings):
+                    (site / path).parent.mkdir(parents=True)
+                    (site / path).write_bytes(b"original")
+            city.compare_solutions(first, second)
+            for path, reason in [(solved, "Different solved files"), (bindings, "Different solution bindings")]:
+                (second / path).write_bytes(b"changed")
+                with self.assertRaisesRegex(AssertionError, reason):
+                    city.compare_solutions(first, second)
+                (second / path).write_bytes(b"original")
 
     def test_replay_must_settle_after_one_stale_pass(self):
         runtime = Path("runtime")

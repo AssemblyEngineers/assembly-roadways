@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-from ae import ROAD_MEMBERS, ROAD_STORE, _reviewed_moves, fingerprint, publish_review, solve_stale, solved_payload
+from ae import local, ROAD_MEMBERS, ROAD_STORE, _reviewed_moves, fingerprint, publish_review, solve_stale, solved_payload
 from capture import planned_cells
 from gate_detail import REVISION, Reader
 from gate_diff import AIR, HEIGHT, MIN_Y
@@ -80,7 +80,7 @@ def plan_cells(before, directory):
 
 def check_owner(at, cell, name, target):
     owner = cell.get("owner") or {}
-    if (owner.get("element") != name or cell.get("co_owners") or cell["kind"] != "write"
+    if (owner.get("element") != "roads." + name or cell.get("co_owners") or cell["kind"] != "write"
             or cell["to"] != target):
         raise ValueError(f"Wrong or missing owner for {name} at {at}")
 
@@ -170,11 +170,11 @@ class Meeting:
             if len(choices) > 1:
                 cell = plan.get((x, self.height, z))
                 shared.append({"at": (x, z), "uses": {n: u for n, (u, _) in choices.items()},
-                               "owner": winner, "plan_writer": cell["owner"]["element"] if cell else None})
+                               "owner": winner, "plan_writer": local(cell["owner"]["element"]) if cell else None})
         if placed:
             raise ValueError(f"Extra placed layer at {next(iter(placed))}")
         for at, cell in plan.items():
-            name = (cell.get("owner") or {}).get("element")
+            name = local(cell["owner"]["element"]) if cell.get("owner") else None
             if name in details and at not in details[name].cells:
                 raise ValueError(f"Undeclared road writer at {at}")
         return {"revision": REVISION, "height": self.height, "columns": len(votes), "winners": dict(owners),

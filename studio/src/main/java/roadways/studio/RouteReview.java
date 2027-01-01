@@ -37,7 +37,7 @@ final class RouteReview implements ProfileSource, Registration {
     previous = route.plan();
   }
 
-  /// Studio invokes this during review preparation. No site reads, Swing access or registration
+  /// Studio invokes this during review preparation. No assembly reads, Swing access or registration
   /// changes are allowed here. The worker's summary remains the source of the figures.
   Jobs.Preview prepare(Jobs.ProposedData data, String summary) throws Exception {
     var plan = RoutePlan.fromFile(data.read(RoadDetail.MAX_FILE), owner);

@@ -506,7 +506,7 @@ final class RoadCheck {
     var reason =
         "The road cannot be lowered ("
             + String.join(", ", refused.causes())
-            + "). Check the kit blocks and keep the line and its full width inside the site.";
+            + "). Check the kit blocks and keep the line and its full width inside the assembly.";
     return new Result(
         List.of(new Stop(reason, new Box(first, first), new StopSubject(road.name(), LINE))));
   }
@@ -947,7 +947,7 @@ final class RoadCheck {
     String advice =
         bank.retained()
             ? "The road retains this survey even after recapture. Move the line clear of the bank."
-            : "Move the line clear of the bank or regrade the site to bring the center within "
+            : "Move the line clear of the bank or regrade the assembly to bring the center within "
                 + "the standing limits and solve again.";
     return "At "
         + RoadDeck.Refusal.coordinates(at)

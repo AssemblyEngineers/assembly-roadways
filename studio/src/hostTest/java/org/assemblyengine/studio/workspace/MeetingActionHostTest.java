@@ -28,7 +28,7 @@ import org.junit.jupiter.api.io.TempDir;
 @Timeout(120)
 class MeetingActionHostTest {
   @TempDir Path temporary;
-  private static final Path ROADS = Path.of("roads.ae");
+  private static final Path ROADS = Path.of("roads/roads.ae");
 
   @Test
   void anUnsavedEditAfterSavingRetiresTheMeetingAndBlocksCheckpoints() throws Exception {
@@ -70,7 +70,7 @@ class MeetingActionHostTest {
         RoadWindow.key(signals, "released SPACE");
         assertTrue(signals.isSelected());
       });
-      reviewAndUndo(window, Path.of("junction_1.ae"), "type = std_signals", -61);
+      reviewAndUndo(window, Path.of("roads/junction_1.ae"), "type = std_signals", -61);
     }
   }
 
@@ -109,18 +109,18 @@ class MeetingActionHostTest {
         site.resolve(ROADS),
         "road road_1 { line = [[2, -61, 7], [13, -61, 7]] width = 7 type = std_lane }\n");
     Files.writeString(
-        site.resolve("west.ae"),
+        site.resolve("roads/west.ae"),
         "road west { line = [[7, %d, 1], [7, %d, 13]] width = 3 type = std_lane }\n"
             .formatted(height, height));
     if (height == -61) {
       Files.writeString(
-          site.resolve("east.ae"),
+          site.resolve("roads/east.ae"),
           "road east { line = [[12, -53, 1], [12, -53, 13]] width = 3 type = std_lane }\n");
     }
     var window = new RoadWindow(temporary, Theme.DARK, true);
     try {
       window.await(() -> window.model.lsp().designCurrent(), "current design", 20);
-      SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("road_1"));
+      SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("roads.road_1"));
       window.choose("Inspector", "view.inspector");
       window.await(
           () ->
@@ -140,7 +140,7 @@ class MeetingActionHostTest {
     var site = temporary.resolve("site");
     RoadWindow.install(site, false);
     Files.writeString(
-        site.resolve("west.ae"),
+        site.resolve("roads/west.ae"),
         "road west { line = [[7, %d, 1], [7, %d, 13]] width = 3 type = std_lane }\n"
             .formatted(height, height));
     var window = new RoadWindow(temporary, Theme.DARK, true);
@@ -304,7 +304,7 @@ class MeetingActionHostTest {
 
   /// Reopen the road after accepting signals. Only its other crossing can offer a new edit.
   private static void pickRemainingCrossing(RoadWindow window) throws Exception {
-    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("road_1"));
+    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("roads.road_1"));
     window.await(
         () -> {
           var layer = LayerChecks.snapshots(window).get("roadways/road-contact-actions");

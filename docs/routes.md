@@ -23,9 +23,9 @@ route orchard {
 
 | Member | Meaning |
 | --- | --- |
-| `through` | Required positions in travel order. Give 2 to 64 distinct columns inside the site. Each y is the exact deck height. |
+| `through` | Required positions in travel order. Give 2 to 64 distinct columns inside the assembly. Each y is the exact deck height. |
 | `type` | Required `road_type`. Use its strips, markings, `min_radius` and `max_grade`, including their defaults. |
-| `width` | Required positive odd integer in blocks. The full width must fit the type and site as for a [road](types.md#road). |
+| `width` | Required positive odd integer in blocks. The full width must fit the type and assembly as for a [road](types.md#road). |
 | `avoid` | Optional list of up to 64 records, each with one required `box`. Omission means no extra exclusions. |
 | `start_road`, `end_road` | Optional direct references to active roads at the first and last points respectively. |
 | `choice` | Optional choice of `follow_ground` or `favor_shorter`. Leave it out for the first search. |
@@ -45,7 +45,7 @@ apply the [ordinary taper rules](types.md#where-roads-meet) if the proposed
 road is wider. Use its type's taper length and keep the taper on standing
 ground. Check the actual narrowed band, with its shifted strips and steps,
 against the boxes, protections and named roads. The full band must first fit
-the site and host ranges.
+the assembly and host ranges.
 
 For the same type, use its strips at the named road's written width. For
 another type, check the saved band against the full written walk. Each offset
@@ -170,7 +170,7 @@ the previous line stays visible while Studio marks it stale.
 
 The Inspector displays the accepted solve report while its complete saved
 file matches the current result. The report supplies the figures and
-alternatives. After reopening the site or solving elsewhere, solve again
+alternatives. After reopening the assembly or solving elsewhere, solve again
 to review those figures. Accepting a first road proposal requires a Studio
 host that supports guarded reviews.
 
@@ -232,7 +232,7 @@ confirms the original state of the clear and gives no authority to write.
 
 A downstream earthwork can explain a fill or a cut only if it lists the
 following road in `fits` and the changed cell lies inside a written area.
-A bridge that only crosses the road cannot use this rule, even if the site
+A bridge that only crosses the road cannot use this rule, even if the assembly
 lists its material as natural ground.
 
 When fitting the approaches, list the road and each bridge whose supports
@@ -244,7 +244,7 @@ box to fetch, at least the missing column over the needed height range.
 Unknown ground cannot be priced as air or treated as a reason to choose the
 other route. Cache observations for this solve only.
 
-Keep each candidate inside the inclusive site bounds. Check all three axes
+Keep each candidate inside the inclusive assembly bounds. Check all three axes
 against every `avoid` box and the protections returned for the route.
 Reserve the full deck, including edges, raised strips, steps, the standing
 pin and required clearance. Include the cut or fill between a standing pin
@@ -266,7 +266,7 @@ ground. Measure again down the bank and beyond the ends. Falling ground
 can take much more room. Include the full height of the work. A fitted
 surface at the area boundary must already match the ground there.
 
-If the bank would run into water, a bridge support or the site boundary,
+If the bank would run into water, a bridge support or the assembly boundary,
 try a retaining wall. Solve the wall beside the standing stretch and add
 it to the same `fits` list as the road and bridge. For example, on a straight
 approach, use `type = std_retaining` and place the path two columns out
@@ -289,7 +289,7 @@ stale and check for further writes.
 Search successive pairs of points in order. Start with a forward grid along
 the larger horizontal displacement, using x on a tie. Use steps of about
 eight blocks, 25 lateral slots at eight-block spacing and a height range
-from 16 below the lower end to 16 above the higher end, clipped to the site.
+from 16 below the lower end to 16 above the higher end, clipped to the assembly.
 Allow the last step to reach the exact destination. Follow the direct
 course with the grid when the lateral displacement exceeds its reach.
 Keep heading and previous rise in the state. Price changes of heading and
@@ -333,7 +333,7 @@ across all wet columns and the smallest under the bridge deck.
 The bridge solve checks the room for its carrier and supports.
 Count standing columns with water below the pin separately. Their fill
 can reach water, so check the earthwork and shoreline before building.
-Leave room for a layer below every deck base inside the site, including a
+Leave room for a layer below every deck base inside the assembly, including a
 hanging deck. Check the actual deck, pin and clearance for water and waterlogging
 even when a rock layer hides a wet cell below the surface. For a standing
 column, verify every cell between the bearing and pin, including air
@@ -384,7 +384,7 @@ horizontal travel between requested points, 8,388,608 grid states across
 the legs per preference, 67,108,864 attempted transitions from individual predecessor states per preference,
 524,288 surveyed columns and 16,777,216 block-state reads. Bound the
 fitted walk to 8,192 stations and the deck to 262,144 columns, within
-the ordinary road and Engine limits. Check width against the site's
+the ordinary road and Engine limits. Check width against the assembly's
 horizontal span before fitting. Limit each fit to 268,435,456 units of
 work, measured as the corner leg sum plus one, times the width cubed.
 Stop on exhaustion with the point,
@@ -420,13 +420,13 @@ the Engine's review, with no files to replace.
 On the first solve with a selected line, offer one ordinary road in the
 route's design file. For `orchard`, use `orchard_road` unless the designer
 writes a different name in `road`. Write `line`, `radius`, `width`, `type`
-and `follows = orchard`. The Engine checks the name across the site and
+and `follows = orchard`. The Engine checks the name across the assembly and
 requires no existing follower. Review the entire guarded offer, including
 the new road and its history entry, together. If the name is taken, choose
 another in `road` and solve again. If a road already follows the route,
 resolve that link first.
 
-After acceptance, run `ae solve --stale` until all inputs and followers are
+After acceptance, run `ae solve --assembly roads --stale` until all inputs and followers are
 current. The road copies the plan's line and radii in a single reviewed edit.
 A new ground record or changed capture can require another solve. Reuse the
 original ground for that search. The route compares the new fit with the

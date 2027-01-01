@@ -1,11 +1,11 @@
-// Apply after fixture.gradle. The test copies the fixture and never edits the shared site.
+// Apply after fixture.gradle. The test copies the fixture and never edits the shared world.
 tasks.register('typeExamples', Exec) {
     group = 'verification'
     description = 'Check the plan fixtures and bind the type and crossing examples in docs/types.md.'
     dependsOn 'fixtureSite'
     commandLine 'python3', '-E', '-B', 'tests/types/check.py',
         '--ae', new File(runtimeDirectory, 'ae'),
-        '--site', fixtureDirectory.get().asFile
+        '--world', fixtureDirectory.get().asFile
 }
 
 tasks.check { dependsOn 'typeExamples' }

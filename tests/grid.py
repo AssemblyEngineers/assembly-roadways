@@ -11,7 +11,7 @@ import unittest
 
 from ae import ROAD_MEMBERS, check_path, run, solve_stale, solved_payload
 from capture import save_capture
-from fixture import build_snapshot
+from fixture import reset_uses, build_snapshot
 from fixture_java import separate_processes
 from gate_diff import Capture
 from gate_engine import accept_offer, accept_review
@@ -55,6 +55,8 @@ def survey(ae, site, inputs, params):
         try:
             send(server.stdin, "initialize", {
                 "rootUri": site.as_uri() + "/",
+                "initializationOptions": {"ae": {"worldFormat": 2, "world": "roadways_fixture",
+                                                 "assembly": "roads"}},
                 "capabilities": {"experimental": {"ae": {"status": True}}},
             }, 1)
             receive(server.stdout, 1)
@@ -82,13 +84,13 @@ class Grid(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.site = Path(folder.name).resolve()
         shutil.copytree(self.fixture, self.site, dirs_exist_ok=True)
+        reset_uses(self.site)
         for name in ("first.ae", "second.ae"):
-            (self.site / name).unlink()
-        (self.site / "site.ae").write_text(
-            'site town { language = 1 uses = ["earthworks", "urban_infrastructure", "roadways"] '
-            'dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] max = [127, 120, 127] } }\n')
+            (self.site / "roads" / name).unlink()
+        (self.site / "roads/assembly.ae").write_text(
+            'assembly roads { dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] max = [127, 120, 127] } }\n')
         self.ae = self.runtime / "ae"
-        self.design = self.site / "streets.ae"
+        self.design = self.site / "roads" / "streets.ae"
 
     def request(self, ground, box=None, **settings):
         capture = terrain.capture("grid" if ground in ("water", "partial") else ground)
@@ -104,13 +106,13 @@ class Grid(unittest.TestCase):
         local = "std_lane"
         if ground == "rolling":
             local = "level_only"
-            (self.site / "type.ae").write_text(
+            (self.site / "roads" / "type.ae").write_text(
                 "road_type level_only { max_grade = 0 strips = ["
                 "{ name = left use = edge width = 1 paint = edge }, "
                 "{ name = lanes use = drive paint = asphalt }, "
                 "{ name = right use = edge width = 1 paint = edge }] }\n")
         params = {
-            "component": "roadways", "survey": "street_grid", "path": self.design.name,
+            "component": "roadways", "survey": "street_grid", "path": "roads/" + self.design.name,
             "boxes": [box or {"min": [11, 50, 11], "max": [123, 80, 123]}],
             "settings": {"spacing_x": 20, "spacing_z": 20, "type": local, "width": 7,
                          "main_type": "std_street", "main_width": 13, "main_every": 3,
@@ -144,7 +146,7 @@ class Grid(unittest.TestCase):
 
     def build(self, names, rolling=False):
         if rolling:
-            (self.site / "grade.ae").write_text(
+            (self.site / "roads" / "grade.ae").write_text(
                 "earthwork grade { areas = [{ box = { min = [0, 48, 0] max = [127, 84, 127] } }] "
                 "cut_slope = 1 fill_slope = 1 replant = none fits = [" + ", ".join(names) + "] }\n")
         offers = solve_stale(self.ae, self.site, self.inputs)
@@ -156,7 +158,7 @@ class Grid(unittest.TestCase):
             self.runtime, self.site, self.snapshot, self.site / event["path"])
         check = run(self.ae, self.site, "check", receipt, "--snapshot", self.snapshot)[-1]
         self.assertEqual(check["verdict"], "landed")
-        data = json.loads((self.site / ".ae/snapshots" / (self.snapshot + ".json")).read_bytes())
+        data = json.loads((self.site / ".ae-world/snapshots" / (self.snapshot + ".json")).read_bytes())
         return Capture.read(self.snapshot, data, data["box"])
 
     def check_grid(self, ground, height):
@@ -204,7 +206,7 @@ class Grid(unittest.TestCase):
         event = run(self.ae, self.site, "solve", name, "--component", "roadways",
                     "--solver", "road", *self.inputs)[-1]
         accept_offer(self.site, name, event["result"], guard=(self.ae, self.inputs))
-        solved = self.site / "data/solved"
+        solved = self.site / "roads" / "data/solved"
         self.assertEqual(len((name + ".formation").encode()), 255)
         for member in ROAD_MEMBERS:
             self.assertTrue((solved / f"{name}.{member}").is_file())
@@ -217,7 +219,7 @@ class Grid(unittest.TestCase):
         self.assertFalse(self.design.exists())
 
     def test_steep_ground_stops_the_whole_offer(self):
-        (self.site / "settings.ae").write_text("settings roadways { max_cut = 0 max_fill = 0 }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings roadways { max_cut = 0 max_fill = 0 }\n")
         result = self.request("rolling")
         self.assertEqual(result["outcome"], "stopped", result)
         self.assertIsNone(result.get("edit"))

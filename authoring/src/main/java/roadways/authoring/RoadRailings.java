@@ -178,7 +178,7 @@ final class RoadRailings {
         throw new Refusal(
             new StopSubject(deck.name(), new Name("line")),
             at,
-            "The railing leaves the site here. Lower the road or its raised strip.");
+            "The railing leaves the assembly here. Lower the road or its raised strip.");
       }
       result.put(at, Part.of(RoadForms.role(3), name.text(), kit.role(name)));
     }

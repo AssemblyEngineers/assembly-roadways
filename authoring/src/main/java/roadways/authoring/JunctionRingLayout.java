@@ -88,7 +88,7 @@ final class JunctionRingLayout {
         || !JunctionOutline.inside(site, JunctionOutline.move(center, -extent, -extent))
         || !JunctionOutline.inside(site, JunctionOutline.move(center, extent, extent))) {
       throw JunctionOutline.stop(
-          limit.name(), center, "The ring extends outside the site or coordinate limits.");
+          limit.name(), center, "The ring extends outside the assembly or coordinate limits.");
     }
     long half = ring.square() ? radius : radius * 7 / 10;
     limit.columns(Math.toIntExact(Math.min(Integer.MAX_VALUE, (2 * half + 1) * (2 * half + 1))));

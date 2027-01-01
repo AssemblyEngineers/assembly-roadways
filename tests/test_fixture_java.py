@@ -108,7 +108,7 @@ while header := read(4):
     site, *args = fields
     with (Path(site) / "calls").open("a") as log:
         print(args, file=log)
-    if "crash" in args:
+    if "crash" in args or "roads.crash" in args:
         lock = (Path(site) / "solver").open("w")
         fcntl.flock(lock, fcntl.LOCK_EX)
         subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
@@ -125,7 +125,7 @@ while header := read(4):
     if "diagnostic" in args:
         sys.stderr.buffer.write(b"e" * (1 << 17))
         sys.stderr.buffer.flush()
-    status = int("refusal" in args)
+    status = int("refusal" in args or "roads.refusal" in args)
     output = json.dumps({"pid": os.getpid(), "site": site, "args": args,
                          "data": "x" * (1 << 20) if "large" in args else ""}).encode()
     error = b"refused" if status else b""
@@ -173,12 +173,12 @@ class OfflineWorker(unittest.TestCase):
             ae = private / "ae"
             args = ["", "a\tb", "line\nbreak", "@file", "é", Path("one two"), "large"]
             result, = run(ae, self.site, "plan", *args)
-            self.assertEqual(result["args"], ["--json", "plan", *map(str, args)])
+            self.assertEqual(result["args"], ["--json", "plan", "--assembly", "roads", *map(str, args)])
             self.assertEqual(result["site"], str(self.site))
             self.assertEqual(result["data"], "x" * (1 << 20))
             with self.assertRaisesRegex(AssertionError, "refused"):
-                run(ae, self.site, "solve", "refusal")
-            refused, = run(ae, self.site, "solve", "refusal", expect=1)
+                run(ae, self.site, "solve", "roads.refusal")
+            refused, = run(ae, self.site, "solve", "roads.refusal", expect=1)
             self.assertEqual(refused["pid"], result["pid"])
             with self.assertRaisesRegex(ValueError, "NUL"):
                 run(ae, self.site, "plan", "a\0b")
@@ -317,7 +317,7 @@ class OfflineWorker(unittest.TestCase):
             run(ae, self.site, "plan")
             process = offline_host(ae).process
             with self.assertRaisesRegex(RuntimeError, "exit 7"):
-                run(ae, self.site, "solve", "crash")
+                run(ae, self.site, "solve", "roads.crash")
             # The child alone holds this lock after the host exits. A zombie holds no lock.
             with (self.site / "solver").open() as lock:
                 deadline = monotonic() + 3
@@ -348,6 +348,6 @@ class OfflineWorker(unittest.TestCase):
             (self.site / ".roadways-fixture").touch()
             with patch("fixture.replay_with_tick", return_value=("later", 1)):
                 with self.assertRaises(subprocess.CalledProcessError):
-                    build_snapshot(private, self.site, "snapshot", self.site / ".ae/plans/refusal")
+                    build_snapshot(private, self.site, "snapshot", self.site / ".ae-world/plans/refusal")
             self.assertEqual(offline_host(ae).process.pid, result["pid"])
             self.assertIn("['OfflineIndex', 'refusal', '1']", (self.site / "calls").read_text())

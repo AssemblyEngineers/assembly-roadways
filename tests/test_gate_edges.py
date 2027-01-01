@@ -17,7 +17,7 @@ def state(block):
 
 
 def road(at, name="lane", role="surface", kind="write"):
-    return {"at": at, "owner": {"element": name, "role": "roadways:" + role},
+    return {"at": at, "owner": {"element": "roads." + name, "role": "roadways:" + role},
             "kind": kind, "from": state("bricks"), "to": state("bricks")}
 
 

@@ -21,7 +21,7 @@ class GroundDiamond(Junctions):
         capture["chunks"] = [terrain.chunk(x, z, lambda *_: (64, None))
                              for z in range(-1, 33) for x in range(-1, 33)]
         self.save(capture)
-        site = self.site / "site.ae"
+        site = self.site / "roads/assembly.ae"
         site.write_text(site.read_text().replace("95, 120, 95", "511, 120, 511"))
         self.road([[8, 65, 256], [503, 65, 256]], 13, "std_freeway", name="west")
         self.road([[256, 65, 8], [256, 65, 503]], 21, "std_avenue", name="north")
@@ -31,7 +31,7 @@ class GroundDiamond(Junctions):
     def check_drives(self, names, plan):
         """Check every drive column against the ground plan before adding signals."""
         built = replay(self.site, self.snapshot, plan)
-        snapshot = json.loads((self.site / ".ae/snapshots" / (built + ".json")).read_bytes())
+        snapshot = json.loads((self.site / ".ae-world/snapshots" / (built + ".json")).read_bytes())
         for name in names:
             detail = solved_payload(self.site, name, "detail")
             drive = [(x, y, z) for (x, z), (_, y, use, _) in columns(detail) if use == 0]
@@ -46,7 +46,7 @@ class GroundDiamond(Junctions):
 
     def check_history(self, ramps):
         """Switch an accepted directed diamond to near turns, then move the crossing."""
-        design = self.site / "valley.ae"
+        design = self.site / "roads" / "valley.ae"
         old = design.read_text()
         self.assertIn("type = legacy", old)
         design.write_text(old.replace("type = legacy", "type = std_diamond"))
@@ -86,7 +86,7 @@ class GroundDiamond(Junctions):
     def runTest(self):
         self.mains()
         if self.history:
-            (self.site / "valley.ae").write_text(
+            (self.site / "roads" / "valley.ae").write_text(
                 "interchange_type legacy { moves = [\n"
                 "  { name = first_right from = first depart = forward to = second arrive = forward form = direct meeting = junction level = 0 },\n"
                 "  { name = first_left from = second depart = backward to = first arrive = forward form = direct meeting = junction level = 0 },\n"
@@ -96,7 +96,7 @@ class GroundDiamond(Junctions):
                 "interchange valley { roads = [west, north] at = [256, 65, 256] "
                 "type = legacy ramp = std_ramp }\n")
         else:
-            (self.site / "valley.ae").write_text(
+            (self.site / "roads" / "valley.ae").write_text(
                 "interchange valley { roads = [west, north] at = [256, 65, 256] "
                 "type = std_diamond ramp = std_ramp }\n")
         self.interchange()
@@ -107,7 +107,7 @@ class GroundDiamond(Junctions):
         self.stale(["north", "west", "valley", *ramps])
         self.stale([])
         self.check_drives(["north", "west", *ramps], self.plan())
-        (self.site / "meeting.ae").write_text(
+        (self.site / "roads" / "meeting.ae").write_text(
             "junction meeting { roads = [north, valley_first_right] at = [248, 65, 420] "
             "type = std_signals }\n")
         offers = solve_stale(self.ae, self.site, self.inputs)

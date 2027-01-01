@@ -76,7 +76,7 @@ final class RouteRequest {
     long span =
         Math.max(bounds.max().x() - bounds.min().x(), bounds.max().z() - bounds.min().z()) + 1;
     if (requested > span) {
-      throw fail(0, start, "the requested width exceeds the site's horizontal span");
+      throw fail(0, start, "the requested width exceeds the assembly's horizontal span");
     }
     if (requested > MAX_COLUMNS / (length + 1)) {
       throw fail(0, start, "the requested width exceeds the deck search limit");
@@ -113,7 +113,7 @@ final class RouteRequest {
     for (int i = 0; i < points.size(); i++) {
       var at = points.get(i);
       if (!inside(bounds, at.x(), at.y(), at.y(), at.z())) {
-        throw fail(i, at, "the point lies outside the site");
+        throw fail(i, at, "the point lies outside the assembly");
       }
       if (at.x() < -Solved.MAX_COORDINATE
           || at.x() > Solved.MAX_COORDINATE
@@ -140,7 +140,7 @@ final class RouteRequest {
   /// Check the full vertical interval. Both faces of each exclusion are inclusive.
   @Nullable String exclusion(long x, long low, long high, long z) {
     if (!inside(bounds, x, low, high, z)) {
-      return "the full deck or clearance leaves the site bounds";
+      return "the full deck or clearance leaves the assembly bounds";
     }
     for (int i = 0; i < avoid.size(); i++) {
       if (overlaps(avoid.get(i), x, low, high, z)) {
@@ -149,7 +149,7 @@ final class RouteRequest {
     }
     for (var box : protections) {
       if (overlaps(box, x, low, high, z)) {
-        return "the road enters a site protection";
+        return "the road enters a world protection";
       }
     }
     return null;

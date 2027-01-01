@@ -14,10 +14,10 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from ae import (ROAD_MEMBERS, ROAD_STORE, ReviewRefused, accept, checked_review, run, solve_stale,
+from ae import (ROAD_MEMBERS, ROAD_STORE, ReviewRefused, accept, checked_review, local, run, solve_stale,
                 solved_payload, validate_offer)
 from capture import planned_cells, repack, save, save_capture
-from fixture import add, build_snapshot
+from fixture import add, build_snapshot, copy_headers, reset_uses, write_format
 from fixture_java import separate_processes
 from gate_cases import CASES
 from gate_detail import REVISION, Reader
@@ -257,11 +257,11 @@ class Roads(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.site = Path(folder.name).resolve()
         shutil.copytree(self.fixture, self.site, dirs_exist_ok=True)
+        reset_uses(self.site)
         for name in ("first.ae", "second.ae"):
-            (self.site / name).unlink()
-        (self.site / "site.ae").write_text(
-            'site roads { language = 1 uses = ["earthworks", "urban_infrastructure", "roadways"] '
-            'dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] max = [95, 120, 95] } }\n')
+            (self.site / "roads" / name).unlink()
+        (self.site / "roads/assembly.ae").write_text(
+            'assembly roads { dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] max = [95, 120, 95] } }\n')
         self.registry, self.snapshot = save_capture(self.site, terrain.registry(), terrain.capture("level"))
         self.ae = self.runtime / "ae"
 
@@ -270,14 +270,14 @@ class Roads(unittest.TestCase):
         return ("--registry", self.registry, "--snapshot", self.snapshot)
 
     def capture(self):
-        return json.loads((self.site / ".ae/snapshots" / (self.snapshot + ".json")).read_bytes())
+        return json.loads((self.site / ".ae-world/snapshots" / (self.snapshot + ".json")).read_bytes())
 
     def save(self, capture):
-        self.snapshot = save(self.site / ".ae/snapshots", capture)
+        self.snapshot = save(self.site / ".ae-world/snapshots", capture)
 
     def road(self, line, width=7, kind="std_lane", radius=None, name="lane", extra=""):
         bends = f"radius = {radius}" if radius else ""
-        (self.site / (name + ".ae")).write_text(
+        (self.site / "roads" / (name + ".ae")).write_text(
             f"road {name} {{ line = {line} {bends} width = {width} type = {kind} {extra} }}\n")
 
     def solve(self, name="lane", stop=False, design=None):
@@ -292,7 +292,7 @@ class Roads(unittest.TestCase):
         else:
             changes = result["edit"]["documentChanges"]
             self.assertEqual([c["kind"] for c in changes],
-                             ["solvedFile", "solvedFile", "solvedFile", "solverStore", "solveGuard"])
+                             ["solvedFile", "solvedFile", "solvedFile", "solverStore", "solutionBindings", "solveGuard"])
             accept(self.site, result, name, ROAD_MEMBERS, design=design, store=ROAD_STORE, guard=(self.ae, self.inputs))
         return result["report"]["summary"]
 
@@ -312,7 +312,7 @@ class Roads(unittest.TestCase):
         findings = [f for f in event["findings"] if f["code"] == "AE4361"]
         self.assertEqual([f["cells"] for f in findings], [[list(at)] for at in positions], event)
         for finding, at in zip(findings, positions, strict=True):
-            self.assertEqual(finding["path"], file or name + ".ae")
+            self.assertEqual(finding["path"], "roads/" + (file or name + ".ae"))
             self.assertIn(f" {name} is blocked", finding["message"])
             self.assertEqual(finding["cause"], "failed")
             self.assertIn(str(at), finding["message"])
@@ -328,7 +328,7 @@ class Roads(unittest.TestCase):
     def plan(self, warnings=(), skipped_fills=()):
         event = run(self.ae, self.site, "plan", *self.inputs)[-1]
         self.assertEqual(event["event"], "finished")
-        findings = sorted((f["name"], f["code"]) for f in event["findings"])
+        findings = sorted((local(f["name"]), f["code"]) for f in event["findings"])
         expected = [(name, "AE5007") for name in warnings]
         expected.extend((name, "AE5008") for name in skipped_fills)
         self.assertEqual(findings, sorted(expected), event)
@@ -347,9 +347,9 @@ class Roads(unittest.TestCase):
 
     def archive(self, name, members=ROAD_MEMBERS):
         """Remove one element and its solved files, leaving both shared ground files in place."""
-        (self.site / (name + ".ae")).unlink()
+        (self.site / "roads" / (name + ".ae")).unlink()
         for member in members:
-            (self.site / "data/solved" / f"{name}.{member}").unlink()
+            (self.site / "roads" / "data/solved" / f"{name}.{member}").unlink()
 
     def check_release(self, remaining, releases=(), **kwargs):
         """The surviving elements can solve and confirm their blocks without the old files."""
@@ -357,30 +357,29 @@ class Roads(unittest.TestCase):
         path = self.plan(remaining, **kwargs)
         self.assertFalse([cell for cell in planned_cells(path) if cell["kind"] != "confirm"])
         manifest = json.loads((path / "manifest.json").read_bytes())
-        self.assertEqual(manifest.get("releases", []), list(releases))
+        self.assertEqual(list(map(local, manifest.get("releases", []))), list(releases))
 
     def check_still_built(self, name, count, stale=False):
         """A missing owner blocks the plan even when its removal was solved but never applied."""
         event = run(self.ae, self.site, "plan", *self.inputs, expect=int(stale))[-1]
         finding, = [f for f in event["findings"] if f["code"] == "AE5009"]
-        self.assertEqual((finding["name"], finding["cause"]), (name, "blocks_stand"))
+        self.assertEqual((local(finding["name"]), finding["cause"]), (name, "blocks_stand"))
         self.assertIn("set remove = yes, solve, apply the plan, then delete it", finding["message"])
         self.assertEqual(len(finding["cells"]) + finding.get("cells_omitted", 0), count)
         if not stale:
             manifest = json.loads((self.site / event["path"] / "manifest.json").read_bytes())
             self.assertTrue(manifest["blocking"])
-            self.assertIn(name, manifest["releases"])
+            self.assertIn("roads." + name, manifest["releases"])
 
     def payloads(self, name):
         road = [solved_payload(self.site, name, member) for member in ROAD_MEMBERS]
-        ground = self.site / "data/stores/roadways"
+        ground = self.site / "roads" / "data/stores/roadways"
         return road + [(ground / file).read_bytes() for file in ROAD_STORE[1]]
 
     def guide_ground(self):
         """A flat patch at the guide coordinates with room for both shipped kits."""
-        (self.site / "site.ae").write_text(
-            'site roads { language = 1 uses = ["earthworks", "urban_infrastructure", "roadways"] '
-            'dimension = "minecraft:overworld" bounds = { min = [32, -64, 96] max = [95, 120, 159] } }\n')
+        (self.site / "roads/assembly.ae").write_text(
+            'assembly roads { dimension = "minecraft:overworld" bounds = { min = [32, -64, 96] max = [95, 120, 159] } }\n')
         capture = self.capture()
         capture["box"] = {"cx": 1, "cz": 5, "count_x": 6, "count_z": 6}
         capture["chunks"] = [terrain.chunk(x, z, lambda x, z: (66, None))
@@ -406,7 +405,7 @@ class Roads(unittest.TestCase):
             registry["blocks"]["minecraft:" + block] = {
                 **registry["blocks"]["minecraft:bricks"],
                 "states": {"default": {"facing": "north", "half": "bottom"}, "properties": stairs}}
-        self.registry = save(self.site / ".ae/registry", registry)
+        self.registry = save(self.site / ".ae-world/registry", registry)
 
     def build_lamps(self, road, name, offset, faces="road", grass=()):
         self.guide_ground()
@@ -415,7 +414,7 @@ class Roads(unittest.TestCase):
             for at in grass:
                 put(capture, at, "grass")
             self.save(capture)
-        (self.site / (name + ".ae")).write_text(
+        (self.site / "roads" / (name + ".ae")).write_text(
             f"fixtures {name} {{ carries = {road} side = both offset = {offset} "
             f"part = lamp_single every = 12 faces = {faces} }}\n")
 
@@ -423,7 +422,7 @@ class Roads(unittest.TestCase):
         self.assertIn("places take a part.", summaries[name])
         plan = self.plan()
         lamps = {tuple(cell["at"]): cell["to"] for cell in planned_cells(plan)
-                 if (cell["owner"] or {}).get("element") == name}
+                 if cell["owner"] and local(cell["owner"]["element"]) == name}
         self.build(plan)
         return lamps
 
@@ -446,10 +445,10 @@ class Roads(unittest.TestCase):
     def release_lamp_over_plant(self):
         """Let a lamp take an old clear while the road returns the soil beneath it."""
         self.guide_ground()
-        registry = json.loads((self.site / ".ae/registry" / (self.registry + ".json")).read_bytes())
+        registry = json.loads((self.site / ".ae-world/registry" / (self.registry + ".json")).read_bytes())
         for plant in ("grass", "azure_bluet"):
             registry["blocks"]["minecraft:" + plant] = registry["blocks"]["minecraft:air"]
-        self.registry = save(self.site / ".ae/registry", registry)
+        self.registry = save(self.site / ".ae-world/registry", registry)
         original = self.capture()
         at = (64, 67, 140)
         below = (64, 66, 140)
@@ -458,7 +457,7 @@ class Roads(unittest.TestCase):
         self.save(original)
         road = "lawn_lane"
         lamps = "lane_lamps"
-        design = self.site / "lamps.ae"
+        design = self.site / "roads" / "lamps.ae"
         fixtures = ("fixtures lane_lamps { carries = lawn_lane side = both offset = 6 "
                     "part = lamp_single every = 12 faces = road ")
         keep = "keep = [{ box = { min = [0, 40, 0] max = [191, 140, 191] } }]"
@@ -477,8 +476,8 @@ class Roads(unittest.TestCase):
         self.stale([road, lamps])
         path = self.plan()
         changes = {tuple(cell["at"]): cell for cell in planned_cells(path)}
-        self.assertEqual(changes[at]["owner"]["element"], lamps)
-        self.assertEqual(changes[below]["owner"]["element"], road)
+        self.assertEqual(local(changes[at]["owner"]["element"]), lamps)
+        self.assertEqual(local(changes[below]["owner"]["element"]), road)
         self.assertEqual(changes[below]["to"], read(original, below))
         self.build(path)
         self.stale([road, lamps])
@@ -509,7 +508,7 @@ class Roads(unittest.TestCase):
         plants = {(64, 67, 140), (76, 67, 140)}
         self.assertEqual(changes.keys(), plants)
         for at in plants:
-            self.assertEqual(changes[at]["owner"]["element"], "lawn_lane")
+            self.assertEqual(local(changes[at]["owner"]["element"]), "lawn_lane")
             self.assertEqual(changes[at]["to"], read(original, at))
         self.build(path)
         capture = self.capture()
@@ -519,9 +518,9 @@ class Roads(unittest.TestCase):
         self.settled(["lawn_lane", "lane_lamps"])
         self.assertTrue(plants.isdisjoint(ground_writes(self.payloads("lawn_lane")[-1])))
 
-        (self.site / "lamps.ae").unlink()
+        (self.site / "roads" / "lamps.ae").unlink()
         for suffix in ("formation", "solved"):
-            (self.site / "data/solved" / ("lane_lamps." + suffix)).unlink()
+            (self.site / "roads" / "data/solved" / ("lane_lamps." + suffix)).unlink()
         self.road([], name="lawn_lane", extra="remove = yes")
         self.solve("lawn_lane")
         self.build(self.plan())
@@ -531,8 +530,8 @@ class Roads(unittest.TestCase):
 
     def test_lamp_releases_a_pending_plant_without_ownership(self):
         self.release_lamp_over_plant()
-        (self.site / "index").rename(self.site / "unavailable")
-        (self.site / "receipts").rename(self.site / "old_receipts")
+        (self.site / ".ae-world/ownership").rename(self.site / "unavailable")
+        (self.site / ".ae-world/history/entries").rename(self.site / "old_receipts")
         self.assertIn("builder evidence", self.solve("lawn_lane", stop=True))
 
     def test_lamp_releases_a_pending_plant_over_changed_soil(self):
@@ -588,7 +587,7 @@ class Roads(unittest.TestCase):
         self.assertIn("builder evidence", self.solve("lawn_lane", stop=True))
         self.assertEqual(before, self.payloads("lawn_lane"))
 
-        (self.site / "grade.ae").write_text(
+        (self.site / "roads" / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [32,48,96] max = [48,84,112] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [lawn_lane] }\n")
         self.assertIn("builder evidence", self.solve("lawn_lane", stop=True))
@@ -625,7 +624,7 @@ class Roads(unittest.TestCase):
                                                 (68, 13), (68, 11)], fitted=True)
 
     def fit_raised_street(self):
-        (self.site / "grade.ae").write_text(
+        (self.site / "roads" / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [36,48,120] max = [92,84,155] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [high_street] }")
 
@@ -684,14 +683,14 @@ class Roads(unittest.TestCase):
             self.assertIn("Cannot verify the returned soil", self.solve(name, stop=True))
             self.assertEqual(saved, self.payloads(name))
             self.snapshot = snapshot
-            (self.site / "index").rename(self.site / "old_index")
-            (self.site / "receipts").rename(self.site / "old_receipts")
+            (self.site / ".ae-world/ownership").rename(self.site / "old_index")
+            (self.site / ".ae-world/history/entries").rename(self.site / "old_receipts")
             try:
                 self.assertIn("Cannot verify the returned soil", self.solve(name, stop=True))
                 self.assertEqual(saved, self.payloads(name))
             finally:
-                (self.site / "old_index").rename(self.site / "index")
-                (self.site / "old_receipts").rename(self.site / "receipts")
+                (self.site / "old_index").rename(self.site / ".ae-world/ownership")
+                (self.site / "old_receipts").rename(self.site / ".ae-world/history/entries")
         self.build(self.plan())
         self.stale(names)
         self.settled(names)
@@ -734,14 +733,14 @@ class Roads(unittest.TestCase):
                 self.solve(name)
                 self.assertEqual(pending, self.payloads(name))
                 self.assertEqual(plan, self.plan())
-                (self.site / "index").rename(self.site / "old_index")
-                (self.site / "receipts").rename(self.site / "old_receipts")
+                (self.site / ".ae-world/ownership").rename(self.site / "old_index")
+                (self.site / ".ae-world/history/entries").rename(self.site / "old_receipts")
                 try:
                     self.assertIn("Cannot verify the returned soil", self.solve(name, stop=True))
                     self.assertEqual(pending, self.payloads(name))
                 finally:
-                    (self.site / "old_index").rename(self.site / "index")
-                    (self.site / "old_receipts").rename(self.site / "receipts")
+                    (self.site / "old_index").rename(self.site / ".ae-world/ownership")
+                    (self.site / "old_receipts").rename(self.site / ".ae-world/history/entries")
                 self.road([[44, 67, 145], [86, 67, 145]], 13, "std_street", name=name)
                 self.solve(name)
                 self.settled([name])
@@ -814,7 +813,7 @@ class Roads(unittest.TestCase):
         self.stale([name])
         self.check_natural_soil(name, natural, self.plan())
         self.assertTrue(all(read(self.capture(), at) == grass for at in natural))
-        kit = self.site / "data/kits/partial.aekit"
+        kit = self.site / "roads" / "data/kits/partial.aekit"
         kit.parent.mkdir(parents=True, exist_ok=True)
         plain = (ROOT / "library/data/kits/plain.aekit").read_text()
         kit.write_text(plain.replace("minecraft:gray_concrete",
@@ -892,12 +891,12 @@ class Roads(unittest.TestCase):
             self.save(capture)
         kit = ""
         if block:
-            source, = (self.site / ".ae/libraries").glob("*/data/kits/plain_stone.aekit")
-            target = self.site / "data/kits/posts.aekit"
+            source, = (self.site / ".ae-world/libraries").glob("*/data/kits/plain_stone.aekit")
+            target = self.site / "roads" / "data/kits/posts.aekit"
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(source.read_text().replace("minecraft:dark_oak_fence", block))
             kit = 'kit = "kits/posts.aekit"'
-        (self.site / "posts.ae").write_text(
+        (self.site / "roads" / "posts.ae").write_text(
             f"fixtures posts {{ path = [[44, {height}, {z}], [86, {height}, {z}]] part = bollard every = 12 {kit} }}\n")
         self.stale(["posts"])
         self.build(self.plan(warnings))
@@ -924,7 +923,7 @@ class Roads(unittest.TestCase):
         for strip in ("walk_left", "walk_right", "curb_right"):
             self.assertEqual(set(offered[strip]), set(range(43)))
 
-        posts = self.site / "posts.ae"
+        posts = self.site / "roads" / "posts.ae"
         posts.write_text(posts.read_text().replace("66, 141", "66, 132"))
         self.stale(["posts"])
         self.build(self.plan(["high_street"]))
@@ -939,7 +938,7 @@ class Roads(unittest.TestCase):
         self.check_saved_slot_obstruction()
 
     def test_slots_refuse_an_independent_post_without_headroom(self):
-        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 0 }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 0 }\n")
         self.check_saved_slot_obstruction()
 
     def test_slots_refuse_a_stone_post_on_the_walk(self):
@@ -969,7 +968,7 @@ class Roads(unittest.TestCase):
 
     def test_post_hides_stone_with_zero_clearance(self):
         self.build_posts(ground="stone")
-        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 0 }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 0 }\n")
         self.assertIn("minecraft:stone covers the road at (44, 67, 141)", self.solve("high_street", stop=True))
 
     def test_built_leaves_in_drive_clearance(self):
@@ -1005,7 +1004,7 @@ class Roads(unittest.TestCase):
         self.road([[52, 66, 142], [88, 66, 142], [88, 66, 112]], radius=[8], name=road)
         lamps = self.build_lamps(road, fixtures, 6, grass=plants)
         self.assertTrue(set(plants) <= lamps.keys())
-        source = self.site / "lane_lamps.ae"
+        source = self.site / "roads" / "lane_lamps.ae"
         original = source.read_text()
         keep = "keep = [{ box = { min = [32, 40, 96] max = [95, 120, 159] } }]"
         source.write_text(original.replace("}", keep + " }"))
@@ -1033,10 +1032,10 @@ class Roads(unittest.TestCase):
 
     def test_lamps_and_lane_return_both_halves_after_two_moves(self):
         self.guide_ground()
-        registry = json.loads((self.site / ".ae/registry" / (self.registry + ".json")).read_bytes())
+        registry = json.loads((self.site / ".ae-world/registry" / (self.registry + ".json")).read_bytes())
         for plant in ("large_fern", "sunflower"):
             registry["blocks"]["minecraft:" + plant] = registry["blocks"]["minecraft:tall_grass"]
-        self.registry = save(self.site / ".ae/registry", registry)
+        self.registry = save(self.site / ".ae-world/registry", registry)
         original = self.capture()
         plants = {(52, 67, 136): "large_fern", (64, 67, 148): "tall_grass",
                   (64, 67, 140): "sunflower"}
@@ -1045,8 +1044,8 @@ class Roads(unittest.TestCase):
             put(original, (x, y + 1, z), plant, half="upper")
         self.save(original)
         self.road([[52, 66, 142], [88, 66, 142], [88, 66, 112]], radius=[8], name="lawn_lane")
-        lane = self.site / "lawn_lane.ae"
-        lamps = self.site / "lane_lamps.ae"
+        lane = self.site / "roads" / "lawn_lane.ae"
+        lamps = self.site / "roads" / "lane_lamps.ae"
         line = lane.read_text()
         light = ("fixtures lane_lamps { carries = lawn_lane side = both offset = 6 "
                  "part = lamp_single every = 12 faces = road }")
@@ -1081,11 +1080,11 @@ class Roads(unittest.TestCase):
             self.solve("lawn_lane", stop=True)
             self.assertEqual(before, self.payloads("lawn_lane"))
             self.save(empty)
-        (self.site / "index").rename(self.site / "unavailable")
-        (self.site / "receipts").rename(self.site / "old_receipts")
+        (self.site / ".ae-world/ownership").rename(self.site / "unavailable")
+        (self.site / ".ae-world/history/entries").rename(self.site / "old_receipts")
         self.assertIn("builder evidence", self.solve("lawn_lane", stop=True))
-        (self.site / "unavailable").rename(self.site / "index")
-        (self.site / "old_receipts").rename(self.site / "receipts")
+        (self.site / "unavailable").rename(self.site / ".ae-world/ownership")
+        (self.site / "old_receipts").rename(self.site / ".ae-world/history/entries")
         self.solve("lawn_lane")
         before = self.payloads("lawn_lane")
         changed = self.capture()
@@ -1110,7 +1109,7 @@ class Roads(unittest.TestCase):
     def test_lamps_give_back_grass_before_a_lane_moves(self):
         road, fixtures = "lawn_lane", "lane_lamps"
         plants, original = self.return_lamp_grass()
-        (self.site / "lane_lamps.ae").write_text(original)
+        (self.site / "roads" / "lane_lamps.ae").write_text(original)
         self.road([[52, 66, 138], [88, 66, 138], [88, 66, 112]], radius=[8], name=road)
         self.stale([road, fixtures])
         cells, claims = handover(self.payloads(road)[0])
@@ -1161,8 +1160,8 @@ class Roads(unittest.TestCase):
     def test_unindexed_lamp_on_sidewalk(self):
         self.guide_street()
         self.build_lamps("high_street", "street_lamps", 5)
-        (self.site / "index").rename(self.site / "unavailable")
-        (self.site / "receipts").rename(self.site / "old_receipts")
+        (self.site / ".ae-world/ownership").rename(self.site / "unavailable")
+        (self.site / ".ae-world/history/entries").rename(self.site / "old_receipts")
         self.assertIn("Move the minecraft:dark_oak_fence", self.solve("high_street", stop=True))
 
     def test_move_lamps_along_a_sidewalk(self):
@@ -1172,7 +1171,7 @@ class Roads(unittest.TestCase):
         self.stale(["high_street", "street_lamps"])
         plan = self.plan()
         new = {tuple(cell["at"]): cell["to"] for cell in planned_cells(plan)
-               if (cell["owner"] or {}).get("element") == "street_lamps"}
+               if cell["owner"] and local(cell["owner"]["element"]) == "street_lamps"}
         self.assertTrue(new)
         self.assertTrue(old.keys().isdisjoint(new))
         self.build(plan)
@@ -1195,7 +1194,7 @@ class Roads(unittest.TestCase):
             self.solve("high_street", stop=True))
 
         self.guide_street()
-        lamps = self.site / "street_lamps.ae"
+        lamps = self.site / "roads" / "street_lamps.ae"
         lamps.write_text(lamps.read_text().replace("offset = 5", "offset = 8"))
         self.stale(["high_street", "street_lamps"])
         self.build(self.plan(["high_street"]))
@@ -1220,9 +1219,9 @@ class Roads(unittest.TestCase):
     def restore_built_lake_walk(self):
         """Open the old solve and receipt under the current fixture's component lock."""
         old = json.loads((LEGACY / "provenance.json").read_bytes())
-        lock = json.loads((self.site / "ae.lock").read_bytes())
+        lock = json.loads((self.site / "world.lock").read_bytes())
         for name, digest in lock["components"].items():
-            jar = self.site / ".ae/components" / (digest[7:] + ".jar")
+            jar = self.site / ".ae-world/components" / (digest[7:] + ".jar")
             self.assertEqual(digest, "sha256:" + sha(jar), name)
         self.assertEqual(old["engine"], LEGACY_ENGINE)
         self.assertEqual(old["lock"]["components"]["vanilla_1_20_1"], "sha256:" + LEGACY_PACK)
@@ -1231,14 +1230,32 @@ class Roads(unittest.TestCase):
         self.assertEqual(lock["components"]["earthworks"], EARTHWORKS_DIGESTS[PIN["earthworks"]])
         for name in ("roadways", "urban_infrastructure"):
             self.assertNotEqual(lock["components"][name], old["lock"]["components"][name])
-        library = self.site / ".ae/libraries" / lock["libraries"]["roadways"][7:]
+        library = self.site / ".ae-world/libraries" / lock["libraries"]["roadways"][7:]
         self.assertEqual(sha(library / "data/kits/plain.aekit"), old["kit"])
 
+        # Restore the original layout only in a separate disposable directory. Let the
+        # Engine bind the imported owners and solved files to the selected assembly.
+        root = tempfile.TemporaryDirectory(prefix="roadways-legacy-")
+        self.addCleanup(root.cleanup)
+        legacy = Path(root.name).resolve()
+        (legacy / "site.ae").write_text(
+            'site roads { language = 1 uses = ["earthworks", "urban_infrastructure", "roadways"] '
+            'dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] max = [95, 120, 95] } }\n')
+        shutil.copyfile(self.site / "roads/lake_walk.ae", legacy / "lake_walk.ae")
+        shutil.copyfile(self.site / "world.lock", legacy / "ae.lock")
+        for name in ("components", "libraries", "registry", "snapshots"):
+            shutil.copytree(self.site / ".ae-world" / name, legacy / ".ae" / name)
         for relative in LEGACY_FILES:
             data = bytes.fromhex((LEGACY / (Path(relative).name + ".hex")).read_text())
-            target = self.site / relative
+            target = legacy / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
+        args = ("world", "convert", "--assembly", "roads")
+        preview = run(self.ae, legacy, *args, "--preview")[-1]
+        self.assertFalse(preview["preview"]["refusals"], preview)
+        run(self.ae, legacy, *args, "--confirm", preview["fingerprint"])
+        self.site = legacy
+        (self.site / ".roadways-fixture").touch()
         built = self.capture()
         for x in range(12, 16):
             put(built, (x, 64, 12), "bricks")
@@ -1258,7 +1275,7 @@ class Roads(unittest.TestCase):
         old_cells, old_claims = handover(old_detail, revision=6)
         event = run(self.ae, self.site, "plan", *self.inputs, expect=1)[-1]
         self.assertEqual(event["reason"], "needs_solve")
-        self.assertEqual([(f["name"], f["code"], f["cause"]) for f in event["findings"]],
+        self.assertEqual([(local(f["name"]), f["code"], f["cause"]) for f in event["findings"]],
                          [("lake_walk", "AE3005", "stale")])
 
         self.stale(["lake_walk"])
@@ -1290,7 +1307,7 @@ class Roads(unittest.TestCase):
         """Expand the worker's recorded runs in x, z, y order for all three saved members."""
         reads = None
         for member in ROAD_MEMBERS:
-            data = (self.site / "data/solved" / f"{name}.{member}").read_bytes()
+            data = (self.site / "roads" / "data/solved" / f"{name}.{member}").read_bytes()
             self.assertEqual(data[:9], b"AEJOBDAT\1")
             end = 13 + struct.unpack_from(">I", data, 9)[0]
             world = json.loads(data[13:end])["world"]
@@ -1304,8 +1321,8 @@ class Roads(unittest.TestCase):
     def test_road_junction_summary(self):
         self.road([[16, 65, 40], [78, 65, 40]], 13, "std_street", name="west")
         self.road([[40, 65, 12], [40, 65, 78]], 13, "std_street")
-        (self.site / "corners.ae").write_text("junction_type rounded { corner = 4 }\n")
-        (self.site / "meeting.ae").write_text(
+        (self.site / "roads" / "corners.ae").write_text("junction_type rounded { corner = 4 }\n")
+        (self.site / "roads" / "meeting.ae").write_text(
             "junction meeting { roads = [west, lane] at = [40, 65, 40] type = rounded }\n")
         summary = self.stale(["lane", "west", "meeting"])["meeting"]
         self.assertTrue(summary.startswith(
@@ -1314,11 +1331,11 @@ class Roads(unittest.TestCase):
 
     def test_deck_outside_site(self):
         self.road([[12, 65, 2], [25, 65, 2]])
-        self.assertEqual("The deck at width 7 leaves the site at (12, 65, -1).", self.solve(stop=True))
+        self.assertEqual("The deck at width 7 leaves the assembly at (12, 65, -1).", self.solve(stop=True))
 
     def lights(self, slot, name="lamps", part="lamp_single", every=8):
         """Use the installed kit and its real fixture solver with the road as its host."""
-        (self.site / (name + ".ae")).write_text(
+        (self.site / "roads" / (name + ".ae")).write_text(
             f"fixtures {name} {{ carries = lane slot = {slot} part = {part} faces = road every = {every} }}\n")
 
     def assert_lamps(self, plan, name, bases, arms):
@@ -1331,7 +1348,7 @@ class Roads(unittest.TestCase):
                 expected[x, y + 3, z + side] = "minecraft:dark_oak_fence"
                 expected[x, y + 4, z + side] = "minecraft:lantern"
         found = {tuple(cell["at"]): cell["to"]["block"] for cell in planned_cells(plan)
-                 if cell["kind"] == "write" and cell["owner"]["element"] == name}
+                 if cell["kind"] == "write" and local(cell["owner"]["element"]) == name}
         self.assertEqual(found, expected)
         return expected
 
@@ -1348,7 +1365,7 @@ class Roads(unittest.TestCase):
             self.assert_lamps(plan, name, [(x, 67, z) for x in range(64, 15, -8)], [arm])
 
     def test_slots_face_a_shifted_drive_through_a_taper(self):
-        (self.site / "types.ae").write_text("""
+        (self.site / "roads" / "types.ae").write_text("""
 road_type shifted {
   strips = [
     { name = first use = walk width = 2 up = 1 paint = sidewalk },
@@ -1389,7 +1406,7 @@ road_type narrow {
         self.plan()
 
     def test_slots_use_the_actual_strip_width_and_offset(self):
-        (self.site / "types.ae").write_text("""
+        (self.site / "roads" / "types.ae").write_text("""
 road_type custom {
   strips = [
     { name = narrow use = walk width = 3 up = 1 paint = sidewalk },
@@ -1482,7 +1499,7 @@ road_type custom {
         for width, clear in ((1, 4), (3, 0), (5, 64)):
             with self.subTest(width=width, clear=clear):
                 self.setUp()
-                (self.site / "settings.ae").write_text(
+                (self.site / "roads" / "settings.ae").write_text(
                     f"settings urban_infrastructure {{ clear_over_road = {clear} }}\n")
                 self.road([[16, 65, 40], [64, 65, 40]], width, "std_path")
                 self.assertIn("Empty fixture slots on lane include path", self.solve())
@@ -1490,16 +1507,16 @@ road_type custom {
                 self.build(self.plan())
                 self.stale(["lane"])
                 self.settled(["lane"])
-                site = self.site / "site.ae"
+                site = self.site / "world.ae"
                 site.write_text(site.read_text().replace('"roadways"]', '"roadways", "roadways_fixture"]'))
-                (self.site / "flags.ae").write_text("pennant flags { on = lane slot = path }\n")
+                (self.site / "roads" / "flags.ae").write_text("pennant flags { on = lane slot = path }\n")
                 event = run(self.ae, self.site, "plan", *self.inputs)[-1]
                 self.assertTrue(json.loads((self.site / event["path"] / "manifest.json").read_bytes())
                                 ["blocking"])
-                self.assertIn(("flags", "unknown_slot"), [(f["name"], f["cause"]) for f in event["findings"]])
+                self.assertIn(("flags", "unknown_slot"), [(local(f["name"]), f["cause"]) for f in event["findings"]])
 
     def test_slots_walks_without_drives_keep_their_edges(self):
-        (self.site / "types.ae").write_text("""
+        (self.site / "roads" / "types.ae").write_text("""
 road_type canal {
   strips = [
     { name = bank use = edge width = 1 paint = edge },
@@ -1522,7 +1539,7 @@ road_type canal {
         self.plan()
 
     def test_slots_when_every_drive_column_is_lost(self):
-        (self.site / "types.ae").write_text("""
+        (self.site / "roads" / "types.ae").write_text("""
 road_type overlay {
   rank = 10
   strips = [{ name = roadbed use = drive paint = asphalt }]
@@ -1571,8 +1588,8 @@ road_type overlay {
         self.assertEqual(points["walk_right"][17], ((33, 67, 45), 1))
         self.road([[16, 65, 40], [78, 65, 40]], 13, "std_street")
         self.road([[40, 65, 12], [40, 65, 78]], name="west")
-        (self.site / "corners.ae").write_text("junction_type rounded { corner = 4 }\n")
-        (self.site / "meeting.ae").write_text(
+        (self.site / "roads" / "corners.ae").write_text("junction_type rounded { corner = 4 }\n")
+        (self.site / "roads" / "meeting.ae").write_text(
             "junction meeting { roads = [lane, west] at = [40, 65, 40] type = rounded }\n")
         self.stale(["lane", "west", "meeting"])
         for name in ("lane", "west"):
@@ -1591,8 +1608,8 @@ road_type overlay {
         self.assertNotIn("The railing leaves", self.solve())
         self.save(terrain.capture("river"))
         self.bents_kit()
-        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
-        (self.site / "arch.ae").write_text(
+        (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        (self.site / "roads" / "arch.ae").write_text(
             'bridge arch { carries = lane type = std_bents in_water = yes kit = "kits/bents.aekit" }\n')
         summary = self.solve()
         for side in ("walk_left", "walk_right"):
@@ -1602,7 +1619,7 @@ road_type overlay {
         self.assertEqual(self.solve(), summary)
 
     def test_a_custom_walk_counts_both_rails_on_one_strip(self):
-        (self.site / "type.ae").write_text(
+        (self.site / "roads" / "type.ae").write_text(
             "road_type promenade { strips = [{ name = promenade_walk use = walk paint = surface }] }\n")
         self.road([[12, 75, 40], [72, 75, 40]], 5, "promenade", name="path")
         summary = self.solve("path")
@@ -1612,9 +1629,9 @@ road_type overlay {
     def test_slots_continue_over_a_handwritten_bridge(self):
         self.save(terrain.capture("river"))
         self.bents_kit()
-        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
         self.road([[12, 65, 40], [89, 65, 40]], 13, "std_street")
-        (self.site / "arch.ae").write_text(
+        (self.site / "roads" / "arch.ae").write_text(
             'bridge arch { carries = lane type = std_bents in_water = yes kit = "kits/bents.aekit" }\n')
         self.lights("walk_right")
         self.stale(["lane", "arch", "lamps"])
@@ -1631,13 +1648,13 @@ road_type overlay {
         self.settled(["lane", "arch", "lamps"])
 
     def pennants(self):
-        site = self.site / "site.ae"
+        site = self.site / "world.ae"
         site.write_text(site.read_text().replace('"roadways"]', '"roadways", "roadways_fixture"]'))
         self.road([[16, 65, 40], [64, 65, 40]], 13, "std_street")
-        (self.site / "flags.ae").write_text("pennant flags { on = lane slot = walk_left }\n")
+        (self.site / "roads" / "flags.ae").write_text("pennant flags { on = lane slot = walk_left }\n")
         self.solve()
         plan = self.plan()
-        self.assertEqual({tuple(c["at"]) for c in planned_cells(plan) if c["owner"]["element"] == "flags"},
+        self.assertEqual({tuple(c["at"]) for c in planned_cells(plan) if local(c["owner"]["element"]) == "flags"},
                          {(x, 67, 35) for x in range(16, 65)})
         return plan
 
@@ -1658,19 +1675,19 @@ road_type overlay {
     def check_wrong_pennant_host(self):
         self.build(self.pennants())
         self.road([[16, 65, 70], [64, 65, 70]], 13, "std_street", name="other")
-        (self.site / "flags.ae").write_text("pennant flags { on = other slot = walk_left }\n")
+        (self.site / "roads" / "flags.ae").write_text("pennant flags { on = other slot = walk_left }\n")
         self.assertIn("Move the minecraft:polished_andesite", self.solve(stop=True))
 
     def test_slots_wrong_host_through_a_carrier(self):
         self.build(self.pennants())
         self.add_slot_carrier("lane")
         self.solve()
-        (self.site / "flags.ae").write_text("pennant flags { on = arch slot = parapet }\n")
+        (self.site / "roads" / "flags.ae").write_text("pennant flags { on = arch slot = parapet }\n")
         self.check_stale_slot_binding()
         self.assertIn("Move the minecraft:polished_andesite", self.solve(stop=True))
 
     def test_slots_wrong_host_without_headroom(self):
-        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 0 }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 0 }\n")
         self.check_wrong_pennant_host()
 
     def test_slots_wrong_fixture_host_through_a_carrier(self):
@@ -1694,22 +1711,22 @@ road_type overlay {
 
     def check_stale_slot_binding(self):
         event = run(self.ae, self.site, "plan", *self.inputs, expect=1)[-1]
-        self.assertIn(("lane", "stale"), [(f["name"], f["cause"]) for f in event["findings"]])
+        self.assertIn(("lane", "stale"), [(local(f["name"]), f["cause"]) for f in event["findings"]])
 
     def add_slot_carrier(self, road):
         self.bents_kit()
-        (self.site / "arch.ae").write_text(
+        (self.site / "roads" / "arch.ae").write_text(
             f'bridge arch {{ carries = {road} type = std_bents kit = "kits/bents.aekit" }}\n')
 
     def bind_to_carrier(self, fixture):
-        (self.site / (fixture + ".ae")).write_text(
+        (self.site / "roads" / (fixture + ".ae")).write_text(
             f"fixtures {fixture} {{ carries = arch slot = parapet part = lamp_single every = 8 }}\n")
 
     def test_slots_wrong_host_over_original_ground(self):
-        site = self.site / "site.ae"
+        site = self.site / "world.ae"
         site.write_text(site.read_text().replace('"roadways"]', '"roadways", "roadways_fixture"]'))
         self.road([[16, 64, 40], [64, 64, 40]], 13, "std_street")
-        flags = self.site / "flags.ae"
+        flags = self.site / "roads" / "flags.ae"
         flags.write_text("pennant flags { on = lane slot = curb_left }\n")
         self.solve()
         self.build(self.plan())
@@ -1723,15 +1740,15 @@ road_type overlay {
     def test_slots_generic_part_and_opening(self):
         self.pennants()
         self.road([[40, 65, 16], [40, 65, 64]], name="west")
-        solved = self.site / "data/solved"
-        ground = self.site / "data/stores" / ROAD_STORE[0]
+        solved = self.site / "roads" / "data/solved"
+        ground = self.site / "roads" / "data/stores" / ROAD_STORE[0]
         files = [solved / f"lane.{member}" for member in ROAD_MEMBERS]
         files.extend(ground / name for name in ROAD_STORE[1])
         before = {path: path.read_bytes() for path in files}
         events = run(self.ae, self.site, "solve", "--stale", *self.inputs, expect=1)
         event = events[-1]
         self.assertEqual(event["event"], "refused")
-        self.assertEqual([(f["code"], f["name"], f["cause"]) for f in event["findings"]],
+        self.assertEqual([(f["code"], local(f["name"]), f["cause"]) for f in event["findings"]],
                          [("AE8026", "west", "solver_failed")], event)
         result = event["result"]
         self.assertEqual(result["outcome"], "failed")
@@ -1743,7 +1760,7 @@ road_type overlay {
             self.assertEqual(path.read_bytes(), contents, path.name)
         self.assertEqual(list(solved.glob("west.*")), [])
 
-        (self.site / "flags.ae").unlink()
+        (self.site / "roads" / "flags.ae").unlink()
         self.stale(["lane", "west"])
         points = slots(self.payloads("lane")[0])["walk_left"]
         self.assertEqual(set(points), set(range(49)) - set(range(21, 28)))
@@ -1813,7 +1830,7 @@ road_type overlay {
         self.stale([])
         plan = self.plan()
         cells = planned_cells(plan)
-        self.assertEqual({cell["owner"]["element"] for cell in cells if cell["owner"]}, set(names))
+        self.assertEqual({local(cell["owner"]["element"]) for cell in cells if cell["owner"]}, set(names))
         self.build(plan)
         self.stale(names)
         self.stale([])
@@ -1826,11 +1843,11 @@ road_type overlay {
                      '"earthworks", "urban_infrastructure", "roadways"'):
             with self.subTest(uses=uses):
                 self.setUp()
-                site = self.site / "site.ae"
+                site = self.site / "world.ae"
                 site.write_text(site.read_text().replace(
                     '"earthworks", "urban_infrastructure", "roadways"', uses))
                 self.road([[16, 65, 40], [78, 65, 40]], 13, "std_street")
-                self.check_street_settles(["lane"], ["site.ae", "lane.ae"])
+                self.check_street_settles(["lane"], ["world.ae", "roads/assembly.ae", "roads/lane.ae"])
 
     def test_guide_hill_settles_with_and_without_infrastructure_in_uses(self):
         case = CASES["roads"]
@@ -1840,18 +1857,20 @@ road_type overlay {
         world = json.loads(case.world.read_bytes())
         before = Capture.read("before", data, case.box)
         self.assertFalse(compare(source_capture(world, case.box), before, {})["differences"])
-        full = case.site.read_text()
+        full = case.site.with_name("world.ae").read_text()
         for declaration in (full.replace('"urban_infrastructure", ', ''), full):
             with self.subTest(uses=declaration):
                 self.setUp()
-                (self.site / "site.ae").write_text(declaration)
+                shutil.copyfile(case.site, self.site / "roads/assembly.ae")
+                (self.site / "world.ae").write_text(declaration)
+                write_format(self.site)
                 for name in ("street.ae", "grade.ae"):
-                    shutil.copyfile(case.steps[0].designs[name], self.site / name)
+                    shutil.copyfile(case.steps[0].designs[name], self.site / "roads" / name)
                 self.save(data)
-                self.check_street_settles(["hill", "grade"], ["site.ae", "street.ae", "grade.ae"])
+                self.check_street_settles(["hill", "grade"], ["world.ae", "roads/assembly.ae", "roads/street.ae", "roads/grade.ae"])
 
     def test_enabling_infrastructure_and_adding_a_bridge_invalidate_the_street(self):
-        site = self.site / "site.ae"
+        site = self.site / "world.ae"
         full = site.read_text()
         site.write_text(full.replace('"urban_infrastructure", ', ''))
         self.bents_kit()
@@ -1870,7 +1889,7 @@ road_type overlay {
         self.road([[12, 65, 60], [78, 65, 60]], 13, "std_street", name="other")
         self.stale(["lane", "other"])
         empty = self.street_offer()
-        carrier = self.site / "arch.ae"
+        carrier = self.site / "roads" / "arch.ae"
         original = 'bridge arch { carries = lane type = std_bents kit = "kits/bents.aekit" }\n'
         carrier.write_text(original)
         with self.assertRaises(ReviewRefused):
@@ -1892,12 +1911,12 @@ road_type overlay {
             with self.assertRaises(ReviewRefused):
                 accept_review(self.site, review)
             self.assertEqual(self.payloads("lane"), before)
-            self.assertFalse((self.site / "data/solved/arch.solved").exists())
+            self.assertFalse((self.site / "roads" / "data/solved/arch.solved").exists())
 
         carrier.write_text(original)
         self.stale(["lane", "arch"])
         self.stale([])
-        self.assertTrue(any(cell["owner"]["element"] == "arch" for cell in planned_cells(self.plan())))
+        self.assertTrue(any(local(cell["owner"]["element"]) == "arch" for cell in planned_cells(self.plan())))
         covered = self.payloads("lane")
         carrier.write_text(original.replace("type = std_bents", "type = std_piers"))
         self.solve()
@@ -1921,14 +1940,15 @@ road_type overlay {
     def accept_bridge(self, offer, name="lane"):
         changes = offer["edit"]["documentChanges"]
         self.assertEqual([change["kind"] for change in changes],
-                         ["solvedFile", "solvedFile", "solvedFile", "solverStore", "designFile", "solveGuard"],
+                         ["solvedFile", "solvedFile", "solvedFile", "solverStore", "designFile",
+                          "solutionBindings", "solveGuard"],
                          offer["report"]["summary"])
         accept(self.site, offer, name, ROAD_MEMBERS, store=ROAD_STORE, guard=(self.ae, self.inputs))
-        return (self.site / (name + ".ae")).read_text()
+        return (self.site / "roads" / (name + ".ae")).read_text()
 
     def test_bridge_over_water_is_solved_after_one_acceptance(self):
         self.save(terrain.capture("river"))
-        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
         self.road([[12, 65, 40], [89, 65, 40]], extra="bridge_type = std_bents")
         offer = self.bridge_offer()
         self.assertIn("Proposes bridge lane_bridge_23 at stations 23 to 56", offer["report"]["summary"])
@@ -1946,7 +1966,7 @@ road_type overlay {
         self.stale(["lane_bridge_23"])
         self.plan()
         self.stale([])
-        self.assertEqual((self.site / "lane.ae").read_text(), design)
+        self.assertEqual((self.site / "roads" / "lane.ae").read_text(), design)
 
         # The upper road's east edge reaches the accepted wall on the standing bank.
         self.road([[32, 70, 12], [32, 70, 64]], name="upper")
@@ -1955,7 +1975,7 @@ road_type overlay {
         self.assertIn("(35, 66, ", stop)
         self.road([[32, 71, 12], [32, 71, 64]], name="upper")
         safe = self.bridge_offer("upper")
-        lower = self.site / "lane.ae"
+        lower = self.site / "roads" / "lane.ae"
         lower.write_text(design.replace("from_at = [35, 65, 40]", "from_at = [36, 65, 40]"))
         with self.assertRaises(ReviewRefused):
             checked_review(self.ae, self.site, self.inputs, [safe])
@@ -1970,12 +1990,12 @@ road_type overlay {
                 for y in range(65, height + 1):
                     put(capture, (35, y, 37), "dirt")
                 self.save(capture)
-                (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+                (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
                 self.road([[12, 65, 40], [89, 65, 40]], extra="bridge_type = std_bents")
-                (self.site / "arch.ae").write_text(
+                (self.site / "roads" / "arch.ae").write_text(
                     "bridge arch { carries = lane from = 23 to = 56 type = std_bents in_water = yes }\n")
                 if height == 67:
-                    (self.site / "grade.ae").write_text(
+                    (self.site / "roads" / "grade.ae").write_text(
                         "earthwork grade { areas = [{ box = { min = [20,48,24] max = [42,84,52] } }] "
                         "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
                 report = self.solve()
@@ -1988,10 +2008,10 @@ road_type overlay {
 
     def test_bridge_bank_rail_passes_to_a_new_keeper(self):
         self.save(terrain.capture("river"))
-        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
         line = [[12, 65, 40], [89, 65, 40]]
         self.road(line, name="west")
-        bridge = self.site / "arch.ae"
+        bridge = self.site / "roads" / "arch.ae"
         written = "bridge arch { carries = west from = 23 to = 56 type = std_bents in_water = yes }\n"
         bridge.write_text(written)
         self.stale(["west", "arch"])
@@ -2031,9 +2051,9 @@ road_type overlay {
                     # The new bridge also changes the lower road's crossing review.
                     self.stale(["below", "lane_bridge_0"])
                     cells = planned_cells(self.plan())
-                    lower = {(c["at"][0], c["at"][2]) for c in cells if c["owner"]["element"] == "below"}
+                    lower = {(c["at"][0], c["at"][2]) for c in cells if local(c["owner"]["element"]) == "below"}
                     piers = {(c["at"][0], c["at"][2]) for c in cells
-                             if c["owner"]["element"] == "lane_bridge_0" and c["at"][1] == 70}
+                             if local(c["owner"]["element"]) == "lane_bridge_0" and c["at"][1] == 70}
                     self.assertTrue(lower and piers)
                     self.assertFalse(lower & piers)
                     self.assertNotIn((36, 40), piers)
@@ -2041,7 +2061,7 @@ road_type overlay {
     def test_a_refused_bridge_over_a_peer_reports_the_provisional_check(self):
         self.road([[45, 65, 12], [45, 65, 78]], name="below")
         self.road([[12, 80, 40], [78, 80, 40]], extra="bridge_type = fixed")
-        (self.site / "fixed.ae").write_text(
+        (self.site / "roads" / "fixed.ae").write_text(
             "bridge_type fixed { abutments = none supports = [{ part = leg at = 1/2 within = 0 }] }\n")
         summary = self.solve()
         self.assertIn("is provisional. It uses only the design of below", summary)
@@ -2051,7 +2071,7 @@ road_type overlay {
 
     def test_a_built_lamp_can_follow_a_street_extended_over_water(self):
         self.save(terrain.capture("river"))
-        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
         self.road([[12, 65, 40], [32, 65, 40]], 13, "std_street")
         self.lights("walk_right")
         self.stale(["lane", "lamps"])
@@ -2064,7 +2084,7 @@ road_type overlay {
         names = ["lane", "lamps", "lane_bridge_23"]
         self.stale(names)
         self.settled(names)
-        self.assertEqual((self.site / "lane.ae").read_text(), design)
+        self.assertEqual((self.site / "roads" / "lane.ae").read_text(), design)
         self.assertEqual(read(self.capture(), (12, 67, 45))["block"], "minecraft:dark_oak_fence")
 
     def test_bridge_on_a_path_writes_the_actual_grade(self):
@@ -2077,14 +2097,14 @@ road_type overlay {
     def test_bridge_names_are_free_and_repeatable_before_acceptance(self):
         library = "urban_infrastructure:kits/plain_stone.aekit"
         self.road([[12, 80, 40], [78, 80, 40]], extra=f'bridge_type = std_piers bridge_kit = "{library}"')
-        (self.site / "other.ae").write_text("road_type lane_bridge_0 { strips = "
+        (self.site / "roads" / "other.ae").write_text("road_type lane_bridge_0 { strips = "
                                           "[{ name = run use = drive paint = asphalt }] }\n")
-        original = (self.site / "lane.ae").read_text()
+        original = (self.site / "roads" / "lane.ae").read_text()
         first = self.bridge_offer()
         second = self.bridge_offer()
         self.assertEqual(first["report"]["summary"], second["report"]["summary"])
         self.assertIn("Proposes bridge lane_bridge_0_2", first["report"]["summary"])
-        self.assertEqual((self.site / "lane.ae").read_text(), original)
+        self.assertEqual((self.site / "roads" / "lane.ae").read_text(), original)
         design = self.accept_bridge(second)
         self.assertIn("bridge lane_bridge_0_2 {", design)
         self.assertIn(f'kit = "{library}"', design.split("bridge lane_bridge_0_2")[1])
@@ -2101,7 +2121,7 @@ road_type overlay {
         self.stale(["lane_bridge_0"])
         cells = planned_cells(self.plan())
         self.assertIn("minecraft:bricks", {cell["to"]["block"] for cell in cells
-                                          if cell["owner"]["element"] == "lane_bridge_0"})
+                                          if local(cell["owner"]["element"]) == "lane_bridge_0"})
         self.stale([])
 
     def test_bridge_kit_reference_changes_even_with_identical_bytes(self):
@@ -2110,9 +2130,9 @@ road_type overlay {
         self.road(line, extra=f'bridge_type = std_bents bridge_kit = "{library}"')
         first = self.bridge_offer()
         self.assertIn("Proposes bridge lane_bridge_0", first["report"]["summary"])
-        copy = self.site / "data/kits/copy.aekit"
+        copy = self.site / "roads" / "data/kits/copy.aekit"
         copy.parent.mkdir(parents=True, exist_ok=True)
-        copy.write_bytes(next(self.site.glob(".ae/libraries/*/data/kits/plain_stone.aekit")).read_bytes())
+        copy.write_bytes(next(self.site.glob(".ae-world/libraries/*/data/kits/plain_stone.aekit")).read_bytes())
         self.road(line, extra='bridge_type = std_bents bridge_kit = "kits/copy.aekit"')
         with self.assertRaises(ReviewRefused):
             checked_review(self.ae, self.site, self.inputs, [first])
@@ -2122,9 +2142,9 @@ road_type overlay {
         self.plan()
         self.stale([])
         changed = design.replace('bridge_kit = "kits/copy.aekit"', f'bridge_kit = "{library}"')
-        (self.site / "lane.ae").write_text(changed)
+        (self.site / "roads" / "lane.ae").write_text(changed)
         self.stale(["lane", "lane_bridge_0"])
-        self.assertEqual((self.site / "lane.ae").read_text(), changed)
+        self.assertEqual((self.site / "roads" / "lane.ae").read_text(), changed)
         self.plan()
         self.stale([])
 
@@ -2132,11 +2152,11 @@ road_type overlay {
         self.road([[12, 80, 40], [78, 80, 40]],
                   extra='bridge_type = std_bents bridge_kit = "kits/bents.aekit"')
         self.bents_kit()
-        kit = self.site / "data/kits/bents.aekit"
+        kit = self.site / "roads" / "data/kits/bents.aekit"
         kit.write_text(kit.read_text().replace("leg =", "post =").replace("l = leg", "l = post"))
         self.assertIn("the kit bents has no role leg", self.solve())
         self.stale([])
-        default = next(self.site.glob(".ae/libraries/*/data/kits/plain_stone.aekit"))
+        default = next(self.site.glob(".ae-world/libraries/*/data/kits/plain_stone.aekit"))
         kit.write_bytes(default.read_bytes())
         review = solve_stale(self.ae, self.site, self.inputs, ("lane_bridge_0",))
         self.assertEqual(list(review), ["lane"])
@@ -2158,8 +2178,8 @@ road_type overlay {
     def install_changed_bridge_kit(self, change):
         """Install fresh component copies with only the Infrastructure kit changed."""
         folder = self.site
-        lock = json.loads((self.site / "ae.lock").read_bytes())
-        jars = {name: self.site / ".ae/components" / (digest[7:] + ".jar")
+        lock = json.loads((self.site / "world.lock").read_bytes())
+        jars = {name: self.site / ".ae-world/components" / (digest[7:] + ".jar")
                 for name, digest in lock["components"].items()}
         changed = folder / "urban-infrastructure.jar"
         member = "META-INF/assembly/library/data/kits/plain_stone.aekit"
@@ -2170,13 +2190,25 @@ road_type overlay {
             for entry in original.infolist():
                 copy.writestr(entry, replacement if entry.filename == member else original.read(entry))
         jars["urban_infrastructure"] = changed
-        site = folder / "changed"
-        site.mkdir()
-        shutil.copyfile(self.site / "site.ae", site / "site.ae")
+        root = tempfile.TemporaryDirectory(prefix="roadways-changed-kit-")
+        self.addCleanup(root.cleanup)
+        site = Path(root.name).resolve()
+        copy_headers(self.site, site)
         self.assertEqual(add(self.ae, site, jars.values())["event"], "finished")
         self.site = site
         self.registry, self.snapshot = save_capture(site, terrain.registry(), terrain.capture("level"))
         return kit
+
+    def copy_saved_roads(self, original, names):
+        """Keep the original solutions bound to the same paths and elements under the new lock."""
+        for name in names:
+            design = "roads/" + name + ".ae"
+            shutil.copyfile(original / design, self.site / design)
+        shutil.copytree(original / "roads/data", self.site / "roads/data")
+        table = ".ae-world/bindings/roads.json"
+        (self.site / table).parent.mkdir(exist_ok=True)
+        shutil.copyfile(original / table, self.site / table)
+        self.assertEqual((self.site / table).read_bytes(), (original / table).read_bytes())
 
     def test_bridge_uses_the_installed_default_even_after_a_library_change(self):
         self.install_changed_bridge_kit(lambda kit: kit + b"\n")
@@ -2190,7 +2222,7 @@ road_type overlay {
     def test_explicit_bridge_kit_cannot_be_substituted_by_a_changed_default(self):
         kit = self.install_changed_bridge_kit(
             lambda data: data.replace(b"leg =", b"removed_leg =").replace(b"l = leg", b"l = removed_leg"))
-        trial = self.site / "data/kits/trial.aekit"
+        trial = self.site / "roads" / "data/kits/trial.aekit"
         trial.parent.mkdir(parents=True, exist_ok=True)
         trial.write_bytes(kit)
         self.road([[12, 80, 40], [78, 80, 40]], extra="bridge_type = std_bents")
@@ -2211,14 +2243,12 @@ road_type overlay {
         self.stale([])
         original = self.site
         self.install_changed_bridge_kit(lambda kit: kit + b"\n")
-        for name in ("lane", "second"):
-            shutil.copyfile(original / (name + ".ae"), self.site / (name + ".ae"))
-        shutil.copytree(original / "data", self.site / "data")
+        self.copy_saved_roads(original, ("lane", "second"))
         self.stale(["second", "second_bridge_0"])
         self.stale([])
 
     def test_bridge_end_places_must_resolve_to_the_trial_stations(self):
-        (self.site / "fixed.ae").write_text(
+        (self.site / "roads" / "fixed.ae").write_text(
             "bridge_type fixed { abutments = none supports = [{ part = leg every = 8 }] }\n")
         self.road([[32, 80, 12], [52, 80, 12], [52, 80, 52], [12, 80, 52],
                    [12, 80, 12], [32, 80, 12]], radius=[7, 7, 7, 7], extra="bridge_type = fixed")
@@ -2230,7 +2260,7 @@ road_type overlay {
 
     def test_only_the_unambiguous_bridge_joins_the_guarded_review(self):
         self.save(terrain.capture("river"))
-        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
         self.road([[35, 65, 12], [35, 65, 52], [80, 65, 52], [80, 65, 32], [35, 65, 32]],
                   radius=[6, 6, 6], extra="bridge_type = std_bents")
         offer = self.bridge_offer()
@@ -2245,9 +2275,9 @@ road_type overlay {
 
     def test_bridge_type_changes_make_a_refusal_and_a_placement_stale(self):
         self.road([[12, 80, 40], [78, 80, 40]], extra="bridge_type = fixed")
-        type_file = self.site / "fixed.ae"
+        type_file = self.site / "roads" / "fixed.ae"
         type_file.write_text("bridge_type fixed { supports = [{ part = leg at = 1/2 within = 0 }] }\n")
-        guard = self.site / "pier.ae"
+        guard = self.site / "roads" / "pier.ae"
         guard.write_text("protection pier { box = { min = [45,65,40] max = [45,80,40] } allows = [lane] }\n")
         self.assertIn("protected box", self.solve())
         self.stale([])
@@ -2255,16 +2285,16 @@ road_type overlay {
         self.assertIn("Proposes bridge", self.stale(["lane"], ("lane_bridge_0",))["lane"])
         self.stale(["lane_bridge_0"])
         self.plan()
-        design = (self.site / "lane.ae").read_text()
+        design = (self.site / "roads" / "lane.ae").read_text()
         type_file.write_text(type_file.read_text().replace("1/3", "2/3"))
         self.assertIn("Covered by an existing bridge", self.stale(["lane", "lane_bridge_0"])["lane"])
-        self.assertEqual((self.site / "lane.ae").read_text(), design)
+        self.assertEqual((self.site / "roads" / "lane.ae").read_text(), design)
         self.plan()
 
     def test_bridge_cover_guards_the_deck_offer_across_design_files(self):
         self.road([[12, 80, 40], [78, 80, 40]], extra="bridge_type = std_piers")
         self.bents_kit()
-        design = self.site / "engines.ae"
+        design = self.site / "roads" / "engines.ae"
         offer = self.bridge_offer()
         self.assertIn("Proposes bridge lane_bridge_0", offer["report"]["summary"])
         checked_review(self.ae, self.site, self.inputs, [offer])
@@ -2276,14 +2306,14 @@ road_type overlay {
         self.assertNotIn("Proposes bridge", covered)
         self.assertNotIn("Needs a bridge", covered)
         self.assertIn("Covered by an existing bridge", covered)
-        self.assertNotIn("bridge custom", (self.site / "lane.ae").read_text())
+        self.assertNotIn("bridge custom", (self.site / "roads" / "lane.ae").read_text())
         design.unlink()
         deleted = self.stale(["lane"], ("lane_bridge_0",))["lane"]
         self.assertIn("Proposes bridge lane_bridge_0", deleted)
         self.assertIn("Covered by an existing bridge", self.solve())
         self.stale(["lane_bridge_0"])
         self.plan()
-        for file in (self.site / "data/solved").glob("lane_bridge_0.*"):
+        for file in (self.site / "roads" / "data/solved").glob("lane_bridge_0.*"):
             file.unlink()
         self.road([[12, 80, 40], [78, 80, 40]], extra="structures = none bridge_type = std_piers")
         self.assertNotIn("Proposes bridge", self.solve())
@@ -2292,7 +2322,7 @@ road_type overlay {
     def test_invalid_carried_members_cannot_hide_the_need_for_a_bridge(self):
         self.road([[12, 80, 40], [78, 80, 40]], extra="bridge_type = std_piers")
         self.bents_kit()
-        design = self.site / "arch.ae"
+        design = self.site / "roads" / "arch.ae"
         text = 'bridge arch { carries = lane type = std_bents kit = "kits/bents.aekit" }\n'
         design.write_text(text)
         offer = self.bridge_offer()
@@ -2308,15 +2338,15 @@ road_type overlay {
                 self.assertIn("Proposes bridge lane_bridge_0", summary)
 
     def test_new_bridge_sees_a_protection_that_allows_the_road(self):
-        (self.site / "fixed.ae").write_text(
+        (self.site / "roads" / "fixed.ae").write_text(
             "bridge_type fixed { supports = [{ part = leg at = 1/2 within = 0 long = 1 wide = 1 "
             "footing = footing }] }\n")
         self.road([[12, 80, 40], [78, 80, 40]], extra="bridge_type = fixed")
-        guard = self.site / "pier.ae"
+        guard = self.site / "roads" / "pier.ae"
         guard.write_text("protection pier { box = { min = [45,65,40] max = [45,80,40] } allows = [lane] }\n")
         summary = self.solve()
         self.assertIn("At station 33, a support would enter a protected box", summary)
-        self.assertNotIn("bridge lane_bridge", (self.site / "lane.ae").read_text())
+        self.assertNotIn("bridge lane_bridge", (self.site / "roads" / "lane.ae").read_text())
         guard.write_text(guard.read_text().replace("45,", "47,"))
         offer = solve_stale(self.ae, self.site, self.inputs, ("lane_bridge_0",))
         self.assertEqual(list(offer), ["lane"])
@@ -2328,7 +2358,7 @@ road_type overlay {
         self.stale(["lane"], ("lane_bridge_0",))
         self.stale(["lane_bridge_0"])
         cells = planned_cells(self.plan())
-        self.assertTrue(any(c["at"] == [45, 70, 40] and c["owner"]["element"] == "lane_bridge_0"
+        self.assertTrue(any(c["at"] == [45, 70, 40] and local(c["owner"]["element"]) == "lane_bridge_0"
                             for c in cells))
 
         # Check the accepted bridge independently against the same road-only allowance.
@@ -2353,11 +2383,11 @@ road_type overlay {
         design = self.accept_bridge(offer, "east")
         self.assertIn("carries = east", design)
         self.assertNotIn("beside", design)
-        self.assertNotIn("bridge west_bridge", (self.site / "west.ae").read_text())
+        self.assertNotIn("bridge west_bridge", (self.site / "roads" / "west.ae").read_text())
 
     def test_bridge_crossing_advice_in_both_directions(self):
         self.road([[12, 80, 40], [78, 80, 40]], name="upper")
-        bridge = self.site / "arch.ae"
+        bridge = self.site / "roads" / "arch.ae"
         self.bents_kit()
         text = 'bridge arch { carries = upper from = 12 to = 56 type = std_bents kit = "kits/bents.aekit" }\n'
         bridge.write_text(text)
@@ -2420,7 +2450,7 @@ road_type overlay {
         self.road(line, 7, "std_ramp", radius=[16], name="ramp")
         names = ["main", "main_bridge_0", "ramp", "ramp_bridge_0"]
         for name, beside in (("main", ""), ("ramp", "beside = [main_bridge_0]")):
-            (self.site / (name + "_bridge_0.ae")).write_text(
+            (self.site / "roads" / (name + "_bridge_0.ae")).write_text(
                 f"bridge {name}_bridge_0 {{ carries = {name} type = std_piers {beside} }}\n")
         self.stale(names)
         self.stale([])
@@ -2439,7 +2469,7 @@ road_type overlay {
                 self.stale([])
                 self.settled(names)
                 self.road(line, 7, "std_ramp", radius=[16], name="ramp", extra="remove = yes")
-                bridge = self.site / "ramp_bridge_0.ae"
+                bridge = self.site / "roads" / "ramp_bridge_0.ae"
                 bridge.write_text(bridge.read_text().replace("type = std_piers", "type = std_piers remove = yes"))
                 self.stale(names)
                 self.stale([])
@@ -2511,7 +2541,7 @@ road_type overlay {
                 self.road(ramp[::direction], 7, "std_ramp", radius=[16], name="ramp")
                 names = ["main", "main_bridge_0", "ramp", "ramp_bridge_0"]
                 for name, beside in (("main", ""), ("ramp", "beside = [main_bridge_0]")):
-                    (self.site / (name + "_bridge_0.ae")).write_text(
+                    (self.site / "roads" / (name + "_bridge_0.ae")).write_text(
                         f"bridge {name}_bridge_0 {{ carries = {name} type = std_piers {beside} }}\n")
                 self.stale(names)
                 self.stale([])
@@ -2519,7 +2549,7 @@ road_type overlay {
                 actual = {tuple(cell["at"]): cell for cell in planned_cells(plan)}
                 tip = (48 + side * 7, 81, 48)
                 self.assertEqual(actual[tip]["to"]["block"], "minecraft:stone_brick_wall")
-                self.assertEqual(actual[tip]["owner"]["element"], "ramp")
+                self.assertEqual(local(actual[tip]["owner"]["element"]), "ramp")
                 gap = (tip[0], 80, 48 + direction)
                 joined = (tip[0], 81, 48 - direction)
                 self.assertNotIn(gap, actual)
@@ -2539,7 +2569,7 @@ road_type overlay {
                 for opening in (gap, joined):
                     self.assertEqual(read(capture, opening)["block"], "minecraft:air")
                 self.road(ramp[::direction], 7, "std_ramp", radius=[16], name="ramp", extra="remove = yes")
-                bridge = self.site / "ramp_bridge_0.ae"
+                bridge = self.site / "roads" / "ramp_bridge_0.ae"
                 bridge.write_text(bridge.read_text().replace("type = std_piers", "type = std_piers remove = yes"))
                 self.stale(names)
                 self.stale([])
@@ -2558,7 +2588,7 @@ road_type overlay {
         self.road(main, 13, "std_freeway", name="main")
         self.road(ramp, 7, "std_ramp", radius=[16], name="ramp")
         for name, beside in (("main", ""), ("ramp", "beside = [main_bridge_0]")):
-            (self.site / (name + "_bridge_0.ae")).write_text(
+            (self.site / "roads" / (name + "_bridge_0.ae")).write_text(
                 f"bridge {name}_bridge_0 {{ carries = {name} type = std_piers {beside} }}\n")
         names = ["main", "main_bridge_0", "ramp", "ramp_bridge_0"]
         self.stale(names)
@@ -2569,8 +2599,8 @@ road_type overlay {
             edge = 54 + (x - 24) // 4
             self.assertEqual(actual[x, 81, edge]["to"]["block"], "minecraft:stone_brick_wall")
             self.assertNotIn((x, 80, edge + 1), actual)
-            self.assertEqual(actual[x, 80, edge]["owner"]["element"],
-                             actual[x, 81, edge]["owner"]["element"])
+            self.assertEqual(local(actual[x, 80, edge]["owner"]["element"]),
+                             local(actual[x, 81, edge]["owner"]["element"]))
         self.assertEqual(len(actual), len(planned_cells(plan)))
         self.build(plan)
         self.stale(names)
@@ -2590,7 +2620,7 @@ road_type overlay {
             self.assertEqual(read(capture, (x, 81, edge))["block"], "minecraft:stone_brick_wall")
             self.assertEqual(read(capture, (x, 80, edge + 1))["block"], "minecraft:air")
         self.road(moved, 7, "std_ramp", radius=[16], name="ramp", extra="remove = yes")
-        bridge = self.site / "ramp_bridge_0.ae"
+        bridge = self.site / "roads" / "ramp_bridge_0.ae"
         bridge.write_text(bridge.read_text().replace("type = std_piers", "type = std_piers remove = yes"))
         self.stale(names)
         self.stale([])
@@ -2606,7 +2636,7 @@ road_type overlay {
                 self.assertEqual(read(capture, (x, 81, z))["block"], "minecraft:air")
 
     def test_short_merge_closes_the_exposed_end(self):
-        (self.site / "types.ae").write_text('''road_type short {
+        (self.site / "roads" / "types.ae").write_text('''road_type short {
   taper = 1
   rank = 1
   strips = [
@@ -2625,7 +2655,7 @@ road_type overlay {
         self.assertFalse({(24, 81, z) for z in range(49, 54)} & rails)
 
     def slanted_merge(self, taper, main, ramp, radius=None):
-        (self.site / "types.ae").write_text(f"""road_type slant {{
+        (self.site / "roads" / "types.ae").write_text(f"""road_type slant {{
   taper = {taper}
   rank = 1
   strips = [
@@ -2692,7 +2722,7 @@ road_type overlay {
                             capture["chunks"] = [terrain.chunk(x, z, lambda *_: (64, None))
                                                  for z in range(-1, 7) for x in range(-1, 13)]
                             self.save(capture)
-                            site = self.site / "site.ae"
+                            site = self.site / "roads/assembly.ae"
                             site.write_text(site.read_text().replace("95, 120, 95", "191, 120, 95"))
                         paving, rails = self.slanted_merge(
                             taper, main[::-1] if reverse_main else main,
@@ -2744,9 +2774,9 @@ road_type overlay {
         # Without carriers the plan reports each entire hanging stretch separately.
         event = run(self.ae, self.site, "plan", *self.inputs)[-1]
         spans = [f for f in event["findings"] if f["code"] == "AE4173"]
-        self.assertEqual([f["name"] for f in spans], list(names))
+        self.assertEqual([local(f["name"]) for f in spans], list(names))
         for finding, last in zip(spans, (72, 88)):
-            name = finding["name"]
+            name = local(finding["name"])
             self.assertTrue(finding["message"].endswith(f"stations 0 to {last}"))
             self.assertEqual(len(finding["cells"]) + finding.get("cells_omitted", 0), len(bases[name]))
             self.assertTrue({tuple(at) for at in finding["cells"]} <= bases[name])
@@ -2782,10 +2812,10 @@ road_type overlay {
         pending = ("freeway", "freeway_bridge_0", "ramp", "ramp_bridge_0")
         reports = self.stale(["below", *pending[:-1]], pending)
         self.assertIn("Proposes bridge ramp_bridge_0 at stations 0 to 88", reports["ramp"])
-        ramp = (self.site / "ramp.ae").read_text()
+        ramp = (self.site / "roads" / "ramp.ae").read_text()
         self.assertIn("beside = [freeway_bridge_0]", ramp)
         self.assertNotIn("crosses", ramp)
-        self.assertEqual((self.site / "freeway.ae").read_text(), main)
+        self.assertEqual((self.site / "roads" / "freeway.ae").read_text(), main)
         self.stale(list(pending))
         self.stale([])
         self.check_built_viaduct(["freeway", "ramp"], below=["below"])
@@ -2817,8 +2847,8 @@ road_type overlay {
         self.assertNotIn("Proposes bridge", summary)
 
         # Decline the reference edit and take the handwritten path instead.
-        self.assertNotIn("bridges =", (self.site / "ramp.ae").read_text())
-        bridge = self.site / "span.ae"
+        self.assertNotIn("bridges =", (self.site / "roads" / "ramp.ae").read_text())
+        bridge = self.site / "roads" / "span.ae"
         written = ("bridge ramp_arch { carries = ramp type = std_piers "
                    f"from = 0 to = 88 {members} }}\n")
         bridge.write_text(written)
@@ -2828,9 +2858,9 @@ road_type overlay {
         self.stale([])
         cells = planned_cells(self.plan())
         for name in ("freeway_bridge_0", "ramp_arch"):
-            self.assertTrue(any(cell["owner"]["element"] == name for cell in cells))
+            self.assertTrue(any(local(cell["owner"]["element"]) == name for cell in cells))
         self.assertEqual(bridge.read_text(), written)
-        self.assertEqual((self.site / "freeway.ae").read_text(), first)
+        self.assertEqual((self.site / "roads" / "freeway.ae").read_text(), first)
 
     def test_ramp_reads_the_solved_freeway_bridge_before_offering_its_span(self):
         for order in permutations(("freeway", "ramp")):
@@ -2841,7 +2871,7 @@ road_type overlay {
                 if order[0] == "ramp":
                     self.assertIn("Write the adjoining bridge on freeway first", self.solve("ramp"))
                 main = self.accept_bridge(self.bridge_offer("freeway"), "freeway")
-                ramp = self.site / "ramp.ae"
+                ramp = self.site / "roads" / "ramp.ae"
                 before = ramp.read_text()
                 offer = self.bridge_offer("ramp")
                 message = offer["report"]["summary"]
@@ -2852,7 +2882,7 @@ road_type overlay {
                 self.assertIn("bridges = [freeway_bridge_0]", first)
                 self.assertIn("radius = [16]", first)
                 self.assertNotIn("bridge ramp_bridge", first)
-                self.assertEqual((self.site / "freeway.ae").read_text(), main)
+                self.assertEqual((self.site / "roads" / "freeway.ae").read_text(), main)
                 self.assertEqual(run(self.ae, self.site, "plan", *self.inputs, expect=1)[-1]["reason"],
                                  "needs_solve")
                 pending = ("below", "freeway", "freeway_bridge_0", "ramp", "ramp_bridge_0")
@@ -2862,14 +2892,14 @@ road_type overlay {
                 self.assertIn("beside = [freeway_bridge_0]", ramp.read_text())
                 self.stale(list(pending))
                 self.stale([])
-                self.assertEqual((self.site / "freeway.ae").read_text(), main)
+                self.assertEqual((self.site / "roads" / "freeway.ae").read_text(), main)
                 cells = planned_cells(self.plan())
                 for name in ("freeway_bridge_0", "ramp_bridge_0"):
-                    self.assertTrue(any(cell["owner"]["element"] == name for cell in cells))
+                    self.assertTrue(any(local(cell["owner"]["element"]) == name for cell in cells))
 
     def test_ramp_rejects_a_changed_reference_offer_and_rechecks_the_neighbor(self):
         self.freeway_ramp_viaduct("bridge_type = std_piers")
-        main = self.site / "main.ae"
+        main = self.site / "roads" / "main.ae"
         original = "bridge arch { carries = freeway type = std_piers crosses = [below] }\n"
         main.write_text(original)
         offer = self.bridge_offer("ramp")
@@ -2883,14 +2913,14 @@ road_type overlay {
         first = self.accept_bridge(self.bridge_offer("ramp"), "ramp")
         self.assertIn("bridges = [other]", first)
         self.assertNotIn("bridges = [arch]", first)
-        ramp = self.site / "ramp.ae"
+        ramp = self.site / "roads" / "ramp.ae"
         ramp.write_text(first.replace("bridges = [other]", ""))
         self.assertIn("Proposes road member bridges = [other]", self.bridge_offer("ramp")["report"]["summary"])
         self.assertNotIn("bridges =", ramp.read_text())
 
     def test_ramp_withholds_the_span_until_a_handwritten_neighbor_is_current(self):
         self.freeway_ramp_viaduct("bridge_type = std_piers")
-        main = self.site / "main.ae"
+        main = self.site / "roads" / "main.ae"
         original = "bridge arch { carries = freeway type = std_piers crosses = [below] }\n"
         main.write_text(original)
         self.accept_bridge(self.bridge_offer("ramp"), "ramp")
@@ -2899,21 +2929,21 @@ road_type overlay {
         self.assertIn("bridge by hand with beside = [arch]", message)
         self.assertNotIn("Proposes bridge", message)
         self.assertEqual(main.read_text(), original)
-        self.assertNotIn("bridge ramp_bridge", (self.site / "ramp.ae").read_text())
+        self.assertNotIn("bridge ramp_bridge", (self.site / "roads" / "ramp.ae").read_text())
 
     def test_ramp_does_not_add_its_own_written_carrier_to_bridges(self):
         self.freeway_ramp_viaduct("bridge_type = std_piers")
-        spans = self.site / "spans.ae"
+        spans = self.site / "roads" / "spans.ae"
         spans.write_text("bridge arch { carries = freeway type = std_piers }\n"
                          "bridge existing { carries = ramp type = std_piers from = 70 to = 88 }\n")
         offer = self.bridge_offer("ramp")
         self.assertIn("Proposes road member bridges = [arch]", offer["report"]["summary"])
         self.assertIn("bridges = [arch]", self.accept_bridge(offer, "ramp"))
-        self.assertNotIn("existing", (self.site / "ramp.ae").read_text())
+        self.assertNotIn("existing", (self.site / "roads" / "ramp.ae").read_text())
 
     def test_ramp_does_not_reference_a_bridge_that_depends_on_it(self):
         self.freeway_ramp_viaduct("bridge_type = std_piers")
-        spans = self.site / "spans.ae"
+        spans = self.site / "roads" / "spans.ae"
         for member in ("crosses = [ramp]", "beside = [other]"):
             with self.subTest(member=member):
                 written = (f"bridge arch {{ carries = freeway type = std_piers {member} }}\n"
@@ -2924,15 +2954,15 @@ road_type overlay {
                 self.assertIn("bridge by hand with beside = [arch]", message)
                 self.assertNotIn("Proposes bridge", message)
                 self.assertEqual(spans.read_text(), written)
-                self.assertNotIn("bridges =", (self.site / "ramp.ae").read_text())
+                self.assertNotIn("bridges =", (self.site / "roads" / "ramp.ae").read_text())
 
     def test_ramp_preserves_explicit_bridge_choices_and_ignores_its_own_carrier(self):
         self.freeway_ramp_viaduct("bridge_type = std_piers")
-        spans = self.site / "spans.ae"
+        spans = self.site / "roads" / "spans.ae"
         self.road([[12, 80, 84], [84, 80, 84]], name="remote")
         spans.write_text("bridge arch { carries = freeway type = std_piers crosses = [below] }\n"
                          "bridge extra { carries = remote type = std_piers }\n")
-        ramp = self.site / "ramp.ae"
+        ramp = self.site / "roads" / "ramp.ae"
         before = ramp.read_text()
         ramp.write_text(before.replace("bridge_type =", "structures = none bridge_type ="))
         self.assertNotIn("Proposes road member bridges", self.solve("ramp"))
@@ -2941,7 +2971,7 @@ road_type overlay {
         self.stale(["below", "freeway", "arch", "remote", "extra", "ramp"], pending)
         self.assertIn("bridges = [extra, arch]", ramp.read_text())
         self.assertNotIn("bridge ramp_bridge", ramp.read_text())
-        self.assertNotIn("bridges =", (self.site / "freeway.ae").read_text())
+        self.assertNotIn("bridges =", (self.site / "roads" / "freeway.ae").read_text())
 
     def test_ramp_inside_a_freeway_bend(self):
         self.road([[8, 80, 20], [80, 80, 20], [80, 80, 88]], 13, "std_freeway",
@@ -2953,10 +2983,10 @@ road_type overlay {
         self.stale(list(pending[:-1]), pending)
         self.stale(list(pending))
         self.stale([])
-        self.assertIn("beside = [freeway_bridge_0]", (self.site / "ramp.ae").read_text())
+        self.assertIn("beside = [freeway_bridge_0]", (self.site / "roads" / "ramp.ae").read_text())
         rails = self.check_built_viaduct(["freeway", "ramp"])
         for name in ("freeway", "ramp"):
-            self.assertNotIn("crosses", (self.site / (name + ".ae")).read_text())
+            self.assertNotIn("crosses", (self.site / "roads" / (name + ".ae")).read_text())
         # The common shoulder opens along the lead. Both inner rails resume at the split.
         for x in range(10, 30):
             edge = 26 + min(3, 3 * (x - 10) // 8)
@@ -2980,22 +3010,22 @@ road_type overlay {
         pending = ("freeway", "freeway_bridge_0", "outer", "ramp", "ramp_bridge_0")
         self.stale(list(pending[:-1]), pending)
         self.stale(list(pending), pending)
-        ramp = (self.site / "ramp.ae").read_text()
+        ramp = (self.site / "roads" / "ramp.ae").read_text()
         self.assertIn("beside = [freeway_bridge_0]", ramp)
-        outer = (self.site / "outer.ae").read_text()
+        outer = (self.site / "roads" / "outer.ae").read_text()
         self.assertIn("bridges = [ramp_bridge_0]", outer)
         pending = ("outer", "outer_bridge_0", "ramp", "ramp_bridge_0")
         self.stale(["freeway", "freeway_bridge_0", "ramp", "ramp_bridge_0", "outer"], pending)
         self.stale(["ramp", "ramp_bridge_0", "outer", "outer_bridge_0"])
         self.stale([])
-        self.assertIn("beside = [ramp_bridge_0]", (self.site / "outer.ae").read_text())
+        self.assertIn("beside = [ramp_bridge_0]", (self.site / "roads" / "outer.ae").read_text())
         repeat = ["freeway", "freeway_bridge_0", "outer", "ramp", "ramp_bridge_0", "outer_bridge_0"]
         rails = self.check_built_viaduct(list(lines))
-        self.assertNotIn("beside", (self.site / "freeway.ae").read_text())
-        self.assertIn("beside = [freeway_bridge_0]", (self.site / "ramp.ae").read_text())
-        self.assertIn("beside = [ramp_bridge_0]", (self.site / "outer.ae").read_text())
+        self.assertNotIn("beside", (self.site / "roads" / "freeway.ae").read_text())
+        self.assertIn("beside = [freeway_bridge_0]", (self.site / "roads" / "ramp.ae").read_text())
+        self.assertIn("beside = [ramp_bridge_0]", (self.site / "roads" / "outer.ae").read_text())
         for name in lines:
-            self.assertNotIn("crosses", (self.site / (name + ".ae")).read_text())
+            self.assertNotIn("crosses", (self.site / "roads" / (name + ".ae")).read_text())
         # All three decks share an open lead. The freeway parts first, then the two ramps.
         for x in range(12, 30):
             self.assertEqual({z for a, _, z in rails if a == x}, {34, 54})
@@ -3019,7 +3049,7 @@ road_type overlay {
         first = {name: handover(self.payloads(name)[0]) for name in lines}
         designs = {}
         for name, line in lines.items():
-            path = self.site / (name + ".ae")
+            path = self.site / "roads" / (name + ".ae")
             moved = [[x, y, z + 4] for x, y, z in line]
             design = path.read_text().replace(str(line), str(moved))
             # These are independent drawn lines. Their written bridge ends move by hand.
@@ -3053,7 +3083,8 @@ road_type overlay {
             offer = run(self.ae, trial, "solve", "freeway", "--component", "roadways",
                         "--solver", "road", *self.inputs)[-1]["result"]
             self.assertEqual([change["kind"] for change in offer["edit"]["documentChanges"]],
-                             ["solvedFile", "solvedFile", "solvedFile", "solverStore", "solveGuard"])
+                             ["solvedFile", "solvedFile", "solvedFile", "solverStore",
+                              "solutionBindings", "solveGuard"])
             accept_offer(trial, "freeway", offer, guard=(self.ae, self.inputs))
             new, claims = handover(solved_payload(trial, "freeway", "detail"))
             remaining, kept = handover(solved_payload(trial, "ramp", "detail"))
@@ -3116,10 +3147,10 @@ road_type overlay {
         bridges = [name + "_bridge_0" for name in roads]
         names = [name for road in roads for name in (road, road + "_bridge_0")] + list(below)
         files = {name.split("_")[0] for name in roads}
-        designs = {name: (self.site / (name + ".ae")).read_text() for name in files}
+        designs = {name: (self.site / "roads" / (name + ".ae")).read_text() for name in files}
         plan = self.plan()
         cells = planned_cells(plan)
-        owners = {tuple(cell["at"]): (cell["owner"] or {}).get("element") for cell in cells}
+        owners = {tuple(cell["at"]): local(cell["owner"]["element"]) if cell["owner"] else None for cell in cells}
         self.assertEqual(len(cells), len(owners))
         self.assertEqual(set(owners.values()) - {None}, set(names))
         capture = self.capture()
@@ -3151,7 +3182,7 @@ road_type overlay {
         self.stale([])
         self.settled(names)
         for name, design in designs.items():
-            self.assertEqual((self.site / (name + ".ae")).read_text(), design)
+            self.assertEqual((self.site / "roads" / (name + ".ae")).read_text(), design)
         # A moved rim can replace a built wall without taking the keeper's ground claim.
         transfers = dict(transfers or {})
         for cell in cells:
@@ -3279,7 +3310,7 @@ road_type overlay {
                 names = ["outer", "outer_bridge_0", "ramp", "ramp_bridge_0"]
                 for name, z in (("outer", 50), ("ramp", 40)):
                     self.road([[12, 80, z], [72, 80, z]], name=name, kind="std_ramp")
-                    path = self.site / (name + ".ae")
+                    path = self.site / "roads" / (name + ".ae")
                     beside = "beside = [outer_bridge_0]" if name == "ramp" else ""
                     with path.open("a") as stream:
                         stream.write(f"bridge {name}_bridge_0 {{ carries = {name} from_at = [12, 80, {z}] "
@@ -3300,7 +3331,7 @@ road_type overlay {
                 self.assertEqual(old[base][2][0], "minecraft:light_gray_concrete")
                 self.assertEqual(old[wall][2][0], "minecraft:stone_brick_wall")
                 for name, z in (("outer", 50), ("ramp", 40)):
-                    path = self.site / (name + ".ae")
+                    path = self.site / "roads" / (name + ".ae")
                     path.write_text(path.read_text().replace(f"80, {z}]", f"80, {z + 4}]"))
                 if built:
                     self.check_missing_rim_builders("outer", pair)
@@ -3344,7 +3375,7 @@ road_type overlay {
                 shutil.copytree(self.site, trial)
                 changed = self.capture()
                 put(changed, at, "air")
-                drift = save(trial / ".ae/snapshots", changed)
+                drift = save(trial / ".ae-world/snapshots", changed)
                 accepted = run(self.ae, trial, "index", "accept-drift", "--snapshot", drift)[-1]
                 self.assertEqual(accepted["accepted"], 1)
                 event = run(self.ae, trial, "solve", road, "--component", "roadways",
@@ -3374,7 +3405,7 @@ road_type overlay {
                 self.assertIn("Cannot check supports for bridge std_piers", message)
                 self.assertIn("bridge by hand with beside = [main_bridge_0]", message)
                 self.assertNotIn("Proposes bridge", message)
-                self.assertNotIn("bridge lane_bridge", (self.site / "lane.ae").read_text())
+                self.assertNotIn("bridge lane_bridge", (self.site / "roads" / "lane.ae").read_text())
 
     def test_viaduct_equal_rank_needs_a_design_order(self):
         self.road([[12, 80, 40], [60, 80, 40]], name="west", extra="bridge_type = std_piers")
@@ -3383,7 +3414,7 @@ road_type overlay {
             message = self.solve(name)
             self.assertIn("Set the road ranks or write the bridges and beside by hand", message)
             self.assertNotIn("Proposes bridge", message)
-        spans = self.site / "spans.ae"
+        spans = self.site / "roads" / "spans.ae"
         written = "bridge manual { carries = west type = std_piers }\n"
         spans.write_text(written)
         message = self.solve("east")
@@ -3394,7 +3425,7 @@ road_type overlay {
         self.road([[12, 80, 40], [84, 80, 40]], name="west", kind="std_ramp")
         self.road([[40, 80, 45], [76, 80, 45]], name="east", extra="bridge_type = std_piers")
         self.road([[12, 80, 70], [84, 80, 70]], name="remote")
-        spans = self.site / "spans.ae"
+        spans = self.site / "roads" / "spans.ae"
         earlier = (
             "bridge zeta { carries = west type = std_piers from = 27 to = 44 }\n"
             "bridge other { carries = remote type = std_piers }\n"
@@ -3412,7 +3443,7 @@ road_type overlay {
         self.assertNotIn("crosses", message)
         self.assertNotIn("Proposes bridge", message)
         accept(self.site, offer, "east", ROAD_MEMBERS, store=ROAD_STORE, guard=(self.ae, self.inputs))
-        east = (self.site / "east.ae").read_text()
+        east = (self.site / "roads" / "east.ae").read_text()
         self.assertNotIn("bridge east_bridge", east)
         self.assertIn("bridges = [alpha, zeta]", east)
         self.assertEqual(spans.read_text(), earlier.replace("other", "distant"))
@@ -3425,13 +3456,13 @@ road_type overlay {
                 capture["chunks"][index] = terrain.chunk(
                     cx, cz, lambda x, z: (64 if x == 25 else bank if 25 < x < 40 else 55, None))
         self.save(capture)
-        (self.site / "fixed.ae").write_text(
+        (self.site / "roads" / "fixed.ae").write_text(
             "bridge_type fixed { abutments = none supports = [{ part = leg every = 8 }] }\n")
 
     def test_viaduct_unknown_builder_blocks_only_the_touching_span(self):
         self.split_viaduct(bank=69)
         self.road([[12, 65, 20], [25, 65, 20]], name="west")
-        (self.site / "arch.ae").write_text("bridge arch { carries = west type = fixed }\n")
+        (self.site / "roads" / "arch.ae").write_text("bridge arch { carries = west type = fixed }\n")
         self.stale(["west", "arch"])
         self.build(self.plan())
         # The written road has moved. Its previous supports are still in the built index.
@@ -3451,7 +3482,7 @@ road_type overlay {
         self.split_viaduct()
         self.road([[12, 65, 20], [52, 65, 20]], extra="bridge_type = fixed")
         self.road([[12, 65, 27], [22, 65, 27]], name="west")
-        arch = self.site / "arch.ae"
+        arch = self.site / "roads" / "arch.ae"
         text = "bridge arch { carries = west type = fixed radius = [] }\n"
         arch.write_text(text)
         offer = self.bridge_offer()
@@ -3472,7 +3503,7 @@ road_type overlay {
     def test_viaduct_crossing_a_carried_road_names_only_the_road(self):
         self.road([[40, 71, 12], [40, 71, 78]], name="lower")
         self.road([[12, 82, 40], [78, 82, 40]], name="upper", extra="bridge_type = std_piers")
-        (self.site / "arch.ae").write_text("bridge arch { carries = lower type = std_piers }\n")
+        (self.site / "roads" / "arch.ae").write_text("bridge arch { carries = lower type = std_piers }\n")
         design = self.accept_bridge(self.bridge_offer("upper"), "upper")
         self.assertIn("crosses = [lower]", design)
         self.assertNotIn("beside", design)
@@ -3480,7 +3511,7 @@ road_type overlay {
     def test_plain_road_uses_the_site_registry_without_structure_choices(self):
         registry = terrain.registry()
         del registry["blocks"]["minecraft:glowstone"]
-        self.registry = save(self.site / ".ae/registry", registry)
+        self.registry = save(self.site / ".ae-world/registry", registry)
         self.road([[12, 65, 40], [78, 65, 40]])
         event = run(self.ae, self.site, "solve", "lane", "--component", "roadways",
                     "--solver", "road", *self.inputs, expect=1)[-1]
@@ -3491,23 +3522,23 @@ road_type overlay {
                           ("AE2344", "unreadable_kit", "urban_infrastructure:kits/plain_stone.aekit")})
 
     def test_bridge_review_tracks_each_site_declaration(self):
-        site = self.site / "site.ae"
+        site = self.site / "world.ae"
         full = site.read_text()
         reduced = full.replace('"urban_infrastructure", ', '')
         for declaration, other in ((reduced, full), (full, reduced)):
             with self.subTest(uses=declaration):
                 self.setUp()
-                site = self.site / "site.ae"
+                site = self.site / "world.ae"
                 site.write_text(declaration)
                 self.road([[12, 80, 40], [78, 80, 40]], extra="bridge_type = std_piers")
-                before = (self.site / "lane.ae").read_bytes()
+                before = (self.site / "roads" / "lane.ae").read_bytes()
                 if declaration == reduced:
                     event = run(self.ae, self.site, "solve", "lane", "--component", "roadways",
                                 "--solver", "road", *self.inputs, expect=1)[-1]
                     self.assertEqual(event["result"]["outcome"], "failed")
                     self.assertIn("uses does not list urban_infrastructure", event["result"]["report"]["summary"])
-                    self.assertEqual((self.site / "lane.ae").read_bytes(), before)
-                    self.assertFalse((self.site / "data/solved/lane.detail").exists())
+                    self.assertEqual((self.site / "roads" / "lane.ae").read_bytes(), before)
+                    self.assertFalse((self.site / "roads" / "data/solved/lane.detail").exists())
                     site.write_text(full)
                 else:
                     offer = self.bridge_offer()
@@ -3515,8 +3546,8 @@ road_type overlay {
                     site.write_text(other)
                     with self.assertRaises(ReviewRefused):
                         self.accept_bridge(offer)
-                    self.assertEqual((self.site / "lane.ae").read_bytes(), before)
-                    self.assertFalse((self.site / "data/solved/lane.detail").exists())
+                    self.assertEqual((self.site / "roads" / "lane.ae").read_bytes(), before)
+                    self.assertFalse((self.site / "roads" / "data/solved/lane.detail").exists())
                     site.write_text(full)
                 design = self.accept_bridge(self.bridge_offer())
                 self.assertIn("bridge lane_bridge_0", design)
@@ -3547,13 +3578,13 @@ road_type overlay {
         """The street owns its raised curbs and steps. The bridge carries the entire deck."""
         self.bents_kit()
         self.road([[12, 72, 40], [44, 76, 40]], 15, "std_bridge_street", name="street")
-        (self.site / "arch.ae").write_text(
+        (self.site / "roads" / "arch.ae").write_text(
             'bridge arch { carries = street type = std_bents kit = "kits/bents.aekit" }\n')
         names = ["street", "arch"]
         self.stale(names)
         initial = self.plan()
         writes = {tuple(cell["at"]): cell for cell in planned_cells(initial)}
-        self.assertTrue(any(cell["owner"]["element"] == "arch" for cell in writes.values()))
+        self.assertTrue(any(local(cell["owner"]["element"]) == "arch" for cell in writes.values()))
         full = ("minecraft:polished_andesite", {})
         step = ("minecraft:polished_andesite_slab", {"type": "bottom", "waterlogged": "false"})
         curbs = {}
@@ -3562,7 +3593,7 @@ road_type overlay {
                 curbs[x - 1, y, z] = step
                 curbs[x, y, z] = full
         for at, (block, properties) in curbs.items():
-            self.assertEqual(writes[at]["owner"]["element"], "street")
+            self.assertEqual(local(writes[at]["owner"]["element"]), "street")
             self.assertEqual(writes[at]["to"], {"block": block, "properties": properties})
 
         detail, formation, host, _, _ = self.payloads("street")
@@ -3581,7 +3612,7 @@ road_type overlay {
 
     def test_climbing_bridge_own_deck(self):
         """An existing bridge can take a step role without replacing its level curbs."""
-        kit = self.site / "data/kits/stone.aekit"
+        kit = self.site / "roads" / "data/kits/stone.aekit"
         kit.parent.mkdir(parents=True, exist_ok=True)
         plain = """kit stone {
   version = 1
@@ -3601,7 +3632,7 @@ section deck_5 {
 }
 """
         kit.write_text(plain)
-        design = self.site / "span.ae"
+        design = self.site / "roads" / "span.ae"
         design.write_text('bridge span { path = [[12, 72, 60], [44, 76, 60]] width = 5 kit = "kits/stone.aekit" }\n')
         original = self.capture()
         self.stale(["span"])
@@ -3644,12 +3675,12 @@ section deck_5 {
         design = self.accept_bridge(self.bridge_offer())
         self.assertIn("max_grade = 0", design)
         self.assertNotIn("kit =", design.split("tunnel lane_tunnel_0")[1])
-        default = next(self.site.glob(".ae/libraries/*/data/kits/plain_stone.aekit"))
+        default = next(self.site.glob(".ae-world/libraries/*/data/kits/plain_stone.aekit"))
         self.assertEqual(self.payloads("lane")[0][-36:-4].hex(), sha(default))
         self.assertNotIn("guard =", design)
         self.stale(["lane_tunnel_0"])
         plan = self.plan()
-        cells = {tuple(cell["at"]): cell["owner"]["element"] for cell in planned_cells(plan)
+        cells = {tuple(cell["at"]): local(cell["owner"]["element"]) for cell in planned_cells(plan)
                  if cell["owner"]}
         self.assertEqual(cells[25, 53, 34], "lane")
         self.assertEqual(cells[25, 52, 40], "lane")
@@ -3664,7 +3695,7 @@ section deck_5 {
         self.road([[20, 52, 40], [35, 52, 40]], 13, "std_street", extra="tunnel_type = std_bored")
         design = self.accept_bridge(self.bridge_offer())
         self.stale(["lane_tunnel_0"])
-        path = self.site / "lane.ae"
+        path = self.site / "roads" / "lane.ae"
         path.write_text(design.replace("tunnel lane_tunnel_0 {", "tunnel lane_tunnel_0 {\n  guard = bore"))
         review = solve_stale(self.ae, self.site, self.inputs, ("lane", "lane_tunnel_0"))
         changes = review["lane_tunnel_0"]["edit"]["documentChanges"]
@@ -3694,7 +3725,7 @@ section deck_5 {
         reason = self.solve(stop=True)
         self.assertIn("needs the formation of upper", reason)
         self.assertIn("Add the tunnel by hand with crosses", reason)
-        (self.site / "tube.ae").write_text(
+        (self.site / "roads" / "tube.ae").write_text(
             "tunnel tube { carries = lane type = std_bored from_at = [20,46,40] to_at = [50,52,40] "
             "max_grade = 1/5 crosses = [upper] }\n")
         self.assertIn("Covered by an existing tunnel", self.solve())
@@ -3711,12 +3742,12 @@ section deck_5 {
         capture["chunks"] = [terrain.chunk(*chunk["chunk"], surface) for chunk in capture["chunks"]]
         self.save(capture)
         self.road([[12, 65, 40], [84, 65, 40]], extra="tunnel_type = std_bored")
-        (self.site / "portals.ae").write_text(
+        (self.site / "roads" / "portals.ae").write_text(
             "earthwork portals { areas = [{ box = { min = [6,48,14] max = [89,96,66] } }] "
             "cut_slope = 1 fill_slope = 1 replant = none fits = [lane] }\n")
         design = self.accept_bridge(self.bridge_offer())
         self.assertIn("tunnel lane_tunnel_18", design)
-        (self.site / "portals.ae").write_text(
+        (self.site / "roads" / "portals.ae").write_text(
             "earthwork portals { areas = [{ box = { min = [6,48,14] max = [89,96,66] } }] "
             "cut_slope = 1 fill_slope = 1 replant = none fits = [lane, lane_tunnel_18] }\n")
         self.stale(["lane_tunnel_18", "portals"])
@@ -3731,10 +3762,10 @@ section deck_5 {
             for y in (63, 64, 73, 74):
                 cell = cells[x, y, 40]
                 self.assertEqual(cell["kind"], "write", (x, y))
-                self.assertEqual(cell["owner"]["element"], "lane_tunnel_18", (x, y))
+                self.assertEqual(local(cell["owner"]["element"]), "lane_tunnel_18", (x, y))
         for x in (32, 64):
             for y in (75, 76):
-                self.assertEqual(cells[x, y, 40]["owner"]["element"], "lane_tunnel_18", (x, y))
+                self.assertEqual(local(cells[x, y, 40]["owner"]["element"]), "lane_tunnel_18", (x, y))
         self.build(plan)
         capture = self.capture()
         for x in range(12, 85):
@@ -3754,7 +3785,7 @@ section deck_5 {
 
         capture["chunks"] = [terrain.chunk(*chunk["chunk"], surface) for chunk in capture["chunks"]]
         self.save(capture)
-        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
         self.road([[10, 65, 40], [88, 65, 40]], extra="bridge_type = std_bents tunnel_type = std_bored")
         design = self.accept_bridge(self.bridge_offer())
         self.assertIn("bridge lane_bridge_9", design)
@@ -3775,9 +3806,7 @@ section deck_5 {
         self.stale([])
         original = self.site
         self.install_changed_bridge_kit(lambda kit: kit + b"\n")
-        for name in ("lane", "second", "third"):
-            shutil.copyfile(original / (name + ".ae"), self.site / (name + ".ae"))
-        shutil.copytree(original / "data", self.site / "data")
+        self.copy_saved_roads(original, ("lane", "second", "third"))
         self.stale(["second", "third"])
         self.stale([])
 
@@ -3797,14 +3826,14 @@ section deck_5 {
         self.assertIn('kit = "kits/bore.aekit"', design.split("tunnel lane_tunnel_0")[1])
         detail = self.payloads("lane")[0]
         self.assertEqual(detail[:9], b"AERD\x05\x00\x00\x00\x10")
-        self.assertEqual(detail[-36:-4].hex(), sha(self.site / "data/kits/bore.aekit"))
+        self.assertEqual(detail[-36:-4].hex(), sha(self.site / "roads" / "data/kits/bore.aekit"))
         self.stale(["lane_tunnel_0"])
-        bridge = self.site / "data/kits/bents.aekit"
+        bridge = self.site / "roads" / "data/kits/bents.aekit"
         bridge.write_text(bridge.read_text() + "\n")
         self.stale(["lane_tunnel_0"])
         self.road([[20, 65, 20], [35, 65, 20]], name="other", extra="bridge_type = std_bents " + kits)
         self.solve("other")
-        tunnel = self.site / "data/kits/bore.aekit"
+        tunnel = self.site / "roads" / "data/kits/bore.aekit"
         tunnel.write_text(tunnel.read_text() + "\n")
         self.stale(["lane", "lane_tunnel_0"])
 
@@ -3813,7 +3842,7 @@ section deck_5 {
         self.road(line, extra="tunnel_type = std_bored")
         offer = self.bridge_offer()
         self.assertIn("Proposes tunnel lane_tunnel_0", offer["report"]["summary"])
-        guard = self.site / "roof.ae"
+        guard = self.site / "roads" / "roof.ae"
         guard.write_text("protection roof { box = { min = [25,53,43] max = [25,54,43] } allows = [lane] }\n")
         with self.assertRaises(ReviewRefused):
             checked_review(self.ae, self.site, self.inputs, [offer])
@@ -3832,7 +3861,7 @@ section deck_5 {
 
     def test_thin_tunnel_uses_the_selected_method_and_least_cover(self):
         self.road([[20, 55, 40], [35, 55, 40]], extra="tunnel_type = mine")
-        kind = self.site / "mine.ae"
+        kind = self.site / "roads" / "mine.ae"
         for method in ("bored", "covered", "either"):
             with self.subTest(method=method):
                 kind.write_text(f"tunnel_type mine {{ method = {method} min_cover = 3 clear_height = 6 "
@@ -3860,10 +3889,10 @@ section deck_5 {
 
     def test_an_existing_tunnel_uses_the_named_type_and_its_width_override(self):
         self.road([[20, 52, 40], [35, 52, 40]], 13, extra="structures = none tunnel_type = mine")
-        kind = self.site / "mine.ae"
+        kind = self.site / "roads" / "mine.ae"
         kind.write_text("tunnel_type mine { clear_width = 11 clear_height = 3 lining = [{ part = lining }] }\n")
         self.bore_kit()
-        tube = self.site / "tube.ae"
+        tube = self.site / "roads" / "tube.ae"
         text = 'tunnel tube { carries = lane type = mine kit = "kits/bore.aekit" }\n'
         tube.write_text(text)
         self.assertIn("clear_width 11 but the road is 13 blocks wide", self.solve(stop=True))
@@ -3876,7 +3905,7 @@ section deck_5 {
 
     def test_tunnel_room_includes_the_full_street_and_its_raised_walks(self):
         self.road([[20, 52, 40], [35, 52, 40]], 13, "std_street", extra="tunnel_type = mine")
-        kind = self.site / "mine.ae"
+        kind = self.site / "roads" / "mine.ae"
         kind.write_text("tunnel_type mine { clear_width = 11 clear_height = 4 lining = [{ part = lining }] }\n")
         self.assertIn("clear_width 11 but the road is 13 blocks wide", self.solve(stop=True))
         kind.write_text(kind.read_text().replace("11", "13"))
@@ -3884,14 +3913,14 @@ section deck_5 {
         kind.write_text(kind.read_text().replace("height = 4", "height = 7"))
         self.assertIn("Proposes tunnel", self.bridge_offer()["report"]["summary"])
         self.bore_kit()
-        (self.site / "tube.ae").write_text('tunnel tube { carries = lane type = mine kit = "kits/bore.aekit" }\n')
+        (self.site / "roads" / "tube.ae").write_text('tunnel tube { carries = lane type = mine kit = "kits/bore.aekit" }\n')
         self.assertIn("Covered by an existing tunnel", self.solve())
 
     def test_tunnel_cover_is_guarded_across_files_and_splits_the_request(self):
         self.road([[20, 52, 40], [40, 52, 40]], extra="tunnel_type = std_bored")
         offer = run(self.ae, self.site, "solve", "lane", "--component", "roadways",
                     "--solver", "road", *self.inputs)[-1]["result"]
-        tube = self.site / "tube.ae"
+        tube = self.site / "roads" / "tube.ae"
         self.bore_kit()
         tube.write_text('tunnel tube { carries = lane from_at = [25,52,40] to_at = [35,52,40] '
                         'kit = "kits/bore.aekit" }\n')
@@ -3911,13 +3940,13 @@ section deck_5 {
         self.assertNotIn("Proposes tunnel", summary)
         tube.unlink()
         for file in ("tube.formation", "tube.solved"):
-            (self.site / "data/solved" / file).unlink()
+            (self.site / "roads" / "data/solved" / file).unlink()
         self.assertIn("Proposes tunnel", self.stale(["lane"], ("lane_tunnel_0",))["lane"])
 
     def test_tunnel_crossing_advice_in_both_directions(self):
         self.road([[20, 52, 40], [58, 52, 40]], name="lower")
         self.road([[40, 65, 20], [40, 65, 60]], name="upper")
-        tube = self.site / "tube.ae"
+        tube = self.site / "roads" / "tube.ae"
         self.bore_kit()
         text = 'tunnel tube { carries = lower from = 5 to = 30 kit = "kits/bore.aekit" }\n'
         tube.write_text(text)
@@ -3932,16 +3961,16 @@ section deck_5 {
         self.road([[20, 52, 40], [58, 52, 40]], name="lower")
         self.road([[40, 53, 20], [40, 53, 60]], name="upper")
         self.bore_kit()
-        (self.site / "tube.ae").write_text('tunnel tube { carries = lower kit = "kits/bore.aekit" }\n')
+        (self.site / "roads" / "tube.ae").write_text('tunnel tube { carries = lower kit = "kits/bore.aekit" }\n')
         for name in ("upper", "lower"):
             self.assertNotIn("Add upper", self.solve(name))
 
     def test_tunnel_review_requires_infrastructure_in_uses(self):
-        site = self.site / "site.ae"
+        site = self.site / "world.ae"
         full = site.read_text()
         reduced = full.replace('"urban_infrastructure", ', '')
         self.road([[20, 52, 40], [35, 52, 40]], extra="tunnel_type = std_bored")
-        path = self.site / "lane.ae"
+        path = self.site / "roads" / "lane.ae"
         before = path.read_bytes()
         site.write_text(reduced)
         event = run(self.ae, self.site, "solve", "lane", "--component", "roadways",
@@ -3949,7 +3978,7 @@ section deck_5 {
         self.assertIn("AE8026", [finding["code"] for finding in event["findings"]])
         self.assertIn("uses does not list urban_infrastructure", event["result"]["report"]["summary"])
         self.assertEqual(path.read_bytes(), before)
-        self.assertFalse((self.site / "data/solved/lane.detail").exists())
+        self.assertFalse((self.site / "roads" / "data/solved/lane.detail").exists())
         site.write_text(full)
         offer = self.bridge_offer()
         self.assertIn("Proposes tunnel lane_tunnel_0", offer["report"]["summary"])
@@ -3957,7 +3986,7 @@ section deck_5 {
         with self.assertRaises(ReviewRefused):
             self.accept_bridge(offer)
         self.assertEqual(path.read_bytes(), before)
-        self.assertFalse((self.site / "data/solved/lane.detail").exists())
+        self.assertFalse((self.site / "roads" / "data/solved/lane.detail").exists())
         site.write_text(full)
         self.accept_bridge(self.bridge_offer())
         self.stale(["lane_tunnel_0"])
@@ -3969,7 +3998,7 @@ section deck_5 {
         line = [[20, 52, 40], [35, 52, 40]]
         self.road(line, extra='tunnel_type = std_bored tunnel_kit = "kits/bore.aekit"')
         offer = self.bridge_offer()
-        kit = self.site / "data/kits/bore.aekit"
+        kit = self.site / "roads" / "data/kits/bore.aekit"
         copy = kit.with_name("copy.aekit")
         shutil.copyfile(kit, copy)
         self.road(line, extra='tunnel_type = std_bored tunnel_kit = "kits/copy.aekit"')
@@ -3981,7 +4010,7 @@ section deck_5 {
             self.accept_bridge(offer)
         self.accept_bridge(self.bridge_offer())
         self.stale(["lane_tunnel_0"])
-        path = self.site / "lane.ae"
+        path = self.site / "roads" / "lane.ae"
         path.write_text(path.read_text().replace("tunnel_type = std_bored", "tunnel_type = std_covered"))
         summaries = self.stale(["lane", "lane_tunnel_0"])
         self.assertIn("Covered by an existing tunnel", summaries["lane"])
@@ -3999,7 +4028,7 @@ section deck_5 {
 
     def trench_bridge(self, bridge_range=""):
         self.bents_kit()
-        (self.site / "span.ae").write_text(
+        (self.site / "roads" / "span.ae").write_text(
             f'bridge span {{ carries = lane {bridge_range} type = std_bents kit = "kits/bents.aekit" }}\n')
 
     def test_a_bridge_alone_leaves_both_trench_ends_blocked(self):
@@ -4032,7 +4061,7 @@ section deck_5 {
         self.trench_bridge("from = 16 to = 47")
         self.bore_kit()
         for name, start, end in (("west", 0, 15), ("east", 48, 60)):
-            (self.site / (name + ".ae")).write_text(
+            (self.site / "roads" / (name + ".ae")).write_text(
                 f'tunnel {name} {{ carries = lane from = {start} to = {end} kit = "kits/bore.aekit" }}\n')
         names = ["lane", "east", "span", "west"]
         self.stale(names)
@@ -4058,9 +4087,9 @@ section deck_5 {
             put(capture, (32, y, 45), "stone")
         self.save(capture)
         self.road([[16, 80, 40], [64, 80, 40]], 13, "std_freeway")
-        (self.site / "settings.ae").write_text("settings roadways { max_cut = 16 }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings roadways { max_cut = 16 }\n")
         if fitted:
-            (self.site / "grade.ae").write_text(
+            (self.site / "roads" / "grade.ae").write_text(
                 "earthwork grade { areas = [{ box = { min = [5,48,5] max = [90,110,85] } }] "
                 "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
 
@@ -4072,7 +4101,7 @@ section deck_5 {
             "At (32, 81, 45) the bank reaches Y 96, 16 blocks above the deck. "
             "The center at (32, 80, 40) is 20 blocks above the original survey at Y 60, exceeding max_fill 6. "
             "This station hangs, so the fitted earthwork has no pin here. "
-            "Move the line clear of the bank or regrade the site to bring the center within "
+            "Move the line clear of the bank or regrade the assembly to bring the center within "
             "the standing limits and solve again.")
 
     def check_fitted_bank_at_fill_limit(self, stepped):
@@ -4128,7 +4157,7 @@ section deck_5 {
         self.save(capture)
         self.road([[20, 65, 40], [80, 65, 40]])
         self.trench_bridge("from = 16 to = 47")
-        (self.site / "grade.ae").write_text(
+        (self.site / "roads" / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [31,84,56] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
         names = ["lane", "grade", "span"]
@@ -4139,7 +4168,7 @@ section deck_5 {
         self.settled(names)
 
     def bents_kit(self):
-        kit = self.site / "data/kits/bents.aekit"
+        kit = self.site / "roads" / "data/kits/bents.aekit"
         kit.parent.mkdir(parents=True, exist_ok=True)
         kit.write_text("""kit bents {
   version = 1
@@ -4154,7 +4183,7 @@ section deck_5 {
     def cross_river(self, width, kind, rail_y):
         self.save(terrain.capture("river"))
         self.bents_kit()
-        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
         self.road([[12, 65, 40], [89, 65, 40]], width, kind, name="road")
         summary = self.solve("road")
         self.assertIn("over water at stations 24 to 55", summary)
@@ -4174,7 +4203,7 @@ section deck_5 {
         self.assertEqual({at for at, (_, _, target) in cells.items()
                           if target[0] == "minecraft:stone_brick_wall"}, expected)
         self.assertTrue(expected <= claims.keys())
-        bridge = self.site / "arch.ae"
+        bridge = self.site / "roads" / "arch.ae"
         bridge.write_text('bridge arch { carries = road type = std_bents in_water = yes kit = "kits/bents.aekit" }\n')
         self.stale(["road", "arch"])
         path = self.plan()
@@ -4183,7 +4212,7 @@ section deck_5 {
         self.assertIn("over water at stations 24 to 55", summary)
         self.settled(["road", "arch"])
         bridge.unlink()
-        for file in (self.site / "data/solved").glob("arch.*"):
+        for file in (self.site / "roads" / "data/solved").glob("arch.*"):
             file.unlink()
         self.stale(["road"])
         self.check_unclaimed("stations 24 to 55", 32 * width, "road")
@@ -4191,7 +4220,7 @@ section deck_5 {
     def check_unclaimed(self, label, count, name="lane"):
         event = run(self.ae, self.site, "plan", *self.inputs)[-1]
         finding, = [f for f in event["findings"] if f["code"] == "AE4173"]
-        self.assertEqual((finding["code"], finding["name"], finding["message"]),
+        self.assertEqual((finding["code"], local(finding["name"]), finding["message"]),
                          ("AE4173", name, f"No element carries this span of {name}: " + label))
         self.assertEqual(len(finding["cells"]) + finding.get("cells_omitted", 0), count)
         self.assertTrue(json.loads((self.site / event["path"] / "manifest.json").read_bytes())["blocking"])
@@ -4203,7 +4232,7 @@ section deck_5 {
         self.assertIn("Needs a bridge", self.solve())
         self.road([[20, 72, 40], [65, 72, 40]], 1, "std_path")
         self.assertIn("no room for both railings and travel", self.solve(stop=True))
-        (self.site / "single.ae").write_text(
+        (self.site / "roads" / "single.ae").write_text(
             "road_type single { strips = [{ name = run use = drive paint = asphalt }] }\n")
         self.road([[20, 72, 40], [65, 72, 40]], 1, "single")
         self.assertIn("no room for both railings and travel", self.solve(stop=True))
@@ -4236,7 +4265,7 @@ section deck_5 {
                 self.assertEqual(rails, expected if option == "yes" else set())
 
     def tunnel_type(self, option):
-        (self.site / "type.ae").write_text(f"""road_type bore {{
+        (self.site / "roads" / "type.ae").write_text(f"""road_type bore {{
   tunnel_railings = {option}
   strips = [
     {{ name = one use = edge width = 1 paint = edge }},
@@ -4252,7 +4281,7 @@ section deck_5 {
             with self.subTest(material=material):
                 self.setUp()
                 self.tunnel_type("yes")
-                kit = self.site / "data/kits/rails.aekit"
+                kit = self.site / "roads" / "data/kits/rails.aekit"
                 kit.parent.mkdir(parents=True)
                 kit.write_text(plain.replace("kit plain", "kit rails")
                                .replace("minecraft:stone_brick_wall", "minecraft:" + material))
@@ -4271,14 +4300,14 @@ section deck_5 {
         self.road([[20, 52, 40], [35, 52, 40]], 7, "std_lane")
         self.assertIn("through high ground at stations 0 to 15", self.solve())
         self.bore_kit()
-        (self.site / "tube.ae").write_text('tunnel tube { carries = lane kit = "kits/bore.aekit" }\n')
+        (self.site / "roads" / "tube.ae").write_text('tunnel tube { carries = lane kit = "kits/bore.aekit" }\n')
         self.stale(["lane", "tube"])
         self.build(self.plan())
         self.assertIn("through high ground at stations 0 to 15", self.stale(["lane", "tube"])["lane"])
         self.settled(["lane", "tube"])
 
     def bore_kit(self):
-        kit = self.site / "data/kits/bore.aekit"
+        kit = self.site / "roads" / "data/kits/bore.aekit"
         kit.parent.mkdir(parents=True, exist_ok=True)
         kit.write_text("""kit bore {
   version = 1
@@ -4302,7 +4331,7 @@ section deck_5 {
         self.assertIsNone(result["edit"])
         self.assertFalse(result["files"])
         stop, = result["report"]["stops"]
-        self.assertEqual(stop["subject"], {"element": "lane", "member": member})
+        self.assertEqual(stop["subject"], {"element": "roads.lane", "member": member})
         self.assertEqual(stop["box"], {"min": list(at), "max": list(at)})
         return stop["reason"]
 
@@ -4323,7 +4352,7 @@ section deck_5 {
         self.assertIn("The indexed builder tube carries lane.", reason)
         self.assertNotIn("keep box", reason)
 
-        guard = self.site / "protection.ae"
+        guard = self.site / "roads" / "protection.ae"
         guard.write_text(f"protection obstruction {{ box = {{ min = {list(at)} max = {list(at)} }} "
                          "allows = [tube] }\n")
         self.assertEqual(self.blocked_contact(at, "detail"), "Site protection prevents the change here.")
@@ -4337,8 +4366,8 @@ section deck_5 {
     def test_built_bridge_blocks_a_lower_edge_but_allows_a_clear_move(self):
         self.save(terrain.capture("river"))
         self.bents_kit()
-        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
-        (self.site / "arch.ae").write_text(
+        (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        (self.site / "roads" / "arch.ae").write_text(
             'bridge arch { carries = lane type = std_bents in_water = yes kit = "kits/bents.aekit" }\n')
         self.road([[12, 65, 40], [89, 65, 40]])
         self.stale(["lane", "arch"])
@@ -4402,12 +4431,12 @@ section deck_5 {
                 self.solve("west")
                 if built:
                     self.bents_kit()
-                    (self.site / "arch.ae").write_text(
+                    (self.site / "roads" / "arch.ae").write_text(
                         'bridge arch { carries = west type = std_bents kit = "kits/bents.aekit" }\n')
                     self.stale(["west", "arch"])
                     self.build(self.plan())
                     self.stale(["west", "arch"])
-                    (self.site / "arch.ae").write_text(
+                    (self.site / "roads" / "arch.ae").write_text(
                         'bridge arch { carries = east type = std_bents kit = "kits/bents.aekit" }\n')
                 self.road(line, name="west", extra="remove = yes")
                 self.road(line, name="east")
@@ -4439,8 +4468,8 @@ section deck_5 {
         original = self.capture()["chunks"]
         self.bents_kit()
         line = [[12, 72, 40], [48, 72, 40]]
-        bridge = self.site / "arch.ae"
-        grade = self.site / "grade.ae"
+        bridge = self.site / "roads" / "arch.ae"
+        grade = self.site / "roads" / "grade.ae"
         fit = ("earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,56] } }] "
                "cut_slope = 1 fill_slope = 1 replant = none fits = [%s] }\n")
         carries = 'bridge arch { carries = %s type = std_bents kit = "kits/bents.aekit" }\n'
@@ -4451,7 +4480,7 @@ section deck_5 {
         self.stale(names)
         path = self.plan()
         writes = [cell for cell in planned_cells(path) if cell["kind"] == "write"]
-        self.assertEqual({cell["owner"]["element"] for cell in writes}, set(names))
+        self.assertEqual({local(cell["owner"]["element"]) for cell in writes}, set(names))
         self.build(path)
         self.stale(names)
         self.settled(names, skipped_fills=["grade"])
@@ -4471,8 +4500,8 @@ section deck_5 {
         """Rebind the carrier before taking out its road. Keep the fit through the exchange."""
         self.bents_kit()
         line = [[12, 72, 40], [48, 72, 40]]
-        bridge = self.site / "arch.ae"
-        grade = self.site / "grade.ae"
+        bridge = self.site / "roads" / "arch.ae"
+        grade = self.site / "roads" / "grade.ae"
         fit = ("earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,56] } }] "
                "cut_slope = 1 fill_slope = 1 replant = none fits = [%s] }\n")
         carries = 'bridge arch { carries = %s type = std_bents kit = "kits/bents.aekit" }\n'
@@ -4484,7 +4513,7 @@ section deck_5 {
         path = self.plan()
         built = planned_cells(path)
         self.assertIn("roadways:body", {c["owner"]["role"] for c in built})
-        self.assertTrue(any(c["owner"]["element"] == "arch" for c in built))
+        self.assertTrue(any(local(c["owner"]["element"]) == "arch" for c in built))
         self.build(path)
         self.stale(names)
         # Earthworks skips its guarded fill where the bridge already stands.
@@ -4493,7 +4522,7 @@ section deck_5 {
         _, claims = handover(self.payloads("west")[0])
 
         # A new name needs an actual write before its confirmations can release the old owner.
-        kit = self.site / "data/kits/other.aekit"
+        kit = self.site / "roads" / "data/kits/other.aekit"
         plain = ROOT / "library/data/kits/plain.aekit"
         kit.write_text(plain.read_text().replace("minecraft:gray_concrete", "minecraft:bricks")
                        .replace("minecraft:stone_brick_wall", "minecraft:bricks"))
@@ -4512,7 +4541,7 @@ section deck_5 {
         changes = [c for c in planned_cells(path) if c["kind"] != "confirm"]
         self.assertCountEqual([tuple(c["at"]) for c in changes], asphalt | rails)
         for change in changes:
-            self.assertEqual(change["owner"]["element"], "east")
+            self.assertEqual(local(change["owner"]["element"]), "east")
             self.assertEqual(change["to"], {"block": "minecraft:bricks", "properties": {}})
         for at in asphalt | rails:
             put(original, at, "bricks")
@@ -4549,7 +4578,7 @@ section deck_5 {
             for order in permutations(("lane", "path")):
                 with self.subTest(kind=kind, order=order):
                     self.setUp()
-                    (self.site / "type.ae").write_text("""road_type foot {
+                    (self.site / "roads" / "type.ae").write_text("""road_type foot {
   strips = [
     { name = left use = edge width = 1 paint = edge },
     { name = strip use = walk paint = sidewalk },
@@ -4588,7 +4617,7 @@ section deck_5 {
                         self.assertEqual(self.rails_on(("lane",)), {(37, 66, 20), (43, 66, 20)})
 
     def crossing_border(self, paint):
-        (self.site / "type.ae").write_text(f"""road_type border {{
+        (self.site / "roads" / "type.ae").write_text(f"""road_type border {{
   strips = [
     {{ name = left use = edge width = 1 paint = {paint} }},
     {{ name = street use = drive paint = asphalt }},
@@ -4624,13 +4653,13 @@ section deck_5 {
             for order in permutations(("lane", "path")):
                 with self.subTest(case=case, order=order):
                     self.setUp()
-                    (self.site / "settings.ae").write_text("settings roadways { max_fill = 1 }\n")
+                    (self.site / "roads" / "settings.ae").write_text("settings roadways { max_fill = 1 }\n")
                     paint = "railing" if case == "wall" else "edge"
                     rise = int(case == "raised")
                     mark = "line" if case == "line" else "railing"
                     lines = (f"lines = [{{ on_strip = left at = 0 paint = {mark} on = 1 off = 3 }}]"
                              if case in ("stripe", "line", "single") else "")
-                    (self.site / "type.ae").write_text(f"""road_type border {{
+                    (self.site / "roads" / "type.ae").write_text(f"""road_type border {{
   strips = [
     {{ name = left use = edge width = 1 paint = {paint} up = {rise} }},
     {{ name = street use = drive paint = asphalt }},
@@ -4700,7 +4729,7 @@ section deck_5 {
                             self.save(capture)
                         else:
                             line[1:1] = [[36, y, 40], [40, y + 1, 40], [44, y, 40]]
-                        (self.site / "type.ae").write_text(f"""road_type border {{
+                        (self.site / "roads" / "type.ae").write_text(f"""road_type border {{
   strips = [
     {{ name = left use = edge width = 1 paint = {paint} }},
     {{ name = street use = drive paint = asphalt }},
@@ -4740,7 +4769,7 @@ section deck_5 {
                     self.setUp()
                     self.road([[12, y, 40], [64, y, 40]], 5, "std_path", name="z_path")
                     self.road([[40, 72, 12], [40, 72, 64]], 7, "border", name="a_path")
-                    (self.site / "type.ae").write_text("""road_type border {
+                    (self.site / "roads" / "type.ae").write_text("""road_type border {
   min_radius = 4
   strips = [
     { name = left use = edge width = 1 paint = edge },
@@ -4769,7 +4798,7 @@ section deck_5 {
                     y = 66 if case in ("standing", "fixed") else 72
                     self.road([[12, y, 40], [64, y, 40]], 3, "std_path", name="path")
                     if case in ("standing", "fixed"):
-                        (self.site / "settings.ae").write_text("settings roadways { max_fill = 1 }\n")
+                        (self.site / "roads" / "settings.ae").write_text("settings roadways { max_fill = 1 }\n")
                         kind = "road_type crossing { rank = 1 strips = [{ name = run use = walk paint = step }] }"
                         if case == "fixed":
                             kind = kind.replace("use = walk", "use = walk up = 0")
@@ -4784,7 +4813,7 @@ section deck_5 {
   ]
 }}"""
                         self.road([[40, 72, 12], [40, 72, 64]], 7, "crossing", name="winner")
-                    (self.site / "type.ae").write_text(kind + "\n")
+                    (self.site / "roads" / "type.ae").write_text(kind + "\n")
                     self.solve(first)
                     if first == "winner" and case in ("standing", "fixed"):
                         cells, _ = handover(self.payloads("winner")[0])
@@ -4798,7 +4827,7 @@ section deck_5 {
         for middle in ("walk", "edge"):
             with self.subTest(middle=middle):
                 self.setUp()
-                (self.site / "type.ae").write_text(f"""road_type triple {{
+                (self.site / "roads" / "type.ae").write_text(f"""road_type triple {{
   strips = [
     {{ name = left width = 1 use = walk paint = surface }},
     {{ name = middle width = 1 use = {middle} paint = surface }},
@@ -4834,7 +4863,7 @@ section deck_5 {
         for rise, order in ((0, ("slab", "path")), (1, ("slab", "path")), (1, ("path", "slab"))):
             with self.subTest(rise=rise, order=order):
                 self.setUp()
-                (self.site / "slab_type.ae").write_text(
+                (self.site / "roads" / "slab_type.ae").write_text(
                     "road_type slab_walk { rank = 1 strips = [{ name = run use = walk paint = step }] }\n")
                 self.road([[12, 72 + rise, 40], [64, 72 + rise, 40]], 3, "std_path", name="path")
                 self.road([[40, 72, 12], [40, 72, 64]], 3, "slab_walk", name="slab")
@@ -4852,7 +4881,7 @@ section deck_5 {
         for paint, raise_by in (("railing", 0), ("edge", 1)):
             with self.subTest(paint=paint, raise_by=raise_by):
                 self.setUp()
-                (self.site / "type.ae").write_text(f"""road_type border {{
+                (self.site / "roads" / "type.ae").write_text(f"""road_type border {{
   strips = [
     {{ name = left use = edge width = 1 paint = {paint} up = {raise_by} }},
     {{ name = street use = drive paint = asphalt }},
@@ -4868,7 +4897,7 @@ section deck_5 {
     def test_late_crossing_writer_checks_the_accepted_walk(self):
         self.road([[12, 72, 40], [64, 72, 40]], 3, "std_path", name="path")
         self.road([[40, 72, 12], [40, 72, 64]], name="lane", extra='kit = "kits/closed.aekit"')
-        kit = self.site / "data/kits/closed.aekit"
+        kit = self.site / "roads" / "data/kits/closed.aekit"
         plain = (Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_text()
         kit.parent.mkdir(parents=True, exist_ok=True)
         kit.write_text(plain.replace("kit plain", "kit closed").replace(
@@ -4879,7 +4908,7 @@ section deck_5 {
     def parade_type(self):
         text = (Path(__file__).resolve().parents[1] / "docs/types.md").read_text()
         start = text.index("road_type parade {")
-        (self.site / "parade.ae").write_text(text[start:text.index("\n}", start) + 2] + "\n")
+        (self.site / "roads" / "parade.ae").write_text(text[start:text.index("\n}", start) + 2] + "\n")
 
     def test_hanging_parade_uses_actual_diagonal_ends(self):
         for ends in permutations(([12, 72, 12], [48, 72, 48])):
@@ -4902,7 +4931,7 @@ section deck_5 {
             self.assertNotIn((x, 73, 44), cells)
 
     def test_off_center_hanging_walk_reaches_both_ends(self):
-        (self.site / "type.ae").write_text("""road_type path {
+        (self.site / "roads" / "type.ae").write_text("""road_type path {
   strips = [
     { name = left use = edge width = 3 paint = edge },
     { name = run use = walk width = 1 paint = surface },
@@ -4927,7 +4956,7 @@ section deck_5 {
                 self.bents_kit()
                 # The second bridge needs the shared end for its own abutment. Leave that end
                 # open from the start and keep the first bridge's bents at fixed stations.
-                (self.site / "open.ae").write_text(
+                (self.site / "roads" / "open.ae").write_text(
                     'bridge_type open_bents {\n'
                     '  abutments = start\n'
                     '  guides = [{ name = edge side = both }]\n'
@@ -4936,22 +4965,22 @@ section deck_5 {
                     '  slots = [{ name = parapet follows = edge up = 1 }]\n'
                     '}\n')
                 self.road([[12, 72, 40], [48, 72, 40]], name="west")
-                (self.site / "firstspan.ae").write_text(
+                (self.site / "roads" / "firstspan.ae").write_text(
                     'bridge firstspan { carries = west type = open_bents kit = "kits/bents.aekit" }\n')
                 self.stale(["west", "firstspan"])
                 if built:
                     self.build(self.plan())
                     self.stale(["west", "firstspan"])
-                (self.site / "firstspan.ae").write_text(
+                (self.site / "roads" / "firstspan.ae").write_text(
                     'bridge firstspan { carries = west type = open_bents to = 35 kit = "kits/bents.aekit" }\n')
                 extra = ""
                 if order[0] == "east":
-                    kit = self.site / "data/kits/other.aekit"
+                    kit = self.site / "roads" / "data/kits/other.aekit"
                     source = Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit"
                     kit.write_text(source.read_text().replace("minecraft:stone_brick_wall", "minecraft:bricks"))
                     extra = 'kit = "kits/other.aekit"'
                 self.road([[48, 72, 40], [74, 72, 40]], name="east", extra=extra)
-                (self.site / "secondspan.ae").write_text(
+                (self.site / "roads" / "secondspan.ae").write_text(
                     'bridge secondspan { carries = east type = std_bents kit = "kits/bents.aekit" }\n')
                 for name in order:
                     self.solve(name)
@@ -4970,7 +4999,7 @@ section deck_5 {
                     self.repaint_adopted_rails()
 
     def repaint_adopted_rails(self):
-        kit = self.site / "data/kits/repaint.aekit"
+        kit = self.site / "roads" / "data/kits/repaint.aekit"
         source = Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit"
         kit.write_text(source.read_text().replace("minecraft:stone_brick_wall", "minecraft:bricks"))
         self.road([[48, 72, 40], [74, 72, 40]], name="east", extra='kit = "kits/repaint.aekit"')
@@ -5158,10 +5187,10 @@ section deck_5 {
                             cx, cz, lambda x, z: (64, None) if z < 34 else terrain.profile("river", x, z))
                 self.save(capture)
                 self.bents_kit()
-                (self.site / "settings.ae").write_text(
+                (self.site / "roads" / "settings.ae").write_text(
                     "settings urban_infrastructure { clear_over_water = 0 }\n")
                 self.road([[12, 65, 40], [89, 65, 40]], 13, "std_street", name="street")
-                (self.site / "arch.ae").write_text(
+                (self.site / "roads" / "arch.ae").write_text(
                     'bridge arch { carries = street type = std_bents in_water = yes kit = "kits/bents.aekit" }\n')
                 self.stale(["street", "arch"])
                 self.build(self.plan())
@@ -5179,7 +5208,7 @@ section deck_5 {
                     self.solve(name)
                     if name == "path" and order[0] == "path":
                         plan = run(self.ae, self.site, "plan", *self.inputs, expect=1)[-1]
-                        self.assertTrue(any(f["code"] == "AE3005" and f["name"] == "street"
+                        self.assertTrue(any(f["code"] == "AE3005" and local(f["name"]) == "street"
                                             for f in plan["findings"]), plan)
                 street, _ = handover(self.payloads("street")[0])
                 path, claims = handover(self.payloads("path")[0])
@@ -5213,7 +5242,7 @@ section deck_5 {
 
     def check_sidewalk_seam(self, rank, center, paint, height, order, fixed=True):
         self.setUp()
-        (self.site / "type.ae").write_text(f"""road_type side {{
+        (self.site / "roads" / "type.ae").write_text(f"""road_type side {{
   rank = {rank}
   strips = [
     {{ name = bank use = edge width = 1 paint = edge }},
@@ -5326,9 +5355,9 @@ section deck_5 {
                               if target[0] == "minecraft:stone_brick_wall"}, expected)
         event = run(self.ae, self.site, "plan", *self.inputs)[-1]
         spans = [f for f in event["findings"] if f["code"] == "AE4173"]
-        self.assertEqual({f["name"] for f in spans}, {"lane", "east"})
+        self.assertEqual({local(f["name"]) for f in spans}, {"lane", "east"})
         for finding in spans:
-            owned = bases[finding["name"]]
+            owned = bases[local(finding["name"])]
             self.assertEqual(len(finding["cells"]) + finding.get("cells_omitted", 0), len(owned))
             self.assertTrue({tuple(at) for at in finding["cells"]} <= owned)
         self.assertEqual(len(bases["lane"]) + len(bases["east"]), 53 * (7 + 13) - 7 * 13)
@@ -5338,7 +5367,7 @@ section deck_5 {
         offer = self.bridge_offer()
         self.assertIn("Proposes bridge lane_bridge_0 at stations 0 to 52", offer["report"]["summary"])
         self.assertTrue(checked_review(self.ae, self.site, self.inputs, [offer]))
-        arch = self.site / "arch.ae"
+        arch = self.site / "roads" / "arch.ae"
         arch.write_text("bridge arch { carries = east type = std_piers }\n")
         with self.assertRaises(ReviewRefused):
             checked_review(self.ae, self.site, self.inputs, [offer])
@@ -5366,11 +5395,11 @@ section deck_5 {
         self.save(capture)
 
     def test_standing_rail_limit_on_both_edges_keeps_the_ground_pins(self):
-        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 4 }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 4 }\n")
         low = {16, 20, 25, 31}
         self.standing_rail_terrain(lambda x, z: x in low)
         self.tunnel_type("no")
-        path = self.site / "type.ae"
+        path = self.site / "roads" / "type.ae"
         path.write_text(path.read_text().replace("tunnel_railings = no", "standing_rail_limit = 4"))
         self.road([[12, 65, 40], [48, 65, 40]], kind="bore")
         self.solve()
@@ -5401,7 +5430,7 @@ section deck_5 {
         self.assertEqual(self.rails_on(("lane",)),
                          {(x, 66, z) for x in range(12, 61) if x < 24 or x > 52 for z in (37, 43)})
         before = pins(solved_payload(self.site, "lane", "formation"))
-        bridge = self.site / "arch.ae"
+        bridge = self.site / "roads" / "arch.ae"
         design = "bridge arch { carries = lane from = 0 to = 48 type = std_piers }\n"
         bridge.write_text(design)
         self.stale(["lane", "arch"])
@@ -5436,7 +5465,7 @@ section deck_5 {
             self.road(line if index < 2 else line[::-1], kind="std_ramp", name=name)
             bridge = f"arch_{index}"
             order.extend((name, bridge))
-            (self.site / f"{bridge}.ae").write_text(
+            (self.site / "roads" / f"{bridge}.ae").write_text(
                 f"bridge {bridge} {{ carries = {name} from = 0 to = 48 type = std_piers }}\n")
             walls.update((x, 66, z) for x in range(12, 61) for z in (center - 3, center + 3))
         self.stale(order)
@@ -5448,7 +5477,7 @@ section deck_5 {
     def test_only_the_written_bridge_stretch_rails_standing_ground(self):
         self.road([[12, 65, 40], [64, 65, 40]], kind="std_ramp")
         self.road([[12, 65, 60], [64, 65, 60]], name="other")
-        bridge = self.site / "arch.ae"
+        bridge = self.site / "roads" / "arch.ae"
         design = "bridge arch { carries = lane from = 7 to = 39 type = std_piers }\n"
         bridge.write_text(design)
         self.solve()
@@ -5484,7 +5513,7 @@ section deck_5 {
     def test_soil_above_a_standing_rail_needs_a_fitted_cut(self):
         self.standing_rail_in_soil(67)
         self.assertIn("covers the road at (30, 67, 37)", self.solve(stop=True))
-        (self.site / "grade.ae").write_text(
+        (self.site / "roads" / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [20,48,32] max = [40,84,48] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
         summary = self.solve()
@@ -5494,7 +5523,7 @@ section deck_5 {
     def test_standing_rails_follow_both_offsets_around_a_bend(self):
         self.standing_rail_terrain(lambda x, z: x < 24 or z >= 51)
         self.tunnel_type("no")
-        path = self.site / "type.ae"
+        path = self.site / "roads" / "type.ae"
         path.write_text(path.read_text().replace("tunnel_railings = no", "standing_rail_limit = 80"))
         self.road([[12, 65, 24], [52, 65, 24], [52, 65, 64]], kind="bore", radius=[12])
         self.solve()
@@ -5527,9 +5556,9 @@ section deck_5 {
         spans = [f for f in event["findings"] if f["code"] == "AE4173"]
         self.assertEqual({f["message"] for f in spans},
                          {"No element carries this span of lane: station " + n for n in ("4", "6")})
-        (self.site / "fixed.ae").write_text(
+        (self.site / "roads" / "fixed.ae").write_text(
             "bridge_type fixed { supports = [{ part = leg at = 1/4 within = 0 }] }\n")
-        guard = self.site / "pier.ae"
+        guard = self.site / "roads" / "pier.ae"
         guard.write_text("protection pier { box = { min = [16,59,20] max = [16,63,20] } allows = [lane] }\n")
         self.road(line, extra="bridge_type = fixed")
         refused = self.solve()
@@ -5572,22 +5601,22 @@ section deck_5 {
 
     def test_fitted_fill_does_not_move_the_hanging_boundary(self):
         self.road([[12, 72, 20], [25, 72, 20]])
-        (self.site / "settings.ae").write_text("settings roadways { max_fill = 8 }\n")
-        (self.site / "grade.ae").write_text(
+        (self.site / "roads" / "settings.ae").write_text("settings roadways { max_fill = 8 }\n")
+        (self.site / "roads" / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [1,48,1] max = [80,94,80] } }] "
             "fill_slope = 1 cut_slope = 1 replant = none fits = [lane] }\n")
         first = self.stale(["lane", "grade"])["lane"]
         self.assertIn("Needs an earthwork", first)
         self.build(self.plan())
         self.assertEqual(self.stale(["lane", "grade"])["lane"], first)
-        (self.site / "settings.ae").write_text("settings roadways { max_fill = 7 }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings roadways { max_fill = 7 }\n")
         self.assertIn("over low ground at stations 0 to 13", self.solve())
         self.assertFalse(pins(solved_payload(self.site, "lane", "formation")))
 
     def test_water_at_a_new_station(self):
         registry = terrain.registry()
         registry["blocks"]["minecraft:seagrass"] = registry["blocks"]["minecraft:air"]
-        self.registry = save(self.site / ".ae/registry", registry)
+        self.registry = save(self.site / ".ae-world/registry", registry)
         self.road([[12, 66, 12], [25, 66, 12]])
         for block, props in [("seagrass", {}), ("oak_leaves", {
                 "distance": "7", "persistent": "true", "waterlogged": "true"})]:
@@ -5624,7 +5653,7 @@ section deck_5 {
                 self.save(capture)
                 self.assertIn("blocks the walk within clear_over_road", self.solve(stop=True))
 
-                (self.site / "grade.ae").write_text(
+                (self.site / "roads" / "grade.ae").write_text(
                     "earthwork grade { areas = [{ box = { min = [5,48,5] max = [90,84,81] } }] "
                     "cut_slope = 1 fill_slope = 1 replant = none fits = [lane] }\n")
                 summary = self.solve()
@@ -5641,7 +5670,7 @@ section deck_5 {
         self.solve()
         self.build(self.plan())
         self.road([[12, 64, 20], [19, 64, 20]], 1, "std_path")
-        (self.site / "grade.ae").write_text(
+        (self.site / "roads" / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,5] max = [90,84,81] } }] "
             "cut_slope = 1 fill_slope = 1 replant = none fits = [lane] }\n")
         self.assertIn("Cut 8 blocks, all replaced by the deck. No earthwork needed.", self.solve())
@@ -5701,7 +5730,7 @@ section deck_5 {
         self.road([[12, 66, 20], [19, 66, 20]], 1, "std_path")
         first = self.solve()
         self.stale([])
-        grade = self.site / "grade.ae"
+        grade = self.site / "roads" / "grade.ae"
         grade.write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,5] max = [90,84,81] } }] "
             "cut_slope = 1 fill_slope = 1 replant = none fits = [lane] }\n")
@@ -5725,7 +5754,7 @@ section deck_5 {
         self.assertEqual(read(capture, (36, 66, 40))["block"], "minecraft:air")
         self.save(capture)
         self.road([[16, 65, 40], [44, 65, 40]], width, kind)
-        grade = self.site / "grade.ae"
+        grade = self.site / "roads" / "grade.ae"
         grade.write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [28,84,56] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
@@ -5754,7 +5783,7 @@ section deck_5 {
         self.road([[16, 65, 40], [44, 65, 40]], 15, "std_street")
         self.assertIn("within clear_over_road", self.solve(stop=True))
 
-        grade = self.site / "grade.ae"
+        grade = self.site / "roads" / "grade.ae"
         grade.write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [28,84,56] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
@@ -5765,7 +5794,7 @@ section deck_5 {
         self.assertIn("Check the plan for blocks left above the deck.", summary)
 
         cut = (36, 66, 40)
-        (self.site / "lane.ae").rename(self.site / "street.ae")
+        (self.site / "roads" / "lane.ae").rename(self.site / "roads" / "street.ae")
         path = self.blocked_clearance("lane", cut, file="street.ae")
         self.assertFalse(any(tuple(c["at"]) == cut for c in planned_cells(path)))
         accepted = self.payloads("lane")[0]
@@ -5794,7 +5823,7 @@ section deck_5 {
         self.save(capture)
 
         def grade(name, start, end):
-            (self.site / (name + ".ae")).write_text(
+            (self.site / "roads" / (name + ".ae")).write_text(
                 f"earthwork {name} {{ areas = [{{ box = {{ min = [{start},48,23] max = [{end},84,56] }} }}] "
                 "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
 
@@ -5811,7 +5840,7 @@ section deck_5 {
         self.settled(["lane", "east", "west"])
 
     def test_raised_strip_and_step_replace_ground_through_their_top(self):
-        (self.site / "raised.ae").write_text(
+        (self.site / "roads" / "raised.ae").write_text(
             "road_type raised { strips = [{ name = path use = walk up = 1 paint = surface }] }\n")
         self.road([[12, 64, 20], [21, 65, 20]], 1, "raised")
         capture = self.capture()
@@ -5826,7 +5855,7 @@ section deck_5 {
 
     def test_partial_fit_with_no_cut_outside_the_area(self):
         self.road([[16, 65, 40], [44, 65, 40]], 15, "std_street")
-        (self.site / "grade.ae").write_text(
+        (self.site / "roads" / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [28,84,56] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
         summary = self.stale(["lane", "grade"])["lane"]
@@ -5846,7 +5875,7 @@ section deck_5 {
         self.road([[56, 66, 42], [28, 69, 42]], 3, "std_path")
         self.assertIn("blocks the walk within clear_over_road", self.solve(stop=True))
 
-        (self.site / "grade.ae").write_text(
+        (self.site / "roads" / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [16,48,26] max = [68,84,58] } }] "
             "cut_slope = 1 fill_slope = 1 replant = none fits = [lane] }\n")
         first = self.stale(["lane", "grade"])
@@ -5858,7 +5887,7 @@ section deck_5 {
             self.assertEqual(cells[28, y, 42]["kind"], "clear")
 
     def towpath(self, extra=""):
-        (self.site / "towpath.ae").write_text("""road_type towpath {
+        (self.site / "roads" / "towpath.ae").write_text("""road_type towpath {
   strips = [
     { name = bank use = edge width = 1 up = 1 paint = planter },
     { name = path use = walk up = 1 paint = surface }
@@ -5884,7 +5913,7 @@ section deck_5 {
         self.assertIn("blocks the walk within clear_over_road", self.solve(stop=True))
 
     def test_stone_bank_under_an_isolated_block_settles_after_apply(self):
-        kit = self.site / "data/kits/bank.aekit"
+        kit = self.site / "roads" / "data/kits/bank.aekit"
         kit.parent.mkdir(parents=True)
         kit.write_text((Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit")
                        .read_text().replace("minecraft:green_concrete", "minecraft:stone"))
@@ -5900,7 +5929,7 @@ section deck_5 {
         self.assertIn("minecraft:dirt covers the road at (20, 67, 19)", self.solve(stop=True))
 
     def test_log_deck_beside_a_tree(self):
-        kit = self.site / "data/kits/logs.aekit"
+        kit = self.site / "roads" / "data/kits/logs.aekit"
         kit.parent.mkdir(parents=True)
         kit.write_text((Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit")
                        .read_text().replace("minecraft:bricks", "minecraft:oak_log[axis=y]"))
@@ -5946,7 +5975,7 @@ section deck_5 {
 
     def test_outer_solid_joins_a_repaired_taper_notch(self):
         """Compare the installed worker's solid and dashed plans over the same taper."""
-        (self.site / "custom.ae").write_text("""
+        (self.site / "roads" / "custom.ae").write_text("""
 road_type main {
   strips = [{ name = run use = drive paint = asphalt }]
   lines = [{ on_strip = run at = 0 paint = line }]
@@ -5993,10 +6022,9 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
 
     def test_painted_lines_in_plan_distance(self):
         """Read the actual kit blocks, including distance through the crossing in the walk."""
-        (self.site / "site.ae").write_text(
-            'site roads { language = 1 uses = ["earthworks", "urban_infrastructure", "roadways"] '
-            'dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] max = [159, 120, 159] } }\n')
-        (self.site / "custom.ae").write_text(
+        (self.site / "roads/assembly.ae").write_text(
+            'assembly roads { dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] max = [159, 120, 159] } }\n')
+        (self.site / "roads" / "custom.ae").write_text(
             "road_type custom { strips = [{ name = run use = drive paint = asphalt }] "
             "lines = [{ on_strip = run at = 5/6 paint = line on = 3 off = 3 }] }\n")
         self.road([[80, 65, 82], [128, 65, 130]], 13, "std_street", name="slant_west")
@@ -6048,9 +6076,9 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
                 design = None
                 if together:
                     design = "meeting.ae"
-                    with (self.site / design).open("w") as file:
+                    with (self.site / "roads" / design).open("w") as file:
                         for name in order:
-                            source = self.site / (name + ".ae")
+                            source = self.site / "roads" / (name + ".ae")
                             file.write(source.read_text())
                             source.unlink()
 
@@ -6075,7 +6103,7 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         for cell in cells:
             x, y, z = cell["at"]
             self.assertEqual(cell["kind"], "write")
-            planned[x, z].append((cell["owner"]["element"], y, cell["to"]["block"]))
+            planned[x, z].append((local(cell["owner"]["element"]), y, cell["to"]["block"]))
         self.assertEqual(planned.keys(), saved.keys())
         self.assertTrue(any(len(rows) > 1 for rows in saved.values()))
         lanes = {}
@@ -6159,7 +6187,7 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         if opened:
             body = body.replace("use = edge", "use = edge opens_walk = yes")
         limits = "min_radius = 6 max_grade = 1/8" if kind == "parade" else ""
-        (self.site / "type.ae").write_text(f"road_type {kind} {{ {limits} strips = [{body}] }}\n")
+        (self.site / "roads" / "type.ae").write_text(f"road_type {kind} {{ {limits} strips = [{body}] }}\n")
         self.road([[24, 65, 12], [24, 65, 76]], 13, "std_street", name="street")
         self.road([[24, 65, 42], [72, 65, 42]], 5 if kind == "towpath" else 15, kind, name="path")
 
@@ -6225,10 +6253,10 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
                        "properties": properties},
         }
         self.registry, self.snapshot = save_capture(self.site, registry, self.capture())
-        (self.site / "type.ae").write_text(
+        (self.site / "roads" / "type.ae").write_text(
             "road_type raised { strips = [{ name = path use = walk up = 1 paint = surface }] }\n")
         self.road([[31, 65, 42], [49, 65, 42]], 1, "raised", name="high")
-        kit = self.site / "data/kits/local.aekit"
+        kit = self.site / "roads" / "data/kits/local.aekit"
         kit.parent.mkdir(parents=True)
         plain = (ROOT / "library/data/kits/plain.aekit").read_text()
         stairs = f"minecraft:stone_stairs[facing={facing},half=bottom,shape={shape}]"
@@ -6277,11 +6305,11 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         self.assertIn("kit role step to a bottom slab", message)
         self.plan()
 
-        (self.site / "private.ae").write_text(
+        (self.site / "roads" / "private.ae").write_text(
             "road_type private_path { strips = [{ name = path use = walk paint = join }] }\n")
         plain = (ROOT / "library/data/kits/plain.aekit").read_text()
         kit = plain.replace("    surface =", '    join = "minecraft:bricks"\n    surface =')
-        (self.site / "data/kits/private.aekit").write_text(kit)
+        (self.site / "roads" / "data/kits/private.aekit").write_text(kit)
         self.road(line, 1, "private_path", name="low", extra='kit = "kits/private.aekit"')
         for name in ("low", "high", "low"):
             self.assertNotIn("Warning.", self.solve(name))
@@ -6292,12 +6320,12 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         for block in ("mud", "white_carpet"):
             registry["blocks"]["minecraft:" + block] = registry["blocks"]["minecraft:air"]
         self.registry, self.snapshot = save_capture(self.site, registry, self.capture())
-        kit = self.site / "data/kits/local.aekit"
+        kit = self.site / "roads" / "data/kits/local.aekit"
         kit.parent.mkdir(parents=True)
         plain = (ROOT / "library/data/kits/plain.aekit").read_text()
         kit.write_text(plain.replace("minecraft:white_concrete", "minecraft:mud")
                        .replace("minecraft:smooth_stone", "minecraft:white_carpet"))
-        (self.site / "type.ae").write_text("""
+        (self.site / "roads" / "type.ae").write_text("""
 road_type marked {
   strips = [{ name = path use = walk paint = surface }]
   lines = [{ on_strip = path at = 0 paint = line on = 1 off = 1 }]
@@ -6314,7 +6342,7 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
         for fragment in ("Warning.", "(14, 65, 42)", "y = 65.875", "y = 66.5",
                          "leave up out on strip path", "walk_ends = [[14, 65, 42], [15, 65, 42]]"):
             self.assertIn(fragment, message)
-        (self.site / "private.ae").write_text(
+        (self.site / "roads" / "private.ae").write_text(
             "road_type private_path { strips = [{ name = path use = walk paint = join }] }\n")
         private = kit.read_text().replace("    surface =", '    join = "minecraft:bricks"\n    surface =')
         (kit.parent / "private.aekit").write_text(private)
@@ -6339,7 +6367,7 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
                 if block == "oak_leaves":
                     properties = dict(distance="1", persistent="false", waterlogged="false")
                 if block == "dirt":
-                    (self.site / "grade.ae").write_text(
+                    (self.site / "roads" / "grade.ae").write_text(
                         "earthwork grade { areas = [{ box = { min = [5,48,5] max = [90,84,81] } }] "
                         "cut_slope = 1 fill_slope = 2 replant = none fits = [low] }\n")
                 put(capture, roof, block, **properties)
@@ -6358,10 +6386,10 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
                 self.plan()
 
     def walk_under_roof(self, clearance):
-        (self.site / "settings.ae").write_text(
+        (self.site / "roads" / "settings.ae").write_text(
             f"settings urban_infrastructure {{ clear_over_road = {clearance} }}\n")
         self.road([[12, 65, 42], [30, 65, 42]], 1, "std_path", name="low")
-        (self.site / "type.ae").write_text(
+        (self.site / "roads" / "type.ae").write_text(
             "road_type raised { strips = [{ name = path use = walk up = 1 paint = surface }] }\n")
         self.road([[31, 65, 42], [49, 65, 42]], 1, "raised", name="high")
 
@@ -6380,7 +6408,7 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
             with self.subTest(clearance=clearance):
                 self.setUp()
                 self.walk_under_overpass(clearance, height)
-                kind = self.site / "type.ae"
+                kind = self.site / "roads" / "type.ae"
                 kind.write_text(kind.read_text().replace("up = 1", "up = 0"))
                 for name in ("high", "low", "above", "high"):
                     self.assertNotIn("Warning.", self.solve(name))
@@ -6428,8 +6456,8 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
   lines = [{ on_strip = path at = 0 paint = line on = 1 off = 1 }]
 }
 """
-        (self.site / "type.ae").write_text(shared)
-        kits = self.site / "data/kits"
+        (self.site / "roads" / "type.ae").write_text(shared)
+        kits = self.site / "roads" / "data/kits"
         kits.mkdir(parents=True)
         plain = (ROOT / "library/data/kits/plain.aekit").read_text()
         kit = plain.replace("minecraft:white_concrete", "minecraft:white_carpet")
@@ -6446,22 +6474,22 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
         self.assertIn("y = 65.0625", message)
         self.assertIn("y = 67", message)
         self.apply_walk_edit(line, kit)
-        self.assertEqual((self.site / "type.ae").read_text(), shared)
+        self.assertEqual((self.site / "roads" / "type.ae").read_text(), shared)
         self.assertEqual((kits / "shared.aekit").read_text(), kit)
         cells, _ = handover(self.payloads("low")[0])
         self.assertEqual(cells[30, 66, 42][2][0], "minecraft:bricks")
 
     def apply_walk_edit(self, line, kit):
-        (self.site / "private.ae").write_text(
+        (self.site / "roads" / "private.ae").write_text(
             "road_type private_path { strips = [{ name = path use = walk up = 1 paint = join }] }\n")
         private = kit.replace("    surface =", '    join = "minecraft:bricks"\n    surface =')
-        (self.site / "data/kits/private.aekit").write_text(private)
+        (self.site / "roads" / "data/kits/private.aekit").write_text(private)
         self.road(line, 1, "private_path", name="low", extra='kit = "kits/private.aekit"')
         for name in ("low", "high", "low"):
             self.assertNotIn("Warning.", self.solve(name))
 
     def test_ordinary_walk_edit_keeps_a_native_grade_step(self):
-        (self.site / "type.ae").write_text(
+        (self.site / "roads" / "type.ae").write_text(
             "road_type raised { strips = [{ name = path use = walk up = 1 paint = step }] }\n"
             "road_type fixed { strips = [{ name = path use = walk up = 0 paint = surface }] }\n")
         line = [[12, 65, 42], [30, 66, 42]]
@@ -6473,7 +6501,7 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
         self.assertIn("y = 67.5", message)
         self.assertIn("set up = 1 on strip path", message)
         plain = (ROOT / "library/data/kits/plain.aekit").read_text()
-        (self.site / "data/kits").mkdir(parents=True)
+        (self.site / "roads" / "data/kits").mkdir(parents=True)
         self.apply_walk_edit(line, plain)
         cells, _ = handover(self.payloads("low")[0])
         self.assertEqual(cells[20, 67, 42][2][0], "minecraft:polished_andesite_slab")
@@ -6486,7 +6514,7 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
                 for y in (65, 66):
                     put(capture, (30, y, 42), "dirt")
                 self.save(capture)
-                (self.site / "grade.ae").write_text(
+                (self.site / "roads" / "grade.ae").write_text(
                     "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,72] } }] "
                     "cut_slope = 1 fill_slope = 2 replant = none fits = [path] }\n")
                 self.road([[12, 65, 42], [30, 65, 42]], 1, "std_path", name="path")
@@ -6508,7 +6536,7 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
                 with self.subTest(blocked=blocked, order=order):
                     self.setUp()
                     paint = "railing" if blocked == "paint" else "sidewalk"
-                    (self.site / "type.ae").write_text(f"""road_type border {{
+                    (self.site / "roads" / "type.ae").write_text(f"""road_type border {{
   strips = [
     {{ name = left use = walk width = 1 paint = {paint} }},
     {{ name = lane use = drive width = 1 paint = asphalt }},
@@ -6529,7 +6557,7 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
                     self.assertIn(expected, self.solve("street", stop=True))
 
     def adjoining_path(self):
-        (self.site / "type.ae").write_text("""road_type border {
+        (self.site / "roads" / "type.ae").write_text("""road_type border {
   strips = [
     { name = left use = walk width = 1 paint = sidewalk },
     { name = lane use = drive width = 1 paint = asphalt },
@@ -6543,8 +6571,8 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
 
     def test_slots_keep_a_connected_sidewalk_clear(self):
         self.adjoining_path()
-        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 0 }\n")
-        (self.site / "lamps.ae").write_text(
+        (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 0 }\n")
+        (self.site / "roads" / "lamps.ae").write_text(
             "fixtures lamps { carries = street slot = right part = lamp_single faces = road every = 2 }\n")
         self.stale(["path", "street", "lamps"])
         places = slots(self.payloads("street")[0])
@@ -6555,7 +6583,7 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
         plan = self.plan()
         self.assertFalse(any(tuple(cell["at"]) == (31, 66, 42) for cell in planned_cells(plan)))
         posts = {tuple(cell["at"]) for cell in planned_cells(plan)
-                 if cell["owner"]["element"] == "lamps" and cell["at"][1] == 66}
+                 if local(cell["owner"]["element"]) == "lamps" and cell["at"][1] == 66}
         self.assertEqual(posts, {(31, 66, z) for z in range(40, 53, 2) if z != 42})
 
     def test_connected_sidewalk_requires_a_fitted_cut_at_the_walk_face(self):
@@ -6565,7 +6593,7 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
         for at in (seam, border):
             put(capture, at, "stone")
         self.save(capture)
-        grade = self.site / "grade.ae"
+        grade = self.site / "roads" / "grade.ae"
         grade.write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [38,84,41] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [street] }\n")
@@ -6585,7 +6613,7 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
         for order in permutations(("low", "high")):
             with self.subTest(order=order):
                 self.setUp()
-                (self.site / "type.ae").write_text(
+                (self.site / "roads" / "type.ae").write_text(
                     "road_type fixed { strips = [{ name = walk use = walk up = 0 paint = surface }] }\n"
                     "road_type raised { strips = [{ name = walk use = walk up = 1 paint = sidewalk }] }\n")
                 line = [[12, 65, 42], [30, 65, 42]]
@@ -6597,7 +6625,7 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
                                  "walk_ends = [[30, 65, 42], [31, 65, 42]]"):
                     self.assertIn(fragment, message)
                 self.plan()
-                type_file = self.site / "type.ae"
+                type_file = self.site / "roads" / "type.ae"
                 original = type_file.read_text()
                 type_file.write_text(original.replace("up = 0", "up = 1"))
                 for name in order:
@@ -6645,7 +6673,7 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
         self.solve("east")
         self.assertIn(notice, self.solve("west"))
         self.assertTrue(all(row[3] == "east" for _, row in columns(self.payloads("west")[0])))
-        self.assertEqual({c["owner"]["element"] for c in planned_cells(self.plan(["west"]))}, {"east"})
+        self.assertEqual({local(c["owner"]["element"]) for c in planned_cells(self.plan(["west"]))}, {"east"})
 
     def test_height_conflict_below_zero(self):
         self.road([[16, -58, 37], [64, -58, 37]], name="street")
@@ -6662,7 +6690,7 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
                 for safe in (False, True):
                     with self.subTest(width=width, order=order, safe=safe):
                         self.setUp()
-                        (self.site / "settings.ae").write_text(
+                        (self.site / "roads" / "settings.ae").write_text(
                             f"settings urban_infrastructure {{ clear_over_road = {clear} }}\n")
                         height = rail_y + clear + int(safe)
                         self.road([[12, 72, 40], [64, 72, 40]], width, kind, name="low")
@@ -6692,12 +6720,12 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
         self.road([[40, 78, 12], [40, 78, 64]], name="high")
         self.solve("high")
         self.solve("low")
-        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 5 }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 5 }\n")
         for name in ("high", "low"):
             self.assertIn("Raise high by 1 block to clear the railing of low", self.solve(name, stop=True))
 
     def test_pass_over_an_unrailed_tunnel(self):
-        (self.site / "settings.ae").write_text("settings roadways { max_cut = 1 }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings roadways { max_cut = 1 }\n")
         self.road([[12, 60, 40], [64, 60, 40]], name="low")
         self.road([[40, 65, 12], [40, 65, 64]], name="high")
         for name in ("low", "high", "low", "high"):
@@ -6730,14 +6758,14 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
         self.solve("west")
         event = run(self.ae, self.site, "plan", *self.inputs)[-1]
         self.assertEqual(event["event"], "finished")
-        self.assertEqual([(f["name"], f["code"], f["cause"]) for f in event["findings"]],
+        self.assertEqual([(local(f["name"]), f["code"], f["cause"]) for f in event["findings"]],
                          [("east", "AE4091", "built_in_air")], event)
-        cells = {tuple(c["at"]): c["owner"]["element"] for c in planned_cells(self.site / event["path"])}
+        cells = {tuple(c["at"]): local(c["owner"]["element"]) for c in planned_cells(self.site / event["path"])}
         self.assertEqual(cells[40, 65, 40], "west")
         self.assertEqual(cells[40, 70, 40], "east")
 
     def crossing(self, height=65, up=0):
-        (self.site / "types.ae").write_text(f"""
+        (self.site / "roads" / "types.ae").write_text(f"""
 road_type low {{ rank = 1 strips = [{{ name = run use = drive up = {up} paint = asphalt }}] }}
 road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }}] }}
 """)
@@ -6747,7 +6775,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
     def approach(self, upper="asphalt"):
         """A one-block rise with actual surface heights determined by the two kits."""
         self.crossing(66)
-        path = self.site / "types.ae"
+        path = self.site / "roads" / "types.ae"
         low, high = path.read_text().split("road_type high")
         path.write_text(low.replace("paint = asphalt", "paint = step") + "road_type high"
                         + high.replace("paint = asphalt", "paint = " + upper))
@@ -6765,7 +6793,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
                  "{ name = upper use = drive up = 2 paint = asphalt }]", "lane step")):
             with self.subTest(reason=reason):
                 self.setUp()
-                (self.site / "broken.ae").write_text(f"road_type invalid {{ {detail} }}\n")
+                (self.site / "roads" / "broken.ae").write_text(f"road_type invalid {{ {detail} }}\n")
                 self.road([[12, 65, 20], [40, 65, 20]], name="west")
                 self.road([[12, 65, 44], [40, 65, 44]], 3, "invalid", name="east")
                 self.solve("west")
@@ -6777,7 +6805,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
                 ([[3, -30, 56], [91, -29, 56]], 65, 144)):
             with self.subTest(up=up):
                 self.setUp()
-                (self.site / "limit.ae").write_text(
+                (self.site / "roads" / "limit.ae").write_text(
                     "road_type tall { strips = [{ name = run use = drive paint = asphalt "
                     f"up = {up} }}] }}\n")
                 self.road([[12, 65, 8], [40, 65, 8]], name="west")
@@ -6795,7 +6823,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
                 self.setUp()
                 kind = "invalid" if limit else "std_lane"
                 if limit:
-                    (self.site / "broken.ae").write_text(
+                    (self.site / "roads" / "broken.ae").write_text(
                         f"road_type invalid {{ {limit} strips = "
                         "[{ name = run use = drive paint = asphalt }] }\n")
                 self.road([[12, 65, 20], [40, 65, 20]], name="west")
@@ -6805,7 +6833,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
                 self.assertIn(message, self.solve("east", stop=True))
 
     def test_a_climbing_return_stops_only_its_own_road(self):
-        (self.site / "turn.ae").write_text(
+        (self.site / "roads" / "turn.ae").write_text(
             "road_type turn { max_grade = 1/6 strips = [{ name = run use = drive paint = asphalt }] }\n")
         self.road([[12, 65, 8], [40, 65, 8]], name="west")
         self.road([[50, 65, 50], [54, 65, 50], [54, 66, 56], [50, 66, 56]], 7, "turn", name="east")
@@ -6815,7 +6843,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.assertTrue(all(row[3] == "west" for _, row in columns(self.payloads("west")[0])))
 
     def follow_route(self, name, points):
-        (self.site / (name + ".ae")).write_text(
+        (self.site / "roads" / (name + ".ae")).write_text(
             f"route {name} {{ through = {points} type = std_lane width = 7 choice = follow_ground }}\n")
 
     def seed_route(self, name, points):
@@ -6824,11 +6852,11 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         event = run(self.ae, self.site, "solve", name, "--component", "roadways",
                     "--solver", "route", *self.inputs)[-1]
         accept(self.site, event["result"], name, "solved", store=("roadways", ()), guard=(self.ae, self.inputs))
-        self.assertIn(f"road {name}_road", (self.site / (name + ".ae")).read_text())
+        self.assertIn(f"road {name}_road", (self.site / "roads" / (name + ".ae")).read_text())
 
     def following_bridge(self):
         self.save(terrain.capture("river"))
-        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
         line = [[12, 65, 40], [89, 65, 40]]
         self.seed_route("valley", line)
         self.follow_route("valley", line)
@@ -6861,8 +6889,8 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         design = self.following_bridge()
         road, name, body = design.partition("bridge lane_bridge_23")
         bridge = name + body
-        (self.site / "lane.ae").write_text(road)
-        path = self.site / "arch.ae"
+        (self.site / "roads" / "lane.ae").write_text(road)
+        path = self.site / "roads" / "arch.ae"
         path.write_text(bridge)
         for start, first, last in ((8, 27, 60), (20, 15, 48)):
             with self.subTest(start=start):
@@ -6883,16 +6911,16 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
     def test_following_bridge_replaces_places_too_far_from_the_new_line(self):
         design = self.following_bridge()
         old = design.replace("from = 23", "from_at = [35, 65, 40]").replace("to = 56", "to_at = [68, 65, 40]")
-        (self.site / "lane.ae").write_text(old)
+        (self.site / "roads" / "lane.ae").write_text(old)
         summary = self.preview_following_move([[12, 65, 60], [89, 65, 60]])
         self.assertIn("20 blocks", summary)
         self.assertIn("Remove from_at and to_at. Write from = 23 to = 56 on bridge lane_bridge_23", summary)
         self.assertNotIn("Proposes bridge", summary)
-        self.assertEqual((self.site / "lane.ae").read_text(), old)
+        self.assertEqual((self.site / "roads" / "lane.ae").read_text(), old)
 
     def test_following_bridge_replaces_only_its_written_place_end(self):
         design = self.following_bridge()
-        path = self.site / "lane.ae"
+        path = self.site / "roads" / "lane.ae"
         for member, place in (("from = 23", "from_at = [35, 65, 40]"),
                               ("to = 56", "to_at = [68, 65, 40]")):
             with self.subTest(place=place):
@@ -6907,7 +6935,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
 
     def test_shortening_a_following_road_past_its_bridge_end(self):
         design = self.following_bridge()
-        (self.site / "lane.ae").write_text(design.replace("bridge_type = std_bents", ""))
+        (self.site / "roads" / "lane.ae").write_text(design.replace("bridge_type = std_bents", ""))
         summary = self.preview_following_move([[20, 65, 40], [69, 65, 40]])
         self.assertIn("Write from = 15 to = 48 on bridge lane_bridge_23", summary)
         self.assertNotIn("Proposes bridge", summary)
@@ -6917,7 +6945,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         capture["chunks"] = [terrain.chunk(*chunk["chunk"], lambda *_: (64, None))
                              for chunk in capture["chunks"]]
         self.save(capture)
-        site = self.site / "site.ae"
+        site = self.site / "roads/assembly.ae"
         site.write_text(site.read_text().replace("95, 120, 95", "223, 120, 95"))
         line = [[12, 80, 40], [157, 80, 40]]
         self.seed_route("valley", line)
@@ -6939,7 +6967,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         first = self.stale(["valley", "lane"])
         self.assertIn("Plan valley supplied main", first["lane"])
         self.assertIn("up to 8 blocks", first["lane"])
-        self.assertIn("radius = []", (self.site / "lane.ae").read_text())
+        self.assertIn("radius = []", (self.site / "roads" / "lane.ae").read_text())
         self.stale([])
         self.build(self.plan())
         self.assertNotEqual(read(self.capture(), (20, 65, 20))["block"], "minecraft:air")
@@ -6961,13 +6989,13 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.solve()
         self.follow_route("valley", [[12, 65, 52], [42, 65, 52]])
         self.stale(["east", "valley"])
-        self.assertIn("[12, 65, 42]", (self.site / "lane.ae").read_text())
+        self.assertIn("[12, 65, 42]", (self.site / "roads" / "lane.ae").read_text())
 
     def test_a_plan_change_refuses_the_whole_guarded_offer(self):
         self.seed_route("valley", [[12, 65, 12], [42, 65, 12]])
         self.follow_route("valley", [[12, 65, 20], [42, 65, 20]])
         self.road([[12, 65, 12], [42, 65, 12]], extra="follows = valley")
-        design = self.site / "lane.ae"
+        design = self.site / "roads" / "lane.ae"
         before = design.read_bytes()
         events = run(self.ae, self.site, "solve", "--stale", *self.inputs)
         review = events[-1]["review"]
@@ -6989,7 +7017,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         with self.assertRaises(ReviewRefused):
             checked_review(self.ae, self.site, self.inputs, review)
         self.assertEqual(design.read_bytes(), before)
-        self.assertFalse((self.site / "data/solved/lane.detail").exists())
+        self.assertFalse((self.site / "roads" / "data/solved/lane.detail").exists())
 
     def test_guarded_review_rolls_back_the_first_job_when_the_second_write_fails(self):
         self.seed_route("valley", [[12, 65, 12], [42, 65, 12]])
@@ -7005,10 +7033,10 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         """The first job has landed when a persistent failure blocks the second."""
         review = solve_stale(self.ae, self.site, self.inputs)
         self.assertEqual(list(review), ["valley", "lane"])
-        before = (self.site / "lane.ae").read_bytes()
-        solution = self.site / "data/solved/valley.solved"
-        initial = {item: item.read_bytes() for item in (self.site / "data").rglob("*") if item.is_file()}
-        formation = self.site / "data/solved/lane.formation"
+        before = (self.site / "roads" / "lane.ae").read_bytes()
+        solution = self.site / "roads" / "data/solved/valley.solved"
+        initial = {item: item.read_bytes() for item in (self.site / "roads" / "data").rglob("*") if item.is_file()}
+        formation = self.site / "roads" / "data/solved/lane.formation"
         replace = Path.replace
         attempts = []
 
@@ -7023,9 +7051,9 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
             with self.assertRaisesRegex(OSError, "Injected failure"):
                 accept_review(self.site, review)
         self.assertEqual(attempts, [formation])
-        self.assertEqual({item: item.read_bytes() for item in (self.site / "data").rglob("*")
+        self.assertEqual({item: item.read_bytes() for item in (self.site / "roads" / "data").rglob("*")
                           if item.is_file()}, initial)
-        self.assertEqual((self.site / "lane.ae").read_bytes(), before)
+        self.assertEqual((self.site / "roads" / "lane.ae").read_bytes(), before)
 
     def test_crossing_followers_have_one_writer_after_two_passes(self):
         self.seed_route("valley", [[12, 65, 8], [78, 65, 8]])
@@ -7052,7 +7080,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
             "return": "from = second depart = forward to = first arrive = backward",
         }
         rows = ", ".join(f"{{ name = {turn} {moves[turn]} form = direct level = 0 }}" for turn in turns)
-        design = self.site / "valley.ae"
+        design = self.site / "roads" / "valley.ae"
         additions = ""
         if design.exists():
             _, marker, tail = design.read_text().partition("\nroad ")
@@ -7068,7 +7096,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         capture["chunks"] = [terrain.chunk(x, z, surface)
                              for z in range(-1, 27) for x in range(-1, 25)]
         self.save(capture)
-        site = self.site / "site.ae"
+        site = self.site / "roads/assembly.ae"
         site.write_text(site.read_text().replace("95, 120, 95", "383, 120, 415"))
         self.road([[8, 65, 192], [375, 65, 192]], 13, "std_freeway", name="west")
         self.road([[192, 65, 8], [192, 65, 407]], name="north")
@@ -7094,15 +7122,15 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
     @separate_processes
     def test_moving_a_ramp_inside_a_freeway_bend(self):
         # Carry the entire descent to the lower street. Even a one-block rise needs a span.
-        (self.site / "settings.ae").write_text("settings roadways { max_fill = 0 }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings roadways { max_fill = 0 }\n")
         self.mains(lambda *_: (65, None))
         self.road([[8, 74, 192], [272, 74, 192], [272, 74, 399]], 13, "std_freeway",
                   radius=[86], name="west")
         self.solve("west")
         self.interchange_design()
         self.interchange()
-        west = self.site / "west.ae"
-        valley = self.site / "valley.ae"
+        west = self.site / "roads" / "west.ae"
+        valley = self.site / "roads" / "valley.ae"
         west.write_text(west.read_text().replace("type = std_", "bridge_type = std_piers type = std_"))
         valley.write_text(valley.read_text().replace("type = std_ramp", "bridge_type = std_piers type = std_ramp"))
         self.accept_bridge(self.bridge_offer("west"), "west")
@@ -7152,7 +7180,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.assertIn("right proposes valley_right", summary)
         self.assertIn("Tightest curve 16 blocks", summary)
         self.assertIn("steepest climb 0/1", summary)
-        design = (self.site / "valley.ae").read_text()
+        design = (self.site / "roads" / "valley.ae").read_text()
         self.assertIn("follows = valley", design)
         self.assertIn("move = right", design)
         self.assertIn("type = std_ramp", design)
@@ -7160,33 +7188,33 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.assertIn("width = 7", design)
         self.assertTrue(solved_payload(self.site, "valley", "solved").startswith(b"AERP\x01"))
         self.assertIn("valley_right present", self.interchange())
-        self.assertEqual((self.site / "valley.ae").read_text(), design)
+        self.assertEqual((self.site / "roads" / "valley.ae").read_text(), design)
         self.stale(["north", "west", "valley", "valley_right"])
         self.stale([])
         cells = planned_cells(self.plan())
-        owners = {cell["owner"]["element"] for cell in cells}
+        owners = {local(cell["owner"]["element"]) for cell in cells}
         self.assertEqual(owners, {"west", "north", "valley_right"})
 
     def test_interchange_guards_names_and_followers(self):
         self.mains()
         request = "requests = [{ move = right road = orchard }]"
         self.interchange_design(requests=request)
-        design = self.site / "valley.ae"
+        design = self.site / "roads" / "valley.ae"
         before = design.read_bytes()
         offer = self.interchange_offer()
         self.road([[40, 65, 32], [60, 65, 32]], name="orchard")
         with self.assertRaises(ReviewRefused):
             checked_review(self.ae, self.site, self.inputs, [offer])
         self.interchange_offer(refused=True)
-        (self.site / "orchard.ae").unlink()
+        (self.site / "roads" / "orchard.ae").unlink()
         self.road([[40, 65, 32], [60, 65, 32]], name="handmade",
                   extra="follows = valley move = right")
         with self.assertRaises(ReviewRefused):
             checked_review(self.ae, self.site, self.inputs, [offer])
         self.interchange_offer(refused=True)
         self.assertEqual(design.read_bytes(), before)
-        self.assertFalse((self.site / "data/solved/valley.solved").exists())
-        (self.site / "handmade.ae").unlink()
+        self.assertFalse((self.site / "roads" / "data/solved/valley.solved").exists())
+        (self.site / "roads" / "handmade.ae").unlink()
         self.assertIn("right proposes orchard", self.interchange())
         self.assertIn("requests = []", design.read_text())
         self.assertIn("road orchard", design.read_text())
@@ -7203,7 +7231,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.mains()
         self.interchange_design()
         self.interchange()
-        design = self.site / "valley.ae"
+        design = self.site / "roads" / "valley.ae"
         design.write_text(design.read_text().split("road valley_right")[0])
         self.interchange_design(("back", "right"))
         summary = self.interchange()
@@ -7230,7 +7258,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.mains()
         self.interchange_design(("right", "back"))
         self.interchange()
-        design = self.site / "valley.ae"
+        design = self.site / "roads" / "valley.ae"
         design.write_text(design.read_text().replace("type = std_ramp", "type = std_lane"))
         self.interchange_design(("right",))
         self.solve("west")
@@ -7251,7 +7279,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.mains(surface)
         self.interchange_design()
         self.interchange()
-        path = self.site / "valley.ae"
+        path = self.site / "roads" / "valley.ae"
         path.write_text(path.read_text().replace("type = std_ramp", "type = std_ramp bridge_type = std_piers"))
         bridge = "valley_right_bridge_134"
         first = self.stale(["north", "west", "valley", "valley_right"], pending=(bridge,))
@@ -7272,9 +7300,9 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
                 self.assertEqual(ramp[at][1], deck[at][1])
                 self.assertEqual(ramp[at][3], deck[at][3])
         cells = planned_cells(self.plan())
-        owners = {cell["owner"]["element"] for cell in cells}
+        owners = {local(cell["owner"]["element"]) for cell in cells}
         self.assertEqual(owners, {"north", "west", "valley_right", bridge})
-        self.assertTrue(any(cell["owner"]["element"] == bridge and cell["at"][1] < 65
+        self.assertTrue(any(local(cell["owner"]["element"]) == bridge and cell["at"][1] < 65
                             and 120 <= cell["at"][0] < 144 for cell in cells))
 
     @separate_processes
@@ -7286,13 +7314,13 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.stale([])
         plan = self.plan()
         old = next(tuple(cell["at"]) for cell in planned_cells(plan)
-                   if cell["owner"]["element"] == "valley_right"
+                   if local(cell["owner"]["element"]) == "valley_right"
                    and 90 < cell["at"][0] < 155 and 235 < cell["at"][2] < 290)
         original = read(self.capture(), old)
         self.build(plan)
         self.assertNotEqual(read(self.capture(), old), original)
 
-        design = self.site / "valley.ae"
+        design = self.site / "roads" / "valley.ae"
         design.write_text(design.read_text().replace("follows = valley", "", 1))
         self.assertIn("valley_back detached", self.interchange())
         detached = design.read_text().split("road valley_back")[1].split("road valley_right")[0]
@@ -7319,7 +7347,7 @@ road_type high {{ rank = 0 strips = [{{ name = run use = drive paint = asphalt }
         self.settled(["north", "valley_back", "valley_right", "west"])
 
     def test_a_distant_road_that_follows_a_named_plan_stops_only_itself(self):
-        (self.site / "valley.ae").write_text("""
+        (self.site / "roads" / "valley.ae").write_text("""
 interchange_type one_exit {
   moves = [
     { name = first_right from = first depart = forward to = second arrive = forward form = direct level = 0 }
@@ -7344,25 +7372,25 @@ interchange valley {
                 event = run(self.ae, self.site, "solve", "east", "--component", "roadways",
                             "--solver", "road", *self.inputs, expect=1)[-1]
                 self.assertIsNone(event["result"], event)
-                self.assertEqual([(f["name"], f["cause"]) for f in event["findings"]],
+                self.assertEqual([(local(f["name"]), f["cause"]) for f in event["findings"]],
                                  [("avenue", "absent")])
 
     def test_a_level_return_can_win_a_crossing(self):
-        (self.site / "loop.ae").write_text(
+        (self.site / "roads" / "loop.ae").write_text(
             "road_type circuit { rank = 10 strips = [{ name = run use = drive paint = asphalt }] }\n")
         self.road([[20, 65, 30], [44, 65, 30], [44, 65, 54], [32, 65, 54], [32, 65, 18]],
                   3, "circuit", name="east")
         self.road([[25, 65, 12], [25, 65, 45]], 3, name="west")
         self.solve("west")
         self.solve("east")
-        cells = {tuple(c["at"]): c["owner"]["element"] for c in planned_cells(self.plan())}
+        cells = {tuple(c["at"]): local(c["owner"]["element"]) for c in planned_cells(self.plan())}
         self.assertEqual(cells[25, 65, 30], "east")
 
     def test_a_known_full_step_can_reach_an_unknown_raised_lane(self):
         for order in permutations(("west", "north")):
             with self.subTest(order=order):
                 self.setUp()
-                (self.site / "types.ae").write_text("""
+                (self.site / "roads" / "types.ae").write_text("""
 road_type climb { step = asphalt strips = [{ name = run use = drive paint = asphalt }] }
 road_type raised { rank = 1 strips = [{ name = run use = drive paint = asphalt up = 1 }] }
 """)
@@ -7376,7 +7404,7 @@ road_type raised { rank = 1 strips = [{ name = run use = drive paint = asphalt u
                 self.save(capture)
                 for name in order:
                     self.solve(name)
-                cells = {tuple(c["at"]): c["owner"]["element"] for c in planned_cells(self.plan())}
+                cells = {tuple(c["at"]): local(c["owner"]["element"]) for c in planned_cells(self.plan())}
                 self.assertEqual(cells[40, 66, 39], "north")
                 self.assertEqual(cells[40, 67, 40], "west")
 
@@ -7403,7 +7431,7 @@ road_type raised { rank = 1 strips = [{ name = run use = drive paint = asphalt u
         self.approach("step")
         self.road([[40, 66, 12], [40, 66, 68]], 1, "high", name="north",
                   extra='kit = "kits/local.aekit"')
-        kit = self.site / "data/kits/local.aekit"
+        kit = self.site / "roads" / "data/kits/local.aekit"
         kit.parent.mkdir(parents=True)
         kit.write_bytes((Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_bytes())
         self.solve("north")
@@ -7417,7 +7445,7 @@ road_type raised { rank = 1 strips = [{ name = run use = drive paint = asphalt u
 
         # The low road now also has a full-height surface. Its old slab must not
         # veto the first solve after a type edit.
-        path = self.site / "types.ae"
+        path = self.site / "roads" / "types.ae"
         path.write_text(path.read_text().replace("paint = step", "paint = asphalt", 1))
         self.solve("north")
         self.solve("west")
@@ -7436,7 +7464,7 @@ road_type raised { rank = 1 strips = [{ name = run use = drive paint = asphalt u
 
 
     def test_pass_advice_includes_the_winning_raised_layer(self):
-        (self.site / "limits.ae").write_text("settings roadways { max_fill = 8 }\n")
+        (self.site / "roads" / "limits.ae").write_text("settings roadways { max_fill = 8 }\n")
         self.crossing(68, 1)
         for name in ("north", "west"):
             message = self.solve(name, stop=True)
@@ -7448,7 +7476,7 @@ road_type raised { rank = 1 strips = [{ name = run use = drive paint = asphalt u
 
     def disjoint_bands(self, tree, order):
         self.setUp()
-        (self.site / "types.ae").write_text("""
+        (self.site / "roads" / "types.ae").write_text("""
 road_type low { rank = 0 strips = [{ name = run use = drive paint = asphalt }] }
 road_type high { rank = 1 strips = [{ name = run use = drive paint = asphalt }] }
 """)
@@ -7516,7 +7544,7 @@ road_type high { rank = 1 strips = [{ name = run use = drive paint = asphalt }] 
         for order in permutations(("west", "east")):
             with self.subTest(order=order):
                 self.setUp()
-                (self.site / "types.ae").write_text(f"""
+                (self.site / "roads" / "types.ae").write_text(f"""
 road_type low {{ strips = [{{ name = run use = drive paint = asphalt }}] }}
 road_type raised {{
   strips = [
@@ -7586,8 +7614,8 @@ road_type raised {{
                     cells = planned_cells(path)
                     by_place = {tuple(c["at"]): c for c in cells}
                     self.assertEqual(len(by_place), len(cells))
-                    self.assertEqual(by_place[40, 65, 40]["owner"]["element"], "west")
-                    self.assertEqual(by_place[40, 65, 52]["owner"]["element"], "north")
+                    self.assertEqual(local(by_place[40, 65, 40]["owner"]["element"]), "west")
+                    self.assertEqual(local(by_place[40, 65, 52]["owner"]["element"]), "north")
                     self.assertEqual(by_place[40, 66, 52]["kind"], "clear")
                     for at in (tree | crown) - {(40, 65, 40), (40, 65, 41)}:
                         self.assertEqual(by_place[at]["kind"], "clear", at)
@@ -7608,7 +7636,7 @@ road_type raised {{
                         self.assertEqual(read(after, at)["block"], "minecraft:air")
 
     def test_only_the_winning_strip_reduces_clearance(self):
-        (self.site / "types.ae").write_text("""
+        (self.site / "roads" / "types.ae").write_text("""
 road_type strip { strips = [{ name = only use = drive paint = asphalt }] }
 road_type raised { strips = [{ name = only use = edge paint = curb up = 1 }] }
 """)
@@ -7618,10 +7646,10 @@ road_type raised { strips = [{ name = only use = edge paint = curb up = 1 }] }
             self.solve(name)
         event = run(self.ae, self.site, "plan", *self.inputs)[-1]
         self.assertEqual(event["event"], "finished")
-        self.assertCountEqual([(f["name"], f["code"], f["cause"]) for f in event["findings"]],
+        self.assertCountEqual([(local(f["name"]), f["code"], f["cause"]) for f in event["findings"]],
                               [("curb", "AE5007", "sets_no_cells"),
                                ("upper", "AE4091", "built_in_air")], event)
-        cells = {tuple(c["at"]): c["owner"]["element"] for c in planned_cells(self.site / event["path"])}
+        cells = {tuple(c["at"]): local(c["owner"]["element"]) for c in planned_cells(self.site / event["path"])}
         for x in range(12, 49):
             self.assertEqual(cells[x, 65, 40], "crossing")
             self.assertNotIn((x, 66, 40), cells)
@@ -7656,9 +7684,9 @@ road_type raised { strips = [{ name = only use = edge paint = curb up = 1 }] }
         self.assertTrue(all(row[3] == "west" for _, row in columns(self.payloads("west")[0])))
 
     def test_road_names_the_builder_and_block_it_cannot_take(self):
-        site = self.site / "site.ae"
+        site = self.site / "world.ae"
         site.write_text(site.read_text().replace('"roadways"]', '"roadways", "roadways_fixture"]'))
-        (self.site / "post.ae").write_text("fixture_marker post { points = [[12, 65, 20], [13, 65, 20]] }\n")
+        (self.site / "roads" / "post.ae").write_text("fixture_marker post { points = [[12, 65, 20], [13, 65, 20]] }\n")
         result = run(self.ae, self.site, "solve", "post", "--component", "roadways_fixture",
                      "--solver", "survey", *self.inputs)[-1]["result"]
         accept(self.site, result, "post", "survey")
@@ -7732,7 +7760,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
 """
         if fixed:
             types = types.replace("use = walk paint", "use = walk up = 0 paint")
-        (self.site / "paths.ae").write_text(types)
+        (self.site / "roads" / "paths.ae").write_text(types)
         capture = self.capture()
         for y in (65, 66):
             put(capture, (40, y, 40), "dirt")
@@ -7773,7 +7801,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.road([[40, y, 12], [40, y, 40]])
         names = ["lane", "west"]
         if fitted:
-            (self.site / "grade.ae").write_text(
+            (self.site / "roads" / "grade.ae").write_text(
                 "earthwork grade { areas = [{ box = { min = [5,48,5] max = [90,84,81] } }] "
                 "cut_slope = 1 fill_slope = 1 replant = none fits = [lane, west] }\n")
             names.append("grade")
@@ -7954,7 +7982,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         for y, half in ((65, "lower"), (66, "upper")):
             at = (x, y, 35)
             for name in ("lane", "west"):
-                if not (self.site / (name + ".ae")).exists():
+                if not (self.site / "roads" / (name + ".ae")).exists():
                     continue
                 cells, claims = handover(self.payloads(name)[0], allow_removed=True)
                 self.assertEqual(at in cells, name == writer)
@@ -8061,7 +8089,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         put(original, (36, 65, 40), "grass_block", snowy="true")
         put(original, (36, 66, 40), "snow", layers="3")
         self.registry, self.snapshot = save_capture(self.site, self.snow_registry(), original)
-        (self.site / "grade.ae").write_text(
+        (self.site / "roads" / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,72] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
         self.road([[16, 64, 40], [44, 64, 40]], 15, "std_street")
@@ -8348,9 +8376,9 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
     def standing_street(self, moving=False, clearance=None):
         """Accept the walk over both lane edges and the drive, optionally with a mouth to the west."""
         if clearance is not None:
-            (self.site / "settings.ae").write_text(
+            (self.site / "roads" / "settings.ae").write_text(
                 f"settings urban_infrastructure {{ clear_over_road = {clearance} }}\n")
-        site = self.site / "site.ae"
+        site = self.site / "roads/assembly.ae"
         site.write_text(site.read_text().replace("95, 120, 95", "159, 120, 159"))
         capture = self.capture()
         capture["chunks"] = [terrain.chunk(*chunk["chunk"], lambda x, z: (66, None))
@@ -8469,7 +8497,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
 
     def test_standing_missing_history_stops_the_join(self):
         self.standing_street()
-        (self.site / "data/stores/roadways/ground.aeground").unlink()
+        (self.site / "roads" / "data/stores/roadways/ground.aeground").unlink()
         self.assertIn("missing ground.aeground", self.solve("pond_lane", stop=True))
         self.assertIn("missing ground.aeground", self.solve("high_street", stop=True))
 
@@ -8574,8 +8602,8 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
     def test_cleared_pair_rename_needs_the_indexed_lower_placement(self):
         self.built_pair_for_rename()
         before = self.payloads("west")
-        (self.site / "index").rename(self.site / "unavailable")
-        (self.site / "receipts").rename(self.site / "old_receipts")
+        (self.site / ".ae-world/ownership").rename(self.site / "unavailable")
+        (self.site / ".ae-world/history/entries").rename(self.site / "old_receipts")
         self.assertIn("builder evidence", self.solve("east", stop=True))
         self.assertEqual(self.payloads("west"), before)
 
@@ -8617,7 +8645,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.road(line, name="west")
         self.solve("west")
         self.build(self.checked_plan())
-        kit = self.site / "data/kits/other.aekit"
+        kit = self.site / "roads" / "data/kits/other.aekit"
         kit.parent.mkdir(parents=True)
         plain = (Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_text()
         kit.write_text(plain.replace("minecraft:gray_concrete", "minecraft:stone_bricks"))
@@ -8669,7 +8697,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.site, self.snapshot = site, snapshot
         self.start_repaint()
         self.assertEqual(self.capture(), built)
-        for name in ("index", "receipts"):
+        for name in (".ae-world/ownership", ".ae-world/history/entries"):
             shutil.rmtree(site / name)
             shutil.copytree(donor / name, site / name)
 
@@ -8686,9 +8714,9 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
     def test_repaint_pair_foreign_builder(self):
         self.start_repaint_with_foreign_index()
         self.road([], name="other", extra="remove = yes")
-        site = self.site / "site.ae"
+        site = self.site / "world.ae"
         site.write_text(site.read_text().replace('"roadways"]', '"roadways", "roadways_fixture"]'))
-        (self.site / "post.ae").write_text("fixture_marker post { points = [[12, 65, 12], [20, 65, 20]] }\n")
+        (self.site / "roads" / "post.ae").write_text("fixture_marker post { points = [[12, 65, 12], [20, 65, 20]] }\n")
         result = run(self.ae, self.site, "solve", "post", "--component", "roadways_fixture",
                      "--solver", "survey", *self.inputs)[-1]["result"]
         self.assertEqual(result["report"]["summary"], "Neighbor other")
@@ -8723,9 +8751,9 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.build(self.checked_plan(["west"]))
         self.assertEqual(read(self.capture(), at)["block"], "minecraft:stone_bricks")
         self.solve("east")
-        (self.site / "west.ae").unlink()
+        (self.site / "roads" / "west.ae").unlink()
         for member in ROAD_MEMBERS:
-            (self.site / "data/solved" / ("west." + member)).unlink()
+            (self.site / "roads" / "data/solved" / ("west." + member)).unlink()
         self.solve("east")
         self.settled(["east"])
         self.road([], name="east", extra="remove = yes")
@@ -8734,7 +8762,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertEqual(read(self.capture(), at), read(original, at))
 
     def test_street_leaves_immediately_after_clearing_a_pair_above_the_lane(self):
-        site = self.site / "site.ae"
+        site = self.site / "roads/assembly.ae"
         site.write_text(site.read_text().replace("[95, 120, 95]", "[159, 120, 159]"))
         original = self.capture()
         original["chunks"] = [terrain.chunk(*chunk["chunk"], lambda x, z: (66, None))
@@ -8861,8 +8889,8 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
     def test_cancel_pending_sidewalk_over_grass_needs_the_indexed_lane(self):
         self.prepare_sidewalk_cancellation(petals=False)
         pending = self.payloads("lane")
-        (self.site / "index").rename(self.site / "unavailable")
-        (self.site / "receipts").rename(self.site / "old_receipts")
+        (self.site / ".ae-world/ownership").rename(self.site / "unavailable")
+        (self.site / ".ae-world/history/entries").rename(self.site / "old_receipts")
         self.assertIn("builder evidence", self.solve(stop=True))
         self.assertEqual(self.payloads("lane"), pending)
 
@@ -8927,7 +8955,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                 self.assertEqual(claims[at], (0, (state["block"], state["properties"])))
                 self.assertEqual(changes[at]["from"], read(before, at))
                 self.assertEqual(changes[at]["to"], walk)
-                self.assertEqual(changes[at]["owner"]["element"], "lane")
+                self.assertEqual(local(changes[at]["owner"]["element"]), "lane")
         self.build(self.plan())
         self.solve()
         self.settled(["lane"])
@@ -8966,13 +8994,13 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.solve(stop=True)
         self.assertEqual(self.payloads("lane"), pending)
         self.snapshot = snapshot
-        guard = self.site / "guard.ae"
+        guard = self.site / "roads" / "guard.ae"
         guard.write_text("protection lawn { box = { min = [36,65,35] max = [36,65,35] } }\n")
         self.assertIn("protection", self.solve(stop=True))
         self.assertEqual(self.payloads("lane"), pending)
         guard.unlink()
-        (self.site / "index").rename(self.site / "unavailable")
-        (self.site / "receipts").rename(self.site / "old_receipts")
+        (self.site / ".ae-world/ownership").rename(self.site / "unavailable")
+        (self.site / ".ae-world/history/entries").rename(self.site / "old_receipts")
         self.assertIn("builder evidence", self.solve(stop=True))
         self.assertEqual(self.payloads("lane"), pending)
 
@@ -9026,7 +9054,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
     def test_raising_a_sidewalk_over_petals_needs_its_live_paving_and_clear(self):
         self.lane_over_plant()
         self.road([[16, 64, 40], [44, 64, 40]], 13, "std_street")
-        guard = self.site / "guard.ae"
+        guard = self.site / "roads" / "guard.ae"
         guard.write_text("protection lawn { box = { min = [36,65,35] max = [36,65,35] } }\n")
         self.assertIn("protection", self.solve(stop=True))
         guard.unlink()
@@ -9037,8 +9065,8 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.save(edited)
         self.assertIn("minecraft:oak_planks", self.solve(stop=True))
         self.snapshot = snapshot
-        (self.site / "index").rename(self.site / "unavailable")
-        (self.site / "receipts").rename(self.site / "old_receipts")
+        (self.site / ".ae-world/ownership").rename(self.site / "unavailable")
+        (self.site / ".ae-world/history/entries").rename(self.site / "old_receipts")
         self.assertIn("builder evidence", self.solve(stop=True))
 
     def planted_rise(self, petals=False):
@@ -9101,8 +9129,8 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
 
     def test_raising_into_a_plant_clear_needs_its_live_base(self):
         self.planted_rise()
-        (self.site / "index").rename(self.site / "unavailable")
-        (self.site / "receipts").rename(self.site / "old_receipts")
+        (self.site / ".ae-world/ownership").rename(self.site / "unavailable")
+        (self.site / ".ae-world/history/entries").rename(self.site / "old_receipts")
         self.assertIn("builder evidence", self.solve(stop=True))
 
     def test_a_player_block_stops_the_rise_into_a_plant_clear(self):
@@ -9159,17 +9187,17 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
 
     def test_an_unindexed_walk_cannot_be_cleared_for_a_lane(self):
         self.build_planted_walk()
-        (self.site / "index").rename(self.site / "unavailable")
-        (self.site / "receipts").rename(self.site / "old_receipts")
+        (self.site / ".ae-world/ownership").rename(self.site / "unavailable")
+        (self.site / ".ae-world/history/entries").rename(self.site / "old_receipts")
         self.assertIn("builder evidence", self.solve("west", stop=True))
         self.assertIn("builder evidence", self.solve(stop=True))
 
     def test_a_protected_plant_cannot_be_cleared_or_returned(self):
         self.build_planted_walk()
-        (self.site / "guard.ae").write_text(
+        (self.site / "roads" / "guard.ae").write_text(
             "protection lawn { box = { min = [46,65,35] max = [46,65,35] } }\n")
         self.assertIn("protection", self.solve("west", stop=True))
-        (self.site / "lane.ae").unlink()
+        (self.site / "roads" / "lane.ae").unlink()
         self.road([], name="west", extra="remove = yes")
         self.assertIn("protection", self.solve("west", stop=True))
 
@@ -9198,7 +9226,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         # Restore the first build's world and ownership while leaving the moved road's files.
         before = self.site / "before"
         original = self.snapshot
-        for name in ("data", "index", "receipts"):
+        for name in ("roads/data", ".ae-world/bindings", ".ae-world/ownership", ".ae-world/history/entries"):
             shutil.copytree(self.site / name, before / name)
         self.road([[12, 65, 21], [32, 65, 21]])
         self.solve()
@@ -9206,8 +9234,8 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.solve()
         self.settled(["lane"])
         self.snapshot = original
-        for name in ("index", "receipts"):
-            (self.site / name).rename(self.site / ("moved_" + name))
+        for name in (".ae-world/ownership", ".ae-world/history/entries"):
+            (self.site / name).rename(self.site / ("moved_" + Path(name).name))
             (before / name).rename(self.site / name)
         self.road(line)
         moved = self.payloads("lane")
@@ -9216,8 +9244,10 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertIn("restore the design and the saved files under data/ together", reason)
         self.assertEqual(moved, self.payloads("lane"))
 
-        (self.site / "data").rename(self.site / "moved")
-        (before / "data").rename(self.site / "data")
+        (self.site / "roads" / "data").rename(self.site / "moved")
+        (before / "roads/data").rename(self.site / "roads/data")
+        (self.site / ".ae-world/bindings").rename(self.site / "moved_bindings")
+        (before / ".ae-world/bindings").rename(self.site / ".ae-world/bindings")
         self.solve()
         self.settled(["lane"])
 
@@ -9239,7 +9269,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.road([[46, 65, 12], [46, 65, 40]])
         before = self.payloads("west")
         # Receipts naming a missing index must trigger the Engine's own refusal.
-        (self.site / "index").rename(self.site / "unavailable")
+        (self.site / ".ae-world/ownership").rename(self.site / "unavailable")
         event = run(self.ae, self.site, "solve", "lane", "--component", "roadways",
                     "--solver", "road", *self.inputs, expect=1)[-1]
         self.assertIsNone(event["result"], event)
@@ -9248,7 +9278,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertEqual(before, self.payloads("west"))
 
         # An imported capture with neither the ownership index nor receipts reaches the worker.
-        (self.site / "receipts").rename(self.site / "old_receipts")
+        (self.site / ".ae-world/history/entries").rename(self.site / "old_receipts")
         self.assertIn("builder evidence", self.solve(stop=True))
         self.assertEqual(before, self.payloads("west"))
 
@@ -9260,7 +9290,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.solve()
         self.solve("west")
         self.build(self.plan())
-        kit = self.site / "data/kits/north.aekit"
+        kit = self.site / "roads" / "data/kits/north.aekit"
         kit.parent.mkdir(parents=True)
         plain = (Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_text()
         kit.write_text(plain.replace("minecraft:gray_concrete", "minecraft:stone_bricks"))
@@ -9276,7 +9306,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         path = self.plan(["north"])
         # The ramp outranked the street's drive and curbs. The remaining lane loses both.
         west = [cell for cell in planned_cells(path)
-                if cell.get("owner", {}).get("element") == "west" and cell["kind"] != "confirm"]
+                if cell.get("owner") and local(cell["owner"]["element"]) == "west" and cell["kind"] != "confirm"]
         actual = [(tuple(cell["at"]), cell["from"]["block"], cell["to"]["block"]) for cell in west]
         expected = [
             ((x, 65, z), "minecraft:stone_bricks", "minecraft:gray_concrete")
@@ -9294,7 +9324,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.return_shared_plant("std_lane", ["west"])
 
     def test_raised_rail_and_plant_are_returned_by_the_first_keeper(self):
-        (self.site / "border.ae").write_text(
+        (self.site / "roads" / "border.ae").write_text(
             "road_type border { strips = ["
             "{ name = rail use = edge width = 1 up = 1 paint = railing }, "
             "{ name = lane use = drive paint = asphalt }, "
@@ -9374,7 +9404,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         path = self.plan(["lane"])
         writes = [c for c in planned_cells(path) if c["kind"] != "confirm"]
         self.assertCountEqual([tuple(c["at"]) for c in writes], [(37, 65, z) for z in range(17, 24)])
-        self.assertTrue(all(c["owner"]["element"] == "west" for c in writes))
+        self.assertTrue(all(local(c["owner"]["element"]) == "west" for c in writes))
         self.build(path)
         self.stale(["west"])
         self.settled(["lane", "west"])
@@ -9399,7 +9429,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             registry["blocks"]["minecraft:" + block] = registry["blocks"]["minecraft:air"]
             put(original, at, block)
         self.registry, self.snapshot = save_capture(self.site, registry, original)
-        (self.site / "grade.ae").write_text(
+        (self.site / "roads" / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,56] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
         return original
@@ -9488,8 +9518,8 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
 
     def test_narrow_climbing_street_needs_index_before_apply(self):
         self.narrow_climbing_street(stepped=False)
-        (self.site / "index").rename(self.site / "unavailable")
-        (self.site / "receipts").rename(self.site / "old_receipts")
+        (self.site / ".ae-world/ownership").rename(self.site / "unavailable")
+        (self.site / ".ae-world/history/entries").rename(self.site / "old_receipts")
         self.assertIn("builder evidence", self.solve(stop=True))
 
     def check_owed_grass(self, original, removed=False, support=None):
@@ -9536,7 +9566,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         changes = {tuple(cell["at"]): cell for cell in planned_cells(plan)}
         self.assertEqual(changes[36, 66, 34]["to"], read(original, (36, 66, 34)))
         grass = changes[36, 67, 34]
-        self.assertEqual(grass["owner"]["element"], "grade")
+        self.assertEqual(local(grass["owner"]["element"]), "grade")
         self.assertEqual(grass["from"], read(self.capture(), (36, 67, 34)))
         self.assertEqual(grass["to"], read(original, (36, 67, 34)))
         self.build(plan)
@@ -9580,7 +9610,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         for cycle in range(2):
             restored, = move(side)
             if cycle == 0:
-                self.assertEqual(restored["owner"]["element"], "grade")
+                self.assertEqual(local(restored["owner"]["element"]), "grade")
             self.assertEqual((restored["from"], restored["to"]), (air, read(original, plant)))
             self.assertEqual(read(self.capture(), plant), read(original, plant))
             for record in handover(self.payloads("lane")[0]):
@@ -9619,7 +9649,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         names = ["lane", "grade"]
         if west:
             self.road([[16, 65, 55], [44, 65, 55]], name="west")
-            grade = self.site / "grade.ae"
+            grade = self.site / "roads" / "grade.ae"
             grade.write_text(grade.read_text().replace("[lane]", "[lane, west]"))
             names = ["lane", "west", "grade"]
         for step, (points, width) in enumerate(((line, 13), (line, 11), (line, 13), (side, 13))):
@@ -9814,7 +9844,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                         self.assertEqual(self.payloads(keeper), before)
                         self.assertEqual(self.capture()["chunks"], built["chunks"])
                     self.road([], name=keeper, extra="remove = yes")
-                    (self.site / (winner + ".ae")).unlink()
+                    (self.site / "roads" / (winner + ".ae")).unlink()
                     self.solve(keeper)
                     self.build(self.plan())
                     self.assertEqual(self.capture()["chunks"], original["chunks"])
@@ -9838,7 +9868,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                     self.road(line, 13, "std_street", name="west")
                     self.solve("west")
                     self.build(self.plan())
-                    kit = self.site / "data/kits/other.aekit"
+                    kit = self.site / "roads" / "data/kits/other.aekit"
                     kit.parent.mkdir(parents=True, exist_ok=True)
                     plain = (ROOT / "library/data/kits/plain.aekit").read_text()
                     kit.write_text(plain.replace("minecraft:smooth_stone", "minecraft:stone_bricks"))
@@ -9891,7 +9921,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertEqual(self.capture()["chunks"], original["chunks"])
 
     def fit_shared_curb(self):
-        (self.site / "grade.ae").write_text(
+        (self.site / "roads" / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,56] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [west, east] }\n")
 
@@ -9948,7 +9978,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
     def test_standing_plants_keep_rock_and_site_declared_support_above_a_curb(self):
         registry = terrain.registry()
         registry["blocks"]["minecraft:moss_block"] = registry["blocks"]["minecraft:stone"]
-        (self.site / "ground.ae").write_text(
+        (self.site / "roads" / "ground.ae").write_text(
             'settings earthworks { extra_natural = [{ block = "minecraft:moss_block" }] }\n')
         original = self.capture()
         for x, substrate, plant in [(36, "stone", "brown_mushroom"), (38, "moss_block", "azure_bluet")]:
@@ -9982,7 +10012,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
     def test_site_declared_log_support_keeps_the_mushroom_above_the_curb(self):
         registry = terrain.registry()
         registry["blocks"]["minecraft:brown_mushroom"] = registry["blocks"]["minecraft:air"]
-        (self.site / "ground.ae").write_text(
+        (self.site / "roads" / "ground.ae").write_text(
             'settings earthworks { extra_natural = [{ block = "minecraft:oak_log" }] }\n')
         original = self.capture()
         put(original, (36, 66, 35), "oak_log", axis="y")
@@ -10063,7 +10093,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.keep_cane_stack(4, 4)
 
     def keep_cane_stack(self, height, clearance):
-        (self.site / "settings.ae").write_text(
+        (self.site / "roads" / "settings.ae").write_text(
             f"settings urban_infrastructure {{ clear_over_road = {clearance} }}\n")
         registry = terrain.registry()
         registry["blocks"]["minecraft:sugar_cane"] = {
@@ -10160,7 +10190,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         plant = (36, 67, 35)
         put(original, plant, "grass")
         self.save(original)
-        (self.site / "grade.ae").write_text(
+        (self.site / "roads" / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [28,84,56] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
         line = [[16, 65, 40], [44, 65, 40]]
@@ -10215,7 +10245,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.check_fitted_plants(15, "std_street", original, positions, 3)
 
     def check_fitted_plants(self, width, kind, original, positions, plant_count):
-        (self.site / "grade.ae").write_text(
+        (self.site / "roads" / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,72] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
         names = ["lane", "grade"]
@@ -10239,7 +10269,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         plan = self.plan()
         changes = {tuple(cell["at"]): cell for cell in planned_cells(plan)}
         for at in positions:
-            self.assertEqual(changes[at]["owner"]["element"], "grade")
+            self.assertEqual(local(changes[at]["owner"]["element"]), "grade")
             self.assertEqual(changes[at]["to"], read(original, at))
         self.build(plan)
         self.assertEqual(self.capture()["chunks"], original["chunks"])
@@ -10251,7 +10281,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             for chunk in original["chunks"]
         ]
         self.save(original)
-        (self.site / "grade.ae").write_text(
+        (self.site / "roads" / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [10,56,10] max = [80,95,80] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
         names = ["lane", "grade"]
@@ -10278,7 +10308,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         for at, block in ((edge, "stone"), (above, "dirt")):
             self.assertNotIn(at, narrow_claims)
             self.assertEqual(changes[at]["from"], {"block": "minecraft:" + block, "properties": {}})
-        self.assertEqual(changes[edge]["owner"]["element"], "grade")
+        self.assertEqual(local(changes[edge]["owner"]["element"]), "grade")
         self.assertEqual(changes[above]["kind"], "clear")
         graded = apply(narrow)
         self.assertEqual(read(graded, edge), {"block": "minecraft:grass_block", "properties": {"snowy": "false"}})
@@ -10288,7 +10318,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             wide = draw(15)
             changes = {tuple(cell["at"]): cell for cell in planned_cells(wide)}
             self.assertEqual(changes[edge]["from"], read(graded, edge))
-            self.assertEqual(changes[edge]["owner"]["element"], "lane")
+            self.assertEqual(local(changes[edge]["owner"]["element"]), "lane")
             apply(wide)
             _, claims = handover(self.payloads("lane")[0])
             self.assertEqual(claims[34, 71, 40], narrow_claims[34, 71, 40])
@@ -10304,7 +10334,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
     def test_a_fitted_curb_cut_returns_grass_and_a_flower_after_each_move(self):
         plants = {36: "grass", 38: "azure_bluet"}
         original = self.curb_rise(plants)
-        (self.site / "grade.ae").write_text(
+        (self.site / "roads" / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,72] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
         names = ["lane", "grade"]
@@ -10331,7 +10361,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                     if cut:
                         self.assertEqual(read(current, at)["block"], "minecraft:air")
                     else:
-                        self.assertEqual(changes[at]["owner"]["element"], "grade")
+                        self.assertEqual(local(changes[at]["owner"]["element"]), "grade")
                         self.assertEqual(read(current, at), read(original, at))
             self.solve()
             self.stale(["grade"])
@@ -10340,7 +10370,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
 
     def test_a_player_block_over_a_fitted_curb_is_not_a_plant_clear(self):
         capture = self.curb_rise({36: "grass"})
-        (self.site / "grade.ae").write_text(
+        (self.site / "roads" / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,56] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
         self.road([[16, 64, 40], [44, 64, 40]], 15, "std_street")
@@ -10433,7 +10463,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.stale(names)
         plan = self.plan()
         restored = next(cell for cell in planned_cells(plan) if tuple(cell["at"]) == at)
-        self.assertEqual(restored["owner"]["element"], "grade")
+        self.assertEqual(local(restored["owner"]["element"]), "grade")
         self.build(plan)
         for position in (below, at):
             self.assertEqual(read(self.capture(), position), read(original, position))
@@ -10449,7 +10479,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         registry["blocks"]["minecraft:grass"] = registry["blocks"]["minecraft:air"]
         put(original, at, "grass")
         self.registry, self.snapshot = save_capture(self.site, registry, original)
-        grade = self.site / "grade.ae"
+        grade = self.site / "roads" / "grade.ae"
         grade.write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,56] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
@@ -10479,7 +10509,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             self.assertNotIn(at, claims)
             plan = self.plan()
             restored = next(cell for cell in planned_cells(plan) if tuple(cell["at"]) == at)
-            self.assertEqual(restored["owner"]["element"], "grade")
+            self.assertEqual(local(restored["owner"]["element"]), "grade")
             self.assertEqual((restored["from"], restored["to"]), (air, grass))
             self.build(plan)
             self.assertEqual(read(self.capture(), at), grass)
@@ -10488,7 +10518,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
 
             if cycle == 0:
                 self.road(line, 13, "std_street", extra="remove = no")
-                guard = self.site / "guard.ae"
+                guard = self.site / "roads" / "guard.ae"
                 guard.write_text("protection lawn { box = { min = [36,67,38] max = [36,67,38] } }\n")
                 self.assertIn("protection", self.solve(stop=True))
                 guard.unlink()
@@ -10516,7 +10546,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         state = read(original, at)
         first = (state["block"], state["properties"])
         names = ["lane", "grade"]
-        (self.site / "grade.ae").write_text(
+        (self.site / "roads" / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,56] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
 
@@ -10552,7 +10582,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         plan = self.plan()
         if plant:
             returned = next(c for c in planned_cells(plan) if tuple(c["at"]) == at)
-            self.assertEqual(returned["owner"]["element"], "grade")
+            self.assertEqual(local(returned["owner"]["element"]), "grade")
             self.assertEqual(returned["to"], state)
         self.build(plan)
         self.assertEqual(read(self.capture(), at), read(original, at))
@@ -10629,7 +10659,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             plan = self.plan()
             for at in plants:
                 restored = next(c for c in planned_cells(plan) if tuple(c["at"]) == at)
-                self.assertEqual(restored["owner"]["element"], owner)
+                self.assertEqual(local(restored["owner"]["element"]), owner)
                 self.assertEqual(restored["to"], read(original, at))
             self.assertEqual(apply(plan, settle=not petals),
                              [read(original, at) for at in positions])
@@ -10638,7 +10668,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         if not reverse and not petals:
             self.road(deck, 13, "std_street", extra="remove = no")
             prior = self.payloads("lane")
-            guard = self.site / "guard.ae"
+            guard = self.site / "roads" / "guard.ae"
             guard.write_text("protection lawn { box = { min = [35,67,37] max = [35,67,37] } }\n")
             self.assertIn("protection", self.solve(stop=True))
             guard.unlink()
@@ -10648,7 +10678,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             self.save(edited)
             self.assertIn("minecraft:oak_planks", self.solve(stop=True))
             self.snapshot = snapshot
-            index = self.site / "index"
+            index = self.site / ".ae-world/ownership"
             unavailable = index.rename(self.site / "unavailable")
             event = run(self.ae, self.site, "solve", "lane", "--component", "roadways",
                         "--solver", "road", *self.inputs, expect=1)[-1]
@@ -10688,7 +10718,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             self.road([[16, 63, 20], middle, [72, 68, 53]], 13, "std_street", [16])
 
         street([55, 65, 20])
-        (self.site / "grade.ae").write_text(
+        (self.site / "roads" / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,5] max = [90,84,81] } }] "
             "cut_slope = 1 fill_slope = 1 replant = none fits = [lane] }\n")
         first = self.stale(["lane", "grade"])
@@ -10773,11 +10803,11 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.save(capture)
         event = run(self.ae, self.site, "plan", *self.inputs, expect=1)[-1]
         self.assertEqual(event["event"], "refused")
-        self.assertTrue(any(f["name"] == "lane" for f in event["findings"]), event)
+        self.assertTrue(any(local(f["name"]) == "lane" for f in event["findings"]), event)
         self.assertEqual(read(self.capture(), (20, 65, 20))["block"], "minecraft:oak_planks")
 
     def test_moved_keeper_tapers_under_a_disjoint_crown(self):
-        (self.site / "types.ae").write_text("""
+        (self.site / "roads" / "types.ae").write_text("""
 road_type single { rank = 0 strips = [{ name = run use = drive paint = asphalt }] }
 road_type main { rank = 1 strips = [{ name = run use = drive paint = asphalt }] }
 """)
@@ -10820,7 +10850,7 @@ road_type main { rank = 1 strips = [{ name = run use = drive paint = asphalt }] 
                 capture["chunks"][i] = terrain.chunk(
                     2, 2, lambda x, z: (57 if (x, z) == (32, 40) else 64, None))
         self.save(capture)
-        (self.site / "type.ae").write_text(
+        (self.site / "roads" / "type.ae").write_text(
             "road_type wide { taper = 72 strips = [{ name = run use = drive paint = asphalt }] }\n")
         self.road([[12, 65, 40], [36, 65, 40]], 3, "std_path", name="a")
         self.road([[30, 65, 40], [84, 65, 40]], 3, "std_path", name="b")
@@ -10852,7 +10882,7 @@ road_type main { rank = 1 strips = [{ name = run use = drive paint = asphalt }] 
         self.stale([])
 
     def test_changed_neighbor_type_switches_the_winner_at_a_shared_column(self):
-        style = self.site / "types.ae"
+        style = self.site / "roads" / "types.ae"
         style.write_text(
             "road_type cross { rank = 1 strips = [{ name = run use = drive paint = asphalt }] }\n"
             "road_type local { rank = 1 strips = [{ name = run use = drive paint = asphalt }] }\n")
@@ -10883,7 +10913,7 @@ road_type main { rank = 1 strips = [{ name = run use = drive paint = asphalt }] 
         put(capture, (15, 66, 12), "tall_grass", half="upper")
         self.save(capture)
         event = run(self.ae, self.site, "plan", *self.inputs, expect=1)[-1]
-        self.assertEqual([(f["name"], f["cause"]) for f in event["findings"]], [("lane", "stale")])
+        self.assertEqual([(local(f["name"]), f["cause"]) for f in event["findings"]], [("lane", "stale")])
         self.assertIn("minecraft:tall_grass", self.solve("lane", stop=True))
         self.assertEqual(first, self.world_reads("west"))
         self.solve("west")
@@ -10918,7 +10948,7 @@ road_type main { rank = 1 strips = [{ name = run use = drive paint = asphalt }] 
         put(capture, old, "oak_planks")
         self.save(capture)
         event = run(self.ae, self.site, "plan", *self.inputs, expect=1)[-1]
-        self.assertEqual({f["name"] for f in event["findings"] if f["cause"] == "stale"},
+        self.assertEqual({local(f["name"]) for f in event["findings"] if f["cause"] == "stale"},
                          {"lane", "west"})
         self.assertIn("minecraft:oak_planks", self.solve("west", stop=True))
 
@@ -11071,7 +11101,7 @@ road_type main { rank = 1 strips = [{ name = run use = drive paint = asphalt }] 
         }
         self.registry, self.snapshot = save_capture(self.site, registry, terrain.capture("level"))
         self.road([[12, 65, 12], [25, 65, 12]], extra='kit = "kits/local.aekit"')
-        kit = self.site / "data/kits/local.aekit"
+        kit = self.site / "roads" / "data/kits/local.aekit"
         kit.parent.mkdir(parents=True)
         kit.write_bytes((Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_bytes())
         self.solve()
@@ -11083,7 +11113,7 @@ road_type main { rank = 1 strips = [{ name = run use = drive paint = asphalt }] 
                 self.assertIn("lane surface breaks", self.solve(stop=True))
                 self.assertEqual(self.payloads("lane"), before)
 
-        (self.site / "trail.ae").write_text(
+        (self.site / "roads" / "trail.ae").write_text(
             "road_type trail { strips = [{ name = path use = walk paint = surface }] }\n")
         self.road([[12, 64, 12], [25, 64, 12]], 3, "trail", extra='kit = "kits/local.aekit"')
         kit.write_text(plain.replace("minecraft:bricks", "minecraft:torch"))
@@ -11092,7 +11122,7 @@ road_type main { rank = 1 strips = [{ name = run use = drive paint = asphalt }] 
 
     def test_height_of_the_finished_lane_includes_partial_blocks(self):
         self.road([[12, 65, 20], [35, 65, 20]], 3, "split")
-        design = self.site / "split.ae"
+        design = self.site / "roads" / "split.ae"
         design.write_text("""road_type split {
   step = asphalt
   strips = [
@@ -11114,12 +11144,12 @@ road_type main { rank = 1 strips = [{ name = run use = drive paint = asphalt }] 
             "mod": "minecraft", "traits": {"block_entity": False},
             "states": {"default": {}, "properties": {}}}
         self.registry, self.snapshot = save_capture(self.site, registry, terrain.capture("level"))
-        kit = self.site / "data/kits/tiles.aekit"
+        kit = self.site / "roads" / "data/kits/tiles.aekit"
         kit.parent.mkdir(parents=True)
         plain = (Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_text()
         kit.write_text(plain.replace("minecraft:white_concrete", "minecraft:white_carpet"))
         self.road([[12, 65, 20], [35, 65, 20]], 3, "narrow", extra='kit = "kits/tiles.aekit"')
-        design = self.site / "narrow.ae"
+        design = self.site / "roads" / "narrow.ae"
         design.write_text("""road_type narrow {
   step = line
   strips = [
@@ -11143,13 +11173,13 @@ road_type main { rank = 1 strips = [{ name = run use = drive paint = asphalt }] 
             "states": {"default": {"waterlogged": "false"},
                        "properties": {"waterlogged": ["false", "true"]}}}
         self.registry, self.snapshot = save_capture(self.site, registry, terrain.capture("level"))
-        kit = self.site / "data/kits/tiles.aekit"
+        kit = self.site / "roads" / "data/kits/tiles.aekit"
         kit.parent.mkdir(parents=True)
         plain = (Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_text()
         kit.write_text(plain.replace("minecraft:light_gray_concrete",
                                      "minecraft:polished_andesite_slab[type=bottom,waterlogged=true]"))
         self.road([[12, 65, 20], [35, 65, 20]], 3, "narrow", extra='kit = "kits/tiles.aekit"')
-        (self.site / "narrow.ae").write_text("""settings earthworks {
+        (self.site / "roads" / "narrow.ae").write_text("""settings earthworks {
   extra_natural = [
     { block = "minecraft:mangrove_roots" },
     { block = "minecraft:polished_andesite_slab" }
@@ -11214,7 +11244,7 @@ road_type narrow {
 
     def test_a_wall_across_a_climb_rises_more_than_one_block(self):
         self.road([[12, 65, 20], [35, 66, 20]], 3, "narrow")
-        design = self.site / "narrow.ae"
+        design = self.site / "roads" / "narrow.ae"
         for paint in ("railing", "asphalt", "step"):
             with self.subTest(paint=paint):
                 design.write_text("road_type narrow { step = " + paint +
@@ -11235,7 +11265,7 @@ road_type narrow {
 
         def propose():
             self.save(capture)
-            (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+            (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
             self.road([[12, 65, 40], [89, 65, 40]], extra="bridge_type = std_piers")
             self.accept_bridge(self.bridge_offer())
             self.stale(names[1:])
@@ -11271,7 +11301,7 @@ road_type narrow {
         self.stale(names)
         self.settled(names)
 
-        design = self.site / "lane.ae"
+        design = self.site / "roads" / "lane.ae"
         design.write_text(design.read_text().replace("{", "{ remove = yes"))
         self.stale(names)
         self.build(self.plan())
@@ -11281,7 +11311,7 @@ road_type narrow {
 
     def test_withdrawal_beside_a_contained_fall_and_its_foot(self):
         self.road([[12, 65, 20], [35, 65, 20]], 1, "narrow")
-        (self.site / "narrow.ae").write_text(
+        (self.site / "roads" / "narrow.ae").write_text(
             "road_type narrow { strips = [{ name = lane use = drive paint = asphalt }] }\n")
         self.solve()
         self.build(self.plan())
@@ -11311,7 +11341,7 @@ road_type narrow {
 
     def test_withdrawing_a_lane_beside_a_stream_prefers_a_nearer_drop(self):
         self.road([[12, 65, 20], [35, 65, 20]], 1, "narrow")
-        (self.site / "narrow.ae").write_text(
+        (self.site / "roads" / "narrow.ae").write_text(
             "road_type narrow { strips = [{ name = lane use = drive paint = asphalt }] }\n")
         self.solve()
         self.build(self.plan())
@@ -11359,7 +11389,7 @@ road_type narrow {
 
     def test_a_passing_fall_can_keep_an_existing_stream_fed(self):
         capture = self.wet_edge()
-        kit = self.site / "data/kits/tiles.aekit"
+        kit = self.site / "roads" / "data/kits/tiles.aekit"
         kit.write_text(kit.read_text().replace("polished_andesite_slab[type=bottom,waterlogged=true]",
                                                "mangrove_roots[waterlogged=true]"))
         put(capture, (20, 65, 19), "polished_andesite_slab", type="bottom", waterlogged="true")
@@ -11380,7 +11410,7 @@ road_type narrow {
 
     def test_a_sealed_bottom_slab_cannot_divert_water_from_a_withdrawn_lane(self):
         self.road([[12, 65, 20], [35, 65, 20]], 1, "narrow")
-        (self.site / "narrow.ae").write_text(
+        (self.site / "roads" / "narrow.ae").write_text(
             "road_type narrow { strips = [{ name = lane use = drive paint = asphalt }] }\n")
         self.solve()
         self.build(self.plan())
@@ -11431,9 +11461,9 @@ road_type narrow {
             registry["blocks"]["minecraft:" + name] = registry["blocks"]["minecraft:stone"]
         self.registry, self.snapshot = save_capture(self.site, registry, terrain.capture("level"))
         self.road([[12, 65, 20], [35, 65, 20]], 1, "narrow", extra='kit = "kits/blocks.aekit"')
-        (self.site / "narrow.ae").write_text(
+        (self.site / "roads" / "narrow.ae").write_text(
             "road_type narrow { strips = [{ name = lane use = drive paint = asphalt }] }\n")
-        kit = self.site / "data/kits/blocks.aekit"
+        kit = self.site / "roads" / "data/kits/blocks.aekit"
         kit.parent.mkdir(parents=True)
         plain = (Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_text()
         dry = plain.replace("minecraft:gray_concrete", "minecraft:sponge")
@@ -11465,7 +11495,7 @@ road_type narrow {
         put(capture, (20, 65, 23), "dirt")
         self.save(capture)
         self.road([[12, 65, 20], [35, 65, 20]], 1, "narrow")
-        (self.site / "narrow.ae").write_text(
+        (self.site / "roads" / "narrow.ae").write_text(
             "road_type narrow { strips = [{ name = lane use = drive paint = step }] }\n")
         self.solve()
         self.plan()
@@ -11488,9 +11518,9 @@ road_type narrow {
                     put(capture, (x, 65, z), "dirt")
         self.save(capture)
         self.road([[12, 65, 20], [35, 65, 20]], 1, "narrow", extra='kit = "kits/narrow.aekit"')
-        (self.site / "narrow.ae").write_text(
+        (self.site / "roads" / "narrow.ae").write_text(
             "road_type narrow { strips = [{ name = lane use = drive paint = asphalt }] }\n")
-        kit = self.site / "data/kits/narrow.aekit"
+        kit = self.site / "roads" / "data/kits/narrow.aekit"
         kit.parent.mkdir(parents=True)
         plain = (Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_text()
         kit.write_text(plain)
@@ -11515,7 +11545,7 @@ road_type narrow {
 
     def test_withdrawal_does_not_release_water_into_the_old_lane(self):
         self.road([[12, 65, 20], [35, 65, 20]], 1, "narrow")
-        (self.site / "narrow.ae").write_text(
+        (self.site / "roads" / "narrow.ae").write_text(
             "road_type narrow { strips = [{ name = lane use = drive paint = asphalt }] }\n")
         self.solve()
         self.build(self.plan())
@@ -11549,7 +11579,7 @@ road_type narrow {
 
     def test_stale_kit_and_rejected_store_offer(self):
         self.road([[12, 65, 12], [25, 65, 12]], extra='kit = "kits/local.aekit"')
-        kit = self.site / "data/kits/local.aekit"
+        kit = self.site / "roads" / "data/kits/local.aekit"
         kit.parent.mkdir(parents=True)
         kit.write_bytes((Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_bytes())
         self.solve()
@@ -11572,7 +11602,7 @@ road_type narrow {
 
     def test_protection_and_upper_half(self):
         self.road([[12, 65, 12], [25, 65, 12]])
-        guard = self.site / "guard.ae"
+        guard = self.site / "roads" / "guard.ae"
         guard.write_text("protection well { box = { min = [15,65,12] max = [15,65,12] } }\n")
         self.assertIn("protection", self.solve(stop=True))
         guard.unlink()
@@ -11592,7 +11622,7 @@ road_type narrow {
         self.road([[12, 65, 12], [25, 65, 12]], width=9223372036854775807)
         self.assertIn("width", self.solve(stop=True))
         self.road([[12, 65, 12], [25, 65, 12]], extra='kit = "kits/short.aekit"')
-        kit = self.site / "data/kits/short.aekit"
+        kit = self.site / "roads" / "data/kits/short.aekit"
         kit.parent.mkdir(parents=True)
         kit.write_text('kit short { version = 1 roles = { asphalt = "minecraft:bricks" } legend = { a = asphalt } }\n')
         self.assertIn("lacks the role edge", self.solve(stop=True))

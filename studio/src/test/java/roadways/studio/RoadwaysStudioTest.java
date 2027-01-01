@@ -883,6 +883,26 @@ class RoadwaysStudioTest {
     assertEquals(List.of("", "district", ".ae", ".ae/libraries", library), site.listed());
   }
 
+  @Test
+  void recognizesWorldFileLimitsWithoutListingOrdinaryFiles() throws Exception {
+    String library = ".ae/libraries/" + "a".repeat(64);
+    String manifest = library + "/library.json";
+    var site =
+        new StrictSite(
+            Map.of(
+                "",
+                List.of(".ae", "ae.lock"),
+                ".ae",
+                List.of(".ae/libraries"),
+                ".ae/libraries",
+                List.of(library),
+                library,
+                List.of(library + "/roads.ae", manifest)),
+            Map.of(manifest, new IOException(manifest + " exceeds the byte limit.")));
+    assertTrue(readCatalog(context, site).complete());
+    assertEquals(List.of("", ".ae", ".ae/libraries", library), site.listed());
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {".ae", ".ae/libraries", ".ae/libraries/hash"})
   void stopsBeforeListingAFileOnTheLockedLibraryPath(String blocked) throws Exception {

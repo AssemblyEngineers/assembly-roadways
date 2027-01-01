@@ -33,12 +33,12 @@ def receipt(site, plan, tick, *resume):
 def survey(site, road, answer):
     """Inspect a staged marker solve without adding a marker to the road plan."""
     position = list(road.start)
-    probe = site.site / "probe.ae"
+    probe = site.site / "roads" / "probe.ae"
     probe.write_text(f"fixture_marker probe {{ points = [[2, 65, 2], {position}] }}\n")
     try:
         result = run(site.ae, site.site, "solve", "probe", "--component", "roadways_fixture",
                      "--solver", "survey", *site.inputs)[-1]["result"]
-        (staged, _), = validate_offer(site.site, result, "probe", "survey")
+        (staged, _), = validate_offer(site.site, result, "probe", "survey", guard=(site.ae, site.inputs))
         data = staged.read_bytes()
     finally:
         probe.unlink()
@@ -64,7 +64,7 @@ def deck(road):
 
 def exercise(runtime, fixture, folder):
     site = Site(runtime, fixture, folder / "site", 32)
-    design = site.site / "site.ae"
+    design = site.site / "world.ae"
     design.write_text(design.read_text().replace('"roadways"]', '"roadways", "roadways_fixture"]'))
     west = Road("west", (12, 64, 12), (15, 64, 12), 1, "std_path")
     east = Road("east", (20, 64, 12), (23, 64, 12), 1, "std_path")
@@ -80,7 +80,7 @@ def exercise(runtime, fixture, folder):
     before = site.world
     if expected_writes(before, plan) != deck(east):
         raise AssertionError("Unexpected writes in the interrupted plan")
-    index = site.site / "index/manifest.json"
+    index = site.site / ".ae-world/ownership/manifest.json"
     previous = index.read_bytes()
     pending = receipt(site, plan, before.tick)
     snapshot, tick = replay_with_tick(site.site, before.id, plan, site.ae)

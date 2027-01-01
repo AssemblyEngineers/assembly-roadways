@@ -21,7 +21,7 @@ def save(directory, value):
 
 
 def save_capture(site, registry, snapshot):
-    return save(site / ".ae/registry", registry), save(site / ".ae/snapshots", snapshot)
+    return save(site / ".ae-world/registry", registry), save(site / ".ae-world/snapshots", snapshot)
 
 
 def flat_ground(site):
@@ -68,7 +68,7 @@ def replay(site, snapshot_id, plan):
 
 def replay_with_tick(site, snapshot_id, plan, ae=None):
     """Return the later capture and the tick at which the simulated transaction finished."""
-    directory = site / ".ae/snapshots"
+    directory = site / ".ae-world/snapshots"
     data = (directory / (snapshot_id + ".json")).read_bytes()
     if hashlib.sha256(data).hexdigest() != snapshot_id:
         raise ValueError("Snapshot digest mismatch")

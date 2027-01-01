@@ -1,4 +1,4 @@
-"""Install a private offline site and exercise the worker, planner and ownership index."""
+"""Install a private offline world and exercise the worker, planner and ownership index."""
 
 import json
 from pathlib import Path
@@ -7,13 +7,49 @@ import subprocess
 import sys
 import tempfile
 
-from ae import ReviewRefused, accept_surveys, checked_review, plan, run, solve_stale, solved_payload
+from ae import ReviewRefused, local, accept_surveys, checked_review, plan, run, solve_stale, solved_payload
 from capture import flat_ground, planned_cells, replay_with_tick, save
 from fixture_java import fixture_runtime, java_environment, offline_host
 from runtime import ROOT, sha, validate_components, validate_runtime
 
 FIXTURE = ROOT / "fixture"
 MARKER = ".roadways-fixture"
+
+
+def require_fresh(fixture):
+    """An empty plan may leave the ownership lock, but no saved ground or build history."""
+    saved = (".ae-world/history/entries", ".ae-world/ownership", ".ae-world/bindings",
+             "roads/data/solved", "roads/data/stores")
+    lock = fixture / ".ae-world/ownership/lock"
+    if not (fixture / MARKER).is_file():
+        raise ValueError("Expected a fresh fixtureSite")
+    for name in saved:
+        for path in (fixture / name).rglob("*"):
+            if path == lock and not path.is_symlink() and path.is_file() and not path.stat().st_size:
+                continue
+            if path.is_file() or path.is_symlink():
+                raise ValueError(f"Expected a fresh fixtureSite without {path.relative_to(fixture)}")
+
+
+def copy_headers(source, target):
+    """Create a fresh world from the fixture headers, without any previous ownership."""
+    (target / "roads").mkdir(parents=True)
+    (target / ".ae-world").mkdir()
+    shutil.copyfile(source / "world.ae", target / "world.ae")
+    shutil.copyfile(source / "roads/assembly.ae", target / "roads/assembly.ae")
+    write_format(target)
+
+
+def write_format(target):
+    """Bind the copied world header to its private store before opening it."""
+    name = (target / "world.ae").read_text().split()[1]
+    (target / ".ae-world/format.json").write_text(json.dumps(
+        {"features": [], "format": 2, "world": name}, separators=(",", ":")))
+
+
+def reset_uses(site):
+    """Restore the default components after removing the fixture markers."""
+    shutil.copyfile(FIXTURE / "world.ae", site / "world.ae")
 
 
 def add(ae, site, jars, expect=0):
@@ -29,10 +65,9 @@ def install(runtime, target, earthworks, infrastructure, authoring, roadways, ma
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target.parent) as folder, fixture_runtime(runtime) as private:
         site = Path(folder) / "site"
-        site.mkdir()
-        shutil.copyfile(FIXTURE / "site.ae", site / "site.ae")
+        copy_headers(FIXTURE, site)
         event = add(private / "ae", site, jars.values())
-        lock = json.loads((site / "ae.lock").read_bytes())
+        lock = json.loads((site / "world.lock").read_bytes())
         expected = {name: "sha256:" + sha(jar) for name, jar in jars.items()}
         if event["event"] != "finished" or lock["components"] != expected:
             raise AssertionError(event)
@@ -42,10 +77,10 @@ def install(runtime, target, earthworks, infrastructure, authoring, roadways, ma
         empty = plan(private / "ae", site, ("--registry", registry, "--snapshot", snapshot))
         if planned_cells(empty):
             raise AssertionError("The empty fixture wrote cells")
-        design = site / "site.ae"
+        design = site / "world.ae"
         design.write_text(design.read_text().replace('"roadways"]', '"roadways", "roadways_fixture"]'))
         for name in ("first.ae", "second.ae"):
-            shutil.copyfile(FIXTURE / name, site / name)
+            shutil.copyfile(FIXTURE / "roads" / name, site / "roads" / name)
         (site / MARKER).touch()
         if (target.is_symlink() or (target / MARKER).is_symlink()
                 or (target.exists() and not (target / MARKER).is_file())):
@@ -63,17 +98,17 @@ def install(runtime, target, earthworks, infrastructure, authoring, roadways, ma
 
 
 def verify_allow_list(runtime, site, forbidden):
-    lock = json.loads((site / "ae.lock").read_bytes())
-    jars = [site / ".ae/components" / (fingerprint[7:] + ".jar")
+    lock = json.loads((site / "world.lock").read_bytes())
+    jars = [site / ".ae-world/components" / (fingerprint[7:] + ".jar")
             for name, fingerprint in lock["components"].items() if name != "roadways_fixture"]
     with tempfile.TemporaryDirectory() as folder:
         trial = Path(folder)
-        shutil.copyfile(site / "site.ae", trial / "site.ae")
+        copy_headers(site, trial)
         event = add(runtime / "ae", trial, [*jars, forbidden], expect=1)
         finding, = event["findings"]
         if (finding["code"] != "AE8006" or finding["cause"] != "unlisted_class"
                 or finding["name"] != "roadways_fixture" or "java.lang.System" not in finding["message"]
-                or (trial / "ae.lock").exists()):
+                or (trial / "world.lock").exists()):
             raise AssertionError(event)
     print("Loader refused the forbidden marker", finding["message"])
 
@@ -89,14 +124,14 @@ def verify_site(runtime, target, forbidden):
     with tempfile.TemporaryDirectory() as folder:
         site = Path(folder).resolve() / "site"
         shutil.copytree(target, site)
-        registry, = (file.stem for file in (site / ".ae/registry").glob("*.json"))
-        snapshot, = (file.stem for file in (site / ".ae/snapshots").glob("*.json"))
+        registry, = (file.stem for file in (site / ".ae-world/registry").glob("*.json"))
+        snapshot, = (file.stem for file in (site / ".ae-world/snapshots").glob("*.json"))
         verify_guarded_review(runtime, site, registry, snapshot)
         verify_partial_plan(runtime, site, registry, snapshot)
         inputs = ("--registry", registry, "--snapshot", snapshot)
         ae = runtime / "ae"
         pending = run(ae, site, "plan", *inputs, expect=1)[-1]
-        findings = sorted((f["name"], f["code"], f["cause"]) for f in pending["findings"])
+        findings = sorted((local(f["name"]), f["code"], f["cause"]) for f in pending["findings"])
         if findings != [(name, "AE3005", "absent") for name in ("first", "second")]:
             raise AssertionError(pending)
         answers = solve_stale(ae, site, inputs)
@@ -107,13 +142,20 @@ def verify_site(runtime, target, forbidden):
             if solved_payload(site, name, "survey") != b"\x01\x00":
                 raise AssertionError("A fresh marker reported ownership")
 
+        table = json.loads((site / ".ae-world/bindings/roads.json").read_bytes())
+        expected = {f"data/solved/{name}.survey": {
+            "file": "sha256:" + sha(site / "roads/data/solved" / f"{name}.survey"),
+            "bindings": [["roads." + name, "survey"]]} for name in answers}
+        if table != expected:
+            raise AssertionError(table)
+
         built = plan(ae, site, inputs)
         cells = planned_cells(built)
         expected = [
             {"at": [x, -60, 4], "kind": "write",
              "from": {"block": "minecraft:air", "properties": {}},
              "to": {"block": "minecraft:stone", "properties": {}},
-             "owner": {"element": name, "role": "roadways_fixture:stone"}}
+             "owner": {"element": "roads." + name, "role": "roadways_fixture:stone"}}
             for x, name in ((3, "first"), (4, "second"))
         ]
         if cells != expected:
@@ -140,7 +182,7 @@ def verify_site(runtime, target, forbidden):
             if payload != b"\x01\x01" + neighbor.encode("ascii"):
                 raise AssertionError(f"Unexpected ownership answer for {name}: {payload}")
         settled = run(ae, site, "plan", *inputs)[-1]
-        findings = sorted((f["name"], f["code"], f["cause"]) for f in settled["findings"])
+        findings = sorted((local(f["name"]), f["code"], f["cause"]) for f in settled["findings"])
         if findings != [(name, "AE5007", "nothing_written") for name in ("first", "second")]:
             raise AssertionError(settled)
         if any(c["kind"] == "write" for c in planned_cells(site / settled["path"])):
@@ -155,7 +197,7 @@ def verify_guarded_review(runtime, site, registry, snapshot):
     with tempfile.TemporaryDirectory() as folder:
         copy = Path(folder).resolve() / "site"
         shutil.copytree(site, copy)
-        (copy / "first.ae").write_text(
+        (copy / "roads/first.ae").write_text(
             "fixture_marker first { points = [[3, -60, 4], [4, -60, 4], [3, -61, 4]] }\n")
         inputs = ("--registry", registry, "--snapshot", snapshot)
         ae = runtime / "ae"
@@ -184,7 +226,7 @@ def verify_guarded_review(runtime, site, registry, snapshot):
         if [(c["at"], c["kind"]) for c in cells] != [
                 ([3, -61, 4], "clear"), ([3, -60, 4], "write"), ([4, -60, 4], "write")]:
             raise AssertionError(cells)
-    print("Checked a guarded survey and the complete stale review, including the ordinary marker")
+    print("Checked a guarded survey and the complete stale review, including both binding copies")
 
 
 def verify_partial_plan(runtime, site, registry, snapshot):
@@ -192,7 +234,7 @@ def verify_partial_plan(runtime, site, registry, snapshot):
     with tempfile.TemporaryDirectory() as folder:
         copy = Path(folder).resolve() / "site"
         shutil.copytree(site, copy)
-        captures = copy / ".ae/snapshots"
+        captures = copy / ".ae-world/snapshots"
         data = json.loads((captures / (snapshot + ".json")).read_bytes())
         # Put stone at the first marker, 3 cells into row 4 on the first air layer.
         runs = data["chunks"][0]["runs"]
@@ -203,12 +245,12 @@ def verify_partial_plan(runtime, site, registry, snapshot):
         ae = runtime / "ae"
         accept_surveys(ae, copy, inputs, solve_stale(ae, copy, inputs))
         event = run(ae, copy, "plan", *inputs)[-1]
-        findings = [(f["name"], f["code"], f["cause"]) for f in event["findings"]]
+        findings = [(local(f["name"]), f["code"], f["cause"]) for f in event["findings"]]
         if event["event"] != "finished" or findings != [("first", "AE5007", "nothing_written")]:
             raise AssertionError(event)
         built = copy / event["path"]
         writes = [cell["owner"]["element"] for cell in planned_cells(built) if cell["kind"] == "write"]
-        if writes != ["second"]:
+        if writes != ["roads.second"]:
             raise AssertionError(writes)
 
         data["tick"] = 100
@@ -223,10 +265,10 @@ def verify_partial_plan(runtime, site, registry, snapshot):
 
 def verify_timing(site, receipt, later, tick):
     """The request expires 600 ticks after submission and the next capture follows completion."""
-    directory = site / "receipts" / receipt
+    directory = site / ".ae-world/history/entries" / receipt
     request = json.loads((directory / "request.json").read_bytes())
     result = json.loads((directory / "receipt.json").read_bytes())["result"]
-    snapshot = json.loads((site / ".ae/snapshots" / (later + ".json")).read_bytes())
+    snapshot = json.loads((site / ".ae-world/snapshots" / (later + ".json")).read_bytes())
     if (request["not_after_tick"], result["finished_tick"], snapshot["tick"]) != (
             tick + 600, tick, tick + 1):
         raise AssertionError("Receipt and snapshot ticks disagree")
@@ -237,7 +279,7 @@ def verify_reused_plan(runtime, site, snapshot, built):
     with tempfile.TemporaryDirectory() as folder:
         copy = Path(folder).resolve() / "site"
         shutil.copytree(site, copy)
-        captures = copy / ".ae/snapshots"
+        captures = copy / ".ae-world/snapshots"
         data = json.loads((captures / (snapshot + ".json")).read_bytes())
         data["tick"] = 800
         # Raise stone by one block under a corner, away from both markers.
@@ -256,7 +298,7 @@ def verify_reused_plan(runtime, site, snapshot, built):
 
 def build_snapshot(runtime, site, snapshot, plan_path):
     """Reproduce an unstaged plan in the offline capture and merge its receipt."""
-    if not (site / MARKER).is_file() or plan_path.parent != site / ".ae/plans":
+    if not (site / MARKER).is_file() or plan_path.parent != site / ".ae-world/plans":
         raise ValueError("Expected a plan of a private Roadways fixture")
     later, tick = replay_with_tick(site, snapshot, plan_path, runtime / "ae")
     command = [runtime / "jdk/bin/java", "--class-path", str(runtime / "lib/*"),

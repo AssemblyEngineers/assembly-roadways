@@ -418,7 +418,7 @@ final class JunctionOutlineFit {
       throw JunctionOutline.stop(
           junction,
           at,
-          "A rounded corner leaves the site at " + RoadDeck.Refusal.coordinates(at) + ".");
+          "A rounded corner leaves the assembly at " + RoadDeck.Refusal.coordinates(at) + ".");
     }
     if (!inside(at, radius) || !free(at, intervals)) {
       return false;
@@ -502,7 +502,7 @@ final class JunctionOutlineFit {
       limit.poll();
       Position at = column.at();
       if (column.rise() > site.max().y() - at.y()) {
-        throw fail(column.road(), at, "raises a strip outside the site");
+        throw fail(column.road(), at, "raises a strip outside the assembly");
       }
       checkStep(column, surface);
       if (layout != null
@@ -514,7 +514,7 @@ final class JunctionOutlineFit {
             "The circulating lane must stay flush at " + RoadDeck.Refusal.coordinates(at) + ".");
       }
       if (Objects.requireNonNull(surface.get(at)).top() > site.max().y()) {
-        throw fail(column.road(), at, "raises a step outside the site");
+        throw fail(column.road(), at, "raises a step outside the assembly");
       }
     }
   }

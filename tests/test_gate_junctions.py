@@ -33,7 +33,7 @@ class JunctionGateTest(unittest.TestCase):
     def test_receipt_binds_the_exact_cells_and_predecessors(self):
         with tempfile.TemporaryDirectory() as folder:
             site = Path(folder)
-            directory = site / "receipts/r"
+            directory = site / ".ae-world/history/entries/r"
             directory.mkdir(parents=True)
             at = [48, 71, 48]
             target = {"block": "minecraft:observer", "properties": {"facing": "north", "powered": "false"}}

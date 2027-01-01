@@ -15,7 +15,7 @@ if __name__ == "__main__":
         inputs, _ = start(private, fixture, site, terrain.capture("city", (192, 128)))
     # Studio chooses a local capture from the site. Leave only the city's registry and snapshot.
     for folder, selected in (("registry", inputs[1]), ("snapshots", inputs[3])):
-        for file in (site / ".ae" / folder).glob("*.json"):
+        for file in (site / ".ae-world" / folder).glob("*.json"):
             if file.stem != selected:
                 file.unlink()
-    (site / "roads.ae").write_text("# Roads\n")
+    (site / "roads/roads.ae").write_text("# Roads\n")

@@ -7,6 +7,7 @@ import tempfile
 
 from ae import plan
 from capture import planned_cells, save_capture
+from fixture import copy_headers, reset_uses
 from fixture_java import fixture_runtime
 from proof import terrain, real
 
@@ -14,14 +15,14 @@ from proof import terrain, real
 def empty_plan(ae, fixture, name, snapshot):
     with tempfile.TemporaryDirectory(prefix="roadways-proof-") as directory:
         site = Path(directory)
-        shutil.copyfile(fixture / "ae.lock", site / "ae.lock")
+        copy_headers(fixture, site)
+        reset_uses(site)
+        shutil.copyfile(fixture / "world.lock", site / "world.lock")
         for subdir in ("components", "libraries"):
-            shutil.copytree(fixture / ".ae" / subdir, site / ".ae" / subdir)
+            shutil.copytree(fixture / ".ae-world" / subdir, site / ".ae-world" / subdir)
         low, high = terrain.bounds(snapshot)
-        (site / "site.ae").write_text(
-            'site roads {\n'
-            '  language = 1\n'
-            '  uses = ["earthworks", "urban_infrastructure", "roadways"]\n'
+        (site / "roads/assembly.ae").write_text(
+            'assembly roads {\n'
             '  dimension = "minecraft:overworld"\n'
             f'  bounds = {{ min = {list(low)} max = {list(high)} }}\n'
             '}\n', encoding="utf-8")

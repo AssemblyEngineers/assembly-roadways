@@ -13,10 +13,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import javax.swing.AbstractButton;
 import javax.swing.JTree;
 import javax.swing.SwingUtilities;
 import javax.swing.text.JTextComponent;
 import org.assemblyengine.studio.theme.Theme;
+import org.assemblyengine.studio.ui.Buttons;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -30,7 +32,8 @@ class GuardedRouteHostTest {
 
   @Test
   void acceptsTheGuardedRouteAndShowsItsReport() throws Exception {
-    try (var window = new RoadWindow(temporary, Theme.DARK)) {
+    try (var window =
+        RoadWindow.withDesign(temporary, Theme.DARK, false, "roads/ridge.ae", ROUTE)) {
       accept(window);
     }
   }
@@ -40,7 +43,7 @@ class GuardedRouteHostTest {
   void acceptsADrawnRouteThenAddsARequiredPoint(boolean keyboard) throws Exception {
     try (var window = new RoadWindow(temporary, Theme.DARK)) {
       RoutePlacementHostTest.draw(window, keyboard);
-      var plan = window.site.resolve("data/solved/route_1.solved");
+      var plan = window.site.resolve("roads/data/solved/route_1.solved");
       acceptDrawn(window, keyboard);
       var first = Files.readAllBytes(plan);
 
@@ -68,7 +71,7 @@ class GuardedRouteHostTest {
       acceptDrawn(window, keyboard);
       window.await(() -> contains(window, "Point 2 · (7, -61, 7)"), "the new required point");
       assertFalse(Arrays.equals(first, Files.readAllBytes(plan)));
-      var design = Files.readString(window.site.resolve("roads.ae"));
+      var design = Files.readString(window.site.resolve("roads/roads.ae"));
       assertEquals(1, design.split("road route_1_road", -1).length - 1);
       assertTrue(design.contains("type = std_path"));
       assertTrue(design.contains("avoid ="));
@@ -79,14 +82,31 @@ class GuardedRouteHostTest {
     if (keyboard) window.choose("Solve", action("solve"));
     else window.press("solve");
     window.await(() -> preview(window) != null, "route preview");
-    if (keyboard) SwingUtilities.invokeAndWait(() -> RoadWindow.key(preview(window), "ENTER"));
-    else window.click(window.button("solvePreviewStart"));
-    window.await(
-        () ->
-            window.view.unavailableReason("proposal.accept") == null
-                || contains(window, "Search stopped"),
-        "route review",
-        30);
+    var start = window.button("solvePreviewStart");
+    var card = RoadWindow.edt(() -> preview(window));
+    String pressed = "not pressed";
+    try {
+      window.await(() -> Buttons.acts(start), "a ready solve preview", 30);
+      pressed =
+          RoadWindow.edt(() -> {
+            var state = previewState(card, start);
+            if (keyboard) RoadWindow.key(card, "ENTER");
+            else {
+              RoadWindow.layout(window.view);
+              RoadWindow.clickAt(start, start.getWidth() / 2, start.getHeight() / 2);
+            }
+            return state;
+          });
+      window.await(
+          () ->
+              window.view.unavailableReason("proposal.accept") == null
+                  || contains(window, "Search stopped"),
+          "route review",
+          30);
+    } catch (AssertionError failure) {
+      var timeout = RoadWindow.edt(() -> previewState(card, start));
+      throw new AssertionError("At press: " + pressed + "; at timeout: " + timeout, failure);
+    }
     assertFalse(RoadWindow.edt(() -> contains(window, "Search stopped")));
     if (keyboard) window.choose("Accept changes", "proposal.accept");
     else window.click(window.button("reviewSolveAccept"));
@@ -100,14 +120,21 @@ class GuardedRouteHostTest {
         30);
   }
 
-  /// Return from the solve review through the actual site tree. The host can leave the newly
+  private static String previewState(SolvePreviewCard card, AbstractButton start) {
+    var reason =
+        RoadWindow.find(card, JTextComponent.class, c -> "solvePreviewReason".equals(c.getName()));
+    var text = reason == null ? "" : reason.getText();
+    return "acts=" + Buttons.acts(start) + ", reason=\"" + text + "\"";
+  }
+
+  /// Return from the solve review through the actual World tree. The host can leave the newly
   /// proposed follower selected instead of the route after Accept.
   private static void navigateToRoute(RoadWindow window, boolean keyboard) throws Exception {
-    if (keyboard) window.choose("Site", "view.site");
+    if (keyboard) window.choose("World", "view.site");
     else window.clickControl("view.site");
     var tree =
         RoadWindow.edt(() -> RoadWindow.find(window.view, JTree.class, t -> t.getRowCount() > 0));
-    window.await(() -> routeRow(tree) >= 0, "route in the Site tree", 30);
+    window.await(() -> routeRow(tree) >= 0, "route in the World tree", 30);
     SwingUtilities.invokeAndWait(() -> {
       RoadWindow.layout(window.view);
       int row = routeRow(tree);
@@ -126,19 +153,20 @@ class GuardedRouteHostTest {
 
   private static int routeRow(JTree tree) {
     for (int i = 0; i < tree.getRowCount(); i++) {
-      if (tree.getPathForRow(i).getLastPathComponent().toString().equals("route_1")) return i;
+      if (tree.getPathForRow(i).getLastPathComponent().toString().equals("roads.route_1")) return i;
     }
     return -1;
   }
 
   @Test
   void keepsThePreviousLineWhenTheBuilderRejectsANewPoint() throws Exception {
-    try (var window = new RoadWindow(temporary, Theme.DARK)) {
+    try (var window =
+        RoadWindow.withDesign(temporary, Theme.DARK, false, "roads/ridge.ae", ROUTE)) {
       accept(window);
-      var plan = window.site.resolve("data/solved/ridge.solved");
+      var plan = window.site.resolve("roads/data/solved/ridge.solved");
       var original = Files.readAllBytes(plan);
       SwingUtilities.invokeAndWait(() -> {
-        var editor = window.view.editorPanel().tabOfFile(Path.of("ridge.ae")).editor;
+        var editor = window.view.editorPanel().tabOfFile(Path.of("roads/ridge.ae")).editor;
         var text = (JTextComponent) editor.component().getViewport().getView();
         text.setText(text.getText().replace("[12, -61, 3]", "[7, -61, 3], [12, -61, 3]"));
       });
@@ -160,15 +188,16 @@ class GuardedRouteHostTest {
   }
 
   static void accept(RoadWindow window) throws Exception {
-    Files.writeString(window.site.resolve("ridge.ae"), ROUTE);
     select(window);
     offer(window);
-    assertFalse(Files.exists(window.site.resolve("data/solved/ridge.solved")));
+    assertFalse(Files.exists(window.site.resolve("roads/data/solved/ridge.solved")));
     window.choose("Accept changes", "proposal.accept");
     window.await(
-        () -> Files.exists(window.site.resolve("data/solved/ridge.solved")), "the saved route", 30);
+        () -> Files.exists(window.site.resolve("roads/data/solved/ridge.solved")),
+        "the saved route",
+        30);
     window.await(() -> !window.view.proposals().isOpen(), "closed review");
-    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("ridge"));
+    SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("roads.ridge"));
     window.choose("Inspector", "view.inspector");
     window.await(
         () -> contains(window, "Saved line") && contains(window, "Its steepest grade is 0.00%"),

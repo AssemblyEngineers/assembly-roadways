@@ -32,9 +32,10 @@ class CombinedCityTest(unittest.TestCase):
     def test_walks_and_types_have_distinct_names_in_the_prepared_site(self):
         with TemporaryDirectory() as folder:
             site = Path(folder)
-            (site / "data/kits").mkdir(parents=True)
+            roads = site / "roads"
+            (roads / "data/kits").mkdir(parents=True)
             combined.prepare(site)
-            declarations = [line.split()[:2] for file in site.glob("*.ae")
+            declarations = [line.split()[:2] for file in roads.glob("*.ae")
                             for line in file.read_text().splitlines()
                             if line.startswith(("road ", "road_type ", "bridge "))]
             names = [name for _, name in declarations]
@@ -43,7 +44,10 @@ class CombinedCityTest(unittest.TestCase):
                              combined.WALK_ROADS | combined.STREETS)
             self.assertEqual({name for kind, name in declarations if kind == "road_type"},
                              {"towpath", "parade", "skywalk"})
-            walks = (site / "walks.ae").read_text()
+            for name in combined.WALK_TYPES:
+                kit = Path("data/kits") / (name + ".aekit")
+                self.assertEqual((roads / kit).read_bytes(), (combined.EXAMPLES / name / kit).read_bytes())
+            walks = (roads / "walks.ae").read_text()
             self.assertIn("bridge skywalk_span {\n  carries = hall_walk\n", walks)
 
     def test_walk_terrain_leaves_the_western_turns_on_level_ground(self):
@@ -64,14 +68,21 @@ class CombinedCityTest(unittest.TestCase):
         def write(owner, block):
             return {"kind": "write", "owner": {"element": owner}, "to": {"block": "minecraft:" + block}}
 
-        cells = {(x, 71, 100): write("streetlights", "lantern") for x in (76, 84, 92, 116, 124, 132)}
+        cells = {(x, 71, 100): write("roads.streetlights", "lantern") for x in (76, 84, 92, 116, 124, 132)}
         for x in (159, 200):
             for z in range(338, 343):
-                cells[x, 60, z] = write("skywalk_span", "stone_bricks")
+                cells[x, 60, z] = write("roads.skywalk_span", "stone_bricks")
         for x in (172, 173, 186, 187):
             for z in (338, 339, 341, 342):
-                cells[x, 60, z] = write("skywalk_span", "stone_bricks")
+                cells[x, 60, z] = write("roads.skywalk_span", "stone_bricks")
         combined.verify_owners(cells)
+        for at, reason in [((76, 71, 100), "Wrong market lamps"), ((159, 60, 338), "Wrong skywalk supports")]:
+            owner = cells[at]["owner"]
+            original = owner["element"]
+            owner["element"] = original.replace("roads.", "other.")
+            with self.assertRaisesRegex(AssertionError, reason):
+                combined.verify_owners(cells)
+            owner["element"] = original
         for x in (172, 173):
             for z in (338, 339, 341, 342):
                 del cells[x, 60, z]
@@ -85,8 +96,15 @@ class CombinedCityTest(unittest.TestCase):
             lanes[f"township_z_{number}"] = {(469 + center, z) for z in range(256, 369)}
         with TemporaryDirectory() as folder, patch("city_check.verify_lanes", return_value=lanes):
             site = Path(folder)
+            roads = site / "roads"
+            roads.mkdir()
+            bounds = roads / "assembly.ae"
+            bounds.write_bytes((city.DESIGN / "roads/assembly.ae").read_bytes())
+            city.add_mains(site, combined.LAYOUT.width)
+            self.assertIn("[607, 95, 383]", bounds.read_text())
+            self.assertTrue((roads / "diamond.ae").is_file())
             city.add_grid(site, combined.GRID_ORIGIN)
-            design = (site / "grid.ae").read_text()
+            design = (roads / "grid.ae").read_text()
             self.assertIn("[[480, 65, 259], [592, 65, 259]]", design)
             self.assertIn("[[583, 65, 256], [583, 65, 368]]", design)
             city.verify_grid(site, None, combined.GRID_ORIGIN)

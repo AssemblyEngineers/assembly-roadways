@@ -65,9 +65,9 @@ final class StrictSite {
               if (operation.equals("readBytes") && !path.startsWith("data/solved/")) {
                 assertEquals(0, args[1]);
               }
+              if (failures.containsKey(path)) throw failures.get(path);
               if (directories.containsKey(path))
                 throw new IOException("A regular site file is required");
-              if (failures.containsKey(path)) throw failures.get(path);
               return invoke(files, method, args);
             });
   }

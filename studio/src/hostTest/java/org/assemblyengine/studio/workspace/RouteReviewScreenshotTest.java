@@ -32,7 +32,7 @@ class RouteReviewScreenshotTest {
   @ParameterizedTest
   @EnumSource(Theme.class)
   void showsEachSideOnTheMapAndProfile(Theme theme) throws Exception {
-    try (var window = RoadWindow.grid(temporary, theme)) {
+    try (var window = RouteReviewHostTest.diagonal(temporary, theme)) {
       RouteReviewHostTest.offerChange(window);
       var proposed = RouteReviewHostTest.top(window);
       assertTrue(ink(proposed, "cad-selection") > 50, "The selected through shape");
@@ -78,12 +78,12 @@ class RouteReviewScreenshotTest {
   /// still show the old point, its full caption and the new handle.
   @Test
   void keepsTheSavedLabelClearOfAMovedGrip() throws Exception {
-    try (var window = RoadWindow.grid(temporary, Theme.DARK)) {
+    try (var window = RouteReviewHostTest.diagonal(temporary, Theme.DARK)) {
       RouteReviewHostTest.offerChange(window);
       window.choose("Reject changes", "proposal.reject");
       RouteReviewHostTest.closed(window);
       RouteReviewHostTest.waitForWalk(window, "Stale route");
-      var file = Path.of("ridge.ae");
+      var file = Path.of("roads/ridge.ae");
       SwingUtilities.invokeAndWait(() -> {
         var editor = window.view.editorPanel().tabOfFile(file).editor;
         var text = (JTextComponent) editor.component().getViewport().getView();

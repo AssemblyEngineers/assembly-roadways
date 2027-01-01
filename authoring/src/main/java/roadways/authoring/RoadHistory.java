@@ -898,7 +898,7 @@ final class RoadHistory {
     return bytes;
   }
 
-  /// The top of the captured site bounds the possible cover above a lining.
+  /// The top of the captured assembly bounds the possible cover above a lining.
   long top() {
     return problem.bounds().max().y();
   }

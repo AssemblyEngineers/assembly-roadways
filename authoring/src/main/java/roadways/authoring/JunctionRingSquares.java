@@ -22,7 +22,7 @@ final class JunctionRingSquares {
   }
 
   /// Return one above the bound if no square is close enough. The bound comes from the declared
-  /// walk width and the checked footprint, never from the size of the site.
+  /// walk width and the checked footprint, never from the size of the assembly.
   long distance(Position at, long bound) {
     long best = bound + 1;
     long radius = 1 + (long) Math.sqrt(bound) / 2;

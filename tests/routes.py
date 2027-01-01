@@ -7,9 +7,9 @@ import sys
 import tempfile
 import unittest
 
-from ae import ROAD_MEMBERS, ROAD_STORE, Review, ReviewRefused, accept, plan, run, solve_stale, solved_payload
+from ae import local, ROAD_MEMBERS, ROAD_STORE, Review, ReviewRefused, accept, plan, run, solve_stale, solved_payload
 from capture import planned_cells, save_capture
-from fixture import build_snapshot
+from fixture import reset_uses, build_snapshot
 from gate_engine import accept_review
 from proof import terrain
 from roads import columns, ground_writes, handover, put, read
@@ -23,14 +23,14 @@ class Routes(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.site = Path(folder.name).resolve()
         shutil.copytree(self.fixture, self.site, dirs_exist_ok=True)
+        reset_uses(self.site)
         for name in ("first.ae", "second.ae"):
-            (self.site / name).unlink()
-        (self.site / "site.ae").write_text(
-            'site roads { language = 1 uses = ["earthworks", "urban_infrastructure", "roadways"] '
-            'dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] max = [255, 120, 191] } }\n')
+            (self.site / "roads" / name).unlink()
+        (self.site / "roads/assembly.ae").write_text(
+            'assembly roads { dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] max = [255, 120, 191] } }\n')
         self.ae = self.runtime / "ae"
-        self.design = self.site / "valley.ae"
-        self.solution = self.site / "data/solved/valley.solved"
+        self.design = self.site / "roads" / "valley.ae"
+        self.solution = self.site / "roads" / "data/solved/valley.solved"
         self.capture = terrain.capture("valley")
         self.save()
 
@@ -52,7 +52,8 @@ class Routes(unittest.TestCase):
             changes = result["edit"]["documentChanges"]
             expected = ["solvedFile", "solverStore"]
             if first:
-                expected.extend(["designFile", "solveGuard"])
+                expected.append("designFile")
+            expected.extend(["solutionBindings", "solveGuard"])
             self.assertEqual([c["kind"] for c in changes], expected, changes)
             self.accept_route(result)
             if first:
@@ -62,7 +63,7 @@ class Routes(unittest.TestCase):
                 self.design.write_text(self.design.read_text().split("road valley_road")[0])
             event = run(self.ae, self.site, "plan", *self.inputs)[-1]
             self.assertEqual(event["event"], "finished", event)
-            findings = [(f["name"], f["code"], f["cause"]) for f in event["findings"]]
+            findings = [(local(f["name"]), f["code"], f["cause"]) for f in event["findings"]]
             self.assertCountEqual(findings, expected_findings, event)
             if "start_road" not in extra and "end_road" not in extra:
                 self.assertFalse(planned_cells(self.site / event["path"]))
@@ -182,18 +183,18 @@ class Routes(unittest.TestCase):
         self.check_cane_warning()
 
     def test_a_bridge_warns_about_cane_below_the_deck(self):
-        (self.site / "settings.ae").write_text(
+        (self.site / "roads" / "settings.ae").write_text(
             "settings roadways { max_fill = 1 }\n"
             "settings urban_infrastructure { clear_over_water = 1 }\n")
         self.check_cane_warning(bridge=32)
 
     def test_a_path_warns_about_cane_above_zero_clearance(self):
-        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 0 }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 0 }\n")
         self.check_cane_warning(y=65, road_type="std_path", width=1)
 
     def test_a_path_can_cover_the_lower_half_of_tall_grass_at_zero_clearance(self):
         self.narrow_site()
-        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 0 }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_road = 0 }\n")
         put(self.capture, (32, 65, 96), "tall_grass", half="lower")
         put(self.capture, (32, 66, 96), "tall_grass", half="upper")
         self.save()
@@ -250,7 +251,7 @@ class Routes(unittest.TestCase):
         original = self.design.read_bytes()
         offer = self.offer()
         self.assertEqual(offer["edit"]["documentChanges"][-1]["kind"], "solveGuard")
-        claimed = self.site / "claimed.ae"
+        claimed = self.site / "roads" / "claimed.ae"
         for name, link, reason in (("valley_road", "", "occupied"),
                                    ("west", "follows = valley", "found [west]")):
             with self.subTest(name=name):
@@ -344,7 +345,7 @@ class Routes(unittest.TestCase):
         self.stale(["valley", "valley_road"])
         self.stale([])
         final = run(self.ae, self.site, "plan", *self.inputs)[-1]
-        self.assertEqual([(f["name"], f["cause"]) for f in final["findings"]],
+        self.assertEqual([(local(f["name"]), f["cause"]) for f in final["findings"]],
                          [("valley_road", "nothing_written")])
         self.assertFalse([cell for cell in planned_cells(self.site / final["path"])
                           if cell["kind"] != "confirm"])
@@ -366,10 +367,10 @@ class Routes(unittest.TestCase):
         self.solve(line=line, road_type="std_lane", width=7)
         self.assertEqual(self.solution.read_bytes(), first)
 
-        settings = self.site / "settings.ae"
+        settings = self.site / "roads" / "settings.ae"
         settings.write_text("settings urban_infrastructure { clear_over_water = 7 }\n")
         event = run(self.ae, self.site, "plan", *self.inputs, expect=1)[-1]
-        self.assertEqual([(f["name"], f["cause"]) for f in event["findings"]],
+        self.assertEqual([(local(f["name"]), f["cause"]) for f in event["findings"]],
                          [("valley", "stale")])
         stopped = self.solve(line=line, road_type="std_lane", width=7, stopped=True)
         self.assertIn("at Y70 or higher", stopped["summary"])
@@ -381,7 +382,7 @@ class Routes(unittest.TestCase):
 
     def test_a_saved_plan_needs_an_engine_currency_check_before_following(self):
         self.solve("choice = follow_ground")
-        road = self.site / "west.ae"
+        road = self.site / "roads" / "west.ae"
         road.write_text("road west { line = [[16, 65, 60], [240, 65, 60]] "
                         "width = 13 type = std_street follows = valley }\n")
         original = road.read_bytes()
@@ -389,12 +390,12 @@ class Routes(unittest.TestCase):
         event = run(self.ae, self.site, "solve", "west", "--component", "roadways",
                     "--solver", "road", *self.inputs, expect=1)[-1]
         self.assertIsNone(event["result"], event)
-        self.assertEqual([(f["name"], f["cause"]) for f in event["findings"]],
+        self.assertEqual([(local(f["name"]), f["cause"]) for f in event["findings"]],
                          [("valley", "stale")])
         self.assertEqual(road.read_bytes(), original)
 
     def test_a_named_road_must_reach_the_end_of_the_route(self):
-        west = self.site / "west.ae"
+        west = self.site / "roads" / "west.ae"
         west.write_text("road west { line = [[16, 65, 12], [16, 65, 128]] width = 7 type = std_lane }\n")
         event = run(self.ae, self.site, "solve", "west", "--component", "roadways",
                     "--solver", "road", *self.inputs)[-1]
@@ -416,7 +417,7 @@ class Routes(unittest.TestCase):
 
     def narrow_site(self, height=lambda x, z: 64):
         """Keep a nine-block corridor so the route cannot turn away from a continuation."""
-        site = self.site / "site.ae"
+        site = self.site / "roads/assembly.ae"
         site.write_text(site.read_text().replace("[0, -64, 0]", "[0, 39, 92]")
                         .replace("[255, 120, 191]", "[255, 120, 100]"))
         self.capture["chunks"] = [
@@ -433,7 +434,7 @@ class Routes(unittest.TestCase):
 
         self.capture["chunks"] = [terrain.chunk(*chunk["chunk"], surface) for chunk in self.capture["chunks"]]
         self.save()
-        (self.site / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
+        (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
         self.design.write_text("route valley { through = [[10, 65, 40], [88, 65, 40]] "
                                "type = std_lane width = 7 choice = favor_shorter }\n")
         self.accept_route(self.offer())
@@ -449,7 +450,7 @@ class Routes(unittest.TestCase):
         self.assertIn(b"tunnel valley_road_tunnel_46", design)
         first = solved_payload(self.site, "valley", "solved")
         path = plan(self.ae, self.site, self.inputs)
-        owners = {c["owner"]["element"] for c in planned_cells(path) if c["owner"] is not None}
+        owners = {local(c["owner"]["element"]) for c in planned_cells(path) if c["owner"] is not None}
         self.assertTrue({"valley_road", "valley_road_bridge_9", "valley_road_tunnel_46"} <= owners, owners)
         cut = (56, 66, 37)
         self.assertEqual(read(self.capture, cut)["block"], "minecraft:stone")
@@ -493,7 +494,7 @@ class Routes(unittest.TestCase):
             for chunk in self.capture["chunks"]
         ]
         self.save()
-        (self.site / "types.ae").write_text(
+        (self.site / "roads" / "types.ae").write_text(
             "road_type guarded { max_grade = 0 tunnel_railings = yes strips = ["
             "{ name = left use = edge width = 1 paint = edge }, "
             "{ name = lane use = drive paint = asphalt }, "
@@ -527,7 +528,7 @@ class Routes(unittest.TestCase):
         first = solved_payload(self.site, "valley", "solved")
         path = self.route_plan()
         cells = planned_cells(path)
-        body = next(c for c in cells if c["owner"]["element"] == "lane_bridge_0" and c["at"] == [16, 71, 96])
+        body = next(c for c in cells if local(c["owner"]["element"]) == "lane_bridge_0" and c["at"] == [16, 71, 96])
         wall = next(c for c in cells if c["to"]["block"] == "minecraft:stone_brick_wall")
         at = tuple(body["at"])
         self.assertEqual(body["from"]["block"], "minecraft:air")
@@ -539,7 +540,7 @@ class Routes(unittest.TestCase):
         self.assertFalse([c for c in planned_cells(self.route_plan()) if c["kind"] != "confirm"])
 
         # A bridge's stone can also be natural. Its old abutment still needs the written stretch.
-        (self.site / "settings.ae").write_text(
+        (self.site / "roads" / "settings.ae").write_text(
             'settings earthworks { extra_natural = [{ block = "minecraft:stone_bricks" }] }\n')
         design = self.design.read_text()
         self.assertIn("from = 0", design)
@@ -567,7 +568,7 @@ class Routes(unittest.TestCase):
             events = run(self.ae, self.site, "solve", "--stale", *self.inputs)
             last = events[-1]
             self.assertEqual(last["event"], "finished", last)
-            names = [e["element"] for e in events if e["event"] == "job"]
+            names = [local(e["element"]) for e in events if e["event"] == "job"]
             if not names and not last.get("pending"):
                 return
             if names:
@@ -586,10 +587,10 @@ class Routes(unittest.TestCase):
         check = run(self.ae, self.site, "check", receipt, "--snapshot", snapshot)[-1]
         self.assertEqual(check["verdict"], "landed")
         self.inputs = (*self.inputs[:-1], snapshot)
-        return json.loads((self.site / ".ae/snapshots" / (snapshot + ".json")).read_bytes())
+        return json.loads((self.site / ".ae-world/snapshots" / (snapshot + ".json")).read_bytes())
 
     def saved_ground(self, at):
-        ground = self.site / "data/stores/roadways/ground.aeground"
+        ground = self.site / "roads" / "data/stores/roadways/ground.aeground"
         originals = {at: None}
         ground_writes(ground.read_bytes(), originals)
         return originals[at]
@@ -602,7 +603,7 @@ class Routes(unittest.TestCase):
         self.assertIn("Cannot verify the original ground at " + str(at), result["report"]["summary"])
 
     def continuation(self, taper=8, other_type=False, clipped=False):
-        (self.site / "types.ae").write_text(
+        (self.site / "roads" / "types.ae").write_text(
             "settings urban_infrastructure { clear_over_road = 0 }\n"
             f"road_type raised {{ max_grade = 0 taper = {taper} strips = ["
             "{ name = left use = edge width = 1 up = 1 paint = curb }, "
@@ -613,16 +614,16 @@ class Routes(unittest.TestCase):
             "{ name = verge use = edge width = 1 paint = edge }] }\n")
         kind = "narrow" if other_type else "raised"
         if clipped:
-            (self.site / "tail.ae").write_text(
+            (self.site / "roads" / "tail.ae").write_text(
                 f"road tail {{ line = [[0, 65, 96], [4, 65, 96]] width = 3 type = {kind} }}\n")
-        (self.site / "west.ae").write_text(
+        (self.site / "roads" / "west.ae").write_text(
             f"road west {{ line = [[4, 65, 96], [16, 65, 96]] width = 5 type = {kind} }}\n")
         if clipped:
             accept(self.site, self.solve_road("tail"), "tail", ROAD_MEMBERS, store=ROAD_STORE, guard=(self.ae, self.inputs))
         accept(self.site, self.solve_road("west"), "west", ROAD_MEMBERS, store=ROAD_STORE, guard=(self.ae, self.inputs))
 
     def ordinary(self, line, stopped=False):
-        (self.site / "east.ae").write_text(f"road east {{ line = {line} width = 9 type = raised }}\n")
+        (self.site / "roads" / "east.ae").write_text(f"road east {{ line = {line} width = 9 type = raised }}\n")
         result = self.solve_road("east", stopped)
         if stopped:
             return result["report"]["summary"]
@@ -684,13 +685,13 @@ class Routes(unittest.TestCase):
 
     def test_the_host_requires_room_below_a_tunnel_deck(self):
         self.narrow_site()
-        (self.site / "types.ae").write_text(
+        (self.site / "roads" / "types.ae").write_text(
             "road_type raised { max_grade = 0 strips = [{ name = lane use = drive paint = asphalt }] }\n")
         floor = "[[16, 39, 96], [48, 39, 96]]"
         report = self.solve(stopped=True, line=floor, road_type="raised", width=9)
         self.assertIn("pin below", report["summary"])
         self.assertIn("pin below", self.ordinary(floor, stopped=True))
-        (self.site / "east.ae").unlink()
+        (self.site / "roads" / "east.ae").unlink()
         higher = "[[16, 40, 96], [48, 40, 96]]"
         report = self.solve(line=higher, road_type="raised", width=9)
         self.assertIn("32 blocks in tunnel", report["summary"])
@@ -698,10 +699,10 @@ class Routes(unittest.TestCase):
 
     def connection(self, line, width, kind, ends, reason=None, expected_findings=(), refresh=None):
         """Compare the route with an ordinary road on the same written line."""
-        (self.site / "middle.ae").write_text(
+        (self.site / "roads" / "middle.ae").write_text(
             f"road middle {{ line = {line} width = {width} type = {kind} }}\n")
         road = self.solve_road("middle", stopped=reason is not None)
-        (self.site / "middle.ae").unlink()
+        (self.site / "roads" / "middle.ae").unlink()
         if reason:
             self.assertIn(reason, road["report"]["summary"])
         if refresh:
@@ -715,7 +716,7 @@ class Routes(unittest.TestCase):
             self.assertFalse(self.solution.exists())
 
     def named(self, name, line, width, kind):
-        (self.site / f"{name}.ae").write_text(
+        (self.site / "roads" / f"{name}.ae").write_text(
             f"road {name} {{ line = {line} width = {width} type = {kind} }}\n")
         accept(self.site, self.solve_road(name), name, ROAD_MEMBERS, store=ROAD_STORE, guard=(self.ae, self.inputs))
 
@@ -732,7 +733,7 @@ class Routes(unittest.TestCase):
             with self.subTest(proposed=proposed):
                 self.setUp()
                 self.narrow_site()
-                (self.site / "raised.ae").write_text(
+                (self.site / "roads" / "raised.ae").write_text(
                     "road_type raised { strips = [{ name = path use = walk up = 2 paint = surface }] }\n")
                 self.named("east", "[[40, 65, 96], [64, 65, 96]]", 3, named)
                 self.connection("[[16, 65, 96], [40, 65, 96]]", 7, proposed, "end_road = east",
@@ -744,7 +745,7 @@ class Routes(unittest.TestCase):
         self.connection("[[40, 65, 12], [40, 65, 40]]", 7, "std_lane", "end_road = west")
 
     def test_a_turn_lane_cannot_end_inside_both_tapers(self):
-        (self.site / "types.ae").write_text("""
+        (self.site / "roads" / "types.ae").write_text("""
 road_type narrow { strips = [{ name = through use = drive paint = asphalt }] }
 road_type divided {
   strips = [
@@ -761,7 +762,7 @@ road_type divided {
                         "start_road = west end_road = east", "drive strip ends inside the taper")
 
     def test_the_named_drive_must_be_reachable_in_one_step(self):
-        (self.site / "types.ae").write_text("""
+        (self.site / "roads" / "types.ae").write_text("""
 road_type raised { rank = 10 strips = [{ name = lane use = drive up = 3 paint = asphalt }] }
 road_type level { rank = 0 strips = [{ name = lane use = drive paint = asphalt }] }
 """)
@@ -772,7 +773,7 @@ road_type level { rank = 0 strips = [{ name = lane use = drive paint = asphalt }
         for rank, rise in ((4, 1), (0, 1), (4, 0)):
             with self.subTest(rank=rank, rise=rise):
                 self.setUp()
-                (self.site / "types.ae").write_text(
+                (self.site / "roads" / "types.ae").write_text(
                     f"road_type lower {{ rank = {rank} max_grade = 1 strips = ["
                     "{ name = lane use = drive paint = asphalt }] }\n"
                     "road_type upper { rank = 2 max_grade = 1 strips = ["
@@ -786,7 +787,7 @@ road_type level { rank = 0 strips = [{ name = lane use = drive paint = asphalt }
         for paint, height in (("step", 65), ("asphalt", 65), ("step", 64)):
             with self.subTest(paint=paint, height=height):
                 self.setUp()
-                (self.site / "types.ae").write_text(
+                (self.site / "roads" / "types.ae").write_text(
                     "road_type lower { rank = 4 max_grade = 1 strips = ["
                     f"{{ name = lane use = drive paint = {paint} }}] }}\n"
                     "road_type upper { rank = 2 max_grade = 1 strips = ["
@@ -797,7 +798,7 @@ road_type level { rank = 0 strips = [{ name = lane use = drive paint = asphalt }
                 self.connection(line, 1, "upper", "end_road = crossroad choice = favor_shorter", reason)
 
     def border(self, left="edge", right="edge"):
-        (self.site / "types.ae").write_text(f"""
+        (self.site / "roads" / "types.ae").write_text(f"""
 road_type border {{
   strips = [
     {{ name = left use = edge width = 1 paint = {left} }},
@@ -812,7 +813,7 @@ road_type border {{
             with self.subTest(rise=rise):
                 self.setUp()
                 self.border()
-                (self.site / "raised.ae").write_text(
+                (self.site / "roads" / "raised.ae").write_text(
                     f"road_type raised {{ rank = 0 strips = [{{ name = lane use = drive up = {rise} "
                     "paint = asphalt }] }\n")
                 self.named("crossroad", "[[40, 65, 20], [40, 65, 60]]", 3, "border")
@@ -824,7 +825,7 @@ road_type border {{
             with self.subTest(paint=paint):
                 self.setUp()
                 self.border(paint)
-                (self.site / "middle.ae").write_text(
+                (self.site / "roads" / "middle.ae").write_text(
                     "road middle { line = [[40, 72, 40], [64, 72, 40]] width = 3 type = std_path }\n")
                 self.named("lane", "[[40, 72, 12], [40, 72, 64]]", 7, "border")
                 self.connection("[[40, 72, 40], [64, 72, 40]]", 3, "std_path", "start_road = lane", "the walk")
@@ -849,7 +850,7 @@ road_type border {{
             for raise_by in (1, 0):
                 with self.subTest(reverse=reverse, raise_by=raise_by):
                     self.setUp()
-                    (self.site / "path_type.ae").write_text(
+                    (self.site / "roads" / "path_type.ae").write_text(
                         "road_type path_type { max_grade = 0 strips = ["
                         f"{{ name = run use = walk up = {raise_by} paint = surface }}] }}\n")
                     path = "[[40, 71, 40], [64, 71, 40]]"
@@ -878,7 +879,7 @@ road_type border {{
         for lane_y in (72, 71):
             with self.subTest(lane_y=lane_y):
                 self.setUp()
-                (self.site / "slab.ae").write_text(
+                (self.site / "roads" / "slab.ae").write_text(
                     "road_type slab { strips = [{ name = run use = walk paint = step }] }\n")
                 self.named("path", "[[40, 71, 40], [64, 71, 40]]", 3, "slab")
                 self.connection(f"[[40, {lane_y}, 40], [40, {lane_y}, 64]]", 7, "std_lane",
@@ -888,7 +889,7 @@ road_type border {{
 
     def test_a_hanging_path_can_cross_flush_edges_and_keep_its_open_passage(self):
         line = "[[40, 72, 40], [64, 72, 40]]"
-        (self.site / "middle.ae").write_text(
+        (self.site / "roads" / "middle.ae").write_text(
             f"road middle {{ line = {line} width = 3 type = std_path }}\n")
         self.named("lane", "[[40, 72, 12], [40, 72, 64]]", 7, "std_lane")
         self.connection(line, 3, "std_path", "start_road = lane choice = favor_shorter",
@@ -903,15 +904,15 @@ road_type border {{
             for chunk in self.capture["chunks"]
         ]
         self.save()
-        (self.site / "settings.ae").write_text(
+        (self.site / "roads" / "settings.ae").write_text(
             f"settings urban_infrastructure {{ clear_over_road = {clearance} }}\n"
             "road_type flat { max_grade = 0 strips = [{ name = lane use = drive paint = asphalt }] }\n"
             "road_type slope { max_grade = 1 strips = [{ name = lane use = drive paint = asphalt }] }\n")
         if keeper is not None:
-            (self.site / "center.ae").write_text(
+            (self.site / "roads" / "center.ae").write_text(
                 f"road center {{ line = [[32, {keeper}, 90], [32, {keeper}, 102]] width = 1 type = flat }}\n")
         for name, y, start, end in (("west", west, 16, 32), ("east", east, 32, 48)):
-            (self.site / f"{name}.ae").write_text(
+            (self.site / "roads" / f"{name}.ae").write_text(
                 f"road {name} {{ line = [[{start}, {y}, 96], [{end}, {y}, 96]] width = 1 type = flat }}\n")
         for name in ("west", "east"):
             accept(self.site, self.solve_road(name), name, ROAD_MEMBERS, store=ROAD_STORE, guard=(self.ae, self.inputs))
@@ -940,9 +941,9 @@ road_type border {{
 
     def test_a_step_can_pass_under_the_higher_winner(self):
         self.meeting(1, 66, 67)
-        (self.site / "under.ae").write_text(f"road under {{ line = {self.step} width = 1 type = slope }}\n")
+        (self.site / "roads" / "under.ae").write_text(f"road under {{ line = {self.step} width = 1 type = slope }}\n")
         self.solve_road("under")
-        (self.site / "under.ae").unlink()
+        (self.site / "roads" / "under.ae").unlink()
         self.solve("start_road = west end_road = east", line=self.step, road_type="slope", width=1,
                    expected_findings=[("east", "AE4091", "built_in_air"), ("west", "AE4091", "built_in_air")])
 
@@ -972,7 +973,7 @@ road_type border {{
             for chunk in self.capture["chunks"]
         ]
         self.save()
-        (self.site / "upper.ae").write_text(
+        (self.site / "roads" / "upper.ae").write_text(
             "settings roadways { max_cut = 0 }\n"
             "road upper { line = [[16, 65, 12], [16, 65, 128]] width = 7 type = std_lane }\n"
             "road_type lower { max_grade = 0 tunnel_railings = yes strips = ["
@@ -999,7 +1000,7 @@ road_type border {{
         self.assertFalse(self.solution.exists())
 
     def test_a_protected_edge_stops_even_with_a_clear_center(self):
-        (self.site / "garden.ae").write_text(
+        (self.site / "roads" / "garden.ae").write_text(
             "protection garden { box = { min = [240, 65, 102] max = [240, 65, 102] } }\n")
         report = self.solve(stopped=True)
         self.assertIn("protection", report["summary"])

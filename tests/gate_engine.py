@@ -7,35 +7,40 @@ import shutil
 import time
 from urllib.parse import unquote, urlsplit
 
-from ae import (ROAD_MEMBERS, ROAD_STORE, _reviewed_moves, accept_surveys, publish, publish_review, run,
+from ae import (ROAD_MEMBERS, ROAD_STORE, _reviewed_moves, accept_surveys, local, publish, publish_review, run,
                 solve_stale, validate_offer)
 from gate_diff import Capture, DIMENSION, compare, expected_writes, source_capture
 from gate_edges import check_plans
 from gate_meetings import prepare_meeting, verify_meeting
 from gate_roads import solve_roads
+from fixture import require_fresh, write_format
 from gate_stop import verify_height_stop
 from gate_sandbox import PRIVATE
 from runtime import ROOT, sha
 
 
+def install_case(assembly, site):
+    """Use the case's world identity and bounds with the existing locked components."""
+    shutil.copyfile(assembly, site / "roads/assembly.ae")
+    shutil.copyfile(assembly.with_name("world.ae"), site / "world.ae")
+    write_format(site)
+
+
 def prepare_site(case=None):
     fixture = ROOT / "build/fixture"
     site = PRIVATE / "site"
-    if not (fixture / ".roadways-fixture").is_file():
-        raise ValueError("Run ./gradlew --max-workers=4 fixtureSite first")
+    require_fresh(fixture)
     shutil.copytree(fixture, site)
     (site / ".roadways-fixture").unlink()
-    if (site / "receipts").exists() or (site / ".ae/index").exists():
-        raise ValueError("Expected a fresh fixture without receipts or ownership")
     for folder in ("plans", "registry", "snapshots"):
-        shutil.rmtree(site / ".ae" / folder)
+        shutil.rmtree(site / ".ae-world" / folder)
     if case and case.site:
         for name in ("first.ae", "second.ae"):
-            (site / name).unlink()
-        shutil.copyfile(case.site, site / "site.ae")
-    components = json.loads((site / "ae.lock").read_bytes())["components"]
+            (site / "roads" / name).unlink()
+        install_case(case.site, site)
+    components = json.loads((site / "world.lock").read_bytes())["components"]
     for digest in components.values():
-        jar = site / ".ae/components" / (digest[7:] + ".jar")
+        jar = site / ".ae-world/components" / (digest[7:] + ".jar")
         if "sha256:" + sha(jar) != digest:
             raise ValueError("The fixture contains a changed component")
     return components
@@ -45,16 +50,15 @@ def offer_moves(site, name, offer, validate):
     """Resolve one closed-file offer using the exact members and store of its component."""
     changes = offer["edit"]["documentChanges"]
     design = Path(unquote(urlsplit(changes[0]["designUri"]).path)).name
-    if changes[-1]["kind"] == "solveGuard":
-        changes = changes[:-1]
+    changes = changes[:-2]
     if changes[-1]["kind"] == "designFile":
         changes = changes[:-1]
     if changes[-1]["kind"] == "solverStore":
         directory = changes[-1]["directory"]
-        if directory == "data/stores/earthworks":
+        if directory == "roads/data/stores/earthworks":
             store = ("earthworks", (name + "/ground.aeground",))
             return validate(site, offer, name, "solved", design, store)
-        if directory == "data/stores/urban_infrastructure":
+        if directory == "roads/data/stores/urban_infrastructure":
             store = ("urban_infrastructure", (name + "/ground.aeground",))
             return validate(site, offer, name, ("solved", "formation"), design, store)
         primary = Path(unquote(urlsplit(changes[0]["newUri"]).path)).suffix
@@ -71,7 +75,7 @@ def accept_offer(site, name, offer, *, guard):
     def validate(*args):
         return validate_offer(*args, guard=guard)
 
-    publish(site, offer_moves(site, name, offer, validate))
+    publish(site, offer_moves(site, name, offer, validate), [offer])
 
 
 def accept_review(site, review):
@@ -100,7 +104,7 @@ class Session:
     def snapshot(self, identifier):
         if not re.fullmatch("[0-9a-f]{64}", identifier):
             raise ValueError("Invalid snapshot ID")
-        path = self.site / ".ae/snapshots" / (identifier + ".json")
+        path = self.site / ".ae-world/snapshots" / (identifier + ".json")
         if sha(path) != identifier:
             raise ValueError("Snapshot digest mismatch")
         return Capture.read(identifier, json.loads(path.read_bytes()), self.case.box)
@@ -135,7 +139,7 @@ class Session:
         plan = self.finished("plan", *self.inputs(capture))
         directory = self.site / plan["path"]
         manifest = json.loads((directory / "manifest.json").read_bytes())
-        findings = sorted((f["name"], f["code"], f["cause"]) for f in plan["findings"])
+        findings = sorted((local(f["name"]), f["code"], f["cause"]) for f in plan["findings"])
         expected = [(name, "AE5007", "nothing_written") for name in sorted(unchanged)]
         expected.extend((name, "AE5007", "sets_no_cells") for name in empty)
         if manifest["blocking"] or findings != sorted(expected):
@@ -149,7 +153,7 @@ class Session:
         record = {"step": step.name, "before": before.id}
         self.result["steps"].append(record)
         for name, source in step.designs.items():
-            shutil.copyfile(source, self.site / name)
+            shutil.copyfile(source, self.site / "roads" / name)
         if step.meeting or step.junction:
             record["solves"] = prepare_meeting(self, before, step.meeting or step.junction)
             record["solved"] = list(record["solves"])
@@ -189,7 +193,7 @@ class Session:
         if check["verdict"] != "landed" or record["comparison"]["differences"]:
             raise ValueError(f"World differs after {step.name}")
         if step.solvers or step.meeting or step.junction:
-            plans = (self.site / ".ae/plans" / prior["plan"] for prior in self.result["steps"])
+            plans = (self.site / ".ae-world/plans" / prior["plan"] for prior in self.result["steps"])
             check_plans(after, plans, record, self.site)
         if step.meeting:
             record["verified"] = verify_meeting(self, after, step.meeting)
@@ -223,7 +227,7 @@ class Session:
     def restore(self):
         """Match durable apply receipts to the plans recorded before sending them."""
         receipts = [json.loads(path.read_bytes()) for path in sorted(
-            (self.site / "receipts").glob("*/receipt.json"), reverse=True)]
+            (self.site / ".ae-world/history/entries").glob("*/receipt.json"), reverse=True)]
         if "start" not in self.result:
             if receipts:
                 raise ValueError("Cannot verify receipts without the initial capture")

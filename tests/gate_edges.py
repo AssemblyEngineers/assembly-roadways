@@ -5,7 +5,7 @@ from collections import Counter
 import json
 from pathlib import Path
 
-from ae import fingerprint, solved_payload
+from ae import local, fingerprint, solved_payload
 from gate_diff import Capture, WATER
 
 PAVING = {"roadways:surface", "roadways:edge"}
@@ -57,7 +57,7 @@ def paving(capture, cells, site=None):
         actual = capture.at(at)
         if actual != expected or actual["block"] in OPEN:
             raise ValueError(f"Missing final paving at {at}")
-        deck[at] = owner["element"]
+        deck[at] = local(owner["element"])
     if site is not None:
         for at in fittings(site, sorted(set(deck.values()))):
             deck.pop(at, None)
@@ -150,13 +150,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot", type=Path, help="Final snapshot JSON")
     parser.add_argument("plans", type=Path, nargs="+", help="Applied plan directories in order")
-    parser.add_argument("--site", type=Path, help="Site containing the final solutions for copied plans")
+    parser.add_argument("--world", "--site", type=Path, help="World containing the final solutions for copied plans")
     args = parser.parse_args()
     data = json.loads(args.snapshot.read_bytes())
     capture = Capture.read(args.snapshot.stem, data, data["box"])
     record = {}
     try:
-        check_plans(capture, args.plans, record, args.site or args.plans[-1].resolve().parents[2])
+        check_plans(capture, args.plans, record, args.world or args.plans[-1].resolve().parents[2])
     finally:
         if "edges" in record:
             print(json.dumps(record["edges"], indent=2))

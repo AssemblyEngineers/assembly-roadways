@@ -57,7 +57,7 @@ tasks.register('fixtureTests', Exec) {
 }
 tasks.register('roadTest', Exec) {
     group = 'verification'
-    description = 'Check roads, tapers, junctions, marked junctions, roundabouts, grids and routes in private offline sites.'
+    description = 'Check roads, tapers, junctions, marked junctions, roundabouts, grids and routes in private offline worlds.'
     dependsOn 'fixtureSite'
     commandLine python + ['tests/roads.py', runtime, site.get().asFile]
     def workers = providers.gradleProperty('roadWorkers').getOrElse('2').toInteger()
@@ -81,25 +81,25 @@ tasks.register('roadTest', Exec) {
 }
 tasks.register('taperTest', Exec) {
     group = 'verification'
-    description = 'Solve and inspect tapered roads in private offline sites.'
+    description = 'Solve and inspect tapered roads in private offline worlds.'
     dependsOn 'fixtureSite'
     commandLine python + ['tests/tapers.py', runtime, site.get().asFile]
 }
 tasks.register('gridTest', Exec) {
     group = 'verification'
-    description = 'Survey and build street grids in private offline sites.'
+    description = 'Survey and build street grids in private offline worlds.'
     dependsOn 'fixtureSite'
     commandLine python + ['tests/grid.py', runtime, site.get().asFile]
 }
 tasks.register('routeTest', Exec) {
     group = 'verification'
-    description = 'Review and plan routes in a private offline site.'
+    description = 'Review and plan routes in a private offline world.'
     dependsOn 'fixtureSite'
     commandLine python + ['tests/routes.py', runtime, site.get().asFile]
 }
 tasks.register('junctionTest', Exec) {
     group = 'verification'
-    description = 'Solve junctions and check ownership and handovers in private offline sites.'
+    description = 'Solve junctions and check ownership and handovers in private offline worlds.'
     dependsOn 'fixtureSite'
     commandLine python + ['tests/junctions.py', runtime, site.get().asFile]
 }

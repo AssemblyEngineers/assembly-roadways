@@ -10,7 +10,7 @@ import sys
 import tempfile
 import zlib
 
-from ae import ROAD_MEMBERS, ROAD_STORE, accept, run, solved_payload
+from ae import local, ROAD_MEMBERS, ROAD_STORE, accept, run, solved_payload
 from capture import planned_cells
 from gate_meetings import connected
 import roads
@@ -107,7 +107,7 @@ class Junctions(roads.Roads):
         """Require exactly the expected no-op findings, including their cause."""
         event = run(self.ae, self.site, "plan", *self.inputs)[-1]
         self.assertEqual(event["event"], "finished")
-        findings = sorted((f["name"], f["code"], f["cause"]) for f in event["findings"])
+        findings = sorted((local(f["name"]), f["code"], f["cause"]) for f in event["findings"])
         expected = [(name, "AE5007", "nothing_written") for name in warnings]
         expected.extend((name, "AE5007", "sets_no_cells") for name in empty)
         self.assertEqual(findings, sorted(expected), event)
@@ -116,9 +116,9 @@ class Junctions(roads.Roads):
         return path
 
     def junction(self, names, at=(40, 65, 40), corner=4, extra="", design=""):
-        (self.site / "corners.ae").write_text(
+        (self.site / "roads" / "corners.ae").write_text(
             f"junction_type rounded {{ corner = {corner} {design} }}\n")
-        (self.site / "meeting.ae").write_text(
+        (self.site / "roads" / "meeting.ae").write_text(
             f"junction meeting {{ roads = [{', '.join(names)}] at = {list(at)} "
             f"type = rounded {extra} }}\n")
 
@@ -197,7 +197,7 @@ class Junctions(roads.Roads):
             seen.add(at)
             if at in writes and writes[at][1] == 0 and cell["kind"] == "write":
                 name, _, (block, properties) = writes[at]
-                self.assertEqual(cell["owner"]["element"], name)
+                self.assertEqual(local(cell["owner"]["element"]), name)
                 self.assertEqual(cell["to"], {"block": block, "properties": properties})
         return answer, claims
 
@@ -205,7 +205,7 @@ class Junctions(roads.Roads):
         for side in ("left", "right"):
             with self.subTest(side=side):
                 self.setUp()
-                (self.site / "settings.ae").write_text(f"settings roadways {{ drive_on = {side} }}\n")
+                (self.site / "roads" / "settings.ae").write_text(f"settings roadways {{ drive_on = {side} }}\n")
                 self.crossing()
                 self.junction(["west", "lane"])
                 names = ["lane", "west"]
@@ -225,11 +225,11 @@ class Junctions(roads.Roads):
         }
         self.registry, self.snapshot = roads.save_capture(
             self.site, registry, roads.terrain.capture("level"))
-        kit = self.site / "data/kits/local.aekit"
+        kit = self.site / "roads" / "data/kits/local.aekit"
         kit.parent.mkdir(parents=True)
         plain = (Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_text()
         kit.write_text(plain.replace("minecraft:bricks", "minecraft:torch"))
-        (self.site / "custom.ae").write_text("""
+        (self.site / "roads" / "custom.ae").write_text("""
 road_type raised {
   strips = [{ name = run use = walk up = 1 paint = surface }]
   lines = [{ on_strip = run at = 0 paint = asphalt }]
@@ -248,11 +248,11 @@ road_type raised {
         registry = roads.terrain.registry()
         registry["blocks"]["minecraft:white_carpet"] = registry["blocks"]["minecraft:air"]
         self.registry, self.snapshot = roads.save_capture(self.site, registry, self.capture())
-        kit = self.site / "data/kits/local.aekit"
+        kit = self.site / "roads" / "data/kits/local.aekit"
         kit.parent.mkdir(parents=True)
         plain = (roads.ROOT / "library/data/kits/plain.aekit").read_text()
         kit.write_text(plain.replace("minecraft:bricks", "minecraft:white_carpet"))
-        (self.site / "custom.ae").write_text(
+        (self.site / "roads" / "custom.ae").write_text(
             "road_type raised { strips = [{ name = run use = walk up = 1 paint = surface }] }\n")
         self.road([[16, 65, 40], [78, 65, 40]], 1, "std_path", name="west")
         self.road([[38, 65, 41], [38, 65, 78]], 1, "raised")
@@ -261,7 +261,7 @@ road_type raised {
             capture = self.capture()
             roads.put(capture, (38, 70, 40), "dirt")
             self.save(capture)
-            (self.site / "grade.ae").write_text(
+            (self.site / "roads" / "grade.ae").write_text(
                 "earthwork grade { areas = [{ box = { min = [5,48,5] max = [90,84,81] } }] "
                 "cut_slope = 1 fill_slope = 2 replant = none fits = [west] }\n")
             self.solve("west")
@@ -298,7 +298,7 @@ road_type raised {
         self.solve_junction()
         plan = {tuple(cell["at"]): cell for cell in planned_cells(self.plan())}
         for height in (64, 65):
-            self.assertEqual(plan[40, height, 38]["owner"]["element"], "lane")
+            self.assertEqual(local(plan[40, height, 38]["owner"]["element"]), "lane")
         self.assertEqual(plan[40, 64, 38]["to"]["block"], "minecraft:bricks")
         self.assertEqual(plan[40, 65, 38]["to"]["block"], "minecraft:gray_concrete")
 
@@ -326,14 +326,14 @@ road_type raised {
                     self.stale(["lane", "west", "meeting"])
                 plan = {tuple(c["at"]): c for c in planned_cells(self.plan())}
                 for at, name in (((40, 64, 38), "lane"), ((38, 64, 40), "west")):
-                    self.assertEqual(plan[at]["owner"]["element"], name)
+                    self.assertEqual(local(plan[at]["owner"]["element"]), name)
                     self.assertEqual(plan[at]["to"]["block"], "minecraft:bricks")
 
     def test_junction_reopens_both_approaches_in_either_order(self):
         for order in (["lane", "west"], ["west", "lane"], None):
             with self.subTest(order=order):
                 self.setUp()
-                (self.site / "custom.ae").write_text(
+                (self.site / "roads" / "custom.ae").write_text(
                     "road_type single { strips = [{ name = run use = drive paint = asphalt }] }\n")
                 self.road([[40, 65, 12], [40, 65, 78]], 1, "single")
                 self.road([[16, 65, 40], [78, 65, 40]], 1, "single", name="west")
@@ -357,18 +357,18 @@ road_type raised {
                 self.verify(["lane", "west"], self.plan())
 
     def test_junction_pair_shares_a_road(self):
-        (self.site / "custom.ae").write_text(
+        (self.site / "roads" / "custom.ae").write_text(
             "road_type single { strips = [{ name = run use = drive paint = asphalt }] }\n")
         self.road([[16, 65, 40], [78, 65, 40]], 1, "single", name="west")
         for x, name in ((40, "lane"), (64, "east")):
             self.road([[x, 65, 12], [x, 65, 78]], 1, "single", name=name)
         self.junction(["west", "lane"], corner=0)
-        (self.site / "second.ae").write_text(
+        (self.site / "roads" / "second.ae").write_text(
             "junction second { roads = [west, east] at = [64, 65, 40] type = rounded }\n")
         names = ["east", "lane", "west", "meeting", "second"]
         self.stale(names)
         path = self.plan()
-        writers = {tuple(c["at"]): c["owner"]["element"] for c in planned_cells(path)}
+        writers = {tuple(c["at"]): local(c["owner"]["element"]) for c in planned_cells(path)}
         for center, junction in ((40, "meeting"), (64, "second")):
             self.assertEqual(writers[center, 65, 40], junction)
             for x in (center - 2, center + 2):
@@ -570,8 +570,8 @@ road_type raised {
         result = self.settle_planted_handover()
         archive = tempfile.TemporaryDirectory()
         self.addCleanup(archive.cleanup)
-        for path in [self.site / "meeting.ae", self.site / "data/solved/meeting.solved",
-                     self.site / "data/solved/meeting.formation"]:
+        for path in [self.site / "roads" / "meeting.ae", self.site / "roads" / "data/solved/meeting.solved",
+                     self.site / "roads" / "data/solved/meeting.formation"]:
             path.rename(Path(archive.name) / path.name)
 
         self.solve("west")
@@ -672,7 +672,7 @@ road_type raised {
     def test_junction_crown_reaches_a_disjoint_road(self):
         self.crossing()
         self.junction(["west", "lane"])
-        (self.site / "types.ae").write_text(
+        (self.site / "roads" / "types.ae").write_text(
             "road_type narrow { rank = 0 strips = [{ name = run use = drive paint = asphalt }] }\n")
         self.road([[46, 65, 50], [46, 65, 60]], 1, "narrow", name="remote")
         capture = self.capture()
@@ -718,7 +718,7 @@ road_type raised {
         for at in (opening, border):
             roads.put(capture, at, "stone")
         self.save(capture)
-        grade = self.site / "grade.ae"
+        grade = self.site / "roads" / "grade.ae"
         grade.write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [38,84,56] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [lane, meeting] }\n")
@@ -741,7 +741,7 @@ road_type raised {
         stone = (40, 66, 40)
         roads.put(capture, stone, "stone")
         self.save(capture)
-        (self.site / "grade.ae").write_text(
+        (self.site / "roads" / "grade.ae").write_text(
             "earthwork grade { areas = [{ box = { min = [5,48,23] max = [39,84,56] } }] "
             "cut_slope = 1 fill_slope = 2 replant = none fits = [lane, meeting] }\n")
         self.stale(["lane", "meeting", "grade"])
@@ -762,7 +762,7 @@ road_type raised {
         names = ["lane", "west"]
         self.road([[16, y, 40], [78, y, 40]], 13, "std_street", name="west")
         self.road([[40, y, 12], [40, y, 78]], width, kind)
-        grade = self.site / "grade.ae"
+        grade = self.site / "roads" / "grade.ae"
         template = ("earthwork grade { areas = [{ box = { min = [5,48,5] max = [90,84,81] } }] "
                     "cut_slope = 1 fill_slope = 1 replant = none fits = [%s] }\n")
         fitted = ["grade"] if y == 67 else []
@@ -837,7 +837,7 @@ road_type raised {
                                   for member in ROAD_MEMBERS])
 
     def test_junction_step_uses_its_own_kit_and_binds_the_full_state(self):
-        (self.site / "custom.ae").write_text("""
+        (self.site / "roads" / "custom.ae").write_text("""
 road_type two_levels {
   strips = [
     { name = lower use = drive paint = asphalt },
@@ -846,7 +846,7 @@ road_type two_levels {
 }
 """)
         self.road([[16, 65, 40], [78, 65, 40]], 3, "two_levels", name="west")
-        kit = self.site / "data/kits/custom.aekit"
+        kit = self.site / "roads" / "data/kits/custom.aekit"
         kit.parent.mkdir(parents=True)
         plain = (Path(__file__).resolve().parents[1] / "library/data/kits/plain.aekit").read_text()
         kit.write_text(plain.replace("minecraft:gray_concrete", "minecraft:bricks"))
@@ -887,7 +887,7 @@ road_type two_levels {
         self.crossing()
         self.road([[16, 65, 40], [78, 65, 40]], name="extra")
         self.assertIn("extra", self.solve_junction(stop=True))
-        (self.site / "extra.ae").unlink()
+        (self.site / "roads" / "extra.ae").unlink()
         for field, row in (("ring", "radius = 8 width = 3 paint = asphalt curb = curb"),
                            ("island", "paint = planter")):
             self.junction(["lane", "west"], design=f"{field} = [{{ {row} }}]")

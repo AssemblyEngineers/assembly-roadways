@@ -11,8 +11,9 @@ import tempfile
 from time import monotonic
 from zlib import crc32
 
-from ae import run, solve_stale, solved_payload
+from ae import local, run, solve_stale, solved_payload
 from capture import canonical, planned_cells, save_capture
+from fixture import reset_uses
 from fixture_java import fixture_runtime
 from gate_detail import REVISION
 from gate_engine import accept_review
@@ -38,7 +39,7 @@ EXPECTED = {
 
 
 def road(site, name, points):
-    (site / (name + ".ae")).write_text(
+    (site / "roads" / (name + ".ae")).write_text(
         f"road {name} {{ line = {points} width = 13 type = std_street }}\n")
 
 
@@ -50,7 +51,7 @@ def grid(site):
             road(site, east, [[x - 28, 65, z], [x + 28, 65, z]])
             road(site, south, [[x, 65, z - 28], [x, 65, z + 28]])
             meeting = f"meeting_{row}_{col}"
-            (site / (meeting + ".ae")).write_text(
+            (site / "roads" / (meeting + ".ae")).write_text(
                 f"junction {meeting} {{ roads = [{east},{south}] "
                 f"at = [{x},65,{z}] type = std_crossing }}\n")
 
@@ -60,7 +61,7 @@ def positions(site, names):
     headers = {}
     for name in names:
         suffix = "solved" if name.startswith("meeting_") else "detail"
-        raw = (site / "data/solved" / f"{name}.{suffix}").read_bytes()
+        raw = (site / "roads" / "data/solved" / f"{name}.{suffix}").read_bytes()
         assert raw.startswith(b"AEJOBDAT\x01")
         size = int.from_bytes(raw[9:13], "big")
         headers[name] = json.loads(raw[13:13 + size])
@@ -126,7 +127,7 @@ def solve(launcher, site, inputs, phase):
     lanes = {(c["at"][0], c["at"][2]) for c in cells if c["to"]["block"] in LANES}
     connected(lanes, 1)
     payloads = {}
-    for path in (site / "data/solved").glob("*.*"):
+    for path in (site / "roads" / "data/solved").glob("*.*"):
         name, member = path.name.split(".")
         payload = solved_payload(site, name, member)
         header = None
@@ -140,6 +141,12 @@ def solve(launcher, site, inputs, phase):
             assert crc32(payload[:-4]) == int.from_bytes(payload[-4:], "big")
         payloads[path.name] = sha256(payload).hexdigest()
     assert len(payloads) == 240
+    # The archived cell digests predate assembly-qualified owner names.
+    for cell in cells:
+        if cell["owner"]:
+            cell["owner"]["element"] = local(cell["owner"]["element"])
+        for owner in cell.get("co_owners", ()):
+            owner["element"] = local(owner["element"])
     digests = sha256(canonical(payloads)).hexdigest(), sha256(canonical(cells)).hexdigest()
     print(phase, "plan", round(monotonic() - start, 3), "cells", len(cells),
           "members", len(payloads), "payloads and plan", *digests, flush=True)
@@ -149,11 +156,11 @@ def solve(launcher, site, inputs, phase):
 
 def measure(launcher, fixture, site):
     shutil.copytree(fixture, site)
+    reset_uses(site)
     for name in ("first.ae", "second.ae"):
-        (site / name).unlink()
-    (site / "site.ae").write_text(
-        'site city { language = 1 uses = ["earthworks", "urban_infrastructure", "roadways"] '
-        'dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] '
+        (site / "roads" / name).unlink()
+    (site / "roads/assembly.ae").write_text(
+        'assembly roads { dimension = "minecraft:overworld" bounds = { min = [0, -64, 0] '
         f"max = [{WIDTH - 1}, 96, {DEPTH - 1}] }} }}\n")
     terrain.SIZES["junction_grid"] = WIDTH, DEPTH
     reg, snap = save_capture(site, terrain.registry(), terrain.capture("junction_grid"))

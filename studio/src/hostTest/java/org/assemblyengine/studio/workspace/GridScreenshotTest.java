@@ -36,7 +36,7 @@ class GridScreenshotTest {
   void showsTheSurveyStop() throws Exception {
     try (var window = RoadWindow.grid(temporary, Theme.DARK)) {
       var flow = new GridFlow(window, false);
-      // An empty site has no design slice to show outside the drawing tool. Keep the finished
+      // An empty assembly has no design slice to show outside the drawing tool. Keep the finished
       // grid in view and survey a separate, empty eight-block square beyond its first streets.
       flow.ask();
       flow.review();

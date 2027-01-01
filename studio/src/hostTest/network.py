@@ -13,7 +13,7 @@ from proof import terrain
 
 
 def add_lanes(site):
-    bounds = site / "site.ae"
+    bounds = site / "roads/assembly.ae"
     bounds.write_text(bounds.read_text().replace("[191, 95, 127]", "[191, 95, 255]"))
     roads = []
     for index in range(196):
@@ -21,7 +21,7 @@ def add_lanes(site):
         z = 133 + index // 14 * 9
         roads.append(f"road lane_{index} {{ type = std_lane width = 7 "
                      f"line = [[{x}, 65, {z}], [{x + 5}, 65, {z}]] }}")
-    (site / "roads.ae").write_text("\n".join(roads) + "\n")
+    (site / "roads/roads.ae").write_text("\n".join(roads) + "\n")
 
 
 if __name__ == "__main__":
@@ -38,7 +38,7 @@ if __name__ == "__main__":
         if solve_stale(private / "ae", site, inputs):
             raise AssertionError("Unsettled network")
     for folder, selected in (("registry", inputs[1]), ("snapshots", inputs[3])):
-        for file in (site / ".ae" / folder).glob("*.json"):
+        for file in (site / ".ae-world" / folder).glob("*.json"):
             if file.stem != selected:
                 file.unlink()
     print(f"200-road fixture in {monotonic() - begin:.2f} s", flush=True)

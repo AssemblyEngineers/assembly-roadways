@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 import tempfile
 
-from ae import ROAD_MEMBERS, run, solved_payload
+from ae import ROAD_MEMBERS, local, run, solved_payload
 from capture import replay, save_capture
 from fixture import build_snapshot
 from fixture_java import fixture_runtime
@@ -31,14 +31,14 @@ ORCHARD = replace(WEST, name="orchard")
 
 def check_direct_rename(site):
     """A filename change alone strands all three solved files. Follow the offered remedy."""
-    old = site.site / "west.ae"
-    new = site.site / "orchard.ae"
+    old = site.site / "roads" / "west.ae"
+    new = site.site / "roads" / "orchard.ae"
     saved = old.read_bytes()
     published = outputs(site.site)
     old.unlink()
     new.write_text(ORCHARD.design())
     event = run(site.ae, site.site, "plan", *site.inputs, expect=1)[-1]
-    expected = {f"data/solved/west.{member}" for member in ROAD_MEMBERS}
+    expected = {f"roads/data/solved/west.{member}" for member in ROAD_MEMBERS}
     findings = event["findings"]
     remedy = "If its element may already be built, put the declaration back before you delete anything."
     if (event["event"] != "refused" or len(findings) != len(expected)
@@ -105,7 +105,8 @@ def verify_index(site, receipt, owners):
             or drift["read"] != len(owners)):
         raise AssertionError((verified, drift))
     # The manifest keeps names from past writes, including retired entries for east.
-    names = json.loads((site.site / "index/manifest.json").read_bytes())["elements"].keys()
+    manifest = json.loads((site.site / ".ae-world/ownership/manifest.json").read_bytes())
+    names = {local(name) for name in manifest["elements"]}
     if not names <= site.active.keys() | site.removed:
         raise AssertionError(f"Unexpected indexed names {sorted(names)}")
     indexed = live_index(site.site, verified, names)

@@ -43,6 +43,8 @@ class GridSurveyTest {
               LIBRARY + "/folder.ae",
               List.of(LIBRARY + "/folder.ae/.roads.ae")),
           Map.of(
+              ".ae",
+              new IllegalArgumentException("This site path is not readable."),
               "bad.ae",
               new MalformedInputException(1),
               LIBRARY + "/broken.ae",
@@ -71,6 +73,7 @@ class GridSurveyTest {
     context.runBackgroundTasks();
     assertEquals(
         List.of("", ".ae", ".ae/libraries", LIBRARY, LIBRARY + "/folder.ae"), site.listed());
+    assertEquals(1, java.util.Collections.frequency(site.reads(), ".ae"));
   }
 
   @AfterEach
@@ -186,6 +189,8 @@ class GridSurveyTest {
               "/streets.ae",
               "site.ae",
               "Site.ae",
+              "assembly.ae",
+              "Assembly.ae",
               "data/streets.ae",
               ".ae/streets.ae",
               "a//b.ae",

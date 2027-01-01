@@ -37,7 +37,7 @@ class RoutePlacementHostTest {
 
   static void draw(RoadWindow window, boolean keyboard) throws Exception {
     SwingUtilities.invokeAndWait(() -> {
-      var editor = window.view.editorPanel().tabOfFile(Path.of("roads.ae")).editor;
+      var editor = window.view.editorPanel().tabOfFile(Path.of("roads/roads.ae")).editor;
       var text = (JTextComponent) editor.component().getViewport().getView();
       text.setText("");
     });
@@ -113,22 +113,25 @@ class RoutePlacementHostTest {
       window.choose("Cancel drawing", "tools.cancel");
       window.await(() -> window.view.toolsForTest().session().tool() == null, "the closed drawing");
       assertFalse(RoadWindow.edt(() -> design(window).contains("route ")));
-      assertFalse(Files.exists(window.site.resolve("data/solved/route_1.solved")));
+      assertFalse(Files.exists(window.site.resolve("roads/data/solved/route_1.solved")));
     }
   }
 
   @Test
   void cancelsTheOwnedSearchWithoutWritingAPlanOrFollower() throws Exception {
-    try (var window = RoadWindow.grid(temporary, Theme.DARK)) {
-      Files.writeString(
-          window.site.resolve("ridge.ae"),
-          """
-          route ridge {
-            through = [[12, 65, 12], [116, 65, 108]]
-            width = 7
-            type = std_lane
-          }
-          """);
+    try (var window =
+        RoadWindow.withDesign(
+            temporary,
+            Theme.DARK,
+            true,
+            "roads/ridge.ae",
+            """
+            route ridge {
+              through = [[12, 65, 12], [116, 65, 108]]
+              width = 7
+              type = std_lane
+            }
+            """)) {
       RouteInspectorHostTest.select(window);
       window.choose("Solve", action("solve"));
       window.await(() -> preview(window) != null, "route preview");
@@ -145,10 +148,10 @@ class RoutePlacementHostTest {
           () -> window.view.unavailableReason(action("solve")) == null && cancel(window) == null,
           "the canceled search",
           30);
-      assertFalse(Files.exists(window.site.resolve("data/solved/ridge.solved")));
-      assertFalse(Files.exists(window.site.resolve("data/solved/ridge_road.detail")));
-      assertFalse(Files.exists(window.site.resolve("data/stores/roadways/ground.aer")));
-      assertFalse(Files.readString(window.site.resolve("ridge.ae")).contains("ridge_road"));
+      assertFalse(Files.exists(window.site.resolve("roads/data/solved/ridge.solved")));
+      assertFalse(Files.exists(window.site.resolve("roads/data/solved/ridge_road.detail")));
+      assertFalse(Files.exists(window.site.resolve("roads/data/stores/roadways/ground.aer")));
+      assertFalse(Files.readString(window.site.resolve("roads/ridge.ae")).contains("ridge_road"));
       assertFalse(RoadWindow.edt(() -> window.view.proposals().isOpen()));
       assertTrue(
           RoadWindow.edt(() -> window.view.unavailableReason(action("route-profile")) != null));
@@ -164,7 +167,7 @@ class RoutePlacementHostTest {
   }
 
   static String design(RoadWindow window) {
-    return window.view.editorPanel().openDesignText(Path.of("roads.ae")).orElseThrow();
+    return window.view.editorPanel().openDesignText(Path.of("roads/roads.ae")).orElseThrow();
   }
 
   static void place(RoadWindow window, boolean keyboard, int x, int y, int z) throws Exception {

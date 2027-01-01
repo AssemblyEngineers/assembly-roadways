@@ -8,9 +8,9 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from ae import accept_surveys, checked_review, fingerprint
+from ae import accept_surveys, checked_review, fingerprint, publish, store_digest
 from capture import flat_ground, replay, replay_with_tick, save
-from runtime import (MODULES, PACK, PIN, infrastructure_version, sha, validate_components, validate_pin,
+from runtime import (MODULES, PACK, PIN, candidate_inventory, infrastructure_version, sha, validate_components, validate_pin,
                      validate_runtime, validate_sources)
 
 
@@ -104,14 +104,57 @@ class Pins(unittest.TestCase):
             record = {"revision": PIN["revision"], "jars": jars,
                       "runtime_sha256": {name: sha(root / "lib" / name) for name in jars},
                       "launcher_sha256": sha(root / "ae"), "vanilla_sha256": sha(root / PACK)}
-            (root / ".installed").write_text(json.dumps(record))
+            installed = root / ".installed"
+            installed.write_text(json.dumps(record))
             self.assertEqual(validate_runtime(root, pin), root / PACK)
-            (root / "lib/engine.jar").write_bytes(b"changed")
+            installed.write_text(json.dumps({**record, "vanilla_sha256": None}))
+            with self.assertRaisesRegex(ValueError, "physics pack"):
+                validate_runtime(root, pin)
+            installed.write_text(json.dumps(record))
+            engine = root / "lib/engine.jar"
+            engine.write_bytes(b"changed")
             with self.assertRaisesRegex(ValueError, "engine.jar"):
                 validate_runtime(root, pin)
-            (root / "lib/unlisted.jar").touch()
+            engine.write_bytes(engine.name.encode())
+            extra = root / "lib/unlisted.jar"
+            extra.touch()
             with self.assertRaisesRegex(ValueError, "inventory"):
                 validate_runtime(root, pin)
+            extra.unlink()
+            dependency = root / "lib/picocli-4.7.7.jar"
+            dependency.write_bytes(b"dependency")
+            modules = ["lib/" + name for name in jars] + ["lib/" + dependency.name]
+            candidate = {
+                "source_revision": record["revision"],
+                "launch": {"module_path": modules},
+                "runtime_sha256": {**record["runtime_sha256"], dependency.name: sha(dependency)},
+                "launcher_sha256": record["launcher_sha256"],
+            }
+            path = root / "candidate.json"
+            path.write_text(json.dumps(candidate))
+            with self.assertRaisesRegex(ValueError, "reviewed Studio profile"):
+                validate_runtime(root, pin)
+            with patch("runtime.CANDIDATE_INVENTORY", candidate_inventory(candidate)):
+                self.assertEqual(validate_runtime(root, pin), root / PACK)
+                for finding, changed in (
+                    ("revision", {"source_revision": "0" * 40}),
+                    ("module path", {"launch": {"module_path": ["../" + name for name in jars]}}),
+                    ("inventory", {"launch": {"module_path": list(reversed(modules))}}),
+                    ("inventory", {"launch": {"module_path": modules[:-1]}, "runtime_sha256": record["runtime_sha256"]}),
+                    ("inventory", {"launcher_sha256": "0" * 64}),
+                    ("inventory", {"runtime_sha256": {**candidate["runtime_sha256"], "engine.jar": "0" * 64}}),
+                    ("physics pack", {"vanilla_sha256": "0" * 64}),
+                    ("physics pack", {"vanilla_sha256": None}),
+                ):
+                    path.write_text(json.dumps({**candidate, **changed}))
+                    with self.subTest(finding=finding), self.assertRaisesRegex(ValueError, finding):
+                        validate_runtime(root, pin)
+                path.write_text(json.dumps(candidate))
+                with self.assertRaisesRegex(ValueError, "physics pack"):
+                    validate_runtime(root, {**pin, "vanillaSha256": "0" * 64})
+                dependency.write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, dependency.name):
+                    validate_runtime(root, pin)
 
     def test_mismatched_dependencies_and_revision_are_refused(self):
         version = REVIEWED[PIN["urbanInfrastructure"]][0]
@@ -236,7 +279,13 @@ class Pins(unittest.TestCase):
                 validate_sources(engine, studio, infrastructure, STAGED)
                 with self.assertRaisesRegex(ValueError, "requires Earthworks 0.1.8"):
                     validate_sources(engine, studio, infrastructure, {**STAGED, "earthworks": "0.1.6"})
-                current = {key: value for key, value in CURRENT.items() if key != "urbanInfrastructure"}
+                current = {
+                    "revision": "bea7cefe98e1d346822006459ff35d2e0f31daa5",
+                    "studioInstaller": "955228ff4b4622bcd0fbe687acabc3b75975df1e",
+                    "vanillaSha256": "a80982ac526205818f5a1d929ac1dec3c9989b12572639e6d25ddf4791e7068a",
+                    "path": ".config/assembly-studio/runtimes/bea7cefe98e1d346822006459ff35d2e0f31daa5",
+                    "earthworks": "0.1.8",
+                }
                 upstream.write_text(json.dumps(current))
                 for pin in (PREVIOUS, CURRENT):
                     heads[infrastructure] = pin["urbanInfrastructure"]
@@ -263,14 +312,14 @@ class GuardedReview(unittest.TestCase):
     def test_second_marker_failure_restores_the_whole_review(self):
         with tempfile.TemporaryDirectory() as folder:
             site = Path(folder).resolve()
-            solved = site / "data/solved"
+            solved = site / "roads/data/solved"
             solved.mkdir(parents=True)
             answers = {}
             digest = fingerprint(b"review")
             for name, digit in (("first", "a"), ("second", "b")):
                 job = digit * 64
-                source = site / (name + ".ae")
-                staged = site / ".ae/jobs" / job / "solution"
+                source = site / "roads" / (name + ".ae")
+                staged = site / ".ae-world/jobs" / job / "solution"
                 target = solved / (name + ".survey")
                 staged.parent.mkdir(parents=True)
                 source.write_bytes(b"design")
@@ -281,9 +330,14 @@ class GuardedReview(unittest.TestCase):
                           "designFingerprint": fingerprint(source.read_bytes()),
                           "solutionFingerprint": fingerprint(staged.read_bytes()),
                           "previousFingerprint": fingerprint(target.read_bytes())}
+                table = staged.with_name("bindings.json")
+                table.write_bytes(b"{}")
+                bindings = {"kind": "solutionBindings", "oldUri": table.as_uri(),
+                            "newUri": (site / ".ae-world/bindings/roads.json").as_uri(),
+                            "previousFingerprint": None, "fingerprint": fingerprint(table.read_bytes())}
                 guard = {"kind": "solveGuard", "version": 1, "job": job, "fingerprint": digest}
                 answers[name] = {"job": job, "outcome": "done", "refused": None,
-                                 "edit": {"documentChanges": [change, guard]}}
+                                 "edit": {"documentChanges": [change, bindings, guard]}}
 
             first, second = solved / "first.survey", solved / "second.survey"
             replace = Path.replace
@@ -301,17 +355,63 @@ class GuardedReview(unittest.TestCase):
                         accept_surveys("ae", site, (), answers)
                 self.assertEqual(first.read_bytes(), b"old first")
                 self.assertEqual(second.read_bytes(), b"old second")
+                self.assertFalse((site / ".ae-world/bindings/roads.json").exists())
+                # Every copy must agree, even when an individual job's hash matches.
+                second_table = answers["second"]["edit"]["documentChanges"][-2]
+                table.write_bytes(b'{"changed":true}')
+                second_table["fingerprint"] = fingerprint(table.read_bytes())
+                with self.assertRaisesRegex(ValueError, "Inconsistent solution bindings"):
+                    accept_surveys("ae", site, (), answers)
+                self.assertEqual(first.read_bytes(), b"old first")
+                table.write_bytes(b"{}")
+                second_table["fingerprint"] = fingerprint(table.read_bytes())
                 answers["second"]["edit"]["documentChanges"][0]["newUri"] = first.as_uri()
                 with patch.object(Path, "replace") as changed:
                     with self.assertRaisesRegex(ValueError, "Expected local offer"):
                         accept_surveys("ae", site, (), answers)
                     changed.assert_not_called()
 
+    def test_failed_binding_write_restores_store_directory_markers(self):
+        with tempfile.TemporaryDirectory() as folder:
+            site = Path(folder).resolve()
+            store = site / "roads/data/stores/earthworks"
+            store.mkdir(parents=True)
+            previous = store_digest(store)
+            target = store / "grade/ground.aeground"
+            bindings = site / ".ae-world/bindings/roads.json"
+            job = "1" * 64
+            table = site / ".ae-world/jobs" / job / "bindings.json"
+            table.parent.mkdir(parents=True)
+            table.write_bytes(b"{}")
+            operation = {"kind": "solutionBindings", "oldUri": table.as_uri(),
+                         "newUri": bindings.as_uri(), "previousFingerprint": None,
+                         "fingerprint": fingerprint(table.read_bytes())}
+            offer = {"job": job, "edit": {"documentChanges": [
+                {"kind": "solvedFile"}, operation, {"kind": "solveGuard"}]}}
+            moves = [(b"ground", target)]
+            replace = Path.replace
+
+            def fail_binding(source, destination):
+                if destination == bindings:
+                    self.assertEqual(target.read_bytes(), b"ground")
+                    raise OSError("binding failed")
+                return replace(source, destination)
+
+            with patch.object(Path, "replace", fail_binding):
+                with self.assertRaisesRegex(OSError, "binding failed"):
+                    publish(site, moves, [offer])
+            self.assertEqual(store_digest(store), previous)
+            self.assertFalse(target.parent.exists())
+            self.assertFalse(bindings.parent.exists())
+            publish(site, moves, [offer])
+            self.assertEqual(target.read_bytes(), b"ground")
+            self.assertEqual(bindings.read_bytes(), table.read_bytes())
+
     def test_rejects_missing_guards_and_wrong_approvals(self):
         digest = "sha256:" + "1" * 64
         guard = {"kind": "solveGuard", "version": 1, "job": "a" * 64, "fingerprint": digest}
         file = {"kind": "solvedFile"}
-        offer = {"job": guard["job"], "files": [".ae/jobs/" + guard["job"] + "/evidence.json"],
+        offer = {"job": guard["job"], "files": [".ae-world/jobs/" + guard["job"] + "/evidence.json"],
                  "edit": {"documentChanges": [file, guard]}}
         with patch("ae.subprocess.run") as check:
             missing = {**offer, "edit": {"documentChanges": [file]}}
@@ -332,7 +432,7 @@ class Replay(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.site = Path(folder.name)
         _, self.snapshot = flat_ground(self.site)
-        self.directory = self.site / ".ae/snapshots"
+        self.directory = self.site / ".ae-world/snapshots"
         self.plan = self.site / "plan"
         (self.plan / "cells").mkdir(parents=True)
         manifest = {"blocking": False, "info": {"snapshot": "sha256:" + self.snapshot}}

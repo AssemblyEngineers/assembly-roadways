@@ -98,8 +98,8 @@ final class RoadMaterials {
   }
 
   /// Preserve a plant on a dry standing block even if the road has no permission to take that
-  /// block. A site can declare a log or leaf as ground. Actual tree removals still belong to the
-  /// vegetation pass.
+  /// block. An assembly can declare a log or leaf as ground. Actual tree removals still belong to
+  /// the vegetation pass.
   static boolean plantSupport(NaturalGround ground, BlockState state) {
     var kind = ground.kindOf(state);
     return RoadCheck.waterLevel(state) == null
@@ -213,7 +213,7 @@ final class RoadMaterials {
   }
 
   /// Snow needs a full top face, with special support from leaves, honey and soul sand. Use known
-  /// vanilla ground here since a site can list a partial block as extra natural ground.
+  /// vanilla ground here since an assembly can list a partial block as extra natural ground.
   static boolean supportsSnow(BlockState below) {
     var id = below.block();
     return switch (id) {

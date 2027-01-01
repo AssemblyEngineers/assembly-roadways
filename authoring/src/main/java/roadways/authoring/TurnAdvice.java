@@ -7,7 +7,7 @@ import roadways.authoring.InterchangeGeometry.Stop;
 import roadways.authoring.RoadDeck.Refusal;
 
 /// A directed pattern can change its physical connections if a two-way parent is written in
-/// reverse. Only suggest a reversal after the whole alternative fits the same site and limits.
+/// reverse. Only suggest a reversal after the whole alternative fits the same assembly and limits.
 final class TurnAdvice {
   private TurnAdvice() {}
 

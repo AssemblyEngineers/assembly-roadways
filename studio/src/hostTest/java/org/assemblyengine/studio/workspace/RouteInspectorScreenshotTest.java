@@ -17,7 +17,9 @@ class RouteInspectorScreenshotTest {
   @ParameterizedTest
   @EnumSource(Theme.class)
   void showsTheAcceptedRoute(Theme theme) throws Exception {
-    try (var window = new RoadWindow(temporary, theme)) {
+    try (var window =
+        RoadWindow.withDesign(
+            temporary, theme, false, "roads/ridge.ae", RouteInspectorHostTest.ROUTE)) {
       GuardedRouteHostTest.accept(window);
       var directory = Path.of(System.getProperty("roadways.screenshots"));
       Files.createDirectories(directory);

@@ -34,11 +34,11 @@ class CityCoverageScreenshotTest {
     RoadWindow.copy(Path.of(System.getProperty("roadways.city")), temporary.resolve("site"), false);
     try (var window = new RoadWindow(temporary, theme, true)) {
       var layers = otherModules(window);
-      Path file = Path.of("river.ae");
+      Path file = Path.of("roads/river.ae");
       SwingUtilities.invokeAndWait(() -> window.view.editorPanel().open(file));
       window.await(
           () -> window.view.editorPanel().openDesignText(file).isPresent(), "river design");
-      SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("artery"));
+      SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("roads.artery"));
       window.await(
           () -> window.view.unavailableReason(action("road-profile")) == null,
           "the saved artery",
@@ -93,15 +93,15 @@ class CityCoverageScreenshotTest {
   void picksAndHidesTheShortWaterClearanceAtDeckHeight() throws Exception {
     var site = temporary.resolve("site");
     RoadWindow.copy(Path.of(System.getProperty("roadways.city")), site, false);
-    var design = site.resolve("river.ae");
+    var design = site.resolve("roads/river.ae");
     Files.writeString(
         design, Files.readString(design).replace("clear_over_water = 0", "clear_over_water = 5"));
     try (var window = new RoadWindow(temporary, Theme.DARK, true)) {
-      var file = Path.of("river.ae");
+      var file = Path.of("roads/river.ae");
       SwingUtilities.invokeAndWait(() -> window.view.editorPanel().open(file));
       window.await(
           () -> window.view.editorPanel().openDesignText(file).isPresent(), "river design");
-      SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("artery"));
+      SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest("roads.artery"));
       window.await(
           () -> LayerChecks.snapshots(window).containsKey("roadways/road-water"), "water", 30);
       window.choose("Top", "scene.mode-plan");
@@ -144,7 +144,8 @@ class CityCoverageScreenshotTest {
       SwingUtilities.invokeAndWait(() -> window.view.editorPanel().open(file));
       window.await(
           () -> window.view.editorPanel().openDesignText(file).isPresent(), file.toString());
-      SwingUtilities.invokeAndWait(() -> window.view.selectElementForTest(entry.getKey()));
+      SwingUtilities.invokeAndWait(
+          () -> window.view.selectElementForTest("roads." + entry.getKey()));
       String required =
           entry.getKey().equals("works") ? "earthworks/cut-fill" : "urban_infrastructure/supports";
       window.await(() -> LayerChecks.snapshots(window).containsKey(required), required, 30);
