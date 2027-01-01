@@ -22,9 +22,11 @@ import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.RecordValue;
+import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
 import org.junit.jupiter.api.Test;
+import roadways.RoadDetail;
 import roadways.authoring.RoadWriter.Write;
 import urban_infrastructure.SolvedSlotPoint;
 
@@ -72,6 +74,34 @@ final class RoadFixtureRowTest {
         strip("curb_right", 1, 1),
         fixture("fixtures_right", width),
         walk("walk_right"));
+  }
+
+  @Test
+  void everyFixturePlaceOnAClimbStandsDirectlyOnTheFullRoadBlock() throws LoweringRefusal {
+    var site = new FollowerSite(type(remainder("lanes", 0), fixture("posts", 1)));
+    var line = List.of(new Position(-12, 65, 0), new Position(12, 67, 0));
+    var road = site.road("street", line, null);
+    road.follows = false;
+    road.width = 3;
+    road.step =
+        new BlockState("minecraft:brick_slab", Map.of("type", "bottom", "waterlogged", "false"));
+    var detail = RoadDetail.read(site.solve(road).data());
+    var posts = detail.slots().getFirst();
+    assertEquals(new Name("posts"), posts.name());
+    assertEquals(detail.stations().size(), posts.points().size());
+    assertEquals(2, detail.steps().size());
+    assertEquals(4, detail.cells().stream().filter(c -> c.target().equals(road.step)).count());
+    for (int i = 0; i < posts.points().size(); i++) {
+      var station = detail.stations().get(i).at();
+      var point = posts.points().get(i);
+      assertEquals(i, point.station());
+      assertEquals(station.y() + 1, point.at().y());
+      var base = new Position(point.at().x(), station.y(), point.at().z());
+      var footing =
+          detail.cells().stream().filter(c -> c.at().equals(base)).findFirst().orElseThrow();
+      assertEquals(FollowerSite.PAVING, footing.target());
+      assertTrue(detail.cells().stream().noneMatch(c -> c.at().equals(point.at())));
+    }
   }
 
   @Test

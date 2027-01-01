@@ -19,6 +19,7 @@ import java.util.Set;
 import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import org.junit.jupiter.api.Test;
@@ -118,6 +119,83 @@ final class RoadMeetingsTest {
         assertEquals(
             outline.owns(column.at()) ? junction.name() : deck.name(), deck.winner(column));
       }
+    }
+  }
+
+  @Test
+  void aMarkRoundedToFlatKeepsItsWrittenReserveUntilWithdrawal() {
+    var type = type(remainder("way", 0));
+    var west = element("west", Map.of("line", LINE, "width", 3L, "type", type.name()));
+    var north =
+        element(
+            "north",
+            Map.of(
+                "line",
+                List.of(new Position(0, 64, -12), new Position(0, 64, 12)),
+                "width",
+                3L,
+                "type",
+                type.name()));
+    var paint = new Name("white");
+    var mark =
+        strip(
+            Map.of(
+                "name",
+                new Name("crossing"),
+                "paint",
+                paint,
+                "back",
+                1L,
+                "deep",
+                2L,
+                "up",
+                new Rational(1, 4)));
+    var style = element("crossing", Map.of("marks", List.of(mark)));
+    var fields = new HashMap<String, Object>();
+    fields.put("at", List.of(0L, 64L, 0L));
+    fields.put("roads", List.of(west.name(), north.name()));
+    fields.put("type", style.name());
+    var junction = RoadSurfaceTest.road(Set.of(paint), element("meeting", fields), Set.of());
+
+    var left =
+        RoadMeetings.read(
+            problem(west, List.of(north), List.of(junction), style, type),
+            RoadDeck.lay(west, type),
+            List.of(type),
+            4);
+    var right =
+        RoadMeetings.read(
+            problem(north, List.of(west), List.of(junction), style, type),
+            RoadDeck.lay(north, type),
+            List.of(type),
+            4);
+    var center =
+        RoadMeetings.readJunction(
+            problem(junction, List.of(west, north), List.of(), style, type), List.of(type), 4);
+    var outline = center.junctions().get(junction.name());
+    assertEquals(new Rational(0, 1), outline.style().marks().getFirst().actual());
+    assertEquals(
+        new Rational(1, 4),
+        left.junctions().get(junction.name()).style().marks().getFirst().actual());
+    new JunctionMarkCheck(outline, new JunctionLimit(junction.name(), CENTER, () -> false)).check();
+
+    fields.put("remove", 1);
+    var withdrawn =
+        RoadMeetings.readJunction(
+            problem(element("meeting", fields), List.of(west, north), List.of(), style, type),
+            List.of(type),
+            4);
+    for (var arm : outline.arms()) {
+      assertEquals(3, arm.extent());
+      var at = arm.road().stations().get(arm.last());
+      for (var meetings : List.of(left, right, center)) {
+        assertEquals(
+            center.junctionColumns(junction.name()), meetings.junctionColumns(junction.name()));
+        assertEquals(
+            Map.of(at, junction.name()), meetings.coverage(Set.of(at), 4, new HashMap<>()));
+      }
+      assertEquals(
+          Map.of(at, arm.road().name()), withdrawn.coverage(Set.of(at), 4, new HashMap<>()));
     }
   }
 

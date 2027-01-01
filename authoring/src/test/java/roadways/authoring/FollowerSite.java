@@ -83,20 +83,18 @@ final class FollowerSite {
   }
 
   FollowerSite(int use, long up) {
+    this(
+        RoadMembers.type(
+            RoadMembers.strip(
+                Map.of(
+                    "name", new Name("lane"), "use", use, "paint", new Name("brick"), "up", up))));
+  }
+
+  FollowerSite(Element section) {
     type =
         CapturedView.forward(
             Element.class,
-            RoadMembers.type(
-                RoadMembers.strip(
-                    Map.of(
-                        "name",
-                        new Name("lane"),
-                        "use",
-                        use,
-                        "paint",
-                        new Name("brick"),
-                        "up",
-                        up))),
+            section,
             (method, args) -> method.equals("digest") ? digest(TYPE) : null);
   }
 
@@ -131,6 +129,7 @@ final class FollowerSite {
     long width = 1;
     long minimum;
     BlockState paving = PAVING;
+    BlockState step = PAVING;
     BlockState railing = PAVING;
     List<ByteBuffer> observed;
     ByteBuffer observedTarget;
@@ -152,6 +151,7 @@ final class FollowerSite {
               Optional.ofNullable(radii),
               width,
               paving,
+              step,
               railing,
               follows,
               Optional.ofNullable(turn)));
@@ -164,6 +164,7 @@ final class FollowerSite {
       target.follows = follows;
       target.width = width;
       target.paving = paving;
+      target.step = step;
       target.railing = railing;
       target.apply(predicted);
       return target.digest();
@@ -306,7 +307,7 @@ final class FollowerSite {
               case "dataFile" -> road.files.get(args[0]).duplicate();
               case "dataFileDigest" ->
                   args[0].equals(new Name("kit"))
-                      ? digest(List.of(road.paving, road.railing))
+                      ? digest(List.of(road.paving, road.step, road.railing))
                       : ByteBuffer.wrap(RoadFiles.digest(road.files.get(args[0])));
               case "setting" -> setting((Name) args[0]);
               case "kitOrDefault" ->
@@ -317,7 +318,11 @@ final class FollowerSite {
                           switch (key) {
                             case "hasRole" -> true;
                             case "role" ->
-                                new Name("railing").equals(values[0]) ? road.railing : road.paving;
+                                switch (((Name) values[0]).text()) {
+                                  case "railing" -> road.railing;
+                                  case "step" -> road.step;
+                                  default -> road.paving;
+                                };
                             default -> throw new AssertionError(key);
                           });
               default -> throw new AssertionError(method);
@@ -408,6 +413,8 @@ final class FollowerSite {
 
   private static BlockState defaultState(String block) {
     return switch (block) {
+      case "minecraft:brick_slab" ->
+          new BlockState(block, Map.of("type", "bottom", "waterlogged", "false"));
       case "minecraft:stone_brick_wall" -> WALL;
       case "minecraft:oak_fence" -> FENCE;
       default -> new BlockState(block, Map.of());
@@ -419,6 +426,7 @@ final class FollowerSite {
     var edited = new Road(road.name.text(), road.corners, road.turn);
     edited.width = road.width;
     edited.paving = road.paving;
+    edited.step = road.step;
     edited.railing = road.railing;
     edited.follows = road.follows;
     edited.apply(edit.edits());

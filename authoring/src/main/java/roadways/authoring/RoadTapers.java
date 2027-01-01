@@ -163,7 +163,7 @@ final class RoadTapers {
             kept,
             clipped);
       } else {
-        kept.put(plan(column), column);
+        kept.put(plan(column), deck.ungraded(column));
       }
     }
     fillNotches(kept, clipped, start, finish);

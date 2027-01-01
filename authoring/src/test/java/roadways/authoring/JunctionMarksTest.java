@@ -85,6 +85,38 @@ final class JunctionMarksTest {
   }
 
   @Test
+  void theLastCrossingStationMeetsTheRoadsWalkOnEveryArm() {
+    for (var height : List.of(new Rational(1, 2), new Rational(1, 1))) {
+      var east = street("east", new Position(-36, 64, 7), new Position(50, 64, 7), height);
+      var south = street("south", new Position(7, 64, -36), new Position(7, 64, 50), height);
+      var answer = outline(new JunctionStyle(List.of(CROSSING), List.of(), 0), 4, east, south);
+      assertEquals(4, answer.arms().size());
+      for (var arm : answer.arms()) {
+        assertEquals(3, arm.extent());
+        var walks =
+            answer.columns().stream()
+                .filter(c -> c.road() == arm.road() && c.station() == arm.last())
+                .filter(c -> c.strip().use() == RoadDeck.Use.WALK)
+                .toList();
+        assertEquals(4, walks.size());
+        for (var walk : walks) {
+          var outside =
+              arm.road().columns().stream()
+                  .filter(c -> c.station() == arm.station(4) && c.offset() == walk.offset())
+                  .findFirst()
+                  .orElseThrow();
+          assertFalse(answer.owns(outside.at()));
+          assertEquals(height, outside.strip().actual());
+          assertEquals(new Rational(0, 1), walk.height());
+          assertEquals(height.denominator() == 1, walk.step().isPresent());
+          assertEquals(height.denominator() == 1 ? 65 : 64, walk.top());
+        }
+      }
+      new JunctionMarkCheck(answer, new JunctionLimit(MEETING, CENTER, () -> false)).check();
+    }
+  }
+
+  @Test
   void aHalfHeightMarkRaisesGapsWithoutAddingStepsAtItsEnds() {
     var road = street("street", new Position(0, 64, 7), new Position(15, 64, 7));
     var half = new Rational(1, 2);

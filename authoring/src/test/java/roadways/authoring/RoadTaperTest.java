@@ -16,6 +16,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.lowering.Part;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Position;
@@ -44,6 +46,30 @@ final class RoadTaperTest {
           strip("median", 1, 3),
           remainder("east", 0),
           strip("right", 2, 2));
+
+  @Test
+  void theFarGradeFillsAHalfWalkOnlyOnceAfterTapering() {
+    var half = new Rational(1, 2);
+    var walk =
+        strip(Map.of("name", new Name("walk"), "use", 2, "paint", new Name("brick"), "up", half));
+    var members =
+        element("wide", Map.of("line", List.of(new Position(-32, 65, 0), JOINT), "width", 5L));
+    var wide = RoadDeck.lay(members, type(walk), Long.MAX_VALUE, null);
+    var continuation = element("narrow", Map.of("line", List.of(JOINT, point(16)), "width", 3L));
+    var narrow = RoadDeck.lay(continuation, type(walk), Long.MAX_VALUE, null);
+    var tapered = new RoadTapers(wide, List.of(narrow)).apply(wide);
+    assertTrue(tapered.tapered());
+    var low =
+        wide.columns().stream().filter(c -> c.strip().actual().equals(new Rational(1, 1))).toList();
+    assertEquals(5, low.size());
+    for (var column : low) {
+      assertTrue(tapered.taperedEnd(column.station()).isEmpty());
+      var retained = find(tapered, (int) column.at().x(), (int) column.at().z());
+      assertEquals(column, retained);
+      assertEquals(65, retained.top());
+      assertTrue(retained.step().isEmpty());
+    }
+  }
 
   @Test
   void streetAndLaneAgreeOnTheJointInAllWrittenDirections() {

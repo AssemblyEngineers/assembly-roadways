@@ -45,7 +45,8 @@ record JunctionStyle(
     }
 
     int extent() {
-      return back + deep - 1 + up();
+      // Peers can reserve only the written height. Rounding the paint must keep the same arms.
+      return back + deep - 1 + Math.toIntExact(requested.ceil());
     }
 
     boolean paints(long index) {
@@ -125,7 +126,7 @@ record JunctionStyle(
     }
     var paint = row.name(new Name("paint"));
     var actual = SurfaceHeight.actual(owner, paint, up, new StopSubject(type.name(), MARKS), at);
-    if (back + deep - 1 + actual.ceil() >= Solved.MAX_STATIONS) {
+    if (back + deep - 1 + up.ceil() >= Solved.MAX_STATIONS) {
       throw invalid(type, at, MARKS, label + " extends beyond the longest road.");
     }
     return new Mark(name, (int) back, (int) deep, entering, on, off, paint, up, actual);

@@ -191,7 +191,9 @@ final class JunctionMarkCheck {
     for (var mark : outline.style().marks()) {
       limit.poll();
       if (mark.entering() ? routes.get(arm.road()) == Use.DRIVE : routes.size() > 1) {
-        extent = Math.max(extent, mark.back() + mark.deep() - 1 + mark.up());
+        extent =
+            Math.max(
+                extent, mark.back() + mark.deep() - 1 + Math.toIntExact(mark.requested().ceil()));
       }
     }
     for (var part : outline.style().parts()) {
@@ -431,6 +433,19 @@ final class JunctionMarkCheck {
   private void checkApproach(Surface inside, RoadDeck.Column outside) {
     long inner = inside.source.at().y();
     long outer = outside.at().y();
+    if (inside.crossing
+        && inside.source.strip().use() == Use.WALK
+        && outside.strip().use() == Use.WALK) {
+      int rise = SurfaceHeight.steps(inside.height, outside.strip().actual(), outer - inner);
+      if (rise > 1) {
+        throw fail(
+            inside.source.at(), "The junction approach changes height by more than one block.");
+      }
+      if (rise == 1 && inside.height.denominator() == 1) {
+        inside.step = true;
+      }
+      return;
+    }
     if (inside.source.strip().use() == Use.DRIVE && outside.strip().use() == Use.DRIVE) {
       inner += inside.rise;
       outer += outside.strip().up();

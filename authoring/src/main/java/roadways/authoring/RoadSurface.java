@@ -3,7 +3,6 @@ package roadways.authoring;
 import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -58,7 +57,6 @@ public final class RoadSurface {
   private final Position start;
   private final Name owner;
   private Map<Name, List<Mark>> marks = Map.of();
-  private final HashSet<Name> fixtureRows = new HashSet<>();
   private final Map<Position, Column> tapered = new LinkedHashMap<>();
   private final Map<Position, Mark> repairs = new LinkedHashMap<>();
   private final Map<Mark, List<Position>> solids = new LinkedHashMap<>();
@@ -89,13 +87,8 @@ public final class RoadSurface {
   private void resolve(Element type) {
     for (Strip strip : deck.strips()) {
       require(strip.paint());
-    }
-    var strips = new Name("strips");
-    for (int i = 0; i < type.count(strips); i++) {
-      var row = type.record(strips, i);
-      if (RoadStrips.fixtureRow(row) && !RoadStrips.disabled(row)) {
-        fixtureRows.add(row.name(new Name("name")));
-        checkFooting(row.name(PAINT), start);
+      if (strip.fixtureRow()) {
+        checkFooting(strip.paint(), start);
       }
     }
     require(deck.stepRole());
@@ -228,7 +221,7 @@ public final class RoadSurface {
       var top = new Position(at.x(), at.y() + strip.up(), at.z());
       var mark = deck.tapered() ? connected.get(plan(column)) : marking(column, samples);
       Name paint = mark == null || deck.crossed(column) ? strip.paint() : mark.paint();
-      if (mark != null && fixtureRows.contains(strip.name())) {
+      if (mark != null && strip.fixtureRow()) {
         checkFooting(paint, top);
       }
       var block =

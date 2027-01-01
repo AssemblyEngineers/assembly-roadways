@@ -41,9 +41,10 @@ final class RoadLanes {
       @Nullable String marking,
       boolean opensWalk,
       boolean adjustable,
-      String name) {
+      String name,
+      boolean fixtureRow) {
     Strip(int use, int group, long raise, String paint, String step, @Nullable String marking) {
-      this(use, group, new Rational(raise, 1), paint, step, marking, true, false, paint);
+      this(use, group, new Rational(raise, 1), paint, step, marking, true, false, paint, false);
     }
 
     long raise() {
@@ -67,7 +68,8 @@ final class RoadLanes {
     }
 
     Strip marked(String mark) {
-      return new Strip(use, group, height, paint, step, mark, opensWalk, adjustable, name);
+      return new Strip(
+          use, group, height, paint, step, mark, opensWalk, adjustable, name, fixtureRow);
     }
   }
 
@@ -256,6 +258,9 @@ final class RoadLanes {
   /// raised surfaces. An unwalkable drive pair invalidates the deck.
   static int stepLayers(Position column, Map<Position, Strip> band, Map<Position, Long> bases) {
     var strip = Objects.requireNonNull(band.get(column));
+    if (strip.fixtureRow()) {
+      return 0;
+    }
     long base = Objects.requireNonNull(bases.get(column));
     int step = 0;
     for (var side : neighbors(column)) {

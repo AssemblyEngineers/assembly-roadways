@@ -153,7 +153,8 @@ final class CheckedStrips {
               null,
               openings[index],
               use == 2 && !record.has(UP),
-              record.name(new Name("name")).text());
+              record.name(new Name("name")).text(),
+              RoadStrips.fixtureRow(record));
       var marks = markings.getOrDefault(record.name(new Name("name")), List.of());
       spans.add(
           new Span(

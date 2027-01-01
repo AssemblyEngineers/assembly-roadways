@@ -220,7 +220,8 @@ final class RoadStrips {
                   owner, row.name(PAINT), up, new StopSubject(type.name(), STRIPS, i, UP), start),
               row.name(PAINT),
               openings[i],
-              use == Use.WALK && !row.has(UP)));
+              use == Use.WALK && !row.has(UP),
+              fixtureRow(row)));
       offset += size;
     }
     return List.copyOf(strips);

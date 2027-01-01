@@ -554,7 +554,7 @@ final class JunctionOutlineFit {
   }
 
   /// A slant can put the first outside face several stations past the arm edge. Use the actual
-  /// neighbor on this road, comparing finished rises only between drive strips.
+  /// neighbor on this road, including the walk beyond an opened crossing.
   private void approachStep(Column column, Position side, Map<Position, Column> surface) {
     for (var outside : decks.getOrDefault(side, List.of())) {
       limit.poll();
@@ -562,7 +562,18 @@ final class JunctionOutlineFit {
         continue;
       }
       long delta = outside.at().y() - column.at().y();
-      if (column.strip().use() == RoadDeck.Use.DRIVE
+      if (column.opened()
+          && column.strip().use() == RoadDeck.Use.WALK
+          && outside.strip().use() == RoadDeck.Use.WALK) {
+        int rise = SurfaceHeight.steps(column.height(), outside.height(), delta);
+        if (rise > 1) {
+          throw fail(
+              column.road(),
+              column.at(),
+              "makes a walk step of more than one block at the approach");
+        }
+        delta = column.height().denominator() == 1 ? rise : 0;
+      } else if (column.strip().use() == RoadDeck.Use.DRIVE
           && outside.strip().use() == RoadDeck.Use.DRIVE) {
         delta += outside.rise() - column.rise();
       }

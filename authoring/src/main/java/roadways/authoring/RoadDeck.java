@@ -40,7 +40,21 @@ public final class RoadDeck implements RoadMeetings.Surface {
       Rational actual,
       Name paint,
       boolean opensWalk,
-      boolean adjustable) {
+      boolean adjustable,
+      boolean fixtureRow) {
+    public Strip(
+        Name name,
+        Use use,
+        long offset,
+        long width,
+        Rational requested,
+        Rational actual,
+        Name paint,
+        boolean opensWalk,
+        boolean adjustable) {
+      this(name, use, offset, width, requested, actual, paint, opensWalk, adjustable, false);
+    }
+
     public Strip(
         Name name,
         Use use,
@@ -79,11 +93,13 @@ public final class RoadDeck implements RoadMeetings.Surface {
     /// supply this exact variant or the kit cannot make the step.
     Strip stepped(StopSubject subject, Position at) {
       var middle = SurfaceHeight.midpoint(actual, subject, at);
-      return new Strip(name, use, offset, width, requested, middle, paint, opensWalk, adjustable);
+      return new Strip(
+          name, use, offset, width, requested, middle, paint, opensWalk, adjustable, fixtureRow);
     }
 
     Strip resized(long start, long size) {
-      return new Strip(name, use, start, size, requested, actual, paint, opensWalk, adjustable);
+      return new Strip(
+          name, use, start, size, requested, actual, paint, opensWalk, adjustable, fixtureRow);
     }
   }
 
@@ -605,6 +621,15 @@ public final class RoadDeck implements RoadMeetings.Surface {
     return new RoadDeck(this, columns, graded, walkSteps, profiles, merges, decisions);
   }
 
+  /// Restore the resolved strip before grading a retained column against its new neighbors.
+  Column ungraded(Column column) {
+    var strip = stripAt(column.offset());
+    if (strip == column.strip() && column.step().isEmpty()) {
+      return column;
+    }
+    return new Column(column.at(), column.station(), column.offset(), strip, Optional.empty());
+  }
+
   /// Keep the original station heights and place steps against the new neighbors.
   RoadDeck tapered(List<Column> retained, RoadTapers.Profiles profiles) {
     var byColumn = new LinkedHashMap<Position, Column>();
@@ -796,7 +821,8 @@ public final class RoadDeck implements RoadMeetings.Surface {
       }
       low |= rise == 1;
     }
-    return low;
+    // A fixture needs the full block at road level even on the low side of a climb.
+    return low && !strip.fixtureRow();
   }
 
   /// Between lanes, a change in the strips' raises can add to or cancel the deck's step. A curb or
