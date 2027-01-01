@@ -1183,14 +1183,14 @@ or `build`. The `assemble` task builds the component without a runtime. The buil
 
 | Repository | Packages |
 | --- | --- |
-| Assembly Engine | `extension-api:0.5.28`, `authoring-api:0.2.19` |
+| Assembly Engine | `extension-api:0.5.29`, `authoring-api:0.2.19` |
 | Assembly Studio | `studio-api:2.3.0`, `studio-testkit:2.3.0` (tests only) |
 | Earthworks | `earthworks-authoring:0.1.8`, `earthworks:0.1.8` (offline world) |
 | Urban Infrastructure | `urban-infrastructure:0.2.0`, `urban-infrastructure-authoring:0.2.0` |
 
 Earthworks 0.1.8 declares extension API 0.5.26, authoring API 0.2.12 and Studio API 2.0.0.
 Urban Infrastructure 0.2.0 declares extension API 0.5.28, authoring API 0.2.19 and
-Studio API 2.2.1. Roadways declares extension API 0.5.28, authoring API 0.2.19 and
+Studio API 2.2.1. Roadways declares extension API 0.5.29, authoring API 0.2.19 and
 Studio API 2.3.0. The offline fixture checks each dependency against its own
 manifest and loads both with Roadways and the pinned Engine. It also checks the
 version of the Urban Infrastructure authoring jar and compares it byte for byte
@@ -1584,7 +1584,7 @@ clones of one revision and compare their `build/libs/roadways.jar` files with `c
 
 ## Install in a world
 
-Use the pinned Engine runtime with extension API 0.5.28 and authoring API 0.2.19. Set
+Use the pinned Engine runtime with extension API 0.5.29 and authoring API 0.2.19. Set
 `AE_RUNTIME` to its directory and `ROADWAYS_JAR`, `EARTHWORKS_JAR` and
 `URBAN_INFRASTRUCTURE_JAR` to absolute paths to the component jars. In a new empty folder,
 create a world named `town` with one assembly named `roads`. Choose bounds that

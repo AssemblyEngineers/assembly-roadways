@@ -8159,6 +8159,7 @@ class RoadCheckTest {
                   args[0].equals(new Name("width")) && width > 0
                       || args[0].equals(new Name("up")) && raise > 0;
               case "integer" -> args[0].equals(new Name("width")) ? width : raise;
+              case "number" -> new Rational(raise, 1);
               case "choice" -> use;
               case "name" -> new Name(args[0].equals(new Name("name")) ? name : paint);
               default -> throw new AssertionError(method);

@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.RecordValue;
 import org.assemblyengine.extension.api.Setting;
 import org.assemblyengine.extension.api.space.Position;
@@ -129,7 +130,8 @@ final class RoadMembers {
                 case "record" -> ((List<?>) value).get((int) args[1]);
                 case "element" -> args.length == 1 ? value : ((List<?>) value).get((int) args[1]);
                 case "positions" -> value == null ? List.of() : value;
-                case "integers", "integer", "choice", "number", "name", "dataFile" -> value;
+                case "number" -> value instanceof Long whole ? new Rational(whole, 1) : value;
+                case "integers", "integer", "choice", "name", "dataFile" -> value;
                 default -> throw new AssertionError("Unexpected member read " + method);
               };
             }));

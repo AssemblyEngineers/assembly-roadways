@@ -213,7 +213,7 @@ final class JunctionRingTest {
                 List.of(center.x(), center.y(), center.z()),
                 "roads",
                 roads.stream().map(RoadDeck::name).toList()));
-    var spec = JunctionSpec.read(junction, List.of(design), site, () -> side);
+    var spec = JunctionSpec.read(junction, List.of(design), site, () -> side, null);
     return JunctionOutline.lay(
         spec.name(),
         spec.at(),
@@ -263,6 +263,42 @@ final class JunctionRingTest {
                 });
     var limit = new JunctionLimit(outline.name(), outline.center(), () -> false);
     return new JunctionFittings(outline, kit, limit, new HashMap<>()).place();
+  }
+
+  @Test
+  void theRingWalkAndIslandCanHaveDifferentFractionalHeights() {
+    var half = new Rational(1, 2);
+    var quarter = new Rational(1, 4);
+    var ring =
+        strip(
+            Map.of(
+                "radius",
+                8L,
+                "width",
+                5L,
+                "walk",
+                2L,
+                "splitter",
+                1L,
+                "paint",
+                new Name("asphalt"),
+                "curb",
+                new Name("curb"),
+                "sidewalk",
+                new Name("sidewalk"),
+                "up",
+                half));
+    var island = strip(Map.of("paint", new Name("plant"), "up", quarter));
+    var outline = lay(type(Map.of("ring", List.of(ring), "island", List.of(island))), crossing());
+    assertEquals(quarter, column(outline, 0, 0).height());
+    var walking =
+        outline.columns().stream()
+            .filter(c -> c.strip().name().text().equals("ring_walk"))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(half, walking.height());
+    assertEquals(65, walking.top());
+    new JunctionMarkCheck(outline, new JunctionLimit(outline.name(), CENTER, () -> false)).check();
   }
 
   @Test

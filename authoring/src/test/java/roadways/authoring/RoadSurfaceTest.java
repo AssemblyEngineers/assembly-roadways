@@ -19,6 +19,7 @@ import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.RecordValue;
 import org.assemblyengine.extension.api.kit.Kit;
+import org.assemblyengine.extension.api.kit.Surface;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
@@ -35,6 +36,109 @@ final class RoadSurfaceTest {
   private static final Name STEP = new Name("half");
   private static final Name RAIL = new Name("fence");
   private static final Set<Name> ROLES = Set.of(BASE, DASH, DOT, STEP, RAIL);
+
+  @Test
+  void aFractionalStripKeepsTheFullBaseAndUsesTheNearestTop() {
+    var members = RoadMembers.road(1, List.of(new Position(0, 64, 0), new Position(3, 64, 0)));
+    var road = road(ROLES, members, Set.of(BASE));
+    var type = raised(new Rational(5, 4));
+    var deck = RoadDeck.lay(road, type);
+    var strip = deck.strips().getFirst();
+    assertEquals(new Rational(5, 4), strip.requested());
+    assertEquals(new Rational(3, 2), strip.actual());
+    assertEquals(2, strip.up());
+    var cells = RoadSurface.paint(road, type, deck);
+    assertEquals(
+        List.of("minecraft:bricks", "minecraft:bricks", "minecraft:brick_slab"),
+        cells.subList(0, 3).stream().map(c -> c.block().block()).toList());
+    assertEquals(66, cells.get(2).at().y());
+    assertEquals(2, new RoadBand(road, type).footprint().values().iterator().next().raise());
+  }
+
+  @Test
+  void aRisingHalfHeightWalkFillsTheLowTreadWithoutAddingAnotherLayer() {
+    var road =
+        road(
+            ROLES,
+            RoadMembers.road(1, List.of(new Position(0, 64, 0), new Position(6, 65, 0))),
+            Set.of(BASE));
+    var type = raised(new Rational(1, 2));
+    var deck = RoadDeck.lay(road, type);
+    var cells = RoadSurface.paint(road, type, deck);
+    var low =
+        deck.columns().stream()
+            .filter(c -> c.strip().actual().denominator() == 1)
+            .findFirst()
+            .orElseThrow();
+    assertEquals(65, low.top());
+    assertTrue(low.step().isEmpty());
+    assertEquals(2 * deck.columns().size(), cells.size());
+    var top =
+        cells.stream()
+            .filter(c -> c.at().equals(new Position(low.at().x(), low.top(), low.at().z())))
+            .findFirst()
+            .orElseThrow();
+    assertEquals("minecraft:bricks", top.block().block());
+  }
+
+  @Test
+  void aHalfBlockLaneNeedsNoStepAgainstTheFlatLane() {
+    var road =
+        road(
+            ROLES,
+            RoadMembers.road(3, List.of(new Position(0, 64, 0), new Position(3, 64, 0))),
+            Set.of(BASE));
+    var low = strip(Map.of("name", new Name("low"), "use", 0, "paint", DASH, "width", 1L));
+    var high =
+        strip(Map.of("name", new Name("high"), "use", 0, "paint", BASE, "up", new Rational(1, 2)));
+    var deck = RoadDeck.lay(road, type(low, high));
+    assertTrue(deck.columns().stream().noneMatch(c -> c.step().isPresent()));
+  }
+
+  @Test
+  void aGradeRefusesAMissingIntermediateVariant() {
+    var members = RoadMembers.road(1, List.of(new Position(0, 64, 0), new Position(6, 65, 0)));
+    var road = road(ROLES, members, Set.of(BASE), new Rational(1, 4));
+    var type = raised(new Rational(1, 4));
+    var deck = RoadDeck.lay(road, type);
+    var refusal = assertThrows(Refusal.class, () -> RoadSurface.paint(road, type, deck));
+    assertTrue(refusal.stop().reason().contains("3/4 height for base"));
+  }
+
+  @Test
+  void aWholeOnlyKitCanRoundToTheBaseOrUpAtATie() {
+    var road =
+        road(ROLES, RoadMembers.road(1, List.of(new Position(0, 64, 0), new Position(3, 64, 0))));
+    for (int denominator : List.of(2, 3)) {
+      var type = raised(new Rational(1, denominator));
+      var deck = RoadDeck.lay(road, type);
+      int expected = denominator == 2 ? 1 : 0;
+      assertEquals(new Rational(expected, 1), deck.strips().getFirst().actual());
+      assertEquals(4 * (1 + expected), RoadSurface.paint(road, type, deck).size());
+      assertEquals(
+          expected, new RoadBand(road, type).footprint().values().iterator().next().raise());
+    }
+  }
+
+  @Test
+  void aMarkingNeedsTheSamePartialHeightAsTheStrip() {
+    var members = RoadMembers.road(1, List.of(new Position(0, 64, 0), new Position(3, 64, 0)));
+    var type = raised(new Rational(1, 2), mark(DASH, new Rational(0, 1), 1, 0));
+    var road = road(ROLES, members, Set.of(BASE));
+    var deck = RoadDeck.lay(road, type);
+    var refusal = assertThrows(Refusal.class, () -> RoadSurface.paint(road, type, deck));
+    assertTrue(refusal.stop().reason().contains("1/2 height for dash"));
+    var marked = road(ROLES, members, Set.of(BASE, DASH));
+    var top = RoadSurface.paint(marked, type, RoadDeck.lay(marked, type)).get(1);
+    assertEquals(DASH, top.role());
+    assertEquals("minecraft:brick_slab", top.block().block());
+  }
+
+  private static Element raised(Rational up, RecordValue... marks) {
+    var band = strip(Map.of("name", BAND, "use", 2, "paint", BASE, "up", up));
+    return type(
+        Map.of("strips", List.of(band), "lines", List.of(marks), "step", STEP, "railing", RAIL));
+  }
 
   @Test
   void threeBlockDashesFollowTheDiagonalInBothDirections() {
@@ -530,6 +634,15 @@ final class RoadSurfaceTest {
   }
 
   private static Element road(Collection<Name> roles, Element members) {
+    return road(roles, members, Set.of());
+  }
+
+  private static Element road(Collection<Name> roles, Element members, Set<Name> partials) {
+    return road(roles, members, partials, new Rational(1, 2));
+  }
+
+  private static Element road(
+      Collection<Name> roles, Element members, Set<Name> partials, Rational height) {
     var kit =
         (Kit)
             Proxy.newProxyInstance(
@@ -539,6 +652,17 @@ final class RoadSurfaceTest {
                     switch (method.getName()) {
                       case "name" -> new Name("sample");
                       case "hasRole" -> roles.contains(args[0]);
+                      case "surfaces" -> List.copyOf(partials);
+                      case "wholeSurface" ->
+                          new Surface(new BlockState("minecraft:bricks", Map.of()), List.of());
+                      case "surface" ->
+                          new Surface(
+                              new BlockState("minecraft:bricks", Map.of()),
+                              List.of(
+                                  new Surface.Variant(
+                                      height,
+                                      new BlockState(
+                                          "minecraft:brick_slab", Map.of("type", "bottom")))));
                       case "role" -> new BlockState("minecraft:bricks", Map.of());
                       default -> throw new AssertionError(method);
                     });

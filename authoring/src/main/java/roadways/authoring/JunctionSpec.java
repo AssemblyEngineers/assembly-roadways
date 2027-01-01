@@ -8,6 +8,7 @@ import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.RoadDeck.Refusal;
 
 /// The member-only inputs to the outline. These reads work on a peer without its files.
@@ -44,7 +45,12 @@ record JunctionSpec(Name name, Position at, List<Name> roads, long corner, Junct
 
   /// Resolve the type by kind before reading its members. Leave the meeting and all arm geometry to
   /// the common outline calculation.
-  static JunctionSpec read(Element junction, List<Element> types, Box bounds, IntSupplier driveOn) {
+  static JunctionSpec read(
+      Element junction,
+      List<Element> types,
+      Box bounds,
+      IntSupplier driveOn,
+      @Nullable Element owner) {
     var type = type(junction, types, bounds);
     var coordinates = junction.integers(AT);
     if (coordinates.size() != 3) {
@@ -61,7 +67,7 @@ record JunctionSpec(Name name, Position at, List<Name> roads, long corner, Junct
           at,
           "Set corner from 0 to " + RoadLine.MAX_RADIUS + " blocks.");
     }
-    var style = JunctionStyle.read(type, at, bounds, driveOn);
+    var style = JunctionStyle.read(type, at, bounds, driveOn, owner);
     return new JunctionSpec(junction.name(), at, roads(junction), corner, style);
   }
 }

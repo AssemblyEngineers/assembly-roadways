@@ -10,10 +10,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
+import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.RecordValue;
+import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
 
 /// The written cross section and the strip boundaries it implies at a joint.
@@ -76,6 +78,11 @@ final class CheckedStrips {
 
   /// Resolve the optional remainder before using any strip as a partner.
   static CheckedStrips read(Element type, long width) {
+    return read(type, width, null, null);
+  }
+
+  static CheckedStrips read(
+      Element type, long width, @Nullable Element road, @Nullable Element heightOwner) {
     var records = new ArrayList<RecordValue>();
     long remaining = width;
     int missing = 0;
@@ -96,12 +103,17 @@ final class CheckedStrips {
       throw new IllegalArgumentException("The strips do not fill the road");
     }
 
-    return spans(type, width, records, remaining);
+    return spans(type, width, records, remaining, road, heightOwner);
   }
 
   /// Validate names and raises before binding markings to their strips.
   private static CheckedStrips spans(
-      Element type, long width, List<RecordValue> records, long remaining) {
+      Element type,
+      long width,
+      List<RecordValue> records,
+      long remaining,
+      @Nullable Element road,
+      @Nullable Element heightOwner) {
     var markings = markings(type);
     var step = type.has(STEP) ? type.name(STEP).text() : STEP.text();
     var spans = new ArrayList<Span>();
@@ -109,12 +121,23 @@ final class CheckedStrips {
     int group = 0;
     int walkGroup = 0;
     var openings = WalkRules.openings(type);
+    var start = road == null ? new Position(0, 0, 0) : road.positions(new Name("line")).getFirst();
     for (var record : records) {
       int use = record.choice(new Name("use"));
-      long raise = record.has(UP) ? record.integer(UP) : 0;
-      if (raise < 0 || use < 0 || use > 2 || !names.add(record.name(new Name("name")))) {
+      var requested = SurfaceHeight.requested(record, 0);
+      if (requested.numerator() < 0
+          || use < 0
+          || use > 2
+          || !names.add(record.name(new Name("name")))) {
         throw new IllegalArgumentException("Invalid strip");
       }
+      var raise =
+          SurfaceHeight.actual(
+              heightOwner,
+              record.name(PAINT),
+              requested,
+              new StopSubject(type.name(), STRIPS, spans.size(), UP),
+              start);
       var strip =
           new RoadLanes.Strip(
               use,

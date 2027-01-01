@@ -328,7 +328,19 @@ allow junctions by default.
 | `use` | Use | Strips | Choice | - | Required | `drive` for lanes, `edge` for borders or medians, `walk` for paths and sidewalks. |
 | `opens_walk` | Open a walk | Strips | Choice | - | `no` | On an edge, `yes` lets it open another road's walk even without a drive strip. |
 | `width` | Strip width | Strips | Integer | Blocks | Remainder | At least 1. At most one strip may omit it. |
-| `up` | Raise | Strips | Integer | Blocks | 0 | At least 0. Extra blocks of the strip's paint above the deck. Omit on a walk to allow a meeting step. |
+| `up` | Raise | Strips | Number | Blocks | 0 | At least 0. Extra height of the strip's paint above the deck. Omit on a walk to allow a meeting step. |
+
+A strip always has its full base block. For a fractional raise such as
+`up = 1/2`, the kit chooses the nearest available height for the base and
+raise together. Ties go up. With a half-height variant the result is one full
+block and that variant. A kit offering only whole blocks builds two full blocks
+and the review gives both heights. A marking that replaces the top needs a
+variant at the same height. Only the top can be partial. The occupied layers
+include that top, even for a fixture or a carrier above it.
+
+At an intersection, the junction uses its own kit for the road's named roles.
+The height at a shared face must agree with the adjoining road or allow a
+walkable transition. A change of paint must preserve the selected height.
 | `paint` | Surface role | Strips | Name | - | Required | One kit role for this strip. |
 
 Count the fixed widths first. With a missing width, the remainder must be positive and
@@ -941,7 +953,7 @@ because parts have no block entity data.
 | `on` | Painted width | Marks | Integer | Blocks | 1 | At least 1. Consecutive painted columns across the selected lanes. |
 | `off` | Gap width | Marks | Integer | Blocks | 0 | At least 0. Gap between painted runs. Zero gives a solid line. |
 | `paint` | Mark role | Marks | Name | - | Required | One kit role for the visible top. |
-| `up` | Raise | Marks | Integer | Blocks | 0 | 0 or 1. Raise the entire marked crossing, including gaps. A rise requires `lanes = all`. |
+| `up` | Raise | Marks | Number | Blocks | 0 | From 0 to 1. Raise the entire marked crossing, including gaps. A rise requires `lanes = all`. |
 
 ### Parts
 
@@ -964,6 +976,7 @@ because parts have no block entity data.
 | `paint` | Lane role | Ring | Name | - | Required | Kit role for the circulating lanes. |
 | `curb` | Curb role | Ring | Name | - | Required | Kit role for the inner and outer curbs and splitters. |
 | `sidewalk` | Sidewalk role | Ring | Name | - | Absent | Kit role for the outer walk. Required exactly when `walk` is positive. |
+| `up` | Raise | Ring | Number | Blocks | 1 | Extra height of the outer sidewalk above the deck. |
 
 Measure from the center to each column center in plan. Use Euclidean distance for
 `round` and the larger absolute coordinate difference for `square`. Include the
@@ -998,7 +1011,7 @@ radius fits, name the obstruction.
 | --- | --- | --- | --- | --- | --- | --- |
 | `width` | Strip width | Island strips | Integer | Blocks | Remainder | At least 1 on every strip before the last. Omit on the last. |
 | `paint` | Surface role | Island strips | Name | - | Required | Kit role for this strip. |
-| `up` | Raise | Island strips | Integer | Blocks | 0 | At least 0. Extra layers of this role above the deck. |
+| `up` | Raise | Island strips | Number | Blocks | 0 | At least 0. Extra height of this role above the deck. |
 | `part` | Center part | Island strips | Name | - | Absent | Optional kit part on the innermost strip only. |
 
 Each fixed width subtracts from the previous outer radius. The outer strip takes
@@ -1290,8 +1303,11 @@ drive offsets from the near side, starting at zero. Paint when the remainder
 after division by `on + off` is less than `on`. Repeat the same pattern at
 every station. Later paint wins. An all-lane mark opens the curb and median
 between the walks across its full depth. Bring the walks down to the marked
-height there. For `up = 1`, raise the whole crossing including the gaps and
-place the road's step role at each low side. A stop line on entering lanes
+height there. Raise the whole crossing including the gaps to the nearest
+height of its mark role. A gap or opened sidewalk needs a matching top in
+its own paint. A half-height crossing needs no step against a level lane.
+Where an opened walk meets a full-height sidewalk, the low side gets a
+step. A full-height crossing uses the road's step role at each low side. A stop line on entering lanes
 leaves the walks and median intact. For a raised arm mark, count the low
 stations immediately before and after its band, including the edge at 0 if
 the band starts at 1.

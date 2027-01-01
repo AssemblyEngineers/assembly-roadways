@@ -11,7 +11,9 @@ import org.assemblyengine.extension.api.MemberPresentation.ChoiceValue;
 import org.assemblyengine.extension.api.MemberPresentation.DataFileValue;
 import org.assemblyengine.extension.api.MemberPresentation.Declaration;
 import org.assemblyengine.extension.api.MemberPresentation.IntegerValue;
+import org.assemblyengine.extension.api.MemberPresentation.NumberValue;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.read.Read;
 import org.junit.jupiter.api.Test;
@@ -76,7 +78,9 @@ class JunctionDeclarationTest {
         new ChoiceValue("all"), field(marks, "lanes").facts().defaultValue().orElseThrow());
     assertEquals(new IntegerValue(1), field(marks, "on").facts().defaultValue().orElseThrow());
     assertEquals(new IntegerValue(0), field(marks, "off").facts().defaultValue().orElseThrow());
-    assertEquals(new IntegerValue(0), field(marks, "up").facts().defaultValue().orElseThrow());
+    assertEquals(
+        new NumberValue(new Rational(0, 1)),
+        field(marks, "up").facts().defaultValue().orElseThrow());
     assertEquals(
         Member.openName(new Name("paint"), new Name("role")), field(marks, "paint").member());
 

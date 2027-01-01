@@ -316,7 +316,17 @@ final class JunctionCheck {
           throw JunctionOutline.stop(
               detail.name(), at, "The junction kit lacks role " + paint.text() + ".");
         }
-        result.put(new Position(at.x(), y, at.z()), Part.of(role, paint.text(), kit.role(paint)));
+        var position = new Position(at.x(), y, at.z());
+        var state =
+            y == at.y() + surface.rise
+                ? SurfaceHeight.top(
+                    kit,
+                    paint,
+                    surface.height,
+                    new StopSubject(detail.name(), RoadSurface.KIT.name()),
+                    position)
+                : kit.role(paint);
+        result.put(position, Part.of(role, paint.text(), state));
       }
     }
     return result;

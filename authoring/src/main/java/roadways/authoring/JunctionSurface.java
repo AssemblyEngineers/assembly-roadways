@@ -6,6 +6,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
+import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.kit.Kit;
@@ -17,12 +18,14 @@ import roadways.RoadForms;
 /// Unmarked junctions continue the winning strips through the meeting and around its corners.
 final class JunctionSurface {
   private final Kit kit;
+  private final StopSubject kitSubject;
   private final JunctionLimit limit;
   private final LinkedHashMap<Position, Part> parts = new LinkedHashMap<>();
 
   private JunctionSurface(Element junction, JunctionLimit limit) {
     this.limit = limit;
     kit = junction.kitOrDefault(RoadSurface.KIT);
+    kitSubject = new StopSubject(junction.name(), RoadSurface.KIT.name());
   }
 
   /// The source road supplies the role name, including the step role. Only the junction's kit
@@ -109,9 +112,10 @@ final class JunctionSurface {
     for (long up = 0; up <= column.rise(); up++) {
       limit.poll();
       var top = layer;
-      if (up == column.rise() && column.paint().isPresent()) {
-        var paint = column.paint().orElseThrow();
-        top = Part.of(role, paint.text(), kit.role(paint));
+      if (up == column.rise()) {
+        var paint = column.paint().orElse(strip.paint());
+        var state = SurfaceHeight.top(kit, paint, column.height(), kitSubject, at);
+        top = Part.of(role, paint.text(), state);
       }
       parts.put(new Position(at.x(), at.y() + up, at.z()), top);
     }

@@ -3,6 +3,7 @@ package roadways;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.ReferencePlace.Bound;
 import org.assemblyengine.extension.api.ReferencePlace.Projection;
 import org.assemblyengine.extension.api.space.Box;
@@ -138,8 +139,9 @@ final class JunctionExtent {
     int flexible = 0;
     boolean travel = false;
     for (var strip : type.records("strips")) {
-      long up = strip.has("up") ? strip.integer("up") : 0;
-      if (up < 0 || up > StrictMath.subtractExact(Solved.MAX_HEIGHT, at.y())) {
+      var raise = strip.has("up") ? strip.number("up") : new Rational(0, 1);
+      if (raise.numerator() < 0
+          || raise.ceil() > StrictMath.subtractExact(Solved.MAX_HEIGHT, at.y())) {
         return false;
       }
       travel |= strip.choice("use") != 1;
@@ -205,10 +207,11 @@ final class JunctionExtent {
   private boolean markFits(Projection mark) {
     long back = mark.integer("back");
     long deep = mark.integer("deep");
-    long up = mark.has("up") ? mark.integer("up") : 0;
+    var raise = mark.has("up") ? mark.number("up") : new Rational(0, 1);
+    long up = raise.ceil();
     if (!distance(back)
         || !distance(deep)
-        || up < 0
+        || raise.numerator() < 0
         || up > 1
         || up == 1 && mark.has("lanes") && mark.choice("lanes") != 0) {
       return false;
@@ -234,7 +237,11 @@ final class JunctionExtent {
     long width = ring.integer("width");
     long walk = ring.has("walk") ? ring.integer("walk") : 0;
     long splitter = ring.has("splitter") ? ring.integer("splitter") : 0;
-    if (islands.size() == 0 || ring.has("sidewalk") != (walk > 0)) {
+    var raise = ring.has("up") ? ring.number("up") : new Rational(1, 1);
+    if (raise.numerator() < 0
+        || raise.ceil() > StrictMath.subtractExact(Solved.MAX_HEIGHT, at.y())
+        || islands.size() == 0
+        || ring.has("sidewalk") != (walk > 0)) {
       return false;
     }
     if (radius < 1
@@ -260,9 +267,9 @@ final class JunctionExtent {
     for (int i = 0; i < islands.size(); i++) {
       var strip = islands.get(i);
       boolean last = i == StrictMath.subtractExact(islands.size(), 1);
-      long up = strip.has("up") ? strip.integer("up") : 0;
-      if (up < 0
-          || up > StrictMath.subtractExact(Solved.MAX_HEIGHT, at.y())
+      var raise = strip.has("up") ? strip.number("up") : new Rational(0, 1);
+      if (raise.numerator() < 0
+          || raise.ceil() > StrictMath.subtractExact(Solved.MAX_HEIGHT, at.y())
           || last == strip.has("width")
           || !last && strip.has("part")) {
         return false;

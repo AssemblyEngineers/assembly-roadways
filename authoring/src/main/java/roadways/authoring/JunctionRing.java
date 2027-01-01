@@ -6,6 +6,7 @@ import java.util.Optional;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.RecordValue;
 import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
@@ -22,7 +23,35 @@ record JunctionRing(
     Name curb,
     Optional<Name> sidewalk,
     List<Island> island,
-    Optional<Name> centerPart) {
+    Optional<Name> centerPart,
+    Rational requested,
+    Rational actual) {
+  JunctionRing(
+      boolean square,
+      long radius,
+      long laneWidth,
+      long walk,
+      long splitter,
+      Name paint,
+      Name curb,
+      Optional<Name> sidewalk,
+      List<Island> island,
+      Optional<Name> centerPart) {
+    this(
+        square,
+        radius,
+        laneWidth,
+        walk,
+        splitter,
+        paint,
+        curb,
+        sidewalk,
+        island,
+        centerPart,
+        new Rational(1, 1),
+        new Rational(1, 1));
+  }
+
   private static final Name RING = new Name("ring");
   private static final Name ISLAND = new Name("island");
   private static final Name WIDTH = new Name("width");
@@ -31,10 +60,22 @@ record JunctionRing(
   private static final Name SIDEWALK = new Name("sidewalk");
 
   /// A fixed width is measured inward. Zero denotes the last strip's remainder.
-  record Island(long width, Name paint, long up) {}
+  record Island(long width, Name paint, Rational requested, Rational actual) {
+    Island(long width, Name paint, long up) {
+      this(width, paint, new Rational(up, 1), new Rational(up, 1));
+    }
+
+    long up() {
+      return actual.ceil();
+    }
+  }
 
   /// Read only type members. A peer solving a road has no access to the junction kit.
   static @Nullable JunctionRing read(Element type, Position at) {
+    return read(type, at, null);
+  }
+
+  static @Nullable JunctionRing read(Element type, Position at, @Nullable Element owner) {
     int count = type.has(RING) ? type.count(RING) : 0;
     int strips = type.has(ISLAND) ? type.count(ISLAND) : 0;
     if (count == 0 && strips == 0) {
@@ -63,6 +104,15 @@ record JunctionRing(
     if (row.has(SIDEWALK) != (walk > 0)) {
       throw invalid(type, at, RING, "Give the ring a sidewalk role exactly when walk is positive.");
     }
+    var up = SurfaceHeight.requested(row, 1);
+    if (up.numerator() < 0 || up.ceil() > RoadLine.MAX_RADIUS) {
+      throw invalid(type, at, RING, "Set ring up to a nonnegative height within the assembly.");
+    }
+    var actual =
+        walk == 0
+            ? up
+            : SurfaceHeight.actual(
+                owner, row.name(SIDEWALK), up, new StopSubject(type.name(), RING), at);
     var shape = new Name("shape");
     var last = type.record(ISLAND, strips - 1);
     return new JunctionRing(
@@ -74,8 +124,10 @@ record JunctionRing(
         row.name(PAINT),
         row.name(new Name("curb")),
         optional(row, SIDEWALK),
-        strips(type, at, strips, radius),
-        optional(last, PART));
+        strips(type, at, strips, radius, owner),
+        optional(last, PART),
+        up,
+        actual);
   }
 
   private static boolean valid(long radius, long lanes, long width, long walk, long splitter) {
@@ -92,7 +144,8 @@ record JunctionRing(
         && radius + lanes * width + walk + 2 <= max;
   }
 
-  private static List<Island> strips(Element type, Position at, int count, long radius) {
+  private static List<Island> strips(
+      Element type, Position at, int count, long radius, @Nullable Element owner) {
     var result = new ArrayList<Island>();
     long remaining = radius;
     for (int i = 0; i < count; i++) {
@@ -106,16 +159,20 @@ record JunctionRing(
             "Give every island strip except the last a width. Only the last may carry a part.");
       }
       long width = last ? 0 : row.integer(WIDTH);
-      long up = field(row, "up", 0);
+      var up = SurfaceHeight.requested(row, 0);
       if (!last && (width < 1 || width > remaining)) {
         throw invalid(type, at, ISLAND, "Island widths must leave the center for the last strip.");
       }
-      if (up < 0 || up > RoadLine.MAX_RADIUS) {
+      if (up.numerator() < 0 || up.ceil() > RoadLine.MAX_RADIUS) {
         throw invalid(
             type, at, ISLAND, "Set island up to a nonnegative height within the assembly.");
       }
       remaining -= width;
-      result.add(new Island(width, row.name(PAINT), up));
+      var paint = row.name(PAINT);
+      var actual =
+          SurfaceHeight.actual(
+              owner, paint, up, new StopSubject(type.name(), ISLAND, i, new Name("up")), at);
+      result.add(new Island(width, paint, up, actual));
     }
     return List.copyOf(result);
   }
@@ -135,7 +192,18 @@ record JunctionRing(
 
   JunctionRing withRadius(long trial) {
     return new JunctionRing(
-        square, trial, laneWidth, walk, splitter, paint, curb, sidewalk, island, centerPart);
+        square,
+        trial,
+        laneWidth,
+        walk,
+        splitter,
+        paint,
+        curb,
+        sidewalk,
+        island,
+        centerPart,
+        requested,
+        actual);
   }
 
   /// A round island needs a positive remainder radius because disks zero and one coincide.

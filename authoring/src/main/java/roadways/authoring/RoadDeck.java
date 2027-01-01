@@ -11,6 +11,7 @@ import org.assemblyengine.authoring.api.Stop;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.space.BlockState;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Path;
@@ -29,17 +30,43 @@ public final class RoadDeck implements RoadMeetings.Surface {
     WALK
   }
 
-  /// A strip with its resolved width and its first offset from the centerline. The paint rises `up`
-  /// blocks above the deck.
+  /// A strip with its resolved width, first offset and requested and built raises above the deck.
   public record Strip(
       Name name,
       Use use,
       long offset,
       long width,
-      long up,
+      Rational requested,
+      Rational actual,
       Name paint,
       boolean opensWalk,
       boolean adjustable) {
+    public Strip(
+        Name name,
+        Use use,
+        long offset,
+        long width,
+        long up,
+        Name paint,
+        boolean opensWalk,
+        boolean adjustable) {
+      this(
+          name,
+          use,
+          offset,
+          width,
+          new Rational(up, 1),
+          new Rational(up, 1),
+          paint,
+          opensWalk,
+          adjustable);
+    }
+
+    /// Number of occupied layers above the full base, counting a partial top as one layer.
+    public long up() {
+      return actual.ceil();
+    }
+
     public Strip(Name name, Use use, long offset, long width, long up, Name paint) {
       this(name, use, offset, width, up, paint, true, false);
     }
@@ -48,8 +75,15 @@ public final class RoadDeck implements RoadMeetings.Surface {
       return use == Use.EDGE && !opensWalk ? 3 : use.ordinal();
     }
 
+    /// A tread on a rising grade uses the midpoint between the two surfaces. The top paint must
+    /// supply this exact variant or the kit cannot make the step.
+    Strip stepped(StopSubject subject, Position at) {
+      var middle = SurfaceHeight.midpoint(actual, subject, at);
+      return new Strip(name, use, offset, width, requested, middle, paint, opensWalk, adjustable);
+    }
+
     Strip resized(long start, long size) {
-      return new Strip(name, use, start, size, up, paint, opensWalk, adjustable);
+      return new Strip(name, use, start, size, requested, actual, paint, opensWalk, adjustable);
     }
   }
 
@@ -227,11 +261,22 @@ public final class RoadDeck implements RoadMeetings.Surface {
 
   /// Limit width advice to the available assembly span as well as the walked line's host budget.
   static RoadDeck lay(Element road, Element type, long span) {
+    return lay(road, type, span, road);
+  }
+
+  /// A peer has no files. A junction supplies its own kit for the named arms, and an unrelated peer
+  /// contributes its nominal height until its accepted blocks can be checked.
+  static RoadDeck lay(Element road, Element type, long span, @Nullable Element heightOwner) {
     RoadLine line = RoadLine.read(road, type);
     long width = road.integer(WIDTH);
     List<Strip> strips =
         RoadStrips.read(
-            road.name(), width, type, line.corners().getFirst(), Math.min(span, widthLimit(line)));
+            road.name(),
+            width,
+            type,
+            line.corners().getFirst(),
+            Math.min(span, widthLimit(line)),
+            heightOwner);
     return new RoadDeck(
         width, Section.read(type, line.corners().getFirst()), line, strips, WalkRules.ends(road));
   }
@@ -265,7 +310,7 @@ public final class RoadDeck implements RoadMeetings.Surface {
     static Draft capture(Name name, @Nullable Element road, Element type, long width) {
       var start = road == null ? new Position(0, 0, 0) : road.positions(LINE).getFirst();
       var limits = RoadLine.limits(road, type, start);
-      var strips = RoadStrips.read(name, width, type, start);
+      var strips = RoadStrips.read(name, width, type, start, 0, road);
       var ends = road == null ? Set.<WalkRules.End>of() : WalkRules.ends(road);
       RoadSurface.validateMarks(type, strips, start);
       return new Draft(
@@ -694,6 +739,12 @@ public final class RoadDeck implements RoadMeetings.Surface {
     var result = new ArrayList<Column>(byColumn.size());
     for (Column column : byColumn.values()) {
       boolean low = lowSide(column, byColumn);
+      if (low && column.strip().actual().denominator() != 1) {
+        var tread = column.strip().stepped(raiseSubject(column.strip()), column.at());
+        result.add(
+            new Column(column.at(), column.station(), column.offset(), tread, Optional.empty()));
+        continue;
+      }
       Optional<Position> step = stepAt(column.at(), column.strip(), low);
       if (!step.equals(column.step())) {
         result.add(
@@ -738,7 +789,9 @@ public final class RoadDeck implements RoadMeetings.Surface {
         throw line.tooHigh(at, beside.at());
       }
       Strip other = beside.strip();
-      if (strip.use() == Use.DRIVE && other.use() == Use.DRIVE && strip.up() != other.up()) {
+      if (strip.use() == Use.DRIVE
+          && other.use() == Use.DRIVE
+          && !strip.actual().equals(other.actual())) {
         rise = laneRise(at, strip, beside.at(), other);
       }
       low |= rise == 1;
@@ -749,9 +802,8 @@ public final class RoadDeck implements RoadMeetings.Surface {
   /// Between lanes, a change in the strips' raises can add to or cancel the deck's step. A curb or
   /// planter, by contrast, is a border and can stand above a neighboring lane.
   private long laneRise(Position at, Strip strip, Position beside, Strip other) {
-    long raise = other.up() - strip.up();
-    long rise = beside.y() - at.y();
-    if (raise > 2 || raise + rise > 1) {
+    int steps = SurfaceHeight.steps(strip.actual(), other.actual(), beside.y() - at.y());
+    if (steps > 1) {
       throw new Refusal(
           raiseSubject(other),
           beside,
@@ -764,7 +816,7 @@ public final class RoadDeck implements RoadMeetings.Surface {
               + Refusal.coordinates(beside)
               + ".");
     }
-    return raise + rise;
+    return steps;
   }
 
   /// Leave room for the strip's own blocks before laying a step on its top.

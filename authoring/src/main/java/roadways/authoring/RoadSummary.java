@@ -6,12 +6,27 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.StringJoiner;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.jspecify.annotations.Nullable;
 import urban_infrastructure.SolvedSlotPoint;
 
 /// Measurements of the declared runs and the original ground beneath the standing deck.
 final class RoadSummary {
   private RoadSummary() {}
+
+  private static void height(
+      StringBuilder summary, String label, Rational requested, Rational actual) {
+    if (!requested.equals(actual)) {
+      summary
+          .append(" ")
+          .append(label)
+          .append(" asks for ")
+          .append(SurfaceHeight.text(requested))
+          .append(" blocks above the deck. Built ")
+          .append(SurfaceHeight.text(actual))
+          .append(" blocks.");
+    }
+  }
 
   static String junction(
       Name name, @Nullable JunctionOutline outline, RoadGround ground, RoadCheck.Result check) {
@@ -30,6 +45,18 @@ final class RoadSummary {
             .append(". Standing columns ")
             .append(outline.columns().size())
             .append(".");
+    for (var mark : outline.style().marks()) {
+      height(summary, "Mark " + mark.name().text(), mark.requested(), mark.actual());
+    }
+    var ring = outline.style().ring();
+    if (ring != null) {
+      if (ring.walk() > 0) {
+        height(summary, "Ring sidewalk", ring.requested(), ring.actual());
+      }
+      for (var strip : ring.island()) {
+        height(summary, "Island " + strip.paint().text(), strip.requested(), strip.actual());
+      }
+    }
     ground(summary, ground, check, "junction");
     return summary.toString();
   }
@@ -58,6 +85,9 @@ final class RoadSummary {
             .append(" Steepest climb ")
             .append(grade(deck))
             .append(".");
+    for (var strip : deck.strips()) {
+      height(summary, "Strip " + strip.name().text(), strip.requested(), strip.actual());
+    }
     summary.append(ground.spans(bridges, tunnels));
     ground(summary, ground, check, "road");
     if (!check.pendingApproaches().isEmpty()) {

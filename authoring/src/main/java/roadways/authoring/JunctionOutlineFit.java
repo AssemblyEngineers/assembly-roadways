@@ -527,9 +527,16 @@ final class JunctionOutlineFit {
       if (other == null && column.original().isPresent()) {
         approachStep(column, side, surface);
       } else if (other != null
+          && column.strip().use() == RoadDeck.Use.WALK
+          && other.strip().use() == RoadDeck.Use.WALK
+          && column.height().denominator() == 1
+          && (column.opened() || other.opened())
+          && SurfaceHeight.needsStep(column.height(), other.height())) {
+        surface.put(at, column.withStep(new Position(at.x(), at.y() + up + 1, at.z())));
+      } else if (other != null
           && column.strip().use() == RoadDeck.Use.DRIVE
           && other.strip().use() == RoadDeck.Use.DRIVE) {
-        long rise = other.rise() - up;
+        int rise = SurfaceHeight.steps(column.height(), other.height(), 0);
         if (rise > 1) {
           throw fail(column.road(), at, "makes a lane step of more than one block");
         }

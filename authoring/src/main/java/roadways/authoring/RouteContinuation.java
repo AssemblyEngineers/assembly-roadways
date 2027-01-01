@@ -55,7 +55,7 @@ final class RouteContinuation {
   /// have been narrowed at the other end.
   RoadTapers.Band band() {
     if (road.element(RouteRequest.TYPE).equals(request.type.name())) {
-      return RoadTapers.Band.of(RoadSolver.deck(road, request.type, request.bounds));
+      return RoadTapers.Band.of(RoadSolver.deck(road, request.type, request.bounds, null));
     }
     return new RoadTapers.Band(road.name(), width, corners, this::savedStrips, columns.keySet());
   }

@@ -13,6 +13,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
@@ -63,7 +64,7 @@ final class JunctionOutline {
       Strip strip,
       Optional<RoadDeck.Column> original,
       Optional<Position> step,
-      long rise,
+      Rational height,
       Optional<Name> paint,
       boolean opened)
       implements StandingColumn {
@@ -75,10 +76,28 @@ final class JunctionOutline {
         Strip strip,
         Optional<RoadDeck.Column> original,
         Optional<Position> step) {
-      this(at, road, station, offset, strip, original, step, strip.up(), Optional.empty(), false);
+      this(
+          at,
+          road,
+          station,
+          offset,
+          strip,
+          original,
+          step,
+          strip.actual(),
+          Optional.empty(),
+          false);
+    }
+
+    long rise() {
+      return height.ceil();
     }
 
     Column marked(long height, Optional<Name> role) {
+      return marked(new Rational(height, 1), role);
+    }
+
+    Column marked(Rational height, Optional<Name> role) {
       return new Column(
           at,
           road,
@@ -106,12 +125,12 @@ final class JunctionOutline {
 
     Column withStep(Position position) {
       return new Column(
-          at, road, station, offset, strip, original, Optional.of(position), rise, paint, opened);
+          at, road, station, offset, strip, original, Optional.of(position), height, paint, opened);
     }
 
     @Override
     public long top() {
-      return step.map(Position::y).orElseGet(() -> Math.addExact(at.y(), rise));
+      return step.map(Position::y).orElseGet(() -> Math.addExact(at.y(), rise()));
     }
   }
 

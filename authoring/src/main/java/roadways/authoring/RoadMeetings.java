@@ -263,7 +263,7 @@ record RoadMeetings(
       @Nullable Element junction,
       BooleanSupplier cancelled,
       RoadPeers.Neighborhood neighbors) {
-    var roads = roads(problem, bare, types, neighbors);
+    var roads = roads(problem, bare, types, neighbors, junction);
     var outlines = outlines(problem, roads, junction, neighbors, cancelled);
     JunctionOutline.validate(
         problem.element().name(),
@@ -289,14 +289,28 @@ record RoadMeetings(
       @Nullable RoadDeck bare,
       List<Element> types,
       RoadPeers.Neighborhood neighbors) {
+    return roads(problem, bare, types, neighbors, null);
+  }
+
+  private static Roads roads(
+      Problem problem,
+      @Nullable RoadDeck bare,
+      List<Element> types,
+      RoadPeers.Neighborhood neighbors,
+      @Nullable Element junction) {
     var byName = new HashMap<Name, Element>();
     for (Element type : types) {
       byName.put(type.name(), type);
     }
     var others = new ArrayList<RoadDeck>();
     var failures = new LinkedHashMap<Name, Refusal>();
+    var arms =
+        junction != null && !JunctionSpec.removed(junction)
+            ? JunctionSpec.roads(junction)
+            : List.<Name>of();
     for (Element peer : neighbors.inputs()) {
-      var deck = deck(problem, peer, byName, failures);
+      var deck =
+          deck(problem, peer, byName, failures, arms.contains(peer.name()) ? junction : null);
       if (deck != null) {
         others.add(deck);
       }
@@ -305,17 +319,21 @@ record RoadMeetings(
   }
 
   static @Nullable RoadDeck deck(Problem problem, Element peer, Map<Name, Element> types) {
-    return deck(problem, peer, types, new LinkedHashMap<>());
+    return deck(problem, peer, types, new LinkedHashMap<>(), null);
   }
 
   private static @Nullable RoadDeck deck(
-      Problem problem, Element peer, Map<Name, Element> types, Map<Name, Refusal> failures) {
+      Problem problem,
+      Element peer,
+      Map<Name, Element> types,
+      Map<Name, Refusal> failures,
+      @Nullable Element heightOwner) {
     try {
       if (peer.has(REMOVE) && peer.choice(REMOVE) == 1) {
         return null;
       }
       Element type = types.get(peer.element(TYPE));
-      return type == null ? null : RoadSolver.deck(peer, type, problem.bounds());
+      return type == null ? null : RoadSolver.deck(peer, type, problem.bounds(), heightOwner);
     } catch (Refusal invalid) {
       failures.put(peer.name(), invalid);
       return null;
@@ -345,7 +363,8 @@ record RoadMeetings(
                 peer,
                 typesOfJunctions,
                 problem.bounds(),
-                () -> problem.element().setting(new Name("drive_on")).choiceOrDefault()));
+                () -> problem.element().setting(new Name("drive_on")).choiceOrDefault(),
+                peer == junction ? peer : null));
       }
     }
     var active = new ArrayList<>(roads.peers());
@@ -385,7 +404,7 @@ record RoadMeetings(
     boolean target = problem.element().name().equals(spec.name());
     var nearby = RoadPeers.atClears(problem, roads.target() == null, cells, neighbors);
     var types = problem.peers(new Name("road_type"));
-    var layout = roads(problem, roads.target(), types, nearby);
+    var layout = roads(problem, roads.target(), types, nearby, junction);
     var active = new ArrayList<>(layout.peers());
     if (layout.target() != null) {
       active.add(layout.target());
@@ -407,7 +426,8 @@ record RoadMeetings(
                 peer,
                 problem.peers(JUNCTION_TYPE),
                 problem.bounds(),
-                () -> problem.element().setting(new Name("drive_on")).choiceOrDefault());
+                () -> problem.element().setting(new Name("drive_on")).choiceOrDefault(),
+                peer == junction ? peer : null);
         outlines.put(other.name(), JunctionOutline.fit(other, active, problem.bounds(), cancelled));
       }
     }
@@ -562,7 +582,8 @@ record RoadMeetings(
         column.strip().adjustable()
             && column.step().isEmpty()
             && roomForStep(column, group, clearance);
-    return new WalkRules.Walk(road.name(), column.at(), column.top(), adjustable, road.ends());
+    return new WalkRules.Walk(
+        road.name(), column.at(), column.top(), column.strip().actual(), adjustable, road.ends());
   }
 
   /// Leave the written surface if an overhead deck needs all the clear space.

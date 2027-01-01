@@ -7,6 +7,7 @@ import java.util.function.IntSupplier;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.RecordValue;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
@@ -22,9 +23,29 @@ record JunctionStyle(
 
   /// A transverse pattern over the selected travel strips.
   record Mark(
-      Name name, int back, int deep, boolean entering, long on, long off, Name paint, int up) {
+      Name name,
+      int back,
+      int deep,
+      boolean entering,
+      long on,
+      long off,
+      Name paint,
+      Rational requested,
+      Rational actual) {
+    Mark(Name name, int back, int deep, boolean entering, long on, long off, Name paint, int up) {
+      this(name, back, deep, entering, on, off, paint, new Rational(up, 1), new Rational(up, 1));
+    }
+
+    int up() {
+      return Math.toIntExact(actual.ceil());
+    }
+
+    boolean needsStep() {
+      return SurfaceHeight.needsStep(new Rational(0, 1), actual);
+    }
+
     int extent() {
-      return back + deep - 1 + up;
+      return back + deep - 1 + up();
     }
 
     boolean paints(long index) {
@@ -45,12 +66,17 @@ record JunctionStyle(
 
   /// Validate all fields and sums before narrowing station counts or allocating a band.
   static JunctionStyle read(Element type, Position at, Box site, IntSupplier driveOn) {
+    return read(type, at, site, driveOn, null);
+  }
+
+  static JunctionStyle read(
+      Element type, Position at, Box site, IntSupplier driveOn, @Nullable Element owner) {
     long span = Math.max(site.max().x() - site.min().x(), site.max().z() - site.min().z()) + 1;
     var marks = new ArrayList<Mark>();
     var names = new HashSet<Name>();
     if (type.has(MARKS)) {
       for (int i = 0; i < type.count(MARKS); i++) {
-        var mark = mark(type, at, span, type.record(MARKS, i));
+        var mark = mark(type, at, span, type.record(MARKS, i), owner);
         if (!names.add(mark.name())) {
           throw invalid(type, at, MARKS, "Repeated mark " + mark.name().text() + ".");
         }
@@ -73,17 +99,18 @@ record JunctionStyle(
         parts.add(new Fitting(name, (int) back, choice(row, "side")));
       }
     }
-    var ring = JunctionRing.read(type, at);
+    var ring = JunctionRing.read(type, at, owner);
     return new JunctionStyle(List.copyOf(marks), List.copyOf(parts), driveOn.getAsInt(), ring);
   }
 
-  private static Mark mark(Element type, Position at, long span, RecordValue row) {
+  private static Mark mark(
+      Element type, Position at, long span, RecordValue row, @Nullable Element owner) {
     Name name = row.name(new Name("name"));
     long back = row.integer(new Name("back"));
     long deep = row.integer(new Name("deep"));
     long on = field(row, "on", 1);
     long off = field(row, "off", 0);
-    long up = field(row, "up", 0);
+    var up = SurfaceHeight.requested(row, 0);
     boolean entering = choice(row, "lanes") == 1;
     String label = "Mark " + name.text();
     if (!stationDistance(back, span) || !stationDistance(deep, span)) {
@@ -93,14 +120,15 @@ record JunctionStyle(
       throw invalid(
           type, at, MARKS, label + " needs positive on and nonnegative off within the assembly.");
     }
-    if (up < 0 || up > 1 || entering && up != 0) {
-      throw invalid(type, at, MARKS, label + " needs up of 0 or 1, with lanes = all for a rise.");
+    if (up.numerator() < 0 || up.ceil() > 1 || entering && up.numerator() != 0) {
+      throw invalid(type, at, MARKS, label + " needs up from 0 to 1, with lanes = all for a rise.");
     }
-    if (back + deep - 1 + up >= Solved.MAX_STATIONS) {
+    var paint = row.name(new Name("paint"));
+    var actual = SurfaceHeight.actual(owner, paint, up, new StopSubject(type.name(), MARKS), at);
+    if (back + deep - 1 + actual.ceil() >= Solved.MAX_STATIONS) {
       throw invalid(type, at, MARKS, label + " extends beyond the longest road.");
     }
-    return new Mark(
-        name, (int) back, (int) deep, entering, on, off, row.name(new Name("paint")), (int) up);
+    return new Mark(name, (int) back, (int) deep, entering, on, off, paint, up, actual);
   }
 
   private static boolean stationDistance(long value, long span) {

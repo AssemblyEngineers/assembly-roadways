@@ -42,7 +42,7 @@ public final class JunctionForms {
   }
 
   private static List<Form> placements(
-      JunctionDetail detail, @Nullable Kit kit, @Nullable TreeMap<Position, BlockState> turned) {
+      JunctionDetail detail, @Nullable Kit kit, @Nullable TreeMap<Position, BlockState> verified) {
     var result = new ArrayList<Form>();
     int index = 0;
     for (var cell : detail.cells()) {
@@ -58,13 +58,13 @@ public final class JunctionForms {
       }
       var placement = cell;
       if (kit != null && cell.action() == 0) {
-        if (turned == null) {
-          throw new IllegalStateException("Missing verified fitting states.");
+        if (verified == null) {
+          throw new IllegalStateException("Missing verified junction placements.");
         }
-        var target =
-            detail.part(cell.at()) == null
-                ? kit.role(new Name(cell.role()))
-                : turned.get(cell.at());
+        var target = verified.get(cell.at());
+        if (target == null && detail.part(cell.at()) == null) {
+          target = kit.role(new Name(cell.role()));
+        }
         if (target == null) {
           throw new IllegalStateException("Missing verified junction placement.");
         }

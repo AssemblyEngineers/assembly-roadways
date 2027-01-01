@@ -288,16 +288,42 @@ public final class JunctionDetail {
 
   /// Bind placements to this kit for this lowering only. The decoded detail carries no kit cache.
   TreeMap<Position, BlockState> requireKit(Kit kit) throws LoweringRefusal {
-    var turned = new JunctionKit(this, kit).verify();
+    var verified = new JunctionKit(this, kit).verify();
+    int index = 0;
     for (Cell cell : cells) {
       if (cell.action() == 0 && part(cell.at()) == null) {
-        var role = new Name(cell.role());
-        if (!kit.hasRole(role) || !matches(cell, kit.role(role))) {
-          throw new LoweringRefusal("The saved junction placement does not match its kit.");
+        boolean top = cell.at().y() == columns.get(index).top();
+        var variant = variant(kit, cell, top);
+        if (variant != null) {
+          verified.put(cell.at(), variant);
+        }
+        if (top) {
+          index++;
         }
       }
     }
-    return turned;
+    return verified;
+  }
+
+  /// Only a column's last layer may use one of the declared partial states.
+  private @Nullable BlockState variant(Kit kit, Cell cell, boolean top) throws LoweringRefusal {
+    var role = new Name(cell.role());
+    if (kit.hasRole(role)) {
+      var full = kit.role(role);
+      if (matches(cell, full)) {
+        return null;
+      }
+      if (top && kit.surfaces().contains(role)) {
+        var variants = kit.surface(role).variants();
+        for (int i = 0; i < variants.size(); i++) {
+          var state = variants.get(i).block();
+          if (matches(cell, state)) {
+            return state;
+          }
+        }
+      }
+    }
+    throw new LoweringRefusal("The saved junction placement does not match its kit.");
   }
 
   /// A saved state includes registry defaults. Compare every explicit kit property, even when the

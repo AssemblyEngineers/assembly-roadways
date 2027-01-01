@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
 import org.junit.jupiter.api.Test;
@@ -28,7 +29,11 @@ final class JunctionMarksTest {
       new Mark(new Name("crossing"), 1, 3, false, 1, 1, new Name("line"), 0);
 
   private static RoadDeck street(String name, Position first, Position last) {
-    var walk = Map.of("use", 2, "width", 2L, "up", 1L, "paint", new Name("walk"));
+    return street(name, first, last, new Rational(1, 1));
+  }
+
+  private static RoadDeck street(String name, Position first, Position last, Rational up) {
+    var walk = Map.of("use", 2, "width", 2L, "up", up, "paint", new Name("walk"));
     var left = new java.util.HashMap<String, Object>(walk);
     var right = new java.util.HashMap<String, Object>(walk);
     left.put("name", new Name("left"));
@@ -40,7 +45,9 @@ final class JunctionMarksTest {
             strip("curb_left", 1, 1),
             remainder("lane", 0),
             strip("curb_right", 1, 1),
-            strip(right)));
+            strip(right)),
+        Long.MAX_VALUE,
+        null);
   }
 
   private static JunctionOutline outline(JunctionStyle style, long corner, RoadDeck... roads) {
@@ -62,6 +69,32 @@ final class JunctionMarksTest {
         .filter(c -> c.at().x() == x && c.at().z() == z)
         .findFirst()
         .orElseThrow();
+  }
+
+  @Test
+  void aFlatCrossingAddsAStepOnlyAtTheFullHeightWalk() {
+    for (var height : List.of(new Rational(1, 2), new Rational(1, 1))) {
+      var road = street("street", new Position(0, 64, 7), new Position(15, 64, 7), height);
+      var answer = outline(new JunctionStyle(List.of(CROSSING), List.of(), 0), 2, road);
+      var crossing = column(answer, 6, 1);
+      assertEquals(new Rational(0, 1), crossing.height());
+      assertEquals(height.denominator() == 1, crossing.step().isPresent());
+      assertEquals(height, column(answer, 5, 1).height());
+      new JunctionMarkCheck(answer, new JunctionLimit(MEETING, CENTER, () -> false)).check();
+    }
+  }
+
+  @Test
+  void aHalfHeightMarkRaisesGapsWithoutAddingStepsAtItsEnds() {
+    var road = street("street", new Position(0, 64, 7), new Position(15, 64, 7));
+    var half = new Rational(1, 2);
+    var mark = new Mark(new Name("crossing"), 2, 3, false, 2, 1, new Name("line"), half, half);
+    var answer = outline(new JunctionStyle(List.of(mark), List.of(), 0), 2, road);
+    assertEquals(half, column(answer, 7, 6).height());
+    assertTrue(column(answer, 7, 6).paint().isEmpty());
+    assertTrue(column(answer, 5, 6).step().isEmpty());
+    assertTrue(column(answer, 9, 6).step().isEmpty());
+    new JunctionMarkCheck(answer, new JunctionLimit(MEETING, CENTER, () -> false)).check();
   }
 
   @Test
@@ -235,12 +268,15 @@ final class JunctionMarksTest {
   }
 
   @Test
-  void aLaterFlatMarkCancelsTheEarlierRiseAndBothSteps() {
+  void aLaterFlatMarkCancelsTheEarlierRiseAndBothLaneSteps() {
     var road = street("street", new Position(0, 64, 7), new Position(15, 64, 7));
     var raised = new Mark(new Name("raised"), 1, 3, false, 1, 0, new Name("line"), 1);
     var flat = new Mark(new Name("flat"), 1, 3, false, 1, 0, new Name("white"), 0);
     var answer = outline(new JunctionStyle(List.of(raised, flat), List.of(), 0), 0, road);
-    assertTrue(answer.columns().stream().noneMatch(c -> c.step().isPresent()));
+    assertTrue(answer.columns().stream().filter(c -> c.strip().use() == RoadDeck.Use.DRIVE)
+        .noneMatch(c -> c.step().isPresent()));
+    assertTrue(column(answer, 6, 1).step().isPresent());
+    assertTrue(column(answer, 8, 13).step().isPresent());
     assertEquals(64, column(answer, 7, 7).top());
     assertEquals(flat.paint(), column(answer, 7, 7).paint().orElseThrow());
   }

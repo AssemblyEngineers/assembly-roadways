@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
 import roadways.authoring.JunctionMarkCheck.Surface;
@@ -18,15 +19,15 @@ import urban_infrastructure.Solved;
 /// Read the declared bands independently of the outline painter. Every position in the disk has a
 /// prescribed use, even where a road originally crossed the center.
 final class JunctionRingCheck {
-  private record Band(Name name, Use use, Name paint, long rise) {
+  private record Band(Name name, Use use, Name paint, Rational height) {
     boolean matches(Column column, @Nullable RoadDeck source) {
       var strip = column.strip();
       return source == column.road()
           && strip.name().equals(name)
           && strip.use() == use
           && strip.paint().equals(paint)
-          && strip.up() == rise
-          && column.rise() == rise
+          && strip.actual().equals(height)
+          && column.rise() == height.ceil()
           && column.paint().isEmpty()
           && column.original().isEmpty()
           && column.step().isEmpty();
@@ -52,7 +53,7 @@ final class JunctionRingCheck {
     this.surfaces = surfaces;
     ring = Objects.requireNonNull(outline.style().ring());
     center = outline.center();
-    splitter = new Band(new Name("ring_splitter"), Use.EDGE, ring.curb(), 1);
+    splitter = new Band(new Name("ring_splitter"), Use.EDGE, ring.curb(), new Rational(1, 1));
   }
 
   /// A disk contains the square of half its radius on each side. Use that lower bound before
@@ -138,7 +139,7 @@ final class JunctionRingCheck {
           || (strip.width() == 0) != (index == ring.island().size() - 1)) {
         throw fail(center, "The island strips must leave the center to the last strip.");
       }
-      put(radius, "ring_island_" + index, Use.EDGE, strip.paint(), strip.up());
+      put(radius, "ring_island_" + index, Use.EDGE, strip.paint(), strip.actual());
       radius -= strip.width();
       index++;
     }
@@ -146,11 +147,15 @@ final class JunctionRingCheck {
     put(ring.laneRadius(), "ring_drive", Use.DRIVE, ring.paint(), 0);
     put(ring.laneRadius() + 1, "ring_outer", Use.EDGE, ring.curb(), 0);
     if (ring.walk() > 0) {
-      put(ring.outerRadius(), "ring_walk", Use.WALK, ring.sidewalk().orElseThrow(), 1);
+      put(ring.outerRadius(), "ring_walk", Use.WALK, ring.sidewalk().orElseThrow(), ring.actual());
     }
   }
 
   private void put(long radius, String name, Use use, Name paint, long rise) {
+    put(radius, name, use, paint, new Rational(rise, 1));
+  }
+
+  private void put(long radius, String name, Use use, Name paint, Rational rise) {
     bands.put(radius * radius, new Band(new Name(name), use, paint, rise));
   }
 

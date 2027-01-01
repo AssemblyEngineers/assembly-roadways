@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.space.Position;
 import roadways.authoring.JunctionOutline.Arm;
 import roadways.authoring.JunctionOutline.Column;
@@ -173,7 +174,7 @@ final class JunctionMarks {
     for (int i = 0; i < mark.deep(); i++) {
       limit.poll();
       int station = first + i * direction;
-      if (mark.up() == 1) {
+      if (mark.needsStep()) {
         boundaries.add(new Boundary(road, travel, station, station - direction));
         boundaries.add(new Boundary(road, travel, station, station + direction));
       }
@@ -238,7 +239,8 @@ final class JunctionMarks {
     for (var source : band(road, boundary.inside())) {
       limit.poll();
       if (source.strip().use() == travel
-          && Objects.requireNonNull(surface.get(source.at())).rise() == 1) {
+          && SurfaceHeight.needsStep(
+              new Rational(0, 1), Objects.requireNonNull(surface.get(source.at())).height())) {
         raised = true;
         break;
       }
@@ -282,7 +284,7 @@ final class JunctionMarks {
     Column paint(Column column, Mark mark, long index) {
       if (column.strip().use() != travel) {
         return travel == Use.DRIVE && !mark.entering() && insideCrossing(column.offset())
-            ? column.marked(mark.up(), Optional.empty())
+            ? column.marked(mark.actual(), Optional.empty())
             : column;
       }
       if (index < 0) {
@@ -290,9 +292,9 @@ final class JunctionMarks {
       }
       var paint = mark.paints(index) ? Optional.of(mark.paint()) : column.paint();
       if (mark.entering()) {
-        return column.marked(column.rise(), paint);
+        return column.marked(column.height(), paint);
       }
-      return column.marked(mark.up(), paint);
+      return column.marked(mark.actual(), paint);
     }
 
     /// Stop opening the exterior at the last walk on each side. A verge beyond it keeps its rise.

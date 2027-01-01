@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.assemblyengine.extension.api.Member;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.ReferencePlace.Bound;
 import org.assemblyengine.extension.api.ReferencePlace.Input;
 import org.assemblyengine.extension.api.ReferencePlace.Path;
@@ -122,8 +123,8 @@ class JunctionPlaceTest {
             value(new Name("walk")),
             "splitter",
             value(1L));
-    var island = row("up", value(1L), "part", value(new Name("post")));
-    var mark = row("back", value(1L), "deep", value(3L), "up", value(1L));
+    var island = row("up", value(new Rational(1, 1)), "part", value(new Name("post")));
+    var mark = row("back", value(1L), "deep", value(3L), "up", value(new Rational(1, 1)));
     var part = row("back", value(5L), "part", value(new Name("signal")));
     var type =
         element(
@@ -233,7 +234,7 @@ class JunctionPlaceTest {
   }
 
   private static Projection road(String name, Position start, Position end) {
-    var walk = row("use", value(2), "width", value(2L), "up", value(1L));
+    var walk = row("use", value(2), "width", value(2L), "up", value(new Rational(1, 1)));
     var curb = row("use", value(1), "width", value(1L));
     var lane = row("use", value(0));
     var street =

@@ -54,7 +54,8 @@ final class CheckedJunctions {
               member,
               types,
               site,
-              () -> problem.element().setting(new Name("drive_on")).choiceOrDefault());
+              () -> problem.element().setting(new Name("drive_on")).choiceOrDefault(),
+              member.name().equals(problem.element().name()) ? member : null);
       var outline = JunctionOutline.design(spec, decks, failures, site, cancelled);
       outlines.put(spec.name(), outline);
     }
@@ -74,8 +75,11 @@ final class CheckedJunctions {
       members.add(problem.element());
     }
     var bare = new ArrayList<RoadDeck>();
+    var owner = problem.element();
+    var arms = target && !JunctionSpec.removed(owner) ? JunctionSpec.roads(owner) : List.<Name>of();
     for (var member : members) {
-      var deck = deck(member, types, site);
+      boolean local = owner.name().equals(member.name()) || arms.contains(member.name());
+      var deck = deck(member, types, site, local ? owner : null);
       if (deck != null) {
         bare.add(deck);
       }
@@ -95,7 +99,8 @@ final class CheckedJunctions {
     }
   }
 
-  private @Nullable RoadDeck deck(Element member, Map<Name, Element> types, Box site) {
+  private @Nullable RoadDeck deck(
+      Element member, Map<Name, Element> types, Box site, @Nullable Element owner) {
     try {
       if (member.has(REMOVE) && member.choice(REMOVE) == 1) {
         return null;
@@ -109,8 +114,8 @@ final class CheckedJunctions {
       if (width > span + 1) {
         return null;
       }
-      var deck = RoadDeck.lay(member, type, span + 1);
-      CheckedStrips.read(type, width);
+      var deck = RoadDeck.lay(member, type, span + 1, owner);
+      CheckedStrips.read(type, width, member, owner);
       deck.requireWithin(site);
       return fitsHost(deck, site) ? deck : null;
     } catch (RoadDeck.Refusal invalid) {

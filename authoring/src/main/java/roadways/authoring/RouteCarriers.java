@@ -151,7 +151,7 @@ final class RouteCarriers {
   /// column.
   private Map<Position, RoadDeck.Column> columns(Element road, BitSet stations) {
     request.poll();
-    var deck = RoadDeck.lay(road, request.type);
+    var deck = RoadDeck.lay(road, request.type, Long.MAX_VALUE, null);
     var result = new HashMap<Position, RoadDeck.Column>();
     int scanned = 0;
     for (var column : deck.fullColumns()) {

@@ -201,7 +201,9 @@ public final class RoadSurface {
       var top = new Position(at.x(), at.y() + strip.up(), at.z());
       var mark = deck.tapered() ? connected.get(plan(column)) : marking(column, samples);
       Name paint = mark == null || deck.crossed(column) ? strip.paint() : mark.paint();
-      cells.add(cell(top, paint));
+      var block =
+          SurfaceHeight.top(kit, paint, strip.actual(), new StopSubject(owner, KIT.name()), top);
+      cells.add(new Cell(top, paint, block));
       column.step().ifPresent(step -> cells.add(cell(step, deck.stepRole())));
     }
     return List.copyOf(cells);

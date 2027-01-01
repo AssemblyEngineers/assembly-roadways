@@ -394,6 +394,10 @@ final class RoadSolver implements Solver {
 
   /// Check the assembly and the wire range before expanding the walked band or raised strips.
   static RoadDeck deck(Element road, Element type, Box bounds) {
+    return deck(road, type, bounds, road);
+  }
+
+  static RoadDeck deck(Element road, Element type, Box bounds, @Nullable Element heightOwner) {
     var width = new Name("width");
     long span =
         Math.max(bounds.max().x() - bounds.min().x(), bounds.max().z() - bounds.min().z()) + 1;
@@ -403,7 +407,7 @@ final class RoadSolver implements Solver {
           bounds,
           "The road's width exceeds the assembly's horizontal span of " + span + ".");
     }
-    var deck = RoadDeck.lay(road, type, span);
+    var deck = RoadDeck.lay(road, type, span, heightOwner);
     requireBuildable(deck, type, bounds);
     return deck;
   }

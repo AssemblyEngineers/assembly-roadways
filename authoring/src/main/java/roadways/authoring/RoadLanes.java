@@ -35,7 +35,7 @@ final class RoadLanes {
   record Strip(
       int use,
       int group,
-      long raise,
+      Rational height,
       String paint,
       String step,
       @Nullable String marking,
@@ -43,7 +43,11 @@ final class RoadLanes {
       boolean adjustable,
       String name) {
     Strip(int use, int group, long raise, String paint, String step, @Nullable String marking) {
-      this(use, group, raise, paint, step, marking, true, false, paint);
+      this(use, group, new Rational(raise, 1), paint, step, marking, true, false, paint);
+    }
+
+    long raise() {
+      return height.ceil();
     }
 
     int priority() {
@@ -63,7 +67,7 @@ final class RoadLanes {
     }
 
     Strip marked(String mark) {
-      return new Strip(use, group, raise, paint, step, mark, opensWalk, adjustable, name);
+      return new Strip(use, group, height, paint, step, mark, opensWalk, adjustable, name);
     }
   }
 
@@ -261,12 +265,16 @@ final class RoadLanes {
       }
       long rise = Objects.requireNonNull(bases.get(side)) - base;
       if (strip.drive() && other.drive()) {
-        rise += other.raise() - strip.raise();
-        if (Math.abs(rise) > 1) {
+        int needed = SurfaceHeight.steps(strip.height(), other.height(), rise);
+        if (needed > 1 || SurfaceHeight.steps(other.height(), strip.height(), -rise) > 1) {
           return -1;
         }
+        rise = needed;
       }
-      if (rise > 0) {
+      if (rise > 0
+          && (strip.height().denominator() == 1
+              || SurfaceHeight.needsStep(
+                  new Rational(strip.height().floor(), 1), strip.height()))) {
         step = 1;
       }
     }

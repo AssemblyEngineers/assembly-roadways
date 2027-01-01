@@ -7,6 +7,7 @@ import org.assemblyengine.extension.api.MemberPresentation.Declaration;
 import org.assemblyengine.extension.api.MemberPresentation.Group;
 import org.assemblyengine.extension.api.MemberPresentation.Kind;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 
 /// A junction type describes an ordinary meeting or a ring and its island. Marks and parts apply to
 /// every arm in either shape.
@@ -70,13 +71,14 @@ final class JunctionType {
             distance(MARKS, "on", "Painted width", "Painted columns across the lanes.", 1, 1),
             distance(MARKS, "off", "Gap width", "Columns between painted runs.", 0, 0),
             role(MARKS, "paint", "Mark role", "Kit role for the visible marking."),
-            Member.optional(new Name("up"), Member.Type.INTEGER)
+            Member.optional(new Name("up"), Member.Type.NUMBER)
                 .withPresentation(
-                    Declarations.facts(MARKS, "Raise", "Raise the whole crossing by one block.")
+                    Declarations.facts(
+                            MARKS, "Raise", "Raise the whole crossing by up to one block.")
                         .unit("blocks")
-                        .minimum(0)
-                        .maximum(1)
-                        .defaultValue(0)
+                        .minimum(new Rational(0, 1))
+                        .maximum(new Rational(1, 1))
+                        .defaultValue(new Rational(0, 1))
                         .build()));
     return records(MARKS, ARMS, "Marks", "Paint across each arm in list order.", "Mark", fields);
   }
@@ -129,6 +131,7 @@ final class JunctionType {
                 "Island between entering and leaving traffic.",
                 0,
                 0),
+            raise(RING, "Height of the outer sidewalk above the deck.", 1),
             role(RING, "paint", "Lane role", "Kit role for the circulating lanes."),
             role(RING, "curb", "Curb role", "Kit role for both curbs and splitters."),
             Member.optional(Member.openName(new Name("sidewalk"), ROLE))
@@ -149,7 +152,7 @@ final class JunctionType {
                         .minimum(1)
                         .build()),
             role(ISLAND, "paint", "Surface role", "Kit role for this strip."),
-            distance(ISLAND, "up", "Raise", "Extra blocks above the deck.", 0, 0),
+            raise(ISLAND, "Extra height above the deck.", 0),
             Member.optional(Member.openName(PART, PART))
                 .withPresentation(
                     Declarations.facts(ISLAND, "Center part", "Kit part on the innermost strip.")
@@ -195,6 +198,16 @@ final class JunctionType {
                 .unit("blocks")
                 .minimum(minimum)
                 .defaultValue(fallback)
+                .build());
+  }
+
+  private static Declaration raise(Name group, String description, long fallback) {
+    return Member.optional(new Name("up"), Member.Type.NUMBER)
+        .withPresentation(
+            Declarations.facts(group, "Raise", description)
+                .unit("blocks")
+                .minimum(new Rational(0, 1))
+                .defaultValue(new Rational(fallback, 1))
                 .build());
   }
 

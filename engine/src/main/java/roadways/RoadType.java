@@ -117,15 +117,15 @@ final class RoadType {
                         .unit("blocks")
                         .minimum(1)
                         .build()),
-            Member.optional(new Name("up"), Member.Type.INTEGER)
+            Member.optional(new Name("up"), Member.Type.NUMBER)
                 .withPresentation(
                     Declarations.facts(
                             STRIPS,
                             "Raise",
-                            "Extra blocks above the deck. Leave out on a walk to allow a meeting step.")
+                            "Extra height above the deck. Leave out on a walk to allow a meeting step.")
                         .unit("blocks")
-                        .minimum(0)
-                        .defaultValue(0)
+                        .minimum(new Rational(0, 1))
+                        .defaultValue(new Rational(0, 1))
                         .build()),
             paint(STRIPS, "Surface role", "Kit role for the strip."));
     var list =

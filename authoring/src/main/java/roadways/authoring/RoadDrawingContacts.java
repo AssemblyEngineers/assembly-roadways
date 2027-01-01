@@ -83,7 +83,7 @@ final class RoadDrawingContacts {
         continue;
       }
       var surface = type(types, road.element(TYPE));
-      var deck = RoadDeck.lay(road, surface);
+      var deck = RoadDeck.lay(road, surface, Long.MAX_VALUE, null);
       RoadSurface.validateMarks(surface, deck);
       RoadSolver.requireHost(deck, null);
       bare.add(deck);

@@ -91,6 +91,10 @@ final class RoadBand {
 
   /// Read a band's members before enumerating its columns or selecting continuations.
   RoadBand(Element road, Element type) {
+    this(road, type, road);
+  }
+
+  private RoadBand(Element road, Element type, @Nullable Element heightOwner) {
     this.road = road;
     this.type = type;
     name = road.name();
@@ -101,7 +105,7 @@ final class RoadBand {
     if (width <= 0 || width % 2 == 0 || requested < 1) {
       throw new IllegalArgumentException("Invalid road width or taper");
     }
-    strips = CheckedStrips.read(type, width);
+    strips = CheckedStrips.read(type, width, road, heightOwner);
     walkEnds = WalkRules.ends(road);
     var corners = road.positions(LINE);
     line = RoadLanes.line(road, corners);
@@ -129,8 +133,10 @@ final class RoadBand {
       current.checkGrades(problem);
       roads.put(target.name(), current);
     }
+    var arms = junction && !removed(target) ? JunctionSpec.roads(target) : List.<Name>of();
     for (var peer : peers) {
-      var candidate = readablePeer(peer, types, problem);
+      var candidate =
+          readablePeer(peer, types, problem, arms.contains(peer.name()) ? target : null);
       if (candidate != null) {
         roads.put(peer.name(), candidate);
       }
@@ -177,7 +183,7 @@ final class RoadBand {
   /// Only readable members can supply a continuation. Check the full walk before narrowing,
   /// including the space needed for a formation pin beneath each deck.
   private static @Nullable RoadBand readablePeer(
-      Element peer, Map<Name, Element> types, Problem problem) {
+      Element peer, Map<Name, Element> types, Problem problem, @Nullable Element heightOwner) {
     try {
       if (removed(peer)) {
         return null;
@@ -192,7 +198,7 @@ final class RoadBand {
       if (peer.integer(WIDTH) > span + 1) {
         return null;
       }
-      var candidate = new RoadBand(peer, type);
+      var candidate = new RoadBand(peer, type, heightOwner);
       if (!fitsWalk(candidate.width, candidate.line.stations().size())) {
         return null;
       }

@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
 import roadways.authoring.JunctionOutline.Arm;
@@ -25,6 +26,7 @@ final class JunctionMarkCheck {
   /// Independently computed layers of one winning strip.
   static final class Surface {
     final Column source;
+    Rational height;
     long rise;
     @Nullable Name paint;
     boolean step;
@@ -34,7 +36,8 @@ final class JunctionMarkCheck {
 
     Surface(Column source, Use route) {
       this.source = source;
-      rise = source.strip().up();
+      height = source.strip().actual();
+      rise = height.ceil();
       travel = source.strip().use() == route;
     }
 
@@ -55,7 +58,7 @@ final class JunctionMarkCheck {
     boolean matches() {
       var at = source.at();
       var expectedStep = step ? Optional.of(new Position(at.x(), top(), at.z())) : Optional.empty();
-      return source.rise() == rise
+      return source.height().equals(height)
           && source.opened() == (crossing && source.strip().use() != Use.DRIVE)
           && source.paint().equals(Optional.ofNullable(paint))
           && source.step().equals(expectedStep);
@@ -346,6 +349,7 @@ final class JunctionMarkCheck {
     var strip = surface.source.strip();
     if (!mark.entering() && section.opens(strip)) {
       surface.crossing = true;
+      surface.height = mark.actual();
       surface.rise = mark.up();
       surface.step = false;
       surface.travel = true;
@@ -371,7 +375,7 @@ final class JunctionMarkCheck {
       limit.poll();
       var source = surface.source;
       if (surface.crossing
-          && surface.rise == 1
+          && SurfaceHeight.needsStep(new Rational(0, 1), surface.height)
           && source.strip().use() == routes.get(source.road())) {
         raised.computeIfAbsent(source.road(), _ -> new LinkedHashSet<>()).add(source.station());
       }
@@ -445,6 +449,19 @@ final class JunctionMarkCheck {
 
   /// A neighboring drive strip can add a step independently of the marked band.
   private void checkStep(Surface surface) {
+    if (surface.source.strip().use() == Use.WALK) {
+      for (var side : JunctionOutline.sides(surface.source.at())) {
+        var neighbor = surfaces.get(side);
+        if (neighbor != null
+            && neighbor.source.strip().use() == Use.WALK
+            && surface.height.denominator() == 1
+            && (surface.crossing || neighbor.crossing)
+            && SurfaceHeight.needsStep(surface.height, neighbor.height)) {
+          surface.step = true;
+        }
+      }
+      return;
+    }
     if (surface.source.strip().use() != Use.DRIVE) {
       return;
     }
@@ -459,7 +476,7 @@ final class JunctionMarkCheck {
       var neighbor = surfaces.get(side);
       if (neighbor != null
           && neighbor.source.strip().use() == Use.DRIVE
-          && neighbor.rise == surface.rise + 1) {
+          && SurfaceHeight.needsStep(surface.height, neighbor.height)) {
         surface.step = true;
       }
     }

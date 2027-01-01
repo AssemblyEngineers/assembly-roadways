@@ -67,8 +67,11 @@ final class JunctionRingLayout {
             Use.WALK,
             0,
             ring.walk(),
-            1,
-            ring.sidewalk().orElse(ring.curb()));
+            ring.requested(),
+            ring.actual(),
+            ring.sidewalk().orElse(ring.curb()),
+            true,
+            false);
     splitter = new Strip(new Name("ring_splitter"), Use.EDGE, 0, ring.splitter(), 1, ring.curb());
     if (!ring.square() && ring.innerRadius() == 0) {
       throw new NoFit("The fixed island widths leave no room for the innermost fixed strip.");
@@ -154,8 +157,11 @@ final class JunctionRingLayout {
             Use.EDGE,
             0,
             strip.width(),
-            strip.up(),
-            strip.paint());
+            strip.requested(),
+            strip.actual(),
+            strip.paint(),
+            true,
+            false);
       }
       index++;
     }

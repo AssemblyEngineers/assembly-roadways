@@ -368,6 +368,7 @@ final class MeetingCheck {
         deck.road(),
         deck.base(),
         deck.top().y(),
+        deck.strip().height(),
         deck.strip().adjustable() && !deck.step(),
         lanes.requiredBand(deck.road()).walkEnds());
   }

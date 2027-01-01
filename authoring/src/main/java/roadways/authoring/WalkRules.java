@@ -11,6 +11,7 @@ import org.assemblyengine.authoring.api.Problem;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.space.Position;
 import org.jspecify.annotations.Nullable;
 import roadways.authoring.RoadDeck.Refusal;
@@ -53,7 +54,8 @@ final class WalkRules {
   record End(Position here, Position there) {}
 
   /// An elected walk before meeting steps. A grade step counts in the nominal top.
-  record Walk(Name road, Position base, long top, boolean adjustable, Set<End> ends) {
+  record Walk(
+      Name road, Position base, long top, Rational height, boolean adjustable, Set<End> ends) {
     boolean endsAt(Walk other) {
       return ends.contains(new End(base, other.base))
           || other.ends.contains(new End(other.base, base));
@@ -75,6 +77,9 @@ final class WalkRules {
       for (var side : RoadLanes.neighbors(GroundWire.column(low.base))) {
         for (var high : byPlan.getOrDefault(side, List.of())) {
           if (low.top + 1 == high.top
+              && (high.top > high.base.y() + high.height.ceil()
+                  || high.height.denominator() == 1
+                  || SurfaceHeight.needsStep(new Rational(high.height.floor(), 1), high.height))
               && !low.road.equals(high.road)
               && Math.abs(low.base.y() - high.base.y()) <= 1
               && !low.endsAt(high)) {

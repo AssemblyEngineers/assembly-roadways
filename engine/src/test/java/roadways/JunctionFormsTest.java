@@ -21,10 +21,12 @@ import java.util.TreeMap;
 import java.util.zip.CRC32;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.Setting;
 import org.assemblyengine.extension.api.SpatialClass;
 import org.assemblyengine.extension.api.kit.Kit;
 import org.assemblyengine.extension.api.kit.KitPainter;
+import org.assemblyengine.extension.api.kit.Surface;
 import org.assemblyengine.extension.api.lowering.Firmness;
 import org.assemblyengine.extension.api.lowering.Form;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
@@ -98,15 +100,27 @@ final class JunctionFormsTest {
       kit.put("curb", "smooth_stone");
     }
 
+    private boolean partialWalk;
+
     private Kit kit() {
       return (Kit)
           Proxy.newProxyInstance(
               Kit.class.getClassLoader(),
               new Class<?>[] {Kit.class},
               (proxy, method, args) -> {
+                if (method.getName().equals("surfaces")) {
+                  return partialWalk ? List.of(new Name("walk")) : List.of();
+                }
                 String role = ((Name) args[0]).text();
                 return switch (method.getName()) {
                   case "hasRole" -> kit.containsKey(role);
+                  case "surface" ->
+                      new Surface(
+                          kit().role((Name) args[0]),
+                          List.of(
+                              new Surface.Variant(
+                                  new Rational(1, 2),
+                                  new BlockState("minecraft:bricks", Map.of()))));
                   case "hasPart" -> hasPart && role.equals("signal");
                   case "part" -> model((KitPainter) args[1]);
                   case "role" ->
@@ -408,6 +422,16 @@ final class JunctionFormsTest {
       input.settings.put(setting, 1L);
       input.stale();
     }
+  }
+
+  @Test
+  void aDeclaredPartialTopIsBoundToItsExactKitState() throws IOException, LoweringRefusal {
+    var input = new Inputs(false);
+    input.kit.put("walk", "stone");
+    assertThrows(LoweringRefusal.class, input::lower);
+    input.partialWalk = true;
+    var walk = assertInstanceOf(Form.GuardedSolid.class, input.lower().getFirst());
+    assertEquals(new BlockState("minecraft:bricks", Map.of()), walk.part().content());
   }
 
   @Test

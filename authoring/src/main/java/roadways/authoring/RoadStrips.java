@@ -9,9 +9,11 @@ import java.util.TreeSet;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.RecordValue;
 import org.assemblyengine.extension.api.lowering.LoweringRefusal;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.RoadDetail;
 import roadways.authoring.RoadDeck.Refusal;
 import roadways.authoring.RoadDeck.Strip;
@@ -57,6 +59,11 @@ final class RoadStrips {
   /// Count all fixed widths before suggesting an edit. Their sum may exceed the largest integer a
   /// single strip can ask for. A zero limit means the walked line is still unknown.
   static List<Strip> read(Name road, long width, Element type, Position start, long limit) {
+    return read(road, width, type, start, limit, null);
+  }
+
+  static List<Strip> read(
+      Name road, long width, Element type, Position start, long limit, @Nullable Element owner) {
     var subject = new StopSubject(road, WIDTH);
     if (width < 1 || width % 2 == 0 || width / 2 > RoadLine.MAX_RADIUS) {
       throw new Refusal(
@@ -110,7 +117,7 @@ final class RoadStrips {
           start,
           "Road " + road.text() + " has width " + width + ". " + fixedWidthEdit(fixedWidth, limit));
     }
-    return allocate(type, start, width, available.longValueExact());
+    return allocate(type, start, width, available.longValueExact(), owner);
   }
 
   /// Only a flexible strip can absorb the extra block needed to make an even minimum odd.
@@ -149,15 +156,16 @@ final class RoadStrips {
   }
 
   /// The left edge starts at the most negative offset. Advance by each strip's full width.
-  private static List<Strip> allocate(Element type, Position start, long width, long remainder) {
+  private static List<Strip> allocate(
+      Element type, Position start, long width, long remainder, @Nullable Element owner) {
     var strips = new ArrayList<Strip>();
     long offset = -(width / 2);
     var openings = WalkRules.openings(type);
     for (int i = 0; i < type.count(STRIPS); i++) {
       RecordValue row = type.record(STRIPS, i);
       long size = row.has(WIDTH) ? row.integer(WIDTH) : remainder;
-      long up = row.has(UP) ? row.integer(UP) : 0;
-      if (up < 0) {
+      Rational up = SurfaceHeight.requested(row, 0);
+      if (up.numerator() < 0) {
         throw invalid(
             type,
             start,
@@ -173,6 +181,8 @@ final class RoadStrips {
               offset,
               size,
               up,
+              SurfaceHeight.actual(
+                  owner, row.name(PAINT), up, new StopSubject(type.name(), STRIPS, i, UP), start),
               row.name(PAINT),
               openings[i],
               use == Use.WALK && !row.has(UP)));
