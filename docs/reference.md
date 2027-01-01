@@ -291,10 +291,14 @@ junctions in a temporary world, then extends the northwest eastbound road
 four blocks west on the same capture. It checks the saved questions and
 answers separately. The script reports SHA-256 digests of all 240 payloads by
 member name and every planned cell in order. It checks the revision 16
-header and checksum and compares the plan against the earlier public run.
-Revision 16 moves the places on even walks closer to the drive. The
-road details, hosts and junction input digests change. Both plans still
-match the earlier public run.
+road and revision 4 junction headers and checksums. Both passes compare the
+current payload and plan hashes with the values in the script.
+
+The half-height sidewalks produce 7,596 bottom slabs on the first plan and
+7,612 after the move. The 60 road details and 90 junction solutions changed.
+All 90 formation files stayed the same. In a comparison with the earlier
+full-height grid, replacing just those slabs with smooth stone recovered the
+two earlier plan hashes exactly.
 
 The following measurements are from the earlier revision 16 run on Engine
 bea7cefe. The script checks the current payloads separately from these historical hashes.
