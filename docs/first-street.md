@@ -45,20 +45,30 @@ Check that `world.lock` lists all three components and the vanilla pack.
 
 ## Capture the site
 
-Use a local Minecraft 1.20.1 sandbox with Fabric Loader and the sync jar
-in its `mods` folder. Prepare the terrain before you capture it. The example
-uses flat ground at y 64
-except for a river from x 36 through 67 with a bed at y 54 and water
-through y 62. Use this terrain throughout the capture, including the
-one-chunk margin. Use bedrock at y -64, stone above it, then two blocks
-of dirt and a grass block at the surface or riverbed. The capture spans
-x -16 through 175 and z -16 through 111. Keep the original snapshot for
-comparison.
+Use a fresh local Minecraft 1.20.1 server with Fabric Loader and the sync jar
+in its `mods` folder. Before generating its world, set these lines in
+`server.properties`. They give you a level plain with grass at y 64.
+
+```properties
+level-type=minecraft:flat
+generate-structures=false
+generator-settings={"biome":"minecraft:plains","layers":[{"height":1,"block":"minecraft:bedrock"},{"height":125,"block":"minecraft:stone"},{"height":2,"block":"minecraft:dirt"},{"height":1,"block":"minecraft:grass_block"}]}
+```
 
 In the server's `config/assembly-sync.properties`, set `key` to a new private
 value for this server. Start the server and keep it local. In the world root,
 make a private `servers.json` with the same key and the absolute path of the
-world folder. Use the sync port, which defaults to 28742.
+world folder. Use the sync port, which defaults to 28742. At the sandbox
+server console, load the capture and keep the grass stable during the test.
+
+```text
+gamerule randomTickSpeed 0
+gamerule doMobSpawning false
+forceload add -16 -16 160 96
+```
+
+The capture spans x -16 through 175 and z -16 through 111. Keep the first
+snapshot for comparison.
 
 ```json
 {
@@ -90,10 +100,8 @@ to the filename stems of the returned registry and snapshot.
 Save this design as `roads/street.ae`.
 
 ```ae
-settings urban_infrastructure { clear_over_water = 0 }
-
 road main {
-  line = [[12, 65, 40], [147, 65, 40]]
+  line = [[12, 65, 40], [36, 67, 40], [67, 67, 40], [83, 65, 40], [147, 65, 40]]
   width = 17
   type = std_fixture_bridge_street
 }
@@ -106,20 +114,15 @@ junction meeting { roads = [main, cross] at = [100, 65, 40] type = std_crossing 
 bridge span {
   carries = main
   type = std_bents
-  from = 24
-  to = 55
-  in_water = yes
+  from = 0
+  to = 71
   kit = "kits/bents.aekit"
 }
 fixtures lights { carries = main slot = fixtures part = lamp_single faces = road every = 35 }
-earthwork grade {
-  areas = [{ box = { min = [112,48,23] max = [154,84,56] } }]
-  cut_slope = 1
-  fill_slope = 1
-  replant = none
-  fits = [main]
-}
 ```
+
+The bridge carries the climb, level span and descent. Its last station is
+at x 83. The street stays level through the crossing at x 100.
 
 Create `roads/data/kits/bents.aekit` with these materials.
 
@@ -139,7 +142,7 @@ kit bents {
 
 1. Open the world root in Studio. Select the registry and snapshot, save
    the design and choose Solve stale. Review the whole batch. Check the
-   crossing at x 100, z 40 and the span over the river. Resolve any stops
+   crossing at x 100, z 40 and the raised span. Resolve any stops
    before accepting the review.
 2. Plan against the same capture. Inspect the planned changes and resolve
    any blocking findings before applying. Set `PLAN_ID` to the returned plan ID.
@@ -148,7 +151,7 @@ kit bents {
    "$AE_RUNTIME/ae" plan --assembly roads --registry "$REGISTRY_ID" --snapshot "$SNAPSHOT_ID"
    ```
 
-   The offline example changed 4,735 cells. Check the plan against your
+   The offline example changed 4,722 cells. Check the plan against your
    capture, since the actual count depends on the terrain.
 
 3. Apply the reviewed plan to the sandbox. Save the returned receipt ID
@@ -158,7 +161,7 @@ kit bents {
    "$AE_RUNTIME/ae" apply "$PLAN_ID" --servers "$SERVERS" --server "$SERVER"
    ```
 
-   Let the water settle, fetch a fresh snapshot as above and update
+   Fetch a fresh snapshot as above and update
    `SNAPSHOT_ID` before checking the receipt.
 
    ```sh
@@ -171,11 +174,15 @@ kit bents {
 
 ## Withdraw the street
 
-1. Keep the declarations and add `remove = yes` to `lights`. Repeat the
-   build and check steps with the new plan and receipt IDs.
+1. Keep the declarations and add `remove = yes` inside the braces of
+   `lights`. Solve stale, review and plan. Check that the plan removes only
+   the lamps. Apply it, fetch a new snapshot and check the new receipt.
+   The eight lanterns and their posts should be gone. Check that the bridge
+   and crossing remain and that the next solve and plan are empty.
 2. Add `remove = yes` to `main`, `cross`, `meeting` and `span` together.
-   Keep `grade` fitted to `main` through the withdrawal. Repeat the build
-   and check steps.
-3. Compare the restored ground and riverbed, including the footings and
-   approaches, with the first snapshot. After a repeat plan shows no
-   writes or clears, drop `fits = [main]` from `grade`.
+   Solve stale, review and plan again. Check that the plan removes the
+   crossing, the two roads and the bridge. Apply, fetch and check the
+   receipt for this plan. Compare the restored ground, including the
+   footings and approaches, with the first snapshot.
+3. Solve stale on the restored ground and check for a plan with no writes
+   or clears. Keep the receipts and the saved ground records.
