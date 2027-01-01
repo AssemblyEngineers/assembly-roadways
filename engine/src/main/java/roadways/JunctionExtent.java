@@ -139,9 +139,7 @@ final class JunctionExtent {
     int flexible = 0;
     boolean travel = false;
     for (var strip : type.records("strips")) {
-      var raise = strip.has("up") ? strip.number("up") : new Rational(0, 1);
-      if (raise.numerator() < 0
-          || raise.ceil() > StrictMath.subtractExact(Solved.MAX_HEIGHT, at.y())) {
+      if (!validRaise(strip, 0)) {
         return false;
       }
       travel |= strip.choice("use") != 1;
@@ -237,11 +235,7 @@ final class JunctionExtent {
     long width = ring.integer("width");
     long walk = ring.has("walk") ? ring.integer("walk") : 0;
     long splitter = ring.has("splitter") ? ring.integer("splitter") : 0;
-    var raise = ring.has("up") ? ring.number("up") : new Rational(1, 1);
-    if (raise.numerator() < 0
-        || raise.ceil() > StrictMath.subtractExact(Solved.MAX_HEIGHT, at.y())
-        || islands.size() == 0
-        || ring.has("sidewalk") != (walk > 0)) {
+    if (!validRaise(ring, 1) || islands.size() == 0 || ring.has("sidewalk") != (walk > 0)) {
       return false;
     }
     if (radius < 1
@@ -259,6 +253,12 @@ final class JunctionExtent {
     return outerRadius <= core && island(islands, radius);
   }
 
+  private boolean validRaise(Projection row, long fallback) {
+    var raise = row.has("up") ? row.number("up") : new Rational(fallback, 1);
+    return raise.numerator() >= 0
+        && raise.ceil() <= StrictMath.subtractExact(Solved.MAX_HEIGHT, at.y());
+  }
+
   private boolean withinCore(long length) {
     return length >= 0 && length <= core;
   }
@@ -267,11 +267,7 @@ final class JunctionExtent {
     for (int i = 0; i < islands.size(); i++) {
       var strip = islands.get(i);
       boolean last = i == StrictMath.subtractExact(islands.size(), 1);
-      var raise = strip.has("up") ? strip.number("up") : new Rational(0, 1);
-      if (raise.numerator() < 0
-          || raise.ceil() > StrictMath.subtractExact(Solved.MAX_HEIGHT, at.y())
-          || last == strip.has("width")
-          || !last && strip.has("part")) {
+      if (!validRaise(strip, 0) || last == strip.has("width") || !last && strip.has("part")) {
         return false;
       }
       if (!last) {

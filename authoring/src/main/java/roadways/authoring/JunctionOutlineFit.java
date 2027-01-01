@@ -526,12 +526,7 @@ final class JunctionOutlineFit {
       var other = surface.get(side);
       if (other == null && column.original().isPresent()) {
         approachStep(column, side, surface);
-      } else if (other != null
-          && column.strip().use() == RoadDeck.Use.WALK
-          && other.strip().use() == RoadDeck.Use.WALK
-          && column.height().denominator() == 1
-          && (column.opened() || other.opened())
-          && SurfaceHeight.needsStep(column.height(), other.height())) {
+      } else if (other != null && needsWalkStep(column, other)) {
         surface.put(at, column.withStep(new Position(at.x(), at.y() + up + 1, at.z())));
       } else if (other != null
           && column.strip().use() == RoadDeck.Use.DRIVE
@@ -547,6 +542,15 @@ final class JunctionOutlineFit {
         }
       }
     }
+  }
+
+  /// A mark may open a full-height walk onto a flat crossing. Leave an already passable lip alone.
+  private static boolean needsWalkStep(Column column, Column other) {
+    return column.strip().use() == RoadDeck.Use.WALK
+        && other.strip().use() == RoadDeck.Use.WALK
+        && column.height().denominator() == 1
+        && (column.opened() || other.opened())
+        && SurfaceHeight.needsStep(column.height(), other.height());
   }
 
   /// A slant can put the first outside face several stations past the arm edge. Use the actual

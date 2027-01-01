@@ -133,14 +133,7 @@ final class RoadBand {
       current.checkGrades(problem);
       roads.put(target.name(), current);
     }
-    var arms = junction && !removed(target) ? JunctionSpec.roads(target) : List.<Name>of();
-    for (var peer : peers) {
-      var candidate =
-          readablePeer(peer, types, problem, arms.contains(peer.name()) ? target : null);
-      if (candidate != null) {
-        roads.put(peer.name(), candidate);
-      }
-    }
+    addPeers(problem, junction, peers, types, roads);
 
     var ends = new LinkedHashMap<Position, List<End>>();
     for (var road : roads.values()) {
@@ -167,6 +160,24 @@ final class RoadBand {
       }
     }
     return roads;
+  }
+
+  /// A junction provides the kit only for the roads that supply its arms.
+  private static void addPeers(
+      Problem problem,
+      boolean junction,
+      List<Element> peers,
+      Map<Name, Element> types,
+      Map<Name, RoadBand> roads) {
+    var target = problem.element();
+    var arms = junction && !removed(target) ? JunctionSpec.roads(target) : List.<Name>of();
+    for (var peer : peers) {
+      var candidate =
+          readablePeer(peer, types, problem, arms.contains(peer.name()) ? target : null);
+      if (candidate != null) {
+        roads.put(peer.name(), candidate);
+      }
+    }
   }
 
   private MergeLead.Shape mergeShape() {

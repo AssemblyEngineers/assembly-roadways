@@ -450,16 +450,7 @@ final class JunctionMarkCheck {
   /// A neighboring drive strip can add a step independently of the marked band.
   private void checkStep(Surface surface) {
     if (surface.source.strip().use() == Use.WALK) {
-      for (var side : JunctionOutline.sides(surface.source.at())) {
-        var neighbor = surfaces.get(side);
-        if (neighbor != null
-            && neighbor.source.strip().use() == Use.WALK
-            && surface.height.denominator() == 1
-            && (surface.crossing || neighbor.crossing)
-            && SurfaceHeight.needsStep(surface.height, neighbor.height)) {
-          surface.step = true;
-        }
-      }
+      checkWalkStep(surface);
       return;
     }
     if (surface.source.strip().use() != Use.DRIVE) {
@@ -476,6 +467,20 @@ final class JunctionMarkCheck {
       var neighbor = surfaces.get(side);
       if (neighbor != null
           && neighbor.source.strip().use() == Use.DRIVE
+          && SurfaceHeight.needsStep(surface.height, neighbor.height)) {
+        surface.step = true;
+      }
+    }
+  }
+
+  /// Reconstruct the lip of each opened sidewalk independently of the outline.
+  private void checkWalkStep(Surface surface) {
+    for (var side : JunctionOutline.sides(surface.source.at())) {
+      var neighbor = surfaces.get(side);
+      if (neighbor != null
+          && neighbor.source.strip().use() == Use.WALK
+          && surface.height.denominator() == 1
+          && (surface.crossing || neighbor.crossing)
           && SurfaceHeight.needsStep(surface.height, neighbor.height)) {
         surface.step = true;
       }

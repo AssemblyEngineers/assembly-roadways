@@ -100,7 +100,7 @@ final class JunctionFormsTest {
       kit.put("curb", "smooth_stone");
     }
 
-    private boolean partialWalk;
+    private boolean partialPaving;
 
     private Kit kit() {
       return (Kit)
@@ -109,7 +109,7 @@ final class JunctionFormsTest {
               new Class<?>[] {Kit.class},
               (proxy, method, args) -> {
                 if (method.getName().equals("surfaces")) {
-                  return partialWalk ? List.of(new Name("walk")) : List.of();
+                  return partialPaving ? List.of(new Name("paving")) : List.of();
                 }
                 String role = ((Name) args[0]).text();
                 return switch (method.getName()) {
@@ -120,7 +120,7 @@ final class JunctionFormsTest {
                           List.of(
                               new Surface.Variant(
                                   new Rational(1, 2),
-                                  new BlockState("minecraft:bricks", Map.of()))));
+                                  new BlockState("minecraft:stone", Map.of()))));
                   case "hasPart" -> hasPart && role.equals("signal");
                   case "part" -> model((KitPainter) args[1]);
                   case "role" ->
@@ -427,11 +427,16 @@ final class JunctionFormsTest {
   @Test
   void aDeclaredPartialTopIsBoundToItsExactKitState() throws IOException, LoweringRefusal {
     var input = new Inputs(false);
-    input.kit.put("walk", "stone");
+    input.kit.put("paving", "bricks");
     assertThrows(LoweringRefusal.class, input::lower);
-    input.partialWalk = true;
-    var walk = assertInstanceOf(Form.GuardedSolid.class, input.lower().getFirst());
-    assertEquals(new BlockState("minecraft:bricks", Map.of()), walk.part().content());
+    input.partialPaving = true;
+    var paving =
+        input.lower().stream()
+            .map(Form.GuardedSolid.class::cast)
+            .filter(solid -> solid.part().tag().equals("paving"))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(new BlockState("minecraft:stone", Map.of()), paving.part().content());
   }
 
   @Test

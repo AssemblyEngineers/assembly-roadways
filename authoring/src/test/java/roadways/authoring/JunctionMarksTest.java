@@ -273,8 +273,10 @@ final class JunctionMarksTest {
     var raised = new Mark(new Name("raised"), 1, 3, false, 1, 0, new Name("line"), 1);
     var flat = new Mark(new Name("flat"), 1, 3, false, 1, 0, new Name("white"), 0);
     var answer = outline(new JunctionStyle(List.of(raised, flat), List.of(), 0), 0, road);
-    assertTrue(answer.columns().stream().filter(c -> c.strip().use() == RoadDeck.Use.DRIVE)
-        .noneMatch(c -> c.step().isPresent()));
+    assertTrue(
+        answer.columns().stream()
+            .filter(c -> c.strip().use() == RoadDeck.Use.DRIVE)
+            .noneMatch(c -> c.step().isPresent()));
     assertTrue(column(answer, 6, 1).step().isPresent());
     assertTrue(column(answer, 8, 13).step().isPresent());
     assertEquals(64, column(answer, 7, 7).top());
