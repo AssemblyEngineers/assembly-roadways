@@ -295,8 +295,8 @@ road and revision 4 junction headers and checksums. Both passes compare the
 current payload and plan hashes with the values in the script.
 
 The half-height sidewalks produce 7,596 bottom slabs on the first plan and
-7,612 after the move. The 60 road details and 90 junction solutions changed.
-All 90 formation files stayed the same. In a comparison with the earlier
+7,612 after the move. The 60 road details, 60 road solutions and 30 junction
+solutions changed. All 90 formation payloads stayed the same. In a comparison with the earlier
 full-height grid, replacing just those slabs with smooth stone recovered the
 two earlier plan hashes exactly.
 
