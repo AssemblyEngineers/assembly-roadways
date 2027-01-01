@@ -76,16 +76,16 @@ class CombinedCityTest(unittest.TestCase):
     def test_grid_checks_the_translated_crossings_and_both_ends(self):
         lanes = {}
         for number, center in enumerate(range(14, 115, 20), 1):
-            lanes[f"township_x_{number}"] = {(x, 245 + center) for x in range(352, 465)}
-            lanes[f"township_z_{number}"] = {(341 + center, z) for z in range(256, 369)}
+            lanes[f"township_x_{number}"] = {(x, 245 + center) for x in range(480, 593)}
+            lanes[f"township_z_{number}"] = {(469 + center, z) for z in range(256, 369)}
         with TemporaryDirectory() as folder, patch("city_check.verify_lanes", return_value=lanes):
             site = Path(folder)
             city.add_grid(site, combined.GRID_ORIGIN)
             design = (site / "grid.ae").read_text()
-            self.assertIn("[[352, 65, 259], [464, 65, 259]]", design)
-            self.assertIn("[[455, 65, 256], [455, 65, 368]]", design)
+            self.assertIn("[[480, 65, 259], [592, 65, 259]]", design)
+            self.assertIn("[[583, 65, 256], [583, 65, 368]]", design)
             city.verify_grid(site, None, combined.GRID_ORIGIN)
-            for at, reason in [((455, 359), "Missing crossing"), ((464, 359), "Broken grid center line")]:
+            for at, reason in [((583, 359), "Missing crossing"), ((592, 359), "Broken grid center line")]:
                 lanes["township_x_6"].remove(at)
                 with self.assertRaisesRegex(AssertionError, reason):
                     city.verify_grid(site, None, combined.GRID_ORIGIN)

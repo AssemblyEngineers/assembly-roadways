@@ -17,7 +17,8 @@ EXAMPLES = Path(__file__).resolve().parents[1] / "docs/examples"
 WALK_TYPES = {"towpath", "parade", "skywalk"}
 WALK_ROADS = {"canal_walk", "garden_walk", "hall_walk"}
 STREETS = {name + "_street" for name in WALK_TYPES}
-GRID_ORIGIN = (341, 245)
+GRID_ORIGIN = (469, 245)
+WIDTH = 608
 
 
 def prepare(site):
@@ -110,6 +111,17 @@ def add_halls(snapshot):
 
 def capture():
     snapshot = terrain.capture("city")
+    # Extend only the combined city. The full diamond reaches the old township.
+    box = snapshot["box"]
+    extra = (WIDTH - 480) // 16
+    chunks = []
+    for index in range(0, len(snapshot["chunks"]), box["count_x"]):
+        row = snapshot["chunks"][index:index + box["count_x"]]
+        cx, cz = row[-1]["chunk"]
+        chunks.extend(row)
+        chunks.extend(terrain.chunk(x, cz, profile) for x in range(cx + 1, cx + extra + 1))
+    snapshot["chunks"] = chunks
+    box["count_x"] += extra
     for index, chunk in enumerate(snapshot["chunks"]):
         cx, cz = chunk["chunk"]
         if 9 <= cx <= 14 and (15 <= cz <= 16 or 20 <= cz <= 21):
@@ -189,7 +201,7 @@ def verify_ramps(site):
     mains = {name: drive(deck(name)) for name in city.MAINS}
     for name in sorted(city.RAMPS):
         ramp = deck(name)
-        if any(x >= 352 and z >= 256 for x, z in ramp):
+        if any(x >= GRID_ORIGIN[0] + 11 and z >= GRID_ORIGIN[1] + 11 for x, z in ramp):
             raise AssertionError(f"{name} intrudes into the township")
         lane = drive(ramp)
         connected(lane, 1)
@@ -205,7 +217,7 @@ def check(site, snapshot):
 
 # The second solve rechecks the guarded ramp proposals against the entire city.
 LAYOUT = city.Layout(grid_origin=GRID_ORIGIN, roads=frozenset(WALK_ROADS | STREETS),
-                     solve_timeout=3600,
+                     solve_timeout=3600, width=WIDTH,
                      carriers=(("skywalk_span", "hall_walk"),), prepare=prepare, registry=registry,
                      check_plan=verify_owners, check=check)
 

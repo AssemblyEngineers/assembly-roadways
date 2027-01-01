@@ -55,6 +55,7 @@ class Layout:
     check_plan: Callable | None = None
     check: Callable | None = None
     solve_timeout: int = 600
+    width: int = 480
 
     @property
     def additions(self):
@@ -78,10 +79,10 @@ def add_grid(site, origin=STANDARD.grid_origin):
     (site / "grid.ae").write_text("\n".join(roads))
 
 
-def add_mains(site):
+def add_mains(site, width=STANDARD.width):
     """Reserve the flat ground east of the township for the standard diamond."""
     bounds = site / "site.ae"
-    bounds.write_text(bounds.read_text().replace("[191, 95, 127]", "[479, 95, 383]"))
+    bounds.write_text(bounds.read_text().replace("[191, 95, 127]", f"[{width - 1}, 95, 383]"))
     (site / "diamond.ae").write_text(
         "road west { line = [[168, 65, 160], [471, 65, 160]] width = 13 type = std_freeway }\n"
         "road north { line = [[320, 65, 8], [320, 65, 367]] width = 21 type = std_avenue }\n")
@@ -471,7 +472,7 @@ def start(runtime, fixture, site, capture, diamond=False, junctions=False, route
     registry_id, snapshot = save_capture(site, layout.registry(), capture)
     inputs = ("--registry", registry_id, "--snapshot", snapshot)
     if diamond:
-        add_mains(site)
+        add_mains(site, layout.width)
         if route:
             shutil.copyfile(DESIGN / "east.ae", site / "east.ae")
         if junctions:
