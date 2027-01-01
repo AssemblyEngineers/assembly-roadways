@@ -417,11 +417,7 @@ road_type raised {
                 "properties": {"type": "bottom", "waterlogged": "false"},
             })
 
-        library = (roads.ROOT / "library/roads.ae").read_text()
-        street = library.split("road_type std_street {", 1)[1].split("road_type std_bridge_street", 1)[0]
-        (self.site / "roads" / "full.ae").write_text(
-            "road_type full {" + street.replace("up = 1/2", "up = 1"))
-        self.road([[16, 65, 40], [78, 65, 40]], 13, "full", name="west")
+        self.road([[16, 65, 40], [78, 65, 40]], 13, self.full_height_walk(), name="west")
         self.road([[40, 65, 12], [40, 65, 78]], 13, "full")
         self.stale(names)
         second = self.plan()

@@ -328,6 +328,10 @@ class Marked(Junctions):
         self.road([[48, 65, 8], [48, 65, 88]], 21, "std_avenue", name="north")
         self.road([[8, 65, 48], [40, 65, 48]], 7, "std_ramp", name="ramp")
         self.design("std_signals", ("north", "ramp"), (40, 65, 48))
+        self.stale(["north", "ramp"])
+        self.assertIn("Part signal needs a supporting walk or edge.", self.solve_junction(stop=True))
+
+        self.road([[48, 65, 8], [48, 65, 88]], 21, self.full_height_walk("std_avenue"), name="north")
         self.stale(["north", "ramp", "meeting"])
         answer = self.answer()
         self.assertEqual(answer.radius, 10)
@@ -418,10 +422,16 @@ junction_type raised_crossing {
         self.land(["lane"])
 
     def test_marked_grade_starts_just_outside_the_arm(self):
-        self.road([[16, 65, 48], [58, 65, 48], [66, 66, 48], [80, 66, 48]],
-                  13, "std_street", name="west")
-        self.road([[48, 65, 80], [48, 65, 16]], 13, "std_street")
+        west_line = [[16, 65, 48], [58, 65, 48], [66, 66, 48], [80, 66, 48]]
+        north_line = [[48, 65, 80], [48, 65, 16]]
+        self.road(west_line, 13, "std_street", name="west")
+        self.road(north_line, 13, "std_street")
         self.design("std_crossing")
+        self.stale(["lane", "west"])
+        self.assertIn("walk step of more than one block", self.solve_junction(stop=True))
+
+        self.road(west_line, 13, self.full_height_walk(), name="west")
+        self.road(north_line, 13, "full")
         self.stale(["lane", "west", "meeting"])
         answer = self.answer()
         self.assertEqual(answer.radius, 10)

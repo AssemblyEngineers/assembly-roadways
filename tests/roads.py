@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from io import BytesIO
+from hashlib import sha256
 from itertools import permutations, product
 import json
 import math
@@ -27,6 +28,8 @@ from proof import terrain
 from runtime import PIN, ROOT, sha
 
 
+SIDEWALK = ("minecraft:smooth_stone_slab", {"type": "bottom", "waterlogged": "false"})
+SIDEWALK_STATE = {"block": SIDEWALK[0], "properties": SIDEWALK[1]}
 LEGACY = ROOT / "docs/fixtures/v4/road"
 LEGACY_ENGINE = "f8a2aaee2e65e1613f35838e6cf8bea31e39b045"
 LEGACY_PACK = "6e8ff446edd5e4865a86b431d252c118888e618480ece42beeefbd1a28fc579d"
@@ -279,6 +282,13 @@ class Roads(unittest.TestCase):
         bends = f"radius = {radius}" if radius else ""
         (self.site / "roads" / (name + ".ae")).write_text(
             f"road {name} {{ line = {line} {bends} width = {width} type = {kind} {extra} }}\n")
+
+    def full_height_walk(self, kind="std_street"):
+        """Keep the original two-cell walk where the test needs a full rise."""
+        library = (ROOT / "library/roads.ae").read_text()
+        body = library.split(f"road_type {kind} {{", 1)[1].split("road_type ", 1)[0]
+        (self.site / "roads/full.ae").write_text("road_type full {" + body.replace("up = 1/2", "up = 1"))
+        return "full"
 
     def solve(self, name="lane", stop=False, design=None):
         event = run(self.ae, self.site, "solve", name, "--component", "roadways",
@@ -714,7 +724,7 @@ class Roads(unittest.TestCase):
             if y is None:
                 self.road([], name=name, extra="remove = yes")
             else:
-                self.road([[44, y, 145], [86, y, 145]], 13, "std_street", name=name)
+                self.road([[44, y, 145], [86, y, 145]], 13, self.full_height_walk(), name=name)
             self.stale([name])
             plan = self.plan()
             changes = {tuple(cell["at"]): cell for cell in planned_cells(plan)
@@ -748,7 +758,7 @@ class Roads(unittest.TestCase):
                 finally:
                     (self.site / "old_index").rename(self.site / ".ae-world/ownership")
                     (self.site / "old_receipts").rename(self.site / ".ae-world/history/entries")
-                self.road([[44, 67, 145], [86, 67, 145]], 13, "std_street", name=name)
+                self.road([[44, 67, 145], [86, 67, 145]], 13, "full", name=name)
                 self.solve(name)
                 self.settled([name])
                 self.assertEqual(soil, {at for at, cell in handover(self.payloads(name)[0])[0].items()
@@ -879,10 +889,7 @@ class Roads(unittest.TestCase):
 
     def test_lamps_on_outer_sidewalk(self):
         # A custom full-height walk can still take a fixture directly at its outermost column.
-        library = (ROOT / "library/roads.ae").read_text()
-        street = library.split("road_type std_street {", 1)[1].split("road_type std_bridge_street", 1)[0]
-        (self.site / "roads/full.ae").write_text("road_type full {" + street.replace("up = 1/2", "up = 1"))
-        self.road([[44, 66, 145], [86, 66, 145]], 13, "full", name="high_street")
+        self.road([[44, 66, 145], [86, 66, 145]], 13, self.full_height_walk(), name="high_street")
         self.check_lamps("high_street", "street_lamps", 6, (44, 68, 139))
 
     def test_lamps_on_verge(self):
@@ -957,7 +964,10 @@ class Roads(unittest.TestCase):
 
     def check_saved_slot_obstruction(self, z=141, height=66, block=None):
         self.guide_ground()
-        self.guide_street()
+        if z == 140:
+            self.road([[44, 66, 145], [86, 66, 145]], 13, self.full_height_walk(), name="high_street")
+        else:
+            self.guide_street()
         self.solve("high_street")
         self.build(self.plan())
         self.stale(["high_street"])
@@ -1242,7 +1252,12 @@ class Roads(unittest.TestCase):
         for name in ("roadways", "urban_infrastructure"):
             self.assertNotEqual(lock["components"][name], old["lock"]["components"][name])
         library = self.site / ".ae-world/libraries" / lock["libraries"]["roadways"][7:]
-        self.assertEqual(sha(library / "data/kits/plain.aekit"), old["kit"])
+        plain = (library / "data/kits/plain.aekit").read_bytes()
+        self.assertEqual(plain, (ROOT / "library/data/kits/plain.aekit").read_bytes())
+        # The saved path predates the half-height sidewalk surface in version 2.
+        original = plain.replace(b"version = 2", b"version = 1", 1)
+        original = original[:original.index(b"  surfaces = {")] + original[original.index(b"  legend = {"):]
+        self.assertEqual(sha256(original).hexdigest(), old["kit"])
 
         # Restore the original layout only in a separate disposable directory. Let the
         # Engine bind the imported owners and solved files to the selected assembly.
@@ -2112,11 +2127,11 @@ road_type overlay {
     def test_a_built_lamp_can_follow_a_street_extended_over_water(self):
         self.save(terrain.capture("river"))
         (self.site / "roads" / "settings.ae").write_text("settings urban_infrastructure { clear_over_water = 0 }\n")
-        self.road([[12, 65, 40], [32, 65, 40]], 13, "std_street")
+        self.road([[12, 65, 40], [32, 65, 40]], 13, self.full_height_walk())
         self.lights("walk_right")
         self.stale(["lane", "lamps"])
         self.build(self.plan())
-        self.road([[12, 65, 40], [89, 65, 40]], 13, "std_street", extra="bridge_type = std_bents")
+        self.road([[12, 65, 40], [89, 65, 40]], 13, "full", extra="bridge_type = std_bents")
         design = self.accept_bridge(self.bridge_offer())
         self.assertIn("bridge lane_bridge_23", design)
         self.stale(["lamps", "lane_bridge_23"])
@@ -4451,7 +4466,7 @@ section deck_5 {
         self.assertTrue({(15, 74, 7), (9, 74, 17), (51, 77, 31), (45, 77, 41)} <= rails)
         self.assertEqual(len(rails), 122)
         self.assertGreater(len({y for _, y, _ in rails}), 2)
-        self.assertTrue(any(cells[x, y - 1, z][2][0] == "minecraft:polished_andesite_slab"
+        self.assertTrue(any(cells[x, y - 1, z][2] == SIDEWALK
                             for x, y, z in rails))
         for x, y, z in rails:
             self.assertIn((x, y - 1, z), cells)
@@ -5195,7 +5210,7 @@ section deck_5 {
             for order in permutations(("path", "street")):
                 with self.subTest(y=y, order=order):
                     self.setUp()
-                    self.road([[12, 73, 40], [64, 73, 40]], 13, "std_street", name="street")
+                    self.road([[12, 73, 40], [64, 73, 40]], 13, self.full_height_walk(), name="street")
                     self.road([[40, y, 12], [40, y, 33]], 3, "std_path", name="path")
                     if y == 72:
                         self.solve(order[0])
@@ -5294,7 +5309,7 @@ section deck_5 {
 }}
 """)
         self.road([[12, 72, 40], [64, 72, 40]], 7, "side", name="one")
-        self.road([[12, height, center], [64, height, center]], 13, "std_street", name="two")
+        self.road([[12, height, center], [64, height, center]], 13, self.full_height_walk(), name="two")
         self.solve(order[0])
         message = self.solve(order[1])
         if height != 71 and fixed:
@@ -6364,7 +6379,7 @@ road_type narrow { strips = [{ name = run use = drive paint = asphalt }] }
         kit.parent.mkdir(parents=True)
         plain = (ROOT / "library/data/kits/plain.aekit").read_text()
         kit.write_text(plain.replace("minecraft:white_concrete", "minecraft:mud")
-                       .replace("minecraft:smooth_stone", "minecraft:white_carpet"))
+                       .replace('minecraft:smooth_stone"', 'minecraft:white_carpet"'))
         (self.site / "roads" / "type.ae").write_text("""
 road_type marked {
   strips = [{ name = path use = walk paint = surface }]
@@ -7751,7 +7766,7 @@ road_type raised { strips = [{ name = only use = edge paint = curb up = 1 }] }
         capture = self.capture()
         self.assertEqual(read(capture, (40, 65, 34))["block"], "minecraft:gray_concrete")
         self.assertEqual(read(capture, (40, 66, 34))["block"], "minecraft:air")
-        self.assertEqual(read(capture, (40, 66, 46))["block"], "minecraft:smooth_stone")
+        self.assertEqual(read(capture, (40, 66, 46)), SIDEWALK_STATE)
 
     def test_buried_lane(self):
         for order in permutations(("west", "east")):
@@ -7914,7 +7929,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             if not both:
                 self.stale(names)
                 self.settled(names)
-            self.assertEqual(read(self.capture(), (46, 65, 35))["block"], "minecraft:smooth_stone")
+            self.assertEqual(read(self.capture(), (46, 65, 35)), SIDEWALK_STATE)
         self.road([[46, 64, 12], [46, 64, 40]])
         return capture
 
@@ -7946,7 +7961,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.build(path)
         self.assertEqual(read(self.capture(), at)["block"], "minecraft:air")
         if both:
-            self.assertEqual(read(self.capture(), (37, 65, 35))["block"], "minecraft:smooth_stone")
+            self.assertEqual(read(self.capture(), (37, 65, 35)), SIDEWALK_STATE)
             for x in (43, 45, 46, 47, 49):
                 self.assertEqual(read(self.capture(), (x, 65, 35))["block"], "minecraft:air")
             self.stale(names)
@@ -7967,7 +7982,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.road([[40, 64, 12], [40, 64, 40]])
         self.stale(names)
         self.build(self.plan())
-        self.assertEqual(read(self.capture(), at)["block"], "minecraft:smooth_stone")
+        self.assertEqual(read(self.capture(), at), SIDEWALK_STATE)
         if above:
             self.assertEqual(read(self.capture(), (46, 66, 35))["block"], "minecraft:air")
         self.road([], extra="remove = yes")
@@ -8030,8 +8045,8 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                 self.assertEqual(at in cells, name == writer)
                 self.assertEqual(at in claims, name == keeper)
                 if name == writer:
-                    target = "minecraft:smooth_stone" if raised and y == 65 else "minecraft:air"
-                    self.assertEqual(cells[at][2], (target, {}))
+                    target = SIDEWALK if raised and y == 65 else ("minecraft:air", {})
+                    self.assertEqual(cells[at][2], target)
                 if name == keeper:
                     self.assertEqual(claims[at], (0, ("minecraft:tall_grass", {"half": half})))
 
@@ -8210,13 +8225,13 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.road([[16, 64, 40], [44, 64, 40]], 15, "std_street")
         expected = {grass: ("minecraft:grass_block", {"snowy": "true"}),
                     snow: ("minecraft:snow", {"layers": "1"})}
-        paving = {"block": "minecraft:smooth_stone", "properties": {}}
+        paving = {grass: {"block": "minecraft:smooth_stone", "properties": {}}, snow: SIDEWALK_STATE}
 
         def check_claims(holding):
             cells, claims = handover(self.payloads("lane")[0], allow_removed=bool(holding))
             for at, state in expected.items():
                 self.assertEqual(claims[at], (holding, state))
-                self.assertEqual(cells[at][2], state if holding else ("minecraft:smooth_stone", {}))
+                self.assertEqual(cells[at][2], state if holding else (paving[at]["block"], paving[at]["properties"]))
 
         def build(before, after):
             plan = self.plan()
@@ -8236,7 +8251,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
 
         self.solve()
         check_claims(0)
-        build(lambda at: read(original, at), lambda at: paving)
+        build(lambda at: read(original, at), lambda at: paving[at])
         self.solve()
         check_claims(0)
         self.settled(["lane"])
@@ -8244,7 +8259,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.road([], 15, "std_street", extra="remove = yes")
         self.stale(["lane"])
         check_claims(1)
-        build(lambda at: paving, lambda at: read(original, at))
+        build(lambda at: paving[at], lambda at: read(original, at))
         self.assertEqual(self.capture()["chunks"], original["chunks"])
         self.solve()
         self.settled(["lane"])
@@ -8328,7 +8343,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.settled(names)
         self.check_original_pair("west", "west", raised=True)
         built = self.capture()
-        self.assertEqual(read(built, (40, 65, 35))["block"], "minecraft:smooth_stone")
+        self.assertEqual(read(built, (40, 65, 35)), SIDEWALK_STATE)
         self.assertEqual(read(built, (40, 66, 35))["block"], "minecraft:air")
         self.road([], name="west", extra="remove = yes")
         self.stale(names)
@@ -8376,7 +8391,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                 self.assertEqual([codes[at] for at in pair], [0, 6])
             if step == 2:
                 lane, _ = handover(self.payloads("lane")[0])
-                self.assertEqual(lane[pair[0]], (1, ("minecraft:smooth_stone", {}), ("minecraft:air", {})))
+                self.assertEqual(lane[pair[0]], (1, SIDEWALK, ("minecraft:air", {})))
                 self.assertEqual(lane[pair[1]], (1, ("minecraft:air", {}), ("minecraft:air", {})))
             path = self.plan()
             writes = [tuple(cell["at"]) for cell in planned_cells(path) if cell["kind"] != "confirm"]
@@ -8397,11 +8412,11 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                 self.assertEqual(held[at], (0, (plant["block"], plant["properties"])))
                 self.assertNotIn(at, foreign)
                 self.assertNotIn(at, other)
-                target = "minecraft:smooth_stone" if x != 40 and at == pair[0] else "minecraft:air"
-                self.assertEqual(writer[at][2], (target, {}))
+                target = SIDEWALK if x != 40 and at == pair[0] else ("minecraft:air", {})
+                self.assertEqual(writer[at][2], target)
                 if step == 2:
                     self.assertEqual(writer[at][0:2], (1, ("minecraft:air", {})))
-                self.assertEqual(read(built, at)["block"], target)
+                self.assertEqual(read(built, at)["block"], target[0])
 
         for name in names:
             self.road([], name=name, extra="remove = yes")
@@ -8484,7 +8499,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.build(self.checked_plan())
         returned = self.capture()
         for x in decks:
-            self.assertEqual(read(returned, (x, 67, 137))["block"], "minecraft:smooth_stone")
+            self.assertEqual(read(returned, (x, 67, 137)), SIDEWALK_STATE)
             self.assertEqual(read(returned, (x, 68, 137))["block"], "minecraft:air")
         for name in names:
             self.road([], name=name, extra="remove = yes")
@@ -8609,7 +8624,8 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertNotIn(at, claims)
         cells, claims = handover(self.payloads(new)[0])
         self.assertEqual(claims[at], (0, (original["block"], original["properties"])))
-        self.assertEqual(cells[at], (int(target == "air"), ("minecraft:" + before, {}),
+        previous = SIDEWALK if before == "smooth_stone_slab" else ("minecraft:" + before, {})
+        self.assertEqual(cells[at], (int(target == "air"), previous,
                                      ("minecraft:" + target, {})))
 
     def built_pair_for_rename(self):
@@ -8823,7 +8839,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         names = ["high_street", "pond_lane"]
         self.stale(names)
         for low, high in pairs:
-            self.check_successor("pond_lane", "high_street", low, read(original, low), "smooth_stone", "air")
+            self.check_successor("pond_lane", "high_street", low, read(original, low), "smooth_stone_slab", "air")
             self.check_successor("pond_lane", "high_street", high, read(original, high), "air", "air")
         self.build(self.checked_plan())
         self.road([], name="high_street", extra="remove = yes")
@@ -8986,7 +9002,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.road([[16, 64, 40], [44, 64, 40]], 13, "std_street")
         self.solve()
         first = handover(self.payloads("lane")[0])
-        walk = {"block": "minecraft:smooth_stone", "properties": {}}
+        paving = {plant: SIDEWALK_STATE, soil: {"block": "minecraft:smooth_stone", "properties": {}}}
         for _ in range(2):
             self.solve()
             cells, claims = handover(self.payloads("lane")[0])
@@ -8996,7 +9012,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                 state = read(original, at)
                 self.assertEqual(claims[at], (0, (state["block"], state["properties"])))
                 self.assertEqual(changes[at]["from"], read(before, at))
-                self.assertEqual(changes[at]["to"], walk)
+                self.assertEqual(changes[at]["to"], paving[at])
                 self.assertEqual(local(changes[at]["owner"]["element"]), "lane")
         self.build(self.plan())
         self.solve()
@@ -9062,8 +9078,8 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
 
         for _ in range(2):
             for kind, upper, lower in (
-                    ("std_street", (0, air, walk), (0, lane, walk)),
-                    ("std_lane", (1, walk, air), (0, walk, lane))):
+                    ("std_street", (0, air, SIDEWALK), (0, lane, walk)),
+                    ("std_lane", (1, SIDEWALK, air), (0, walk, lane))):
                 self.road([[16, 64, 40], [44, 64, 40]], 13, kind)
                 self.solve()
                 cells, claims = handover(self.payloads("lane")[0])
@@ -9187,7 +9203,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.solve()
         self.solve("west")
         self.build(self.plan())
-        self.assertEqual(read(self.capture(), (37, 65, 35))["block"], "minecraft:smooth_stone")
+        self.assertEqual(read(self.capture(), (37, 65, 35)), SIDEWALK_STATE)
         self.road([], extra="remove = yes")
         self.road([], name="west", extra="remove = yes")
         self.stale(["lane", "west"])
@@ -9254,8 +9270,8 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.solve("west")
         self.build(self.plan())
         capture = self.capture()
-        self.assertEqual(read(capture, (40, 66, 34))["block"], "minecraft:smooth_stone")
-        self.assertEqual(read(capture, (46, 66, 34))["block"], "minecraft:smooth_stone")
+        self.assertEqual(read(capture, (40, 66, 34)), SIDEWALK_STATE)
+        self.assertEqual(read(capture, (46, 66, 34)), SIDEWALK_STATE)
         self.assertEqual(read(capture, (52, 66, 34))["block"], "minecraft:air")
 
     def test_rolled_back_lane_needs_its_design_and_saved_files_together(self):
@@ -9490,10 +9506,10 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                 self.assertEqual(cells[x, y - 1, z][2][0], "minecraft:polished_andesite_slab")
             return cells, claims
 
-        self.road(line, 13, "std_street")
+        self.road(line, 13, self.full_height_walk())
         self.stale(names)
         first = check_held()
-        self.road(line, 13, "std_street", extra="max_grade = 1/7")
+        self.road(line, 13, "full", extra="max_grade = 1/7")
         self.stale(names)
         self.assertEqual(check_held(), first)
         self.build(self.plan())
@@ -9501,13 +9517,13 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         check_held()
         self.settled(names)
 
-        self.road(line, 11, "std_street")
+        self.road(line, 11, "full")
         self.stale(names)
         _, claims = handover(self.payloads("lane")[0])
         for at, block in plants.items():
             self.assertEqual(claims[at], (0, ("minecraft:" + block, {})))
         self.build(self.plan())
-        self.road(line, 11, "std_street", extra="remove = yes")
+        self.road(line, 11, "full", extra="remove = yes")
         self.stale(names)
         cells, claims = handover(self.payloads("lane")[0], allow_removed=True)
         for at, block in plants.items():
@@ -9528,7 +9544,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         original = self.climbing_ground(plants)
         line = [[16, 63, 40], [44, 65, 40]]
         names = ["lane", "grade"]
-        self.road(line, 13, "std_street")
+        self.road(line, 13, self.full_height_walk())
         self.stale(names)
         self.build(self.plan())
         old = self.capture()
@@ -9536,7 +9552,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                                           "properties": {"type": "bottom", "waterlogged": "false"}})
         self.assertEqual(read(old, plant)["block"], "minecraft:air")
 
-        self.road(line, 11, "std_street")
+        self.road(line, 11, "full")
         self.stale(names)
         return original, old
 
@@ -9615,7 +9631,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.stale(["lane", "grade"])
         self.settled(["lane", "grade"])
         self.assertEqual(self.capture()["chunks"], original["chunks"])
-        self.road([[16, 63, 40], [44, 65, 40]], 13, "std_street")
+        self.road([[16, 63, 40], [44, 65, 40]], 13, "full")
         self.stale(["lane", "grade"])
         self.build(self.plan())
         self.stale(["lane", "grade"])
@@ -9632,7 +9648,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         air = {"block": "minecraft:air", "properties": {}}
 
         def move(points, width=13, extra=""):
-            self.road(points, width, "std_street", extra=extra)
+            self.road(points, width, self.full_height_walk(), extra=extra)
             self.stale(names)
             plan = self.plan()
             changes = [cell for cell in planned_cells(plan) if tuple(cell["at"]) == plant]
@@ -9663,7 +9679,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                 self.assertEqual(before[3][:5], b"AERG\x06")
                 self.assertEqual(ground_writes(before[-1])[plant],
                                  (read(original, plant), air, air, air))
-                self.road(line, 13, "std_street")
+                self.road(line, 13, "full")
                 snapshot = self.snapshot
                 edited = self.capture()
                 put(edited, plant, "oak_planks")
@@ -9695,7 +9711,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
             grade.write_text(grade.read_text().replace("[lane]", "[lane, west]"))
             names = ["lane", "west", "grade"]
         for step, (points, width) in enumerate(((line, 13), (line, 11), (line, 13), (side, 13))):
-            self.road(points, width, "std_street")
+            self.road(points, width, self.full_height_walk())
             self.stale(names)
             self.build(self.plan(["west"] if west and step else []))
             self.stale(names)
@@ -9897,7 +9913,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.road(line, 13, "std_street", name=keeper)
         self.solve(keeper)
         self.build(self.plan())
-        self.assertEqual(read(self.capture(), (36, 65, 35))["block"], "minecraft:smooth_stone")
+        self.assertEqual(read(self.capture(), (36, 65, 35)), SIDEWALK_STATE)
         self.road(line, 15, "std_street", name=winner)
 
     def test_repainted_walk_cannot_bury_a_shared_curb(self):
@@ -9907,15 +9923,15 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
                 with self.subTest(widened=widened, order=order):
                     self.setUp()
                     self.curb_rise({36: None})
-                    self.road(line, 13, "std_street", name="west")
+                    self.road(line, 13, self.full_height_walk(), name="west")
                     self.solve("west")
                     self.build(self.plan())
                     kit = self.site / "roads" / "data/kits/other.aekit"
                     kit.parent.mkdir(parents=True, exist_ok=True)
                     plain = (ROOT / "library/data/kits/plain.aekit").read_text()
-                    kit.write_text(plain.replace("minecraft:smooth_stone", "minecraft:stone_bricks"))
+                    kit.write_text(plain.replace('minecraft:smooth_stone"', 'minecraft:stone_bricks"'))
                     extra = 'kit = "kits/other.aekit"'
-                    self.road(line, 13, "std_street", name="east", extra=extra)
+                    self.road(line, 13, "full", name="east", extra=extra)
                     self.solve("east")
                     self.solve("west")
                     self.build(self.plan(["west"]))
@@ -10458,7 +10474,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         prior = self.payloads("lane")
         cells, claims = handover(prior[0])
         self.assertEqual(claims[36, 64, 35], (0, ("minecraft:dirt", {})))
-        self.assertEqual(cells[36, 64, 35][2][0], "minecraft:smooth_stone")
+        self.assertEqual(cells[36, 64, 35][2], ("minecraft:smooth_stone", {}))
         self.road(line, 15, "std_street")
         reason = self.solve(stop=True)
         self.assertIn("minecraft:grass_block covers the road at (36, 65, 35)", reason)
@@ -10478,7 +10494,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         names = ["lane", "grade"]
         grass = ("minecraft:grass", {})
         air = ("minecraft:air", {})
-        self.road([[16, 63, 40], [44, 65, 40]], 13, "std_street")
+        self.road([[16, 63, 40], [44, 65, 40]], 13, self.full_height_walk())
         self.stale(names)
         cells, claims = handover(self.payloads("lane")[0])
         self.assertEqual(claims[at], (0, grass))
@@ -10486,7 +10502,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.assertEqual(cells[below][0], 0)
 
         line = [[16, 63, 40], [44, end, 40]]
-        self.road(line, width, "std_street")
+        self.road(line, width, "full")
         self.stale(names)
         cells, claims = handover(self.payloads("lane")[0])
         self.assertIsNone(cells.get(at))
@@ -10501,7 +10517,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.stale(["grade"])
         self.settled(names)
 
-        self.road(line, width, "std_street", extra="remove = yes")
+        self.road(line, width, "full", extra="remove = yes")
         self.stale(names)
         plan = self.plan()
         restored = next(cell for cell in planned_cells(plan) if tuple(cell["at"]) == at)
@@ -10660,7 +10676,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         positions = [*plants, *((x, y - 1, z) for x, y, z in plants)]
 
         def draw(line, remove=False, first_cut=False):
-            self.road(line, 13, "std_street", extra="remove = yes" if remove else "remove = no")
+            self.road(line, 13, self.full_height_walk(), extra="remove = yes" if remove else "remove = no")
             summary = self.stale(names)
             if first_cut:
                 self.assertIn("vegetation removed 2", summary["grade"])
@@ -10708,7 +10724,7 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
 
         withdraw("grade")
         if not reverse and not petals:
-            self.road(deck, 13, "std_street", extra="remove = no")
+            self.road(deck, 13, "full", extra="remove = no")
             prior = self.payloads("lane")
             guard = self.site / "roads" / "guard.ae"
             guard.write_text("protection lawn { box = { min = [35,67,37] max = [35,67,37] } }\n")
