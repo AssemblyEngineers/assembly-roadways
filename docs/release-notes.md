@@ -22,6 +22,9 @@ for the members and examples.
 - Choose one of nine road types or write your own strips and markings. The
   standard sidewalks rise half a block. A kit can offer finer heights. The
   review reports the height the kit can build when it rounds the request.
+  On a climb, a marked crossing meets a half-height walk in half-block
+  treads. A full-height walk keeps its approach step and may meet a curb
+  one block lower.
 - Use a junction for marked crossings, T junctions and roundabouts. Use an
   interchange to propose ramps. Review each bridge or tunnel proposal before
   accepting it. The carrier's own solve checks whether it fits.
