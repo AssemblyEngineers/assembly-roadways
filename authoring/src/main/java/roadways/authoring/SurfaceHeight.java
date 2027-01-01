@@ -21,8 +21,9 @@ final class SurfaceHeight {
   /// A full walk on a grade keeps the road's original step. At level approaches and on partial
   /// walks, compare the actual heights of the opening and the next walk.
   static boolean checkWalkApproach(RoadDeck.Strip outside, long grade) {
+    // A descending grade may already have raised a half walk to a full tread.
     return outside.use() == RoadDeck.Use.WALK
-        && (grade == 0 || outside.actual().denominator() != 1);
+        && (grade == 0 || outside.requested().denominator() != 1);
   }
 
   /// A flush opening meeting a walk one deck level higher needs a succession of half treads.

@@ -470,6 +470,20 @@ junction_type raised_crossing {
         self.assertEqual(answer.roles[61, 65, 48], "asphalt")
         self.land(["lane", "west"], warnings=["lane", "west"])
 
+    def test_marked_grade_descends_to_the_first_unowned_walk(self):
+        self.road([[16, 65, 48], [57, 65, 48], [65, 64, 48], [80, 64, 48]],
+                  13, "std_street", name="west")
+        self.road([[48, 65, 80], [48, 65, 16]], 13, "std_street")
+        self.design("std_crossing")
+        self.stale(["lane", "west", "meeting"])
+        answer = self.answer()
+        west, _ = roads.handover(solved_payload(self.site, "west", "detail"))
+        for z in (42, 43, 53, 54):
+            self.assertEqual(answer.columns[61, 65, z].top, 65)
+            self.assertEqual(west[62, 65, z][2][0], "minecraft:smooth_stone")
+            self.assertEqual(west[63, 65, z][2][0], "minecraft:smooth_stone_slab")
+        self.land(["lane", "west"])
+
     def test_marked_flat_band_replaces_raised_band_and_its_steps(self):
         self.road([[16, 65, 48], [80, 65, 48]], 13, "std_street")
         self.junction(["lane"], BASE, corner=0, design="""
