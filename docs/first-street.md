@@ -178,7 +178,8 @@ kit bents {
    `lights`. Solve stale, review and plan. Check that the plan removes only
    the lamps. Apply it, fetch a new snapshot and check the new receipt.
    The eight lanterns and their posts should be gone. Check that the bridge
-   and crossing remain and that the next solve and plan are empty.
+   and crossing remain. Solve stale, review the offers and check that the
+   next plan has no writes or clears.
 2. Add `remove = yes` to `main`, `cross`, `meeting` and `span` together.
    Solve stale, review and plan again. Check that the plan removes the
    crossing, the two roads and the bridge. Apply, fetch and check the
