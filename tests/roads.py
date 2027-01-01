@@ -1521,7 +1521,7 @@ road_type custom {
         self.stale(["lane", "lamps"])
         self.build(self.plan())
         capture = self.capture()
-        put(capture, (16, 66, 29), "bricks")
+        put(capture, (16, 69, 28), "bricks")
         self.save(capture)
         self.road([[16, 65, 27], [64, 65, 27]], 15, "std_fixture_street")
         self.assertIn("Move the minecraft:bricks", self.solve(stop=True))
