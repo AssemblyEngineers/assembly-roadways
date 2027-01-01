@@ -2,7 +2,7 @@
 
 Roadways is an Assembly Engine component for roads, streets, paths and the places where they meet.
 The Engine reads roads, junctions, interchanges, their types and the `roadways` settings.
-The library supplies seven road types, four junction types, seven interchange types
+The library supplies nine road types, four junction types, seven interchange types
 and the default plain kit.
 The road solver lays roads, including crossings, T intersections and ramps. It marks
 hanging stretches for bridges and tunnels and stops at meetings with insufficient

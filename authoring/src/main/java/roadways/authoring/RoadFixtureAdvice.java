@@ -165,7 +165,8 @@ final class RoadFixtureAdvice {
   }
 
   /// The partial layer must be the actual top, with no railing or replacement above it.
-  private static boolean partialTop(RoadDeck.Column column, Position top, Map<Position, Write> writes) {
+  private static boolean partialTop(
+      RoadDeck.Column column, Position top, Map<Position, Write> writes) {
     return column.strip().actual().denominator() != 1
         && column.step().isEmpty()
         && placed(writes.get(top))
