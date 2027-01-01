@@ -6591,6 +6591,58 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
                 self.assertEqual(changes[30, 66, 42]["kind"], "clear")
                 self.assertEqual(changes[30, 66, 42]["from"]["block"], "minecraft:dirt")
 
+    def walk_transition(self, end, kind):
+        (self.site / "roads/assembly.ae").write_text(
+            'assembly roads { dimension = "minecraft:overworld" '
+            'bounds = { min = [0, -64, 0] max = [95, 120, 159] } }\n')
+        with patch.object(terrain, "profile", return_value=(66, None)):
+            self.save(terrain.capture("level", (96, 160)))
+        library = (ROOT / "library/roads.ae").read_text()
+        body = library.split("road_type std_street {", 1)[1].split("  lines = ", 1)[0]
+        (self.site / "roads/full_street.ae").write_text(
+            "road_type full_street {" + body.replace("up = 1/2", "up = 1") + "}\n")
+        self.road([[46, 66, 142], [86, 66, 142]], 13, kind, name="high_street")
+        self.road([[66, 66, 120], [66, 66, end]], 5, "std_path", name="pond_path")
+        self.stale(["high_street", "pond_path"])
+
+    def test_walk_transition(self):
+        names = ["high_street", "pond_path"]
+        for end, target in product((142, 135), ("std_street", "full_street")):
+            with self.subTest(end=end, target=target):
+                self.setUp()
+                self.walk_transition(end, target)
+                self.build(self.plan())
+                fresh = self.capture()["chunks"]
+                step = "minecraft:air" if target == "std_street" else "minecraft:polished_andesite_slab"
+                self.assertEqual(read(self.capture(), (64, 67, 135))["block"], step)
+
+            for built in (False, True):
+                with self.subTest(end=end, target=target, built=built):
+                    self.setUp()
+                    self.walk_transition(end, "full_street" if target == "std_street" else "std_street")
+                    if built:
+                        self.build(self.plan())
+                    self.road([[46, 66, 142], [86, 66, 142]], 13, target, name="high_street")
+                    self.stale(names)
+                    self.stale([])
+                    self.build(self.plan())
+                    self.assertEqual(self.capture()["chunks"], fresh)
+                    self.stale(names)
+                    self.stale([])
+                    self.settled(names)
+
+    def test_walk_transition_preserves_obstruction_checks(self):
+        for y in (67, 68):
+            with self.subTest(y=y):
+                self.setUp()
+                self.walk_transition(135, "full_street")
+                self.build(self.plan())
+                capture = self.capture()
+                put(capture, (64, y, 135), "bricks")
+                self.save(capture)
+                self.road([[46, 66, 142], [86, 66, 142]], 13, "std_street", name="high_street")
+                self.assertIn("pond_path", self.solve("high_street", stop=True))
+
     def test_ordinary_walk_obstruction_in_both_solve_orders(self):
         for blocked in ("paint", "headroom"):
             for order in permutations(("path", "street")):

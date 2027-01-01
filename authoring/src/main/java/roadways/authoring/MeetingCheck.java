@@ -1514,9 +1514,14 @@ final class MeetingCheck {
     var here = travelSurface(local);
     var there = peerSurface(peer, retiring);
     boolean hanging = hangingContact(peer);
+    boolean blocked = blockedPeerSeam(peer, there, retiring, clearAbove);
+    if (blocked && there == null && here != null) {
+      there = withoutOldStep(local, peer, here);
+      blocked = there == null;
+    }
     if (here == null
         || !clearCrossing(local, hanging ? clearAbove : top -> standingSeamClear.test(top, true))
-        || blockedPeerSeam(peer, there, retiring, clearAbove)) {
+        || blocked) {
       return stop(
           faceTop(local),
           "The walk cannot meet " + peer.road().text() + " here. Check the paint and headroom.");
@@ -1528,6 +1533,54 @@ final class MeetingCheck {
       walkWarnings.compare(local, here, peer, there);
     }
     return null;
+  }
+
+  /// A lower sidewalk can make an accepted meeting step redundant. The peer's checked deck still
+  /// includes native grades and any steps needed by other faces. Use the bare walk only when its
+  /// old tread fits this face and the new surfaces already meet.
+  private RoadCheck.@Nullable WalkingSurface withoutOldStep(
+      Deck local, Deck peer, RoadCheck.WalkingSurface here) {
+    var states = decks.surfaces().get(peer.road());
+    var low = walk(peer);
+    if (states == null
+        || hangingContact(peer)
+        || !low.adjustable()
+        || !peer.top().equals(peer.base())
+        || local.base().y() != peer.base().y()
+        || local.top().y() != peer.base().y() + 1
+        || walk(local).endsAt(low)) {
+      return null;
+    }
+    var base = peer.base();
+    var upper = new Position(base.x(), base.y() + 1, base.z());
+    var step = states.get(upper);
+    if (step == null
+        || occupiedAbove(upper, states, false)
+        || !WalkHeights.canStep(base, List.of(local.base()), states.get(base), step)) {
+      return null;
+    }
+    var bare = travelSurface(peer);
+    if (bare == null || !WalkHeights.passable(here.height(), bare.height())) {
+      return null;
+    }
+    return acceptedTread(peer.road(), upper, step) && standingSeamClear.test(upper, false)
+        ? bare
+        : null;
+  }
+
+  /// The peer will withdraw the tread in its own solve. Its accepted placement can still be
+  /// pending, or the indexed builder must own the exact block in the capture.
+  private boolean acceptedTread(Name peer, Position upper, BlockState step) {
+    if (cells.containsKey(upper)
+        || problem.world().hasBlockEntity((int) upper.x(), (int) upper.y(), (int) upper.z())) {
+      return false;
+    }
+    var before = capture.apply(upper);
+    var positions = List.of(upper);
+    var builder = problem.builders(positions).get(upper);
+    return builder == null
+        ? before != null && RoadCheck.air(before) && !problem.ownBlocks(positions).contains(upper)
+        : peer.equals(builder.element()) && step.equals(before);
   }
 
   /// A matching peer can still lack a top here, for example after the local line moved away. Defer

@@ -537,6 +537,12 @@ or a backward stair in place of a step needs a jump. In these cases leave
 the written surface and report the actual rise. Until peer paint is known,
 reserve the nominal step when checking clearance.
 
+If you lower a sidewalk from a full block to half a block beside a path,
+use `solve --stale` and accept both roads together. The path drops its
+automatic step where the new surfaces meet within half a block. This works
+whether the path ends beside the sidewalk or extends onto it, and whether
+the old step has been built or only accepted.
+
 Check the finished tops when both surfaces are available, including the approach
 to an automatic step. Use a half-block step in either direction, including the
 low and high sides of bottom stairs.
