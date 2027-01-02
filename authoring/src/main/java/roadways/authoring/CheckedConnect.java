@@ -1,6 +1,7 @@
 package roadways.authoring;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -13,7 +14,7 @@ import roadways.authoring.CheckedStrips.Mark;
 
 /// Check short joins separately from the walk by enumerating the cells within the endpoints.
 final class CheckedConnect {
-  record Site(int station, long offset, Name strip, @Nullable List<Mark> marks) {}
+  record Site(int station, long offset, Name strip, @Nullable Collection<Mark> marks) {}
 
   record Anchor(int phase, List<Mark> solids) {}
 

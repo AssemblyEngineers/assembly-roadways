@@ -2,6 +2,7 @@ package roadways.authoring;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -58,6 +59,7 @@ public final class RoadSurface {
   private final Position start;
   private final Name owner;
   private Map<Name, List<Mark>> marks = Map.of();
+  private @Nullable WidenedMarks<Mark> widening;
   private final Map<Strip, Map<Long, List<Mark>>> byOffset = new LinkedHashMap<>();
   private final Map<Position, Column> tapered = new LinkedHashMap<>();
   private final Map<Position, Mark> repairs = new LinkedHashMap<>();
@@ -77,6 +79,15 @@ public final class RoadSurface {
   public static List<Cell> paint(Element road, Element type, RoadDeck deck) {
     var surface = new RoadSurface(road, deck, deck.corners().getFirst());
     surface.resolve(type);
+    if (deck.widened() && !surface.marks.isEmpty()) {
+      surface.widening =
+          new WidenedMarks<>(
+              type.name(),
+              surface.start,
+              surface.marks,
+              mark -> new WidenedMarks.Pattern(mark.at(), mark.on(), mark.off()),
+              Mark::offset);
+    }
     return surface.cells();
   }
 
@@ -258,22 +269,36 @@ public final class RoadSurface {
     return deck.tapered() || deck.slantedWidth();
   }
 
-  /// A cardinal widening has exactly one block per station on every offset. Avoid walking the full
-  /// length of each offset for a short stretch.
-  private Map<Position, RoadPaint.Sample> samples() {
-    if (marks.isEmpty() || deck.widened() && !deck.slantedWidth()) {
-      return Map.of();
-    }
+  /// Charge the entire deck before gathering samples or suppressing paint at a crossing. A cardinal
+  /// widening uses the station directly and needs no offset walks.
+  private Set<Long> markedOffsets() {
     var offsets = new LinkedHashSet<Long>();
     var seen = new LinkedHashSet<Strip>();
     for (Column column : deck.columns()) {
       Strip strip = column.strip();
+      if (widening != null) {
+        widening.offer(strip, column.offset());
+        if (!deck.slantedWidth()) {
+          continue;
+        }
+      }
       if (movingOffsets() && marks.containsKey(strip.name())) {
         tapered.put(plan(column), column);
       }
       if (seen.add(strip)) {
-        offsets.addAll(index(strip).keySet());
+        offsets.addAll(widening == null ? index(strip).keySet() : widening.index(strip).keySet());
       }
+    }
+    return offsets;
+  }
+
+  private Map<Position, RoadPaint.Sample> samples() {
+    if (marks.isEmpty()) {
+      return Map.of();
+    }
+    var offsets = markedOffsets();
+    if (offsets.isEmpty()) {
+      return Map.of();
     }
     if (deck.slantedWidth()) {
       // A returning edge can take a nominal auxiliary cell. It belongs to neither stripe.
@@ -310,6 +335,13 @@ public final class RoadSurface {
         });
   }
 
+  private Collection<Mark> candidates(Column column) {
+    if (widening != null) {
+      return widening.candidates(column.strip(), column.offset());
+    }
+    return index(column.strip()).getOrDefault(column.offset(), List.of());
+  }
+
   /// Only the written outer fraction on the clipped side can claim a repaired column. A different
   /// fraction rounded onto this edge reserves the cell even during a dash gap.
   private void reserveRepair(Position at, Column column, long original) {
@@ -336,7 +368,7 @@ public final class RoadSurface {
     var reserved = new LinkedHashSet<Position>();
     for (var entry : tapered.entrySet()) {
       var column = entry.getValue();
-      if (index(column.strip()).containsKey(column.offset())) {
+      if (!candidates(column).isEmpty()) {
         reserved.add(entry.getKey());
       }
       var mark = marking(column, samples);
@@ -357,7 +389,7 @@ public final class RoadSurface {
       return null;
     }
     int distance = cardinal ? column.station() : Objects.requireNonNull(sample).distance();
-    for (Mark mark : index(column.strip()).getOrDefault(column.offset(), List.of())) {
+    for (Mark mark : candidates(column)) {
       if (mark.covers(distance)
           && (sample == null || !sample.elbow() || bridges(column, mark, sample, samples))) {
         if (movingOffsets() && mark.off() == 0) {

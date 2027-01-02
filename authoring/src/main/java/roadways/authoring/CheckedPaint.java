@@ -2,6 +2,7 @@ package roadways.authoring;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -20,7 +21,7 @@ final class CheckedPaint {
   private static final long ROOT =
       BigInteger.valueOf(SCALE).pow(2).shiftLeft(1).sqrt().longValueExact();
 
-  private final Map<Position, List<CheckedStrips.Mark>> candidates = new HashMap<>();
+  private final Map<Position, Collection<CheckedStrips.Mark>> candidates = new HashMap<>();
   private final Map<Long, Set<Position>> offsets = new LinkedHashMap<>();
   private final Map<Position, Long> sampled = new HashMap<>();
   private final Map<Position, Elbow> elbows = new LinkedHashMap<>();
@@ -56,12 +57,13 @@ final class CheckedPaint {
 
   /// A shifted strip can move between offsets. A returned edge outside the nominal strip cannot
   /// supply a candidate or a connector.
-  void offerWidened(SlantedWidth.Cell cell, RoadDeck.Strip strip, CheckedStrips strips) {
+  void offerWidened(
+      SlantedWidth.Cell cell, RoadDeck.Strip strip, WidenedMarks<CheckedStrips.Mark> lines) {
     long offset = cell.offset();
+    var marks = lines.offer(strip, offset);
     if (offset < strip.offset() || offset >= strip.offset() + strip.width()) {
       return;
     }
-    var marks = strips.candidates(strip, offset);
     sites.put(
         cell.at(),
         new CheckedConnect.Site(

@@ -11,11 +11,13 @@ import static roadways.authoring.RoadMembers.strip;
 import static roadways.authoring.RoadMembers.type;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.LongStream;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.Rational;
@@ -69,6 +71,15 @@ class RoadWidthTest {
   }
 
   private static Element painted() {
+    return painted(
+        List.of(
+            stripe("through", "dash", new Rational(1, 2), 2L),
+            stripe("exit", "dot", new Rational(1, 2), 3L),
+            stripe("left", "side", 0L, 0L),
+            stripe("right", "side", 1L, 0L)));
+  }
+
+  private static Element painted(List<RecordValue> lines) {
     return type(
         Map.of(
             "strips",
@@ -79,11 +90,7 @@ class RoadWidthTest {
             "rank",
             2L,
             "lines",
-            List.of(
-                stripe("through", "dash", new Rational(1, 2), 2L),
-                stripe("exit", "dot", new Rational(1, 2), 3L),
-                stripe("left", "side", 0L, 0L),
-                stripe("right", "side", 1L, 0L))));
+            lines));
   }
 
   private static Map<Position, String> paint(Element members, Element type) {
@@ -98,6 +105,55 @@ class RoadWidthTest {
         assertEquals(
             lane.marking() == null ? lane.paint() : lane.marking(), result.get(at), at.toString()));
     return result;
+  }
+
+  @Test
+  void overlappingStripesKeepTheLastEquivalentPatternAndValidateHiddenRoles() {
+    var solid = stripe("exit", "side", new Rational(1, 2), 0L);
+    var dash = stripe("exit", "dash", new Rational(1, 2), 2L);
+    var other = stripe("exit", "dot", new Rational(2, 3), 3L);
+    var expected = painted(List.of(other, solid, dash));
+    var rows = new ArrayList<RecordValue>();
+    var hidden = stripe("exit", "missing", new Rational(1, 2), 0L);
+    for (int i = 0; i < 30_000; i++) {
+      rows.add(hidden);
+      rows.add(dash);
+    }
+    rows.add(other);
+    rows.add(solid);
+    rows.add(dash);
+    var members = roadWith(List.of(START, new Position(60, 65, 40)), stretch(1, 16, 64));
+    var withKit = RoadSurfaceTest.road(ROLES, members, Set.of());
+    var type = painted(rows);
+    var deck = RoadDeck.lay(withKit, type);
+    var failure =
+        assertThrows(RoadDeck.Refusal.class, () -> RoadSurface.paint(withKit, type, deck));
+    assertTrue(failure.getMessage().contains("lacks the role missing"));
+    rows.replaceAll(row -> row == hidden ? solid : row);
+    assertEquals(paint(members, expected), paint(members, painted(rows)));
+  }
+
+  @Test
+  void boundsDistinctOverlappingPatternsAtTheSameLimitForPaintAndChecking() {
+    var lines =
+        LongStream.rangeClosed(1, 410).mapToObj(gap -> stripe("through", "dash", 0L, gap)).toList();
+    var type = painted(lines);
+    // One unchanged through placement and one candidate column per station.
+    long last = WidenedMarks.LIMIT / lines.size() - 2;
+    assertEquals(WidenedMarks.LIMIT, (last + 2) * lines.size());
+    var atLimit = roadWith(List.of(START, new Position(last, 65, 0)), stretch(1, 16, 64));
+    assertEquals("dash", paint(atLimit, type).get(new Position(0, 0, -2)));
+    for (long z : List.of(0L, 500L)) {
+      var members = roadWith(List.of(START, new Position(last + 1, 65, z)), stretch(1, 16, 64));
+      var withKit = RoadSurfaceTest.road(ROLES, members, Set.of());
+      var deck = RoadDeck.lay(withKit, type);
+      var failure =
+          assertThrows(RoadDeck.Refusal.class, () -> RoadSurface.paint(withKit, type, deck));
+      var checked =
+          assertThrows(RoadDeck.Refusal.class, () -> new RoadBand(members, type).footprint());
+      assertTrue(failure.getMessage().contains("Reduce overlapping lines"));
+      assertEquals(failure.getMessage(), checked.getMessage());
+    }
   }
 
   @Test

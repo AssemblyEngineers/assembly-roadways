@@ -580,7 +580,7 @@ final class RoadBand {
       return slantedFootprint(slant);
     }
     if (widened != null) {
-      return strips.widened(widened);
+      return strips.widened(widened, type.name(), first.at());
     }
     return uniformFootprint();
   }
@@ -588,12 +588,13 @@ final class RoadBand {
   private Map<Position, RoadLanes.Strip> slantedFootprint(SlantedWidth extension) {
     var assigned = new LinkedHashMap<Position, RoadDeck.Strip>();
     var paint = new CheckedPaint(true);
+    var lines = strips.widenedMarks(type.name(), first.at());
     for (var cell : extension.cells()) {
       var section = Objects.requireNonNull(profile).section(through, cell.station());
       var strip = extension.strip(cell, section);
       assigned.put(cell.at(), strip);
       if (strips.hasMarkings()) {
-        paint.offerWidened(cell, strip, strips);
+        paint.offerWidened(cell, strip, lines);
       }
     }
     var kept = strips.widened(assigned);
