@@ -476,7 +476,8 @@ drive and both curbs. See the [river crossing](../tests/city/roads/river.ae). On
 bend, the walked outer edge can share a cell with the sidewalk. Even a separate
 edge can leave a single clear route around a bend. Check the solve report for
 the limiting place. For two clear rows, keep the bridge on a straight stretch
-like the river crossing and check the approaches separately.
+like the river crossing and check the approaches separately. For a guarded turn,
+try the [wider bend example](#room-for-two-walkers-on-a-bend).
 
 Only the winning road supplies a span at a shared column. The railing goes one
 block above the highest layer of each outer offset, including a raised strip or
@@ -869,6 +870,7 @@ types into an assembly that already has the library.
 | `towpath` | 5 | 0 | 1/6 |
 | `parade` | 15 | 6 | 1/8 |
 | `skywalk` | 5 | 0 | 1/6 |
+| `broad_bend` | 19 | 6 | 1/8 |
 
 ```ae
 road_type std_path {
@@ -1024,12 +1026,54 @@ road_type skywalk {
     { name = right use = edge width = 1 paint = edge }
   ]
 }
+
+road_type broad_bend {
+  rank = 2
+  min_radius = 6
+  max_grade = 1/8
+  strips = [
+    { name = edge_left use = edge width = 2 up = 1 paint = edge },
+    { name = walk_left use = walk width = 3 up = 1/2 paint = sidewalk },
+    { name = curb_left use = edge width = 1 paint = curb },
+    { name = lanes use = drive paint = asphalt },
+    { name = curb_right use = edge width = 1 paint = curb },
+    { name = walk_right use = walk width = 3 up = 1/2 paint = sidewalk },
+    { name = edge_right use = edge width = 2 up = 1 paint = edge }
+  ]
+  lines = [
+    { on_strip = lanes at = 1/2 paint = line on = 3 off = 3 }
+  ]
+}
 ```
 
 Run the towpath with the canal on its left. The parade leaves 6 blocks on each side
 of its planted middle. The skywalk has a 3-block walk between its edges. Give its
 road a kit with `glass_floor`, `glass_rail`, `edge` and `step`, and a carrier for
 the hanging stretch between buildings.
+
+### Room for two walkers on a bend
+
+Copy `broad_bend` into your assembly and set the road width to 19. From either
+outside edge toward the center, allow two edge blocks, three sidewalk blocks
+and one curb block. The seven blocks left in the middle carry the same drive
+and center line as `std_bridge_street`. Make room for the extra two blocks on
+each side along the entire road and check the carrier and ground under them.
+
+```ae
+road lane {
+  type = broad_bend
+  width = 19
+  line = [[12, 75, 24], [56, 75, 24], [56, 75, 76]]
+  radius = [16]
+}
+```
+
+On this guarded corner the 15-block street has just one clear route on each
+side. The wider design leaves two routes on each side that share no blocks.
+Each step crosses a shared face and changes height by at most half a block.
+The wider design still warns on both walks because it requests three clear
+blocks and the bend narrows to two. Check the report for your own line and
+grade, especially near other roads or openings in the railings.
 
 ## Junction
 

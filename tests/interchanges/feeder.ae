@@ -1,0 +1,38 @@
+road_type feeder_link {
+  rank = 2
+  min_radius = 16
+  max_grade = 2/25
+  strips = [
+    { name = left use = edge width = 1 paint = edge },
+    { name = lanes use = drive paint = asphalt },
+    { name = right use = edge width = 1 paint = edge }
+  ]
+}
+
+road freeway {
+  line = [[16, 65, 32], [304, 65, 32]]
+  width = 13
+  type = std_freeway
+}
+
+road feeder {
+  line = [[32, 65, 37], [56, 65, 37], [80, 65, 60],
+          [240, 65, 60], [264, 65, 37], [288, 65, 37]]
+  radius = [16, 16, 16, 16]
+  width = 9
+  type = std_ramp
+}
+
+road exit_ramp {
+  line = [[96, 65, 63], [120, 65, 63], [148, 65, 96]]
+  radius = [16]
+  width = 7
+  type = feeder_link
+}
+
+road entry_ramp {
+  line = [[172, 65, 96], [200, 65, 63], [224, 65, 63]]
+  radius = [16]
+  width = 7
+  type = feeder_link
+}

@@ -11,6 +11,20 @@ crosswalks, stop lines and roadside parts. The interchange solver fits turns to 
 main roads and proposes one following ramp per turn. For a ramp over low ground, set
 its `bridge_type` before solving the roads so the ramp can propose a bridge.
 
+## What fits
+
+Give a road one odd width for its whole length. To change grade along a straight
+stretch, add a corner at the change. A road cannot pass over itself. Use separate
+roads for the two levels of an overpass.
+
+Keep junctions on standing ground. Put the crossing outside the bridge span and
+allow room for the whole junction, including the walks and markings. A bridge
+can carry a road up to 33 blocks wide, counting the edges that carry the rails.
+Roadside signs use kit parts. They have no text.
+
+For a first build, follow [the street walkthrough](first-street.md). It includes
+the bridge, crossing, lamps and the steps for taking them out again.
+
 ## Roads and road types
 
 Write the corners of a road in order, with the height of the deck at each one. Give
@@ -652,8 +666,10 @@ up to that many standing stations between railed runs.
 The default is zero. The standard ramp allows 14 stations.
 
 A slanted road can meet rock at the edge of a cliff while its center is still
-over the gap. If the road stops at `clear_over_road` there, cross the cliff on
-a straight section along x or z.
+over the gap. The center determines the support for the whole station. A tunnel
+can leave stone above a column assigned to the bridge, even when both structures
+cover their stations. If the road stops at `clear_over_road` there, cross the
+cliff on a straight section along x or z.
 
 A straight road can also meet a bank at the edge of a lane. When the center
 hangs over low ground, the entire station has no pins for a fitted earthwork.

@@ -4441,6 +4441,81 @@ section deck_5 {
         self.assertIn("type = std_bored", path.read_text().split("tunnel lane_tunnel_0")[1])
         self.stale([])
 
+    def cliff(self, wet):
+        def surface(x, z):
+            if 24 <= z < 66:
+                return 39, 44 if wet else None
+            return 64, None
+
+        capture = self.capture()
+        capture["chunks"] = [terrain.chunk(*chunk["chunk"], surface) for chunk in capture["chunks"]]
+        self.save(capture)
+
+    def test_slanted_cliff_stops_at_the_same_rock_in_both_directions(self):
+        line = [[26, 52, 18], [42, 52, 90]]
+        for wet in (False, True):
+            self.cliff(wet)
+            for direction in (line, line[::-1]):
+                with self.subTest(wet=wet, direction=direction):
+                    self.road(direction)
+                    result = run(self.ae, self.site, "solve", "lane", "--component", "roadways",
+                                 "--solver", "road", *self.inputs, expect=1)[-1]["result"]
+                    self.assertEqual(result["outcome"], "stopped")
+                    self.assertIsNone(result["edit"])
+                    self.assertFalse(result["files"])
+                    self.assertEqual(result["report"]["stops"], [{
+                        "box": {"min": [35, 53, 66], "max": [35, 53, 66]},
+                        "subject": {"element": "roads.lane", "member": "type"},
+                        "reason": "minecraft:stone blocks the lane within clear_over_road. "
+                                  "The slanted road meets high ground at the edge of the bridge. "
+                                  "Cross the cliff on a straight section along x or z."}])
+
+    def test_slanted_cliff_keeps_a_stone_post_at_the_opening(self):
+        self.cliff(False)
+        capture = self.capture()
+        for x in (44, 56, 68, 80):
+            put(capture, (x, 53, 66), "air")
+        self.save(capture)
+        self.add_posts(z=66, height=52, block="minecraft:stone")
+        original = self.capture()
+        self.road([[35, 52, 18], [51, 52, 90]])
+        reason = self.solve(stop=True)
+        self.assertIn("posts blocks the lane at (44, 53, 66)", reason)
+        self.assertNotIn("cliff", reason)
+        self.assertEqual(self.capture(), original)
+        self.assertEqual(read(self.capture(), (44, 53, 66))["block"], "minecraft:stone")
+
+    def test_square_cliff_clears_with_two_tunnels_and_a_bridge(self):
+        self.cliff(False)
+        original = self.capture()
+        line = [[34, 52, 18], [34, 52, 90]]
+        self.road(line)
+        self.trench_bridge("from = 6 to = 47")
+        self.bore_kit()
+        for name, start, end in (("north", 0, 5), ("south", 48, 72)):
+            (self.site / "roads" / (name + ".ae")).write_text(
+                f'tunnel {name} {{ carries = lane from = {start} to = {end} kit = "kits/bore.aekit" }}\n')
+        names = ["lane", "north", "south", "span"]
+        self.stale(names)
+        self.build(self.plan())
+        capture = self.capture()
+        for z in (23, 66):
+            for x in range(31, 38):
+                for y in range(53, 57):
+                    self.assertEqual(read(capture, (x, y, z))["block"], "minecraft:air", (x, y, z))
+        self.stale(names)
+        self.settled(names)
+
+        self.road(line, extra="remove = yes")
+        for name in names[1:]:
+            design = self.site / "roads" / (name + ".ae")
+            design.write_text(design.read_text().replace("}", "remove = yes }"))
+        self.stale(names)
+        self.build(self.plan())
+        self.stale(names)
+        self.settled(names)
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
     def dry_trench(self, floor=40):
         capture = terrain.capture("level")
         for index, chunk in enumerate(capture["chunks"]):
@@ -5536,6 +5611,127 @@ section deck_5 {
         self.assertTrue({(x, 74, 46) for x in range(12, 24)} <= rails)
         self.assertTrue({(x, 74, 46) for x in range(60, 75)} <= rails)
         self.assertNotIn((35, 74, 46), rails)
+
+    def bend_type(self):
+        """Install the published example in this site's local designs."""
+        page = (ROOT / "docs/types.md").read_text()
+        start = page.index("road_type broad_bend {")
+        (self.site / "roads/broad.ae").write_text(page[start:page.index("\n}", start) + 2] + "\n")
+
+    def bend_reachable(self, heights, starts, blocked=None):
+        """Walk across shared faces only, measuring the finished height in half blocks."""
+        reached = starts - {blocked}
+        pending = list(reached)
+        while pending:
+            x, z = pending.pop()
+            for at in ((x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)):
+                if at in heights and at != blocked and at not in reached:
+                    if abs(heights[at] - heights[x, z]) <= 1:
+                        reached.add(at)
+                        pending.append(at)
+        return reached
+
+    def bend_walks(self, band, cells, rails, width):
+        """A pair of disjoint paths exists exactly when no one cell can cut all paths."""
+        walks = {}
+        for (x, z), (_, y, use, _) in band.items():
+            if use != 2 or (x, z) in rails:
+                continue
+            state = cells[x, y + 1, z][2]
+            self.assertIn(state, (SIDEWALK, ("minecraft:smooth_stone", {})))
+            walks[x, z] = 2 * y + (3 if state == SIDEWALK else 4)
+
+        cuts = []
+        for side in (-1, 1):
+            starts = {(x, z) for x, z in walks if x == 12 and side * (z - 24) > 0}
+            ends = {(x, z) for x, z in walks if z == 76 and side * (56 - x) > 0}
+            self.assertEqual((len(starts), len(ends)), (width, width))
+            path = self.bend_reachable(walks, starts)
+            self.assertTrue(ends <= path)
+            cuts.append(sum(self.bend_reachable(walks, starts, at).isdisjoint(ends) for at in path))
+            for at in path:
+                del walks[at]
+        self.assertFalse(walks)
+        return cuts
+
+    def guarded_bend(self, line, wide):
+        """Check the saved deck and the carrier plan, then build and confirm the repeat."""
+        kind, width = ("broad_bend", 19) if wide else ("std_bridge_street", 15)
+        if wide:
+            self.bend_type()
+        self.road(line, width, kind, radius=[16])
+        city = ROOT / "tests/city/roads"
+        shutil.copy(city / "bridges.ae", self.site / "roads")
+        kits = self.site / "roads/data/kits"
+        kits.mkdir(parents=True, exist_ok=True)
+        shutil.copy(city / "data/kits/bents.aekit", kits)
+        (self.site / "roads/arch.ae").write_text(
+            'bridge arch { carries = lane type = lined_bents kit = "kits/bents.aekit" }\n')
+        names = ["lane", "arch"]
+        summary = self.stale(names)["lane"]
+        requested, clear = (3, "2 blocks") if wide else (2, "1 block")
+        for side in ("walk_left", "walk_right"):
+            self.assertIn(f"requests {requested} blocks on walk strip {side}. "
+                          f"The railing leaves {clear} clear.", summary)
+        detail = self.payloads("lane")[0]
+        band = dict(columns(detail))
+        cells, _ = handover(detail)
+        rails = {(x, z): y for x, y, z in self.rails_on(["lane"])}
+        self.assertEqual(len(rails), 194)
+        self.assertEqual(sum(band[at][2] == 2 for at in rails), 0 if wide else 15)
+        self.assertEqual(self.bend_walks(band, cells, rails, requested), [0, 0] if wide else [29, 15])
+        self.assertEqual(len(band), 1722 if wide else 1359)
+        for (x, z) in band:
+            if x == 12 or z == 76 or (x, z) in rails:
+                continue
+            for at in ((x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1)):
+                self.assertIn(at, band)
+        reached = set()
+        for side in (-1, 1):
+            start = (12, 24 + side * (width // 2))
+            end = (56 - side * (width // 2), 76)
+            rim = self.bend_reachable(rails, {start})
+            self.assertIn(end, rim)
+            self.assertTrue(reached.isdisjoint(rim))
+            reached.update(rim)
+        self.assertEqual(reached, rails.keys())
+        plan = self.plan()
+        supports = {tuple(c["at"]) for c in planned_cells(plan)
+                    if local(c["owner"]["element"]) == "arch" and c["kind"] == "write"}
+        self.assertLessEqual({(x, y - 1, z) for (x, z), (_, y, _, _) in band.items()}, supports)
+        self.build(plan)
+        self.stale(names)
+        self.settled(names)
+        core = {(x, z) for (x, z), (_, y, use, _) in band.items()
+                if use == 0 or cells[x, y, z][2][0] == "minecraft:polished_andesite"}
+        return band.keys(), {at: value[2] for at, value in cells.items() if (at[0], at[2]) in core}
+
+    def test_guarded_bend_room(self):
+        line = [[12, 75, 24], [56, 75, 24], [56, 75, 76]]
+        narrow, core = self.guarded_bend(line, False)
+        self.setUp()
+        wide, wider_core = self.guarded_bend(line, True)
+        self.assertLess(narrow, wide)
+        self.assertEqual(core, wider_core)
+
+    def test_guarded_bend_climb(self):
+        self.guarded_bend([[12, 75, 24], [56, 78, 24], [56, 81, 76]], True)
+
+    def test_guarded_bend_reverse(self):
+        self.guarded_bend([[56, 81, 76], [56, 78, 24], [12, 75, 24]], True)
+
+    def test_guarded_bend_ground(self):
+        before = self.capture()
+        self.bend_type()
+        self.road([[12, 64, 24], [56, 64, 24], [56, 64, 76]], 19, "broad_bend", radius=[16])
+        for remove in (False, True):
+            if remove:
+                self.road([], 19, "broad_bend", extra="remove = yes")
+            self.stale(["lane"])
+            self.build(self.plan())
+            self.stale(["lane"])
+            self.settled(["lane"])
+        self.assertEqual(self.capture()["chunks"], before["chunks"])
 
     def test_hanging_bend_has_two_continuous_rims(self):
         line = [[12, 72, 24], [52, 72, 24], [52, 72, 64]]

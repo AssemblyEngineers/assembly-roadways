@@ -15,8 +15,10 @@ its width and its type, and it lays the lanes, curbs and crossings. It is an ext
 Roadways is not released yet. You can read along here, or build it from source.
 
 With Assembly Engine 0.6.0, put your road designs in the world's assembly folder.
-The [installation instructions](docs/reference.md#install-in-a-world) show how to create
-a world and add the components.
+The [first street walkthrough](docs/first-street.md) takes you from the downloads
+to a street with a bridge and a crossing in a sandbox. The
+[installation instructions](docs/reference.md#install-in-a-world) cover the world
+and its components.
 
 [Website](https://assemblyengine.org) ·
 [Reference](docs/reference.md) ·

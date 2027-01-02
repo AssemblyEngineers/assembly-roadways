@@ -205,6 +205,58 @@ accepts the guarded solves and replays the plan. It checks the receipt,
 the ownership index, the bridge lining, the railings, the edges and the drive
 columns, then confirms that a repeat plan has no writes or clears.
 
+## Write a feeder by hand
+
+A feeder is a road that runs beside a through road and collects ramps. In
+[the flat example](../tests/interchanges/feeder.ae), eastbound traffic can
+leave the freeway for the feeder, take the exit ramp or continue along the
+feeder and rejoin the freeway. Traffic from the entry ramp joins the feeder
+before reaching the freeway. The two outer ramp ends are open for further
+connections. The lines describe the layout in travel order.
+
+Start with the continuing road. Use a lower rank for each road ending on it
+and keep that road no wider than the continuing road. Give both roads one
+level edge strip of width one on each side of the drive. For each merge,
+place the ending center inside the continuing deck at the same height. Run
+it parallel to the continuing line before bending away. Leave enough
+straight, shared length for the shoulder to taper into the continuing rim.
+Check the [merge rules](types.md) when changing a width, offset or type.
+
+In this layout the 13-wide freeway runs along z 32 at y 65. The 9-wide
+feeder uses `std_ramp` and meets the freeway at x 32 and x 288, both at
+z 37. Its center is five blocks from the freeway center, so the two
+drives overlap while the feeder's outside shoulder projects three blocks
+past the freeway rim. The first corner is 24 blocks from each mouth.
+Two radius-16 bends at each end take the feeder out to z 60 and back.
+Rounding leaves about 17.6 straight blocks at each mouth before the
+line is laid on the grid.
+
+Leave room for both ramp mouths on the straight middle stretch. The
+7-wide ramps use the example's rank-2 `feeder_link` type below the
+rank-3 feeder and rank-4 freeway. Their centers meet the feeder at
+z 63, three blocks from its center. The exit starts at x 96 and the
+entry ends at x 224. Here too the written corner is 24 blocks from
+the mouth. Rounding leaves about 16.6 straight blocks before grid
+rounding. Both lengths give the default eight-block taper room. If
+you increase the radius or shorten a lead, check the remaining straight
+length. Write the lead first on
+the exit ramp and last on the entry ramp.
+
+Use these four ordinary roads together in one design. Check the finished
+drive at each mouth, including both ends of the feeder, and follow the
+feeder all the way between them. For an interchange that would use the
+feeder as one of its two roads, check that its turns fit the straight
+stretch and leave room for both freeway merges. This example tests only
+the hand-written ramps.
+
+From the repository root, run `./gradlew --max-workers=4 fixtureSite` and
+`python3 -B tests/interchanges/feeder.py "$AE_RUNTIME" build/fixture`.
+The check builds on a private 320 by 128 flat site with ground at y 64.
+It walks each drive separately by face steps, checks shared drive cells
+at all four mouths, and verifies paving, four clear blocks above the
+drive and open shoulders with no walls. It checks the receipt and
+ownership index and confirms that the repeat plan has no writes or clears.
+
 ## Reproduce the drawings
 
 Run `./gradlew --max-workers=4 :authoring:test --tests '*InterchangeGeometryTest'`
