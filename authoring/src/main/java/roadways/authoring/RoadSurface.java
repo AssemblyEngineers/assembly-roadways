@@ -79,15 +79,7 @@ public final class RoadSurface {
   public static List<Cell> paint(Element road, Element type, RoadDeck deck) {
     var surface = new RoadSurface(road, deck, deck.corners().getFirst());
     surface.resolve(type);
-    if (deck.widened() && !surface.marks.isEmpty()) {
-      surface.widening =
-          new WidenedMarks<>(
-              type.name(),
-              surface.start,
-              surface.marks,
-              mark -> new WidenedMarks.Pattern(mark.at(), mark.on(), mark.off()),
-              Mark::offset);
-    }
+    surface.widening = widenedMarks(type, deck, surface.marks);
     return surface.cells();
   }
 
@@ -150,7 +142,27 @@ public final class RoadSurface {
 
   /// A peer's marking geometry can be checked without reading its kit or any other file.
   static void validateMarks(Element type, RoadDeck deck) {
-    readMarks(type, deck);
+    widenedMarks(type, deck, readMarks(type, deck));
+  }
+
+  /// Check every column before a peer can vote. Painting reuses this index after resolving all
+  /// written roles, including those hidden by a later line.
+  private static @Nullable WidenedMarks<Mark> widenedMarks(
+      Element type, RoadDeck deck, Map<Name, List<Mark>> marks) {
+    if (!deck.widened() || marks.isEmpty()) {
+      return null;
+    }
+    var lines =
+        new WidenedMarks<>(
+            type.name(),
+            deck.corners().getFirst(),
+            marks,
+            mark -> new WidenedMarks.Pattern(mark.at(), mark.on(), mark.off()),
+            Mark::offset);
+    for (var column : deck.columns()) {
+      lines.offer(column.strip(), column.offset());
+    }
+    return lines;
   }
 
   private static Map<Name, List<Mark>> readMarks(Element type, RoadDeck deck) {
@@ -269,19 +281,12 @@ public final class RoadSurface {
     return deck.tapered() || deck.slantedWidth();
   }
 
-  /// Charge the entire deck before gathering samples or suppressing paint at a crossing. A cardinal
-  /// widening uses the station directly and needs no offset walks.
+  /// Collect the offsets to walk before suppressing paint at a crossing.
   private Set<Long> markedOffsets() {
     var offsets = new LinkedHashSet<Long>();
     var seen = new LinkedHashSet<Strip>();
     for (Column column : deck.columns()) {
       Strip strip = column.strip();
-      if (widening != null) {
-        widening.offer(strip, column.offset());
-        if (!deck.slantedWidth()) {
-          continue;
-        }
-      }
       if (movingOffsets() && marks.containsKey(strip.name())) {
         tapered.put(plan(column), column);
       }
@@ -293,7 +298,8 @@ public final class RoadSurface {
   }
 
   private Map<Position, RoadPaint.Sample> samples() {
-    if (marks.isEmpty()) {
+    // A cardinal widening uses the station directly and needs no offset walks.
+    if (marks.isEmpty() || deck.widened() && !deck.slantedWidth()) {
       return Map.of();
     }
     var offsets = markedOffsets();

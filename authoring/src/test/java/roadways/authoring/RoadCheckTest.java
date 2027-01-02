@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.LongStream;
 import org.assemblyengine.authoring.api.Builder;
 import org.assemblyengine.authoring.api.Lowered;
 import org.assemblyengine.authoring.api.LoweredCell;
@@ -4292,6 +4293,62 @@ class RoadCheckTest {
       parts.put(
           cell,
           Character.toLowerCase(symbol) == 'd' ? PAVING : part(SpatialClass.SURFACE, "c", WALL));
+    }
+  }
+
+  @Test
+  void anOverBudgetWidenedPeerCannotWinOrSuppressACrossing() {
+    bounds = new Box(BOUNDS.min(), new Position(31, 319, 5000));
+    var lines =
+        LongStream.rangeClosed(1, 410)
+            .mapToObj(gap -> peerMark("lane", new Rational(0, 1), 1, gap))
+            .toList();
+    var auxiliary =
+        RoadMembers.strip(
+            Map.of(
+                "name",
+                new Name("exit"),
+                "use",
+                0,
+                "paint",
+                new Name("exit_paint"),
+                "auxiliary",
+                1));
+    var wider =
+        RoadMembers.element(
+            "wide_type",
+            Map.of("strips", List.of(strip("lane", 0, 0), auxiliary), "rank", 2L, "lines", lines));
+    var stretch = RoadMembers.strip(Map.of("from", 16L, "to", 64L, "side", 1));
+    var target = road();
+    var type = type();
+    var bare = RoadDeck.lay(target, type);
+    peerTypes.addAll(List.of(type, wider));
+    var site = problem(List.of(), target, type);
+    long last = WidenedMarks.LIMIT / lines.size() - 2;
+    for (long end : List.of(last, last + 1)) {
+      var peer =
+          RoadMembers.element(
+              "crossing",
+              Map.of(
+                  "type",
+                  wider.name(),
+                  "width",
+                  3L,
+                  "line",
+                  List.of(new Position(2, 64, 0), new Position(2, 64, end)),
+                  "widen_by",
+                  1L,
+                  "widen",
+                  List.of(stretch)));
+      peerRoads.clear();
+      peerRoads.add(peer);
+      var joined = RoadMeetings.read(site, bare, peerTypes, 4);
+      var checked = RoadBand.read(site);
+      boolean admitted = end == last;
+      assertEquals(admitted, checked.containsKey(peer.name()));
+      assertEquals(admitted, !joined.others().isEmpty());
+      assertEquals(admitted, joined.deck().columns().stream().anyMatch(joined.deck()::crossed));
+      assertEquals(admitted, joined.deck().ownedColumns().isEmpty());
     }
   }
 

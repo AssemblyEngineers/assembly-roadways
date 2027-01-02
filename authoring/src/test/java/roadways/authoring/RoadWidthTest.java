@@ -143,6 +143,10 @@ class RoadWidthTest {
     assertEquals(WidenedMarks.LIMIT, (last + 2) * lines.size());
     var atLimit = roadWith(List.of(START, new Position(last, 65, 0)), stretch(1, 16, 64));
     assertEquals("dash", paint(atLimit, type).get(new Position(0, 0, -2)));
+    var slanted = roadWith(List.of(START, new Position(last, 65, 1)), stretch(1, 16, 64));
+    var deckAtLimit = RoadDeck.lay(slanted, type);
+    assertEquals(last + 1, deckAtLimit.columns().stream().filter(c -> c.offset() == -2).count());
+    paint(slanted, type);
     for (long z : List.of(0L, 500L)) {
       var members = roadWith(List.of(START, new Position(last + 1, 65, z)), stretch(1, 16, 64));
       var withKit = RoadSurfaceTest.road(ROLES, members, Set.of());
