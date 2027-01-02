@@ -151,21 +151,19 @@ final class RoadBand {
       ends.computeIfAbsent(road.first.at(), _ -> new ArrayList<>()).add(road.first);
       ends.computeIfAbsent(road.last.at(), _ -> new ArrayList<>()).add(road.last);
     }
+    var leads = roads.values().stream().map(RoadBand::mergeShape).toList();
     for (var road : roads.values()) {
+      var shape = road.mergeShape();
+      var conflict = MergeLead.wideningConflict(shape, leads);
+      if (conflict != null) {
+        road.invalid = conflict;
+        continue;
+      }
       road.resolve(
           road.first.narrower(Objects.requireNonNull(ends.get(road.first.at()))),
           road.last.narrower(Objects.requireNonNull(ends.get(road.last.at()))));
-    }
-    var leads = roads.values().stream().map(RoadBand::mergeShape).toList();
-    for (var road : roads.values()) {
       if (!road.tapered()) {
-        var shape = road.mergeShape();
-        var conflict = MergeLead.wideningConflict(shape, leads);
-        if (conflict != null) {
-          road.invalid = conflict;
-        } else {
-          road.merges = MergeLead.find(shape, leads);
-        }
+        road.merges = MergeLead.find(shape, leads);
       }
     }
     for (var road : roads.values()) {

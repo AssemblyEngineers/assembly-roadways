@@ -392,9 +392,9 @@ road_type wider {
                         self.assertIn("needs a matching width", self.solve(name, stop=True))
 
     def test_wider_lane_rejects_parallel_merges_in_either_order(self):
-        for continuing in (False, True):
+        for continuing, taper in ((False, False), (False, True), (True, False)):
             for first in ("lane", "peer"):
-                with self.subTest(continuing=continuing, first=first):
+                with self.subTest(continuing=continuing, taper=taper, first=first):
                     self.setUp()
                     if continuing:
                         self.wider_lane([[8, 65, 40], [88, 65, 40]], "{ side = right from = 16 to = 64 }")
@@ -404,6 +404,8 @@ road_type wider {
                     else:
                         self.wider_lane([[24, 65, 45], [72, 65, 45]], "{ side = right from = 0 to = 48 }")
                         self.road([[8, 65, 40], [88, 65, 40]], 13, "std_freeway", name="peer")
+                        if taper:
+                            self.road([[88, 65, 40], [95, 65, 40]], 11, "std_freeway", name="end")
                     for name in (first, "peer" if first == "lane" else "lane"):
                         self.assertIn("parallel merge", self.solve(name, stop=True))
 

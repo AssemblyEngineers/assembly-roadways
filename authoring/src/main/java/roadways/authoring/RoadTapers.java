@@ -148,21 +148,22 @@ final class RoadTapers {
   }
 
   RoadDeck apply(RoadDeck deck) {
+    var shape = deck.mergeShape();
+    var conflict = MergeLead.wideningConflict(shape, leads);
+    if (conflict != null) {
+      throw new Refusal(
+          new StopSubject(deck.name(), deck.widened() ? new Name("widen") : LINE),
+          conflict,
+          "Road "
+              + deck.name().text()
+              + " meets a parallel merge involving a wider stretch. "
+              + "Use constant widths at the merge.");
+    }
+
     var band = Band.of(deck);
     End start = continuation(new End(band, true));
     End finish = continuation(new End(band, false));
     if (start == null && finish == null) {
-      var shape = deck.mergeShape();
-      var conflict = MergeLead.wideningConflict(shape, leads);
-      if (conflict != null) {
-        throw new Refusal(
-            new StopSubject(deck.name(), deck.widened() ? new Name("widen") : LINE),
-            conflict,
-            "Road "
-                + deck.name().text()
-                + " meets a parallel merge involving a wider stretch. "
-                + "Use constant widths at the merge.");
-      }
       return deck.merging(MergeLead.find(shape, leads));
     }
 
