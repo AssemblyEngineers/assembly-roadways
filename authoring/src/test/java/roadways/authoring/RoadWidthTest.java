@@ -9,8 +9,11 @@ import static roadways.authoring.RoadMembers.road;
 import static roadways.authoring.RoadMembers.strip;
 import static roadways.authoring.RoadMembers.type;
 
+import java.util.ArrayDeque;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.RecordValue;
@@ -153,10 +156,6 @@ class RoadWidthTest {
         () ->
             RoadDeck.lay(
                 roadWith(List.of(START, END, new Position(100, 65, 20)), stretch), section()));
-    assertThrows(
-        RoadDeck.Refusal.class,
-        () ->
-            RoadDeck.lay(roadWith(List.of(START, new Position(100, 65, 10)), stretch), section()));
   }
 
   @Test
@@ -239,6 +238,122 @@ class RoadWidthTest {
     assertEquals(3, profile.at(10));
     var longer = roadWith(longLine, stretch(1, 0, 100));
     assertThrows(RoadDeck.Refusal.class, () -> RoadWidth.read(longer, type, walk, 6, strips, null));
+  }
+
+  @Test
+  void keepsTheOrdinaryBandAndUsesOnlyTheRequestedSideOnSlants() {
+    for (long z : List.of(60L, 40L)) {
+      for (int side : List.of(0, 1)) {
+        var line = List.of(START, new Position(60, 68, z));
+        int last = 60 + (int) z;
+        checkSlant(line, side, 16, 64);
+        checkSlant(line.reversed(), 1 - side, last - 64, last - 16);
+      }
+    }
+  }
+
+  private static void checkSlant(List<Position> line, int side, int from, int to) {
+    var road = roadWith(line, stretch(side, from, to));
+    var deck = RoadDeck.lay(road, section());
+    var ordinary = RoadDeck.lay(road(7, line), section());
+    assertEquals(ordinary.stations(), deck.stations());
+    var actual =
+        deck.columns().stream().collect(Collectors.toMap(c -> GroundWire.column(c.at()), c -> c));
+    var band = new RoadBand(road, section());
+    var footprint = band.footprint();
+    assertEquals(actual.keySet(), footprint.keySet());
+    for (var c : ordinary.columns()) {
+      var retained = actual.get(GroundWire.column(c.at()));
+      assertEquals(c.at(), retained.at());
+      assertEquals(c.station(), retained.station());
+      assertEquals(c.offset(), retained.offset());
+      if (c.strip().use() == RoadDeck.Use.DRIVE) {
+        assertEquals(c.strip(), retained.strip());
+      }
+    }
+
+    var rim = new HashSet<>(deck.rim(side == 0 ? -3 : 3));
+    int sign = side == 0 ? -1 : 1;
+    var expanded =
+        deck.path().band(side == 0 ? -6 : -3, side == 0 ? 3 : 6).stream()
+            .collect(Collectors.toMap(c -> c.at(), c -> c.across()));
+    var offsets = new HashSet<Long>();
+    for (var c : deck.columns()) {
+      var at = GroundWire.column(c.at());
+      assertEquals(c.strip().name().text(), footprint.get(at).name());
+      assertEquals(c.at().y(), deck.stations().get(c.station()).y());
+      if (Math.abs(c.offset()) > 3) {
+        assertEquals(c.offset(), expanded.get(at));
+        assertTrue(sign * c.offset() > 3);
+        assertTrue(c.station() > from && c.station() < to);
+        assertTrue(sign * c.offset() <= sign * deck.outside(c.station(), sign));
+        if (c.station() >= from + 6 && c.station() <= to - 6) {
+          offsets.add(c.offset() * sign);
+        }
+      }
+      if (rim.contains(at)) {
+        assertTrue(band.rim(at));
+        assertTrue(band.outside(at).stream().noneMatch(actual::containsKey));
+      }
+    }
+    assertEquals(java.util.Set.of(4L, 5L, 6L), offsets);
+    assertConnected(actual.keySet(), line.getFirst());
+  }
+
+  private static void assertConnected(java.util.Set<Position> plan, Position start) {
+    var pending = new ArrayDeque<Position>();
+    var unseen = new HashSet<>(plan);
+    pending.add(GroundWire.column(start));
+    while (!pending.isEmpty()) {
+      for (var next : RoadLanes.neighbors(pending.remove())) {
+        if (unseen.remove(next)) {
+          pending.add(next);
+        }
+      }
+    }
+    assertTrue(unseen.isEmpty());
+  }
+
+  @Test
+  void refusesAnIntervalWhosePeakCannotFitOnTheWalkedSlant() {
+    var line = List.of(START, new Position(4, 65, 2));
+    var road = roadWith(line, stretch(1, 0, 6));
+    var refusal = assertThrows(RoadDeck.Refusal.class, () -> RoadDeck.lay(road, section()));
+    assertTrue(refusal.getMessage().contains("cannot reach its full width"));
+  }
+
+  @Test
+  void clipsBothSidesIndependentlyAndLeavesTheInterveningSlantUntouched() {
+    var line = List.of(START, new Position(60, 65, 40));
+    var road = roadWith(line, stretch(0, 8, 38), stretch(1, 50, 80));
+    var deck = RoadDeck.lay(road, section());
+    var ordinary = RoadDeck.lay(road(7, line), section());
+    var gap =
+        ordinary.columns().stream().filter(c -> c.station() >= 38 && c.station() <= 50).toList();
+    assertEquals(
+        gap, deck.columns().stream().filter(c -> c.station() >= 38 && c.station() <= 50).toList());
+    assertTrue(deck.columns().stream().anyMatch(c -> c.offset() == -6 && c.station() < 38));
+    assertTrue(deck.columns().stream().anyMatch(c -> c.offset() == 6 && c.station() > 50));
+    var footprint =
+        deck.columns().stream().map(c -> GroundWire.column(c.at())).collect(Collectors.toSet());
+    var band = new RoadBand(road, section());
+    assertEquals(footprint, band.footprint().keySet());
+    for (var at : footprint) {
+      for (var gapCell : RoadLanes.neighbors(at)) {
+        if (!footprint.contains(gapCell)) {
+          assertTrue(RoadLanes.neighbors(gapCell).stream().filter(footprint::contains).count() < 3);
+        }
+      }
+    }
+  }
+
+  @Test
+  void boundsTheFullSlantedBandBeforeWalkingItsOffsets() {
+    var road = roadWith(List.of(START, new Position(60000, 65, 40000)), stretch(1, 0, 12));
+    var type = section();
+    var line = RoadLine.read(road, type);
+    var strips = RoadStrips.read(road.name(), 7, type, START);
+    assertThrows(RoadDeck.Refusal.class, () -> RoadWidth.read(road, type, line, 6, strips, null));
   }
 
   @Test

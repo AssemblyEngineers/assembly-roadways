@@ -182,14 +182,22 @@ final class CheckedStrips {
   /// A widened row has the same drive group as its neighboring through strip. Keep the
   /// independently resolved paint and use of each original strip, including the moved edges.
   Map<Position, RoadLanes.Strip> widened(RoadDeck deck) {
+    var assigned = new LinkedHashMap<Position, RoadDeck.Strip>();
+    for (var column : deck.columns()) {
+      assigned.put(GroundWire.column(column.at()), column.strip());
+    }
+    return widened(assigned);
+  }
+
+  Map<Position, RoadLanes.Strip> widened(Map<Position, RoadDeck.Strip> assigned) {
     var byName = new LinkedHashMap<Name, RoadLanes.Strip>();
     for (var span : spans) {
       byName.put(span.name(), span.strip());
     }
     var through = spans.stream().filter(s -> s.strip().drive()).findFirst().orElseThrow().strip();
     var result = new LinkedHashMap<Position, RoadLanes.Strip>();
-    for (var column : deck.columns()) {
-      var strip = column.strip();
+    for (var entry : assigned.entrySet()) {
+      var strip = entry.getValue();
       var lane =
           byName.computeIfAbsent(
               strip.name(),
@@ -205,7 +213,7 @@ final class CheckedStrips {
                       false,
                       name.text(),
                       false));
-      result.put(GroundWire.column(column.at()), lane);
+      result.put(entry.getKey(), lane);
     }
     return result;
   }

@@ -153,6 +153,7 @@ public final class RoadDeck implements RoadMeetings.Surface {
   private final Name typeName;
   private final long width;
   private final @Nullable RoadWidth widening;
+  private final @Nullable SlantedWidth slant;
   private final long rank;
   private final boolean mergeOnly;
   private final long taper;
@@ -234,6 +235,10 @@ public final class RoadDeck implements RoadMeetings.Surface {
     int[] nearest = SteppedHeights.stationsOf(line.walk(), plan);
     var deck = new SteppedHeights.Deck(plan, nearest, width);
     stations = line.place(deck, width);
+    slant =
+        widening != null && RoadWidth.slanted(line)
+            ? new SlantedWidth(line, widening, width, band, nearest)
+            : null;
     columns = columns(band, nearest);
     fullColumns = columns;
     graded = columns;
@@ -264,6 +269,7 @@ public final class RoadDeck implements RoadMeetings.Surface {
     mergeOnly = bare.mergeOnly;
     width = bare.width;
     widening = bare.widening;
+    slant = bare.slant;
     rank = bare.rank;
     stepRole = bare.stepRole;
     strips = bare.strips;
@@ -386,16 +392,11 @@ public final class RoadDeck implements RoadMeetings.Surface {
   /// A turn can put an outer walk on the same cell as a smaller offset. Keep the two walks intact
   /// so a railing cannot silently lose the shared cell to the band assignment.
   List<Position> rim(long offset) {
+    if (slant != null) {
+      return slant.rim(offset);
+    }
     if (widening != null) {
-      var rim = new ArrayList<Position>();
-      for (var column : columns) {
-        if (column.offset() == outside(column.station(), offset)) {
-          rim.add(GroundWire.column(column.at()));
-        }
-      }
-      var start = stations.getFirst();
-      var finish = stations.getLast();
-      return start.x() > finish.x() || start.z() > finish.z() ? rim.reversed() : rim;
+      return cardinalRim(offset);
     }
     var raw = line.line().path().cells(offset).stream().map(Path.Cell::at).toList();
     if (!merges.present()) {
@@ -421,6 +422,19 @@ public final class RoadDeck implements RoadMeetings.Surface {
     return rim;
   }
 
+  /// The cardinal walk has one outer column per station, including on either taper.
+  private List<Position> cardinalRim(long offset) {
+    var rim = new ArrayList<Position>();
+    for (var column : columns) {
+      if (column.offset() == outside(column.station(), offset)) {
+        rim.add(GroundWire.column(column.at()));
+      }
+    }
+    var start = stations.getFirst();
+    var finish = stations.getLast();
+    return start.x() > finish.x() || start.z() > finish.z() ? rim.reversed() : rim;
+  }
+
   /// The rim follows the displaced edge at each station.
   long outside(int station, long side) {
     int change = widening == null ? 0 : widening.at(station);
@@ -429,6 +443,10 @@ public final class RoadDeck implements RoadMeetings.Surface {
 
   Name auxiliaryPaint() {
     return Objects.requireNonNull(widening).paint();
+  }
+
+  boolean slantedWidth() {
+    return slant != null;
   }
 
   boolean widened() {
@@ -700,7 +718,10 @@ public final class RoadDeck implements RoadMeetings.Surface {
 
   /// Restore the resolved strip before grading a retained column against its new neighbors.
   Column ungraded(Column column) {
-    var strip = stripAt(widening == null ? strips : stripsAt(column.station()), column.offset());
+    var strip =
+        slant == null
+            ? stripAt(widening == null ? strips : stripsAt(column.station()), column.offset())
+            : column.strip();
     if (strip == column.strip() && column.step().isEmpty()) {
       return column;
     }
@@ -825,6 +846,16 @@ public final class RoadDeck implements RoadMeetings.Surface {
   /// Use the final heights on both sides of each face. A slant or turn may have its next higher
   /// column across the road, and one low column may serve several higher neighbors.
   private List<Column> columns(List<Path.BandCell> band, int[] nearest) {
+    if (slant != null) {
+      var byColumn = new LinkedHashMap<Position, Column>();
+      for (var cell : slant.cells()) {
+        var plan = cell.at();
+        var at = new Position(plan.x(), stations.get(cell.station()).y(), plan.z());
+        var strip = slant.strip(cell, stripsAt(cell.station()));
+        byColumn.put(plan, new Column(at, cell.station(), cell.offset(), strip, Optional.empty()));
+      }
+      return steps(byColumn);
+    }
     if (widening != null) {
       return widenedColumns();
     }
@@ -885,7 +916,7 @@ public final class RoadDeck implements RoadMeetings.Surface {
   }
 
   /// Offsets belong to the walked band, independently of the station that sets the height.
-  private static Strip stripAt(List<Strip> section, long offset) {
+  static Strip stripAt(List<Strip> section, long offset) {
     for (Strip strip : section) {
       if (offset < strip.offset() + strip.width()) {
         return strip;

@@ -75,8 +75,19 @@ final class RoadWidth {
     }
 
     long remaining = RoadBand.MAX_HOST_LAYERS - width * changes.length;
-    for (int change : changes) {
-      remaining -= Math.abs(change);
+    if (slanted(line)) {
+      // Path.band walks every requested offset before we can clip to the selected stations.
+      int left = 0;
+      int right = 0;
+      for (int change : changes) {
+        left = Math.min(left, change);
+        right = Math.max(right, change);
+      }
+      remaining -= (long) (right - left) * changes.length;
+    } else {
+      for (int change : changes) {
+        remaining -= Math.abs(change);
+      }
     }
     if (remaining < 0) {
       throw new Refusal(
@@ -87,19 +98,14 @@ final class RoadWidth {
     return new RoadWidth(changes, auxiliary, (int) added);
   }
 
-  /// There is one unambiguous station for each transverse row of a straight cardinal road.
+  /// A single written leg fixes which side of the through band receives the auxiliary strip.
   private static void requireSupported(
       Element road, Element type, RoadLine line, List<Strip> strips) {
     var start = line.corners().getFirst();
-    var end = line.corners().getLast();
     var subject = new StopSubject(road.name(), WIDEN);
-    if (road.has(new Name("follows"))
-        || line.corners().size() != 2
-        || start.x() != end.x() && start.z() != end.z()) {
+    if (road.has(new Name("follows")) || line.corners().size() != 2) {
       throw new Refusal(
-          subject,
-          start,
-          "Use widen on a straight road along x or z with two written corners and no plan.");
+          subject, start, "Use widen on a straight road with two written corners and no plan.");
     }
     if (type.has(new Name("lines")) && type.count(new Name("lines")) > 0) {
       throw new Refusal(subject, start, "Wider stretches need a type without painted lines.");
@@ -209,8 +215,18 @@ final class RoadWidth {
     }
   }
 
+  static boolean slanted(RoadLine line) {
+    var start = line.corners().getFirst();
+    var end = line.corners().getLast();
+    return start.x() != end.x() && start.z() != end.z();
+  }
+
   int at(int station) {
     return changes[station];
+  }
+
+  Name auxiliaryName() {
+    return auxiliary.name();
   }
 
   Name paint() {

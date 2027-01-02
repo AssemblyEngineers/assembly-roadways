@@ -48,8 +48,7 @@ final class RoadBand {
         if (!continues(other)) {
           continue;
         }
-        if (other.road.width != road.width
-            && (road.widened != null || other.road.widened != null)) {
+        if (other.road.width != road.width && (road.widened() || other.road.widened())) {
           road.invalid = at;
         }
         if (other.road.width >= road.width) {
@@ -81,6 +80,9 @@ final class RoadBand {
   private final long requested;
   private final CheckedStrips strips;
   private final @Nullable RoadDeck widened;
+  private final @Nullable SlantedWidth slant;
+  private final @Nullable RoadWidth profile;
+  private final List<RoadDeck.Strip> through;
   private final Set<WalkRules.End> walkEnds;
   private final Line line;
   private @Nullable Map<Position, Long> bases;
@@ -114,8 +116,30 @@ final class RoadBand {
     if (width <= 0 || width % 2 == 0 || requested < 1) {
       throw new IllegalArgumentException("Invalid road width or taper");
     }
-    widened =
-        RoadWidth.requested(road) ? RoadDeck.lay(road, type, Long.MAX_VALUE, heightOwner) : null;
+    var written = RoadWidth.requested(road) ? RoadLine.read(road, type) : null;
+    if (written != null && RoadWidth.slanted(written)) {
+      widened = null;
+      through =
+          RoadStrips.read(
+              name,
+              width,
+              type,
+              written.corners().getFirst(),
+              MAX_HOST_LAYERS / written.walk().size(),
+              heightOwner);
+      profile =
+          Objects.requireNonNull(
+              RoadWidth.read(road, type, written, requested, through, heightOwner));
+      var base = written.band(width);
+      var nearest =
+          SteppedHeights.stationsOf(written.walk(), base.stream().map(Path.BandCell::at).toList());
+      slant = new SlantedWidth(written, profile, width, base, nearest);
+    } else {
+      widened = written == null ? null : RoadDeck.lay(road, type, Long.MAX_VALUE, heightOwner);
+      slant = null;
+      profile = null;
+      through = List.of();
+    }
     strips = CheckedStrips.read(type, width, road, heightOwner);
     walkEnds = WalkRules.ends(road);
     var corners = road.positions(LINE);
@@ -195,6 +219,10 @@ final class RoadBand {
     }
   }
 
+  private boolean widened() {
+    return widened != null || slant != null;
+  }
+
   private MergeLead.Shape mergeShape() {
     return new MergeLead.Shape(
         road.positions(LINE),
@@ -203,7 +231,7 @@ final class RoadBand {
         rank,
         requested,
         strips.plainShoulders(),
-        widened != null,
+        widened(),
         () -> Objects.requireNonNullElse(bases, Map.of()));
   }
 
@@ -283,7 +311,15 @@ final class RoadBand {
   }
 
   private @Nullable Map<Position, Long> checkedBases(Problem problem) {
-    return RoadLanes.checkedBases(road, type, problem.bounds(), line, full(), footprint());
+    // Only the written through band participates in placing the stepped centerline. The larger
+    // footprint is still checked for height, clearance and every neighboring step.
+    return RoadLanes.checkedBases(
+        road,
+        type,
+        problem.bounds(),
+        line,
+        slant == null ? full() : line.cells(width),
+        footprint());
   }
 
   private static boolean removed(Element road) {
@@ -433,6 +469,16 @@ final class RoadBand {
 
   /// Follow the outside face of each actual transverse row, including the shifted edge.
   private void widerRim() {
+    if (slant != null) {
+      rim = new HashSet<>();
+      for (var cell : slant.cells()) {
+        if (slant.rim(cell, -1) || slant.rim(cell, 1)) {
+          rim.add(cell.at());
+          outside.put(cell.at(), new LinkedHashSet<>(slant.outside(cell)));
+        }
+      }
+      return;
+    }
     if (widened == null) {
       return;
     }
@@ -494,6 +540,10 @@ final class RoadBand {
 
   /// Keep the full band for notch tests even if this road narrows at its other end.
   private List<Path.BandCell> full() {
+    if (full == null && slant != null) {
+      full =
+          slant.cells().stream().map(cell -> new Path.BandCell(cell.at(), cell.offset())).toList();
+    }
     if (full == null) {
       full =
           widened == null
@@ -508,9 +558,26 @@ final class RoadBand {
   /// Assign each original offset at its nearest station. The walked offset itself can run backward
   /// along a slanted leg, so it cannot be used to count stations from the end.
   Map<Position, RoadLanes.Strip> footprint() {
+    if (slant != null) {
+      return slantedFootprint(slant);
+    }
     if (widened != null) {
       return strips.widened(widened);
     }
+    return uniformFootprint();
+  }
+
+  private Map<Position, RoadLanes.Strip> slantedFootprint(SlantedWidth extension) {
+    var assigned = new LinkedHashMap<Position, RoadDeck.Strip>();
+    for (var cell : extension.cells()) {
+      var section = Objects.requireNonNull(profile).section(through, cell.station());
+      assigned.put(cell.at(), extension.strip(cell, section));
+    }
+    return strips.widened(assigned);
+  }
+
+  /// Resolve any taper or merge against the full original band.
+  private Map<Position, RoadLanes.Strip> uniformFootprint() {
     var band = full();
     var kept = new LinkedHashMap<Position, RoadLanes.Strip>();
     if (approachZones.isEmpty() && !strips.hasMarkings() && !merges.present()) {

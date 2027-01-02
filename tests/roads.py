@@ -329,6 +329,58 @@ road_type wider {
                 self.assertEqual({(x, z) for x, y, z in plan if y == 65}, set(cells))
                 self.assertFalse(any(y > 65 for x, y, z in plan))
 
+    def test_wider_slant_preserves_the_drive_and_places_slots_on_the_returned_edge(self):
+        for line, side in (([[12, 65, 12], [72, 65, 72]], "right"),
+                           ([[72, 65, 52], [12, 65, 12]], "left")):
+            with self.subTest(line=line):
+                self.setUp()
+                self.wider_lane(line, "{ side = " + side + " from = 20 to = 76 }")
+                self.road(line, 7, "wider")
+                self.solve()
+                before = dict(read_columns(BytesIO(solved_payload(self.site, "lane", "detail")),
+                                           with_strips=True))
+                self.wider_lane(line, "{ side = " + side + " from = 20 to = 76 }")
+                self.solve()
+                detail = solved_payload(self.site, "lane", "detail")
+                cells = dict(read_columns(BytesIO(detail), with_strips=True))
+                for at, column in before.items():
+                    if column[-1] == "through":
+                        self.assertEqual(cells[at], column)
+                self.assertTrue(set(before) < set(cells))
+                self.assertEqual(len(pins(solved_payload(self.site, "lane", "formation"))), len(cells))
+                places = slots(detail)[side]
+                self.assertTrue(any(26 <= station <= 70 for station in places))
+                for station, ((x, y, z), _) in places.items():
+                    self.assertEqual(cells[x, z], (station, y - 1, 1, side))
+                for (x, z), column in cells.items():
+                    if column[-1] == "exit" and 26 <= column[0] <= 70:
+                        self.assertTrue(all(at in cells for at in
+                                            ((x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1))))
+                plan = {tuple(c["at"]) for c in planned_cells(self.plan())}
+                self.assertEqual(plan, {(x, 65, z) for x, z in cells})
+
+    def test_wider_slant_checks_clearance_and_returns_the_moved_lane(self):
+        line = [[12, 65, 12], [72, 65, 52]]
+        self.wider_lane(line, "{ side = right from = 10 to = 50 }")
+        self.solve()
+        detail = solved_payload(self.site, "lane", "detail")
+        cells = dict(read_columns(BytesIO(detail), with_strips=True))
+        x, z = next(at for at, c in cells.items() if c[-1] == "exit" and 20 <= c[0] <= 30)
+        ground = self.capture()
+        blocked = self.capture()
+        put(blocked, (x, 67, z), "stone")
+        self.save(blocked)
+        self.assertIn("minecraft:stone blocks the lane within clear_over_road", self.solve(stop=True))
+        self.save(ground)
+        self.solve()
+        self.build(self.plan())
+        self.wider_lane(line, "{ side = right from = 50 to = 90 }")
+        self.solve()
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), (x, 65, z)), read(ground, (x, 65, z)))
+        self.solve()
+        self.settled(["lane"])
+
     def test_wider_lane_stops_on_a_carrier_or_outside_the_site(self):
         stretch = "{ side = right from = 16 to = 64 }"
         self.wider_lane([[8, 80, 40], [88, 80, 40]], stretch)

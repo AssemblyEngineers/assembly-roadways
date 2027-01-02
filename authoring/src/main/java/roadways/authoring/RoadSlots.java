@@ -107,19 +107,27 @@ final class RoadSlots {
       if (deck.taperedEnd(station).isPresent() || deck.widerAt(station)) {
         offsets = tapers.computeIfAbsent(station, i -> placeOffsets(deck.stripsAt(i)));
       }
-      if (column.offset() != Objects.requireNonNull(offsets.get(strip.name()))) {
+      long offset = Objects.requireNonNull(offsets.get(strip.name()));
+      if (column.offset() != offset && !deck.slantedWidth()) {
         continue;
       }
       Position center = deck.stations().get(column.station());
       Objects.requireNonNull(candidates.get(strip.name()))
-          .merge(
-              column.station(),
-              column,
-              (first, next) ->
-                  distance(first.at(), center) <= distance(next.at(), center) ? first : next);
+          .merge(column.station(), column, (first, next) -> closer(first, next, offset, center));
     }
 
     return candidates;
+  }
+
+  /// Prefer the declared place on a slant. At a return the actual edge can be closer to the through
+  /// lane, and the nominal place may have been clipped from this station.
+  private static Column closer(Column first, Column next, long offset, Position center) {
+    long a = Math.abs(first.offset() - offset);
+    long b = Math.abs(next.offset() - offset);
+    if (a != b) {
+      return a < b ? first : next;
+    }
+    return distance(first.at(), center) <= distance(next.at(), center) ? first : next;
   }
 
   /// Use the whole cross section, including drives that have no surviving column at this station.

@@ -669,8 +669,22 @@ Leave a gap between intervals, including those on opposite sides. When
 reversing a road, swap sides and subtract the old end and start stations
 from the last station to get the new start and end.
 
-Use two corners along x or z and level strips with an optional outer edge
-on each side. Keep the wider part on standing ground. End it before a bridge
+Use two corners and level strips with an optional outer edge on each side.
+On a slant, keep the original band, including each column's station, offset
+and height. Walk the largest requested reach on each side of the line. Take
+an extra column only where its nearest station calls for its side and offset.
+Ties go to the earlier station in the written direction. Reversing the line
+can change which side of a taper gets a tied column. A station can have
+several cells at the same offset or none. The edge follows the actual outside
+of the taper, including where it returns toward the through lanes.
+
+At a notch with at least three covered faces, trim the bordering extra column
+of greatest absolute offset, breaking ties by smaller z then x. Check each
+new gap in turn. Every surviving column must reach the original deck by shared
+faces. The full walked band, including both sides' largest extensions, must
+fit the host limit before trimming.
+
+Keep the wider part on standing ground. End it before a bridge
 or tunnel. Use matching widths at continuations and keep wider stretches off parallel
 merges. Use a type without walks, fixture rows or painted lines. Use a constant width for
 junction arms and roads following plans.
