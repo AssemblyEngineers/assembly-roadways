@@ -1782,8 +1782,10 @@ Run `./gradlew --max-workers=4 proofTest` with the pinned Engine runtime. The ta
 the fixture's lock, components and libraries to a temporary world for each distinct ground.
 It stores the registry and snapshot, runs `ae plan --assembly roads` and requires no findings or cells.
 `check` runs this test and the terrain tests. Cases that share a snapshot share its plan.
-The printed digest identifies the exact snapshot. The cases describe what later slices
-will prove when their designs are ready.
+The printed digest identifies the exact snapshot.
+
+A pass means that the Engine reads the terrain and plans an empty design on it without
+findings or changes. The test builds no road, junction, bridge or route on any of these grounds.
 
 [The terrain generator](../tests/proof/terrain.py) uses whole chunks with a one-chunk margin
 around the assembly. Synthetic ground starts at x and z zero. Its surface is grass over dirt
@@ -1819,9 +1821,12 @@ terrain. It excludes builds, plants, underground cavities, entities and block en
 data. Coordinates start at zero in the capture, including its margin. This preserves
 the slopes and water for route trials. It does not reproduce the finished world.
 
-### Cases
+### Planned cases
 
-| Case | Snapshot | What it must show |
+Each case names a design intended for its ground. `proofTest` does not build these designs,
+so its pass says nothing about them. This includes the three cases on private terrain.
+
+| Case | Snapshot | What its design should show once it is built |
 | --- | --- | --- |
 | `crossing` | `level` | A crossing in two files has one owner per column and connected lanes. |
 | `tee` | `level` | A lane opens the raised curb at a T. |
