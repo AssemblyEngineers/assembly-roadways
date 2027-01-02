@@ -64,7 +64,8 @@ final class RoadWidth {
           "Set widen_by to a positive number within the walked band's reach. Got " + added + ".");
     }
     var auxiliary = RoadStrips.auxiliary(type, start, owner, road.name());
-    requireSupported(road, type, line, strips);
+    requireSupported(road, line, strips);
+    RoadSurface.validateMarks(type, strips, start);
     int[] changes = new int[line.walk().size()];
     var intervals = new TreeMap<Integer, Stretch>();
     for (int i = 0; i < road.count(WIDEN); i++) {
@@ -99,16 +100,12 @@ final class RoadWidth {
   }
 
   /// A single written leg fixes which side of the through band receives the auxiliary strip.
-  private static void requireSupported(
-      Element road, Element type, RoadLine line, List<Strip> strips) {
+  private static void requireSupported(Element road, RoadLine line, List<Strip> strips) {
     var start = line.corners().getFirst();
     var subject = new StopSubject(road.name(), WIDEN);
     if (road.has(new Name("follows")) || line.corners().size() != 2) {
       throw new Refusal(
           subject, start, "Use widen on a straight road with two written corners and no plan.");
-    }
-    if (type.has(new Name("lines")) && type.count(new Name("lines")) > 0) {
-      throw new Refusal(subject, start, "Wider stretches need a type without painted lines.");
     }
     boolean drive = false;
     for (int i = 0; i < strips.size(); i++) {
@@ -227,10 +224,6 @@ final class RoadWidth {
 
   Name auxiliaryName() {
     return auxiliary.name();
-  }
-
-  Name paint() {
-    return auxiliary.paint();
   }
 
   int peak() {

@@ -54,6 +54,24 @@ final class CheckedPaint {
     }
   }
 
+  /// A shifted strip can move between offsets. A returned edge outside the nominal strip cannot
+  /// supply a candidate or a connector.
+  void offerWidened(SlantedWidth.Cell cell, RoadDeck.Strip strip, CheckedStrips strips) {
+    long offset = cell.offset();
+    if (offset < strip.offset() || offset >= strip.offset() + strip.width()) {
+      return;
+    }
+    var marks = strips.candidates(strip, offset);
+    sites.put(
+        cell.at(),
+        new CheckedConnect.Site(
+            cell.station(), offset, strip.name(), marks.isEmpty() ? null : marks));
+    if (!marks.isEmpty()) {
+      candidates.put(cell.at(), marks);
+      offsets.computeIfAbsent(offset, _ -> new HashSet<>());
+    }
+  }
+
   /// Reconstruct the potential edge role from the section at the clipped column's station.
   private void offerRepair(Path.BandCell cell, CheckedStrips.Section section) {
     boolean left = cell.across() < 0;

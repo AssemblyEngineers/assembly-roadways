@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Member;
@@ -57,6 +58,7 @@ public final class RoadSurface {
   private final Position start;
   private final Name owner;
   private Map<Name, List<Mark>> marks = Map.of();
+  private final Map<Strip, Map<Long, List<Mark>>> byOffset = new LinkedHashMap<>();
   private final Map<Position, Column> tapered = new LinkedHashMap<>();
   private final Map<Position, Mark> repairs = new LinkedHashMap<>();
   private final Map<Mark, List<Position>> solids = new LinkedHashMap<>();
@@ -91,8 +93,9 @@ public final class RoadSurface {
         checkFooting(strip.paint(), start);
       }
     }
-    if (deck.widened()) {
-      require(deck.auxiliaryPaint());
+    int auxiliary = RoadStrips.auxiliaryIndex(type);
+    if (auxiliary >= 0) {
+      require(type.record(new Name("strips"), auxiliary).name(PAINT));
     }
     require(deck.stepRole());
     require(type.has(RAILING) ? type.name(RAILING) : RAILING);
@@ -130,6 +133,10 @@ public final class RoadSurface {
         && (!block.block().endsWith("_stairs") || block.property("half", "bottom").equals("top"));
   }
 
+  static boolean hasLines(Element type) {
+    return type.has(LINES) && type.count(LINES) > 0;
+  }
+
   /// A peer's marking geometry can be checked without reading its kit or any other file.
   static void validateMarks(Element type, RoadDeck deck) {
     readMarks(type, deck);
@@ -147,16 +154,20 @@ public final class RoadSurface {
   private static Map<Name, List<Mark>> readMarks(
       Element type, List<Strip> section, Position start) {
     var marks = new HashMap<Name, List<Mark>>();
-    if (!type.has(LINES)) {
+    if (!hasLines(type)) {
       return marks;
     }
-    var strips = new HashMap<Name, Strip>();
+    var strips = new LinkedHashSet<Name>();
     for (Strip strip : section) {
-      strips.put(strip.name(), strip);
+      strips.add(strip.name());
+    }
+    int auxiliary = RoadStrips.auxiliaryIndex(type);
+    if (auxiliary >= 0) {
+      strips.add(type.record(new Name("strips"), auxiliary).name(new Name("name")));
     }
     for (int i = 0; i < type.count(LINES); i++) {
       RecordValue row = type.record(LINES, i);
-      mark(type, i, row, strips.get(row.name(ON_STRIP)), start, marks);
+      mark(type, i, row, strips, start, marks);
     }
     return marks;
   }
@@ -175,12 +186,12 @@ public final class RoadSurface {
       Element type,
       int index,
       RecordValue row,
-      @Nullable Strip strip,
+      Set<Name> strips,
       Position start,
       Map<Name, List<Mark>> marks) {
-    if (strip == null) {
-      throw invalid(
-          type, start, index, ON_STRIP, "Unknown strip " + row.name(ON_STRIP).text() + ".");
+    Name strip = row.name(ON_STRIP);
+    if (!strips.contains(strip)) {
+      throw invalid(type, start, index, ON_STRIP, "Unknown strip " + strip.text() + ".");
     }
     Rational at = row.number(AT);
     if (at.numerator() < 0 || at.numerator() > at.denominator()) {
@@ -197,8 +208,8 @@ public final class RoadSurface {
 
     Name paint = row.name(PAINT);
     marks
-        .computeIfAbsent(strip.name(), _ -> new ArrayList<>())
-        .add(new Mark(strip.name(), paint, at, on, off, index));
+        .computeIfAbsent(strip, _ -> new ArrayList<>())
+        .add(new Mark(strip, paint, at, on, off, index));
   }
 
   private static Refusal invalid(Element type, Position start, int row, Name field, String reason) {
@@ -221,7 +232,7 @@ public final class RoadSurface {
   private List<Cell> cells() {
     var cells = new ArrayList<Cell>();
     var samples = samples();
-    var connected = deck.tapered() ? connect(samples) : Map.<Position, Mark>of();
+    var connected = movingOffsets() ? connect(samples) : Map.<Position, Mark>of();
     for (Column column : deck.ownedColumns()) {
       Position at = column.at();
       Strip strip = column.strip();
@@ -230,7 +241,7 @@ public final class RoadSurface {
         cells.add(cell(place, strip.paint()));
       }
       var top = new Position(at.x(), at.y() + strip.up(), at.z());
-      var mark = deck.tapered() ? connected.get(plan(column)) : marking(column, samples);
+      var mark = movingOffsets() ? connected.get(plan(column)) : marking(column, samples);
       Name paint = mark == null || deck.crossed(column) ? strip.paint() : mark.paint();
       if (mark != null && strip.fixtureRow()) {
         checkFooting(paint, top);
@@ -243,23 +254,34 @@ public final class RoadSurface {
     return List.copyOf(cells);
   }
 
-  /// Only walk offsets used by a marking, even if many lines overlap in a narrow section.
+  private boolean movingOffsets() {
+    return deck.tapered() || deck.slantedWidth();
+  }
+
+  /// A cardinal widening has exactly one block per station on every offset. Avoid walking the full
+  /// length of each offset for a short stretch.
   private Map<Position, RoadPaint.Sample> samples() {
-    if (marks.isEmpty()) {
+    if (marks.isEmpty() || deck.widened() && !deck.slantedWidth()) {
       return Map.of();
     }
     var offsets = new LinkedHashSet<Long>();
     var seen = new LinkedHashSet<Strip>();
     for (Column column : deck.columns()) {
       Strip strip = column.strip();
-      if (deck.tapered() && marks.containsKey(strip.name())) {
+      if (movingOffsets() && marks.containsKey(strip.name())) {
         tapered.put(plan(column), column);
       }
       if (seen.add(strip)) {
-        for (Mark mark : marks.getOrDefault(strip.name(), List.of())) {
-          offsets.add(mark.offset(strip));
-        }
+        offsets.addAll(index(strip).keySet());
       }
+    }
+    if (deck.slantedWidth()) {
+      // A returning edge can take a nominal auxiliary cell. It belongs to neither stripe.
+      tapered
+          .values()
+          .removeIf(column ->
+              column.offset() < column.strip().offset()
+                  || column.offset() >= column.strip().offset() + column.strip().width());
     }
     if (deck.tapered()) {
       // A repaired notch can join a solid but must never supply a new distance sample.
@@ -275,15 +297,25 @@ public final class RoadSurface {
     return RoadPaint.measure(deck, offsets);
   }
 
+  /// Group lines once per distinct strip placement, preserving their written precedence.
+  private Map<Long, List<Mark>> index(Strip strip) {
+    return byOffset.computeIfAbsent(
+        strip,
+        key -> {
+          var result = new LinkedHashMap<Long, List<Mark>>();
+          for (var mark : marks.getOrDefault(key.name(), List.of())) {
+            result.computeIfAbsent(mark.offset(key), _ -> new ArrayList<>()).add(mark);
+          }
+          return result;
+        });
+  }
+
   /// Only the written outer fraction on the clipped side can claim a repaired column. A different
   /// fraction rounded onto this edge reserves the cell even during a dash gap.
   private void reserveRepair(Position at, Column column, long original) {
     boolean left = original < column.offset();
     Mark edge = null;
-    for (var mark : Objects.requireNonNull(marks.get(column.strip().name()))) {
-      if (mark.offset(column.strip()) != column.offset()) {
-        continue;
-      }
+    for (var mark : index(column.strip()).getOrDefault(column.offset(), List.of())) {
       var fraction = mark.at();
       long edgeFraction = left ? 0 : fraction.denominator();
       if (fraction.numerator() != edgeFraction) {
@@ -304,10 +336,8 @@ public final class RoadSurface {
     var reserved = new LinkedHashSet<Position>();
     for (var entry : tapered.entrySet()) {
       var column = entry.getValue();
-      for (var mark : Objects.requireNonNull(marks.get(column.strip().name()))) {
-        if (mark.offset(column.strip()) == column.offset()) {
-          reserved.add(entry.getKey());
-        }
+      if (index(column.strip()).containsKey(column.offset())) {
+        reserved.add(entry.getKey());
       }
       var mark = marking(column, samples);
       if (mark != null) {
@@ -321,15 +351,16 @@ public final class RoadSurface {
   /// Keep every solid sample for continuity, even when a later marking wins its paint.
   private @Nullable Mark marking(Column column, Map<Position, RoadPaint.Sample> samples) {
     Mark winner = null;
+    boolean cardinal = deck.widened() && !deck.slantedWidth();
     var sample = samples.get(plan(column));
-    if (sample == null || sample.offset() != column.offset()) {
+    if (!cardinal && (sample == null || sample.offset() != column.offset())) {
       return null;
     }
-    for (Mark mark : marks.getOrDefault(column.strip().name(), List.of())) {
-      if (column.offset() == mark.offset(column.strip())
-          && mark.covers(sample.distance())
-          && (!sample.elbow() || bridges(column, mark, sample, samples))) {
-        if (deck.tapered() && mark.off() == 0) {
+    int distance = cardinal ? column.station() : Objects.requireNonNull(sample).distance();
+    for (Mark mark : index(column.strip()).getOrDefault(column.offset(), List.of())) {
+      if (mark.covers(distance)
+          && (sample == null || !sample.elbow() || bridges(column, mark, sample, samples))) {
+        if (movingOffsets() && mark.off() == 0) {
           solids.computeIfAbsent(mark, _ -> new ArrayList<>()).add(plan(column));
         }
         winner = mark;

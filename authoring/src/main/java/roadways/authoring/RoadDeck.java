@@ -237,7 +237,8 @@ public final class RoadDeck implements RoadMeetings.Surface {
     stations = line.place(deck, width);
     slant =
         widening != null && RoadWidth.slanted(line)
-            ? new SlantedWidth(line, widening, width, strips, band, nearest)
+            ? new SlantedWidth(
+                line, widening, width, strips, band, nearest, RoadSurface.hasLines(type))
             : null;
     columns = columns(band, nearest);
     fullColumns = columns;
@@ -441,8 +442,8 @@ public final class RoadDeck implements RoadMeetings.Surface {
     return side < 0 ? -width / 2 + Math.min(0, change) : width / 2 + Math.max(0, change);
   }
 
-  Name auxiliaryPaint() {
-    return Objects.requireNonNull(widening).paint();
+  List<Path.BandCell> paintBand() {
+    return Objects.requireNonNull(slant).paintBand();
   }
 
   boolean slantedWidth() {

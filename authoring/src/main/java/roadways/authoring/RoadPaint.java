@@ -29,12 +29,14 @@ final class RoadPaint {
   /// requested offsets and measure them before tapering or suppressing crossings.
   static Map<Position, Sample> measure(RoadDeck deck, Set<Long> offsets) {
     var columns = new HashMap<Long, Set<Position>>();
-    for (Column column : deck.fullColumns()) {
-      if (offsets.contains(column.offset())) {
-        var band = columns.computeIfAbsent(column.offset(), _ -> new HashSet<>());
-        Position at = column.at();
-        band.add(new Position(at.x(), 0, at.z()));
+    if (deck.slantedWidth()) {
+      for (var cell : deck.paintBand()) {
+        if (offsets.contains(cell.across())) {
+          columns.computeIfAbsent(cell.across(), _ -> new HashSet<>()).add(cell.at());
+        }
       }
+    } else {
+      index(deck, offsets, columns);
     }
 
     var samples = new HashMap<Position, Sample>();
@@ -42,10 +44,26 @@ final class RoadPaint {
       var band = columns.get(offset);
       if (band != null) {
         var corners = offset == 0 ? sharpCorners(deck) : Set.<Position>of();
-        walk(deck.path().cells(offset), offset, band, corners, samples, deck.tapered());
+        walk(
+            deck.path().cells(offset),
+            offset,
+            band,
+            corners,
+            samples,
+            deck.tapered() || deck.slantedWidth());
       }
     }
     return samples;
+  }
+
+  private static void index(RoadDeck deck, Set<Long> offsets, Map<Long, Set<Position>> columns) {
+    for (Column column : deck.fullColumns()) {
+      if (offsets.contains(column.offset())) {
+        var band = columns.computeIfAbsent(column.offset(), _ -> new HashSet<>());
+        Position at = column.at();
+        band.add(new Position(at.x(), 0, at.z()));
+      }
+    }
   }
 
   /// Preserve a deliberate change of direction even when its two legs meet at a right angle.

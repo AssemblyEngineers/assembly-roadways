@@ -642,6 +642,11 @@ road_type wider {
     { name = exit use = drive auxiliary = yes paint = asphalt },
     { name = right use = edge width = 1 paint = edge }
   ]
+  lines = [
+    { on_strip = through at = 1/2 paint = line on = 3 off = 3 },
+    { on_strip = exit at = 1/2 paint = line on = 3 off = 3 },
+    { on_strip = right at = 1 paint = line }
+  ]
 }
 
 road east {
@@ -660,6 +665,13 @@ the edge and its slot outward. Here the five through offsets stay at -2
 through 2. At stations 22 through 58 the exit takes offsets 3 through 5
 and the right edge moves to 6. Without the two widening members the type
 gives the ordinary seven-block deck.
+
+The through stripe stays at offset 0. The exit stripe appears only on the
+auxiliary drive, at offset 4 when the exit reaches full width. The right
+stripe moves with the edge. Each dash counts from the start of its full
+offset walk, even across stations where the exit is absent. A returned
+edge outside its nominal strip keeps its strip paint. The kit needs all
+the strip and line roles even when the auxiliary lane is absent.
 
 Each taper lasts the smaller of the type's `taper` and half the interval's
 length rounded down. Allow at least `widen_by` steps per taper. Multiply
@@ -687,7 +699,7 @@ sides' largest extensions, must fit the host limit before trimming.
 
 Keep the wider part on standing ground. End it before a bridge
 or tunnel. Use matching widths at continuations and keep wider stretches off parallel
-merges. Use a type without walks, fixture rows or painted lines. Use a constant width for
+merges. Use a type without walks or fixture rows. Use a constant width for
 junction arms and roads following plans.
 
 ### Changing width

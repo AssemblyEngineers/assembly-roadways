@@ -300,6 +300,38 @@ road_type wider {
 """)
         self.road(line, 7, "wider", name=name, extra="widen_by = 3 widen = [" + stretch + "]")
 
+    def test_wider_lane_moves_paint_with_both_ends(self):
+        line = [[8, 65, 40], [88, 65, 40]]
+        self.wider_lane(line, "{ side = right from = 16 to = 64 }")
+        kind = self.site / "roads" / "wider.ae"
+        kind.write_text(kind.read_text().replace("]\n}", """]
+
+  lines = [
+    { on_strip = through at = 1/2 paint = line on = 3 off = 3 },
+    { on_strip = exit at = 1/2 paint = line on = 3 off = 3 },
+    { on_strip = right at = 1 paint = line }
+  ]
+}"""))
+        for start, end in ((16, 64), (32, 72)):
+            self.road(line, 7, "wider",
+                      extra=f"widen_by = 3 widen = [{{ side = right from = {start} to = {end} }}]")
+            self.solve()
+            self.build(self.plan())
+            capture = self.capture()
+            for station in range(81):
+                x = station + 8
+                extra = max(0, min(3, (min(station - start, end - station) + 1) // 2))
+                expected = {43 + extra}
+                if station % 6 < 3:
+                    expected.add(40)
+                    if extra:
+                        expected.add(43 + extra // 2)
+                actual = {z for z in range(37, 47)
+                          if read(capture, (x, 65, z))["block"] == "minecraft:white_concrete"}
+                self.assertEqual(expected, actual, station)
+        self.solve()
+        self.settled(["lane"])
+
     def test_wider_lane_preserves_through_cells_and_shifts_the_edge_slots(self):
         line = [[8, 65, 40], [88, 65, 40]]
         for reverse in (False, True):

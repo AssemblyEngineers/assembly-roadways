@@ -53,6 +53,8 @@ final class CheckedStrips {
   }
 
   private final List<Span> spans;
+  private final Map<Name, List<Mark>> markings;
+  private final Map<RoadDeck.Strip, Map<Long, List<Mark>>> byOffset = new LinkedHashMap<>();
   private final long width;
   private final long[] full;
 
@@ -66,8 +68,9 @@ final class CheckedStrips {
         && spans.stream().allMatch(s -> s.strip().raise() == 0);
   }
 
-  private CheckedStrips(List<Span> spans, long width) {
+  private CheckedStrips(List<Span> spans, long width, Map<Name, List<Mark>> markings) {
     this.spans = spans;
+    this.markings = markings;
     this.width = width;
     full = new long[spans.size() + 1];
     full[0] = -(width / 2);
@@ -128,7 +131,11 @@ final class CheckedStrips {
     for (int index = 0; index < records.size(); index++) {
       var record = records.get(index);
       RoadStrips.checkFixtureRow(type, start, index, record);
-      if (RoadStrips.disabled(record) || RoadStrips.auxiliary(record)) {
+      if (RoadStrips.auxiliary(record)) {
+        names.add(record.name(new Name("name")));
+        continue;
+      }
+      if (RoadStrips.disabled(record)) {
         continue;
       }
       int use = record.choice(new Name("use"));
@@ -172,7 +179,7 @@ final class CheckedStrips {
     if (!names.containsAll(markings.keySet())) {
       throw new IllegalArgumentException("Marking names an unknown strip");
     }
-    return new CheckedStrips(spans, width);
+    return new CheckedStrips(spans, width, markings);
   }
 
   private static boolean valid(int use, Rational requested) {
@@ -186,7 +193,20 @@ final class CheckedStrips {
     for (var column : deck.columns()) {
       assigned.put(GroundWire.column(column.at()), column.strip());
     }
-    return widened(assigned);
+    var result = widened(assigned);
+    if (!markings.isEmpty()) {
+      for (var column : deck.columns()) {
+        var at = GroundWire.column(column.at());
+        var lane = Objects.requireNonNull(result.get(at));
+        for (var mark : candidates(column.strip(), column.offset())) {
+          if (mark.active(column.station())) {
+            lane = lane.marked(mark.paint());
+          }
+        }
+        result.put(at, lane);
+      }
+    }
+    return result;
   }
 
   Map<Position, RoadLanes.Strip> widened(Map<Position, RoadDeck.Strip> assigned) {
@@ -214,6 +234,21 @@ final class CheckedStrips {
                       name.text(),
                       false));
       result.put(entry.getKey(), lane);
+    }
+    return result;
+  }
+
+  /// Test against the actual strip, including the width and start at this station.
+  List<Mark> candidates(RoadDeck.Strip strip, long offset) {
+    return byOffset.computeIfAbsent(strip, this::index).getOrDefault(offset, List.of());
+  }
+
+  /// Resolve each distinct section once, even for a wide auxiliary strip with many lines.
+  private Map<Long, List<Mark>> index(RoadDeck.Strip strip) {
+    var result = new LinkedHashMap<Long, List<Mark>>();
+    for (var mark : markings.getOrDefault(strip.name(), List.of())) {
+      long offset = strip.offset() + mark.offset(strip.width());
+      result.computeIfAbsent(offset, _ -> new ArrayList<>()).add(mark);
     }
     return result;
   }
@@ -310,7 +345,7 @@ final class CheckedStrips {
   }
 
   boolean hasMarkings() {
-    return spans.stream().anyMatch(span -> !span.marks().isEmpty());
+    return !markings.isEmpty();
   }
 
   /// Keep the ordered candidates until the offset walk gives the actual distance at this column.

@@ -133,7 +133,9 @@ final class RoadBand {
       var base = written.band(width);
       var nearest =
           SteppedHeights.stationsOf(written.walk(), base.stream().map(Path.BandCell::at).toList());
-      slant = new SlantedWidth(written, profile, width, through, base, nearest);
+      slant =
+          new SlantedWidth(
+              written, profile, width, through, base, nearest, RoadSurface.hasLines(type));
     } else {
       widened = written == null ? null : RoadDeck.lay(road, type, Long.MAX_VALUE, heightOwner);
       slant = null;
@@ -580,11 +582,18 @@ final class RoadBand {
 
   private Map<Position, RoadLanes.Strip> slantedFootprint(SlantedWidth extension) {
     var assigned = new LinkedHashMap<Position, RoadDeck.Strip>();
+    var paint = new CheckedPaint(true);
     for (var cell : extension.cells()) {
       var section = Objects.requireNonNull(profile).section(through, cell.station());
-      assigned.put(cell.at(), extension.strip(cell, section));
+      var strip = extension.strip(cell, section);
+      assigned.put(cell.at(), strip);
+      if (strips.hasMarkings()) {
+        paint.offerWidened(cell, strip, strips);
+      }
     }
-    return strips.widened(assigned);
+    var kept = strips.widened(assigned);
+    paint.apply(line.path(), extension.paintBand(), kept);
+    return kept;
   }
 
   /// Resolve any taper or merge against the full original band.

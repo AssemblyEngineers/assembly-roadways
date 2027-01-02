@@ -14,9 +14,11 @@ import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.Rational;
 import org.assemblyengine.extension.api.RecordValue;
 import org.assemblyengine.extension.api.space.Box;
 import org.assemblyengine.extension.api.space.Position;
@@ -25,6 +27,16 @@ import org.junit.jupiter.api.Test;
 class RoadWidthTest {
   private static final Position START = new Position(0, 65, 0);
   private static final Position END = new Position(100, 65, 0);
+
+  private static final Set<Name> ROLES =
+      Set.of(
+          new Name("stone"),
+          new Name("brick"),
+          new Name("step"),
+          new Name("railing"),
+          new Name("dash"),
+          new Name("side"),
+          new Name("dot"));
 
   private static RecordValue stretch(int side, long from, long to) {
     return strip(Map.of("side", side, "from", from, "to", to));
@@ -47,6 +59,166 @@ class RoadWidthTest {
             "strips",
             List.of(
                 strip("left", 1, 1), remainder("through", 0), auxiliary(), strip("right", 1, 1))));
+  }
+
+  private static RecordValue stripe(String strip, String paint, Object at, long gap) {
+    return strip(
+        Map.of("on_strip", new Name(strip), "paint", new Name(paint), "at", at, "off", gap));
+  }
+
+  private static Element painted() {
+    return type(
+        Map.of(
+            "strips",
+            List.of(
+                strip("left", 1, 1), remainder("through", 0), auxiliary(), strip("right", 1, 1)),
+            "taper",
+            6L,
+            "rank",
+            2L,
+            "lines",
+            List.of(
+                stripe("through", "dash", new Rational(1, 2), 2L),
+                stripe("exit", "dot", new Rational(1, 2), 3L),
+                stripe("left", "side", 0L, 0L),
+                stripe("right", "side", 1L, 0L))));
+  }
+
+  private static Map<Position, String> paint(Element members, Element type) {
+    var road = RoadSurfaceTest.road(ROLES, members, Set.of());
+    var deck = RoadDeck.lay(road, type);
+    var checked = new RoadBand(members, type).footprint();
+    var result =
+        RoadSurface.paint(road, type, deck).stream()
+            .collect(Collectors.toMap(c -> GroundWire.column(c.at()), c -> c.role().text()));
+    assertEquals(checked.keySet(), result.keySet());
+    checked.forEach((at, lane) ->
+        assertEquals(
+            lane.marking() == null ? lane.paint() : lane.marking(), result.get(at), at.toString()));
+    return result;
+  }
+
+  @Test
+  void dormantAuxiliaryValidatesRolesButNeverClaimsAColumn() {
+    var members = road(7, List.of(START, END));
+    var type = painted();
+    assertFalse(paint(members, type).containsValue("dot"));
+    for (var missing : List.of("dot", "stone")) {
+      var roles = new HashSet<>(ROLES);
+      roles.remove(new Name(missing));
+      var road = RoadSurfaceTest.road(roles, members, Set.of());
+      var deck = RoadDeck.lay(road, type);
+      var refusal = assertThrows(RoadDeck.Refusal.class, () -> RoadSurface.paint(road, type, deck));
+      assertTrue(refusal.getMessage().contains("lacks the role " + missing));
+    }
+  }
+
+  @Test
+  void cardinalPaintUsesTheWrittenStationAndTheCurrentStripInBothDirections() {
+    for (var line : List.of(List.of(START, END), List.of(END, START))) {
+      var members = roadWith(line, stretch(1, 16, 64), stretch(0, 75, 95));
+      var result = paint(members, painted());
+      var deck = RoadDeck.lay(members, painted());
+      for (var c : deck.columns()) {
+        int station = c.station();
+        long offset = c.offset();
+        long left = deck.outside(station, -1);
+        long right = deck.outside(station, 1);
+        String expected = "stone";
+        if (offset == left || offset == right) {
+          expected = "side";
+        } else if (Math.abs(offset) <= 2) {
+          expected = offset == 0 && station % 3 == 0 ? "dash" : "brick";
+        } else if (station % 4 == 0 && offset == (offset < 0 ? (left - 2) / 2 : (right + 3) / 2)) {
+          expected = "dot";
+        }
+        assertEquals(expected, result.get(GroundWire.column(c.at())), c.toString());
+      }
+    }
+  }
+
+  @Test
+  void anOwnedCrossingSuppressesStripesWithoutRestartingEitherPattern() {
+    var members = roadWith(List.of(START, END), stretch(1, 16, 64));
+    var road = RoadSurfaceTest.road(ROLES, members, Set.of());
+    var type = painted();
+    var bare = RoadDeck.lay(road, type);
+    var lane =
+        RoadMembers.element(
+            "lane",
+            Map.of(
+                "line", List.of(new Position(24, 65, -8), new Position(24, 65, 8)), "width", 1L));
+    var peer = RoadDeck.lay(lane, type(remainder("lanes", 0)));
+    var joined = bare.meet(List.of(peer), 4);
+    var actual =
+        RoadSurface.paint(road, type, joined).stream()
+            .collect(Collectors.toMap(c -> GroundWire.column(c.at()), c -> c.role().text()));
+    assertEquals("brick", actual.get(new Position(24, 0, 0)));
+    assertEquals("stone", actual.get(new Position(24, 0, 4)));
+    assertEquals("dash", actual.get(new Position(27, 0, 0)));
+    assertEquals("dot", actual.get(new Position(28, 0, 4)));
+    var checked = new RoadBand(members, type).footprint();
+    assertFalse(checked.get(new Position(28, 0, 4)).accepts("dash"));
+    assertFalse(checked.get(new Position(28, 0, 3)).accepts("dot"));
+    assertFalse(checked.get(new Position(64, 0, 3)).accepts("dot"));
+  }
+
+  @Test
+  void slantKeepsThroughPhaseAndClipsAuxiliaryPaintToTheActualDrive() {
+    for (long z : List.of(40L, 60L)) {
+      var line = List.of(START, new Position(60, 65, z));
+      for (var direction : List.of(line, line.reversed())) {
+        var members = roadWith(direction, stretch(1, 16, 64));
+        var type = painted();
+        var result = paint(members, type);
+        var uniform = paint(road(7, direction), type);
+        var deck = RoadDeck.lay(members, type);
+        int dots = 0;
+        int returned = 0;
+        for (var c : deck.columns()) {
+          var at = GroundWire.column(c.at());
+          if (c.strip().name().text().equals("through")) {
+            assertEquals(uniform.get(at), result.get(at), at.toString());
+          }
+          if (result.get(at).equals("dot")) {
+            assertEquals("exit", c.strip().name().text());
+            dots++;
+          }
+          if (c.strip().name().text().equals("right") && c.offset() < c.strip().offset()) {
+            assertEquals("stone", result.get(at));
+            returned++;
+          }
+        }
+        assertTrue(dots > 0);
+        assertTrue(returned > 0);
+      }
+    }
+  }
+
+  @Test
+  void aDiagonalAuxiliaryCountsFromTheFullOffsetBeforeTheFirstWiderStation() {
+    var line = List.of(START, new Position(60, 65, 60));
+    var members = roadWith(line, stretch(1, 16, 64));
+    var type = painted();
+    var deck = RoadDeck.lay(members, type);
+    var result = paint(members, type);
+    var first = deck.path().cells(4).getFirst().at();
+    int samples = 0;
+    for (var column : deck.columns()) {
+      if (column.station() < 24 || column.station() > 56 || column.offset() != 4) {
+        continue;
+      }
+      var at = GroundWire.column(column.at());
+      long dx = at.x() - first.x();
+      long dz = at.z() - first.z();
+      boolean diagonal = dx == dz;
+      boolean active = diagonal && (int) (dx * Math.sqrt(2)) % 4 == 0;
+      assertEquals(active ? "dot" : "stone", result.get(at), at.toString());
+      if (active) {
+        samples++;
+      }
+    }
+    assertTrue(samples > 0);
   }
 
   @Test
@@ -215,7 +387,10 @@ class RoadWidthTest {
                         1L))),
             type(
                 Map.of(
-                    "strips", List.of(through, auxiliary()), "lines", List.of(strip(Map.of())))))) {
+                    "strips",
+                    List.of(through, auxiliary()),
+                    "lines",
+                    List.of(stripe("absent", "dash", 0L, 0L)))))) {
       assertThrows(
           RoadDeck.Refusal.class, () -> RoadDeck.lay(roadWith(line, rows.getFirst()), invalid));
     }

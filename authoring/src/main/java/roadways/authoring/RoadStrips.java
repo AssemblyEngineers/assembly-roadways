@@ -166,18 +166,27 @@ final class RoadStrips {
     }
   }
 
+  /// A dormant auxiliary still declares a strip name and a kit role.
+  static int auxiliaryIndex(Element type) {
+    for (int i = 0; i < type.count(STRIPS); i++) {
+      if (auxiliary(type.record(STRIPS, i))) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
   /// Resolve the auxiliary paint with the same kit as the through section.
   static Strip auxiliary(Element type, Position start, @Nullable Element owner, Name road) {
-    for (int i = 0; i < type.count(STRIPS); i++) {
-      var row = type.record(STRIPS, i);
-      if (auxiliary(row)) {
-        var paint = row.name(PAINT);
-        var up = SurfaceHeight.requested(row, 0);
-        var actual =
-            SurfaceHeight.actual(
-                owner, paint, up, new StopSubject(type.name(), STRIPS, i, UP), start);
-        return new Strip(row.name(NAME), Use.DRIVE, 0, 0, up, actual, paint, false, false);
-      }
+    int index = auxiliaryIndex(type);
+    if (index >= 0) {
+      var row = type.record(STRIPS, index);
+      var paint = row.name(PAINT);
+      var up = SurfaceHeight.requested(row, 0);
+      var actual =
+          SurfaceHeight.actual(
+              owner, paint, up, new StopSubject(type.name(), STRIPS, index, UP), start);
+      return new Strip(row.name(NAME), Use.DRIVE, 0, 0, up, actual, paint, false, false);
     }
     throw new Refusal(
         new StopSubject(road, new Name("widen")),

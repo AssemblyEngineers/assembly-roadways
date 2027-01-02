@@ -38,6 +38,7 @@ final class SlantedWidth {
   private final Map<Position, Path.Cell> left;
   private final Map<Position, Path.Cell> right;
   private final Set<Position> added = new HashSet<>();
+  private final List<Path.BandCell> paintBand;
 
   SlantedWidth(
       RoadLine line,
@@ -45,7 +46,8 @@ final class SlantedWidth {
       long width,
       List<Strip> through,
       List<Path.BandCell> base,
-      int[] nearest) {
+      int[] nearest,
+      boolean painted) {
     this.profile = profile;
     radius = width / 2;
     var path = line.line().path();
@@ -60,7 +62,14 @@ final class SlantedWidth {
       var cell = base.get(i);
       cells.put(cell.at(), new Cell(cell.at(), nearest[i], cell.across()));
     }
-    extend(line);
+    var extra = extend(line);
+    if (painted) {
+      // Preserve offset ownership before clipping, including the original through band.
+      extra.addAll(base);
+      paintBand = extra;
+    } else {
+      paintBand = List.of();
+    }
     trimNotches();
     requireConnected(line);
     requireReach(line, through);
@@ -76,7 +85,7 @@ final class SlantedWidth {
 
   /// Each offset is walked over the whole written leg. Clipping the leg itself would restart
   /// rounding at the cut and could change the through path and the cells on either side.
-  private void extend(RoadLine line) {
+  private List<Path.BandCell> extend(RoadLine line) {
     long left = -radius;
     long right = radius;
     for (int i = 0; i < line.walk().size(); i++) {
@@ -110,6 +119,12 @@ final class SlantedWidth {
         added.add(cell.at());
       }
     }
+
+    return extra;
+  }
+
+  List<Path.BandCell> paintBand() {
+    return paintBand;
   }
 
   /// A walked offset can run backward in station order. A missing column with three covered faces
