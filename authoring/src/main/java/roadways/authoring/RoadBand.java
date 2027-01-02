@@ -406,6 +406,11 @@ final class RoadBand {
     return start != null || finish != null;
   }
 
+  /// Check each moving stripe against its selected strip, even away from meetings.
+  boolean checksPaint() {
+    return tapered() || widened() && strips.hasMarkings();
+  }
+
   /// Include the first full station so a group that disappears immediately is still checked.
   List<Approach> approaches() {
     return approachZones.stream()

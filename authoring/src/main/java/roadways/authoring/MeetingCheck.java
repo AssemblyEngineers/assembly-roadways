@@ -904,7 +904,7 @@ final class MeetingCheck {
       return null;
     }
     if (!joins.containsKey(column)
-        && !lanes.requiredBand(road).tapered()
+        && !lanes.requiredBand(road).checksPaint()
         && !junctions.active()
         && !meetingSteps.contains(column)) {
       return null;
@@ -928,7 +928,7 @@ final class MeetingCheck {
       var cell = cells.get(at);
       if (cell == null
           || !surface(cell, strip, crossing)
-          || lanes.requiredBand(road).tapered()
+          || lanes.requiredBand(road).checksPaint()
               && !crossing
               && y == winner.base().y() + strip.raise()
               && strip.marking() != null

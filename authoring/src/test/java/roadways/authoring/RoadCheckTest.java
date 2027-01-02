@@ -4296,6 +4296,68 @@ class RoadCheckTest {
   }
 
   @Test
+  void aWidenedRoadRequiresItsAuxiliaryAndShiftedEdgeStripesAwayFromMeetings() {
+    var stretch = RoadMembers.strip(Map.of("from", 0L, "to", 2L, "side", 1));
+    var road =
+        RoadMembers.element(
+            "road",
+            Map.of(
+                "line",
+                List.of(START, END),
+                "width",
+                3L,
+                "type",
+                new Name("custom"),
+                "widen_by",
+                1L,
+                "widen",
+                List.of(stretch)));
+    var auxiliary =
+        RoadMembers.strip(
+            Map.of(
+                "name",
+                new Name("exit"),
+                "use",
+                0,
+                "paint",
+                new Name("exit_paint"),
+                "auxiliary",
+                1));
+    var type =
+        RoadMembers.type(
+            Map.of(
+                "strips", List.of(strip("lane", 0, 0), auxiliary, strip("edge", 1, 1)),
+                "lines",
+                    List.of(
+                        peerMark("exit", new Rational(0, 1), 1, 0),
+                        peerMark("edge", new Rational(1, 1), 1, 0))));
+    var edge = part(SpatialClass.EDGE, "line", WALL);
+    var exit = new Position(2, 64, 8);
+    var shifted = new Position(2, 64, 9);
+    for (var center : List.of(START, MIDDLE, END)) {
+      parts.put(new Position(center.x(), 64, 6), PAVING);
+      parts.put(new Position(center.x(), 64, 8), edge);
+    }
+    parts.put(exit, part(SpatialClass.SURFACE, "line", WALL));
+    parts.put(shifted, edge);
+    reported = parts.keySet().stream().map(at -> new RoadMeeting.Column(at, targetName)).toList();
+    assertEquals(List.of(), check(road, type));
+
+    parts.put(exit, part(SpatialClass.SURFACE, "exit_paint", WALL));
+    assertWrongSurface(check(road, type), exit);
+    parts.put(exit, part(SpatialClass.SURFACE, "line", WALL));
+    parts.put(shifted, part(SpatialClass.EDGE, "paving", WALL));
+    assertWrongSurface(check(road, type), shifted);
+  }
+
+  private static void assertWrongSurface(List<Stop> stops, Position at) {
+    assertEquals(1, stops.size(), stops.toString());
+    var stop = stops.getFirst();
+    assertEquals(new Box(at, at), stop.box());
+    assertTrue(stop.reason().contains("gap or the wrong surface"), stop.reason());
+  }
+
+  @Test
   void aTaperChecksStripeAndStepSeparatelyWhenAnotherJunctionIsActive() {
     width = 3;
     rank = 1;
@@ -7969,14 +8031,19 @@ class RoadCheckTest {
   }
 
   private List<Stop> check() {
+    return check(road(), type());
+  }
+
+  private List<Stop> check(Element road, Element type) {
     var forms = new ArrayList<Form>();
     forms.add(new Form.Cells(parts));
     forms.addAll(clears);
     int before = lowerCalls;
+    var problem = problem(forms, road, type);
     var stops =
         reported != null
             ? RoadCheck.check(
-                    problem(forms),
+                    problem,
                     forms,
                     declared,
                     new Formation.Decoded(rows, List.of(), claims),
@@ -7998,24 +8065,25 @@ class RoadCheckTest {
                         Map.of()))
                 .stops()
             : rows.isEmpty() && claims.isEmpty()
-                ? RoadCheck.check(problem(forms), forms, declared)
+                ? RoadCheck.check(problem, forms, declared)
                 : RoadCheck.check(
-                    problem(forms),
-                    forms,
-                    declared,
-                    new Formation.Decoded(rows, List.of(), claims));
+                    problem, forms, declared, new Formation.Decoded(rows, List.of(), claims));
     assertEquals(before + 1, lowerCalls);
     return stops;
   }
 
   private Problem problem(List<Form> forms) {
+    return problem(forms, road(), type());
+  }
+
+  private Problem problem(List<Form> forms, Element road, Element type) {
     return view(
         Problem.class,
         (_, method, args) ->
             switch (method.getName()) {
-              case "element" -> road();
+              case "element" -> road;
               case "bounds" -> bounds;
-              case "named" -> type();
+              case "named" -> type;
               case "peersNear" -> RoadMembers.nearby(peerRoads, junctions, args);
               case "peersAtEnds" -> RoadMembers.atEnds(peerRoads, targetName, args);
               case "peer" -> RoadMembers.named(peerRoads, junctions, args);

@@ -31,6 +31,7 @@ class RoadWidthTest {
   private static final Set<Name> ROLES =
       Set.of(
           new Name("stone"),
+          new Name("exit_paint"),
           new Name("brick"),
           new Name("step"),
           new Name("railing"),
@@ -48,7 +49,8 @@ class RoadWidthTest {
 
   private static RecordValue auxiliary() {
     return strip(
-        Map.of("name", new Name("exit"), "use", 0, "paint", new Name("stone"), "auxiliary", 1));
+        Map.of(
+            "name", new Name("exit"), "use", 0, "paint", new Name("exit_paint"), "auxiliary", 1));
   }
 
   private static Element section() {
@@ -102,8 +104,10 @@ class RoadWidthTest {
   void dormantAuxiliaryValidatesRolesButNeverClaimsAColumn() {
     var members = road(7, List.of(START, END));
     var type = painted();
-    assertFalse(paint(members, type).containsValue("dot"));
-    for (var missing : List.of("dot", "stone")) {
+    var result = paint(members, type);
+    assertFalse(result.containsValue("dot"));
+    assertFalse(result.containsValue("exit_paint"));
+    for (var missing : List.of("dot", "exit_paint")) {
       var roles = new HashSet<>(ROLES);
       roles.remove(new Name(missing));
       var road = RoadSurfaceTest.road(roles, members, Set.of());
@@ -124,7 +128,7 @@ class RoadWidthTest {
         long offset = c.offset();
         long left = deck.outside(station, -1);
         long right = deck.outside(station, 1);
-        String expected = "stone";
+        String expected = "exit_paint";
         if (offset == left || offset == right) {
           expected = "side";
         } else if (Math.abs(offset) <= 2) {
@@ -154,7 +158,7 @@ class RoadWidthTest {
         RoadSurface.paint(road, type, joined).stream()
             .collect(Collectors.toMap(c -> GroundWire.column(c.at()), c -> c.role().text()));
     assertEquals("brick", actual.get(new Position(24, 0, 0)));
-    assertEquals("stone", actual.get(new Position(24, 0, 4)));
+    assertEquals("exit_paint", actual.get(new Position(24, 0, 4)));
     assertEquals("dash", actual.get(new Position(27, 0, 0)));
     assertEquals("dot", actual.get(new Position(28, 0, 4)));
     var checked = new RoadBand(members, type).footprint();
@@ -213,7 +217,7 @@ class RoadWidthTest {
       long dz = at.z() - first.z();
       boolean diagonal = dx == dz;
       boolean active = diagonal && (int) (dx * Math.sqrt(2)) % 4 == 0;
-      assertEquals(active ? "dot" : "stone", result.get(at), at.toString());
+      assertEquals(active ? "dot" : "exit_paint", result.get(at), at.toString());
       if (active) {
         samples++;
       }
