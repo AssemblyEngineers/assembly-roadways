@@ -177,7 +177,6 @@ final class SlantedWidth {
     var drive = new HashSet<Integer>();
     for (var cell : cells.values()) {
       if (profile.at(cell.station()) != 0
-          && Math.abs(cell.offset()) >= radius
           && strip(cell, profile.section(through, cell.station()))
               .name()
               .equals(profile.auxiliaryName())) {

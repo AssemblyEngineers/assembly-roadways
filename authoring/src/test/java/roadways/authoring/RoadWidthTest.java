@@ -348,6 +348,30 @@ class RoadWidthTest {
   }
 
   @Test
+  void countsAnAuxiliaryDriveInsideTheOriginalTwoBlockEdge() {
+    var line = List.of(START, new Position(60, 65, 60));
+    var road =
+        road(
+            Map.of(
+                "width", 9L, "line", line, "widen_by", 1L, "widen", List.of(stretch(1, 16, 64))));
+    var type =
+        type(strip("left", 1, 2), remainder("through", 0), auxiliary(), strip("right", 1, 2));
+    var deck = RoadDeck.lay(road, type);
+    var checked = new RoadBand(road, type).footprint();
+    var offsets = new HashSet<Long>();
+    for (var column : deck.columns()) {
+      if (column.station() < 24 || column.station() > 56 || column.offset() < 3) {
+        continue;
+      }
+      String expected = column.offset() == 3 ? "exit" : "right";
+      assertEquals(expected, column.strip().name().text());
+      assertEquals(expected, checked.get(GroundWire.column(column.at())).name());
+      offsets.add(column.offset());
+    }
+    assertEquals(java.util.Set.of(3L, 4L, 5L), offsets);
+  }
+
+  @Test
   void refusesAStretchWhoseReturnedEdgeConsumesTheOnlyAuxiliaryCell() {
     var line = List.of(START, new Position(60, 65, 60));
     var road =
