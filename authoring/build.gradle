@@ -57,6 +57,7 @@ final class RoadPreset {
 sourceSets.main.java.srcDir(generatePreset)
 rootProject.tasks.named('javaQuality') { source generatePreset }
 rootProject.tasks.named('orderedSources') { source generatePreset }
+rootProject.tasks.named('strayPrinting') { source generatePreset }
 
 tasks.jar { archiveFileName = 'authoring.jar' }
 

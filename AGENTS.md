@@ -56,6 +56,18 @@ the testkit. For visible changes, inspect and attach screenshots in dark, light 
 contrast. Check discovery with the real Studio host when the descriptor, jar, entry, fixture
 components or Studio pin changes.
 
+## Printing and logging
+
+Product code never uses `System.out`, `System.err`, `IO.println`, `printStackTrace()` or
+`Thread.dumpStack()`. The `strayPrinting` check refuses them in every `src/main`, also in the
+components that only tests use. Test code is free to print. Report what a builder can act on as a
+finding: an error when the result cannot be built, a warning when it can but may surprise. In the
+Studio module, show a message where the builder is working. Say nothing about the rest. An extension
+has no logger.
+
+Findings and messages end up in reports and screenshots that people share. Never put a password, key or
+token, the name of a user, the name or address of a server, or a path outside the world into one.
+
 ## Writing
 
 Use American spelling and sentence-case headings. Avoid em and en dashes and bold emphasis.
