@@ -80,6 +80,24 @@ def infrastructure_version(pin):
     return "0.0.0-" + value[:8] if re.fullmatch("[0-9a-f]{40}", value) else value
 
 
+def reviewed_infrastructure(version):
+    """Return the reviewed source commit and the Earthworks version that belongs with it."""
+    if re.fullmatch("[0-9a-f]{40}", version):
+        if version not in (STAGED_INFRASTRUCTURE, *ROADWAYS_INFRASTRUCTURE):
+            raise ValueError(f"Unknown Urban Infrastructure commit {version}")
+        return version, "0.1.8"
+    if version not in INFRASTRUCTURE_RELEASES:
+        raise ValueError(f"Unknown Urban Infrastructure release {version}")
+    return INFRASTRUCTURE_RELEASES[version]
+
+
+def validate_pair(pin):
+    version = pin["urbanInfrastructure"]
+    _, earthworks = reviewed_infrastructure(version)
+    if pin["earthworks"] != earthworks:
+        raise ValueError(f"Urban Infrastructure {version} requires Earthworks {earthworks}")
+
+
 def validate_roadways_runtime(pin):
     for key, value in ROADWAYS_RUNTIME.items():
         if pin[key] != value:
@@ -102,6 +120,7 @@ def validate_pin(pin, compiled):
         if not isinstance(pin[key], str) or not re.fullmatch(pattern, pin[key]):
             raise ValueError(f"Invalid runtime pin {key}")
     validate_roadways_runtime(pin)
+    validate_pair(pin)
     infrastructure = infrastructure_version(pin)
     expected = [
         "org.assemblyengine:earthworks-authoring:" + pin["earthworks"],
@@ -161,24 +180,15 @@ def validate_runtime(runtime, pin=PIN):
 def validate_sources(engine, studio, infrastructure, pin=PIN):
     """Check the source revisions and their runtime agreement before provisioning."""
     version = pin["urbanInfrastructure"]
-    if re.fullmatch("[0-9a-f]{40}", version):
-        source = version
-        if source not in (STAGED_INFRASTRUCTURE, *ROADWAYS_INFRASTRUCTURE):
-            raise ValueError(f"Unknown Urban Infrastructure commit {source}")
-        earthworks = "0.1.8"
-        upstream_earthworks = "0.1.6" if source == STAGED_INFRASTRUCTURE else earthworks
-    else:
-        if version not in INFRASTRUCTURE_RELEASES:
-            raise ValueError(f"Unknown Urban Infrastructure release {version}")
-        source, earthworks = INFRASTRUCTURE_RELEASES[version]
-        upstream_earthworks = earthworks
+    source, earthworks = reviewed_infrastructure(version)
+    upstream_earthworks = "0.1.6" if source == STAGED_INFRASTRUCTURE else earthworks
+    if version != source:
         tag = f"refs/tags/v{version}^{{commit}}"
         tagged = subprocess.check_output(["git", "-C", infrastructure, "rev-parse", "--verify", tag], text=True)
         if tagged.strip() != source:
             raise ValueError(f"Urban Infrastructure tag v{version} differs from the reviewed commit")
 
-    if pin["earthworks"] != earthworks:
-        raise ValueError(f"Urban Infrastructure {version} requires Earthworks {earthworks}")
+    validate_pair(pin)
 
     for folder, key, expected in ((engine, "revision", pin["revision"]),
                                   (studio, "studioInstaller", pin["studioInstaller"]),

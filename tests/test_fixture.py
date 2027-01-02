@@ -197,6 +197,23 @@ class Pins(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_pin(PIN, coordinates[:index] + coordinates[index + 1:])
 
+    def test_the_pin_refuses_an_earthworks_version_from_another_release(self):
+        def coordinates(pin):
+            version = infrastructure_version(pin)
+            return [
+                "org.assemblyengine:earthworks-authoring:" + pin["earthworks"],
+                "org.assemblyengine:urban-infrastructure:" + version,
+                "org.assemblyengine:urban-infrastructure-authoring:" + version,
+            ]
+
+        for pin in (RELEASE, STAGED, PREVIOUS, CURRENT, RELEASE_020, RELEASE_021):
+            other = "0.1.9" if pin["earthworks"] == "0.1.8" else "0.1.8"
+            wrong = {**pin, "earthworks": other}
+            with self.subTest(infrastructure=pin["urbanInfrastructure"]):
+                validate_pin(pin, coordinates(pin))
+                with self.assertRaisesRegex(ValueError, "requires Earthworks " + pin["earthworks"]):
+                    validate_pin(wrong, coordinates(wrong))
+
     def test_commit_and_release_pins_select_distinct_version_rules(self):
         self.assertIn(PIN["urbanInfrastructure"], REVIEWED)
         for pin in (RELEASE, STAGED, PREVIOUS, CURRENT, RELEASE_020, RELEASE_021):

@@ -1334,9 +1334,9 @@ test "$(git -C "$urban" rev-parse HEAD)" = be5c63bad7e73dcf5521964288f9406cd7e67
 urbanRepository="$urban/build/api-repository"
 ```
 
-Use the combined `apiRepository` as above, or set `urbanInfrastructureRepository` to
-the absolute path of the staged Urban Infrastructure Maven repository and use GitHub
-Packages for the other dependencies. The `apiRepository` override takes precedence.
+Set `urbanInfrastructureRepository` to the absolute path in `urbanRepository` and leave
+`apiRepository` unset. The combined repository above holds other versions, and it would
+take precedence.
 
 ## Continuous integration
 
