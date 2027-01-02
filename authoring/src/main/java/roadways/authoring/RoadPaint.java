@@ -28,15 +28,18 @@ final class RoadPaint {
   /// A band column can belong to a different offset than the one walking through it. Index only the
   /// requested offsets and measure them before tapering or suppressing crossings.
   static Map<Position, Sample> measure(RoadDeck deck, Set<Long> offsets) {
-    var columns = new HashMap<Long, Set<Position>>();
+    var owners = new HashMap<Long, Set<Position>>();
+    index(deck, offsets, owners);
+    var columns = owners;
     if (deck.slantedWidth()) {
+      // Count the entire walk, even where the selected leg crosses another offset on a later
+      // pass. Only the actual deck assignment can claim a sample or an elbow.
+      columns = new HashMap<>();
       for (var cell : deck.paintBand()) {
         if (offsets.contains(cell.across())) {
           columns.computeIfAbsent(cell.across(), _ -> new HashSet<>()).add(cell.at());
         }
       }
-    } else {
-      index(deck, offsets, columns);
     }
 
     var samples = new HashMap<Position, Sample>();
@@ -48,6 +51,7 @@ final class RoadPaint {
             deck.paintPath(offset).cells(offset),
             offset,
             band,
+            owners.getOrDefault(offset, Set.of()),
             corners,
             samples,
             deck.tapered() || deck.slantedWidth());
@@ -83,6 +87,7 @@ final class RoadPaint {
       List<Path.Cell> path,
       long offset,
       Set<Position> band,
+      Set<Position> owned,
       Set<Position> corners,
       Map<Position, Sample> samples,
       boolean tapered) {
@@ -94,7 +99,7 @@ final class RoadPaint {
     long distance = 0;
     while (index < path.size()) {
       Position current = path.get(index).at();
-      if (band.contains(current)) {
+      if (owned.contains(current)) {
         var first = samples.get(current);
         if (first == null || first.elbow()) {
           samples.put(current, new Sample(offset, (int) (distance / BLOCK), null, null));
@@ -105,7 +110,7 @@ final class RoadPaint {
         Position next = path.get(index + 2).at();
         if (current.x() != next.x() && current.z() != next.z() && band.contains(next)) {
           Position middle = path.get(index + 1).at();
-          if (tapered && band.contains(current) && band.contains(middle)) {
+          if (tapered && band.contains(current) && owned.contains(middle)) {
             int midpoint = (int) ((distance + DIAGONAL / 2) / BLOCK);
             samples.putIfAbsent(middle, new Sample(offset, midpoint, current, next));
           }

@@ -300,6 +300,25 @@ road_type wider {
 """)
         self.road(line, 7, "wider", name=name, extra="widen_by = 3 widen = [" + stretch + "]")
 
+    def test_wider_leg_keeps_the_original_slot_gap_at_a_sharp_bend(self):
+        line = [[8, 65, 20], [88, 65, 20], [88, 65, 60]]
+        stretch = "{ side = right from = 20 to = 60 }"
+        self.wider_lane(line, stretch)
+        kind = self.site / "roads" / "wider.ae"
+        kind.write_text(kind.read_text().replace("right use = edge width = 1",
+                                                "right use = edge width = 2"))
+        self.road(line, 7, "wider")
+        self.solve()
+        before = slots(solved_payload(self.site, "lane", "detail"))
+        self.assertNotIn(78, before["right"])
+        self.road(line, 7, "wider", extra="widen_by = 3 widen = [" + stretch + "]")
+        self.solve()
+        after = slots(solved_payload(self.site, "lane", "detail"))
+        self.assertEqual(before["left"], after["left"])
+        self.assertEqual({i: point for i, point in before["right"].items() if i >= 60},
+                         {i: point for i, point in after["right"].items() if i >= 60})
+        self.assertEqual(after["right"][40][0], (48, 66, 26))
+
     def test_wider_leg_preserves_a_tight_bend_and_moves_the_edge(self):
         line = [[12, 65, 12], [12, 65, 42], [92, 65, 42], [92, 65, 80]]
         self.wider_lane(line, "{ side = right from = 50 to = 88 }")

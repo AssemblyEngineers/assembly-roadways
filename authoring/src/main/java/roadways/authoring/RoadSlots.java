@@ -108,7 +108,7 @@ final class RoadSlots {
         offsets = tapers.computeIfAbsent(station, i -> placeOffsets(deck.stripsAt(i)));
       }
       long offset = Objects.requireNonNull(offsets.get(strip.name()));
-      if (column.offset() != offset && !deck.slantedWidth()) {
+      if (column.offset() != offset && !shiftedEdge(deck, column)) {
         continue;
       }
       Position center = deck.stations().get(column.station());
@@ -117,6 +117,19 @@ final class RoadSlots {
     }
 
     return candidates;
+  }
+
+  /// A returned edge can lose its nominal place. Only the edge translated at this station can use a
+  /// substitute. An ordinary bend keeps its original gaps.
+  private static boolean shiftedEdge(RoadDeck deck, Column column) {
+    if (!deck.slantedWidth() || !deck.widerAt(column.station())) {
+      return false;
+    }
+    var strip = column.strip();
+    var outer = deck.strips();
+    var original =
+        strip.name().equals(outer.getFirst().name()) ? outer.getFirst() : outer.getLast();
+    return strip.offset() != original.offset();
   }
 
   /// Prefer the declared place on a slant. At a return the actual edge can be closer to the through

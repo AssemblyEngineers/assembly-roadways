@@ -234,7 +234,8 @@ final class CheckedPaint {
         if (tapered
             && band.contains(previous)
             && band.contains(pending)
-            && candidates.containsKey(pending)) {
+            && candidates.containsKey(pending)
+            && owns(pending)) {
           int phase = faces + (int) ((diagonals * ROOT + ROOT / 2) / SCALE);
           elbows.putIfAbsent(pending, new Elbow(previous, at, offset, phase));
         }
@@ -256,6 +257,13 @@ final class CheckedPaint {
       }
     }
 
+    /// A widened offset can walk over another pass outside the selected stretch. It still
+    /// contributes distance but the retained column belongs to its own offset.
+    private boolean owns(Position at) {
+      var site = sites.get(at);
+      return !tapered || site != null && site.offset() == offset;
+    }
+
     private void sample(Position at) {
       previous = at;
       if (!band.contains(at)) {
@@ -263,7 +271,7 @@ final class CheckedPaint {
       }
       var marks = candidates.get(at);
       var strip = kept.get(at);
-      if (marks == null || strip == null || sampled.putIfAbsent(at, offset) != null) {
+      if (marks == null || strip == null || !owns(at) || sampled.putIfAbsent(at, offset) != null) {
         return;
       }
       int phase = faces + (int) (diagonals * ROOT / SCALE);

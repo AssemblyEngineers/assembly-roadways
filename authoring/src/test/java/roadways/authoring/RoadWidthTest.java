@@ -866,4 +866,22 @@ class RoadWidthTest {
       }
     }
   }
+
+  @Test
+  void anUnusedOffsetCannotTakeTheThroughDashOnTheNextLeg() {
+    var line = List.of(START, END, new Position(100, 65, -5));
+    var members = roadWith(line, stretch(0, 20, 70));
+    var type = painted();
+    var before = paint(road(7, line), type);
+    var after = paint(members, type);
+    var end = GroundWire.column(line.getLast());
+    assertEquals("dash", before.get(end));
+    assertEquals("dash", after.get(end));
+    for (var at : before.keySet()) {
+      if (at.x() > 70) {
+        assertEquals(before.get(at), after.get(at), at.toString());
+      }
+    }
+    assertEquals("dot", after.get(new Position(40, 0, -4)));
+  }
 }
