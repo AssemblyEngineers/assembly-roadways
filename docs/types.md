@@ -666,6 +666,13 @@ through 2. At stations 22 through 58 the exit takes offsets 3 through 5
 and the right edge moves to 6. Without the two widening members the type
 gives the ordinary seven-block deck.
 
+Check the finished road between the edges. On this straight example the
+clear drive is five blocks at both ends and eight at full width. Count the
+painted drive columns too. Check that each has support and `clear_over_road`
+free blocks above its finished top, including any step. Follow shared faces
+from the through lanes into the exit and back. A rail or wall across that
+route would interrupt travel.
+
 The through stripe stays at offset 0. The exit stripe appears only on the
 auxiliary drive, at offset 4 when the exit reaches full width. The right
 stripe moves with the edge. Each dash counts from the start of its full
@@ -702,14 +709,27 @@ can change which side of a taper gets a tied column. A station can have
 several cells at the same offset or none. The edge follows the actual outside
 of the taper, including where it returns toward the through lanes.
 
+To check a slant, follow each drive offset along the leg. At a tie, use the
+width at the earlier station and check the actual edge there. Count the
+distinct drive offsets in the full-width part. For example, on a diagonal
+running southeast with the exit on the right, the eight drive offsets above
+can occupy six cells in a row of constant x plus z. Check both alternating
+rows for gaps and follow shared faces through both tapers.
+
 At a notch with at least three covered faces, trim the bordering extra column
 of greatest absolute offset, breaking ties by smaller z then x. Check each
 new gap in turn. Every surviving column must reach the original deck by shared
 faces. Each stretch must reach its full width and retain at least one auxiliary
-drive column after the edge is placed. The full walked band, including both
-sides' largest extensions, must fit the host limit before trimming. For
-several legs, allow for the ordinary road and both the ordinary and expanded
-walks of the selected leg.
+drive column after the edge is placed.
+
+The 16 MiB host limit allows 838,860 column positions. For a straight
+axis-aligned road, count the width at each station, including both endpoints.
+For a single slant, count the full walked band with the largest extension
+on each side, before trimming. For several legs, count the ordinary road
+and both the ordinary and expanded walks of the selected leg. The separate
+marking limit is 1,677,720 placements and samples together. Count each
+distinct line pattern placed on a strip and each column where it could apply
+before skipping gaps or covering paint.
 
 Keep the wider part on standing ground. End it before a bridge
 or tunnel. Use matching widths at continuations and keep wider stretches off parallel

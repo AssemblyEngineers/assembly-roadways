@@ -17,6 +17,7 @@ from zipfile import ZipFile
 
 from ae import (ROAD_MEMBERS, ROAD_STORE, ReviewRefused, accept, checked_review, local, run, solve_stale,
                 solved_payload, validate_offer)
+from bridge_underside import check_underside
 from capture import planned_cells, repack, save, save_capture
 from fixture import add, build_snapshot, copy_headers, reset_uses, write_format
 from fixture_java import separate_processes
@@ -24,6 +25,8 @@ from gate_cases import CASES
 from gate_detail import REVISION, Reader
 from gate_diff import Capture, compare, source_capture
 from gate_engine import accept_offer, accept_review
+from gate_meetings import connected
+from gate_roads import LANES, SLAB, check_clearance, check_support
 from proof import terrain
 from runtime import PIN, ROOT, sha
 
@@ -300,6 +303,63 @@ road_type wider {
 """)
         self.road(line, 7, "wider", name=name, extra="widen_by = 3 widen = [" + stretch + "]")
 
+    def wider_capture(self):
+        data = self.capture()
+        return Capture.read(self.snapshot, data, data["box"])
+
+    def check_wider_surface(self, cells, rails=(), covered=()):
+        """Measure the built tops, including the low side of a grade step."""
+        built = self.wider_capture()
+        drive = {}
+        for (x, z), (_, y, _, strip) in cells.items():
+            at = (x, y, z)
+            paint = built.at(at)["block"]
+            if strip in ("left", "right"):
+                self.assertIn(paint, ("minecraft:light_gray_concrete", "minecraft:white_concrete"), at)
+                continue
+            self.assertIn(strip, ("through", "exit"), at)
+            self.assertIn(paint, LANES, at)
+            if at not in covered:
+                check_support(built, x, y, z)
+            step = built.at((x, y + 1, z))
+            slab = step["block"] == SLAB
+            if slab:
+                self.assertEqual(step["properties"]["type"], "bottom", at)
+            check_clearance(built, x, y + slab, z)
+            drive[x, z] = 2 * y + slab
+
+        connected(drive, 1)
+        for (x, z), height in drive.items():
+            for neighbor in ((x + 1, z), (x, z + 1)):
+                if neighbor in drive:
+                    self.assertLessEqual(abs(height - drive[neighbor]), 2, (x, z, neighbor))
+        for at in rails:
+            self.assertEqual(built.at(at)["block"], "minecraft:stone_brick_wall", at)
+        return drive
+
+    def check_wider_rows(self, drive, first, last, start, end, center):
+        """Count uninterrupted travel from the fixed edge to the moving edge."""
+        taper = min(6, (end - start) // 2)
+        for x in range(first, last + 1):
+            distance = max(0, min(x - start, end - x, taper))
+            added = (3 * distance + taper // 2) // taper
+            self.assertEqual({z for a, z in drive if a == x},
+                             set(range(center - 2, center + 3 + added)), x)
+
+    def test_wider_lane_short_grade_opens_and_closes_at_the_ends(self):
+        ground = self.capture()
+        ground["chunks"] = [terrain.chunk(*chunk["chunk"], lambda x, z: (64 + int(x >= 11), None))
+                            for chunk in ground["chunks"]]
+        self.save(ground)
+        line = [[8, 65, 40], [14, 66, 40]]
+        self.wider_lane(line, "{ side = right from = 0 to = 6 }")
+        self.solve()
+        cells = dict(read_columns(BytesIO(self.payloads("lane")[0]), with_strips=True))
+        self.build(self.plan())
+        drive = self.check_wider_surface(cells)
+        self.check_wider_rows(drive, 8, 14, 8, 14, 40)
+        self.assertEqual(set(drive.values()), {130, 131, 132})
+
     def test_wider_leg_keeps_the_original_slot_gap_at_a_sharp_bend(self):
         line = [[8, 65, 20], [88, 65, 20], [88, 65, 60]]
         stretch = "{ side = right from = 20 to = 60 }"
@@ -338,6 +398,8 @@ road_type wider {
         self.assertEqual(cells[50, 46][-1], "exit")
         self.assertEqual(slots(detail)["right"][cells[50, 48][0]][0], (50, 66, 48))
         self.build(self.plan())
+        self.check_wider_rows(self.check_wider_surface(cells), 24, 80, 32, 70, 42)
+
         self.solve()
         self.settled(["lane"])
 
@@ -359,6 +421,8 @@ road_type wider {
             self.solve()
             self.build(self.plan())
             capture = self.capture()
+            cells = dict(read_columns(BytesIO(self.payloads("lane")[0]), with_strips=True))
+            self.check_wider_rows(self.check_wider_surface(cells), 8, 88, 8 + start, 8 + end, 40)
             for station in range(81):
                 x = station + 8
                 extra = max(0, min(3, (min(station - start, end - station) + 1) // 2))
@@ -401,6 +465,8 @@ road_type wider {
                 plan = {tuple(c["at"]): c for c in planned_cells(self.plan())}
                 self.assertEqual({(x, z) for x, y, z in plan if y == 65}, set(cells))
                 self.assertFalse(any(y > 65 for x, y, z in plan))
+                self.build(self.plan())
+                self.check_wider_rows(self.check_wider_surface(cells), 8, 88, 24, 72, 40)
 
     def test_wider_slant_preserves_the_drive_and_places_slots_on_the_returned_edge(self):
         for line, side in (([[12, 65, 12], [72, 65, 72]], "right"),
@@ -429,8 +495,17 @@ road_type wider {
                     if column[-1] == "exit" and 26 <= column[0] <= 70:
                         self.assertTrue(all(at in cells for at in
                                             ((x - 1, z), (x + 1, z), (x, z - 1), (x, z + 1))))
-                plan = {tuple(c["at"]) for c in planned_cells(self.plan())}
-                self.assertEqual(plan, {(x, 65, z) for x, z in cells})
+                plan = self.plan()
+                self.assertEqual({tuple(c["at"]) for c in planned_cells(plan)},
+                                 {(x, 65, z) for x, z in cells})
+                self.build(plan)
+                drive = self.check_wider_surface(cells)
+                if side == "right":
+                    # The two rims bound the drive at z - x = -3 through 8.
+                    # Each transverse row takes one parity of that range.
+                    for total in range(64, 92):
+                        actual = {z - x for x, z in drive if x + z == total}
+                        self.assertEqual(actual, set(range(-2 - total % 2, 9, 2)), total)
 
     def test_wider_slant_checks_clearance_and_returns_the_moved_lane(self):
         line = [[12, 65, 12], [72, 65, 52]]
@@ -468,6 +543,15 @@ road_type wider {
         self.wider_lane(line, stretch)
         self.solve()
         self.assertEqual(self.rails_on(("lane",)), rails)
+        self.stale(["span"])
+        plan = self.plan()
+        cover = {(x, 65, z): cell["to"]["block"] for cell in planned_cells(plan)
+                 for x, y, z in [cell["at"]] if y == 64 and local(cell["owner"]["element"]) == "span"}
+        self.build(plan)
+        cells = dict(read_columns(BytesIO(self.payloads("lane")[0]), with_strips=True))
+        self.check_wider_surface(cells, rails, cover)
+        check_underside(self.wider_capture(), cover, cover=set(cover.values()),
+                        surface=LANES | {"minecraft:light_gray_concrete"})
 
     def test_wider_lane_stops_on_a_carrier_or_outside_the_site(self):
         stretch = "{ side = right from = 16 to = 64 }"
@@ -493,6 +577,7 @@ road_type wider {
 
     def test_wider_lane_returns_the_old_edge_after_moving_both_ends(self):
         line = [[8, 65, 40], [88, 65, 40]]
+        original = self.wider_capture()
         self.wider_lane(line, "{ side = right from = 16 to = 64 }")
         self.solve()
         self.build(self.plan())
@@ -504,6 +589,10 @@ road_type wider {
         self.assertEqual(read(self.capture(), (76, 65, 45))["block"], "minecraft:light_gray_concrete")
         self.solve()
         self.settled(["lane"])
+        self.road(line, 7, "wider", extra="remove = yes")
+        self.solve()
+        self.build(self.plan())
+        self.assertEqual(self.wider_capture().chunks, original.chunks)
 
     def test_wider_lane_rejects_a_raise_even_when_the_kit_rounds_it_to_zero(self):
         for first in ("lane", "peer"):
