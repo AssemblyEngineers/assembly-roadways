@@ -1594,7 +1594,9 @@ and keeps the original capture. The index helper runs only in a marked offline w
 
 ## Component layout
 
-The distribution is `build/libs/roadways.jar`. It holds `component.json`, the engine classes
+The distribution is `build/libs/roadways.jar`. A release attaches the same file under its
+version, such as `roadways-0.1.0.jar`. The version is set in `build.gradle`, and the jar's
+manifest states it as `Implementation-Version`. The jar holds `component.json`, the engine classes
 and two nested jars under `META-INF/assembly`.
 
 | Project | Entry | Compile dependencies |

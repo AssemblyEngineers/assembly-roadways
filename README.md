@@ -12,7 +12,8 @@ Roadways lays roads in Minecraft, and the places where they meet. You write the 
 its width and its type, and it lays the lanes, curbs and crossings. It is an extension for
 [Assembly Engine](https://github.com/AssemblyEngineers/assembly-engine), which shows you every block before it changes one.
 
-Roadways is not released yet. You can read along here, or build it from source.
+[Roadways 0.1.0](https://github.com/AssemblyEngineers/assembly-roadways/releases/tag/v0.1.0) is the first release. The
+[release notes](docs/release-notes.md) say what it needs and where its limits are.
 
 With Assembly Engine 0.7.0, put your road designs in the world's assembly folder.
 The [first street walkthrough](docs/first-street.md) takes you from the downloads

@@ -4,6 +4,8 @@ plugins {
     id 'com.diffplug.spotless' version '8.12.0'
 }
 
+version = '0.1.0'
+
 def pin = new groovy.json.JsonSlurper().parse(file('gradle/engine-runtime.json'))
 def stageInfrastructure = pin.urbanInfrastructure ==~ /[0-9a-f]{40}/
 def apiRepository = providers.gradleProperty('apiRepository')
@@ -178,11 +180,13 @@ def componentContents = engine.copySpec {
 def component = engine.tasks.register('roadwaysJar', Jar) {
     archiveFileName = 'roadways.jar'
     destinationDirectory = rootProject.layout.buildDirectory.dir('libs')
+    manifest { attributes('Implementation-Version': rootProject.version) }
     with componentContents
 }
 def reassembled = engine.tasks.register('roadwaysReassembledJar', Jar) {
     archiveFileName = 'roadways.jar'
     destinationDirectory = engine.layout.buildDirectory.dir('reassembled')
+    manifest { attributes('Implementation-Version': rootProject.version) }
     with componentContents
 }
 ext.componentJar = component.flatMap { it.archiveFile }

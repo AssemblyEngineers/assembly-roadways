@@ -1,4 +1,4 @@
-# First Roadways release
+# Roadways 0.1.0
 
 Roadways adds roads, junctions, interchanges and street grids to Assembly
 Engine. Draw a line through the corners of a road, choose its width and type,
@@ -9,8 +9,8 @@ points and edit the proposed line before accepting it.
 
 Use Assembly Engine 0.7.0 with a world in format 2. Use Studio 0.7.0 for
 drawing and reviewing the design. Install Earthworks 0.1.9, Urban Infrastructure
-0.2.1 and `roadways.jar` in the same world. The jar includes the type library,
-the plain kit, the solvers and the Studio tools. For a Minecraft 1.20.1
+0.2.1 and `roadways-0.1.0.jar` in the same world. The jar includes the type
+library, the plain kit, the solvers and the Studio tools. For a Minecraft 1.20.1
 sandbox, use the sync mod from the Engine release.
 
 Start with [a street, crossing and bridge](first-street.md). See the
@@ -34,12 +34,33 @@ for the members and examples.
 - After an edit, solve stale elements together. Check for another plan after
   building. An earthwork fitted to a bridge can change its supports on the
   next solve.
+- Use `widen` and `widen_by` to add an auxiliary lane along part of a road. The
+  [type guide](types.md) has an example and the rules for the tapers.
+
+## If you already tried a build from source
+
+Keep a copy of the world folder, with its designs, their `data/` folders and
+`world.lock`. In `world.lock`, delete the line of each extension you replace under
+`components`, and its line under `libraries` if there is one. A line that is now
+the last of its block must not end in a comma. Then add the new jars with
+`ae component add`.
+
+Solves saved by an earlier build can be out of date. `ae plan` then reports
+`AE3005`. Run this command with the name of your assembly:
+
+```sh
+ae solve --assembly roads --stale
+```
+
+Review and accept the new results, then read the next plan before you build.
+It can differ from what stands in the world.
 
 ## Limits to check before building
 
-One road has one width. Change its grade at corners and use separate roads
-where one line would pass over itself. Keep junctions off bridges. A bridge
-can carry at most 33 blocks of width. Signs use kit parts without text.
+The width of a road is fixed apart from an auxiliary lane. Change its grade at
+corners and use separate roads where one line would pass over itself. Keep
+junctions off bridges. A bridge can carry at most 33 blocks of width. Signs use
+kit parts without text.
 
 On a bend a railing can narrow a walk. Check the width in the solve report.
 Natural grass covered by a street can turn to dirt. If no build claimed or

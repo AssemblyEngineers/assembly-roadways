@@ -2,7 +2,7 @@
 
 Build a street with a bridge, a marked crossing and two rows of lamps. Use
 a fresh sandbox. The example needs no source checkout, Gradle or package
-account. The Roadways jar will be available with the first release.
+account.
 
 ## Get the downloads
 
@@ -14,7 +14,8 @@ account. The Roadways jar will be available with the first release.
 - [Earthworks 0.1.9](https://github.com/AssemblyEngineers/assembly-earthworks/releases/tag/v0.1.9)
   and [Urban Infrastructure 0.2.1](https://github.com/AssemblyEngineers/assembly-urban-infrastructure/releases/tag/v0.2.1).
   Download `earthworks-0.1.9.jar` and `urban-infrastructure-0.2.1.jar`.
-- Get `roadways.jar` from the Roadways release. It includes the types and the plain kit.
+- [Roadways 0.1.0](https://github.com/AssemblyEngineers/assembly-roadways/releases/tag/v0.1.0). Download `roadways-0.1.0.jar`.
+  It includes the types and the plain kit.
 
 ## Create the world
 
