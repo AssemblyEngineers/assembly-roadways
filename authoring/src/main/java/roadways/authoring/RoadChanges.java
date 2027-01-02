@@ -5,6 +5,8 @@ import earthworks.authoring.NaturalGround;
 import earthworks.authoring.VanillaTraits;
 import earthworks.authoring.VegetationClearing;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +35,7 @@ import urban_infrastructure.StructureMembers;
 /// felled tree has no original to restore. A plant taken by the deck needs both halves recorded.
 final class RoadChanges {
   private static final BlockState AIR = new BlockState("minecraft:air", Map.of());
+  private static final String VINE = "minecraft:vine";
   private final Problem problem;
   private final RoadHistory history;
   private final RoadPlacement placement;
@@ -55,6 +58,7 @@ final class RoadChanges {
   private final Set<Position> built;
   private final Set<Position> byPeer = new TreeSet<>(RoadSolver.ORDER);
   private final Set<Position> felled = new TreeSet<>(RoadSolver.ORDER);
+  private final Set<Position> cut = new TreeSet<>(RoadSolver.ORDER);
 
   RoadChanges(
       Problem problem,
@@ -577,11 +581,14 @@ final class RoadChanges {
 
   /// Earthworks follows connected logs beyond the new room. Its own-block predicate must also
   /// recognize the road being withdrawn, even where that deck is outside the room.
+  ///
+  /// Only a trunk in the room fells its tree. The other crowns lose what reaches into the room.
   private void clearVegetation(int clearance) {
     if (room.isEmpty()) {
       return;
     }
-    var removals = VegetationClearing.plan(problem, room, this::builtBlock);
+    var removals = clearing(room);
+    noteCutCrowns(removals);
     felled.clear();
     for (var clear : removals) {
       var block = clear.predecessor().block();
@@ -676,6 +683,33 @@ final class RoadChanges {
     return built.contains(at) || decorations.containsKey(at);
   }
 
+  private List<VegetationClearing.Clear> clearing(Collection<Position> cells) {
+    return VegetationClearing.plan(problem, cells, this::builtBlock, VegetationClearing.Crowns.CUT);
+  }
+
+  /// A tree that stays gets its leaves and vines back when the road leaves, so the road records
+  /// them as its own blocks of air. What goes with a felled tree stays gone. Clearing only the
+  /// trunks tells the two apart.
+  private void noteCutCrowns(List<VegetationClearing.Clear> removals) {
+    var trunks =
+        room.stream()
+            .filter(at -> !builtBlock(at) && VanillaTraits.logs().contains(blockAt(at)))
+            .toList();
+    var felling = new HashSet<Position>();
+    clearing(trunks).forEach(clear -> felling.add(clear.cell()));
+    for (var clear : removals) {
+      var block = clear.predecessor().block();
+      if ((VanillaTraits.leaves().contains(block) || block.equals(VINE))
+          && !felling.contains(clear.cell())) {
+        cut.add(clear.cell());
+      }
+    }
+  }
+
+  private String blockAt(Position at) {
+    return history.captured(at).block();
+  }
+
   /// The winning room has priority. Outside it, an owner that clears a tree keeps its own vertical
   /// columns through the crown. Only a peer that actually needs a cell removed can take it. Equal
   /// claims go to the earlier name, including where neither road covers the column.
@@ -689,7 +723,7 @@ final class RoadChanges {
       }
       boolean earlier = entry.getKey().text().compareTo(name.text()) < 0;
       byPeer.addAll(peer.triggers());
-      for (var clear : VegetationClearing.plan(problem, peer.triggers(), this::builtBlock)) {
+      for (var clear : clearing(peer.triggers())) {
         var at = clear.cell();
         boolean ours = here != null && here.owns(at);
         boolean theirs = peer.owns(at);
@@ -734,7 +768,7 @@ final class RoadChanges {
       }
       String block = before.block();
       if (decorations.containsKey(at)
-          || !VanillaTraits.foliage().contains(block)
+          || !VanillaTraits.foliage().contains(block) && !block.equals(VINE)
           || !room.add(at)) {
         var builder = problem.builders(List.of(at)).get(at);
         if (builder != null) {
@@ -786,6 +820,12 @@ final class RoadChanges {
     }
     var below = new Position(at.x(), at.y() - 1, at.z());
     var above = new Position(at.x(), at.y() + 1, at.z());
+    // Snow on a cut leaf comes back with it.
+    if (cut.contains(at)
+        || cut.contains(below) && clear.predecessor().block().equals("minecraft:snow")) {
+      targets.put(at, AIR);
+      return;
+    }
     String half = clear.predecessor().property("half", "");
     if (half.equals("lower") && targets.containsKey(above)) {
       throw coversOnlyTop(clear, above);

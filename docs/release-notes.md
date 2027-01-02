@@ -70,6 +70,10 @@ junctions off bridges. A bridge can carry at most 33 blocks of width. Signs use
 kit parts without text.
 
 On a bend a railing can narrow a walk. Check the width in the solve report.
+A street cuts the leaves that hang into its clearance and fells only the trees
+with a trunk there. Moving or removing the street gives a standing tree its leaves
+back. A felled tree does not come back.
+
 Natural grass covered by a street can turn to dirt. If no build claimed or
 saved that ground, the dirt can remain when you take the street out.
 

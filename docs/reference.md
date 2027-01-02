@@ -859,12 +859,19 @@ saved column and the current capture. If either shows missing support, it names 
 place to check. Fill any gap below the deck or move the road. A surface grade can leave
 an underground cavity open.
 
-The solver clears trees and plants by Earthworks' rules. It records both halves of a
-two-block plant when the deck covers the lower half or clears the whole plant
-immediately above the deck. Covering the upper half alone
-stops the solve. When a road moves, the history restores the ground it covered,
-including a log under a deck block or a plant that can stand again. The other blocks
-of a felled tree stay gone. A house in the way stops the solve and names the block.
+The solver clears trees and plants by Earthworks' rules. A tree with a log in the
+clearance is felled whole. A tree whose crown only reaches in stays standing: the
+road cuts the leaves and vines there, and any leaves that the cut leaves more than
+six blocks from a log. A leaf that a player placed never decays, so the solve stops
+and names it if it is in the way. The solver records both halves of a two-block plant
+when the deck covers the lower half or clears the whole plant immediately above the
+deck. Covering the upper half alone stops the solve.
+
+When a road moves, the history restores the ground it covered, including a log under
+a deck block or a plant that can stand again. A tree that stayed gets its cut leaves
+and vines back, with the snow that lay on them. Leaves come back only while a log
+still holds them. A felled tree stays gone. A house in the way stops the solve and
+names the block.
 
 To lay the same street again after an applied withdrawal, keep the street in the
 earthwork's `fits` and set `remove = no`. Keep the accepted ground record, receipts

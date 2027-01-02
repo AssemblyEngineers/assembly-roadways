@@ -6577,6 +6577,150 @@ section deck_5 {
         self.assertEqual(read(after, (18, 65, 11))["block"], "minecraft:air")
         self.assertEqual(read(after, (18, 66, 12))["block"], "minecraft:air")
 
+    def grow(self, trunks=(), leaves=None, placed=()):
+        """Stand oak trunks on the ground, with leaves at their distances from a log."""
+        capture = self.capture()
+        for x, z in trunks:
+            for y in range(65, 70):
+                put(capture, (x, y, z), "oak_log", axis="y")
+        for at, distance in (leaves or {}).items():
+            put(capture, at, "oak_leaves", distance=str(distance),
+                persistent="true" if at in placed else "false", waterlogged="false")
+        self.save(capture)
+
+    def blocks(self, positions):
+        capture = self.capture()
+        return {at: read(capture, at) for at in positions}
+
+    def check_cells(self, original, air=(), kept=()):
+        now = self.blocks([*air, *kept])
+        for at in air:
+            self.assertEqual(now[at]["block"], "minecraft:air", at)
+        for at in kept:
+            self.assertEqual(now[at], original[at], at)
+
+    def solve_all(self):
+        accept_review(self.site, solve_stale(self.ae, self.site, self.inputs))
+
+    def test_a_road_cuts_the_leaves_of_a_standing_tree(self):
+        line = [[12, 64, 32], [60, 64, 32]]
+        trunk = [(20, y, 38) for y in range(65, 70)]
+        # The two leaves in the road's clearance, and one that only they hold up.
+        cut = [(20, 68, 35), (20, 68, 34), (20, 69, 34)]
+        # Snow on a leaf that goes, and a vine on the one above the clearance.
+        snow, vine = (20, 69, 35), (20, 69, 33)
+        beside = [(20, 68, 37), (20, 68, 36)]
+        for end in ("remove", "move"):
+            with self.subTest(end=end):
+                self.setUp()
+                self.grow([(20, 38)], {(20, 68, 37): 1, (20, 68, 36): 2, (20, 68, 35): 3,
+                                       (20, 68, 34): 4, (20, 69, 34): 5})
+                registry = terrain.registry()
+                faces = {face: ["false", "true"] for face in ("east", "north", "south", "up", "west")}
+                for block, properties in (("snow", {"layers": ["1", "2"]}), ("vine", faces)):
+                    registry["blocks"]["minecraft:" + block] = {
+                        "mod": "minecraft", "traits": {"block_entity": False},
+                        "states": {"default": {name: values[0] for name, values in properties.items()},
+                                   "properties": properties},
+                    }
+                capture = self.capture()
+                put(capture, snow, "snow", layers="1")
+                put(capture, vine, "vine", south="true", north="false", east="false",
+                    west="false", up="false")
+                self.registry, self.snapshot = save_capture(self.site, registry, capture)
+                original = self.blocks([*trunk, *beside, *cut, snow, vine])
+                self.road(line)
+                self.solve()
+                first = self.payloads("lane")
+                self.solve()
+                self.assertEqual(first, self.payloads("lane"))
+                self.build(self.plan())
+                self.check_cells(original, air=[*cut, snow, vine], kept=[*trunk, *beside])
+                self.solve()
+                self.settled(["lane"])
+                self.check_cells(original, air=[*cut, snow, vine], kept=[*trunk, *beside])
+                if end == "remove":
+                    self.road(line, extra="remove = yes")
+                else:
+                    self.road([[12, 64, 18], [60, 64, 18]])
+                self.solve()
+                self.build(self.plan())
+                self.check_cells(original, kept=original)
+
+    def test_a_road_fells_a_trunk_in_its_lane_and_cuts_the_tree_beside_it(self):
+        line = [[12, 64, 32], [60, 64, 32]]
+        felled = [*((28, y, 32) for y in range(65, 70)), (28, 70, 32), (28, 68, 33), (28, 68, 34)]
+        beside = [*((28, y, 38) for y in range(65, 70)), (28, 68, 37), (28, 68, 36)]
+        cut = (28, 68, 35)
+        self.grow([(28, 32), (28, 38)], {(28, 70, 32): 1, (28, 68, 33): 1, (28, 68, 34): 2,
+                                          (28, 68, 35): 3, (28, 68, 36): 2, (28, 68, 37): 1})
+        original = self.blocks([*felled, *beside, cut])
+        self.road(line)
+        self.solve()
+        self.build(self.plan())
+        self.check_cells(original, air=[*felled, cut], kept=beside)
+        self.solve()
+        self.settled(["lane"])
+        self.road(line, extra="remove = yes")
+        self.solve()
+        self.build(self.plan())
+        # A felled tree stays felled. The standing one gets its leaves back.
+        self.check_cells(original, air=felled, kept=[*beside, cut])
+
+    def test_two_crossing_roads_cut_one_crown(self):
+        lines = {"lane": [[12, 64, 32], [68, 64, 32]], "cross": [[48, 64, 12], [48, 64, 52]]}
+        trunk = [(54, y, 38) for y in range(65, 70)]
+        beside = [(54, 68, 37), (53, 68, 37), (52, 68, 37), (52, 68, 36)]
+        # One leaf in each road's clearance alone, and one where the two cross.
+        cut = [(52, 68, 35), (51, 68, 36), (51, 68, 35)]
+        for first in lines:
+            with self.subTest(first=first):
+                self.setUp()
+                self.grow([(54, 38)], {(54, 68, 37): 1, (53, 68, 37): 2, (52, 68, 37): 3,
+                                       (52, 68, 36): 4, (52, 68, 35): 5, (51, 68, 36): 5,
+                                       (51, 68, 35): 6})
+                original = self.blocks([*trunk, *beside, *cut])
+                for name, line in lines.items():
+                    self.road(line, name=name)
+                    self.solve(name)
+                self.solve_all()
+                self.build(self.plan())
+                self.check_cells(original, air=cut, kept=[*trunk, *beside])
+                self.solve_all()
+                self.settled([])
+                other = next(name for name in lines if name != first)
+                for name in (first, other):
+                    self.road(lines[name], name=name, extra="remove = yes")
+                    self.solve(name)
+                    self.solve_all()
+                    self.build(self.plan())
+                    if name == first:
+                        self.check_cells(original, air=[(51, 68, 35)], kept=[*trunk, *beside])
+                self.check_cells(original, kept=original)
+
+    def test_a_built_road_beside_a_felled_tree_solves_again_without_changes(self):
+        # An earlier version felled every tree whose crown reached the road, so a road it
+        # built stands where the whole tree is gone, with another tree still overhead.
+        line = [[12, 64, 32], [60, 64, 32]]
+        gone = [*((20, y, 38) for y in range(65, 70)), (20, 68, 37), (20, 68, 36), (20, 68, 35)]
+        self.road(line)
+        self.solve()
+        self.build(self.plan())
+        self.grow([(40, 40)], {(40, 68, 39): 1, (40, 68, 38): 2, (40, 68, 37): 3})
+        standing = [(40, 65, 40), (40, 68, 39), (40, 68, 38), (40, 68, 37)]
+        original = self.blocks([*gone, *standing])
+        self.solve()
+        self.settled(["lane"])
+        self.check_cells(original, air=gone, kept=standing)
+
+    def test_a_placed_leaf_in_the_lane_stops_the_road(self):
+        self.grow([(20, 38)], {(20, 68, 37): 1, (20, 68, 36): 2, (20, 68, 35): 3},
+                  placed=[(20, 68, 35)])
+        self.road([[12, 64, 32], [60, 64, 32]])
+        reason = self.solve(stop=True)
+        self.assertIn("at X 20, Y 68, Z 35", reason)
+        self.assertIn("persistent=true", reason)
+
     def test_cover_stranded_by_restoration(self):
         line = [[12, 65, 12], [25, 65, 12]]
         self.road(line)
