@@ -651,8 +651,10 @@ up to that many standing stations between railed runs.
 The default is zero. The standard ramp allows 14 stations.
 
 A slanted road can meet rock at the edge of a cliff while its center is still
-over the gap. If the road stops at `clear_over_road` there, cross the cliff on
-a straight section along x or z.
+over the gap. The center determines the support for the whole station. A tunnel
+can leave stone above a column assigned to the bridge, even when both structures
+cover their stations. If the road stops at `clear_over_road` there, cross the
+cliff on a straight section along x or z.
 
 A straight road can also meet a bank at the edge of a lane. When the center
 hangs over low ground, the entire station has no pins for a fitted earthwork.

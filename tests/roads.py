@@ -4074,6 +4074,78 @@ section deck_5 {
         self.assertIn("type = std_bored", path.read_text().split("tunnel lane_tunnel_0")[1])
         self.stale([])
 
+    def cliff(self, wet):
+        def surface(x, z):
+            if 24 <= z < 66:
+                return 39, 44 if wet else None
+            return 64, None
+
+        capture = self.capture()
+        capture["chunks"] = [terrain.chunk(*chunk["chunk"], surface) for chunk in capture["chunks"]]
+        self.save(capture)
+
+    def test_slanted_cliff_stops_at_the_same_rock_in_both_directions(self):
+        line = [[26, 52, 18], [42, 52, 90]]
+        for wet in (False, True):
+            self.cliff(wet)
+            for direction in (line, line[::-1]):
+                with self.subTest(wet=wet, direction=direction):
+                    self.road(direction)
+                    result = run(self.ae, self.site, "solve", "lane", "--component", "roadways",
+                                 "--solver", "road", *self.inputs, expect=1)[-1]["result"]
+                    self.assertEqual(result["outcome"], "stopped")
+                    self.assertIsNone(result["edit"])
+                    self.assertFalse(result["files"])
+                    self.assertEqual(result["report"]["stops"], [{
+                        "box": {"min": [35, 53, 66], "max": [35, 53, 66]},
+                        "subject": {"element": "roads.lane", "member": "type"},
+                        "reason": "minecraft:stone blocks the lane within clear_over_road. "
+                                  "The slanted road meets high ground at the edge of the bridge. "
+                                  "Cross the cliff on a straight section along x or z."}])
+
+    def test_slanted_cliff_keeps_a_stone_post_at_the_opening(self):
+        self.cliff(False)
+        capture = self.capture()
+        for x in (44, 56, 68, 80):
+            put(capture, (x, 53, 66), "air")
+        self.save(capture)
+        self.add_posts(z=66, height=52, block="minecraft:stone")
+        original = self.snapshot
+        self.road([[35, 52, 18], [51, 52, 90]])
+        reason = self.solve(stop=True)
+        self.assertIn("posts blocks the lane at (44, 53, 66)", reason)
+        self.assertNotIn("cliff", reason)
+        self.assertEqual(self.snapshot, original)
+
+    def test_square_cliff_clears_with_two_tunnels_and_a_bridge(self):
+        self.cliff(False)
+        line = [[34, 52, 18], [34, 52, 90]]
+        self.road(line)
+        self.trench_bridge("from = 6 to = 47")
+        self.bore_kit()
+        for name, start, end in (("north", 0, 5), ("south", 48, 72)):
+            (self.site / "roads" / (name + ".ae")).write_text(
+                f'tunnel {name} {{ carries = lane from = {start} to = {end} kit = "kits/bore.aekit" }}\n')
+        names = ["lane", "north", "south", "span"]
+        self.stale(names)
+        self.build(self.plan())
+        capture = self.capture()
+        for z in (23, 66):
+            for x in range(31, 38):
+                for y in range(53, 57):
+                    self.assertEqual(read(capture, (x, y, z))["block"], "minecraft:air", (x, y, z))
+        self.stale(names)
+        self.settled(names)
+
+        self.road(line, extra="remove = yes")
+        for name in names[1:]:
+            design = self.site / "roads" / (name + ".ae")
+            design.write_text(design.read_text().replace("}", "remove = yes }"))
+        self.stale(names)
+        self.build(self.plan())
+        self.stale(names)
+        self.settled(names)
+
     def dry_trench(self, floor=40):
         capture = terrain.capture("level")
         for index, chunk in enumerate(capture["chunks"]):
