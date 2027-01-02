@@ -12,6 +12,7 @@ import zlib
 
 from ae import local, ROAD_MEMBERS, ROAD_STORE, accept, run, solved_payload
 from capture import planned_cells
+from fixture_java import separate_processes
 from gate_meetings import connected
 import roads
 
@@ -458,6 +459,7 @@ road_type raised {
                 self.assertEqual(answer.claims[corner], (0, ("minecraft:air", {})))
                 self.assertNotIn((40 + dx * 8, 65, 40 + dz * 7), answer.columns)
 
+    @separate_processes
     def test_junction_slanted_crossing_and_five_arms(self):
         center = [48, 65, 48]
         examples = [
