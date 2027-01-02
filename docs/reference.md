@@ -1502,7 +1502,7 @@ installed module path, Serial GC and a default heap limit of 256 MiB. Set
 `AE_PLAN_MAX_HEAP` to override that limit. Separate plan processes retain the
 installed launcher's 6 GiB default and the same override. The host uses
 `-XX:TieredStopAtLevel=4` for standard compilation over its lifetime.
-The level and rolling grids and the two large interchange cases use the normal
+Memory-intensive cases are marked `@separate_processes`. They use the normal
 launcher and a separate receipt helper even in warm runs. With multiple workers,
 the runner finishes the other cases and closes their hosts before running these
 cases one at a time.
