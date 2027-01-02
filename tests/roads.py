@@ -50,7 +50,7 @@ def columns(payload):
     return read_columns(BytesIO(payload))
 
 
-def read_columns(stream, allow_removed=False, revision=REVISION):
+def read_columns(stream, allow_removed=False, revision=REVISION, with_strips=False):
 
     def word():
         return struct.unpack(">i", stream.read(4))[0]
@@ -87,10 +87,13 @@ def read_columns(stream, allow_removed=False, revision=REVISION):
         stream.read(8)
         token()
     for _ in range(word()):
-        x, z, _, y = struct.unpack(">iiii", stream.read(16))
+        x, z, station, y = struct.unpack(">iiii", stream.read(16))
         use = stream.read(1)[0]
-        token()
-        yield (x, z), (name, y, use, token())
+        strip, winner = token(), token()
+        if with_strips:
+            yield (x, z), (station, y, use, strip)
+        else:
+            yield (x, z), (name, y, use, winner)
 
 
 def pins(payload):
@@ -282,6 +285,97 @@ class Roads(unittest.TestCase):
         bends = f"radius = {radius}" if radius else ""
         (self.site / "roads" / (name + ".ae")).write_text(
             f"road {name} {{ line = {line} {bends} width = {width} type = {kind} {extra} }}\n")
+
+    def wider_lane(self, line, stretch, name="lane"):
+        (self.site / "roads" / "wider.ae").write_text("""
+road_type wider {
+  taper = 6
+  strips = [
+    { name = left use = edge width = 1 paint = edge },
+    { name = through use = drive paint = asphalt },
+    { name = exit use = drive auxiliary = yes paint = asphalt },
+    { name = right use = edge width = 1 paint = edge }
+  ]
+}
+""")
+        self.road(line, 7, "wider", name=name, extra="widen_by = 3 widen = [" + stretch + "]")
+
+    def test_wider_lane_preserves_through_cells_and_shifts_the_edge_slots(self):
+        line = [[8, 65, 40], [88, 65, 40]]
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                self.setUp()
+                stretch = "{ side = left from = 16 to = 64 }" if reverse else "{ side = right from = 16 to = 64 }"
+                self.wider_lane(line[::-1] if reverse else line, stretch)
+                self.solve()
+                detail = solved_payload(self.site, "lane", "detail")
+                cells = dict(read_columns(BytesIO(detail), with_strips=True))
+                places = slots(detail)
+                self.assertEqual(set(places), {"left", "right"})
+                self.assertEqual(len(cells), 81 * 7 + 129)
+                self.assertEqual(len(pins(solved_payload(self.site, "lane", "formation"))), len(cells))
+                for i in range(81):
+                    x = i + 8
+                    station = 80 - i if reverse else i
+                    change = max(0, min(3, (min(i - 16, 64 - i) + 1) // 2))
+                    self.assertEqual({z for a, z in cells if a == x}, set(range(37, 44 + change)))
+                    for z in range(38, 43):
+                        self.assertEqual(cells[x, z], (station, 65, 0, "through"))
+                    for z in range(43, 43 + change):
+                        self.assertEqual(cells[x, z], (station, 65, 0, "exit"))
+                    side = "left" if reverse else "right"
+                    self.assertEqual(places[side][station][0], (x, 66, 43 + change))
+                plan = {tuple(c["at"]): c for c in planned_cells(self.plan())}
+                self.assertEqual({(x, z) for x, y, z in plan if y == 65}, set(cells))
+                self.assertFalse(any(y > 65 for x, y, z in plan))
+
+    def test_wider_lane_stops_on_a_carrier_or_outside_the_site(self):
+        stretch = "{ side = right from = 16 to = 64 }"
+        self.wider_lane([[8, 80, 40], [88, 80, 40]], stretch)
+        self.assertIn("End the wider part before the carrier", self.solve(stop=True))
+        self.wider_lane([[8, 65, 90], [88, 65, 90]], stretch)
+        self.assertIn("leaves the assembly", self.solve(stop=True))
+
+    def test_wider_lane_rejects_a_written_carrier_on_standing_ground(self):
+        self.wider_lane([[8, 65, 40], [88, 65, 40]], "{ side = right from = 16 to = 64 }")
+        for kind, carrier in (("bridge", "std_piers"), ("tunnel", "std_bored")):
+            with self.subTest(kind=kind):
+                (self.site / "roads" / "span.ae").write_text(
+                    f"{kind} span {{ carries = lane type = {carrier} from = 10 to = 23 }}\n")
+                self.assertIn("End the wider part before the carrier", self.solve(stop=True))
+
+    def test_wider_lane_checks_clearance_on_the_last_drive_column(self):
+        self.wider_lane([[8, 65, 40], [88, 65, 40]], "{ side = right from = 16 to = 64 }")
+        snapshot = self.capture()
+        put(snapshot, (40, 67, 45), "stone")
+        self.save(snapshot)
+        self.assertIn("minecraft:stone blocks the lane within clear_over_road", self.solve(stop=True))
+
+    def test_wider_lane_returns_the_old_edge_after_moving_both_ends(self):
+        line = [[8, 65, 40], [88, 65, 40]]
+        self.wider_lane(line, "{ side = right from = 16 to = 64 }")
+        self.solve()
+        self.build(self.plan())
+        self.wider_lane(line, "{ side = right from = 32 to = 72 }")
+        self.solve()
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), (32, 65, 46))["block"], "minecraft:air")
+        self.assertEqual(read(self.capture(), (32, 65, 43))["block"], "minecraft:light_gray_concrete")
+        self.assertEqual(read(self.capture(), (76, 65, 45))["block"], "minecraft:light_gray_concrete")
+        self.solve()
+        self.settled(["lane"])
+
+    def test_wider_lane_checks_a_peer_on_the_added_cells_in_either_order(self):
+        for first in ("lane", "peer"):
+            with self.subTest(first=first):
+                self.setUp()
+                self.wider_lane([[8, 65, 40], [88, 65, 40]], "{ side = right from = 16 to = 64 }")
+                self.road([[34, 65, 45], [50, 65, 45]], 1, "std_path", name="peer")
+                self.solve(first)
+                self.solve("peer" if first == "lane" else "lane")
+                cells = {tuple(c["at"]): c for c in planned_cells(self.plan(["peer"]))}
+                for x in range(34, 51):
+                    self.assertEqual(local(cells[x, 65, 45]["owner"]["element"]), "lane")
 
     def full_height_walk(self, kind="std_street"):
         """Keep the original two-cell walk where the test needs a full rise."""

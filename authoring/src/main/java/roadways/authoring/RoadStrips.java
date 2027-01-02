@@ -29,6 +29,7 @@ final class RoadStrips {
   private static final Name PAINT = new Name("paint");
   private static final Name USE = new Name("use");
   private static final Name FIXTURES = new Name("fixtures");
+  private static final Name AUXILIARY = new Name("auxiliary");
 
   private RoadStrips() {}
 
@@ -85,12 +86,18 @@ final class RoadStrips {
 
     var fixedWidth = BigInteger.ZERO;
     int flexible = -1;
+    boolean hasAuxiliary = false;
     var names = new HashSet<Name>();
     for (int i = 0; i < count; i++) {
       RecordValue row = type.record(STRIPS, i);
       Name name = row.name(NAME);
       if (!names.add(name)) {
         throw invalid(type, start, i, NAME, "The strip name " + name.text() + " occurs twice.");
+      }
+      if (auxiliary(row)) {
+        checkAuxiliary(type, start, i, row, hasAuxiliary);
+        hasAuxiliary = true;
+        continue;
       }
       checkFixtureRow(type, start, i, row);
       if (!row.has(WIDTH)) {
@@ -108,7 +115,20 @@ final class RoadStrips {
       }
       fixedWidth = fixedWidth.add(BigInteger.valueOf(fixed));
     }
-    boolean hasRemainder = flexible >= 0;
+    return resolve(road, width, type, start, limit, owner, fixedWidth, flexible >= 0);
+  }
+
+  /// Check the available through width before converting the remainder back to a long.
+  private static List<Strip> resolve(
+      Name road,
+      long width,
+      Element type,
+      Position start,
+      long limit,
+      @Nullable Element owner,
+      BigInteger fixedWidth,
+      boolean hasRemainder) {
+    var subject = new StopSubject(road, WIDTH);
     var available = BigInteger.valueOf(width).subtract(fixedWidth);
     if (available.signum() < 0 || hasRemainder && available.signum() == 0) {
       throw new Refusal(subject, start, tooNarrow(road, width, fixedWidth, hasRemainder, limit));
@@ -120,6 +140,53 @@ final class RoadStrips {
           "Road " + road.text() + " has width " + width + ". " + fixedWidthEdit(fixedWidth, limit));
     }
     return allocate(type, start, width, available.longValueExact(), owner);
+  }
+
+  static boolean auxiliary(RecordValue row) {
+    return row.has(AUXILIARY) && row.choice(AUXILIARY) == 1;
+  }
+
+  /// The auxiliary strip never takes the remainder. Its width comes only from the road.
+  private static void checkAuxiliary(
+      Element type, Position start, int index, RecordValue row, boolean alreadyPresent) {
+    String name = row.name(NAME).text();
+    if (alreadyPresent
+        || row.choice(USE) != Use.DRIVE.ordinal()
+        || row.has(WIDTH)
+        || fixtureRow(row)) {
+      throw invalid(
+          type,
+          start,
+          index,
+          AUXILIARY,
+          "Use just one auxiliary drive strip without a width or fixtures. Check " + name + ".");
+    }
+    if (SurfaceHeight.requested(row, 0).numerator() != 0) {
+      throw invalid(type, start, index, UP, "Set up = 0 for auxiliary strip " + name + ".");
+    }
+  }
+
+  /// Resolve the auxiliary paint with the same kit as the through section.
+  static Strip auxiliary(Element type, Position start, @Nullable Element owner, Name road) {
+    for (int i = 0; i < type.count(STRIPS); i++) {
+      var row = type.record(STRIPS, i);
+      if (auxiliary(row)) {
+        var paint = row.name(PAINT);
+        var up = SurfaceHeight.requested(row, 0);
+        var actual =
+            SurfaceHeight.actual(
+                owner, paint, up, new StopSubject(type.name(), STRIPS, i, UP), start);
+        return new Strip(row.name(NAME), Use.DRIVE, 0, 0, up, actual, paint, false, false);
+      }
+    }
+    throw new Refusal(
+        new StopSubject(road, new Name("widen")),
+        start,
+        "Road "
+            + road.text()
+            + " needs a named auxiliary drive strip in "
+            + type.name().text()
+            + ".");
   }
 
   static boolean fixtureRow(RecordValue row) {
@@ -195,7 +262,7 @@ final class RoadStrips {
     var openings = WalkRules.openings(type);
     for (int i = 0; i < type.count(STRIPS); i++) {
       RecordValue row = type.record(STRIPS, i);
-      if (disabled(row)) {
+      if (disabled(row) || auxiliary(row)) {
         continue;
       }
       long size = row.has(WIDTH) ? row.integer(WIDTH) : remainder;

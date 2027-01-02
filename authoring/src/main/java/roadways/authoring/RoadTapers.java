@@ -141,6 +141,14 @@ final class RoadTapers {
       return deck.merging(MergeLead.find(deck.mergeShape(), leads));
     }
 
+    if (deck.widened()) {
+      throw new Refusal(
+          new StopSubject(deck.name(), new Name("widen")),
+          start == null ? deck.corners().getLast() : deck.corners().getFirst(),
+          "Road "
+              + deck.name().text()
+              + " needs a matching width at each continuation when using widen.");
+    }
     int span = deck.stations().size() - 1;
     Lengths lengths = lengths(deck, start, finish, span);
     TaperProfile left = profile(deck, start, true, lengths.start);

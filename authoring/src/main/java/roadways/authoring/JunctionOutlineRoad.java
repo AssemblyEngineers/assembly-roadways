@@ -70,6 +70,12 @@ final class JunctionOutlineRoad {
 
   JunctionOutlineRoad(Name junction, Position at, RoadDeck deck) {
     this.deck = deck;
+    if (deck.widened()) {
+      throw new Refusal(
+          new StopSubject(junction, new Name("roads")),
+          at,
+          "Road " + deck.name().text() + " uses widen. Use a constant width for a junction arm.");
+    }
     travel =
         deck.strips().stream()
             .map(Strip::use)

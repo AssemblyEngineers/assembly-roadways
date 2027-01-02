@@ -104,7 +104,7 @@ final class RoadSlots {
       }
       int station = column.station();
       var offsets = full;
-      if (deck.taperedEnd(station).isPresent()) {
+      if (deck.taperedEnd(station).isPresent() || deck.widerAt(station)) {
         offsets = tapers.computeIfAbsent(station, i -> placeOffsets(deck.stripsAt(i)));
       }
       if (column.offset() != Objects.requireNonNull(offsets.get(strip.name()))) {

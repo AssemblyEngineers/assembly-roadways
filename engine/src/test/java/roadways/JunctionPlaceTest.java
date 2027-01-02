@@ -291,6 +291,8 @@ class JunctionPlaceTest {
         List.of(
             "remove",
             "move",
+            "widen",
+            "widen_by",
             "radius",
             "corner",
             "marks",
@@ -299,6 +301,7 @@ class JunctionPlaceTest {
             "island",
             "width",
             "fixtures",
+            "auxiliary",
             "up",
             "lanes",
             "on",

@@ -28,19 +28,20 @@ public final class Engine implements Component {
     TravelClearance.register(registry);
   }
 
-  /// A taper only narrows the walked band. Include the full width, every bend radius and two extra
-  /// cells for rounding and face contacts. Raised strips and grade steps can span the entire host
-  /// height. Leave room above for the largest clear_over_road setting. A road following a plan has
-  /// unknown reach until the copied line is checked.
+  /// Include the through width, the added width, every bend radius and two extra cells for rounding
+  /// and face contacts. Raised strips and grade steps can span the entire host height. Leave room
+  /// above for the largest clear_over_road setting. A road following a plan has unknown reach until
+  /// the copied line is checked.
   static PeerPlace roadPlace() {
     var radius = new Name("radius");
+    var added = new Name("widen_by");
     int height = Solved.MAX_HEIGHT - Solved.MIN_HEIGHT;
     return new PeerPlace(
         List.of(new Name("line")),
         2,
         height + 64,
         height,
-        List.of(new Name("width"), radius),
+        List.of(new Name("width"), radius, added),
         List.of(radius),
         List.of(
             new Name("type"),

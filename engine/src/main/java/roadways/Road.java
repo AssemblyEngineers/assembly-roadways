@@ -80,10 +80,12 @@ final class Road implements Lowerer {
         new Member(new Name("width"), Member.Type.INTEGER)
             .withPresentation(
                 Declarations.facts(
-                        LINE, "Width", "Odd width of the whole deck, including edges and walks.")
+                        LINE, "Width", "Odd width of the through deck, including edges and walks.")
                     .unit("blocks")
                     .minimum(1)
                     .build()),
+        addedWidth(),
+        widening(),
         new Member(TYPE, Member.Type.ELEMENT)
             .withPresentation(
                 Declarations.facts(
@@ -134,6 +136,51 @@ final class Road implements Lowerer {
             "solved", "Host solution", "The host line, slots and cells for Urban Infrastructure."),
         solution("formation", "Formation", "The standing deck for Earthworks."),
         solution("detail", "Road solution", "The road's decisions and ground record binding."));
+  }
+
+  private static Declaration addedWidth() {
+    return Member.optional(new Name("widen_by"), Member.Type.INTEGER)
+        .withPresentation(
+            Declarations.facts(
+                    LINE, "Added width", "Extra blocks for the type's auxiliary drive strip.")
+                .unit("blocks")
+                .minimum(0)
+                .defaultValue(0)
+                .build());
+  }
+
+  /// The endpoints are zero-width stations. The type sets the run of each taper.
+  private static Declaration widening() {
+    var fields =
+        List.of(
+            Member.choice(new Name("side"), "left", "right")
+                .withPresentation(
+                    Declarations.facts(LINE, "Side", "Look along the written line.").build()),
+            station("from", "Start station"),
+            station("to", "End station"));
+    var list =
+        new Member(
+            new Name("widen"),
+            Member.Type.RECORDS,
+            Member.Presence.OPTIONAL,
+            List.of(),
+            Declarations.members(fields));
+    return new Declaration(
+        list,
+        Declarations.facts(
+                LINE, "Wider stretches", "Keep a gap between stretches. Count stations from zero.")
+            .singular("Stretch")
+            .build(),
+        fields);
+  }
+
+  private static Declaration station(String name, String label) {
+    return new Member(new Name(name), Member.Type.INTEGER)
+        .withPresentation(
+            Declarations.facts(LINE, label, "The auxiliary strip has zero width here.")
+                .unit("stations")
+                .minimum(0)
+                .build());
   }
 
   private static Declaration adjoiningBridges() {

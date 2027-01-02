@@ -116,6 +116,8 @@ final class JunctionExtent {
   private boolean straight(Projection road, List<Position> line, long width) {
     if (removed(road)
         || road.has("move")
+        || road.has("widen")
+        || road.written("widen_by")
         || line.size() != 2
         || width <= 0
         || width % 2 == 0
@@ -147,6 +149,9 @@ final class JunctionExtent {
         return false;
       }
       travel |= strip.choice("use") != 1;
+      if (strip.has("auxiliary") && strip.choice("auxiliary") == 1) {
+        return false;
+      }
       if (!strip.has("width")) {
         flexible = StrictMath.addExact(flexible, 1);
         continue;

@@ -91,6 +91,9 @@ public final class RoadSurface {
         checkFooting(strip.paint(), start);
       }
     }
+    if (deck.widened()) {
+      require(deck.auxiliaryPaint());
+    }
     require(deck.stepRole());
     require(type.has(RAILING) ? type.name(RAILING) : RAILING);
 

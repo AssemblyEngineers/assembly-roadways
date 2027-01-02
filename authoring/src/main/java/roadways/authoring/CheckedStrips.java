@@ -89,6 +89,9 @@ final class CheckedStrips {
     for (int i = 0; i < type.count(STRIPS); i++) {
       var record = type.record(STRIPS, i);
       records.add(record);
+      if (RoadStrips.auxiliary(record)) {
+        continue;
+      }
       if (!record.has(WIDTH)) {
         missing++;
         continue;
@@ -125,15 +128,12 @@ final class CheckedStrips {
     for (int index = 0; index < records.size(); index++) {
       var record = records.get(index);
       RoadStrips.checkFixtureRow(type, start, index, record);
-      if (RoadStrips.disabled(record)) {
+      if (RoadStrips.disabled(record) || RoadStrips.auxiliary(record)) {
         continue;
       }
       int use = record.choice(new Name("use"));
       var requested = SurfaceHeight.requested(record, 0);
-      if (requested.numerator() < 0
-          || use < 0
-          || use > 2
-          || !names.add(record.name(new Name("name")))) {
+      if (!valid(use, requested) || !names.add(record.name(new Name("name")))) {
         throw new IllegalArgumentException("Invalid strip");
       }
       var raise =
@@ -173,6 +173,41 @@ final class CheckedStrips {
       throw new IllegalArgumentException("Marking names an unknown strip");
     }
     return new CheckedStrips(spans, width);
+  }
+
+  private static boolean valid(int use, Rational requested) {
+    return requested.numerator() >= 0 && use >= 0 && use <= 2;
+  }
+
+  /// A widened row has the same drive group as its neighboring through strip. Keep the
+  /// independently resolved paint and use of each original strip, including the moved edges.
+  Map<Position, RoadLanes.Strip> widened(RoadDeck deck) {
+    var byName = new LinkedHashMap<Name, RoadLanes.Strip>();
+    for (var span : spans) {
+      byName.put(span.name(), span.strip());
+    }
+    var through = spans.stream().filter(s -> s.strip().drive()).findFirst().orElseThrow().strip();
+    var result = new LinkedHashMap<Position, RoadLanes.Strip>();
+    for (var column : deck.columns()) {
+      var strip = column.strip();
+      var lane =
+          byName.computeIfAbsent(
+              strip.name(),
+              name ->
+                  new RoadLanes.Strip(
+                      through.use(),
+                      through.group(),
+                      strip.actual(),
+                      strip.paint().text(),
+                      through.step(),
+                      null,
+                      strip.opensWalk(),
+                      false,
+                      name.text(),
+                      false));
+      result.put(GroundWire.column(column.at()), lane);
+    }
+    return result;
   }
 
   /// Group markings by strip in written order so the last applicable marking wins.

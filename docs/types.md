@@ -69,7 +69,9 @@ member and the offending corner, run, strip, marking or cell where applicable.
 | --- | --- | --- | --- | --- | --- | --- |
 | `line` | Corners | Line | Positions | Blocks on x, y, z | Required | 2 to 1,024 positions inside the assembly, in travel order. Each y is the height of the deck block. |
 | `radius` | Corner radii | Line | Integers | Blocks | All sharp | One per inner corner, in order, each 0 to 33,554,432. Zero keeps the corner sharp. |
-| `width` | Width | Line | Integer | Blocks | Required | Odd, at least 1, within the assembly's horizontal span. The full deck width, including edges and walks. |
+| `width` | Width | Line | Integer | Blocks | Required | Odd, at least 1, within the assembly's horizontal span. The through width, including edges and walks. |
+| `widen_by` | Added width | Line | Integer | Blocks | 0 | Positive extra width for one auxiliary lane. Supply with `widen`. |
+| `widen` | Wider stretches | Line | Records | - | Absent | One or more separated intervals. Each gives `side`, `from` and `to`. |
 | `type` | Road type | Surface | Element | - | Required | One `road_type`. Supplies the strips, markings and limits. |
 | `walk_ends` | Walk ends | Surface | Positions | Blocks on x, y, z | Empty | Pairs of deck positions, here then across the face, where a walk deliberately ends. |
 | `kit` | Kit | Surface | Kit file | - | `"roadways:kits/plain.aekit"` | One `.aekit` with every role the type uses. |
@@ -327,7 +329,8 @@ allow junctions by default.
 | `name` | Strip name | Strips | Name | - | Required | Unique within the type. Names a strip for a marking and a slot where applicable. |
 | `use` | Use | Strips | Choice | - | Required | `drive` for lanes, `edge` for borders or medians, `walk` for paths and sidewalks. |
 | `opens_walk` | Open a walk | Strips | Choice | - | `no` | On an edge, `yes` lets it open another road's walk even without a drive strip. |
-| `width` | Strip width | Strips | Integer | Blocks | Remainder | At least 1. At most one strip may omit it. A fixture row needs a width. Set it to 0 to turn off the row and its slot. |
+| `auxiliary` | Auxiliary lane | Strips | Choice | - | `no` | Set `yes` on one widthless drive strip to let a road add it outside its through lanes. |
+| `width` | Strip width | Strips | Integer | Blocks | Remainder | At least 1. At most one through strip may omit it. A fixture row needs a width. Set it to 0 to turn off the row and its slot. |
 | `fixtures` | Fixture row | Strips | Choice | - | `no` | Set to `yes` on a level edge strip with a full bearing block. Use its name as the fixture slot. |
 | `up` | Raise | Strips | Number | Blocks | 0 | At least 0. Extra height of the strip's paint above the deck. Omit on a walk to allow a meeting step. |
 
@@ -344,7 +347,7 @@ The height at a shared face must agree with the adjoining road or allow a
 walkable transition. A change of paint must preserve the selected height.
 | `paint` | Surface role | Strips | Name | - | Required | One kit role for this strip. |
 
-Count the fixed widths first. With a missing width, the remainder must be positive and
+Count the fixed widths first, leaving out the auxiliary strip. With a missing width, the remainder must be positive and
 goes to that strip. With all widths written, their sum must equal the road's width.
 For example, a 7-wide lane between two 1-wide edges has 5 blocks left for the lane.
 A strip may be even. The whole width must be odd. A road may have no `drive` strip.
@@ -627,6 +630,50 @@ surface for checking a step, including a slab. The first solve can proceed befor
 a peer has supplied its blocks. The second checks the meeting against the first.
 A kit edit alone is invisible to peers. Solve the road with the changed kit to
 check its new surface against the others.
+
+### A wider stretch on one road
+
+```ae
+road_type wider {
+  taper = 6
+  strips = [
+    { name = left use = edge width = 1 paint = edge },
+    { name = through use = drive paint = asphalt },
+    { name = exit use = drive auxiliary = yes paint = asphalt },
+    { name = right use = edge width = 1 paint = edge }
+  ]
+}
+
+road east {
+  line = [[8, 65, 40], [88, 65, 40]]
+  width = 7
+  type = wider
+  widen_by = 3
+  widen = [{ side = right from = 16 to = 64 }]
+}
+```
+
+Count stations from zero along the written line. Look from the first corner
+toward the last to choose `left` or `right`. The auxiliary strip has zero
+width at `from` and `to`. It grows outside the through drives and moves
+the edge and its slot outward. Here the five through offsets stay at -2
+through 2. At stations 22 through 58 the exit takes offsets 3 through 5
+and the right edge moves to 6. Without the two widening members the type
+gives the ordinary seven-block deck.
+
+Each taper lasts the smaller of the type's `taper` and half the interval's
+length rounded down. Allow at least `widen_by` steps per taper. Multiply
+the added width by the distance from the nearer endpoint and divide by the
+taper length. Round to the nearest block, ties up, and cap at `widen_by`.
+Leave a gap between intervals, including those on opposite sides. When
+reversing a road, swap sides and subtract the old end and start stations
+from the last station to get the new start and end.
+
+Use two corners along x or z and level strips with an optional outer edge
+on each side. Keep the wider part on standing ground. End it before a bridge
+or tunnel. The road needs matching widths at continuations and a type
+without walks, fixture rows or painted lines. Use a constant width for
+junction arms and roads following plans.
 
 ### Changing width
 

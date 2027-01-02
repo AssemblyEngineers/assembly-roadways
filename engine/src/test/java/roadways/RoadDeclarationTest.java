@@ -48,7 +48,8 @@ class RoadDeclarationTest {
   void thePlaceCoversBandHolesArcsAndRaisedClearanceButLeavesFollowedLinesUnknown() {
     var place = Engine.roadPlace();
     assertEquals(List.of(new Name("line")), place.geometry());
-    assertEquals(List.of(new Name("width"), new Name("radius")), place.distances());
+    assertEquals(
+        List.of(new Name("width"), new Name("radius"), new Name("widen_by")), place.distances());
     assertEquals(List.of(new Name("radius")), place.omittedAsZero());
     assertTrue(place.horizontal() >= 2);
     assertTrue(place.up() >= Solved.MAX_HEIGHT - Solved.MIN_HEIGHT + 64);
@@ -69,6 +70,8 @@ class RoadDeclarationTest {
             "line",
             "radius",
             "width",
+            "widen_by",
+            "widen",
             "type",
             "kit",
             "walk_ends",

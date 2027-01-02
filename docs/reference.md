@@ -66,7 +66,8 @@ The arms of a tight U can overlap at two heights even when the center line
 never crosses itself. The returning road stops at the shared column. Move
 the arms farther apart, narrow the road or keep the overlap level.
 
-To change width, continue one road from the other's endpoint along the same
+For an extra lane on a straight stretch, use [a wider stretch on one road](types.md#a-wider-stretch-on-one-road).
+To change width at an endpoint, continue one road from the other's endpoint along the same
 line in plan. The wider road narrows over its type's `taper` length, eight
 station steps by default. A street's sidewalks close into a lane and an
 avenue's median closes into a street. A short turn lane can narrow at both

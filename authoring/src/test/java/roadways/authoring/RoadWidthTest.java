@@ -1,0 +1,242 @@
+package roadways.authoring;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static roadways.authoring.RoadMembers.remainder;
+import static roadways.authoring.RoadMembers.road;
+import static roadways.authoring.RoadMembers.strip;
+import static roadways.authoring.RoadMembers.type;
+
+import java.util.List;
+import java.util.Map;
+import org.assemblyengine.extension.api.Element;
+import org.assemblyengine.extension.api.Name;
+import org.assemblyengine.extension.api.RecordValue;
+import org.assemblyengine.extension.api.space.Box;
+import org.assemblyengine.extension.api.space.Position;
+import org.junit.jupiter.api.Test;
+
+class RoadWidthTest {
+  private static final Position START = new Position(0, 65, 0);
+  private static final Position END = new Position(100, 65, 0);
+
+  private static RecordValue stretch(int side, long from, long to) {
+    return strip(Map.of("side", side, "from", from, "to", to));
+  }
+
+  private static Element roadWith(List<Position> line, RecordValue... rows) {
+    return road(Map.of("width", 7L, "line", line, "widen_by", 3L, "widen", List.of(rows)));
+  }
+
+  private static RecordValue auxiliary() {
+    return strip(
+        Map.of("name", new Name("exit"), "use", 0, "paint", new Name("stone"), "auxiliary", 1));
+  }
+
+  private static Element section() {
+    return type(
+        Map.of(
+            "taper",
+            6L,
+            "strips",
+            List.of(
+                strip("left", 1, 1), remainder("through", 0), auxiliary(), strip("right", 1, 1))));
+  }
+
+  @Test
+  void preservesTheThroughLineAndRoundsBothTapersSymmetrically() {
+    var road = roadWith(List.of(START, END), stretch(1, 16, 64));
+    var deck = RoadDeck.lay(road, section());
+    var uniform = RoadDeck.lay(road(7, List.of(START, END)), section());
+    assertEquals(uniform.stations(), deck.stations());
+    assertEquals(uniform.strips(), deck.strips());
+    assertEquals(7, deck.width());
+    assertEquals(10, deck.maximumWidth());
+    assertEquals(
+        List.of(0L, 1L, 1L, 2L, 2L, 3L, 3L),
+        java.util.stream.IntStream.rangeClosed(16, 22)
+            .mapToObj(i -> deck.outside(i, 1) - 3)
+            .toList());
+    for (int i = 16; i <= 64; i++) {
+      assertEquals(deck.stripsAt(i), deck.stripsAt(80 - i));
+    }
+    assertEquals(7, deck.stripsAt(0).stream().mapToLong(RoadDeck.Strip::width).sum());
+    assertEquals(
+        List.of(-3L, -2L, 3L, 6L), deck.stripsAt(22).stream().map(RoadDeck.Strip::offset).toList());
+    assertEquals(
+        List.of(1L, 5L, 3L, 1L), deck.stripsAt(58).stream().map(RoadDeck.Strip::width).toList());
+    assertEquals(707 + 129, deck.columns().size());
+    assertEquals(
+        129, deck.columns().stream().filter(c -> c.strip().name().text().equals("exit")).count());
+    var checked = new RoadBand(road, section()).footprint();
+    assertEquals(deck.columns().size(), checked.size());
+    for (var c : deck.columns()) {
+      assertEquals(c.strip().name().text(), checked.get(GroundWire.column(c.at())).name());
+      assertEquals(c.station(), c.at().x());
+    }
+  }
+
+  @Test
+  void reversalSwapsTheSideAndKeepsEveryPhysicalDriveCell() {
+    var forward = RoadDeck.lay(roadWith(List.of(START, END), stretch(1, 16, 64)), section());
+    var backward = RoadDeck.lay(roadWith(List.of(END, START), stretch(0, 36, 84)), section());
+    assertEquals(forward.stations(), backward.stations().reversed());
+    for (int i = 0; i < forward.columns().size(); i++) {
+      var a = forward.columns().get(i);
+      var b = backward.columns().get(i);
+      assertEquals(a.at(), b.at());
+      assertEquals(a.offset(), -b.offset());
+      assertEquals(a.station(), 100 - b.station());
+      assertEquals(a.strip().use(), b.strip().use());
+    }
+  }
+
+  @Test
+  void shortRunsUseTheAvailableHalfAndDisjointRowsCanSwitchSides() {
+    var deck =
+        RoadDeck.lay(
+            roadWith(List.of(START, END), stretch(1, 90, 100), stretch(0, 0, 6)), section());
+    assertEquals(-6, deck.outside(3, -1));
+    assertEquals(6, deck.outside(95, 1));
+    assertEquals(-3, deck.outside(6, -1));
+    assertEquals(3, deck.outside(100, 1));
+    assertEquals(7, deck.stripsAt(7).stream().mapToLong(RoadDeck.Strip::width).sum());
+    assertEquals(7, deck.stripsAt(0).stream().mapToLong(RoadDeck.Strip::width).sum());
+  }
+
+  @Test
+  void rejectsTouchingAndOverlappingIntervalsWithTheExactStations() {
+    for (int last : List.of(16, 20)) {
+      var road = roadWith(List.of(START, END), stretch(1, 16, 64), stretch(0, 0, last));
+      var stopped = assertThrows(RoadDeck.Refusal.class, () -> RoadDeck.lay(road, section()));
+      assertTrue(
+          stopped
+              .getMessage()
+              .contains("street widen rows 1 (16 to 64) and 2 (0 to " + last + ")"));
+      assertTrue(stopped.getMessage().contains("stations 16 to " + last));
+    }
+  }
+
+  @Test
+  void refusesImpossibleRunsAndUnsupportedLayouts() {
+    for (var row :
+        List.of(
+            stretch(0, -1, 20),
+            stretch(1, 0, 5),
+            stretch(1, 80, 101),
+            stretch(1, Long.MIN_VALUE, Long.MAX_VALUE))) {
+      assertThrows(
+          RoadDeck.Refusal.class,
+          () -> RoadDeck.lay(roadWith(List.of(START, END), row), section()));
+    }
+    var stretch = stretch(1, 16, 64);
+    var road = roadWith(List.of(START, END), stretch);
+    assertThrows(RoadDeck.Refusal.class, () -> RoadDeck.lay(road, type(remainder("through", 0))));
+    assertThrows(
+        RoadDeck.Refusal.class, () -> RoadDeck.lay(road, type(auxiliary(), remainder("walk", 2))));
+    assertThrows(
+        RoadDeck.Refusal.class,
+        () ->
+            RoadDeck.lay(
+                roadWith(List.of(START, END, new Position(100, 65, 20)), stretch), section()));
+    assertThrows(
+        RoadDeck.Refusal.class,
+        () ->
+            RoadDeck.lay(roadWith(List.of(START, new Position(100, 65, 10)), stretch), section()));
+  }
+
+  @Test
+  void rejectsIncompleteOptionsAndInvalidAuxiliaryStrips() {
+    var line = List.of(START, END);
+    var rows = List.of(stretch(1, 16, 64));
+    for (var members :
+        List.of(
+            Map.of("width", 7L, "line", line, "widen", rows),
+            Map.of("width", 7L, "line", line, "widen_by", 3L),
+            Map.of("width", 7L, "line", line, "widen_by", 3L, "widen", List.of()),
+            Map.of("width", 7L, "line", line, "widen_by", Long.MAX_VALUE, "widen", rows))) {
+      assertThrows(RoadDeck.Refusal.class, () -> RoadDeck.lay(road(members), section()));
+    }
+    var through = remainder("through", 0);
+    for (var invalid :
+        List.of(
+            type(
+                through,
+                auxiliary(),
+                strip(
+                    Map.of(
+                        "name",
+                        new Name("other"),
+                        "use",
+                        0,
+                        "paint",
+                        new Name("stone"),
+                        "auxiliary",
+                        1))),
+            type(
+                through,
+                strip(
+                    Map.of(
+                        "name",
+                        new Name("aux"),
+                        "use",
+                        1,
+                        "paint",
+                        new Name("stone"),
+                        "auxiliary",
+                        1))),
+            type(
+                through,
+                strip(
+                    Map.of(
+                        "name",
+                        new Name("aux"),
+                        "use",
+                        0,
+                        "paint",
+                        new Name("stone"),
+                        "auxiliary",
+                        1,
+                        "width",
+                        1L))),
+            type(
+                Map.of(
+                    "strips", List.of(through, auxiliary()), "lines", List.of(strip(Map.of())))))) {
+      assertThrows(
+          RoadDeck.Refusal.class, () -> RoadDeck.lay(roadWith(line, rows.getFirst()), invalid));
+    }
+  }
+
+  @Test
+  void keepsTheThroughStationsOnAGradeAndUsesTheActualAddedArea() {
+    var line = List.of(START, new Position(0, 68, 100));
+    var deck = RoadDeck.lay(roadWith(line, stretch(1, 16, 64)), section());
+    assertEquals(RoadDeck.lay(road(7, line), section()).stations(), deck.stations());
+    for (var column : deck.columns()) {
+      assertEquals(deck.stations().get(column.station()).y(), column.at().y());
+      assertEquals(-column.offset(), column.at().x());
+    }
+    var longLine = List.of(START, new Position(119800, 65, 0));
+    var shortRoad = roadWith(longLine, stretch(1, 0, 20));
+    var type = section();
+    var walk = RoadLine.read(shortRoad, type);
+    var strips = RoadStrips.read(shortRoad.name(), 7, type, START);
+    var profile = RoadWidth.read(shortRoad, type, walk, 6, strips, null);
+    assertEquals(3, profile.at(10));
+    var longer = roadWith(longLine, stretch(1, 0, 100));
+    assertThrows(RoadDeck.Refusal.class, () -> RoadWidth.read(longer, type, walk, 6, strips, null));
+  }
+
+  @Test
+  void checksTheActualOutsideEdgeAndAnInclusiveCarrierSpan() {
+    var deck = RoadDeck.lay(roadWith(List.of(START, END), stretch(1, 16, 64)), section());
+    var site = new Box(new Position(0, 0, -3), new Position(100, 100, 5));
+    assertThrows(RoadDeck.Refusal.class, () -> deck.requireWithin(site));
+    deck.requireCarrierRoom(0, 16);
+    deck.requireCarrierRoom(64, 100);
+    var stopped = assertThrows(RoadDeck.Refusal.class, () -> deck.requireCarrierRoom(15, 17));
+    assertTrue(stopped.getMessage().contains("station 17"));
+    assertTrue(stopped.getMessage().contains("End the wider part before the carrier"));
+  }
+}

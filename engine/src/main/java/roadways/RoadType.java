@@ -116,12 +116,20 @@ final class RoadType {
                             "Use a full block at road level on an edge. The strip name gives the slot.")
                         .defaultValue("no")
                         .build()),
+            Member.optional(Member.choice(new Name("auxiliary"), "no", "yes"))
+                .withPresentation(
+                    Declarations.facts(
+                            STRIPS,
+                            "Auxiliary lane",
+                            "One drive strip without a width. A road can add it outside the through lanes on either side.")
+                        .defaultValue("no")
+                        .build()),
             Member.optional(new Name("width"), Member.Type.INTEGER)
                 .withPresentation(
                     Declarations.facts(
                             STRIPS,
                             "Strip width",
-                            "Leave out on one strip to take the remaining width. Set to 0 to turn off a fixture row.")
+                            "Leave out on one through strip to take the remaining width. Set to 0 to turn off a fixture row.")
                         .unit("blocks")
                         .minimum(0)
                         .build()),

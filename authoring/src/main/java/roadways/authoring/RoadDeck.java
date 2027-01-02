@@ -1,12 +1,14 @@
 package roadways.authoring;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import org.assemblyengine.authoring.api.Stop;
 import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Element;
@@ -150,6 +152,7 @@ public final class RoadDeck implements RoadMeetings.Surface {
   private final Element type;
   private final Name typeName;
   private final long width;
+  private final @Nullable RoadWidth widening;
   private final long rank;
   private final boolean mergeOnly;
   private final long taper;
@@ -195,7 +198,13 @@ public final class RoadDeck implements RoadMeetings.Surface {
   }
 
   private RoadDeck(
-      long width, Section section, RoadLine line, List<Strip> strips, Set<WalkRules.End> ends) {
+      long width,
+      Section section,
+      RoadLine line,
+      List<Strip> strips,
+      Set<WalkRules.End> ends,
+      @Nullable RoadWidth widening) {
+    this.widening = widening;
     this.ends = ends;
     name = line.road();
     type = section.type();
@@ -254,6 +263,7 @@ public final class RoadDeck implements RoadMeetings.Surface {
     typeName = bare.typeName;
     mergeOnly = bare.mergeOnly;
     width = bare.width;
+    widening = bare.widening;
     rank = bare.rank;
     stepRole = bare.stepRole;
     strips = bare.strips;
@@ -293,8 +303,9 @@ public final class RoadDeck implements RoadMeetings.Surface {
             line.corners().getFirst(),
             Math.min(span, widthLimit(line)),
             heightOwner);
-    return new RoadDeck(
-        width, Section.read(type, line.corners().getFirst()), line, strips, WalkRules.ends(road));
+    var section = Section.read(type, line.corners().getFirst());
+    var widening = RoadWidth.read(road, type, line, section.taper(), strips, heightOwner);
+    return new RoadDeck(width, section, line, strips, WalkRules.ends(road), widening);
   }
 
   /// Each explicit host cell needs 20 bytes. Bound the offset walks before asking Path to allocate
@@ -310,7 +321,7 @@ public final class RoadDeck implements RoadMeetings.Surface {
     List<Strip> strips =
         RoadStrips.read(name, width, type, line.corners().getFirst(), widthLimit(line));
     return new RoadDeck(
-        width, Section.read(type, line.corners().getFirst()), line, strips, Set.of());
+        width, Section.read(type, line.corners().getFirst()), line, strips, Set.of(), null);
   }
 
   /// Only the draft's own walk and band need to be laid again as the corners move.
@@ -325,6 +336,12 @@ public final class RoadDeck implements RoadMeetings.Surface {
       implements RoadMeetings.Surface {
     static Draft capture(Name name, @Nullable Element road, Element type, long width) {
       var start = road == null ? new Position(0, 0, 0) : road.positions(LINE).getFirst();
+      if (road != null && RoadWidth.requested(road)) {
+        throw new Refusal(
+            new StopSubject(name, new Name("widen")),
+            start,
+            "Edit the line and widen stations together in the design.");
+      }
       var limits = RoadLine.limits(road, type, start);
       var strips = RoadStrips.read(name, width, type, start, 0, road);
       var ends = road == null ? Set.<WalkRules.End>of() : WalkRules.ends(road);
@@ -346,14 +363,19 @@ public final class RoadDeck implements RoadMeetings.Surface {
 
     RoadDeck lay(List<Position> corners, List<Long> radii) {
       var line = limits.proposed(name, corners, radii, writtenRadii);
-      return new RoadDeck(width, section, line, strips, ends);
+      return new RoadDeck(width, section, line, strips, ends, null);
     }
   }
 
   /// Re-lay the entire written deck for a direction check, including asymmetric strips and steps.
   RoadDeck reversed() {
     return new RoadDeck(
-        width, Section.read(type, line.corners().getLast()), line.reversed(), strips, ends);
+        width,
+        Section.read(type, line.corners().getLast()),
+        line.reversed(),
+        strips,
+        ends,
+        widening == null ? null : widening.reversed());
   }
 
   /// The road's name.
@@ -364,6 +386,17 @@ public final class RoadDeck implements RoadMeetings.Surface {
   /// A turn can put an outer walk on the same cell as a smaller offset. Keep the two walks intact
   /// so a railing cannot silently lose the shared cell to the band assignment.
   List<Position> rim(long offset) {
+    if (widening != null) {
+      var rim = new ArrayList<Position>();
+      for (var column : columns) {
+        if (column.offset() == outside(column.station(), offset)) {
+          rim.add(GroundWire.column(column.at()));
+        }
+      }
+      var start = stations.getFirst();
+      var finish = stations.getLast();
+      return start.x() > finish.x() || start.z() > finish.z() ? rim.reversed() : rim;
+    }
     var raw = line.line().path().cells(offset).stream().map(Path.Cell::at).toList();
     if (!merges.present()) {
       return raw;
@@ -386,6 +419,47 @@ public final class RoadDeck implements RoadMeetings.Surface {
       }
     }
     return rim;
+  }
+
+  /// The rim follows the displaced edge at each station.
+  long outside(int station, long side) {
+    int change = widening == null ? 0 : widening.at(station);
+    return side < 0 ? -width / 2 + Math.min(0, change) : width / 2 + Math.max(0, change);
+  }
+
+  Name auxiliaryPaint() {
+    return Objects.requireNonNull(widening).paint();
+  }
+
+  boolean widened() {
+    return widening != null;
+  }
+
+  /// Carriers use the written centered width. Reject even a single changed station in the span.
+  void requireCarrierRoom(int first, int last) {
+    if (widening == null) {
+      return;
+    }
+    for (int station = first; station <= last; station++) {
+      if (widerAt(station)) {
+        throw new Refusal(
+            new StopSubject(name, new Name("widen")),
+            stations.get(station),
+            "Road "
+                + name.text()
+                + " widens at station "
+                + station
+                + ". End the wider part before the carrier or start it after the carrier.");
+      }
+    }
+  }
+
+  boolean widerAt(int station) {
+    return widening != null && widening.at(station) != 0;
+  }
+
+  long maximumWidth() {
+    return width + (widening == null ? 0 : widening.peak());
   }
 
   /// A diagonal merge can leave a second face open beside a joined face.
@@ -452,7 +526,7 @@ public final class RoadDeck implements RoadMeetings.Surface {
     return RoadLine.terminals(line.line(), width);
   }
 
-  /// The full width in blocks.
+  /// The through width in blocks, including the edges.
   public long width() {
     return width;
   }
@@ -509,6 +583,9 @@ public final class RoadDeck implements RoadMeetings.Surface {
   /// strips no column there. Read the taper directly from its interpolation rule.
   List<Strip> stripsAt(int station) {
     java.util.Objects.checkIndex(station, stations.size());
+    if (widening != null) {
+      return widening.section(strips, station);
+    }
     if (station < profiles.startLength()) {
       return Objects.requireNonNull(profiles.start()).at(station);
     }
@@ -623,7 +700,7 @@ public final class RoadDeck implements RoadMeetings.Surface {
 
   /// Restore the resolved strip before grading a retained column against its new neighbors.
   Column ungraded(Column column) {
-    var strip = stripAt(column.offset());
+    var strip = stripAt(widening == null ? strips : stripsAt(column.station()), column.offset());
     if (strip == column.strip() && column.step().isEmpty()) {
       return column;
     }
@@ -683,12 +760,12 @@ public final class RoadDeck implements RoadMeetings.Surface {
     }
     // A short diagonal can fit its cells inside an assembly narrower than its declared width.
     long span = Math.max(site.max().x() - site.min().x(), site.max().z() - site.min().z()) + 1;
-    if (width > span) {
+    if (maximumWidth() > span) {
       throw new Refusal(
           new StopSubject(name, WIDTH),
           site,
           "The road's width of "
-              + width
+              + maximumWidth()
               + " exceeds the assembly's horizontal span of "
               + span
               + ".");
@@ -701,7 +778,7 @@ public final class RoadDeck implements RoadMeetings.Surface {
             new StopSubject(name, WIDTH),
             at,
             "The deck at width "
-                + width
+                + stripsAt(column.station()).stream().mapToLong(Strip::width).sum()
                 + " leaves the assembly at "
                 + Refusal.coordinates(at)
                 + ".");
@@ -748,15 +825,41 @@ public final class RoadDeck implements RoadMeetings.Surface {
   /// Use the final heights on both sides of each face. A slant or turn may have its next higher
   /// column across the road, and one low column may serve several higher neighbors.
   private List<Column> columns(List<Path.BandCell> band, int[] nearest) {
+    if (widening != null) {
+      return widenedColumns();
+    }
     var byColumn = new LinkedHashMap<Position, Column>();
     for (int i = 0; i < band.size(); i++) {
       Path.BandCell cell = band.get(i);
       Position plan = cell.at();
       Position at = new Position(plan.x(), stations.get(nearest[i]).y(), plan.z());
-      Strip strip = stripAt(cell.across());
+      Strip strip = stripAt(strips, cell.across());
       byColumn.put(plan, new Column(at, nearest[i], cell.across(), strip, Optional.empty()));
     }
 
+    return steps(byColumn);
+  }
+
+  /// The through band already placed every station. On this cardinal line each offset has exactly
+  /// one block at that station. Lay just its actual cross section, in band order.
+  private List<Column> widenedColumns() {
+    var first = stations.getFirst();
+    var last = stations.getLast();
+    long dx = Long.signum(first.z() - last.z());
+    long dz = Long.signum(last.x() - first.x());
+    var byColumn =
+        new TreeMap<Position, Column>(
+            Comparator.comparingLong(Position::z).thenComparingLong(Position::x));
+    for (int station = 0; station < stations.size(); station++) {
+      var center = stations.get(station);
+      for (var strip : stripsAt(station)) {
+        for (long offset = strip.offset(); offset < strip.offset() + strip.width(); offset++) {
+          var at = new Position(center.x() + dx * offset, center.y(), center.z() + dz * offset);
+          byColumn.put(
+              GroundWire.column(at), new Column(at, station, offset, strip, Optional.empty()));
+        }
+      }
+    }
     return steps(byColumn);
   }
 
@@ -782,8 +885,8 @@ public final class RoadDeck implements RoadMeetings.Surface {
   }
 
   /// Offsets belong to the walked band, independently of the station that sets the height.
-  private Strip stripAt(long offset) {
-    for (Strip strip : strips) {
+  private static Strip stripAt(List<Strip> section, long offset) {
+    for (Strip strip : section) {
       if (offset < strip.offset() + strip.width()) {
         return strip;
       }

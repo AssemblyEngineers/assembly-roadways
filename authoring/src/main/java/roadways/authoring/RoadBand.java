@@ -15,6 +15,7 @@ import org.assemblyengine.extension.api.Element;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Path;
 import org.assemblyengine.extension.api.space.Position;
+import org.assemblyengine.extension.api.space.Side;
 import org.jspecify.annotations.Nullable;
 import urban_infrastructure.SteppedHeights;
 
@@ -72,6 +73,7 @@ final class RoadBand {
   private final long rank;
   private final long requested;
   private final CheckedStrips strips;
+  private final @Nullable RoadDeck widened;
   private final Set<WalkRules.End> walkEnds;
   private final Line line;
   private @Nullable Map<Position, Long> bases;
@@ -105,6 +107,8 @@ final class RoadBand {
     if (width <= 0 || width % 2 == 0 || requested < 1) {
       throw new IllegalArgumentException("Invalid road width or taper");
     }
+    widened =
+        RoadWidth.requested(road) ? RoadDeck.lay(road, type, Long.MAX_VALUE, heightOwner) : null;
     strips = CheckedStrips.read(type, width, road, heightOwner);
     walkEnds = WalkRules.ends(road);
     var corners = road.positions(LINE);
@@ -279,6 +283,10 @@ final class RoadBand {
     if (left == null && right == null) {
       return;
     }
+    if (widened != null) {
+      invalid = left == null ? last.at() : first.at();
+      return;
+    }
 
     int steps = line.stations().size() - 1;
     int length = (int) Math.min(requested, steps);
@@ -370,6 +378,9 @@ final class RoadBand {
   /// always outside a taper, so it uses the full width.
   boolean rim(Position plan) {
     if (rim == null) {
+      widerRim();
+    }
+    if (rim == null) {
       rim = new HashSet<>();
       for (long offset : List.of(-width / 2, width / 2)) {
         var walk = line.path().cells(offset);
@@ -381,15 +392,7 @@ final class RoadBand {
           rim.add(cell.at());
           var at = cell.at();
           long side = Long.signum(offset);
-          var neighbor =
-              switch (cell.facing()) {
-                case NORTH -> new Position(at.x() + side, 0, at.z());
-                case SOUTH -> new Position(at.x() - side, 0, at.z());
-                case EAST -> new Position(at.x(), 0, at.z() + side);
-                case WEST -> new Position(at.x(), 0, at.z() - side);
-                default -> throw new IllegalStateException("A road rim needs a horizontal face.");
-              };
-          outside.computeIfAbsent(at, _ -> new LinkedHashSet<>()).add(neighbor);
+          addOutside(at, side, cell.facing());
           addSplitFaces(at, offset, walk, lead);
         }
       }
@@ -415,6 +418,34 @@ final class RoadBand {
       }
     }
     return rim.contains(plan);
+  }
+
+  /// Follow the outside face of each actual transverse row, including the shifted edge.
+  private void widerRim() {
+    if (widened == null) {
+      return;
+    }
+    rim = new HashSet<>();
+    for (var column : widened.columns()) {
+      long offset = column.offset();
+      if (offset == widened.outside(column.station(), offset)) {
+        var at = GroundWire.column(column.at());
+        rim.add(at);
+        addOutside(at, Long.signum(offset), line.stations().get(column.station()).facing());
+      }
+    }
+  }
+
+  private void addOutside(Position at, long side, Side facing) {
+    var neighbor =
+        switch (facing) {
+          case NORTH -> new Position(at.x() + side, 0, at.z());
+          case SOUTH -> new Position(at.x() - side, 0, at.z());
+          case EAST -> new Position(at.x(), 0, at.z() + side);
+          case WEST -> new Position(at.x(), 0, at.z() - side);
+          default -> throw new IllegalStateException("A road rim needs a horizontal face.");
+        };
+    outside.computeIfAbsent(at, _ -> new LinkedHashSet<>()).add(neighbor);
   }
 
   /// Only a merge cap can guard the forward face of an otherwise open terminal.
@@ -453,7 +484,12 @@ final class RoadBand {
   /// Keep the full band for notch tests even if this road narrows at its other end.
   private List<Path.BandCell> full() {
     if (full == null) {
-      full = line.cells(width);
+      full =
+          widened == null
+              ? line.cells(width)
+              : widened.columns().stream()
+                  .map(c -> new Path.BandCell(GroundWire.column(c.at()), c.offset()))
+                  .toList();
     }
     return full;
   }
@@ -461,6 +497,9 @@ final class RoadBand {
   /// Assign each original offset at its nearest station. The walked offset itself can run backward
   /// along a slanted leg, so it cannot be used to count stations from the end.
   Map<Position, RoadLanes.Strip> footprint() {
+    if (widened != null) {
+      return strips.widened(widened);
+    }
     var band = full();
     var kept = new LinkedHashMap<Position, RoadLanes.Strip>();
     if (approachZones.isEmpty() && !strips.hasMarkings() && !merges.present()) {

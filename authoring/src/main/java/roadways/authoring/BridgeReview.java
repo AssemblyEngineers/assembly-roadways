@@ -361,6 +361,7 @@ final class BridgeReview {
     return station >= 0
         && station < Objects.requireNonNull(deck).stations().size()
         && ground.support(station) == 0
+        && !Objects.requireNonNull(deck).widerAt(station)
         && !blocked.get(station);
   }
 

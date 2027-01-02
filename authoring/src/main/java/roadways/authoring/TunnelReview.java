@@ -116,6 +116,7 @@ final class TunnelReview {
         var tunnel = TunnelCover.read(problem, host, row);
         var line = tunnel.line();
         if (host.name().equals(target.name())) {
+          Objects.requireNonNull(deck).requireCarrierRoom(line.first(), line.last());
           checkExisting(tunnel);
           occupied.set(line.first(), line.last() + 1);
         }

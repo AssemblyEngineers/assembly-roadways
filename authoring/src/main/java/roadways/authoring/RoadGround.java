@@ -99,6 +99,13 @@ final class RoadGround {
       job.progress(i + 1L, points.size());
     }
     var banks = BridgeCover.railStations(problem, captured, problem.element());
+    if (deck.widened()) {
+      for (int station = banks.nextSetBit(0);
+          station >= 0;
+          station = banks.nextSetBit(station + 1)) {
+        deck.requireCarrierRoom(station, station);
+      }
+    }
     banks.or(offered);
     railed = deck.railRule().stations(supports.size(), this::support, banks);
   }
@@ -467,6 +474,7 @@ final class RoadGround {
   /// A tapered approach must stand. The bridge limit applies to the full written deck.
   static void requireCarrierRoom(RoadDeck deck, int station, int support) {
     Position at = deck.stations().get(station);
+    deck.requireCarrierRoom(station, station);
     var end = deck.taperedEnd(station);
     if (end.isPresent()) {
       var point = end.orElseThrow();
