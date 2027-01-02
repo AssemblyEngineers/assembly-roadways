@@ -1334,34 +1334,6 @@ test "$(git -C "$urban" rev-parse HEAD)" = be5c63bad7e73dcf5521964288f9406cd7e67
 urbanRepository="$urban/build/api-repository"
 ```
 
-For the earlier staged commit, use a separate Roadways checkout. Set
-`urbanInfrastructure` in `gradle/engine-runtime.json`
-to `a33ab70f40b4c2c8a5487b1ba52af910494ab22f` and `earthworks` to `0.1.8`. This reviewed
-commit accepts a build version and uses Earthworks 0.1.6. Provisioning checks that exact
-pairing. Roadways still builds and installs Earthworks 0.1.8 with it.
-
-Use the local Maven commands above with this commit in both the checkout and
-the revision check.
-Replace the Urban Infrastructure publication step with the following commands to
-stage Earthworks 0.1.8, the older Engine APIs and Earthworks 0.1.6 first.
-
-```sh
-git -C "$sources/assembly-engine" worktree add --detach "$sources/earthworks-engine" \
-  e5450da1360ecf7d63f7d951e5db5b5c65450079
-git -C "$sources/assembly-earthworks" worktree add --detach "$sources/earthworks-018" \
-  b5261c85d10b668be15f75c50d8b364873f68121
-stage_apis earthworks-engine/engine publishAllPublicationsToStagingRepository
-stage_apis earthworks-018 -PapiRepository="$maven" publishAllPublicationsToStagingRepository
-git -C "$sources/assembly-engine" worktree add --detach "$sources/urban-engine" \
-  3065746e057dc471004a91a263f7be1edbefc003
-stage_apis urban-engine/engine publishAllPublicationsToStagingRepository
-git -C "$sources/assembly-earthworks" worktree add --detach "$sources/earthworks-016" \
-  6ba6b30e794553de072d864e89446eab21a36467
-stage_apis earthworks-016 -PapiRepository="$maven" publishAllPublicationsToStagingRepository
-stage_apis assembly-urban-infrastructure -PapiRepository="$maven" -Pversion=0.0.0-a33ab70f \
-  publishAllPublicationsToStagingRepository
-```
-
 Use the combined `apiRepository` as above, or set `urbanInfrastructureRepository` to
 the absolute path of the staged Urban Infrastructure Maven repository and use GitHub
 Packages for the other dependencies. The `apiRepository` override takes precedence.
