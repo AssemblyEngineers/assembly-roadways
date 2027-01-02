@@ -12,7 +12,7 @@ import unittest
 from ae import ROAD_MEMBERS, check_path, checked_review, run, solve_stale, solved_payload
 from capture import save_capture
 from fixture import reset_uses, build_snapshot
-from fixture_java import separate_processes
+from fixture_java import engine_environment, separate_processes
 from gate_diff import Capture
 from gate_engine import accept_offer, accept_review
 from gate_roads import LANES
@@ -48,7 +48,7 @@ def receive(pipe, request_id=None):
 
 def survey(ae, site, inputs, params):
     """Ask the real authoring worker for a closed-file offer, with no editor buffers."""
-    with subprocess.Popen([ae, "serve", *inputs], cwd=site,
+    with subprocess.Popen([ae, "serve", *inputs], cwd=site, env=engine_environment(),
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE) as server:
         deadline = Timer(120, server.kill)
         deadline.start()

@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from urllib.parse import unquote, urlsplit
 
-from fixture_java import offline_host
+from fixture_java import engine_environment, offline_host
 
 
 def offline(args):
@@ -32,7 +32,8 @@ def run(ae, site, *args, expect=0, timeout=600):
     command = [ae, "--json", *args]
     host = offline_host(ae) if offline(args) else None
     if host is None:
-        result = subprocess.run(command, cwd=site, capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run(command, cwd=site, env=engine_environment(), capture_output=True,
+                                text=True, timeout=timeout)
     else:
         result = host.run(command, site, command[1:], timeout=timeout)
     if result.returncode != expect or not result.stdout.strip():
@@ -80,7 +81,8 @@ def checked_review(ae, site, inputs, offers, *, timeout=600, guard_kind="solveGu
         if guard != {"kind": guard_kind, "version": 1, "job": offer["job"], "fingerprint": digest}:
             raise ValueError("Incomplete or mismatched solve guard")
     request = json.dumps({"offers": offers, "open": {}})
-    result = subprocess.run([ae, "--json", "check-solve", *inputs], cwd=site, input=request,
+    result = subprocess.run([ae, "--json", "check-solve", *inputs], cwd=site,
+                            env=engine_environment(), input=request,
                             text=True, capture_output=True, timeout=timeout)
     verdict = json.loads(result.stdout)
     if result.returncode == 1 and verdict.get("event") == "refused" and verdict.get("reason"):

@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
 from ae import local
 from fixture import copy_headers
+from fixture_java import engine_environment
 TURN_COUNTS = {
     "std_diamond": 4, "std_half_diamond": 2, "std_trumpet": 4, "std_partial_clover": 6,
     "std_clover": 8, "std_stack": 8, "std_turbine": 8, "one_exit": 1, "five_turns": 5,
@@ -131,8 +132,8 @@ def request(server, method, params, number=None):
 
 def inspect(ae, site, subjects):
     """Without world selectors the Engine binds the design and checks its reads."""
-    with subprocess.Popen([ae, "serve"], cwd=site, stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE) as server:
+    with subprocess.Popen([ae, "serve"], cwd=site, env=engine_environment(),
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as server:
         timeout = Timer(60, server.kill)
         timeout.start()
         try:
@@ -253,6 +254,7 @@ def plan(args, site, crossings_pending=False):
             args.ae, "--json", "plan", "--assembly", "roads", "--registry", args.registry, "--snapshot", args.snapshot,
         ],
         cwd=site,
+        env=engine_environment(),
         capture_output=True,
         text=True,
         timeout=120,

@@ -27,6 +27,10 @@ if (!stageInfrastructure) {
 }
 
 allprojects {
+    // Runs of ae in the checks stay out of the log folder of whoever starts them.
+    tasks.withType(Exec).configureEach { environment 'AE_LOG', 'off' }
+    tasks.withType(JavaExec).configureEach { environment 'AE_LOG', 'off' }
+    tasks.withType(Test).configureEach { environment 'AE_LOG', 'off' }
     repositories {
         if (apiRepository.isPresent()) {
             exclusiveContent {

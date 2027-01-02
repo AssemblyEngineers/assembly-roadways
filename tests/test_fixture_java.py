@@ -16,11 +16,27 @@ from unittest.mock import patch
 
 from ae import run
 from fixture import build_snapshot
-from fixture_java import CLEAR, MAIN, fixture_runtime, offline_host, reuse_host, separate_processes
+from fixture_java import (CLEAR, MAIN, engine_environment, fixture_runtime, java_environment, offline_host,
+                          reuse_host, separate_processes)
 from road_runner import run_fixtures
 
 
 class Selection(unittest.TestCase):
+    def test_test_runs_of_the_engine_write_no_log(self):
+        with tempfile.TemporaryDirectory() as folder:
+            launcher = Path(folder) / "ae"
+            launcher.write_text('#!/bin/sh\nprintf \'{"log":"%s"}\\n\' "$AE_LOG"\n')
+            launcher.chmod(0o700)
+            for inherited in ({}, {"AE_LOG": "debug"}):
+                with self.subTest(inherited=inherited), patch.dict(os.environ, inherited):
+                    if not inherited:
+                        os.environ.pop("AE_LOG", None)
+                    self.assertEqual(engine_environment()["AE_LOG"], "off")
+                    self.assertEqual(java_environment()["AE_LOG"], "off")
+                    self.assertIn('"log":"off"', subprocess.run(
+                        [launcher], env=engine_environment(), capture_output=True, text=True).stdout)
+                    self.assertEqual(run(launcher, folder, "version")[0], {"log": "off"})
+
     def test_only_the_host_command_overrides_the_compiler_heap_and_collector(self):
         with tempfile.TemporaryDirectory() as folder:
             runtime = Path(folder).resolve()

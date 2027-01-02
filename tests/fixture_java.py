@@ -26,10 +26,15 @@ RUNTIMES = {}
 SEPARATE_PROCESSES = ContextVar("separate_processes", default=False)
 
 
+def engine_environment():
+    """Keep test runs out of the log folder of whoever starts them."""
+    return {**os.environ, "AE_LOG": "off"}
+
+
 def java_environment():
     # javac reads an additional variable outside the installed launcher's reset.
     excluded = (*OPTIONS, "JDK_JAVAC_OPTIONS")
-    return {name: value for name, value in os.environ.items() if name not in excluded}
+    return {name: value for name, value in engine_environment().items() if name not in excluded}
 
 
 def reuse_host():
