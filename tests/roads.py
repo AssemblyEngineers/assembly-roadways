@@ -4110,15 +4110,17 @@ section deck_5 {
             put(capture, (x, 53, 66), "air")
         self.save(capture)
         self.add_posts(z=66, height=52, block="minecraft:stone")
-        original = self.snapshot
+        original = self.capture()
         self.road([[35, 52, 18], [51, 52, 90]])
         reason = self.solve(stop=True)
         self.assertIn("posts blocks the lane at (44, 53, 66)", reason)
         self.assertNotIn("cliff", reason)
-        self.assertEqual(self.snapshot, original)
+        self.assertEqual(self.capture(), original)
+        self.assertEqual(read(self.capture(), (44, 53, 66))["block"], "minecraft:stone")
 
     def test_square_cliff_clears_with_two_tunnels_and_a_bridge(self):
         self.cliff(False)
+        original = self.capture()
         line = [[34, 52, 18], [34, 52, 90]]
         self.road(line)
         self.trench_bridge("from = 6 to = 47")
@@ -4145,6 +4147,7 @@ section deck_5 {
         self.build(self.plan())
         self.stale(names)
         self.settled(names)
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
 
     def dry_trench(self, floor=40):
         capture = terrain.capture("level")
