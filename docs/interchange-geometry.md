@@ -226,15 +226,20 @@ In this layout the 13-wide freeway runs along z 32 at y 65. The 9-wide
 feeder uses `std_ramp` and meets the freeway at x 32 and x 288, both at
 z 37. Its center is five blocks from the freeway center, so the two
 drives overlap while the feeder's outside shoulder projects three blocks
-past the freeway rim. Each lead stays straight for 24 blocks. Two
-radius-16 bends at each end take the feeder out to z 60 and back.
+past the freeway rim. The first corner is 24 blocks from each mouth.
+Two radius-16 bends at each end take the feeder out to z 60 and back.
+Rounding leaves about 17.6 straight blocks at each mouth before the
+line is laid on the grid.
 
 Leave room for both ramp mouths on the straight middle stretch. The
 7-wide ramps use the example's rank-2 `feeder_link` type below the
 rank-3 feeder and rank-4 freeway. Their centers meet the feeder at
 z 63, three blocks from its center. The exit starts at x 96 and the
-entry ends at x 224. Each has a 24-block parallel lead. The feeder
-and ramps use the default eight-block taper. Write the lead first on
+entry ends at x 224. Here too the written corner is 24 blocks from
+the mouth. Rounding leaves about 16.6 straight blocks before grid
+rounding. Both lengths give the default eight-block taper room. If
+you increase the radius or shorten a lead, check the remaining straight
+length. Write the lead first on
 the exit ramp and last on the entry ramp.
 
 Use these four ordinary roads together in one design. Check the finished
