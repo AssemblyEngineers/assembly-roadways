@@ -6,10 +6,10 @@ account. The Roadways jar will be available with the first release.
 
 ## Get the downloads
 
-- [Assembly Engine 0.6.0](https://github.com/AssemblyEngineers/assembly-engine/releases/tag/ae-0.6.0).
+- [Assembly Engine 0.7.0](https://github.com/AssemblyEngineers/assembly-engine/releases/tag/ae-0.7.0).
   Extract the archive for your machine. Keep its `ae`, runtime and packs together.
-  For the sandbox, get `assembly-sync-mc1.20.1-0.6.0.jar` from the same release.
-- [Studio 0.6.0](https://github.com/AssemblyEngineers/assembly-studio/releases/tag/studio-0.6.0).
+  For the sandbox, get `assembly-sync-mc1.20.1-0.7.0.jar` from the same release.
+- [Studio 0.7.0](https://github.com/AssemblyEngineers/assembly-studio/releases/tag/studio-0.7.0).
   Install the Mac app from the disk image.
 - [Earthworks 0.1.9](https://github.com/AssemblyEngineers/assembly-earthworks/releases/tag/v0.1.9)
   and [Urban Infrastructure 0.2.1](https://github.com/AssemblyEngineers/assembly-urban-infrastructure/releases/tag/v0.2.1).

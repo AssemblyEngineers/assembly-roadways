@@ -1246,7 +1246,7 @@ The `urbanInfrastructure` pin selects the version and repository. Gradle resolve
 both 0.2.1 packages from GitHub Packages. To test an unreleased commit, use a
 [staged build](#test-a-staged-commit).
 
-Use `ae` 0.6.0 and Studio 0.6.0 with world format 2. Open the world root in
+Use `ae` 0.7.0 and Studio 0.7.0 with world format 2. Open the world root in
 Studio. The Roadways build uses the published API packages listed above.
 
 ### Use GitHub Packages

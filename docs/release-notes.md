@@ -7,7 +7,7 @@ points and edit the proposed line before accepting it.
 
 ## What you need
 
-Use Assembly Engine 0.6.0 with a world in format 2. Use Studio 0.6.0 for
+Use Assembly Engine 0.7.0 with a world in format 2. Use Studio 0.7.0 for
 drawing and reviewing the design. Install Earthworks 0.1.9, Urban Infrastructure
 0.2.1 and `roadways.jar` in the same world. The jar includes the type library,
 the plain kit, the solvers and the Studio tools. For a Minecraft 1.20.1
