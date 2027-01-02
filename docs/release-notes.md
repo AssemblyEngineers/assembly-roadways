@@ -45,6 +45,11 @@ On a bend a railing can narrow a walk. Check the width in the solve report.
 Natural grass covered by a street can turn to dirt. If no build claimed or
 saved that ground, the dirt can remain when you take the street out.
 
+Before moving a built road, save the design and its `data/` directory together.
+If you roll back the move, restore both from that same copy before solving
+again. If you restore only the design, a later move can leave the old paving
+in place without a warning.
+
 Keep built elements in the design until you have withdrawn them. For a road
 with fixtures, first take out the fixtures with `remove = yes` and build.
 Check the next plan before removing the road and its carriers. See

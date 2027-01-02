@@ -1158,6 +1158,13 @@ the only outlet. The check also rules out a stream if a missing neighbor
 could supply the second source. Keep a solid bank or give the stream a
 clear downhill outlet, such as a contained fall.
 
+Before moving a built road, save the assembly's design and its `data/`
+directory together. After rolling back the move, restore both from that
+same copy before solving again. If you keep the newer saved files, the road
+may stop at its own paving. A move to a separate location can instead leave
+the old paving standing without a warning. Capture the restored area and
+check that a fresh solve leaves no block changes to plan.
+
 When running water crosses cells the plan keeps empty, a rollback that takes
 more than one tick can fail with `AE6007` (`expectation_failed`). Water can
 drain or change level between ticks after the Engine reads it. On the pinned

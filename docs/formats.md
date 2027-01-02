@@ -1184,7 +1184,9 @@ of the complete set before applying each plan. If only an older set is available
 roll back every intervening applied plan before restoring it. An older set can
 match every digest yet omit later writes and their original ground. After rolling
 back a plan, put back the files from when that plan was made if any later solve
-changed them.
+changed them. For a road move, restore the design and its `data/` directory
+together from the copy before the move. Keeping the newer saved files can leave
+old paving standing without a warning when the road moves to a separate location.
 Never use `openWithoutDigestCheck` or silently start over. A solver that receives a
 damaged payload refuses it before using any history. A lowerer reports stale input
 through the Engine's stale-solution path and refuses malformed bytes before making forms.
