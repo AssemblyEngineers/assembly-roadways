@@ -252,7 +252,7 @@ record RoadMeeting(
     private boolean rootedCover(Witness lower, NaturalGround ground) {
       return RoadMaterials.petals(original)
               && RoadMaterials.rootedPlant(ground, original, lower.original())
-          || RoadMaterials.snowOnGrass(ground, original, lower.original());
+          || RoadMaterials.snowOnGround(ground, original, lower.original());
     }
 
     /// A raised layer can consume this clear only over the same keeper's continuing dry paving.

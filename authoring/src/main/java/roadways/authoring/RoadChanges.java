@@ -830,7 +830,7 @@ final class RoadChanges {
 
   /// Compare both captured states to the first ground before recording a new snow clear.
   private boolean standingSnow(Position at, BlockState snow, Position below, BlockState soil) {
-    return RoadMaterials.snowOnGrass(ground, snow, soil)
+    return RoadMaterials.snowOnGround(ground, snow, soil)
         && snow.equals(history.original(at))
         && soil.equals(history.original(below));
   }

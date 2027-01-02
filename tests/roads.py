@@ -8794,6 +8794,111 @@ road_type level_walk { rank = 1 strips = [{ name = path use = walk paint = surfa
         self.road([[16, 64, 40], [44, 64, 40]], 15, "std_street")
         self.assertIn("minecraft:snow blocks the lane within clear_over_road", self.solve(stop=True))
 
+    def loose_ground_registry(self):
+        registry = self.snow_registry()
+        for name in ("gravel", "sand", "coarse_dirt"):
+            registry["blocks"].setdefault(f"minecraft:{name}", registry["blocks"]["minecraft:stone"])
+        return registry
+
+    def snowy_hill(self):
+        """Ground one to three blocks above a level street, with the snow that lies on it."""
+        capture = self.capture()
+        snows = {}
+        for x, rise in ((27, 1), (28, 2), (29, 3), (30, 3), (31, 3), (32, 3), (33, 2), (34, 1)):
+            for z in range(28, 53):
+                # The hill slopes away at both ends, so the earthwork has no wall to meet there.
+                top = 64 + min(rise, z - 27, 53 - z)
+                ground = {29: "stone", 30: "gravel", 31: "dirt"}.get(x, "grass_block")
+                for y in range(64, top):
+                    put(capture, (x, y, z), "dirt")
+                put(capture, (x, top, z), ground,
+                    **({"snowy": "true"} if ground == "grass_block" else {}))
+                layers = "2" if x == 31 else "1"
+                put(capture, (x, top + 1, z), "snow", layers=layers)
+                snows[x, top + 1, z] = layers
+        # A drift of a full layer and one more, as a server with deeper snowfall leaves it.
+        put(capture, (32, 68, 40), "snow", layers="8")
+        put(capture, (32, 69, 40), "snow", layers="1")
+        snows[32, 68, 40] = "8"
+        snows[32, 69, 40] = "1"
+        self.registry, self.snapshot = save_capture(
+            self.site, self.loose_ground_registry(), capture)
+        return capture, snows
+
+    def assert_no_floating_snow(self, capture):
+        for x in range(16, 48):
+            for z in range(24, 57):
+                for y in range(64, 72):
+                    if read(capture, (x, y, z))["block"] == "minecraft:snow":
+                        self.assertNotEqual(read(capture, (x, y - 1, z))["block"],
+                                            "minecraft:air", (x, y, z))
+
+    def test_fitted_cut_takes_the_snow_with_its_ground(self):
+        original, snows = self.snowy_hill()
+        (self.site / "roads" / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [5,48,23] max = [58,84,72] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
+        line = [[16, 64, 40], [44, 64, 40]]
+        self.road(line, 15, "std_street")
+        self.stale(["lane", "grade"])
+        cells, claims = handover(self.payloads("lane")[0])
+        # The road takes snow only where its own paving replaces the ground under it.
+        for x, y, z in set(snows) & (set(cells) | set(claims)):
+            self.assertIn((x, y - 1, z), cells, (x, y, z))
+        for at in ((30, 68, 40), (32, 68, 40), (32, 69, 40)):
+            self.assertNotIn(at, cells)
+            self.assertNotIn(at, claims)
+        plan = self.plan()
+        planned = {tuple(cell["at"]): cell for cell in planned_cells(plan)}
+        street = [at for at in snows if 33 <= at[2] <= 47]
+        for at in street:
+            self.assertEqual(planned[at]["from"],
+                             {"block": "minecraft:snow", "properties": {"layers": snows[at]}}, at)
+            self.assertEqual(planned[at]["kind"], "clear", at)
+        self.build(plan)
+        built = self.capture()
+        for at in street:
+            self.assertEqual(read(built, at)["block"], "minecraft:air", at)
+        self.assert_no_floating_snow(built)
+
+        self.stale(["lane", "grade"])
+        settled = planned_cells(self.plan(["lane", "grade"]))
+        self.assertTrue(all(cell["kind"] == "confirm" for cell in settled))
+
+        self.road([], 15, "std_street", extra="remove = yes")
+        self.stale(["lane", "grade"])
+        self.build(self.plan())
+        self.assertEqual(self.capture()["chunks"], original["chunks"])
+
+    def test_level_street_returns_snow_over_every_natural_ground(self):
+        original = self.capture()
+        columns = []
+        grounds = ("stone", "dirt", "gravel", "sand", "coarse_dirt", "grass_block")
+        for x, ground in enumerate(grounds, 28):
+            for z, layers in ((34, "1"), (35, "3"), (40, "2"), (47, "1")):
+                put(original, (x, 64, z), ground,
+                    **({"snowy": "true"} if ground == "grass_block" else {}))
+                put(original, (x, 65, z), "snow", layers=layers)
+                columns.append((x, z))
+        self.registry, self.snapshot = save_capture(
+            self.site, self.loose_ground_registry(), original)
+        self.road([[16, 64, 40], [44, 64, 40]], 15, "std_street")
+        self.solve()
+        self.build(self.plan())
+        self.assert_no_floating_snow(self.capture())
+        self.solve()
+        self.settled(["lane"])
+
+        self.road([], 15, "std_street", extra="remove = yes")
+        self.solve()
+        self.build(self.plan())
+        capture = self.capture()
+        for x, z in columns:
+            for y in (64, 65):
+                self.assertEqual(read(capture, (x, y, z)), read(original, (x, y, z)), (x, y, z))
+        self.solve()
+        self.settled(["lane"])
+
     def test_path_does_not_clear_new_snow_over_its_own_paving(self):
         original = self.capture()
         put(original, (14, 64, 12), "grass_block", snowy="true")

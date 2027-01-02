@@ -228,20 +228,27 @@ final class RoadMaterials {
     };
   }
 
-  /// A complete snow layer can be held with the grass the game marked beneath it. Keep the exact
-  /// thickness in the guard and the claim, even when the layer fills the cell.
-  static boolean snowOnGrass(NaturalGround ground, BlockState snow, @Nullable BlockState below) {
+  /// A complete layer of natural snow. Its thickness is its whole state.
+  static boolean snowLayer(NaturalGround ground, BlockState snow) {
     return snow.block().equals(SNOW)
         && snow.properties().size() == 1
         && switch (snow.property("layers", "")) {
           case "1", "2", "3", "4", "5", "6", "7", "8" -> true;
           default -> false;
         }
-        && ground.kindOf(snow) == NaturalGround.Kind.VEGETATION
-        && below != null
-        && below.block().equals("minecraft:grass_block")
-        && below.properties().size() == 1
-        && below.property("snowy", "").equals("true");
+        && ground.kindOf(snow) == NaturalGround.Kind.VEGETATION;
+  }
+
+  /// A snow layer can be held with the soil or rock beneath it. Keep the exact thickness in the
+  /// guard and the claim, even when the layer fills the cell. Ground with a snow mark must carry
+  /// it, since the game sets that mark again when the snow returns.
+  static boolean snowOnGround(NaturalGround ground, BlockState snow, @Nullable BlockState below) {
+    if (!snowLayer(ground, snow) || below == null || !supportsSnow(below)) {
+      return false;
+    }
+    var kind = ground.kindOf(below);
+    return (kind == NaturalGround.Kind.SOIL || kind == NaturalGround.Kind.ROCK)
+        && below.property("snowy", "true").equals("true");
   }
 
   /// A patch of petals occupies one cell. Its direction and flower count are both part of the guard

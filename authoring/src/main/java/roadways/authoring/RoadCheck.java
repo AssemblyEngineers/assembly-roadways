@@ -1098,11 +1098,35 @@ final class RoadCheck {
         && problem.defaultBlockState(state.block()).filter(state::equals).isPresent()) {
       return freshPlantCut(at, at);
     }
+    if (!fitted.isEmpty() && RoadMaterials.snowLayer(natural, state)) {
+      return snowOverCut(at);
+    }
     return switch (state.property("half", "")) {
       case "lower" -> pairOverCut(at);
       case "upper" -> pairOverCut(new Position(at.x(), at.y() - 1, at.z()));
       default -> false;
     };
+  }
+
+  /// Snow stays for Earthworks to take with the ground it lies on. Follow the layers down to that
+  /// ground, with the same winning room and pin as for a plant.
+  private boolean snowOverCut(Position at) {
+    var base = requiredHandover().freshCutBase(at);
+    var support = new Position(at.x(), at.y() - 1, at.z());
+    var under = observe(support);
+    if (base == null
+        || under == null
+        || !pinsClearance(at, base)
+        || !RoadMaterials.supportsSnow(under)) {
+      return false;
+    }
+    if (under.block().equals(RoadMaterials.SNOW)) {
+      return snowOverCut(support);
+    }
+    return !cells.containsKey(support)
+        && claimAt(support) == null
+        && dryGround(under)
+        && fittedCut(support, under, null);
   }
 
   /// A complete dry pair can stay for Earthworks to take with the cut. The road writes neither

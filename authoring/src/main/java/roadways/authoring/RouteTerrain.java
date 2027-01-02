@@ -407,7 +407,7 @@ final class RouteTerrain implements RouteSurface {
     if (!plant.property("half", "").isEmpty()
         || RoadMaterials.simplePlant(plant)
         || RoadMaterials.rootedPlant(natural, plant, below)
-        || originalPair && RoadMaterials.snowOnGrass(natural, plant, below)) {
+        || originalPair && RoadMaterials.snowOnGround(natural, plant, below)) {
       return "";
     }
     return RoadMaterials.cannotReturnPlant(at, plant);
