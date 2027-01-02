@@ -2,6 +2,7 @@ package roadways.authoring;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static roadways.authoring.RoadMembers.remainder;
@@ -312,6 +313,57 @@ class RoadWidthTest {
       }
     }
     assertTrue(unseen.isEmpty());
+  }
+
+  @Test
+  void keepsOpenTerminalFacesOffTheRimAndPreservesOrdinaryRailPositions() {
+    var line = List.of(START, new Position(60, 65, 60));
+    var uniform = road(7, line);
+    var wider = roadWith(line, stretch(1, 16, 64));
+    var ordinary = RoadDeck.lay(uniform, section());
+    var deck = RoadDeck.lay(wider, section());
+    var checked = new RoadBand(wider, section());
+    var ordinaryBand = new RoadBand(uniform, section());
+    var cap = new Position(1, 0, -1);
+    assertTrue(
+        deck.columns().stream()
+            .anyMatch(c ->
+                GroundWire.column(c.at()).equals(cap) && c.strip().use() == RoadDeck.Use.DRIVE));
+    assertFalse(checked.rim(cap));
+    for (long offset : List.of(-3L, 3L)) {
+      var actual = deck.rim(offset);
+      var original = ordinary.rim(offset);
+      assertFalse(actual.contains(cap));
+      for (var column : ordinary.columns()) {
+        // Keep the comparison clear of faces that turn through a changed neighboring station.
+        if (column.station() >= 12 && column.station() <= 68) {
+          continue;
+        }
+        var at = GroundWire.column(column.at());
+        assertEquals(original.contains(at), actual.contains(at), at.toString());
+        assertEquals(ordinaryBand.rim(at), checked.rim(at), at.toString());
+        assertEquals(ordinaryBand.outside(at), checked.outside(at), at.toString());
+      }
+    }
+  }
+
+  @Test
+  void refusesAStretchWhoseReturnedEdgeConsumesTheOnlyAuxiliaryCell() {
+    var line = List.of(START, new Position(60, 65, 60));
+    var road =
+        road(
+            Map.of(
+                "width",
+                9L,
+                "line",
+                line,
+                "widen_by",
+                1L,
+                "widen",
+                List.of(stretch(1, 2, 4), stretch(1, 16, 64))));
+    var refusal = assertThrows(RoadDeck.Refusal.class, () -> RoadDeck.lay(road, section()));
+    assertTrue(refusal.getMessage().contains("station 4 leaves no auxiliary drive"));
+    assertThrows(RoadDeck.Refusal.class, () -> new RoadBand(road, section()));
   }
 
   @Test

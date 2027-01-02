@@ -381,6 +381,21 @@ road_type wider {
         self.solve()
         self.settled(["lane"])
 
+    def test_wider_slant_preserves_rails_on_an_ordinary_terminal_carrier(self):
+        line = [[12, 65, 12], [72, 65, 72]]
+        stretch = "{ side = right from = 32 to = 76 }"
+        self.wider_lane(line, stretch)
+        self.road(line, 7, "wider")
+        (self.site / "roads" / "span.ae").write_text(
+            "bridge span { carries = lane type = std_piers from = 0 to = 12 }\n")
+        self.solve()
+        rails = self.rails_on(("lane",))
+        self.assertTrue(rails)
+        self.assertNotIn((13, 66, 11), rails)
+        self.wider_lane(line, stretch)
+        self.solve()
+        self.assertEqual(self.rails_on(("lane",)), rails)
+
     def test_wider_lane_stops_on_a_carrier_or_outside_the_site(self):
         stretch = "{ side = right from = 16 to = 64 }"
         self.wider_lane([[8, 80, 40], [88, 80, 40]], stretch)

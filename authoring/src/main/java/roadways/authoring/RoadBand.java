@@ -133,7 +133,7 @@ final class RoadBand {
       var base = written.band(width);
       var nearest =
           SteppedHeights.stationsOf(written.walk(), base.stream().map(Path.BandCell::at).toList());
-      slant = new SlantedWidth(written, profile, width, base, nearest);
+      slant = new SlantedWidth(written, profile, width, through, base, nearest);
     } else {
       widened = written == null ? null : RoadDeck.lay(road, type, Long.MAX_VALUE, heightOwner);
       slant = null;
@@ -471,12 +471,7 @@ final class RoadBand {
   private void widerRim() {
     if (slant != null) {
       rim = new HashSet<>();
-      for (var cell : slant.cells()) {
-        if (slant.rim(cell, -1) || slant.rim(cell, 1)) {
-          rim.add(cell.at());
-          outside.put(cell.at(), new LinkedHashSet<>(slant.outside(cell)));
-        }
-      }
+      slantedRim(slant);
       return;
     }
     if (widened == null) {
@@ -489,6 +484,22 @@ final class RoadBand {
         var at = GroundWire.column(column.at());
         rim.add(at);
         addOutside(at, Long.signum(offset), line.stations().get(column.station()).facing());
+      }
+    }
+  }
+
+  /// Keep the walked facing on ordinary offset cells, including the inward turn at each end.
+  private void slantedRim(SlantedWidth extension) {
+    for (var cell : extension.cells()) {
+      for (long side : List.of(-1L, 1L)) {
+        var ordinary = extension.ordinaryRim(cell, side);
+        if (ordinary != null) {
+          Objects.requireNonNull(rim).add(cell.at());
+          addOutside(cell.at(), side, ordinary.facing());
+        } else if (extension.rim(cell, side)) {
+          Objects.requireNonNull(rim).add(cell.at());
+          outside.put(cell.at(), new LinkedHashSet<>(extension.outside(cell)));
+        }
       }
     }
   }

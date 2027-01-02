@@ -3,6 +3,7 @@ package roadways.authoring;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -12,6 +13,7 @@ import org.assemblyengine.authoring.api.StopSubject;
 import org.assemblyengine.extension.api.Name;
 import org.assemblyengine.extension.api.space.Path;
 import org.assemblyengine.extension.api.space.Position;
+import org.jspecify.annotations.Nullable;
 import roadways.authoring.RoadDeck.Refusal;
 import roadways.authoring.RoadDeck.Strip;
 import roadways.authoring.RoadDeck.Use;
@@ -33,12 +35,22 @@ final class SlantedWidth {
   private final long dx;
   private final long dz;
   private final Map<Position, Cell> cells = new TreeMap<>(PLAN);
+  private final Map<Position, Path.Cell> left;
+  private final Map<Position, Path.Cell> right;
   private final Set<Position> added = new HashSet<>();
 
   SlantedWidth(
-      RoadLine line, RoadWidth profile, long width, List<Path.BandCell> base, int[] nearest) {
+      RoadLine line,
+      RoadWidth profile,
+      long width,
+      List<Strip> through,
+      List<Path.BandCell> base,
+      int[] nearest) {
     this.profile = profile;
     radius = width / 2;
+    var path = line.line().path();
+    left = ordinaryRim(path, -radius);
+    right = ordinaryRim(path, radius);
     var first = line.corners().getFirst();
     var last = line.corners().getLast();
     dx = last.x() - first.x();
@@ -51,7 +63,15 @@ final class SlantedWidth {
     extend(line);
     trimNotches();
     requireConnected(line);
-    requireReach(line);
+    requireReach(line, through);
+  }
+
+  private static Map<Position, Path.Cell> ordinaryRim(Path path, long offset) {
+    var result = new HashMap<Position, Path.Cell>();
+    for (var cell : path.cells(offset)) {
+      result.put(cell.at(), cell);
+    }
+    return result;
   }
 
   /// Each offset is walked over the whole written leg. Clipping the leg itself would restart
@@ -152,17 +172,27 @@ final class SlantedWidth {
 
   /// A short stretch can have no cell at its peak after rounding and clipping. Each interval needs
   /// its own full reach, even if the next interval widens on the same side.
-  private void requireReach(RoadLine line) {
+  private void requireReach(RoadLine line, List<Strip> through) {
     var peak = new HashSet<Integer>();
+    var drive = new HashSet<Integer>();
     for (var cell : cells.values()) {
+      if (profile.at(cell.station()) != 0
+          && Math.abs(cell.offset()) >= radius
+          && strip(cell, profile.section(through, cell.station()))
+              .name()
+              .equals(profile.auxiliaryName())) {
+        drive.add(cell.station());
+      }
       if (Math.abs(cell.offset()) == radius + profile.peak()) {
         peak.add(cell.station());
       }
     }
     boolean reached = false;
+    boolean usable = false;
     for (int station = 1; station < line.walk().size(); station++) {
       if (profile.at(station) != 0) {
         reached |= peak.contains(station);
+        usable |= drive.contains(station);
       } else {
         if (profile.at(station - 1) != 0 && !reached) {
           throw new Refusal(
@@ -172,7 +202,16 @@ final class SlantedWidth {
                   + station
                   + " cannot reach its full width. Lengthen the stretch or reduce widen_by.");
         }
+        if (profile.at(station - 1) != 0 && !usable) {
+          throw new Refusal(
+              new StopSubject(line.road(), new Name("widen")),
+              line.walk().get(station),
+              "The wider stretch ending at station "
+                  + station
+                  + " leaves no auxiliary drive after placing the edge. Lengthen the stretch.");
+        }
         reached = false;
+        usable = false;
       }
     }
   }
@@ -209,10 +248,19 @@ final class SlantedWidth {
     return dz < 0 ? rim.reversed() : rim;
   }
 
+  /// The ordinary offset defines the terminal rim. A face on the open end of a slanted deck can
+  /// point laterally even on a through drive, so the signed normal alone is insufficient.
+  Path.@Nullable Cell ordinaryRim(Cell cell, long side) {
+    return profile.at(cell.station()) * side <= 0 ? (side < 0 ? left : right).get(cell.at()) : null;
+  }
+
   /// Include the inward corner between two exposed faces of a stepped rim. A buried offset behind a
   /// wider station has neither an exposed face nor a turn through its neighbors.
   boolean rim(Cell cell, long side) {
-    if (cell.offset() * side < 0) {
+    if (profile.at(cell.station()) * side <= 0) {
+      return ordinaryRim(cell, side) != null;
+    }
+    if (cell.offset() * side < radius) {
       return false;
     }
     for (var next : outside(cell)) {

@@ -237,7 +237,7 @@ public final class RoadDeck implements RoadMeetings.Surface {
     stations = line.place(deck, width);
     slant =
         widening != null && RoadWidth.slanted(line)
-            ? new SlantedWidth(line, widening, width, band, nearest)
+            ? new SlantedWidth(line, widening, width, strips, band, nearest)
             : null;
     columns = columns(band, nearest);
     fullColumns = columns;

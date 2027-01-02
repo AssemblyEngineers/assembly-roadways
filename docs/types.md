@@ -681,8 +681,9 @@ of the taper, including where it returns toward the through lanes.
 At a notch with at least three covered faces, trim the bordering extra column
 of greatest absolute offset, breaking ties by smaller z then x. Check each
 new gap in turn. Every surviving column must reach the original deck by shared
-faces. The full walked band, including both sides' largest extensions, must
-fit the host limit before trimming.
+faces. Each stretch must reach its full width and retain at least one auxiliary
+drive column after the edge is placed. The full walked band, including both
+sides' largest extensions, must fit the host limit before trimming.
 
 Keep the wider part on standing ground. End it before a bridge
 or tunnel. Use matching widths at continuations and keep wider stretches off parallel
