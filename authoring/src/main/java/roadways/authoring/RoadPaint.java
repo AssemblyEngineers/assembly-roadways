@@ -45,7 +45,7 @@ final class RoadPaint {
       if (band != null) {
         var corners = offset == 0 ? sharpCorners(deck) : Set.<Position>of();
         walk(
-            deck.path().cells(offset),
+            deck.paintPath(offset).cells(offset),
             offset,
             band,
             corners,

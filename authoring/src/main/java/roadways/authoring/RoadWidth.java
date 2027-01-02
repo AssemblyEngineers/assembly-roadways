@@ -24,7 +24,14 @@ final class RoadWidth {
   private final Strip auxiliary;
   private final int peak;
 
-  private RoadWidth(int[] changes, Strip auxiliary, int peak) {
+  private final int leg;
+  private final int from;
+  private final int to;
+
+  private RoadWidth(int[] changes, Strip auxiliary, int peak, int leg, int from, int to) {
+    this.leg = leg;
+    this.from = from;
+    this.to = to;
     this.changes = changes;
     this.auxiliary = auxiliary;
     this.peak = peak;
@@ -75,8 +82,15 @@ final class RoadWidth {
       stretch.fill(changes, (int) added);
     }
 
+    var first = intervals.firstEntry().getValue();
+    var last = intervals.lastEntry().getValue();
+    int leg = selectedLeg(line, first, last);
+    if (width == 1 && line.corners().size() > 2) {
+      throw new Refusal(
+          subject, start, "Use at least three through blocks to widen a leg between turns.");
+    }
     long remaining = RoadBand.MAX_HOST_LAYERS - width * changes.length;
-    if (slanted(line)) {
+    if (walkOffsets(line)) {
       // Path.band walks every requested offset before we can clip to the selected stations.
       int left = 0;
       int right = 0;
@@ -84,7 +98,15 @@ final class RoadWidth {
         left = Math.min(left, change);
         right = Math.max(right, change);
       }
-      remaining -= (long) (right - left) * changes.length;
+      if (line.corners().size() == 2) {
+        remaining -= (long) (right - left) * changes.length;
+      } else {
+        var a = line.corners().get(leg);
+        var b = line.corners().get(leg + 1);
+        long length = Math.abs(a.x() - b.x()) + Math.abs(a.z() - b.z()) + 1;
+        // The isolated leg needs its own ordinary band as well as the expanded walk.
+        remaining -= (2 * width + right - left) * length;
+      }
     } else {
       for (int change : changes) {
         remaining -= Math.abs(change);
@@ -96,16 +118,30 @@ final class RoadWidth {
           start,
           "The widened deck exceeds the 16 MiB host limit. Shorten the wider stretches or split the road.");
     }
-    return new RoadWidth(changes, auxiliary, (int) added);
+    return new RoadWidth(changes, auxiliary, (int) added, leg, first.from(), last.to());
   }
 
-  /// A single written leg fixes which side of the through band receives the auxiliary strip.
+  /// Inclusive rows must fit one written leg. The walked geometry is checked again against the
+  /// isolated leg before adding any columns.
+  private static int selectedLeg(RoadLine line, Stretch first, Stretch last) {
+    var stations = line.cornerStations();
+    for (int i = 1; i < stations.size(); i++) {
+      if (first.from() >= stations.get(i - 1) && last.to() <= stations.get(i)) {
+        return i - 1;
+      }
+    }
+    throw new Refusal(
+        new StopSubject(line.road(), WIDEN, last.index()),
+        line.walk().get(last.from()),
+        "Keep all widen rows on one written leg, clear of the corners.");
+  }
+
+  /// Only level drive strips and their outer edges can move with the auxiliary strip.
   private static void requireSupported(Element road, RoadLine line, List<Strip> strips) {
     var start = line.corners().getFirst();
     var subject = new StopSubject(road.name(), WIDEN);
-    if (road.has(new Name("follows")) || line.corners().size() != 2) {
-      throw new Refusal(
-          subject, start, "Use widen on a straight road with two written corners and no plan.");
+    if (road.has(new Name("follows"))) {
+      throw new Refusal(subject, start, "Use widen on a road with no plan.");
     }
     boolean drive = false;
     for (int i = 0; i < strips.size(); i++) {
@@ -212,10 +248,25 @@ final class RoadWidth {
     }
   }
 
-  static boolean slanted(RoadLine line) {
+  static boolean walkOffsets(RoadLine line) {
+    if (line.corners().size() > 2) {
+      return true;
+    }
     var start = line.corners().getFirst();
     var end = line.corners().getLast();
     return start.x() != end.x() && start.z() != end.z();
+  }
+
+  int leg() {
+    return leg;
+  }
+
+  int from() {
+    return from;
+  }
+
+  int to() {
+    return to;
   }
 
   int at(int station) {
@@ -230,12 +281,13 @@ final class RoadWidth {
     return peak;
   }
 
-  RoadWidth reversed() {
+  RoadWidth reversed(int legs) {
     int[] reverse = new int[changes.length];
     for (int i = 0; i < changes.length; i++) {
       reverse[i] = -changes[changes.length - 1 - i];
     }
-    return new RoadWidth(reverse, auxiliary, peak);
+    int last = changes.length - 1;
+    return new RoadWidth(reverse, auxiliary, peak, legs - 1 - leg, last - to, last - from);
   }
 
   /// Insert outside the drive and translate the edge by exactly the added width.

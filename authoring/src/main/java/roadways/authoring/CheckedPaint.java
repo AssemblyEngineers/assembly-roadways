@@ -101,6 +101,16 @@ final class CheckedPaint {
 
   /// The original band gives the phase. Only columns retained after closing notches can carry it.
   void apply(Path path, List<Path.BandCell> full, Map<Position, RoadLanes.Strip> kept) {
+    apply(path, path, Long.MAX_VALUE, full, kept);
+  }
+
+  /// Walk added stripe offsets from the written leg and all ordinary offsets from the road start.
+  void apply(
+      Path path,
+      Path leg,
+      long radius,
+      List<Path.BandCell> full,
+      Map<Position, RoadLanes.Strip> kept) {
     if (offsets.isEmpty()) {
       return;
     }
@@ -114,7 +124,8 @@ final class CheckedPaint {
       long offset = entry.getKey();
       var corners = offset == 0 ? corners(path) : Set.<Position>of();
       var trace = new Trace(offset, entry.getValue(), corners, kept);
-      path.visit(offset, trace::visit);
+      var walk = Math.abs(offset) > radius ? leg : path;
+      walk.visit(offset, trace::visit);
       trace.finish();
     }
     for (var entry : elbows.entrySet()) {

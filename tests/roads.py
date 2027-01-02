@@ -300,6 +300,28 @@ road_type wider {
 """)
         self.road(line, 7, "wider", name=name, extra="widen_by = 3 widen = [" + stretch + "]")
 
+    def test_wider_leg_preserves_a_tight_bend_and_moves_the_edge(self):
+        line = [[12, 65, 12], [12, 65, 42], [92, 65, 42], [92, 65, 80]]
+        self.wider_lane(line, "{ side = right from = 50 to = 88 }")
+        self.road(line, 7, "wider", radius=[4, 4])
+        self.solve()
+        before = dict(read_columns(BytesIO(solved_payload(self.site, "lane", "detail")),
+                                   with_strips=True))
+        self.road(line, 7, "wider", radius=[4, 4],
+                  extra="widen_by = 3 widen = [{ side = right from = 50 to = 88 }]")
+        self.solve()
+        detail = solved_payload(self.site, "lane", "detail")
+        cells = dict(read_columns(BytesIO(detail), with_strips=True))
+        for at, column in before.items():
+            if column[0] < 50 or column[0] > 88 or column[-1] == "through":
+                self.assertEqual(cells[at], column)
+        self.assertEqual(cells[50, 48][-1], "right")
+        self.assertEqual(cells[50, 46][-1], "exit")
+        self.assertEqual(slots(detail)["right"][cells[50, 48][0]][0], (50, 66, 48))
+        self.build(self.plan())
+        self.solve()
+        self.settled(["lane"])
+
     def test_wider_lane_moves_paint_with_both_ends(self):
         line = [[8, 65, 40], [88, 65, 40]]
         self.wider_lane(line, "{ side = right from = 16 to = 64 }")

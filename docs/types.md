@@ -658,8 +658,8 @@ road east {
 }
 ```
 
-Count stations from zero along the written line. Look from the first corner
-toward the last to choose `left` or `right`. The auxiliary strip has zero
+Count stations from zero along the written line. Face along the selected leg
+in the written direction to choose `left` or `right`. The auxiliary strip has zero
 width at `from` and `to`. It grows outside the through drives and moves
 the edge and its slot outward. Here the five through offsets stay at -2
 through 2. At stations 22 through 58 the exit takes offsets 3 through 5
@@ -681,9 +681,21 @@ Leave a gap between intervals, including those on opposite sides. When
 reversing a road, swap sides and subtract the old end and start stations
 from the last station to get the new start and end.
 
-Use two corners and level strips with an optional outer edge on each side.
-On a slant, keep the original band, including each column's station, offset
-and height. Walk the largest requested reach on each side of the line. Take
+Use level strips with an optional outer edge on each side. On a road with
+more than two corners, use a width of at least three and keep all the wider
+stretches on one written leg. Leave room at both ends for the ordinary
+turns. The full intervals, including their endpoints and two neighboring
+stations where present, must follow the same walk, band and rims as the
+leg on its own. Leave more than the largest reach plus two blocks along
+the leg beyond each tangent. The largest reach is half the written width
+rounded down plus `widen_by`. Keep other passes of the road more than twice
+that reach plus four blocks from the selected part.
+
+On a slant or a road with several legs, keep the original band, including
+each column's station, offset and height. Walk the largest requested reach
+on each side of the selected leg. Ordinary offsets count paint distance
+from the start of the road. Added offsets count from the start of the
+written leg, including any part before the first wider stretch. Take
 an extra column only where its nearest station calls for its side and offset.
 Ties go to the earlier station in the written direction. Reversing the line
 can change which side of a taper gets a tied column. A station can have
@@ -695,7 +707,9 @@ of greatest absolute offset, breaking ties by smaller z then x. Check each
 new gap in turn. Every surviving column must reach the original deck by shared
 faces. Each stretch must reach its full width and retain at least one auxiliary
 drive column after the edge is placed. The full walked band, including both
-sides' largest extensions, must fit the host limit before trimming.
+sides' largest extensions, must fit the host limit before trimming. For
+several legs, allow for the ordinary road and both the ordinary and expanded
+walks of the selected leg.
 
 Keep the wider part on standing ground. End it before a bridge
 or tunnel. Use matching widths at continuations and keep wider stretches off parallel

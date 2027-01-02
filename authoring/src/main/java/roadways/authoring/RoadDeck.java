@@ -236,7 +236,7 @@ public final class RoadDeck implements RoadMeetings.Surface {
     var deck = new SteppedHeights.Deck(plan, nearest, width);
     stations = line.place(deck, width);
     slant =
-        widening != null && RoadWidth.slanted(line)
+        widening != null && RoadWidth.walkOffsets(line)
             ? new SlantedWidth(
                 line, widening, width, strips, band, nearest, RoadSurface.hasLines(type))
             : null;
@@ -382,7 +382,7 @@ public final class RoadDeck implements RoadMeetings.Surface {
         line.reversed(),
         strips,
         ends,
-        widening == null ? null : widening.reversed());
+        widening == null ? null : widening.reversed(corners.size() - 1));
   }
 
   /// The road's name.
@@ -444,6 +444,11 @@ public final class RoadDeck implements RoadMeetings.Surface {
 
   List<Path.BandCell> paintBand() {
     return Objects.requireNonNull(slant).paintBand();
+  }
+
+  /// The ordinary strip phase follows the entire road. Only added offsets start on the leg.
+  Path paintPath(long offset) {
+    return slant != null && Math.abs(offset) > width / 2 ? slant.offsetPath() : path();
   }
 
   boolean slantedWidth() {

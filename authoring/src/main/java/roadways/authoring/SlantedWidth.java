@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import org.assemblyengine.authoring.api.StopSubject;
@@ -19,8 +20,8 @@ import roadways.authoring.RoadDeck.Strip;
 import roadways.authoring.RoadDeck.Use;
 import urban_infrastructure.SteppedHeights;
 
-/// A straight slant has no one-to-one correspondence between transverse offsets and stations. Keep
-/// the original band and use its nearest-station rule independently on each added column.
+/// On a slant or a selected leg, keep the original band and check each added column against the
+/// nearest station of the written road.
 final class SlantedWidth {
   record Cell(Position at, int station, long offset) {}
 
@@ -32,6 +33,8 @@ final class SlantedWidth {
 
   private final RoadWidth profile;
   private final long radius;
+  private final Path path;
+  private final @Nullable WidthLeg leg;
   private final long dx;
   private final long dz;
   private final Map<Position, Cell> cells = new TreeMap<>(PLAN);
@@ -39,6 +42,8 @@ final class SlantedWidth {
   private final Map<Position, Path.Cell> right;
   private final Set<Position> added = new HashSet<>();
   private final List<Path.BandCell> paintBand;
+  private final List<Position> leftWalk;
+  private final List<Position> rightWalk;
 
   SlantedWidth(
       RoadLine line,
@@ -50,17 +55,26 @@ final class SlantedWidth {
       boolean painted) {
     this.profile = profile;
     radius = width / 2;
-    var path = line.line().path();
-    left = ordinaryRim(path, -radius);
-    right = ordinaryRim(path, radius);
-    var first = line.corners().getFirst();
-    var last = line.corners().getLast();
+    path = line.line().path();
+
+    var first = line.corners().get(profile.leg());
+    var last = line.corners().get(profile.leg() + 1);
     dx = last.x() - first.x();
     dz = last.z() - first.z();
 
     for (int i = 0; i < base.size(); i++) {
       var cell = base.get(i);
       cells.put(cell.at(), new Cell(cell.at(), nearest[i], cell.across()));
+    }
+    leg = line.corners().size() == 2 ? null : new WidthLeg(line, profile, radius, cells);
+    if (leg != null) {
+      leg.checkRim(-radius, cells);
+      leg.checkRim(radius, cells);
+      left = Map.of();
+      right = Map.of();
+    } else {
+      left = ordinaryRim(path, -radius);
+      right = ordinaryRim(path, radius);
     }
     var extra = extend(line);
     if (painted) {
@@ -73,6 +87,8 @@ final class SlantedWidth {
     trimNotches();
     requireConnected(line);
     requireReach(line, through);
+    leftWalk = leg == null ? List.of() : splicedRim(-radius);
+    rightWalk = leg == null ? List.of() : splicedRim(radius);
   }
 
   private static Map<Position, Path.Cell> ordinaryRim(Path path, long offset) {
@@ -94,7 +110,7 @@ final class SlantedWidth {
     }
     List<Path.BandCell> expanded;
     try {
-      expanded = line.line().path().band(left, right);
+      expanded = offsetPath().band(left, right);
     } catch (IllegalArgumentException unfit) {
       throw new Refusal(
           new StopSubject(line.road(), new Name("widen")),
@@ -104,23 +120,41 @@ final class SlantedWidth {
 
     var extra = new ArrayList<Path.BandCell>();
     for (var cell : expanded) {
-      if (!cells.containsKey(cell.at()) && Math.abs(cell.across()) > radius) {
+      if (Math.abs(cell.across()) > radius && (leg != null || !cells.containsKey(cell.at()))) {
         extra.add(cell);
       }
     }
     int[] nearest =
-        SteppedHeights.stationsOf(line.walk(), extra.stream().map(Path.BandCell::at).toList());
+        leg == null
+            ? SteppedHeights.stationsOf(line.walk(), extra.stream().map(Path.BandCell::at).toList())
+            : leg.stations(extra);
+    var accepted = new ArrayList<Cell>();
     for (int i = 0; i < extra.size(); i++) {
       var cell = extra.get(i);
       int station = nearest[i];
       long offset = cell.across();
-      if (Math.abs(offset) <= radius + Long.signum(offset) * profile.at(station)) {
-        cells.put(cell.at(), new Cell(cell.at(), station, offset));
-        added.add(cell.at());
+      if (station < profile.from()
+          || station > profile.to()
+          || Math.abs(offset) > radius + Long.signum(offset) * profile.at(station)) {
+        continue;
       }
+      var candidate = new Cell(cell.at(), station, offset);
+      accepted.add(candidate);
+    }
+    if (leg != null) {
+      leg.checkExtra(accepted, cells);
+    }
+    for (var cell : accepted) {
+      cells.put(cell.at(), cell);
+      added.add(cell.at());
     }
 
     return extra;
+  }
+
+  /// Only offsets beyond the ordinary deck use the isolated leg for their phase.
+  Path offsetPath() {
+    return leg == null ? path : leg.path();
   }
 
   List<Path.BandCell> paintBand() {
@@ -253,6 +287,9 @@ final class SlantedWidth {
   }
 
   List<Position> rim(long offset) {
+    if (leg != null) {
+      return offset < 0 ? leftWalk : rightWalk;
+    }
     var rim = new ArrayList<Position>();
     for (var cell : cells.values()) {
       if (rim(cell, Long.signum(offset))) {
@@ -260,6 +297,59 @@ final class SlantedWidth {
       }
     }
     return dz < 0 ? rim.reversed() : rim;
+  }
+
+  /// Replace only the moved part of the original walk. A bend may share rim cells with a different
+  /// offset or pass, and its order and open ends belong to the entire written line.
+  private List<Position> splicedRim(long offset) {
+    long side = Long.signum(offset);
+    var runs = new int[profile.to() + 1];
+    var moved = replacements(side, runs);
+    var result = new ArrayList<Position>();
+    for (var ordinary : path.cells(offset)) {
+      var cell = cells.get(ordinary.at());
+      if (cell == null || !moves(cell, side)) {
+        result.add(ordinary.at());
+        continue;
+      }
+      var replacement = moved.remove(runs[cell.station()]);
+      if (replacement != null) {
+        if (replacement.isEmpty()) {
+          throw Objects.requireNonNull(leg).conflict(ordinary.at());
+        }
+        result.addAll(dz < 0 || dz == 0 && dx < 0 ? replacement.reversed() : replacement);
+      }
+    }
+    if (!moved.isEmpty()) {
+      throw Objects.requireNonNull(leg).conflict(path.corners().getFirst());
+    }
+    return result;
+  }
+
+  /// Index each active station by the start of its run, so opposite sides and separated intervals
+  /// keep their own original seams.
+  private Map<Integer, List<Position>> replacements(long side, int[] runs) {
+    var moved = new HashMap<Integer, List<Position>>();
+    int start = 0;
+    for (int station = profile.from() + 1; station < profile.to(); station++) {
+      if (profile.at(station) * side > 0) {
+        if (profile.at(station - 1) == 0) {
+          start = station;
+          moved.put(start, new ArrayList<>());
+        }
+        runs[station] = start;
+      }
+    }
+    for (var cell : cells.values()) {
+      if (moves(cell, side) && rim(cell, side)) {
+        Objects.requireNonNull(moved.get(runs[cell.station()])).add(cell.at());
+      }
+    }
+    return moved;
+  }
+
+  boolean moves(Cell cell, long side) {
+    return profile.at(cell.station()) * side > 0;
   }
 
   /// The ordinary offset defines the terminal rim. A face on the open end of a slanted deck can

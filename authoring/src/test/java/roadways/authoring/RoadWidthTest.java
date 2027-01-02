@@ -99,6 +99,7 @@ class RoadWidthTest {
     var checked = new RoadBand(members, type).footprint();
     var result =
         RoadSurface.paint(road, type, deck).stream()
+            .filter(c -> !c.role().equals(deck.stepRole()))
             .collect(Collectors.toMap(c -> GroundWire.column(c.at()), c -> c.role().text()));
     assertEquals(checked.keySet(), result.keySet());
     checked.forEach((at, lane) ->
@@ -392,7 +393,8 @@ class RoadWidthTest {
         RoadDeck.Refusal.class,
         () ->
             RoadDeck.lay(
-                roadWith(List.of(START, END, new Position(100, 65, 20)), stretch), section()));
+                roadWith(List.of(START, END, new Position(100, 65, 20)), stretch(1, 80, 110)),
+                section()));
   }
 
   @Test
@@ -681,5 +683,187 @@ class RoadWidthTest {
     var stopped = assertThrows(RoadDeck.Refusal.class, () -> deck.requireCarrierRoom(15, 17));
     assertTrue(stopped.getMessage().contains("station 17"));
     assertTrue(stopped.getMessage().contains("End the wider part before the carrier"));
+  }
+
+  private static Element bent(List<Position> line, List<Long> radii, RecordValue... rows) {
+    return road(
+        Map.of("width", 7L, "line", line, "radius", radii, "widen_by", 3L, "widen", List.of(rows)));
+  }
+
+  @Test
+  void widensOnlyTheMiddleLegAndKeepsBothTurnsInEitherDirection() {
+    var line = List.of(new Position(0, 65, -31), START, END, new Position(100, 65, 40));
+    for (long radius : List.of(0L, 4L)) {
+      for (boolean reverse : List.of(false, true)) {
+        var corners = reverse ? line.reversed() : line;
+        var radii = List.of(radius, radius);
+        var ordinary = road(7, corners, radius, radius);
+        var deck = RoadDeck.lay(ordinary, section());
+        int start = deck.cornerStations().get(1);
+        int from = start + 24;
+        int to = start + 65;
+        var members = bent(corners, radii, stretch(reverse ? 0 : 1, from, to));
+        var wider = RoadDeck.lay(members, section());
+        var checked = new RoadBand(members, section());
+        var original = new RoadBand(ordinary, section());
+        assertEquals(deck.stations(), wider.stations());
+        assertEquals(deck.cornerStations(), wider.cornerStations());
+        var cells =
+            wider.columns().stream()
+                .collect(Collectors.toMap(c -> GroundWire.column(c.at()), c -> c));
+        assertEquals(cells.keySet(), checked.footprint().keySet());
+        for (var column : deck.columns()) {
+          var at = GroundWire.column(column.at());
+          var retained = cells.get(at);
+          assertEquals(column.at(), retained.at());
+          assertEquals(column.offset(), retained.offset());
+          assertEquals(column.station(), retained.station());
+          if (column.station() < from - 2 || column.station() > to + 2) {
+            assertEquals(column, retained);
+            assertEquals(original.rim(at), checked.rim(at));
+            assertEquals(original.outside(at), checked.outside(at), at.toString());
+          }
+        }
+        for (long offset : List.of(-3L, 3L)) {
+          var before = deck.rim(offset);
+          var after = wider.rim(offset);
+          assertEquals(before.getFirst(), after.getFirst());
+          assertEquals(before.getLast(), after.getLast());
+          if (offset == (reverse ? 3 : -3)) {
+            assertEquals(before, after);
+          } else {
+            assertTrue(after.contains(new Position(50, 0, 6)));
+          }
+        }
+        assertEquals("exit", checked.footprint().get(new Position(50, 0, 4)).name());
+        var paint = paint(members, painted());
+        var before = paint(ordinary, painted());
+        for (long x = 24; x < 65; x++) {
+          var at = new Position(x, 0, 0);
+          assertEquals(before.get(at), paint.get(at), at.toString());
+        }
+        for (long x = 45; x < 57; x++) {
+          var at = new Position(x, 0, 4);
+          long distance = reverse ? 100 - x : x;
+          assertEquals(distance % 4 == 0 ? "dot" : "exit_paint", paint.get(at), at.toString());
+        }
+      }
+    }
+  }
+
+  @Test
+  void matchesAnIsolatedDiagonalOnAGradeAndRetainsTheSharpTurn() {
+    var end = new Position(60, 68, 40);
+    var leg = List.of(START, end);
+    var line = List.of(new Position(-30, 65, 0), START, end);
+    for (boolean reverse : List.of(false, true)) {
+      int start = reverse ? 0 : 30;
+      int side = reverse ? 0 : 1;
+      var members =
+          roadWith(reverse ? line.reversed() : line, stretch(side, start + 24, start + 70));
+      var isolated = roadWith(reverse ? leg.reversed() : leg, stretch(side, 24, 70));
+      var deck = RoadDeck.lay(members, section());
+      var single = RoadDeck.lay(isolated, section());
+      var ordinary = RoadDeck.lay(road(7, reverse ? line.reversed() : line), section());
+      assertEquals(ordinary.stations(), deck.stations());
+      var expected =
+          single.columns().stream()
+              .filter(c -> Math.abs(c.offset()) > 3)
+              .map(RoadDeck.Column::at)
+              .toList();
+      assertEquals(
+          expected,
+          deck.columns().stream()
+              .filter(c -> Math.abs(c.offset()) > 3)
+              .map(RoadDeck.Column::at)
+              .toList());
+      var checked = new RoadBand(members, section());
+      var footprint = checked.footprint();
+      for (var column : deck.columns()) {
+        var at = GroundWire.column(column.at());
+        assertEquals(column.strip().name().text(), footprint.get(at).name());
+        assertEquals(deck.stations().get(column.station()).y(), column.at().y());
+      }
+      for (var at : deck.rim(side == 0 ? -3 : 3)) {
+        assertTrue(checked.rim(at));
+      }
+      var paint = paint(members, painted());
+      var singlePaint = paint(isolated, painted());
+      for (var at : expected) {
+        var column = GroundWire.column(at);
+        assertEquals(singlePaint.get(column), paint.get(column));
+      }
+    }
+  }
+
+  @Test
+  void rejectsAnInclusiveTurnOrArcAndASecondLegInBothReaders() {
+    var line = List.of(START, END, new Position(100, 65, 80));
+    for (var members :
+        List.of(
+            bent(line, List.of(0L), stretch(1, 60, 100)),
+            bent(line, List.of(12L), stretch(1, 55, 90)),
+            bent(line, List.of(12L), stretch(1, 65, 125)),
+            bent(line, List.of(0L), stretch(1, 10, 40), stretch(0, 130, 160)),
+            roadWith(
+                List.of(START, END, new Position(100, 65, 10), new Position(0, 65, 10)),
+                stretch(1, 20, 75)))) {
+      assertThrows(RoadDeck.Refusal.class, () -> RoadDeck.lay(members, section()));
+      assertThrows(RoadDeck.Refusal.class, () -> new RoadBand(members, section()));
+    }
+  }
+
+  @Test
+  void separatedRowsOnOneLegKeepTheOriginalRimBetweenTheirSeams() {
+    var line = List.of(START, END, new Position(100, 65, 40));
+    var members = roadWith(line, stretch(1, 8, 30), stretch(0, 34, 50), stretch(1, 55, 76));
+    var deck = RoadDeck.lay(members, section());
+    var checked = new RoadBand(members, section());
+    var ordinary = RoadDeck.lay(road(7, line), section());
+    var right = deck.rim(3);
+    assertTrue(right.indexOf(new Position(20, 0, 6)) < right.indexOf(new Position(40, 0, 3)));
+    assertTrue(right.indexOf(new Position(40, 0, 3)) < right.indexOf(new Position(65, 0, 6)));
+    assertEquals(
+        ordinary.rim(3).subList(76, ordinary.rim(3).size()),
+        right.subList(right.indexOf(new Position(76, 0, 3)), right.size()));
+    assertTrue(deck.rim(-3).contains(new Position(40, 0, -6)));
+    for (long side : List.of(-3L, 3L)) {
+      for (var at : deck.rim(side)) {
+        assertTrue(checked.rim(at));
+      }
+    }
+    assertEquals(deck.rim(3), deck.reversed().rim(-3).reversed());
+  }
+
+  @Test
+  void chargesBothIsolatedWalksBeforeExpandingASelectedLeg() {
+    var line = List.of(START, new Position(36000, 65, 0), new Position(36000, 65, 50));
+    var members = roadWith(line, stretch(1, 20, 44));
+    var type = section();
+    var written = RoadLine.read(members, type);
+    var strips = RoadStrips.read(members.name(), 7, type, START);
+    var refusal =
+        assertThrows(
+            RoadDeck.Refusal.class, () -> RoadWidth.read(members, type, written, 6, strips, null));
+    assertTrue(refusal.getMessage().contains("16 MiB"));
+  }
+
+  @Test
+  void keepsTheOrdinaryOpenDiagonalCapWhenWideningTheOtherLeg() {
+    var line = List.of(new Position(-24, 65, -24), START, END);
+    var ordinary = road(7, line);
+    var members = roadWith(line, stretch(1, 70, 115));
+    var before = new RoadBand(ordinary, section());
+    var after = new RoadBand(members, section());
+    var cap = new Position(-23, 0, -25);
+    assertTrue(before.footprint().containsKey(cap));
+    assertFalse(before.rim(cap));
+    assertFalse(after.rim(cap));
+    for (var at : before.footprint().keySet()) {
+      if (at.x() <= 6) {
+        assertEquals(before.rim(at), after.rim(at));
+        assertEquals(before.outside(at), after.outside(at));
+      }
+    }
   }
 }

@@ -3,6 +3,7 @@ package roadways.authoring;
 import earthworks.authoring.Line;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -117,7 +118,7 @@ final class RoadBand {
       throw new IllegalArgumentException("Invalid road width or taper");
     }
     var written = RoadWidth.requested(road) ? RoadLine.read(road, type) : null;
-    if (written != null && RoadWidth.slanted(written)) {
+    if (written != null && RoadWidth.walkOffsets(written)) {
       widened = null;
       through =
           RoadStrips.read(
@@ -478,7 +479,11 @@ final class RoadBand {
   private void widerRim() {
     if (slant != null) {
       rim = new HashSet<>();
-      slantedRim(slant);
+      if (line.path().corners().size() > 2) {
+        legRim(slant);
+      } else {
+        slantedRim(slant);
+      }
       return;
     }
     if (widened == null) {
@@ -491,6 +496,34 @@ final class RoadBand {
         var at = GroundWire.column(column.at());
         rim.add(at);
         addOutside(at, Long.signum(offset), line.stations().get(column.station()).facing());
+      }
+    }
+  }
+
+  /// Read the ordinary walks independently of the writer's splice. Each visit can contribute a
+  /// different facing, including two sides meeting on the same column at a turn.
+  private void legRim(SlantedWidth extension) {
+    var cells = new HashMap<Position, SlantedWidth.Cell>();
+    for (var cell : extension.cells()) {
+      cells.put(cell.at(), cell);
+    }
+    for (long offset : List.of(-width / 2, width / 2)) {
+      long side = Long.signum(offset);
+      var walk = line.path().cells(offset);
+      for (var ordinary : walk) {
+        var at = ordinary.at();
+        var cell = cells.get(at);
+        if (cell == null || !extension.moves(cell, side)) {
+          Objects.requireNonNull(rim).add(at);
+          addOutside(at, side, ordinary.facing());
+          addSplitFaces(at, offset, walk, null);
+        }
+      }
+      for (var cell : cells.values()) {
+        if (extension.moves(cell, side) && extension.rim(cell, side)) {
+          Objects.requireNonNull(rim).add(cell.at());
+          outside.put(cell.at(), new LinkedHashSet<>(extension.outside(cell)));
+        }
       }
     }
   }
@@ -598,7 +631,7 @@ final class RoadBand {
       }
     }
     var kept = strips.widened(assigned);
-    paint.apply(line.path(), extension.paintBand(), kept);
+    paint.apply(line.path(), extension.offsetPath(), width / 2, extension.paintBand(), kept);
     return kept;
   }
 
