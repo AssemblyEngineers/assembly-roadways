@@ -6490,6 +6490,25 @@ section deck_5 {
         self.assertNotIn("in fits", summary)
         self.plan(["grade"])
 
+    def test_a_first_road_into_natural_ground_names_the_earthwork_it_needs(self):
+        at = (28, 66, 40)
+        capture = self.capture()
+        put(capture, at, "dirt")
+        self.save(capture)
+        self.road([[16, 64, 40], [44, 64, 40]], 7)
+        self.assertEqual(
+            self.solve(stop=True),
+            "minecraft:dirt blocks the lane within clear_over_road. "
+            "Add an earthwork whose areas cover this ground, with fits = [lane], "
+            "or adjust the line and strips to leave room.")
+
+        (self.site / "roads" / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [8,48,28] max = [52,84,52] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [lane] }\n")
+        self.stale(["lane", "grade"])
+        self.build(self.plan())
+        self.assertEqual(read(self.capture(), at)["block"], "minecraft:air")
+
     def test_a_path_on_rising_terrain_needs_a_fitted_cut(self):
         capture = self.capture()
         # From x 56 to x 28 the ground climbs eight blocks while the path rises three.

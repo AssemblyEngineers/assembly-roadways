@@ -66,6 +66,7 @@ final class RoadCheck {
   private final RoadGround.Bases bases;
   private final Map<Position, Integer> hanging;
   private final Predicate<Position> slantedCliff;
+  private final RoadPeers.Neighborhood neighbors;
   private final Map<Position, Formation.Row> pins = new LinkedHashMap<>();
   private @Nullable HandoverCheck handover;
   private final TreeMap<Position, Formation.Claim> claims =
@@ -80,7 +81,9 @@ final class RoadCheck {
       Formation.Decoded formation,
       boolean junction,
       RoadGround.Bases bases,
-      Predicate<Position> slantedCliff) {
+      Predicate<Position> slantedCliff,
+      RoadPeers.Neighborhood neighbors) {
+    this.neighbors = neighbors;
     this.bases = bases;
     hanging = bases.hanging();
     this.slantedCliff = slantedCliff;
@@ -200,7 +203,8 @@ final class RoadCheck {
     }
 
     var check =
-        new RoadCheck(problem, (Lowered) result, formation, junction != null, bases, slantedCliff);
+        new RoadCheck(
+            problem, (Lowered) result, formation, junction != null, bases, slantedCliff, neighbors);
     var lanes = new RoadLanes(problem, check.cells, junction != null, neighbors);
     var band = lanes.band(problem.element().name());
     if (band != null && band.disconnected() != null) {
@@ -742,7 +746,8 @@ final class RoadCheck {
             state.block()
                 + " covers the road at "
                 + RoadDeck.Refusal.coordinates(at)
-                + ". Fit an earthwork to cut the ground or adjust the line.");
+                + ". "
+                + burialAdvice());
         return;
       }
       recordCut(at);
@@ -880,6 +885,27 @@ final class RoadCheck {
     }
   }
 
+  private String burialAdvice() {
+    return fitted.isEmpty()
+        ? "Fit an earthwork to cut the ground: add one whose areas cover it, with "
+            + neededFits()
+            + ", or adjust the line."
+        : "The fitted earthwork cannot cut this block. "
+            + "Adjust the line or height to pass clear of it.";
+  }
+
+  private String gapRemedy(Position at, BlockState state, @Nullable LoweredCell cell) {
+    var remedy = "Clear the space or move the junction.";
+    if (!fitted.isEmpty()) {
+      return "The fitted earthwork cannot cut here. " + remedy;
+    }
+    return cuttable(at, state, cell)
+        ? "Add an earthwork whose areas cover this block, with "
+            + neededFits()
+            + ", or clear the space."
+        : remedy;
+  }
+
   /// Only a block that stays in the finished gap can be attributed to its captured builder.
   private void blockedClearance(
       Position top,
@@ -911,7 +937,8 @@ final class RoadCheck {
           state.block()
               + " occupies the required air gap at "
               + RoadDeck.Refusal.coordinates(at)
-              + ". Clear the space or fit an earthwork.");
+              + ". "
+              + gapRemedy(at, state, cell));
       return;
     }
     String advice = "Move the obstruction or adjust the line and strips to leave room.";
@@ -919,6 +946,11 @@ final class RoadCheck {
       advice =
           "The slanted road meets high ground at the edge of the bridge. "
               + "Cross the cliff on a straight section along x or z.";
+    } else if (fitted.isEmpty() && cuttable(at, state, cell)) {
+      advice =
+          "Add an earthwork whose areas cover this ground, with "
+              + neededFits()
+              + ", or adjust the line and strips to leave room.";
     } else if (cell == null && !fitted.isEmpty() && surface.equals("lane") && dryGround(state)) {
       var bank = bankAdvice(top, at);
       if (bank != null) {
@@ -926,6 +958,31 @@ final class RoadCheck {
       }
     }
     stop(at, TYPE, state.block() + " blocks the " + surface + " within clear_over_road. " + advice);
+  }
+
+  /// The fits list an earthwork needs here. A road brings the junctions that name it, and a
+  /// junction brings its roads.
+  private String neededFits() {
+    var target = problem.element().name();
+    var names = new ArrayList<String>();
+    names.add(target.text());
+    var note = "";
+    if (location.equals(LINE)) {
+      for (var junction : neighbors.junctions()) {
+        if (!JunctionSpec.removed(junction) && JunctionSpec.roads(junction).contains(target)) {
+          names.add(junction.name().text());
+        }
+      }
+      if (names.size() > 1) {
+        note =
+            names.size() == 2
+                ? " (the junction belongs there too)"
+                : " (the junctions belong there too)";
+      }
+    } else {
+      JunctionSpec.roads(problem.element()).forEach(road -> names.add(road.text()));
+    }
+    return "fits = [" + String.join(", ", names) + "]" + note;
   }
 
   /// Explain why the named fit has no pin here. The station's original survey controls support,
@@ -1157,7 +1214,13 @@ final class RoadCheck {
   /// A fitted earthwork solves after its road. Only a pin covering this block can ask for a cut.
   /// The earthwork checks its own areas when it solves.
   private boolean fittedCut(Position at, BlockState state, @Nullable LoweredCell cell) {
-    if (fitted.isEmpty() || !dryGround(state)) {
+    return !fitted.isEmpty() && cuttable(at, state, cell);
+  }
+
+  /// A pin covers this natural dry ground and no one else holds it, so an earthwork that fits the
+  /// element can cut it.
+  private boolean cuttable(Position at, BlockState state, @Nullable LoweredCell cell) {
+    if (!dryGround(state)) {
       return false;
     }
     var pin = pins.get(new Position(at.x(), 0, at.z()));

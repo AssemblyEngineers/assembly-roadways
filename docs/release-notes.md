@@ -64,6 +64,10 @@ It can differ from what stands in the world.
 
 ## Limits to check before building
 
+A street on natural ground often has to cut into it. Add an earthwork that lists
+the road in `fits`, with its junction if it belongs to one. The solve stop names
+both.
+
 The width of a road is fixed apart from an auxiliary lane. Change its grade at
 corners and use separate roads where one line would pass over itself. Keep
 junctions off bridges. A bridge can carry at most 33 blocks of width. Signs use

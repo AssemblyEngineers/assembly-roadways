@@ -674,6 +674,45 @@ road_type raised {
         settled = roads.Roads.plan(self, names)
         self.assertTrue(all(cell["kind"] == "confirm" for cell in planned_cells(settled)))
 
+    def test_junction_member_is_told_to_fit_the_junction_too(self):
+        middle, mouth = (40, 66, 40), (22, 66, 40)
+        capture = self.capture()
+        roads.put(capture, middle, "dirt")
+        roads.put(capture, mouth, "dirt")
+        self.save(capture)
+        self.crossing()
+        self.junction(["west", "lane"])
+        self.assertEqual(
+            self.solve("west", stop=True),
+            "minecraft:dirt blocks the lane within clear_over_road. "
+            "Add an earthwork whose areas cover this ground, with fits = [west, meeting] "
+            "(the junction belongs there too), or adjust the line and strips to leave room.")
+
+        capture = self.capture()
+        roads.put(capture, mouth, "air")
+        self.save(capture)
+        for name in ("west", "lane"):
+            self.solve(name)
+        self.assertEqual(
+            self.solve_junction(stop=True),
+            "minecraft:dirt blocks the junction travel surface within clear_over_road. "
+            "Add an earthwork whose areas cover this ground, with fits = [meeting, west, lane], "
+            "or adjust the line and strips to leave room.")
+
+        capture = self.capture()
+        roads.put(capture, mouth, "dirt")
+        self.save(capture)
+        (self.site / "roads" / "grade.ae").write_text(
+            "earthwork grade { areas = [{ box = { min = [5,48,5] max = [90,84,81] } }] "
+            "cut_slope = 1 fill_slope = 2 replant = none fits = [west, lane, meeting] }\n")
+        for name in ("west", "lane"):
+            self.solve(name)
+        self.solve_junction()
+        self.stale(["grade"])
+        self.build(self.plan())
+        for at in (middle, mouth):
+            self.assertEqual(roads.read(self.capture(), at)["block"], "minecraft:air")
+
     def test_junction_refuses_snow_on_unmarked_grass(self):
         self.planted_junction("false")
         self.assertEqual(self.solve_junction(stop=True),

@@ -214,7 +214,8 @@ def person(ae, site, inputs, name):
     controls = (
         ("bricks", "line", f"Road {road} needs clear space at {at}. Move the minecraft:bricks or the road."),
         ("stone", "type", "minecraft:stone blocks the lane within clear_over_road. "
-                         "Move the obstruction or adjust the line and strips to leave room."),
+                         f"Add an earthwork whose areas cover this ground, with fits = [{road}], "
+                         "or adjust the line and strips to leave room."),
     )
     for block, member, reason in controls:
         world = snapshot(site, inputs[-1])

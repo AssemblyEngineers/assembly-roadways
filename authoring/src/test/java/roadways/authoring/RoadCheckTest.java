@@ -267,6 +267,90 @@ class RoadCheckTest {
   }
 
   @Test
+  void aCutIntoNaturalGroundAsksForAnEarthworkThatNamesTheRoad() {
+    var at = above(MIDDLE, 2);
+    rows = List.of(new Formation.Row(2, 7, 63, 3, 0));
+    for (var ground : List.of("dirt", "grass_block", "sand", "gravel", "stone")) {
+      capture.put(at, block(ground));
+      stopped(
+          "minecraft:"
+              + ground
+              + " blocks the lane within clear_over_road. Add an earthwork whose areas cover this "
+              + "ground, with fits = [road], or adjust the line and strips to leave room.",
+          at,
+          "type");
+    }
+  }
+
+  @Test
+  void aJunctionMemberAsksForItsJunctionInTheSameFits() {
+    var at = above(MIDDLE, 2);
+    capture.put(at, block("dirt"));
+    rows = List.of(new Formation.Row(2, 7, 63, 3, 0));
+    var members = Map.of("roads", List.of(targetName));
+    junctions = List.of(RoadMembers.element("crossing", members));
+
+    stopped("with fits = [road, crossing] (the junction belongs there too), or", at, "type");
+
+    junctions =
+        List.of(RoadMembers.element("crossing", members), RoadMembers.element("corner", members));
+    stopped(
+        "with fits = [road, corner, crossing] (the junctions belong there too), or", at, "type");
+
+    junctions =
+        List.of(
+            RoadMembers.element("crossing", Map.of("roads", List.of(new Name("other")))),
+            RoadMembers.element("corner", Map.of("roads", List.of(targetName), "remove", 1)));
+    stopped("with fits = [road], or", at, "type");
+  }
+
+  @Test
+  void anEarthworkIsNotOfferedForWhatItCannotCut() {
+    var at = above(MIDDLE, 2);
+    var ordinary = "Move the obstruction or adjust the line and strips to leave room.";
+    capture.put(at, block("dirt"));
+    stopped(ordinary, at, "type");
+
+    rows = List.of(new Formation.Row(2, 7, 63, 2, 0));
+    stopped(ordinary, at, "type");
+
+    rows = List.of(new Formation.Row(2, 7, 63, 3, 0));
+    data = at;
+    stopped(ordinary, at, "type");
+    data = null;
+
+    capture.put(at, WALL);
+    stopped(ordinary, at, "type");
+
+    capture.put(at, block("dirt"));
+    rows = List.of(new Formation.Row(2, 7, 63, 2, 0));
+    fitted = List.of(new Name("grade"));
+    stopped(ordinary, at, "type");
+  }
+
+  @Test
+  void buriedGroundNamesTheFitsOnlyWhileNoEarthworkHasThem() {
+    report("road");
+    strips = List.of(strip("bank", 1, 0));
+    parts.replaceAll((_, _) -> part(SpatialClass.EDGE, "paving", WALL));
+    var soil = above(MIDDLE, 1);
+    capture.put(soil, block("grass_block"));
+    capture.put(MIDDLE, block("dirt"));
+    stopped(
+        "minecraft:grass_block covers the road at (2, 65, 7). Fit an earthwork to cut the ground: "
+            + "add one whose areas cover it, with fits = [road], or adjust the line.",
+        soil,
+        "type");
+
+    fitted = List.of(new Name("grade"));
+    stopped(
+        "minecraft:grass_block covers the road at (2, 65, 7). The fitted earthwork cannot cut this "
+            + "block. Adjust the line or height to pass clear of it.",
+        soil,
+        "type");
+  }
+
+  @Test
   void replacingAHouseFailsOnlyOwnership() {
     capture.put(MIDDLE, WALL);
 
