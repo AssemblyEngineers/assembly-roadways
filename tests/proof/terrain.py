@@ -90,8 +90,10 @@ def registry():
 
 @dataclass(frozen=True)
 class Case:
+    """A ground and the road case it is meant for. The proof plans an empty design on it."""
+
     ground: str
-    shows: str
+    meant_for: str
 
 
 CASES = {
@@ -118,9 +120,9 @@ CASES = {
     "parade": Case("level", "A planted middle strip works as type data."),
     "walkway": Case("valley", "A carried walkway has railings and no lanes."),
     "city": Case("city", "The shared site solves twice with the same bytes."),
-    "route-3": Case("route-3", "Route 3 and its interchange fit the real ground."),
-    "ridge": Case("ridge", "A found route crosses the real ridge within its limits."),
-    "water-ridge": Case("water-ridge", "A second route deals with a ridge and water."),
+    "route-3": Case("route-3", "Ground for Route 3 and its interchange. No test builds them on it."),
+    "ridge": Case("ridge", "Ground for a route over a real ridge. No test builds one on it."),
+    "water-ridge": Case("water-ridge", "Ground for a route over a ridge and water. No test builds one on it."),
 }
 
 # Sizes in blocks inside the margin. A shared terrain has one snapshot and one empty plan.

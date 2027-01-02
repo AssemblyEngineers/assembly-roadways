@@ -301,8 +301,8 @@ settled with no further starts. Planning still checks the whole assembly.
 The offline check in [end_comparison.py](../tests/end_comparison.py) uses the
 pinned Engine. After building `fixtureSite`, run
 `python3 -E -B tests/end_comparison.py "$AE_RUNTIME" build/fixture` with the
-pinned runtime. It builds a flat six by five grid with 60 roads and 30
-junctions in a temporary world, then extends the northwest eastbound road
+pinned runtime. It solves and plans a flat six by five grid with 60 roads and 30
+junctions in a temporary world without building it on a server, then extends the northwest eastbound road
 four blocks west on the same capture. It checks the saved questions and
 answers separately. The script reports SHA-256 digests of all 240 payloads by
 member name and every planned cell in order. It checks the revision 16
@@ -2042,7 +2042,8 @@ in order from the world with its final solutions to
 `python3 -B tests/gate_edges.py "$snapshot" "$plan"`.
 
 With the pinned runtime and `fixtureSite` ready, run `python3 -B tests/gate_offline.py`
-to rehearse the road, handover and junction cases on private captures. Use `--case roads`,
+to rehearse the signals, roundabout, crosswalk, roads and handover cases on private
+captures, without a server. The other gate cases run only on one. Use `--case roads`,
 `--case handover` or `--case handover-cut` for a single walk. Each step reports the
 write count, open edges and repeat writes.
 

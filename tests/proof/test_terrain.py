@@ -28,7 +28,7 @@ class TerrainTest(unittest.TestCase):
         self.assertEqual({case.ground for case in terrain.CASES.values()},
                          set(terrain.SIZES) | set(real.CUTS))
         for name, case in terrain.CASES.items():
-            self.assertTrue(case.shows.strip(), name)
+            self.assertTrue(case.meant_for.strip(), name)
 
     def test_chunks_have_a_margin_and_canonical_runs(self):
         blocks = terrain.registry()["blocks"]

@@ -43,8 +43,8 @@ earthwork fit and applies the removal. It compares the river crossing, including
 the footings and approaches, with the original capture and checks that another
 solve leaves no writes or clears.
 
-The explicit bridge and tunnel exercise the current structure solvers. The later
-structure gates also check the proposals and the sandbox build and rollback.
+The explicit bridge and tunnel exercise the current structure solvers. No test
+builds them on a server and rolls them back yet.
 
 ## The township grid
 

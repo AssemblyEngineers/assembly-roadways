@@ -1,6 +1,6 @@
 tasks.register('proofTest', Exec) {
     group = 'verification'
-    description = 'Plan the empty fixture over every proof terrain.'
+    description = 'Plan an empty design over each proof terrain, without roads. Terrains that need private captures are skipped without them.'
     dependsOn 'fixtureSite'
     commandLine 'python3', '-E', '-B', '-m', 'proof.plan',
         rootProject.runtimeDirectory, rootProject.fixtureDirectory.get().asFile
