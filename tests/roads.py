@@ -7159,8 +7159,9 @@ road_type raised { strips = [{ name = path use = walk up = 1 paint = sidewalk }]
         (self.site / "roads/assembly.ae").write_text(
             'assembly roads { dimension = "minecraft:overworld" '
             'bounds = { min = [0, -64, 0] max = [95, 120, 159] } }\n')
-        with patch.object(terrain, "profile", return_value=(66, None)):
-            self.save(terrain.capture("level", (96, 160)))
+        ground = terrain.capture("level", (96, 160))
+        ground["chunks"] = [terrain.chunk(*chunk["chunk"], lambda x, z: (66, None)) for chunk in ground["chunks"]]
+        self.save(ground)
         library = (ROOT / "library/roads.ae").read_text()
         body = library.split("road_type std_street {", 1)[1].split("  lines = ", 1)[0]
         (self.site / "roads/full_street.ae").write_text(
