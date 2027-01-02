@@ -39,11 +39,18 @@ for the members and examples.
 
 ## If you already tried a build from source
 
-Keep a copy of the world folder, with its designs, their `data/` folders and
-`world.lock`. In `world.lock`, delete the line of each extension you replace under
-`components`, and its line under `libraries` if there is one. A line that is now
-the last of its block must not end in a comma. Then add the new jars with
-`ae component add`.
+If your folder has a `site.ae`, it is from before worlds. Finish any open apply
+or rollback with the `ae` and Studio you used so far, close both and copy the
+whole folder. Then [convert the site](https://github.com/AssemblyEngineers/assembly-urban-infrastructure/blob/v0.2.1/docs/reference.md#convert-a-site-first)
+to a world.
+
+In a world, keep a copy of the folder too. Put the new jars beside it and replace
+all three extensions in one command from the world's folder:
+
+```sh
+ae component add --file ../earthworks-0.1.9.jar \
+  --file ../urban-infrastructure-0.2.1.jar --file ../roadways-0.1.0.jar --replace
+```
 
 Solves saved by an earlier build can be out of date. `ae plan` then reports
 `AE3005`. Run this command with the name of your assembly:
