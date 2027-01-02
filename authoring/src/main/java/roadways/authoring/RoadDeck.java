@@ -487,7 +487,7 @@ public final class RoadDeck implements RoadMeetings.Surface {
             && strips.get(1).use() == Use.DRIVE
             && strips.stream().allMatch(s -> s.up() == 0);
     return new MergeLead.Shape(
-        corners, line.line(), width, rank, taper, shoulders, this::mergeBases);
+        corners, line.line(), width, rank, taper, shoulders, widened(), this::mergeBases);
   }
 
   /// A graded neighbor needs the actual stepped elevation at each column of a possible lead.

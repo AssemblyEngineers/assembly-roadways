@@ -45,7 +45,14 @@ final class RoadBand {
     @Nullable End narrower(List<End> candidates) {
       End best = null;
       for (var other : candidates) {
-        if (other.road.width >= road.width || !continues(other)) {
+        if (!continues(other)) {
+          continue;
+        }
+        if (other.road.width != road.width
+            && (road.widened != null || other.road.widened != null)) {
+          road.invalid = at;
+        }
+        if (other.road.width >= road.width) {
           continue;
         }
         if (best == null
@@ -152,7 +159,13 @@ final class RoadBand {
     var leads = roads.values().stream().map(RoadBand::mergeShape).toList();
     for (var road : roads.values()) {
       if (!road.tapered()) {
-        road.merges = MergeLead.find(road.mergeShape(), leads);
+        var shape = road.mergeShape();
+        var conflict = MergeLead.wideningConflict(shape, leads);
+        if (conflict != null) {
+          road.invalid = conflict;
+        } else {
+          road.merges = MergeLead.find(shape, leads);
+        }
       }
     }
     for (var road : roads.values()) {
@@ -192,6 +205,7 @@ final class RoadBand {
         rank,
         requested,
         strips.plainShoulders(),
+        widened != null,
         () -> Objects.requireNonNullElse(bases, Map.of()));
   }
 
@@ -283,8 +297,7 @@ final class RoadBand {
     if (left == null && right == null) {
       return;
     }
-    if (widened != null) {
-      invalid = left == null ? last.at() : first.at();
+    if (invalid != null) {
       return;
     }
 

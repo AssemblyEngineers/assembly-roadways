@@ -365,6 +365,48 @@ road_type wider {
         self.solve()
         self.settled(["lane"])
 
+    def test_wider_lane_rejects_a_raise_even_when_the_kit_rounds_it_to_zero(self):
+        for first in ("lane", "peer"):
+            with self.subTest(first=first):
+                self.setUp()
+                self.wider_lane([[8, 65, 40], [88, 65, 40]], "{ side = right from = 16 to = 64 }")
+                path = self.site / "roads" / "wider.ae"
+                path.write_text(path.read_text().replace("name = through use = drive",
+                                                         "name = through use = drive up = 1/4"))
+                self.road([[34, 65, 45], [50, 65, 45]], 1, "std_path", name="peer")
+                for name in (first, "peer" if first == "lane" else "lane"):
+                    if name == "lane":
+                        self.assertIn("Check strip through", self.solve(name, stop=True))
+                    else:
+                        self.solve(name)
+                self.assertEqual(len(dict(columns(solved_payload(self.site, "peer", "detail")))), 17)
+
+    def test_wider_lane_rejects_unequal_continuations_in_either_order(self):
+        for width in (5, 9):
+            for first in ("lane", "peer"):
+                with self.subTest(width=width, first=first):
+                    self.setUp()
+                    self.wider_lane([[8, 65, 40], [48, 65, 40]], "{ side = right from = 8 to = 32 }")
+                    self.road([[48, 65, 40], [88, 65, 40]], width, name="peer")
+                    for name in (first, "peer" if first == "lane" else "lane"):
+                        self.assertIn("needs a matching width", self.solve(name, stop=True))
+
+    def test_wider_lane_rejects_parallel_merges_in_either_order(self):
+        for continuing in (False, True):
+            for first in ("lane", "peer"):
+                with self.subTest(continuing=continuing, first=first):
+                    self.setUp()
+                    if continuing:
+                        self.wider_lane([[8, 65, 40], [88, 65, 40]], "{ side = right from = 16 to = 64 }")
+                        path = self.site / "roads" / "wider.ae"
+                        path.write_text(path.read_text().replace("taper = 6", "rank = 4 taper = 6"))
+                        self.road([[24, 65, 43], [72, 65, 43]], 5, name="peer")
+                    else:
+                        self.wider_lane([[24, 65, 45], [72, 65, 45]], "{ side = right from = 0 to = 48 }")
+                        self.road([[8, 65, 40], [88, 65, 40]], 13, "std_freeway", name="peer")
+                    for name in (first, "peer" if first == "lane" else "lane"):
+                        self.assertIn("parallel merge", self.solve(name, stop=True))
+
     def test_wider_lane_checks_a_peer_on_the_added_cells_in_either_order(self):
         for first in ("lane", "peer"):
             with self.subTest(first=first):

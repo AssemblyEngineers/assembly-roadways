@@ -1,5 +1,6 @@
 package roadways.authoring;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -42,6 +43,18 @@ class RoadWidthTest {
             "strips",
             List.of(
                 strip("left", 1, 1), remainder("through", 0), auxiliary(), strip("right", 1, 1))));
+  }
+
+  @Test
+  void dormantAuxiliaryNeitherOpensEdgesNorInterruptsTheirAdjacencyToADrive() {
+    var left = strip("left", 1, 1);
+    var right = strip("right", 1, 1);
+    var dormant = type(left, auxiliary(), right, remainder("walk", 2));
+    assertArrayEquals(new boolean[] {false, false, false, false}, WalkRules.openings(dormant));
+    var uniform = RoadDeck.lay(road(7, List.of(START, END)), dormant);
+    assertTrue(uniform.strips().stream().noneMatch(RoadDeck.Strip::opensWalk));
+    var drive = type(left, auxiliary(), right, remainder("through", 0));
+    assertArrayEquals(new boolean[] {true, false, true, false}, WalkRules.openings(drive));
   }
 
   @Test

@@ -108,7 +108,7 @@ final class RoadWidth {
     for (int i = 0; i < strips.size(); i++) {
       var strip = strips.get(i);
       drive |= strip.use() == Use.DRIVE;
-      if (strip.up() != 0
+      if (strip.requested().numerator() != 0
           || strip.fixtureRow()
           || strip.use() == Use.WALK
           || strip.use() == Use.EDGE && i != 0 && i != strips.size() - 1) {

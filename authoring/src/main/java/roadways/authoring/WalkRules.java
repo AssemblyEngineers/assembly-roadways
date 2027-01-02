@@ -32,6 +32,9 @@ final class WalkRules {
     boolean besideDrive = false;
     for (int i = 0; i < count; i++) {
       var row = type.record(STRIPS, i);
+      if (RoadStrips.auxiliary(row)) {
+        continue;
+      }
       int use = row.choice(USE);
       if (use == 1) {
         result[i] = besideDrive || row.has(OPENS) && row.choice(OPENS) == 1;
@@ -41,7 +44,11 @@ final class WalkRules {
     }
     besideDrive = false;
     for (int i = count - 1; i >= 0; i--) {
-      int use = type.record(STRIPS, i).choice(USE);
+      var row = type.record(STRIPS, i);
+      if (RoadStrips.auxiliary(row)) {
+        continue;
+      }
+      int use = row.choice(USE);
       if (use == 1) {
         result[i] |= besideDrive;
       } else {

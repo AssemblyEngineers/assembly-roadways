@@ -33,6 +33,7 @@ final class RoadTapers {
   record Band(
       Name name,
       long width,
+      boolean widened,
       List<Position> corners,
       Supplier<List<TaperProfile.Span>> strips,
       Iterable<Position> footprint) {
@@ -40,6 +41,7 @@ final class RoadTapers {
       return new Band(
           deck.name(),
           deck.width(),
+          deck.widened(),
           deck.corners(),
           () -> TaperProfile.spans(deck.strips()),
           () -> deck.columns().stream().map(Column::at).iterator());
@@ -118,9 +120,21 @@ final class RoadTapers {
   private @Nullable End continuation(End end) {
     End best = null;
     for (End other : at(end.point())) {
-      if (other.deck.name().equals(end.deck.name())
-          || other.deck.width() >= end.deck.width()
-          || !end.continues(other)) {
+      if (other.deck.name().equals(end.deck.name()) || !end.continues(other)) {
+        continue;
+      }
+      if (other.deck.width() != end.deck.width() && (other.deck.widened() || end.deck.widened())) {
+        throw new Refusal(
+            new StopSubject(
+                end.deck.name(), end.deck.widened() ? new Name("widen") : new Name("width")),
+            end.point(),
+            "Road "
+                + end.deck.name().text()
+                + " needs a matching width at its continuation with "
+                + other.deck.name().text()
+                + " when using widen.");
+      }
+      if (other.deck.width() >= end.deck.width()) {
         continue;
       }
       if (best == null
@@ -138,17 +152,20 @@ final class RoadTapers {
     End start = continuation(new End(band, true));
     End finish = continuation(new End(band, false));
     if (start == null && finish == null) {
-      return deck.merging(MergeLead.find(deck.mergeShape(), leads));
+      var shape = deck.mergeShape();
+      var conflict = MergeLead.wideningConflict(shape, leads);
+      if (conflict != null) {
+        throw new Refusal(
+            new StopSubject(deck.name(), deck.widened() ? new Name("widen") : LINE),
+            conflict,
+            "Road "
+                + deck.name().text()
+                + " meets a parallel merge involving a wider stretch. "
+                + "Use constant widths at the merge.");
+      }
+      return deck.merging(MergeLead.find(shape, leads));
     }
 
-    if (deck.widened()) {
-      throw new Refusal(
-          new StopSubject(deck.name(), new Name("widen")),
-          start == null ? deck.corners().getLast() : deck.corners().getFirst(),
-          "Road "
-              + deck.name().text()
-              + " needs a matching width at each continuation when using widen.");
-    }
     int span = deck.stations().size() - 1;
     Lengths lengths = lengths(deck, start, finish, span);
     TaperProfile left = profile(deck, start, true, lengths.start);

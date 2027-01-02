@@ -31,6 +31,7 @@ record MergeLead(
       long rank,
       long taper,
       boolean shoulders,
+      boolean widened,
       Supplier<Map<Position, Long>> bases,
       Map<Position, Long> heights,
       Map<Position, Long> band) {
@@ -41,8 +42,19 @@ record MergeLead(
         long rank,
         long taper,
         boolean shoulders,
+        boolean widened,
         Supplier<Map<Position, Long>> bases) {
-      this(corners, line, width, rank, taper, shoulders, bases, new HashMap<>(), new HashMap<>());
+      this(
+          corners,
+          line,
+          width,
+          rank,
+          taper,
+          shoulders,
+          widened,
+          bases,
+          new HashMap<>(),
+          new HashMap<>());
     }
 
     /// Check the local stepped deck, including changes of grade within the shared stretch.
@@ -97,6 +109,27 @@ record MergeLead(
       }
       return last != null && last.includes(position) ? last : null;
     }
+  }
+
+  /// A lead can clip either road. Test both directions so the continuing road cannot accept a pair
+  /// that the projecting road would refuse.
+  static @Nullable Position wideningConflict(Shape road, List<Shape> neighbors) {
+    for (var other : neighbors) {
+      if (!road.widened() && !other.widened()) {
+        continue;
+      }
+      var lead = find(road, List.of(other));
+      if (!lead.present()) {
+        lead = find(other, List.of(road));
+      }
+      if (lead.first() != null) {
+        return lead.first().end();
+      }
+      if (lead.last() != null) {
+        return lead.last().end();
+      }
+    }
+    return null;
   }
 
   static Ends find(Shape road, List<Shape> neighbors) {

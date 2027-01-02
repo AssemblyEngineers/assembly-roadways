@@ -671,8 +671,8 @@ from the last station to get the new start and end.
 
 Use two corners along x or z and level strips with an optional outer edge
 on each side. Keep the wider part on standing ground. End it before a bridge
-or tunnel. The road needs matching widths at continuations and a type
-without walks, fixture rows or painted lines. Use a constant width for
+or tunnel. Use matching widths at continuations and keep wider stretches off parallel
+merges. Use a type without walks, fixture rows or painted lines. Use a constant width for
 junction arms and roads following plans.
 
 ### Changing width
