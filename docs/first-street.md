@@ -12,8 +12,8 @@ account. The Roadways jar will be available with the first release.
 - [Studio 0.6.0](https://github.com/AssemblyEngineers/assembly-studio/releases/tag/studio-0.6.0).
   Install the Mac app from the disk image.
 - [Earthworks 0.1.9](https://github.com/AssemblyEngineers/assembly-earthworks/releases/tag/v0.1.9)
-  and [Urban Infrastructure 0.2.0](https://github.com/AssemblyEngineers/assembly-urban-infrastructure/releases/tag/v0.2.0).
-  Download `earthworks-0.1.9.jar` and `urban-infrastructure-0.2.0.jar`.
+  and [Urban Infrastructure 0.2.1](https://github.com/AssemblyEngineers/assembly-urban-infrastructure/releases/tag/v0.2.1).
+  Download `earthworks-0.1.9.jar` and `urban-infrastructure-0.2.1.jar`.
 - Get `roadways.jar` from the Roadways release. It includes the types and the plain kit.
 
 ## Create the world

@@ -732,7 +732,7 @@ that member's own successful solve. The list can explain a pending solve but
 cannot establish an owner, a capture or a new ground record.
 
 The anchor names one member and has that member's digest. The ground record is the complete AEGS history bound
-to the anchor. Earthworks 0.1.8 chooses AEGS 4 for ordinary writes, 5
+to the anchor. Earthworks 0.1.9 chooses AEGS 4 for ordinary writes, 5
 when exact witnesses are needed and 6 when applied states are needed. Its header binds
 the anchor digest and the assembly height interval. Its original runs and write footprint
 are authoritative. A catalog record indexes a saved write, including a waiting one.

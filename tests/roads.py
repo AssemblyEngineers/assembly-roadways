@@ -39,6 +39,7 @@ LEGACY_PACK = "6e8ff446edd5e4865a86b431d252c118888e618480ece42beeefbd1a28fc579d"
 EARTHWORKS_DIGESTS = {
     "0.1.4": "sha256:fb5c3cb89bb63fd2548f80d8d9d837c8d60e269e140729f3aa0d9e3d266b4566",
     "0.1.8": "sha256:955393fe7806720fd8b504efb05ab7cf9fec5f70561c69565d2fbf1a3fae0a70",
+    "0.1.9": "sha256:3cdcebe6d1c9761f20464b21b3c9a8631e1f73e4b1531b8f0e6535a94c5b6f3e",
 }
 LEGACY_FILES = (
     "data/solved/lake_walk.detail", "data/solved/lake_walk.formation", "data/solved/lake_walk.solved",

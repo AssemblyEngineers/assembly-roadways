@@ -14,13 +14,19 @@ from runtime import (MODULES, PACK, PIN, candidate_inventory, infrastructure_ver
                      validate_runtime, validate_sources)
 
 
-RELEASE = {**PIN, "urbanInfrastructure": "0.1.0"}
-RELEASE_020 = {**PIN, "urbanInfrastructure": "0.2.0"}
-STAGED = {**PIN, "urbanInfrastructure": "a33ab70f40b4c2c8a5487b1ba52af910494ab22f"}
-PREVIOUS = {**PIN, "urbanInfrastructure": "77213ddba158668f3658fadb4893cc91a4b01f43"}
-CURRENT = {**PIN, "urbanInfrastructure": "be5c63bad7e73dcf5521964288f9406cd7e67a46"}
+RELEASE = {**PIN, "earthworks": "0.1.8", "urbanInfrastructure": "0.1.0"}
+RELEASE_020 = {**PIN, "earthworks": "0.1.8", "urbanInfrastructure": "0.2.0"}
+RELEASE_021 = {**PIN, "earthworks": "0.1.9", "urbanInfrastructure": "0.2.1"}
+STAGED = {**PIN, "earthworks": "0.1.8", "urbanInfrastructure": "a33ab70f40b4c2c8a5487b1ba52af910494ab22f"}
+PREVIOUS = {**PIN, "earthworks": "0.1.8", "urbanInfrastructure": "77213ddba158668f3658fadb4893cc91a4b01f43"}
+CURRENT = {**PIN, "earthworks": "0.1.8", "urbanInfrastructure": "be5c63bad7e73dcf5521964288f9406cd7e67a46"}
+EARTHWORKS_REVIEWED = {
+    "0.1.8": ("0.1.8", "0.5.26", "0.2.12", "2.0.0"),
+    "0.1.9": ("0.1.9", "0.5.28", "0.2.19", "2.0.0"),
+}
 REVIEWED = {
     "0.2.0": ("0.2.0", "0.5.28", "0.2.19", "2.2.1"),
+    "0.2.1": ("0.2.1", "0.5.28", "0.2.19", "2.2.1"),
     RELEASE["urbanInfrastructure"]: ("0.1.0", "0.5.27", "0.2.12", "2.2.1"),
     STAGED["urbanInfrastructure"]: ("0.0.0-a33ab70f", "0.5.27", "0.2.12", "2.2.1"),
     CURRENT["urbanInfrastructure"]: ("0.0.0-be5c63ba", "0.5.28", "0.2.19", "2.2.1"),
@@ -49,7 +55,7 @@ class Pins(unittest.TestCase):
                         "id": name, "api": extension, "authoring": {"api": authoring}, "studio": {"api": studio},
                     }))
 
-            earth_pin = ("earthworks", PIN["earthworks"], "0.5.26", "0.2.12", "2.0.0")
+            earth_pin = ("earthworks", *EARTHWORKS_REVIEWED[PIN["earthworks"]])
             urban_pin = ("urban_infrastructure", *REVIEWED[PIN["urbanInfrastructure"]])
             component(earth, *earth_pin)
             component(urban, *urban_pin)
@@ -74,14 +80,26 @@ class Pins(unittest.TestCase):
                             validate_components(earth, urban, library)
                 component(path, *pinned)
 
+            component(earth, "earthworks", *EARTHWORKS_REVIEWED[PREVIOUS["earthworks"]])
             component(urban, "urban_infrastructure", "0.0.0-77213ddb", "0.5.27", "0.2.12", "2.2.1")
             with self.assertRaisesRegex(ValueError, "Extension API mismatch"):
                 validate_components(earth, urban, library, PREVIOUS)
 
             # A staged artifact uses eight characters, but its API entry requires the full commit.
-            for pin in (RELEASE, STAGED, PREVIOUS, CURRENT, RELEASE_020):
+            for pin in (RELEASE, STAGED, PREVIOUS, CURRENT, RELEASE_020, RELEASE_021):
+                component(earth, "earthworks", *EARTHWORKS_REVIEWED[pin["earthworks"]])
                 component(urban, "urban_infrastructure", *REVIEWED[pin["urbanInfrastructure"]])
                 validate_components(earth, urban, library, pin)
+            # The 0.2.1 release declares its own API levels, and its jar must agree with them.
+            for index, field in ((2, "Extension API"), (3, "authoring API"), (4, "studio API")):
+                with self.subTest(release="0.2.1", field=field):
+                    wrong = ["urban_infrastructure", *REVIEWED["0.2.1"]]
+                    wrong[index] = ("0.5.27", "0.2.12", "2.2.0")[index - 2]
+                    component(urban, *wrong)
+                    with self.assertRaisesRegex(ValueError, field):
+                        validate_components(earth, urban, library, RELEASE_021)
+            component(earth, *earth_pin)
+            component(urban, *urban_pin)
             for other in ("0.1.1", "a33ab70f" + "0" * 32, "77213ddb" + "0" * 32, "be5c63ba" + "0" * 32):
                 with self.assertRaisesRegex(ValueError, "Unknown API levels for urban_infrastructure"):
                     validate_components(earth, urban, library, {**PIN, "urbanInfrastructure": other})
@@ -181,7 +199,7 @@ class Pins(unittest.TestCase):
 
     def test_commit_and_release_pins_select_distinct_version_rules(self):
         self.assertIn(PIN["urbanInfrastructure"], REVIEWED)
-        for pin in (RELEASE, STAGED, PREVIOUS, CURRENT, RELEASE_020):
+        for pin in (RELEASE, STAGED, PREVIOUS, CURRENT, RELEASE_020, RELEASE_021):
             self.assertEqual(infrastructure_version(pin), REVIEWED[pin["urbanInfrastructure"]][0])
 
     def test_installer_and_upstream_must_match_their_exact_revisions(self):
@@ -215,6 +233,31 @@ class Pins(unittest.TestCase):
 
             tagged = release
             with patch("runtime.subprocess.check_output", side_effect=resolve):
+                tag = "refs/tags/v0.2.1^{commit}"
+                release_021 = "4d26b02e784a0b1f0198b6fc644fb9e36c49d8c2"
+                tagged = heads[infrastructure] = release_021
+                source_021 = {
+                    "revision": "aff29fe0b7f03695c7cba5d930371386da4a4d7f",
+                    "studioInstaller": "4f32d4cf703a2e2b9cf94b9537d097405f6751ba",
+                    "vanillaSha256": "13cba815070d0e49ad291c589443926e22effddcc48fddb26148b53ec60a5ae2",
+                    "path": ".config/assembly-studio/runtimes/aff29fe0b7f03695c7cba5d930371386da4a4d7f",
+                    "earthworks": "0.1.9",
+                }
+                upstream.write_text(json.dumps(source_021))
+                validate_sources(engine, studio, infrastructure, RELEASE_021)
+                tagged = "a" * 40
+                with self.assertRaisesRegex(ValueError, "tag v0.2.1"):
+                    validate_sources(engine, studio, infrastructure, RELEASE_021)
+                tagged = release_021
+                with self.assertRaisesRegex(ValueError, "requires Earthworks 0.1.9"):
+                    validate_sources(engine, studio, infrastructure, {**RELEASE_021, "earthworks": "0.1.8"})
+                upstream.write_text(json.dumps({**source_021, "earthworks": "0.1.8"}))
+                with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on earthworks"):
+                    validate_sources(engine, studio, infrastructure, RELEASE_021)
+                # Infrastructure built 0.2.1 with its own Studio installer, not with Roadways' installer.
+                upstream.write_text(json.dumps({**source_021, "studioInstaller": PIN["studioInstaller"]}))
+                with self.assertRaisesRegex(ValueError, "Infrastructure disagrees on studioInstaller"):
+                    validate_sources(engine, studio, infrastructure, RELEASE_021)
                 tag = "refs/tags/v0.2.0^{commit}"
                 tagged = heads[infrastructure] = "2f9892563c6e4d1a6a29624b3710e78030bf858c"
                 source_020 = {

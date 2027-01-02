@@ -3,6 +3,6 @@
   "vanillaSha256": "13cba815070d0e49ad291c589443926e22effddcc48fddb26148b53ec60a5ae2",
   "revision": "aff29fe0b7f03695c7cba5d930371386da4a4d7f",
   "studioInstaller": "bcaa64e61799d1008414e87e7265fdcd2f2c5712",
-  "earthworks": "0.1.8",
-  "urbanInfrastructure": "0.2.0"
+  "earthworks": "0.1.9",
+  "urbanInfrastructure": "0.2.1"
 }

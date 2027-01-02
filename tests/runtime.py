@@ -31,6 +31,11 @@ INFRASTRUCTURE_020_RUNTIME = {
     "studioInstaller": "5619299d5ec494436e0d146edff7afffd0b0ac14",
     "vanillaSha256": "a80982ac526205818f5a1d929ac1dec3c9989b12572639e6d25ddf4791e7068a",
 }
+INFRASTRUCTURE_021_RUNTIME = {
+    "revision": "aff29fe0b7f03695c7cba5d930371386da4a4d7f",
+    "studioInstaller": "4f32d4cf703a2e2b9cf94b9537d097405f6751ba",
+    "vanillaSha256": "13cba815070d0e49ad291c589443926e22effddcc48fddb26148b53ec60a5ae2",
+}
 ROADWAYS_RUNTIME = {
     "revision": "aff29fe0b7f03695c7cba5d930371386da4a4d7f",
     "studioInstaller": "bcaa64e61799d1008414e87e7265fdcd2f2c5712",
@@ -43,6 +48,7 @@ CANDIDATE_INVENTORY = "9c4a0a7115ce3a208f00ba5545747606debfd7079311728618625a528
 INFRASTRUCTURE_RELEASES = {
     "0.1.0": ("8ea78d4c19ad27d9d5f9a76cbfcbca053c876b83", "0.1.8"),
     "0.2.0": ("2f9892563c6e4d1a6a29624b3710e78030bf858c", "0.1.8"),
+    "0.2.1": ("4d26b02e784a0b1f0198b6fc644fb9e36c49d8c2", "0.1.9"),
 }
 
 # The earlier staged build used Earthworks 0.1.6. Only this commit permits that pairing.
@@ -55,8 +61,10 @@ ROADWAYS_INFRASTRUCTURE = (PREVIOUS_INFRASTRUCTURE, CURRENT_INFRASTRUCTURE)
 # A new dependency revision needs its own reviewed entry, even if its APIs stay the same.
 COMPONENT_APIS = {
     ("earthworks", "0.1.8"): ("0.5.26", "0.2.12", "2.0.0"),
+    ("earthworks", "0.1.9"): ("0.5.28", "0.2.19", "2.0.0"),
     ("urban_infrastructure", "0.1.0"): ("0.5.27", "0.2.12", "2.2.1"),
     ("urban_infrastructure", "0.2.0"): ("0.5.28", "0.2.19", "2.2.1"),
+    ("urban_infrastructure", "0.2.1"): ("0.5.28", "0.2.19", "2.2.1"),
     ("urban_infrastructure", STAGED_INFRASTRUCTURE): ("0.5.27", "0.2.12", "2.2.1"),
     ("urban_infrastructure", PREVIOUS_INFRASTRUCTURE): ("0.5.28", "0.2.19", "2.2.1"),
     ("urban_infrastructure", CURRENT_INFRASTRUCTURE): ("0.5.28", "0.2.19", "2.2.1"),
@@ -183,7 +191,9 @@ def validate_sources(engine, studio, infrastructure, pin=PIN):
         raise ValueError("Studio installer points at a different Engine")
     upstream = json.loads((infrastructure / "gradle/engine-runtime.json").read_bytes())
     validate_roadways_runtime(pin)
-    if version == "0.2.0":
+    if version == "0.2.1":
+        runtime = INFRASTRUCTURE_021_RUNTIME
+    elif version == "0.2.0":
         runtime = INFRASTRUCTURE_020_RUNTIME
     elif source in ROADWAYS_INFRASTRUCTURE:
         runtime = STAGED_RUNTIME
