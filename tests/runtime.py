@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PIN = json.loads((ROOT / "gradle/engine-runtime.json").read_text())
 PACK = Path("packs/vanilla-1.20.1/vanilla-1.20.1.jar")
 MODULES = {"cli", "engine", "extension-api", "authoring", "authoring-api", "world",
-           "sync-protocol", "canonical-json", "lsp", "workspace", "serve"}
+           "sync-protocol", "canonical-json", "lsp", "workspace", "serve", "logging"}
 
 # Check the runtime each release was built with, separately from Roadways' runtime.
 UPSTREAM_RUNTIME = {
@@ -37,12 +37,12 @@ INFRASTRUCTURE_021_RUNTIME = {
     "vanillaSha256": "13cba815070d0e49ad291c589443926e22effddcc48fddb26148b53ec60a5ae2",
 }
 ROADWAYS_RUNTIME = {
-    "revision": "aff29fe0b7f03695c7cba5d930371386da4a4d7f",
-    "studioInstaller": "bcaa64e61799d1008414e87e7265fdcd2f2c5712",
-    "vanillaSha256": "13cba815070d0e49ad291c589443926e22effddcc48fddb26148b53ec60a5ae2",
+    "revision": "f8d49c1d3e78d0ef5559b315f5ba276ad7aa51e2",
+    "studioInstaller": "70cea4d737ca1450858ad6a9655bd3f93d9d8126",
+    "vanillaSha256": "65e91612f7e385169cfa48fb2fcfd9f8131b1dcf76c4228b132e999ae33ffc48",
 }
 # Ordered module path, jar hashes and launcher hash from the pinned Studio candidate profile.
-CANDIDATE_INVENTORY = "9c4a0a7115ce3a208f00ba5545747606debfd7079311728618625a5285fe034d"
+CANDIDATE_INVENTORY = "c0386f9b3345d637df8997caf51293305af4ce75244426b42731ad43f4681a3a"
 
 # The published version selects the reviewed source, even if a local tag moves.
 INFRASTRUCTURE_RELEASES = {

@@ -1361,12 +1361,12 @@ those checks to manual runs.
 The [runtime pin](../gradle/engine-runtime.json) names the Engine and Studio installer commits,
 the vanilla pack digest, the Earthworks and Urban Infrastructure releases.
 From the Roadways root, run these commands to get fresh source checkouts and install the
-runtime. Studio 0.6.0 (bcaa64e6) selects Engine 0.6.0 (aff29fe0) for Roadways. Provisioning
+runtime. Studio 0.7.0 (70cea4d7) selects Engine 0.7.0 (f8d49c1d) for Roadways. Provisioning
 checks those revisions and the installer selection. For Urban Infrastructure 0.2.1,
 the checkout and tag `v0.2.1` must resolve to
 `4d26b02e784a0b1f0198b6fc644fb9e36c49d8c2`. Provisioning checks its build against
 Engine aff29fe0, Studio installer 4f32d4cf, the vanilla pack digest and Earthworks 0.1.9.
-Urban Infrastructure was built with that installer, and Roadways keeps bcaa64e6.
+Urban Infrastructure was built with that Engine and installer. Roadways uses the newer pair.
 The older releases and the staged commits need `earthworks` set to `0.1.8`.
 For Urban Infrastructure 0.2.0,
 the checkout and tag `v0.2.0` must resolve to
@@ -1965,7 +1965,7 @@ together and review the results.
 
 Run the headless checks with `./gradlew --max-workers=4 :studio:check`. To test the
 installed host, build `:installDist` in the Studio checkout at
-`bcaa64e61799d1008414e87e7265fdcd2f2c5712`. The same checkout supplies the
+`70cea4d737ca1450858ad6a9655bd3f93d9d8126`. The same checkout supplies the
 Engine installer. With that runtime and the dependencies above, run these checks from Roadways.
 
 ```sh
